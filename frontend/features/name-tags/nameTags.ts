@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { SCENE_RENDER_ORDER } from "@3/three/utils/sceneRenderOrder";
 import {
     Fn,
     abs,
@@ -197,6 +198,9 @@ export function createNameTags(
         }
         if (shelfY + ROW_PX > GLYPH_ATLAS) return null;
         ctx.clearRect(0, 0, w, h);
+        // Ink for measuring a glyph's shape into the distance field; the
+        // tag's colour is the material's, from the tokens.
+        // tokens-ok: a mask's ink, not an interface colour
         ctx.fillStyle = "#fff";
         ctx.fillText(char, BUFFER + left, BUFFER + ascent);
         const pixels = ctx.getImageData(0, 0, w, h).data;
@@ -547,8 +551,10 @@ export function createNameTags(
         : new THREE.Mesh(geometry, material);
     mesh.name = "name-tags";
     mesh.frustumCulled = false;
-    // Over the scene's other see-through things, under nothing solid.
-    mesh.renderOrder = 10;
+    // After the scene's other see-through things (frame borders included,
+    // which write no depth and would paint over a tag drawn before them);
+    // walls still hide it through the depth test.
+    mesh.renderOrder = SCENE_RENDER_ORDER.label;
     parent.add(mesh);
 
     // The font is a web font: redraw every glyph once it (or a fallback

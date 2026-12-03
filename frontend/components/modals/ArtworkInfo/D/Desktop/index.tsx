@@ -127,21 +127,21 @@ const Container = styled.div`
         pointer-events: none;
         background: linear-gradient(
                 180deg,
-                rgba(4, 5, 7, 0) 70%,
-                rgba(4, 5, 7, 0.7) 100%
+                transparent 70%,
+                color-mix(in srgb, var(--oc-canvas) 70%, transparent) 100%
             ),
             radial-gradient(
                 ellipse 62% 78% at 50% 34%,
-                rgba(4, 5, 7, 0) 50%,
-                rgba(4, 5, 7, 0.55) 80%,
-                rgba(4, 5, 7, 0.9) 100%
+                transparent 50%,
+                color-mix(in srgb, var(--oc-canvas) 55%, transparent) 80%,
+                color-mix(in srgb, var(--oc-canvas) 90%, transparent) 100%
             );
         -webkit-mask-image: linear-gradient(
             to bottom,
             transparent 28%,
-            #000 60%
+            black 60%
         );
-        mask-image: linear-gradient(to bottom, transparent 28%, #000 60%);
+        mask-image: linear-gradient(to bottom, transparent 28%, black 60%);
     }
 `;
 
@@ -161,7 +161,9 @@ const Details = styled.div`
     min-height: 0;
     flex: 1;
     display: grid;
-    grid-template-columns: minmax(0, 420px) minmax(0, 1fr) minmax(0, 280px);
+    /* The side columns match, so the middle (price and buttons) sits on the
+       screen's centre line. */
+    grid-template-columns: minmax(0, 420px) minmax(0, 1fr) minmax(0, 420px);
     align-items: end;
     align-content: safe end;
     gap: clamp(24px, 2.5vw, 48px);
@@ -219,16 +221,18 @@ const Details = styled.div`
     & > .right {
         min-width: 0;
         width: 100%;
+        max-width: 320px;
+        justify-self: end;
     }
     .history-fade {
         flex-direction: column-reverse;
         padding-right: 0;
         width: 100%;
         min-width: 0;
-        max-height: min(300px, 38dvh);
+        max-height: min(460px, 52dvh);
         overflow-y: auto;
         scrollbar-width: thin;
-        mask-image: linear-gradient(to bottom, transparent, #000 30%);
+        mask-image: linear-gradient(to bottom, transparent, #000 16%);
     }
     .history-fade:hover {
         mask-image: none;
