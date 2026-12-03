@@ -1,5 +1,6 @@
 import { createTravelCameraResolver, advanceCompactTravelCamera, compactTravelCameraTarget } from "@features/lobby/worldTravelCamera";
 import * as THREE from "three";
+import { advanceShoulderCamera, createShoulderCameraState, shoulderCameraSettings, shoulderLeft } from "@features/lobby/shoulderCamera";
 // @ts-check
 
 import {
@@ -120,6 +121,10 @@ const nearCorner = new Vector3()
 
 const nearRay = new Ray()
 
+const shoulderRay = new Ray()
+
+const shoulderDir = new Vector3()
+
 // gap left between the camera and an obstacle behind the avatar
 const CAMERA_WALL_PADDING = 0.25
 
@@ -224,6 +229,11 @@ class PlayerCamera extends AbstractCamera {
 
 
         this.cameraHeight = this.getCameraHeight()
+
+        // over-the-shoulder framing, ?camera=classic turns it off (features/lobby/shoulderCamera.ts)
+        this.shoulder = createShoulderCameraState();
+
+        this.shoulderOffset = new Vector3();
 
         // this.arrowHelpers = [new ArrowHelper(), new ArrowHelper(), new ArrowHelper(), new ArrowHelper()]
 
@@ -494,7 +504,9 @@ class PlayerCamera extends AbstractCamera {
 
     walkCameraCollision(world, theta = this.theta, phi = this.phi, lead = null) {
 
-        const maxZoomOut = MAX_ZOOM_OUT
+        // The shoulder camera pulls back past the usual distance when the
+        // avatar faces it, so the probes reach as far as it may go.
+        const maxZoomOut = Math.max(MAX_ZOOM_OUT, this.walkReach || 0)
 
         // No player to keep in view (the space is being torn down).
         if (Players.main == null) return maxZoomOut
@@ -504,6 +516,9 @@ class PlayerCamera extends AbstractCamera {
         const playerCenter = Players.main.getWorldCenterPoint();
 
         playerCenter.y += this.cameraHeight
+
+        // over-the-shoulder pivot (zero with ?camera=classic)
+        playerCenter.add(this.shoulderOffset)
 
         // lead: where the avatar will be shortly, for look-ahead probes
         if (lead) playerCenter.add(lead)
@@ -710,6 +725,10 @@ class PlayerCamera extends AbstractCamera {
 
         const orbitPhi = MathUtils.clamp(this.phi + this.phiOffset, -80, 85);
 
+        const shoulderScale = this.updateShoulder(world, walking, deltaTime);
+
+        this.walkReach = MAX_ZOOM_OUT * Math.max(1, shoulderScale);
+
         const distance = walking ? this.walkCameraCollision(world, this.theta, orbitPhi) : this.cameraCollision();
 
         if (walking) {
@@ -777,7 +796,7 @@ class PlayerCamera extends AbstractCamera {
         if (this.player) (this.lastPlayerPos = this.lastPlayerPos || new Vector3()).copy(this.player.position);
 
         this.targetRadius = !this.isTransitioning
-            ? Math.min(softDistance, this.travelFraming?.kind === "portal" ? this.travelFraming.radius : MAX_ZOOM_OUT)
+            ? Math.min(softDistance, this.travelFraming?.kind === "portal" ? this.travelFraming.radius : MAX_ZOOM_OUT * shoulderScale)
             : this.transitionType === PLAYER_TRANSITION_TYPE.ZOOM_IN
                 ? this.transitionRadius
                 : Math.min(softDistance, this.transitionRadius);
@@ -787,9 +806,19 @@ class PlayerCamera extends AbstractCamera {
         // eased toward last frame's target above, so arrival never jumps.
         if (walking) {
 
+            // The shoulder distance follows the avatar's turn; when no wall
+            // limits it, use it as is so both stay one motion.
+            // After a wall let go of the camera it eases back out first and
+            // only then locks to the turn again, so it never jumps.
+            const shoulderFree = this.shoulder.blend > 0.98 && softDistance >= MAX_ZOOM_OUT * shoulderScale;
+
+            const shoulderLed = shoulderFree && this.shoulderLocked;
+
             const easeRate = this.targetRadius < this.radius ? CAMERA_PULL_IN_RATE : CAMERA_RELEASE_RATE;
 
-            this.radius = MathUtils.lerp(this.radius, this.targetRadius, 1 - Math.exp(-easeRate * deltaTime));
+            this.radius = shoulderLed && !this.isTransitioning ? this.targetRadius : MathUtils.lerp(this.radius, this.targetRadius, 1 - Math.exp(-easeRate * deltaTime));
+
+            this.shoulderLocked = shoulderFree && !this.isTransitioning && Math.abs(this.radius - this.targetRadius) < 0.05;
         }
 
         if (!this.isTransitioning || this.transitionType !== PLAYER_TRANSITION_TYPE.ZOOM_IN) {
@@ -814,14 +843,14 @@ class PlayerCamera extends AbstractCamera {
         this.sphericalToVec3(this.radius, this.theta, orbitPhi, cartv3)
 
         this.idealCameraPosition.set(
-            this.player.position.x + cartv3.x + (this.travelFraming ? this.travelTargetOffset.x : 0),
+            this.player.position.x + cartv3.x + (this.travelFraming ? this.travelTargetOffset.x : 0) + this.shoulderOffset.x,
             this.player.position.y + this.cameraHeight + cartv3.y,
-            this.player.position.z + cartv3.z + (this.travelFraming ? this.travelTargetOffset.z : 0));
+            this.player.position.z + cartv3.z + (this.travelFraming ? this.travelTargetOffset.z : 0) + this.shoulderOffset.z);
 
         this.idealCameraTarget.set(
-            this.player.position.x + (this.travelFraming ? this.travelTargetOffset.x : 0),
+            this.player.position.x + (this.travelFraming ? this.travelTargetOffset.x : 0) + this.shoulderOffset.x,
             this.player.position.y + this.cameraHeight,
-            this.player.position.z + (this.travelFraming ? this.travelTargetOffset.z : 0)
+            this.player.position.z + (this.travelFraming ? this.travelTargetOffset.z : 0) + this.shoulderOffset.z
         );
 
         this.cameraPosition.lerp(this.idealCameraPosition, LERP_ALPHA);
@@ -844,6 +873,61 @@ class PlayerCamera extends AbstractCamera {
         }
 
         this.fitNearToWalls()
+    }
+
+    // Over-the-shoulder framing (off with ?camera=classic): returns the factor for
+    // the follow distance and sets this.shoulderOffset, the sideways shift of
+    // the orbit pivot, shortened so the pivot never ends up inside a wall.
+    updateShoulder(world, walking, deltaTime) {
+
+        const settings = shoulderCameraSettings();
+
+        // Travel framing (arriving from the lobby, portals) owns the view:
+        // stay out of it, and ease in from nothing once it lets go.
+        if (!settings.enabled || !this.player || this.travelFraming) {
+
+            this.shoulder.blend = 0;
+
+            this.shoulderOffset.set(0, 0, 0);
+
+            return 1;
+        }
+
+        const yaw = MathUtils.degToRad(this.theta);
+
+        const frame = advanceShoulderCamera(this.shoulder, {
+            heading: this.player.rotation?.y,
+            cameraYaw: yaw,
+            dt: deltaTime,
+            active: !!walking && !this.isTransitioning,
+        }, settings, MAX_ZOOM_OUT);
+
+        let side = frame.side;
+
+        if (world && walking && Math.abs(side) > 1e-4) {
+
+            const left = shoulderLeft(yaw);
+
+            shoulderDir.set(left.x * Math.sign(side), 0, left.z * Math.sign(side));
+
+            const head = this.player.getWorldCenterPoint();
+
+            head.y += this.cameraHeight;
+
+            shoulderRay.set(head, shoulderDir);
+
+            const hit = world.rayIntersect(shoulderRay);
+
+            const room = hit ? Math.max(0, hit.distance - CAMERA_WALL_PADDING) : Infinity;
+
+            side = Math.sign(side) * Math.min(Math.abs(side), room);
+        }
+
+        const left = shoulderLeft(yaw);
+
+        this.shoulderOffset.set(left.x * side, 0, left.z * side);
+
+        return frame.distanceScale;
     }
 
     // The collision above only looks straight behind the player, so a wall
