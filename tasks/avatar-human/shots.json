@@ -1,0 +1,40 @@
+[
+    { "name": "average_face", "width": 800, "height": 1000, "view": "face" },
+    { "name": "average_body", "width": 600, "height": 1200, "view": "body" },
+    {
+        "name": "average_clay",
+        "width": 800,
+        "height": 1000,
+        "view": "face",
+        "clay": true
+    },
+    {
+        "name": "person_a_face",
+        "width": 800,
+        "height": 1000,
+        "view": "face",
+        "head": 58,
+        "body": 21,
+        "eyes": "green",
+        "skin": { "melanin": 0.25, "hair": [0.12, 0.05, 0.02] }
+    },
+    {
+        "name": "person_a_body",
+        "width": 600,
+        "height": 1200,
+        "view": "body",
+        "head": 58,
+        "body": 21,
+        "eyes": "green",
+        "skin": { "melanin": 0.25, "hair": [0.12, 0.05, 0.02] }
+    },
+    {
+        "name": "person_b_face",
+        "width": 800,
+        "height": 1000,
+        "view": "face",
+        "head": 71,
+        "body": 5,
+        "skin": { "melanin": 0.8, "hair": [0.01, 0.008, 0.006] }
+    }
+]
