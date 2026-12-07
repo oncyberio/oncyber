@@ -488,6 +488,14 @@ come in a few whole steps (30 shapes a character at most), and visitors who
 pick the same steps share one in a crowd. Spaces show the default avatar in
 its place, as for every figure avatar.
 
+The visitor's own avatar follows the sliders as they move. A change of
+colour or height is made to the avatar on screen (`restyle` in
+`lobby/webgpu/avatarAdapter.ts`: a new row of its look and a new scale),
+and a step of build or weight builds the new shape and cuts to it, with no
+fade between. Other visitors are told of the change, and it is saved, once
+the sliders have rested for 0.8 s (`MADE_SETTLE_MS` in `lobby/Lobby.tsx`),
+so they build one avatar and not one for every step.
+
 A variation is a person of the character (`figure/vary.ts`,
 `variedFigure`): the same face and hair, with a complexion, a body and a
 height of its own. Which person a visitor is comes from who they are (their

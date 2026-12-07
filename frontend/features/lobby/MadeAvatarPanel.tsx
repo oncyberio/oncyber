@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import styled from "styled-components";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import {
@@ -17,9 +17,6 @@ import {
     madeAvatarOf,
     madeAvatarUrl,
 } from "@features/procedural-avatar/catalogue";
-
-/** How long the sliders rest before the avatar in the lobby is rebuilt. */
-const SETTLE_MS = 250;
 
 type Slider = (typeof MADE_SLIDERS)[number];
 
@@ -82,8 +79,8 @@ type Props = {
 
 /**
  * The Custom tab of the avatar picker: a figure avatar made with sliders.
- * Each change is worn in the lobby once the sliders rest, and saved as
- * any choice is; the address holds the whole avatar (made.ts), so
+ * Each change is worn in the lobby as the sliders move, and saved as any
+ * choice is once they rest (Lobby.tsx); the address holds the whole avatar (made.ts), so
  * everyone sees the same person.
  */
 export default function MadeAvatarPanel({ selectedId, onMake }: Props) {
@@ -91,41 +88,29 @@ export default function MadeAvatarPanel({ selectedId, onMake }: Props) {
         () => madeAvatarOf(selectedId) ?? madeDefault()
     );
     const ids = useId();
-    const timer = useRef<ReturnType<typeof setTimeout>>();
     const worn = useRef(selectedId);
     worn.current = selectedId;
     const make = useRef(onMake);
     make.current = onMake;
 
-    const wear = (next: MadeFigure, now = false) => {
-        clearTimeout(timer.current);
-        const url = madeAvatarUrl(next);
-        const go = () => {
-            if (url !== worn.current) make.current(url);
-        };
-        if (now) go();
-        else timer.current = setTimeout(go, SETTLE_MS);
-    };
-    useEffect(() => () => clearTimeout(timer.current), []);
-
-    const change = (next: MadeFigure, now = false) => {
+    // Worn at once: colours and height change the avatar in place, and
+    // a step of build or weight swaps it for one built that way.
+    const change = (next: MadeFigure) => {
         setMade(next);
-        wear(next, now);
+        const url = madeAvatarUrl(next);
+        if (url !== worn.current) make.current(url);
     };
     const chooseBase = (id: MadeBase) => {
         if (id === made.base) return;
         // The other character's own colours, with the body kept.
         const own = madeDefault(id);
         const was = madeDefault(made.base);
-        change(
-            {
-                ...made,
-                base: id,
-                hair: made.hair === was.hair ? own.hair : made.hair,
-                eyes: made.eyes === was.eyes ? own.eyes : made.eyes,
-            },
-            true
-        );
+        change({
+            ...made,
+            base: id,
+            hair: made.hair === was.hair ? own.hair : made.hair,
+            eyes: made.eyes === was.eyes ? own.eyes : made.eyes,
+        });
     };
     /** The world behind the picker listens for keys too. */
     const keepKeys = (event: React.KeyboardEvent) => {
@@ -182,7 +167,7 @@ export default function MadeAvatarPanel({ selectedId, onMake }: Props) {
                 <button
                     type="button"
                     className="made-reset"
-                    onClick={() => change(madeDefault(made.base), true)}
+                    onClick={() => change(madeDefault(made.base))}
                 >
                     Reset
                 </button>

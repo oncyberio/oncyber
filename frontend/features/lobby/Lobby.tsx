@@ -65,13 +65,22 @@ import { isLobbyTravelLive } from "../../../multiplayer/protocol/lobby-groups";
 import PartyPanel from "@features/social/PartyPanel";
 import { lobbyAvatarUrl, resolveLobbyAvatar } from "./avatarSelection";
 import VRMS from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
-import { PROCEDURAL_AVATARS } from "@features/procedural-avatar/catalogue";
+import {
+    PROCEDURAL_AVATARS,
+    madeAvatarOf,
+} from "@features/procedural-avatar/catalogue";
 import { EMOTES } from "@components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/constants";
 // Loaded on first open: it pulls in account, bookmark and guestbook code.
 const SpaceInfoSidebar = dynamic(
     () => import("@features/space-info/SpaceInfoSidebar"),
     { ssr: false }
 );
+
+/**
+ * How long the sliders of a made avatar rest before its change is saved
+ * and other visitors are told of it.
+ */
+const MADE_SETTLE_MS = 800;
 
 /** Shown as a toast, and said once to screen readers, when the visitor's own
  * avatar file fails and the scene shows the default avatar instead. */
@@ -209,6 +218,37 @@ export default function Lobby({
             userData?.settings,
         ]
     );
+    // An avatar made with the sliders changes as they move: it is saved
+    // once they rest, not at every step.
+    const madeSave = useRef<{
+        timer: ReturnType<typeof setTimeout>;
+        save: () => void;
+    } | null>(null);
+    const saveWhenSettled = useCallback(
+        (choice: typeof avatar) => {
+            if (madeSave.current) clearTimeout(madeSave.current.timer);
+            madeSave.current = null;
+            if (!madeAvatarOf(choice?.id)) return saveAvatar(choice);
+            const save = () => {
+                madeSave.current = null;
+                saveAvatar(choice);
+            };
+            madeSave.current = {
+                timer: setTimeout(save, MADE_SETTLE_MS),
+                save,
+            };
+        },
+        [saveAvatar]
+    );
+    // Leaving before they rest still keeps the last one.
+    useEffect(
+        () => () => {
+            if (!madeSave.current) return;
+            clearTimeout(madeSave.current.timer);
+            madeSave.current.save();
+        },
+        []
+    );
     const avatarStatus = useCallback<
         NonNullable<LobbySceneProps["onAvatarStatus"]>
     >(
@@ -221,7 +261,7 @@ export default function Lobby({
                 setAvatarError("");
                 if (pickedAvatar.current === avatar.id) {
                     pickedAvatar.current = null;
-                    saveAvatar(avatar);
+                    saveWhenSettled(avatar);
                 }
             } else if (status === "error" && fallbackUrl) {
                 // Nothing else was on screen, so the scene now shows the
@@ -247,7 +287,7 @@ export default function Lobby({
             } else if (status === "error")
                 setAvatarError("This avatar couldn’t load. Try another one.");
         },
-        [avatar, toast, saveAvatar]
+        [avatar, toast, saveWhenSettled]
     );
     const ownedAvatars = useOwnedLobbyAvatars(
         authenticated && !isAnonymous
@@ -367,6 +407,22 @@ export default function Lobby({
         journey.selected,
         travelling
     );
+    // Other visitors are told of a made avatar's changes once the sliders
+    // rest: each is a new avatar for them to build.
+    const [sharedAvatar, setSharedAvatar] = useState<typeof avatar>(null);
+    useEffect(() => {
+        const tweaking =
+            madeAvatarOf(loadedAvatar?.url) && madeAvatarOf(sharedAvatar?.url);
+        if (!tweaking) {
+            setSharedAvatar(loadedAvatar);
+            return;
+        }
+        const timer = setTimeout(
+            () => setSharedAvatar(loadedAvatar),
+            MADE_SETTLE_MS
+        );
+        return () => clearTimeout(timer);
+    }, [loadedAvatar]);
     const away = entered || travelling;
     const social = useLobbySocial({
         enabled: true,
@@ -377,8 +433,8 @@ export default function Lobby({
                 authenticated && !isAnonymous ? userData?.username : undefined,
             avatar: profilePhoto,
             token: token || undefined,
-            vrmUrl: (loadedAvatar || avatar)?.url,
-            scale: (loadedAvatar || avatar)?.scale,
+            vrmUrl: (sharedAvatar || loadedAvatar || avatar)?.url,
+            scale: (sharedAvatar || loadedAvatar || avatar)?.scale,
         },
     });
     const stopFlash = useCallback(

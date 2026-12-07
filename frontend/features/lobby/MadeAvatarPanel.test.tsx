@@ -29,7 +29,6 @@ const render = (selectedId?: string) =>
     );
 
 beforeEach(() => {
-    jest.useFakeTimers();
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -38,7 +37,6 @@ beforeEach(() => {
 afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    jest.useRealTimers();
 });
 
 test("starts from the avatar worn, if it was made here", () => {
@@ -61,17 +59,16 @@ test("starts from the Stagehand as drawn otherwise", () => {
     );
 });
 
-test("wears what the sliders make once they rest", () => {
+test("wears each step of a slider as it moves", () => {
     render("summer");
     slide(slider("Skin"), 3);
     slide(slider("Skin"), 5);
     slide(slider("Weight"), 2);
-    expect(onMake).not.toHaveBeenCalled();
-    act(() => jest.advanceTimersByTime(300));
-    expect(onMake).toHaveBeenCalledTimes(1);
-    expect(onMake).toHaveBeenCalledWith(
-        "/avatars/procedural/figure?made=1.5.1.0.0.0.2.0"
-    );
+    expect(onMake.mock.calls).toEqual([
+        ["/avatars/procedural/figure?made=1.3.1.0.0.0.0.0"],
+        ["/avatars/procedural/figure?made=1.5.1.0.0.0.0.0"],
+        ["/avatars/procedural/figure?made=1.5.1.0.0.0.2.0"],
+    ]);
 });
 
 test("choosing the other character wears it at once, on its own colours", () => {

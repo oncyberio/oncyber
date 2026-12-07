@@ -120,6 +120,12 @@ export interface LobbyAvatar {
     sampleTravelPose?: (pose: TravelPoseSample) => boolean;
     motionClips?: Record<string, LobbyClipMetadata>;
     playEmote: (name: string | number) => Promise<void>;
+    /**
+     * Become the avatar at another address in place, if it is the same
+     * avatar but for colours and height (a figure avatar's person of the
+     * same shape): true if it did, false if that address must be loaded.
+     */
+    restyle?: (url: string) => boolean;
     /** Crowd instances draw their own arrival build-up (0 hidden, 1 whole). */
     setReveal?: (amount: number) => void;
     dispose: () => void;
@@ -165,6 +171,15 @@ interface ModernVRM {
      * one of its character's own height (figure/vary.ts). 1 if left out.
      */
     tall?: number;
+    /**
+     * A figure avatar's change to another person of its character that
+     * has its shape (only colours or height differ), made in place: the
+     * height it now stands at, as `tall`. Null where it can't be, and the
+     * avatar is to be built again.
+     */
+    restyle?: (
+        spec: NonNullable<ReturnType<typeof figureAvatarOf>>
+    ) => number | null;
 }
 interface ModernAvatarLoader {
     setCrossOrigin(value: string): ModernAvatarLoader;
@@ -483,7 +498,28 @@ async function buildFigureAvatar(
     vrm.figure = figure;
     vrm.tall = person.tall;
     // Hair rides the head bone, one draw, so a crowd still bakes it.
-    if (spec) await figures.wearHair(figure, DEFAULT_HAIR, style.brows.colour);
+    const hair = spec
+        ? await figures.wearHair(figure, DEFAULT_HAIR, style.brows.colour)
+        : null;
+    // Colours are a row of the figure's own table of looks, and its hair
+    // one colour: a person of the same shape is a change to those.
+    let worn = style;
+    vrm.restyle = (next) => {
+        if (!spec || next.style !== spec.style) return null;
+        const nextPerson = figures.figurePerson(base, next);
+        const nextStyle = {
+            ...figures.styleWearing(nextPerson.style, null),
+            suit: figures.madeSuit(figures.BODYSUIT, next.made),
+        };
+        if (figures.shapeKeyOf(nextStyle) !== figures.shapeKeyOf(worn))
+            return null;
+        figure.materials.looks.set(0, nextStyle);
+        (hair?.material as { color?: THREE.Color } | undefined)?.color?.set(
+            nextStyle.brows.colour
+        );
+        worn = nextStyle;
+        return nextPerson.tall;
+    };
     // Blink on a clock of its own, so a crowd doesn't blink as one.
     const { seed } = person;
     let clock = 0;
@@ -1199,6 +1235,18 @@ async function parseAvatar(url: string): Promise<LobbyAvatar> {
         sourceUrl: url,
         bakeParts,
         figure: url === FIGURE_FAMILY_URL ? vrm.figure : undefined,
+        restyle:
+            vrm.restyle && url !== FIGURE_FAMILY_URL
+                ? (next) => {
+                      const spec = figureAvatarOf(next);
+                      const tall = spec && vrm.restyle(spec);
+                      if (!tall) return false;
+                      root.scale.multiplyScalar(tall / (vrm.tall ?? 1));
+                      vrm.tall = tall;
+                      avatar.sourceUrl = next;
+                      return true;
+                  }
+                : undefined,
         bakeClip: bakeSupported ? bakeClip : undefined,
         releaseBakedClip(animation, fps = 30) {
             const targetFps = Number.isFinite(fps)

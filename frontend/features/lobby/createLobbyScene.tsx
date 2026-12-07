@@ -52,6 +52,7 @@ import {
     readWalkingVisit,
 } from "./lobbyPreviewOptions";
 import { SpeechBubbles } from "./speechBubbles";
+import { madeAvatarOf } from "@features/procedural-avatar/catalogue";
 import {
     WORLD_TRAVEL_HANDOFF_MS,
     easeWorldTravelHandoff,
@@ -1073,6 +1074,27 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             visitor.flashing === flashing)
                     )
                         return;
+                    // The same avatar but for colours or height (one made
+                    // with the sliders, as they move): changed in place,
+                    // with nothing loaded and nothing hidden.
+                    const tweak =
+                        local &&
+                        !!madeAvatarOf(visitor.url) &&
+                        !!madeAvatarOf(url) &&
+                        visitor.scale === scale &&
+                        visitor.photo === photo &&
+                        visitor.cinematic === cinematic &&
+                        visitor.flashing === flashing;
+                    if (tweak && visitor.model?.restyle?.(url)) {
+                        visitor.request?.abort();
+                        visitor.request = undefined;
+                        visitor.url = url;
+                        latest.current.onAvatarStatus?.({
+                            url,
+                            status: "ready",
+                        });
+                        return;
+                    }
                     visitor.request?.abort();
                     const request = new AbortController();
                     visitor.request = request;
@@ -1081,10 +1103,16 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     visitor.photo = photo;
                     visitor.cinematic = cinematic;
                     visitor.flashing = flashing;
-                    if (local && visitor.model) avatarRevealTarget = 0;
+                    // Another build of the same made avatar is a cut: the
+                    // old one stays whole until the new one takes its place.
+                    if (local && visitor.model && !tweak)
+                        avatarRevealTarget = 0;
                     const hideUntil =
                         performance.now() +
-                        (local && visitor.model && !reducedMotion.matches
+                        (local &&
+                        visitor.model &&
+                        !tweak &&
+                        !reducedMotion.matches
                             ? 180
                             : 0);
                     if (local)
@@ -1202,6 +1230,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                         : 0.28;
                                     avatarReveal =
                                         (replacing || arriving) &&
+                                        !tweak &&
                                         !reducedMotion.matches
                                             ? 0
                                             : 1;
