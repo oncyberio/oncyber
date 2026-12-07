@@ -1,4 +1,9 @@
-import type { AnimationClip, AnimationMixer, Object3D } from "three/webgpu";
+import type {
+    AnimationClip,
+    AnimationMixer,
+    Color,
+    Object3D,
+} from "three/webgpu";
 
 /** What the space loader hands a world's mod once the world's sky is set up. */
 export type WorldModContext = {
@@ -13,7 +18,15 @@ export type WorldModContext = {
 /** What the space loader hands a world's mod once the room is built. */
 export type WorldRoomContext = WorldModContext & {
     /** The space: the room's model plus what the engine added (water, ...). */
-    space: Object3D & { water?: Object3D | null };
+    space: Object3D & {
+        water?: Object3D | null;
+        /**
+         * Set to make the world's fog fade to this one colour instead of
+         * to its sky image. The engine shows the colour's stored numbers
+         * as they are, without converting them.
+         */
+        fogColor?: Color | null;
+    };
     /** The room file's own scene, inside `space`. */
     model: Object3D;
     /**
@@ -24,7 +37,10 @@ export type WorldRoomContext = WorldModContext & {
     animations: AnimationClip[];
     /** Plays every clip of the room, already started. */
     mixer: AnimationMixer;
-    /** The world's settings (water, fog, heights, ...). */
+    /**
+     * The world's settings (water, fog, heights, ...). The engine sets up
+     * its fog and how far the camera draws after the hook, from `fog` here.
+     */
     roomParameters: Record<string, any>;
     /** Which file arrived; `source` is "mod" for a rebuilt room. */
     modelSource: { url?: string; quality?: string; source?: string };

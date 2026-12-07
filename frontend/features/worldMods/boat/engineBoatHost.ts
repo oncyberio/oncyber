@@ -5,6 +5,10 @@ import Events from "@components/_3DExhibit-v2/three/events/events";
 import Players from "@components/_3DExhibit-v2/three/factory/player";
 import { IS_FIRST_PERSON } from "@components/_3DExhibit-v2/three/constants";
 import { RenderDemand } from "@components/_3DExhibit-v2/three/utils/renderDemand";
+import {
+    holdHelm,
+    releaseHelm,
+} from "@components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/helm";
 import type { BoatHost } from "./drivableBoat";
 
 const CONTINUOUS = "world-boat";
@@ -43,7 +47,8 @@ export function engineBoatHost(): BoatHost {
             const player = (Players as any).main;
             if (!player) return;
             player.position.copy(position);
-            player.rotation.set(0, Math.atan2(facingX, facingZ), 0);
+            // the engine's heading: 0 faces -z (see groundMotion.js)
+            player.rotation.set(0, Math.atan2(-facingX, -facingZ), 0);
             const world = walking();
             if (!world) return;
             const head = player.avatar3D?.headPosition?.y ?? 1.6;
@@ -71,5 +76,14 @@ export function engineBoatHost(): BoatHost {
         },
         setContinuous: (active) =>
             RenderDemand.setContinuous(CONTINUOUS, active),
+        avatarHeight: () =>
+            (Players as any).main?.avatar3D?.headPosition?.y || null,
+        helm(steer) {
+            const avatar = (Players as any).main?.avatar3D;
+            if (!avatar) return;
+            // an avatar without the poses (an odd rig) stands as it was
+            if (steer === null) releaseHelm(avatar);
+            else holdHelm(avatar, steer);
+        },
     };
 }

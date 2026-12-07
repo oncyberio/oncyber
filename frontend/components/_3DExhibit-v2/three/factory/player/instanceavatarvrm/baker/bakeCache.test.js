@@ -23,6 +23,7 @@ import {
 const BAKE_INPUT_FINGERPRINTS = {
     1: "b7299ea824e0c27ca96a169affcb2a807f3e97fc051b0bfb3c85283fb2d2025d",
     2: "5389d18310c21dbd4a911a238558c122611f03d1cd1da90f81b8dfd0d53f3a0b",
+    3: "26814429b6f668a818ffecd70edc56fb4e673abb3030a47332454df222f1ad7a",
 };
 // Cache plumbing and the clip codec do not change what a bake contains (the
 // codec is pinned to the JSON by clipCodec.test.js).

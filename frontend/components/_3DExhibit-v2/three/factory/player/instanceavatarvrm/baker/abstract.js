@@ -31,6 +31,7 @@ import {
 import loadMixamoAnimation from './loadmixamoanimation.js'
 import readyIdle from './readyIdle.js'
 import { prepareNativeLobbyClips } from '../lobbyMotionClips'
+import { authorHelmClips } from '@features/worldMods/boat/helmPose'
 
 
 export default class AbstractBaker {
@@ -155,6 +156,31 @@ export default class AbstractBaker {
 				}
 
 				i++
+			}
+
+			// Poses for holding a steering wheel, made from this avatar's own
+			// idle pose and arm lengths (features/worldMods/boat/helmPose).
+			// They are optional: a rig they cannot be made for keeps the rest.
+			const idle = possibleClips.find( ( clip ) => clip.name == 'IDLE' )
+
+			if( idle ) {
+
+				try {
+
+					possibleClips.push( ...authorHelmClips(
+
+						idle,
+
+						( name ) => vrm.humanoid?.getNormalizedBoneNode( name ),
+
+						vrm.scene
+					) )
+				}
+
+				catch( error ) {
+
+					console.warn( 'Helm poses unavailable for this avatar', error )
+				}
 			}
 		}
 

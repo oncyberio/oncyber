@@ -1,7 +1,7 @@
 {
     "near": 0.5,
-    "far": 450,
-    "fog": { "near": 200, "far": 450 },
+    "far": 1400,
+    "fog": { "near": 560, "far": 1400 },
     "views": [
         {
             "name": "sky-nebula",
@@ -9,30 +9,50 @@
             "target": [-12, 85, -70]
         },
         {
-            "name": "sky-skyline",
+            "name": "sky-horizon",
             "position": [0, 6, 60],
             "target": [40, 14, 200]
         },
-        { "name": "berth", "position": [14, 6, 4], "target": [0, 0, 22] },
+        { "name": "pier", "position": [-9, 3.5, 12], "target": [3, -1, 21] },
         {
             "name": "moored-side",
-            "position": [-30, 3, 40],
-            "target": [-2, 0, 23]
+            "position": [14, 1.5, 29],
+            "target": [3.5, -0.8, 22.7]
+        },
+        {
+            "name": "moored-above",
+            "position": [4, 14, 22.8],
+            "target": [4, -2, 22.9]
         },
         {
             "name": "underway",
-            "boat": { "keys": ["KeyW"], "seconds": 9 },
-            "follow": { "distance": 36, "height": 9, "side": 0.25 }
+            "boat": { "keys": ["KeyW"], "seconds": 6 },
+            "follow": { "distance": 13, "height": 3.8, "side": 0 }
         },
         {
             "name": "turning",
-            "boat": { "keys": ["KeyW", "KeyA"], "seconds": 3 },
-            "follow": { "distance": 34, "height": 7, "side": -0.5 }
+            "boat": { "keys": ["KeyW", "KeyA"], "seconds": 1.2 },
+            "follow": { "distance": 11, "height": 4, "side": -0.5 }
         },
         {
             "name": "boost-side",
             "boat": { "keys": ["KeyW", "ShiftLeft"], "seconds": 5 },
-            "follow": { "distance": 30, "height": 4, "side": 1.4 }
+            "follow": { "distance": 12, "height": 2.5, "side": 1.4 }
+        },
+        {
+            "name": "mid-bay",
+            "boat": { "keys": ["KeyW", "ShiftLeft"], "seconds": 12 },
+            "follow": { "distance": 14, "height": 4.5, "side": 0.1 }
+        },
+        {
+            "name": "at-the-coast",
+            "boat": { "keys": ["KeyW", "ShiftLeft"], "seconds": 16 },
+            "follow": { "distance": 16, "height": 5, "side": 0.2 }
+        },
+        {
+            "name": "back-toward-island",
+            "follow": { "distance": 16, "height": 5, "side": 3.14 },
+            "boat": { "keys": [], "seconds": 0 }
         }
     ]
 }

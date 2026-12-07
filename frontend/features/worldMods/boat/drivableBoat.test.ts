@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import {
+    AnimationClip,
     AnimationMixer,
     BoxGeometry,
     Group,
@@ -7,27 +8,58 @@ import {
     MeshBasicMaterial,
     PerspectiveCamera,
     Vector3,
+    VectorKeyframeTrack,
 } from "three/webgpu";
-import { setupDrivableBoat, type BoatHost } from "./drivableBoat";
+import {
+    setupDrivableBoat,
+    type BoatHost,
+    type DrivableBoatOptions,
+} from "./drivableBoat";
+import type { BoatModel } from "./speedboat";
 import { HARBOUR_SWELL } from "./waves";
 
-/** A dock along z = 14, a boat moored beyond it, and the wall between. */
+/** A dock along z = 14, the wall at its edge, and the author's launch. */
 function harbour() {
     const space = new Group();
     const model = new Group();
     space.add(model);
     const material = new MeshBasicMaterial();
-    const boat = new Mesh(new BoxGeometry(20, 4, 8), material);
-    boat.name = "Boat";
-    boat.position.set(0, 0, 23);
+    const launch = new Mesh(new BoxGeometry(20, 4, 8), material);
+    launch.name = "Launch";
+    launch.position.set(0, 0, 23);
     const gate = new Mesh(new BoxGeometry(60, 20, 0.02), material);
     gate.name = "Gate";
     gate.position.set(0, 5, 14);
     const floor = new Mesh(new BoxGeometry(60, 1, 28), material);
     floor.name = "Floor";
     floor.position.set(0, -0.8, 0);
-    model.add(boat, gate, floor);
-    return { space, model, boat, gate, colliders: [floor, gate] };
+    model.add(launch, gate, floor);
+    const add = (name: string, z: number) => {
+        const mesh = new Mesh(new BoxGeometry(12, 6, 4), material);
+        mesh.name = name;
+        mesh.position.set(4, -1, z);
+        model.add(mesh);
+        return mesh;
+    };
+    return { space, model, launch, gate, colliders: [floor, gate], add };
+}
+
+function fakeBoat() {
+    const calls = {
+        fit: [] as number[],
+        wheel: [] as number[],
+        disposed: 0,
+    };
+    const boat: BoatModel = {
+        object: new Group(),
+        hull: { bow: 6, stern: 5, halfBeam: 2, rideHeight: 0 },
+        helm: [-0.5, 0.5, 0],
+        fitDriver: (height) => void calls.fit.push(height),
+        setWheel: (steer) => void calls.wheel.push(steer),
+        dispose: () => void calls.disposed++,
+    };
+    const at = () => new Vector3().setFromMatrixPosition(boat.object.matrix);
+    return { boat, calls, at };
 }
 
 function fakeHost() {
@@ -44,6 +76,7 @@ function fakeHost() {
         camera: new PerspectiveCamera(),
         turned: 0,
         continuous: false,
+        helm: [] as (number | null)[],
     };
     const host: BoatHost = {
         playerPosition: () => state.player,
@@ -62,6 +95,8 @@ function fakeHost() {
             return true;
         },
         setContinuous: (active) => void (state.continuous = active),
+        avatarHeight: () => 3,
+        helm: (steer) => void state.helm.push(steer),
     };
     return {
         host,
@@ -78,7 +113,14 @@ function fakeHost() {
     };
 }
 
-function setup(scene = harbour(), fake = fakeHost()) {
+const BERTH = { x: 4, z: 21, heading: -Math.PI / 2 };
+
+function setup(
+    scene = harbour(),
+    more: Partial<DrivableBoatOptions> = {},
+    fake = fakeHost()
+) {
+    const made = fakeBoat();
     const undo = setupDrivableBoat({
         host: fake.host,
         space: scene.space,
@@ -86,57 +128,64 @@ function setup(scene = harbour(), fake = fakeHost()) {
         colliders: scene.colliders,
         mixer: new AnimationMixer(scene.model),
         animations: [],
-        boatName: "Boat",
+        boat: made.boat,
+        replaces: ["Launch"],
         gateName: "Gate",
+        berth: BERTH,
+        pier: { minX: -1.6, maxX: 1.6, maxZ: 26, y: -0.3 },
         waterLevel: -2,
         waves: HARBOUR_SWELL,
-        rideHeight: 2,
-        helm: [3, 0, 0],
-        gangway: { minX: -4, maxX: 4, y: -0.3 },
-        berthMargin: 1.5,
-        limit: { x: 0, z: 0, radius: 400 },
-        chase: { distance: 30, height: 5 },
+        chase: { distance: 13, height: 4 },
+        ...more,
     });
-    return { ...scene, fake, undo };
+    /** Walks onto the pier and takes the wheel. */
+    const board = () => {
+        fake.state.player.set(0, -0.3, 20);
+        fake.run(0.1);
+        fake.press("KeyG");
+        fake.run(0.1);
+    };
+    return { ...scene, ...made, fake, undo, board };
 }
 
-test("leaves a room without the boat or its wall alone", () => {
+test("leaves a room without the dock's wall alone", () => {
     const scene = harbour();
     scene.colliders.pop();
     const children = scene.space.children.length;
     const { undo, fake } = setup(scene);
     expect(undo).toBeNull();
     expect(scene.space.children).toHaveLength(children);
+    expect(scene.launch.visible).toBe(true);
     expect(fake.listeners()).toBe(0);
-
-    const other = harbour();
-    other.boat.name = "Raft";
-    expect(setup(other).undo).toBeNull();
-    expect(other.colliders).toContain(other.gate);
 });
 
-test("opens the wall and lays a walkable gangway to the boat", () => {
-    const { colliders, gate, space, undo } = setup();
+test("opens the wall, builds a pier and moors the boat in place of the launch", () => {
+    const { colliders, gate, space, launch, boat, calls, at, undo } = setup();
     expect(colliders).not.toContain(gate);
-    const names = colliders.map((collider) => collider.name);
-    expect(names).toContain("Floor");
-    // the hull where it rests, the gangway and the rails, none of them drawn
-    expect(colliders.length).toBeGreaterThan(8);
+    expect(colliders.map((collider) => collider.name)).toContain("Floor");
+    // the pier's deck and the rails round it, none of them drawn
+    expect(colliders).toHaveLength(7);
     for (const collider of colliders.slice(1))
         expect(collider.visible).toBe(false);
-    expect(space.getObjectByName("boatHelpers")).toBeTruthy();
+    expect(space.getObjectByName("boatPier")?.visible).toBe(true);
+    expect(launch.visible).toBe(false);
+    expect(boat.object.parent?.name).toBe("boatHelpers");
+    expect(at().x).toBeCloseTo(BERTH.x, 5);
+    expect(at().z).toBeCloseTo(BERTH.z, 5);
 
     undo!();
     expect(space.getObjectByName("boatHelpers")).toBeUndefined();
+    expect(launch.visible).toBe(true);
+    expect(calls.disposed).toBe(1);
 });
 
-test("G takes the wheel only beside the boat", () => {
-    const { fake } = setup();
+test("G takes the wheel only from the pier", () => {
+    const { fake, calls } = setup();
     fake.run(0.1);
     fake.press("KeyG");
     expect(fake.state.held).toBe(false);
 
-    fake.state.player.set(0, -0.3, 16);
+    fake.state.player.set(0, -0.3, 20);
     fake.run(0.1);
     fake.press("KeyG", { ctrlKey: true });
     fake.press("KeyG", { repeat: true });
@@ -144,57 +193,105 @@ test("G takes the wheel only beside the boat", () => {
     fake.press("KeyG");
     expect(fake.state.held).toBe(true);
     expect(fake.state.continuous).toBe(true);
+    // the helm is sized to the visitor's avatar
+    expect(calls.fit).toEqual([3]);
 });
 
-test("drives, carries the visitor and comes back to its berth", () => {
-    const { fake, boat } = setup();
-    fake.state.player.set(0, -0.3, 16);
-    fake.run(0.1);
-    fake.press("KeyG");
-    fake.run(0.1);
+test("drives, carries the visitor, turns the wheel and comes back", () => {
+    const { fake, at, calls, board } = setup();
+    board();
     // the view comes round behind the boat (it started looking along -z)
-    expect(fake.state.turned).toBeCloseTo(-Math.PI / 2, 5);
+    expect(Math.abs(fake.state.turned)).toBeCloseTo(Math.PI, 5);
 
     fake.state.keys.KeyW = true;
     fake.run(4);
-    expect(boat.position.x).toBeGreaterThan(15);
-    expect(Math.abs(boat.position.z - 23)).toBeLessThan(1);
-    // at the helm, three units ahead of the boat's origin
-    expect(fake.state.player.x).toBeCloseTo(boat.position.x + 3, 0);
+    expect(at().z).toBeGreaterThan(BERTH.z + 15);
+    expect(Math.abs(at().x - BERTH.x)).toBeLessThan(1);
+    // at the helm, half a unit astern of the boat's origin
+    expect(fake.state.player.z).toBeCloseTo(at().z - 0.5, 0);
     // the chase camera sits behind the stern, above the water
-    expect(fake.state.camera.position.x).toBeLessThan(boat.position.x - 20);
+    expect(fake.state.camera.position.z).toBeLessThan(at().z - 8);
     expect(fake.state.camera.position.y).toBeGreaterThan(-1);
+    // hands on a wheel held straight
+    expect(fake.state.helm.at(-1)).toBeCloseTo(0, 5);
 
     fake.state.keys.KeyA = true;
     fake.run(2);
-    // turning to port swings the bow towards -z, and the view with it
-    expect(boat.position.z).toBeLessThan(23);
-    expect(fake.state.turned).toBeGreaterThan(-Math.PI / 2 + 0.3);
+    // turning to port swings the bow towards +x, the wheel and hands too
+    expect(at().x).toBeGreaterThan(BERTH.x + 1);
+    expect(calls.wheel.at(-1)).toBeGreaterThan(0.9);
+    expect(fake.state.helm.at(-1)).toBeGreaterThan(0.9);
+    // ...and not all at once
+    const first = calls.wheel.findIndex((steer) => steer > 0);
+    expect(calls.wheel[first]).toBeLessThan(0.3);
 
     fake.press("KeyG");
     expect(fake.state.held).toBe(false);
     expect(fake.state.continuous).toBe(false);
-    // back on the gangway, between the dock and the hull
+    expect(fake.state.helm.at(-1)).toBeNull();
+    expect(calls.wheel.at(-1)).toBe(0);
+    // back on the pier
     expect(fake.state.player.x).toBeCloseTo(0, 5);
     expect(fake.state.player.y).toBeCloseTo(-0.3, 5);
-    expect(fake.state.player.z).toBeGreaterThan(14);
-    expect(fake.state.player.z).toBeLessThan(19);
+    expect(fake.state.player.z).toBeGreaterThan(15);
+    expect(fake.state.player.z).toBeLessThan(25);
     fake.state.keys = {};
     fake.run(0.1);
-    expect(boat.position.x).toBeCloseTo(0, 5);
-    expect(boat.position.z).toBeCloseTo(23, 5);
+    expect(at().x).toBeCloseTo(BERTH.x, 5);
+    expect(at().z).toBeCloseTo(BERTH.z, 5);
+});
+
+test("stops at what stands in the water and can be seen", () => {
+    const scene = harbour();
+    scene.add("Rock", 70);
+    const { fake, at, board } = setup(scene);
+    board();
+    fake.state.keys.KeyW = true;
+    fake.run(8);
+    expect(at().z).toBeLessThan(70 - 2 - 5);
+    expect(at().z).toBeGreaterThan(50);
+});
+
+test("sails through what moves and through walls nobody can see", () => {
+    const scene = harbour();
+    // a shark a clip moves about, and a wall made for visitors on foot
+    scene.add("Shark", 60);
+    scene.add("Fence", 80).visible = false;
+    const swim = new AnimationClip("swim", 1, [
+        new VectorKeyframeTrack(
+            "Shark.position",
+            [0, 1],
+            [4, -1, 60, 9, -1, 60]
+        ),
+    ]);
+    const { fake, at, board } = setup(scene, { animations: [swim] });
+    board();
+    fake.state.keys.KeyW = true;
+    fake.run(8);
+    expect(at().z).toBeGreaterThan(100);
+});
+
+test("cannot leave the shore's circle", () => {
+    const { fake, at, board } = setup(harbour(), {
+        shore: { x: 0, z: 0, radius: 60 },
+    });
+    board();
+    fake.state.keys.KeyW = true;
+    fake.run(10);
+    // the bow, six units ahead, is what meets the shore
+    expect(Math.hypot(at().x, at().z)).toBeLessThan(60);
+    expect(Math.hypot(at().x, at().z)).toBeGreaterThan(45);
 });
 
 test("lets go of the visitor when the engine or the world does", () => {
-    const { fake, undo } = setup();
-    fake.state.player.set(0, -0.3, 16);
-    fake.run(0.1);
-    fake.press("KeyG");
+    const { fake, undo, board } = setup();
+    board();
     // the engine freed the avatar itself
     fake.state.held = false;
     fake.run(0.1);
     expect(fake.state.continuous).toBe(false);
-    expect(fake.state.player.z).toBeLessThan(19);
+    expect(fake.state.player.z).toBeLessThan(25);
+    expect(fake.state.helm.at(-1)).toBeNull();
 
     fake.press("KeyG");
     expect(fake.state.held).toBe(true);

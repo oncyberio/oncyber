@@ -11,7 +11,6 @@ import {
     abs,
     acos,
     asin,
-    atan,
     clamp,
     color,
     dot,
@@ -28,7 +27,6 @@ import {
     positionLocal,
     sin,
     smoothstep,
-    step,
     uniform,
     vec3,
 } from "three/tsl";
@@ -37,12 +35,16 @@ import { RenderDemand } from "@components/_3DExhibit-v2/three/utils/renderDemand
 
 /**
  * Kongtopia's night sky, drawn by a shader instead of its 2048 px image:
- * black overhead, a purple haze toward the horizon, clustered stars, a pink
- * nebula with a small blue cluster beside it, and a neon skyline with a warm
- * glow along the horizon. Colours and heights were measured on the image;
- * the buildings themselves are made up, column by column, from hashes.
+ * black overhead, a purple haze toward the horizon, clustered stars and a
+ * pink nebula with a small blue cluster beside it. Colours and heights were
+ * measured on the image. The image's painted skyline is gone: the city is
+ * built for real on the far shore (neonCity.ts), and at the horizon the sky
+ * is the colour the world's fog fades to, so far things melt into it.
  * It is sharp at any zoom and its stars twinkle.
  */
+
+/** What the sky is at the horizon, and what the fog fades to (display). */
+export const HAZE = 0x3a1650;
 
 const DEGREES = 180 / Math.PI;
 
@@ -71,78 +73,12 @@ const hash = (n: any, seed: number) =>
 const angleTo = (direction: any, target: readonly [number, number, number]) =>
     acos(clamp(dot(direction, vec3(...target)), -1, 1));
 
-/**
- * One row of buildings: `columns` lots around the horizon, each with its own
- * height, width, tint and lit windows. Returns the light it adds (rgb) and
- * how much of the sky behind it is covered (a).
- */
-function buildings(
-    u: any,
-    elevation: any,
-    {
-        columns,
-        height,
-        seed,
-        brightness,
-    }: { columns: number; height: number; seed: number; brightness: number }
-) {
-    const lot = u.mul(columns);
-    const id = floor(lot);
-    const across = fract(lot);
-    const tall = hash(id, seed);
-    // a few lots stay low so the row has gaps
-    const top = tslFloat(height)
-        .mul(tall.mul(tall).mul(0.8).add(0.2))
-        .mul(mix(0.35, 1, step(0.22, hash(id, seed + 1))));
-    const width = hash(id, seed + 2)
-        .mul(0.5)
-        .add(0.28);
-    const inside = smoothstep(
-        width.mul(0.5),
-        width.mul(0.5).sub(0.04),
-        abs(across.sub(0.5))
-    )
-        .mul(smoothstep(top, top.sub(0.25), elevation))
-        .mul(step(0, elevation));
-
-    const pick = hash(id, seed + 3);
-    const tint = mix(
-        mix(color(0x35c8e6), color(0x466ef0), smoothstep(0.15, 0.35, pick)),
-        mix(color(0xdc46c8), color(0xff9650), smoothstep(0.75, 0.95, pick)),
-        smoothstep(0.45, 0.6, pick)
-    );
-    const rise = clamp(elevation.div(top), 0, 1);
-    // warm at street level, the building's own colour above
-    const body = mix(color(0xff8a70), tint, smoothstep(0, 0.35, rise)).mul(
-        mix(0.55, 0.2, rise)
-    );
-    const windowsAcross = floor(across.mul(11));
-    const floors = floor(elevation.mul(6.5));
-    const lit = step(
-        0.58,
-        hash(id.mul(17).add(windowsAcross).add(floors.mul(31)), seed + 4)
-    );
-    const window = lit.mul(
-        mix(tint, color(0xffd9a0), hash(floors.add(id), seed + 5))
-    );
-    return {
-        light: body.add(window.mul(0.75)).mul(inside).mul(brightness),
-        cover: inside,
-    };
-}
-
 export function createNeonSkyMaterial(): NodeMaterial & {
     skyTime: { value: number };
 } {
     const time = uniform(0);
     const direction = normalize(positionLocal);
     const elevation = asin(clamp(direction.y, -1, 1)).mul(DEGREES);
-    // the image's u: 0 to 1 around the horizon
-    const u = fract(
-        atan(direction.z.negate(), direction.x.negate())
-            .div(2 * Math.PI)
-            .add(1)
-    );
 
     // black overhead and underfoot, purple between
     const body = smoothstep(72, 22, elevation).mul(
@@ -150,7 +86,6 @@ export function createNeonSkyMaterial(): NodeMaterial & {
     );
     const purple = color(0x260a3c).mul(body);
     const haze = color(0x0d0518).mul(smoothstep(16, 1, abs(elevation)));
-    const glow = color(0x784763).mul(exp(squared(elevation.div(1.4)).negate()));
 
     // stars: points scattered in space, gathered into loose clusters
     const starPoint = direction.mul(38);
@@ -192,49 +127,17 @@ export function createNeonSkyMaterial(): NodeMaterial & {
         .mul(cloud.add(0.4))
         .mul(0.6);
 
-    // the skyline: a far row, a near row, and four tall towers
-    const far = buildings(u, elevation, {
-        columns: 260,
-        height: 6,
-        seed: 11,
-        brightness: 0.5,
-    });
-    const row = buildings(u, elevation, {
-        columns: 132,
-        height: 10,
-        seed: 23,
-        brightness: 0.85,
-    });
-    const towerLot = u.mul(4).add(0.44);
-    const towerAcross = abs(fract(towerLot).sub(0.5));
-    const towerTop = hash(floor(towerLot), 7).mul(2.5).add(14.5);
-    const tower = smoothstep(0.024, 0.021, towerAcross)
-        .mul(smoothstep(towerTop, towerTop.sub(0.3), elevation))
-        .mul(step(0, elevation));
-    const towerRise = clamp(elevation.div(towerTop), 0, 1);
-    const towerLit = step(
-        0.5,
-        hash(
-            floor(elevation.mul(7)).add(floor(towerAcross.mul(330)).mul(13)),
-            9
-        )
+    // toward the horizon everything fades into the haze, and a little
+    // of the city's light hangs above it
+    const haziness = smoothstep(11, 0.5, elevation);
+    const cityGlow = color(0x6a2f6e).mul(
+        exp(squared(max(elevation, 0).div(5)).negate()).mul(0.35)
     );
-    const towerLight = mix(
-        color(0xff7ab8),
-        color(0x46d2f0),
-        smoothstep(0.02, 0.3, towerRise)
-    )
-        .mul(towerLit.mul(0.5).add(0.5))
-        .mul(mix(0.9, 0.45, towerRise))
-        .mul(tower);
-
-    const covered = max(max(far.cover, row.cover), tower);
-    const sky = purple
-        .add(haze)
-        .add(stars.mul(covered.oneMinus()))
-        .add(nebula)
-        .add(blue)
-        .mul(covered.mul(0.85).oneMinus());
+    const sky = mix(
+        purple.add(haze).add(stars).add(nebula).add(blue).add(cityGlow),
+        color(HAZE),
+        haziness
+    );
     const material = new NodeMaterial() as NodeMaterial & {
         skyTime: { value: number };
     };
@@ -245,11 +148,7 @@ export function createNeonSkyMaterial(): NodeMaterial & {
     material.transparent = true;
     material.depthWrite = false;
     material.vertexNode = skyClipPosition();
-    material.colorNode = sky
-        .add(far.light.mul(row.cover.oneMinus()))
-        .add(row.light)
-        .add(towerLight)
-        .add(glow);
+    material.colorNode = sky;
     material.skyTime = time;
     return material;
 }

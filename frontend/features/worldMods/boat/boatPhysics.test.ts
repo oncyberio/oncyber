@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import {
+    RUNABOUT,
     SPEEDBOAT,
     forwardSpeed,
     restingBoat,
@@ -139,4 +140,33 @@ test("a long frame is taken in short steps and stays finite", () => {
     // capped at a quarter second
     expect(forwardSpeed(state)).toBeLessThan(spec.thrust * 0.26);
     expect(stepBoat(state, { throttle: 1, steer: 0 }, flat, spec, NaN)).toBe(0);
+});
+
+test("the runabout is slower flat out than the launch and quicker on the wheel", () => {
+    const small: BoatSpec = {
+        ...RUNABOUT,
+        bow: 6.2,
+        stern: 4.8,
+        halfBeam: 1.9,
+        rideHeight: 0.06,
+    };
+    const drive = (hull: BoatSpec) => {
+        const state = restingBoat(hull, 0, 0, 0, -2);
+        const step = (steer: number, seconds: number) => {
+            for (let t = 0; t < seconds; t += 1 / 60)
+                stepBoat(state, { throttle: 1, steer }, flat, hull, 1 / 60);
+        };
+        step(0, 30);
+        const top = forwardSpeed(state);
+        step(1, 2);
+        return { top, turned: state.heading, lean: state.roll };
+    };
+    const runabout = drive(small);
+    const launch = drive(spec);
+    expect(runabout.top).toBeGreaterThan(18);
+    expect(runabout.top).toBeLessThan(launch.top);
+    expect(runabout.turned).toBeGreaterThan(launch.turned * 1.2);
+    // it leans into the turn, but not so far the driver's hands leave the wheel
+    expect(Math.abs(runabout.lean)).toBeGreaterThan(0.03);
+    expect(Math.abs(runabout.lean)).toBeLessThan(0.14);
 });

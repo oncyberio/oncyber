@@ -143,6 +143,8 @@ async function run(request: ShotRequest) {
             world: scene,
             renderer,
             THREE,
+            animations: gltf.animations,
+            mixer,
         });
     }
 

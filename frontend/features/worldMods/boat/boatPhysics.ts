@@ -43,10 +43,14 @@ export type BoatSpec = {
     bounce: number;
 };
 
-export const SPEEDBOAT: Omit<
+/** How a hull handles; its size comes from the boat's model. */
+export type BoatTuning = Omit<
     BoatSpec,
     "bow" | "stern" | "halfBeam" | "rideHeight"
-> = {
+>;
+
+/** A long, heavy launch (about 30 units): slow to turn, fast flat out. */
+export const SPEEDBOAT: BoatTuning = {
     thrust: 15,
     reverseThrust: 7,
     boost: 1.7,
@@ -62,6 +66,26 @@ export const SPEEDBOAT: Omit<
     maxPlaning: 0.09,
     lean: 0.012,
     maxLean: 0.16,
+    bounce: 0.25,
+};
+
+/** A small open boat (about 11 units): quick on the wheel, leans and lifts. */
+export const RUNABOUT: BoatTuning = {
+    thrust: 13,
+    reverseThrust: 6,
+    boost: 1.7,
+    drag: 0.3,
+    dragSquared: 0.014,
+    grip: 3.2,
+    turnRate: 1.15,
+    rudderSpeed: 9,
+    yawResponse: 3.2,
+    floatStiffness: 30,
+    floatDamping: 7.5,
+    planing: 0.0055,
+    maxPlaning: 0.11,
+    lean: 0.007,
+    maxLean: 0.13,
     bounce: 0.25,
 };
 

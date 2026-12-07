@@ -9,6 +9,7 @@
  * Add `?sky=image` to keep the sky image instead of the drawn sky.
  */
 import {
+    Color,
     Mesh,
     MeshBasicMaterial,
     MeshStandardNodeMaterial,
@@ -16,45 +17,55 @@ import {
     SphereGeometry,
     Vector3,
 } from "three/webgpu";
-import {
-    setupDrivableBoat,
-    type BoatHost,
-} from "../../../frontend/features/worldMods/boat/drivableBoat";
-import { swellWater } from "../../../frontend/features/worldMods/boat/waveNodes";
-import { HARBOUR_SWELL } from "../../../frontend/features/worldMods/boat/waves";
+import type { BoatHost } from "../../../frontend/features/worldMods/boat/drivableBoat";
 import { applyRoughnessFromColor } from "../../../frontend/features/worldMods/roomMaterials/roughnessFromColor";
-import { drawNeonSky } from "../../../frontend/features/worldMods/worlds/kongtopia_final/neonSky";
+import {
+    BAY,
+    setupHarbour,
+} from "../../../frontend/features/worldMods/worlds/kongtopia_final/harbour";
+import {
+    HAZE,
+    drawNeonSky,
+} from "../../../frontend/features/worldMods/worlds/kongtopia_final/neonSky";
 
 const query = new URLSearchParams(location.search);
 const WATER_LEVEL = -2;
 
-let frame: ((delta: number) => void) | null = null;
+const frames: ((delta: number) => void)[] = [];
 const held: Record<string, boolean> = {};
 let holding = false;
-const player = new Vector3(1, -0.3, 15.8);
+const player = new Vector3(0, -0.3, 20);
 let boat: any = null;
 let driving = false;
+let viewCamera: any = null;
+const helmLog: (number | null)[] = [];
+
+const listen = (callback: (delta: number) => void) => {
+    frames.push(callback);
+    return () => void frames.splice(frames.indexOf(callback), 1);
+};
+const frame = (delta: number) => frames.forEach((callback) => callback(delta));
 
 const host: BoatHost = {
     playerPosition: () => player,
     keys: () => held,
-    camera: () => null,
-    onFrame(callback) {
-        frame = callback;
-        return () => (frame = null);
-    },
-    onLateFrame: () => () => {},
+    camera: () => viewCamera,
+    onFrame: listen,
+    onLateFrame: listen,
     onKeyDown: () => () => {},
     hold: (value) => (holding = value),
     isHeld: () => holding,
     place: (position) => player.copy(position),
     standAt: (position) => player.copy(position),
-    turnCamera() {},
+    // the shots aim their own camera
+    turnCamera: () => true,
     setContinuous() {},
+    avatarHeight: () => 2.85,
+    helm: (steer) => void helmLog.push(steer),
 };
 
 export default {
-    onModel({ scene, world }: { scene: any; world: any }) {
+    onModel({ scene, world, animations, mixer }: any) {
         const state: Record<string, unknown> = {
             roughnessFromColor: applyRoughnessFromColor(scene),
         };
@@ -71,7 +82,14 @@ export default {
             world.background = null;
         }
 
-        // a plain stand-in for the engine's mirror water, with the same swell
+        // what the engine does with the fog settings the mod asks for
+        if (world.fog) {
+            world.fog.near = BAY.fog.near;
+            world.fog.far = BAY.fog.far;
+            world.fog.color = new Color(HAZE);
+        }
+
+        // a plain stand-in for the engine's mirror water
         const water = new Mesh(
             new PlaneGeometry(1, 1),
             new MeshStandardNodeMaterial({
@@ -84,7 +102,6 @@ export default {
         water.position.y = WATER_LEVEL;
         water.scale.set(1000, 1000, 1);
         world.add(water);
-        const swell = swellWater(water, HARBOUR_SWELL, 144);
 
         const colliders: any[] = [];
         for (const group of scene.children) {
@@ -93,33 +110,24 @@ export default {
                 (node: any) => node.material && colliders.push(node)
             );
         }
-        const mixer = { clipAction: () => ({ stop() {} }) } as any;
-        const undo = setupDrivableBoat({
+        setupHarbour({
             host,
             space: world,
             model: scene,
             colliders,
             mixer,
-            animations: [],
-            boatName: "Entry_Boat_pbr",
-            gateName: "Boat_Gate_Col",
+            animations,
+            water,
             waterLevel: WATER_LEVEL,
-            waves: HARBOUR_SWELL,
-            waterClock: swell.time,
-            rideHeight: 2.4,
-            helm: [5.5, -1.9, 0],
-            gangway: { minX: -5, maxX: 7, y: -0.3 },
-            berthMargin: 1.6,
-            limit: { x: 0, z: 0, radius: 430 },
-            chase: { distance: 34, height: 5 },
         });
-        state.boat = !!undo;
         boat = (window as any).__worldBoat ?? null;
+        state.boat = !!boat;
         return state;
     },
 
     onView(view: any, { camera }: { camera: any }) {
-        if (!boat || !frame) return;
+        if (!boat) return;
+        viewCamera = camera;
         if (view.boat) {
             if (!driving) {
                 boat.toggle();
@@ -135,7 +143,7 @@ export default {
             frame(1 / 60);
         }
         if (view.follow) {
-            const { distance = 34, height = 8, side = 0 } = view.follow;
+            const { distance = 14, height = 4, side = 0 } = view.follow;
             const { x, y, z, heading } = boat.state;
             const angle = heading + side;
             camera.position.set(
@@ -143,7 +151,9 @@ export default {
                 y + height,
                 z + Math.sin(angle) * distance
             );
-            camera.lookAt(x, y + 2, z);
+            camera.lookAt(x, y + (view.follow.lookUp ?? 1.5), z);
         }
+        // one more frame so the water is under this view's camera
+        frame(0);
     },
 };

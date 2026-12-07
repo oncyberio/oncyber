@@ -1543,7 +1543,9 @@ class Root extends Group {
 
         Scene.fog = null;
 
-         const background = space.background
+        // A world's own code may name one fog colour (features/worldMods);
+        // otherwise distant things fade to the world's background.
+        const background = space.scene?.fogColor ?? space.background
 
         if( opts.roomParameters?.fog?.enabled ) {
 
