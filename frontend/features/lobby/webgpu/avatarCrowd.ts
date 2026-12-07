@@ -22,10 +22,15 @@ import {
     uv,
     vec4,
 } from "three/tsl";
-import { figureAvatarOf } from "@features/procedural-avatar/catalogue";
+import {
+    figureAvatarOf,
+    summerKitOf,
+} from "@features/procedural-avatar/catalogue";
+import type { SummerKit } from "@features/procedural-avatar/summerKit";
 import { cloneNativeAvatarMaterial } from "./avatarMaterials";
 import {
     FIGURE_FAMILY_URL,
+    SUMMER_FAMILY_URL,
     avatarBytes,
     createAvatar,
     LOBBY_EMOTES,
@@ -41,6 +46,7 @@ import {
     readFiguresApart,
     readLooksOnce,
     readShadersLate,
+    readSummersApart,
 } from "../lobbyPreviewOptions";
 import type { CastStage } from "@features/procedural-avatar/figure/cast";
 import { compileInTurn } from "./compileInTurn";
@@ -52,6 +58,15 @@ import {
     type FigurePage,
     type FigureWearer,
 } from "./figureFamily";
+import {
+    SUMMER_LOOK_ATTRIBUTE,
+    configureSummerPaint,
+    createSummerCrowd,
+    createSummerLooks,
+    setSummerLook,
+    type SummerCrowd,
+    type SummerLooks,
+} from "./summerFamily";
 
 export const CROWD_PAGE_CAPACITY = 256;
 const CAPACITY = CROWD_PAGE_CAPACITY;
@@ -60,8 +75,11 @@ const PORTRAIT_TILE_SIZE = 128;
 const FADE_SECONDS = 0.18;
 const MAX_ATLAS_BYTES = 32 * 1024 * 1024;
 const toHalfFloat = THREE.DataUtils.toHalfFloat;
-/** Per-visitor floats: frames A/B, blend, portrait tile, reveal front/band. */
-const INSTANCE_STRIDE = 13;
+/**
+ * Per-visitor floats: frames A/B, blend, portrait tile, reveal front/band,
+ * and for a Summer-style visitor their row of the page's table of looks.
+ */
+const INSTANCE_STRIDE = 14;
 /** Reveal front far above anyone: the avatar draws in full. */
 const REVEAL_DONE = 1e5;
 
@@ -131,6 +149,8 @@ interface Page {
     disposed: boolean;
     /** For figure avatars: the cast that draws this page, in place of bands. */
     figures?: FigurePage;
+    /** For Summer-style avatars: each visitor's look, a row by their slot. */
+    looks?: SummerLooks;
 }
 interface PartAtlas {
     data: Uint16Array;
@@ -155,6 +175,11 @@ interface Model {
      * pages are casts.
      */
     family?: FigureFamily;
+    /**
+     * Set for the one model every Summer-style avatar is drawn from: see
+     * summerFamily.ts. Each page holds its visitors' looks.
+     */
+    summer?: SummerCrowd;
 }
 interface Entry {
     model?: Model;
@@ -312,6 +337,8 @@ export class LobbyAvatarCrowd {
     private eye = new THREE.Vector3();
     /** Whether figure avatars are drawn as one family: see `create`. */
     private figuresTogether = !readFiguresApart();
+    /** Whether Summer-style avatars are drawn as one family: see `create`. */
+    private summersTogether = !readSummersApart();
     /** How much of a pixel a figure's mesh may be off by: its own rule, unless told. */
     private figureDetail = readFigureDetail();
     private figureTriangles = readFigureTriangles();
@@ -395,7 +422,7 @@ export class LobbyAvatarCrowd {
     async create(url: string, options: Options = {}): Promise<LobbyAvatar> {
         if (this.disposed || options.signal?.aborted) throw cancelled();
         if (!this.enabled) return this.createLiveAvatar(url, options);
-        return this.createShared(url, options, this.figuresTogether);
+        return this.createShared(url, options, true);
     }
 
     private async createShared(
@@ -404,9 +431,17 @@ export class LobbyAvatarCrowd {
         together: boolean
     ): Promise<LobbyAvatar> {
         // Every figure avatar is drawn from one model, whatever its
-        // address describes: see figureFamily.ts.
-        const figure = together ? figureAvatarOf(url) : null;
-        const key = figure ? FIGURE_FAMILY_URL : url;
+        // address describes: see figureFamily.ts. So is every
+        // Summer-style avatar: see summerFamily.ts.
+        const figure =
+            together && this.figuresTogether ? figureAvatarOf(url) : null;
+        const summer =
+            together && this.summersTogether ? summerKitOf(url) : null;
+        const key = figure
+            ? FIGURE_FAMILY_URL
+            : summer
+            ? SUMMER_FAMILY_URL
+            : url;
         let entry = this.entries.get(key);
         if (!entry) {
             const owned: Entry = { refs: 0, promise: undefined };
@@ -443,7 +478,12 @@ export class LobbyAvatarCrowd {
                 if (this.disposed || model.disposed || options.signal?.aborted)
                     throw cancelled();
             }
-            const handle = this.addInstance(model, options, worn);
+            const handle = this.addInstance(
+                model,
+                options,
+                worn,
+                summer && url
+            );
             const dispose = handle.dispose;
             handle.dispose = () => {
                 if (handle.root.userData.lobbyDisposed) return;
@@ -455,10 +495,11 @@ export class LobbyAvatarCrowd {
         } catch (error) {
             release();
             if (this.disposed || options.signal?.aborted) throw cancelled();
-            if (figure) {
+            if (figure || summer) {
                 // Drawn as avatars from files are, then; and so are the
                 // rest if the family itself could not be made.
-                if (!model) this.figuresTogether = false;
+                if (!model && figure) this.figuresTogether = false;
+                if (!model && summer) this.summersTogether = false;
                 return this.createShared(url, options, false);
             }
             // Morphs, spring bones and nonstandard materials keep native behavior.
@@ -494,11 +535,13 @@ export class LobbyAvatarCrowd {
     ): Promise<Model> {
         const source = await createAvatar(url);
         const family = url === FIGURE_FAMILY_URL;
+        const summers = url === SUMMER_FAMILY_URL;
         if (
             this.disposed ||
             !source.bakeParts?.length ||
             !source.bakeClip ||
-            (family && !source.figure)
+            (family && !source.figure) ||
+            (summers && (!source.summer || source.bakeParts.length !== 1))
         ) {
             source.dispose();
             throw new Error("Avatar needs live animation");
@@ -538,10 +581,13 @@ export class LobbyAvatarCrowd {
             }
             // Fewer triangles for the far off: optional, so a failure here
             // only means everyone is drawn whole.
-            else
+            else {
+                // Every look is painted from these, as it is drawn.
+                if (summers) model.summer = createSummerCrowd(source.summer);
                 model.far = await createFarMesh(
                     source.bakeParts.map((part) => part.geometry)
                 ).catch(() => null);
+            }
             if (this.disposed || model.disposed) throw cancelled();
             await this.ensureClip(model, "IDLE");
             if (this.disposed) throw cancelled();
@@ -695,6 +741,7 @@ export class LobbyAvatarCrowd {
             disposed: false,
         };
         try {
+            if (model.summer) page.looks = createSummerLooks(CAPACITY);
             if (model.family) {
                 // A cast draws the page: no bands of its own.
                 page.figures = model.family.newPage();
@@ -763,6 +810,7 @@ export class LobbyAvatarCrowd {
         const blend = instanceAttribute(1, 6);
         const portrait = instanceAttribute(4, 7);
         const reveal = instanceAttribute(2, 11);
+        const look = instanceAttribute(1, 13);
         // On the page before it is filled, so a failure disposes what it made.
         page.bands.push(band);
         model.source.bakeParts.forEach((part, index) => {
@@ -783,6 +831,8 @@ export class LobbyAvatarCrowd {
             geometry.setAttribute("lobbyBlend", blend);
             geometry.setAttribute("lobbyPortrait", portrait);
             geometry.setAttribute("lobbyReveal", reveal);
+            if (model.summer)
+                geometry.setAttribute(SUMMER_LOOK_ATTRIBUTE, look);
             const material = (
                 part.isPfp
                     ? new THREE.MeshBasicNodeMaterial({
@@ -806,6 +856,8 @@ export class LobbyAvatarCrowd {
                 part.boneCount
             );
             configureCrowdReveal(material);
+            if (model.summer)
+                configureSummerPaint(material, model.summer, page.looks);
             const mesh = new THREE.InstancedMesh(geometry, material, CAPACITY);
             mesh.name = far
                 ? "lobby-instanced-avatar-far"
@@ -950,7 +1002,9 @@ export class LobbyAvatarCrowd {
     private addInstance(
         model: Model,
         options: Options,
-        worn?: Worn
+        worn?: Worn,
+        /** A Summer-style avatar's address, when the model is their family. */
+        summerUrl?: string
     ): LobbyAvatar {
         const page = this.pageWithRoom(model);
         // A figure avatar joins its page's cast before anything else is
@@ -961,6 +1015,11 @@ export class LobbyAvatarCrowd {
         };
         let slot = 0;
         while (page.slots.has(slot)) slot++;
+        // A Summer-style visitor's look is their row of the page's table.
+        const kit: SummerKit | null =
+            page.looks && summerUrl ? summerKitOf(summerUrl) : null;
+        if (page.looks && !kit) throw new Error("No Summer-style look");
+        if (kit) setSummerLook(page.looks, slot, kit);
         page.slots.add(slot);
         const root = new THREE.Group();
         root.name = "oncyber-lobby-avatar-instance";
@@ -1062,10 +1121,24 @@ export class LobbyAvatarCrowd {
             instance.currentTime = 0;
             instance.fade = 0;
         };
-        return {
+        const handle: LobbyAvatar = {
             root,
             height,
-            sourceUrl: worn ? worn.url : model.source.sourceUrl,
+            sourceUrl: worn
+                ? worn.url
+                : kit
+                ? summerUrl
+                : model.source.sourceUrl,
+            // Another Summer-style look is another row: nothing to load.
+            restyle: kit
+                ? (url) => {
+                      const next = summerKitOf(url);
+                      if (!next || instance.disposed) return false;
+                      setSummerLook(page.looks, slot, next);
+                      handle.sourceUrl = url;
+                      return true;
+                  }
+                : undefined,
             update: (dt, animation, motion) => {
                 if (instance.disposed) return;
                 const step = Math.max(
@@ -1181,6 +1254,7 @@ export class LobbyAvatarCrowd {
                 }
             },
         };
+        return handle;
     }
 
     /**
@@ -1224,7 +1298,13 @@ export class LobbyAvatarCrowd {
                 model.atlases.reduce(
                     (n, atlas) => n + atlas.data.byteLength,
                     0
-                ) + (model.family?.bytes ?? 0);
+                ) +
+                (model.family?.bytes ?? 0) +
+                (model.summer?.bytes ?? 0) +
+                model.pages.reduce(
+                    (n, page) => n + (page.looks?.table.byteLength ?? 0),
+                    0
+                );
             for (const page of model.pages) {
                 this.stats.crowdPages++;
                 if (page.figures) {
@@ -1351,6 +1431,7 @@ export class LobbyAvatarCrowd {
                     );
                     write(offset + 11, front);
                     write(offset + 12, band);
+                    write(offset + 13, instance.slot);
                     const elements = instance.root.matrixWorld.elements;
                     for (let element = 0; element < 16; element++) {
                         const value = Math.fround(elements[element]);
@@ -1479,6 +1560,7 @@ export class LobbyAvatarCrowd {
             mesh.dispose();
         }
         page.texture.dispose();
+        page.looks?.texture.dispose();
     }
 
     private disposeModel(model: Model) {
@@ -1488,6 +1570,7 @@ export class LobbyAvatarCrowd {
         model.pages.length = 0;
         model.atlases.forEach((atlas) => atlas.texture.dispose());
         model.family?.dispose();
+        model.summer?.dispose();
         model.source.dispose();
     }
 

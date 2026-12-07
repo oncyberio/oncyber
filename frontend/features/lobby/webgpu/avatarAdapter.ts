@@ -40,6 +40,7 @@ import {
     SUMMER_MODEL_URL,
     type SummerKit,
 } from "@features/procedural-avatar/summerKit";
+import type { SummerKitData } from "@features/procedural-avatar/summer/kit";
 import * as THREE from "three/webgpu";
 import { VRMLoaderPlugin } from "@pixiv/three-vrm";
 import { disposeAvatarGraph } from "./avatarResources";
@@ -89,6 +90,14 @@ export interface LobbyAvatarBakePart {
     material: THREE.Material;
     boneCount: number;
     isPfp: boolean;
+}
+
+/** What a crowd needs to paint Summer-style avatars: see summerFamily.ts. */
+export interface LobbySummerFamily {
+    data: SummerKitData;
+    /** The kit's map and Summer's own picture, RGBA. */
+    map: ArrayLike<number>;
+    original: ArrayLike<number>;
 }
 
 export interface LobbyBakedClip {
@@ -141,6 +150,12 @@ export interface LobbyAvatar {
      * drawn from (`FIGURE_FAMILY_URL`): see figureFamily.ts.
      */
     figure?: unknown;
+    /**
+     * The kit and Summer's own picture, if it is the one every
+     * Summer-style avatar is drawn from (`SUMMER_FAMILY_URL`): see
+     * summerFamily.ts.
+     */
+    summer?: LobbySummerFamily;
     /** Release CPU samples once a renderer has packed its own GPU atlas. */
     releaseBakedClip?: (animation: string | number, fps?: number) => void;
     bakeClip?: (
@@ -171,6 +186,8 @@ interface ModernVRM {
     update(delta: number): void;
     /** A figure avatar's figure: see buildFigureAvatar. */
     figure?: unknown;
+    /** What a crowd draws every Summer-style avatar with: see buildSummerFamily. */
+    summer?: LobbySummerFamily;
     /**
      * How much taller than avatars are made a figure avatar stands: this
      * one of its character's own height (figure/vary.ts). 1 if left out.
@@ -560,6 +577,38 @@ async function buildSummerAvatar(kit: SummerKit): Promise<ModernVRM> {
     }
 }
 
+/**
+ * Not an avatar anyone wears: Summer's model with every piece any
+ * Summer-style avatar can show, as a crowd needs it to draw them all as
+ * one (summerFamily.ts says how).
+ */
+export const SUMMER_FAMILY_URL = "/avatars/procedural/@summers";
+
+async function buildSummerFamily(): Promise<ModernVRM> {
+    const [{ openSummer }, { summerFamilyGeometry }, vrm] = await Promise.all([
+        import("@features/procedural-avatar/summer/wear"),
+        import("@features/procedural-avatar/summer/family"),
+        parseAvatarFile(SUMMER_MODEL_URL),
+    ]);
+    try {
+        const { data, map, mesh, head, original } = await openSummer(vrm.scene);
+        const source = mesh.geometry;
+        mesh.geometry = summerFamilyGeometry(source, data, head);
+        source.dispose();
+        // Its picture is painted from the bytes read: no copy on the card.
+        const material = mesh.material as THREE.MeshBasicMaterial;
+        const picture = material.map;
+        material.map = null;
+        picture?.dispose();
+        (picture?.image as { close?: () => void } | undefined)?.close?.();
+        vrm.summer = { data, map, original };
+        return vrm;
+    } catch (error) {
+        disposeAvatarGraph(vrm.scene);
+        throw error;
+    }
+}
+
 async function parseAvatar(url: string): Promise<LobbyAvatar> {
     const generated = proceduralAvatarId(url);
     const figure = figureAvatarOf(url);
@@ -567,6 +616,8 @@ async function parseAvatar(url: string): Promise<LobbyAvatar> {
     const [vrm, basics] = await Promise.all([
         figure || url === FIGURE_FAMILY_URL
             ? buildFigureAvatar(figure)
+            : url === SUMMER_FAMILY_URL
+            ? buildSummerFamily()
             : summer
             ? buildSummerAvatar(summer)
             : generated
@@ -1266,6 +1317,7 @@ async function parseAvatar(url: string): Promise<LobbyAvatar> {
         sourceUrl: url,
         bakeParts,
         figure: url === FIGURE_FAMILY_URL ? vrm.figure : undefined,
+        summer: url === SUMMER_FAMILY_URL ? vrm.summer : undefined,
         restyle:
             vrm.restyle && url !== FIGURE_FAMILY_URL
                 ? (next) => {
@@ -1426,7 +1478,11 @@ async function parseWithFallback(url: string) {
         return await parseAvatar(url);
     } catch (error) {
         // Nothing else can stand in for the figure avatars' own figure.
-        if (url === LOCAL_FALLBACK_AVATAR_URL || url === FIGURE_FAMILY_URL)
+        if (
+            url === LOCAL_FALLBACK_AVATAR_URL ||
+            url === FIGURE_FAMILY_URL ||
+            url === SUMMER_FAMILY_URL
+        )
             throw error;
         return parseAvatar(LOCAL_FALLBACK_AVATAR_URL);
     }

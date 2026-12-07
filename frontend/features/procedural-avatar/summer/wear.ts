@@ -142,6 +142,48 @@ function meshOf(scene: THREE.Object3D) {
 }
 
 /**
+ * Where a ray's corner is in a blaze: as far again past the head, and
+ * then some (`BLAZE` times as far), in the mesh's own space.
+ */
+export function blazed(x: number, y: number, data: SummerKitData) {
+    const { centre, radius } = data.head;
+    const dx = x - centre[0];
+    const dy = y - centre[1];
+    const out = Math.hypot(dx, dy);
+    if (out <= radius) return [x, y];
+    const to = radius + (out - radius) * BLAZE;
+    return [centre[0] + (dx / out) * to, centre[1] + (dy / out) * to];
+}
+
+/**
+ * What making anything of Summer's model (as the lobby's loader reads it)
+ * needs: the kit, its one mesh, its head bone's place in the skeleton,
+ * and its own picture as its file has it.
+ */
+export async function openSummer(scene: THREE.Object3D) {
+    const { data, map } = await loadSummerKit();
+    const mesh = meshOf(scene);
+    const material = mesh.material as THREE.MeshBasicMaterial;
+    const picture = material.map;
+    if (!picture?.image) throw new Error("Summer's model has no picture");
+    // Every Summer model's picture is the same: read once a page.
+    if (!reading) {
+        reading = pixelsOf(picture.image);
+        reading.catch(() => {
+            reading = null;
+        });
+    }
+    const original = await reading;
+    if (original.length !== map.length)
+        throw new Error("Summer's picture is not the one its kit was made for");
+    const head = mesh.skeleton.bones.findIndex((bone) =>
+        /Head$/.test(bone.name)
+    );
+    if (head < 0) throw new Error("Summer's model has no head bone");
+    return { data, map, mesh, head, original };
+}
+
+/**
  * Summer's mesh as a kit shapes it: rays and shades left, moved or made,
  * shoes painted from the map's strip. `source` is Summer's own geometry,
  * which is left as it is.
@@ -205,16 +247,8 @@ export function shapeSummer(
                 const v = index[t * 3 + k];
                 if (moved.has(v)) continue;
                 moved.add(v);
-                const dx = at.getX(v) - centre[0];
-                const dy = at.getY(v) - centre[1];
-                const out = Math.hypot(dx, dy);
-                if (out <= radius) continue;
-                const to = radius + (out - radius) * BLAZE;
-                at.setXY(
-                    v,
-                    centre[0] + (dx / out) * to,
-                    centre[1] + (dy / out) * to
-                );
+                const [x, y] = blazed(at.getX(v), at.getY(v), data);
+                at.setXY(v, x, y);
             }
         }
     }
@@ -273,25 +307,9 @@ export async function wearSummerKit(
     scene: THREE.Object3D,
     kit: SummerKit
 ): Promise<(next: SummerKit) => boolean> {
-    const { data, map } = await loadSummerKit();
-    const mesh = meshOf(scene);
+    const { data, map, mesh, head, original } = await openSummer(scene);
     const material = mesh.material as THREE.MeshBasicMaterial;
     const picture = material.map;
-    if (!picture?.image) throw new Error("Summer's model has no picture");
-    // Every Summer model's picture is the same: read once a page.
-    if (!reading) {
-        reading = pixelsOf(picture.image);
-        reading.catch(() => {
-            reading = null;
-        });
-    }
-    const original = await reading;
-    if (original.length !== map.length)
-        throw new Error("Summer's picture is not the one its kit was made for");
-    const head = mesh.skeleton.bones.findIndex((bone) =>
-        /Head$/.test(bone.name)
-    );
-    if (head < 0) throw new Error("Summer's model has no head bone");
     const source = mesh.geometry;
     mesh.geometry = shapeSummer(source, data, kit, head);
     source.dispose();

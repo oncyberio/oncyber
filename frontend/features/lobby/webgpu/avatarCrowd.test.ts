@@ -14,6 +14,7 @@ import {
 
 jest.mock("./avatarAdapter", () => ({
     createAvatar: jest.fn(),
+    SUMMER_FAMILY_URL: "/avatars/procedural/@summers",
     LOBBY_EMOTES: [{ name: "WAVING" }, { name: "SITTALKING" }],
 }));
 
@@ -623,7 +624,8 @@ test("all per-visitor shader fields share one vertex buffer within WebGPU's port
     );
     expect(new Set(fields.map((field) => field.data)).size).toBe(1);
     expect(fields.map((field) => field.offset)).toEqual([0, 3, 6, 7, 11]);
-    expect(fields[0].data.stride).toBe(13);
+    // The fourteenth is a Summer-style visitor's row of looks.
+    expect(fields[0].data.stride).toBe(14);
     expect(fields[0].data).toBeInstanceOf(THREE.InstancedInterleavedBuffer);
     expect(
         (fields[0].data as THREE.InstancedInterleavedBuffer).meshPerAttribute
@@ -632,6 +634,50 @@ test("all per-visitor shader fields share one vertex buffer within WebGPU's port
     crowd.flush(camera);
     expect(fields[0].data.version).toBe(before + 1);
     expect(fields[2].getX(0)).toBe(1);
+});
+
+test("Summer-style visitors in different kits share one model and one draw, a row of looks each", async () => {
+    const SUMMERS = "/avatars/procedural/@summers";
+    (createAvatar as jest.Mock).mockImplementation(async (url: string) => {
+        const source = makeSource(url);
+        if (url !== SUMMERS) return source;
+        source.bakeParts = source.bakeParts.slice(0, 1);
+        source.bakeClip.mockImplementation(async (name: string) =>
+            makeClip(name, [2])
+        );
+        source.summer = {
+            data: { size: 4 } as any,
+            map: new Uint8Array(64),
+            original: new Uint8Array(64),
+        };
+        return source;
+    });
+    const kit = (code: string) => `/avatars/procedural/summer?kit=${code}`;
+    const sun = kit("1.0.0.0.0.0.0.0.12.8.9.13.8.15.15.12");
+    const blaze = kit("1.2.2.0.1.0.1.2.15.15.15.12.2.15.3.15");
+    const a = await crowd.create(sun);
+    const b = await crowd.create(blaze);
+    place(a);
+    place(b, 1);
+    crowd.flush(camera);
+    expect(createAvatar).toHaveBeenCalledTimes(1);
+    expect((createAvatar as jest.Mock).mock.calls[0][0]).toBe(SUMMERS);
+    expect(crowd.stats).toMatchObject({
+        instances: 2,
+        visible: 2,
+        models: 1,
+        batches: 1,
+    });
+    expect([a.sourceUrl, b.sourceUrl]).toEqual([sun, blaze]);
+    const looks = firstModel().pages[0].looks.table as Float32Array;
+    const row = (n: number) => Array.from(looks.subarray(n * 64, n * 64 + 64));
+    expect(row(0)).not.toEqual(row(1));
+    // Another look is another row: nothing loaded, the same visitor.
+    expect(a.restyle(blaze)).toBe(true);
+    expect(row(0)).toEqual(row(1));
+    expect(a.sourceUrl).toBe(blaze);
+    expect(a.restyle(URL)).toBe(false);
+    expect(createAvatar).toHaveBeenCalledTimes(1);
 });
 
 test("the GPU batch preserves its source avatar's authored body texture and color", async () => {

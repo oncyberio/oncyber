@@ -1075,10 +1075,10 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     )
                         return;
                     // The same avatar but for colours or height (one made
-                    // with the sliders, as they move): changed in place,
-                    // with nothing loaded and nothing hidden.
+                    // with the sliders, as they move, or a Summer-style
+                    // visitor's new colours): changed in place, with
+                    // nothing loaded and nothing hidden, where it can be.
                     const tweak =
-                        local &&
                         isCustomAvatar(visitor.url) &&
                         isCustomAvatar(url) &&
                         visitor.scale === scale &&

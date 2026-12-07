@@ -522,10 +522,31 @@ flat shapes in front of the face, skinned to the head
 change of head, shades or marks builds it again.
 
 It costs what Summer does: one draw, a 1024² picture (4 MB on the card), and
-2,400 to 2,800 triangles against Summer's 2,756. Every visitor with a
-different kit is a model of their own in the crowd, as for an uploaded
-avatar. Spaces show Summer in its place (`spaceAvatarId` in
-`catalogue.ts`).
+2,400 to 2,800 triangles against Summer's 2,756. Spaces show Summer in its
+place (`spaceAvatarId` in `catalogue.ts`).
+
+In the lobby's crowd every Summer-style visitor is drawn from one model,
+whatever they wear (`procedural-avatar/summer/family.ts`,
+`lobby/webgpu/summerFamily.ts`), so a room of them in a hundred kits costs
+about what a hundred Summers do. The model is Summer's mesh with every piece
+any kit shows: each set of rays (a blaze's again, reaching further), Summer's
+shades, and the shades and marks made for each other choice. A visitor is a
+row of their page's table of looks: which pieces show, and a colour for each
+part. What they do not show is drawn as nothing, and the picture is painted
+as it is drawn, from the kit and Summer's own picture, which the whole crowd
+shares. Against a model a kit: one model and one set of baked poses for
+everyone; one draw near and one far for up to 256 visitors (each kit drew
+its own); 8 MB of pictures on the card for the crowd, and 64 kB of looks a
+page, where each kit took 4 MB; no picture to read or paint when someone
+arrives, and a change of colour or parts is a new row, made at once. The model
+is 3,770 triangles on 5,162 vertices (Summer's 2,756 triangles, a blaze's
+rays again, and the made pieces), of which only what a visitor's kit shows
+is drawn: the same triangles as before, with every vertex still moved. Far
+off it is 1,788. Each pixel reads 17 texels where a picture of one's own
+reads one. A blaze keeps Summer's height in the crowd, where a model of its
+own is made a little smaller to fit its longer rays. `?summers=apart` draws
+them the old way, a model a kit, for a visit, to compare. Neither has been
+timed on a phone.
 
 A variation is a person of the character (`figure/vary.ts`,
 `variedFigure`): the same face and hair, with a complexion, a body and a

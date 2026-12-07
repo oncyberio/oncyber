@@ -2,6 +2,7 @@
 import {
     readFigureDetail,
     readFiguresApart,
+    readSummersApart,
     readGaitFeel,
     readLooksOnce,
     readPacedGaits,
@@ -83,6 +84,14 @@ test("a link can make the keyboard walk", () => {
     expect(readWalkingVisit()).toBe(false);
     history.replaceState(null, "", "/?pace=walk");
     expect(readWalkingVisit()).toBe(true);
+});
+
+test("Summer-style avatars are one crowd unless a visit asks", () => {
+    history.replaceState(null, "", "/");
+    expect(readSummersApart()).toBe(false);
+    history.replaceState(null, "", "/?summers=apart");
+    expect(readSummersApart()).toBe(true);
+    history.replaceState(null, "", "/");
 });
 
 test("figure avatars are one crowd, at their own rule, unless a visit asks", () => {

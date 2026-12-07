@@ -126,6 +126,16 @@ export function readPacedGaits(): PacedGaits {
 export const readFiguresApart = () => readPreviewOption("figures") === "apart";
 
 /**
+ * How Summer-style avatars are drawn, while the two ways are compared.
+ * For one visit:
+ *
+ *   ?summers=apart   each look a crowd of its own, with a picture of its
+ *                    own; left out, every Summer-style avatar is drawn in
+ *                    one crowd (see webgpu/summerFamily.ts)
+ */
+export const readSummersApart = () => readPreviewOption("summers") === "apart";
+
+/**
  * When the card compiles what figure avatars are drawn with, while the two
  * are timed. For one visit:
  *
