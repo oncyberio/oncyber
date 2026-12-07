@@ -1,4 +1,4 @@
-import { writeVrm } from "./vrm";
+import { keepUsed, writeVrm } from "./vrm";
 import type { VrmInput } from "./vrm";
 
 function read(bytes: Uint8Array) {
@@ -119,5 +119,37 @@ describe("writeVrm", () => {
         expect(
             compact.bufferViews[compact.accessors[small].bufferView].byteStride
         ).toBe(4);
+    });
+
+    it("tints a material, and writes a mesh with no expressions", () => {
+        const still = input();
+        delete still.meshes[0].targets;
+        still.expressions = [];
+        still.materials[0].tint = [0.5, 0.25, 0.1];
+        const { json } = read(writeVrm(still));
+        expect(json.materials[0].pbrMetallicRoughness.baseColorFactor).toEqual([
+            0.5, 0.25, 0.1, 1,
+        ]);
+        expect(json.meshes[0].primitives[0].targets).toBeUndefined();
+        expect(json.extensions.VRMC_vrm.expressions.preset).toEqual({});
+    });
+});
+
+describe("keepUsed", () => {
+    it("drops the vertices no triangle uses", () => {
+        const mesh = input().meshes[0];
+        const more = keepUsed({
+            ...mesh,
+            position: new Float32Array([9, 9, 9, ...mesh.position]),
+            normal: new Float32Array([1, 0, 0, ...mesh.normal]),
+            uv: new Float32Array([0.5, 0.5, ...mesh.uv]),
+            joints: new Uint8Array([1, 0, 0, 0, ...mesh.joints]),
+            weights: new Float32Array([1, 0, 0, 0, ...mesh.weights]),
+            index: new Uint32Array([3, 1, 2]),
+        });
+        expect([...more.index]).toEqual([0, 1, 2]);
+        expect([...more.position]).toEqual([0, 1, 0, 0, 0, 0, 1, 0, 0]);
+        expect([...more.uv]).toEqual([0, 1, 0, 0, 1, 0]);
+        expect(more.weights.length).toBe(12);
     });
 });

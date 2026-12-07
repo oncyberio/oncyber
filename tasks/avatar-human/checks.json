@@ -202,5 +202,137 @@
             "sad": 1
         },
         "lookAt": [0.6, 1.6, 2]
+    },
+    {
+        "name": "ada_light_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/ada.light.vrm",
+        "view": "face"
+    },
+    {
+        "name": "ada_light_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/ada.light.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [0, 0, -72],
+            "rightUpperArm": [0, 0, 72],
+            "leftLowerArm": [0, -12, 0],
+            "rightLowerArm": [0, 12, 0]
+        }
+    },
+    {
+        "name": "kofi_light_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/kofi.light.vrm",
+        "view": "face"
+    },
+    {
+        "name": "kofi_light_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/kofi.light.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [25, 0, -70],
+            "rightUpperArm": [-25, 0, 70],
+            "leftLowerArm": [0, -35, 0],
+            "rightLowerArm": [0, 25, 0],
+            "leftUpperLeg": [-28, 0, 0],
+            "rightUpperLeg": [22, 0, 0],
+            "leftLowerLeg": [20, 0, 0],
+            "rightLowerLeg": [38, 0, 0],
+            "spine": [4, -6, 0],
+            "head": [0, 10, 0]
+        }
+    },
+    {
+        "name": "mei_light_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/mei.light.vrm",
+        "view": "face"
+    },
+    {
+        "name": "mei_light_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/mei.light.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [0, 0, -72],
+            "rightUpperArm": [0, 0, 72],
+            "leftLowerArm": [0, -12, 0],
+            "rightLowerArm": [0, 12, 0]
+        }
+    },
+    {
+        "name": "omar_light_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/omar.light.vrm",
+        "view": "face"
+    },
+    {
+        "name": "omar_light_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/omar.light.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [0, 0, -72],
+            "rightUpperArm": [0, 0, 72],
+            "leftLowerArm": [0, -12, 0],
+            "rightLowerArm": [0, 12, 0]
+        }
+    },
+    {
+        "name": "zuri_light_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/zuri.light.vrm",
+        "view": "face"
+    },
+    {
+        "name": "zuri_light_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/zuri.light.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [25, 0, -70],
+            "rightUpperArm": [-25, 0, 70],
+            "leftLowerArm": [0, -35, 0],
+            "rightLowerArm": [0, 25, 0],
+            "leftUpperLeg": [-28, 0, 0],
+            "rightUpperLeg": [22, 0, 0],
+            "leftLowerLeg": [20, 0, 0],
+            "rightLowerLeg": [38, 0, 0],
+            "spine": [4, -6, 0],
+            "head": [0, 10, 0]
+        }
+    },
+    {
+        "name": "finn_light_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/finn.light.vrm",
+        "view": "face"
+    },
+    {
+        "name": "finn_light_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/finn.light.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [0, 0, -72],
+            "rightUpperArm": [0, 0, 72],
+            "leftLowerArm": [0, -12, 0],
+            "rightLowerArm": [0, 12, 0]
+        }
     }
 ]

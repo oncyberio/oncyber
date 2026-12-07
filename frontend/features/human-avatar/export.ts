@@ -16,7 +16,7 @@ import { placeJoints, shapePerson } from "./person";
 import type { PersonData } from "./person";
 import { SKIN_DEFAULT } from "./tone";
 import type { SkinLook } from "./tone";
-import { writeVrm } from "./vrm";
+import { keepUsed, writeVrm } from "./vrm";
 import type { VrmImage, VrmInput, VrmMesh, VrmTarget } from "./vrm";
 
 export interface AvatarLook {
@@ -34,7 +34,28 @@ export interface AvatarLook {
     stature?: number;
     /** The pictures' side in texels. */
     size?: number;
+    /**
+     * A light version to draw in numbers: no expressions, no inside of
+     * the mouth, no lashes, coarser hair, and the skin thinned to about
+     * so many triangles.
+     */
+    light?: { triangles: number; thin: Thin };
 }
+
+/**
+ * A mesh simplifier: fewer triangles over the same vertices, as a new
+ * list of corners. It leaves open edges as they are, so that parts
+ * thinned apart still meet.
+ */
+export type Thin = (
+    mesh: {
+        position: Float32Array;
+        normal: Float32Array;
+        uv: Float32Array;
+        index: Uint32Array;
+    },
+    triangles: number
+) => Uint32Array;
 
 /** Packs a picture's texels into a file's bytes (JPEG or PNG). */
 export type Encode = (
@@ -134,6 +155,8 @@ export async function avatarParts(
     const drawn: number[] = [];
     for (const group of data.meta.groups) {
         if (group.name.startsWith("M_Iris")) continue;
+        // A light version never opens its mouth.
+        if (look.light && /Teeth|Gums/.test(group.name)) continue;
         for (let i = group.start; i < group.start + group.count; i++)
             drawn.push(data.index[i]);
     }
@@ -145,7 +168,8 @@ export async function avatarParts(
             from.push(r);
         }
     const lashes = maps.lashes;
-    const lashCount = lashes.position.length / 3;
+    const lashCount = look.light ? 0 : lashes.position.length / 3;
+    const lashIndex = look.light ? [] : lashes.index;
     const count = from.length + lashCount * 2;
     const position = new Float32Array(count * 3);
     const normal = new Float32Array(count * 3);
@@ -178,18 +202,50 @@ export async function avatarParts(
             joints[i * 4] = headJoint;
             weights[i * 4] = 1;
         }
-    const index = new Uint32Array(drawn.length + lashes.index.length * 2);
+    const index = new Uint32Array(drawn.length + lashIndex.length * 2);
     drawn.forEach((r, i) => (index[i] = remap[r]));
-    for (let i = 0; i < lashes.index.length; i += 3) {
+    for (let i = 0; i < lashIndex.length; i += 3) {
         const o = drawn.length + i * 2;
-        const a = from.length + lashes.index[i];
-        const b = from.length + lashes.index[i + 1];
-        const c = from.length + lashes.index[i + 2];
+        const a = from.length + lashIndex[i];
+        const b = from.length + lashIndex[i + 1];
+        const c = from.length + lashIndex[i + 2];
         index.set([a, b, c, a + lashCount, c + lashCount, b + lashCount], o);
+    }
+    let drawnMesh: VrmMesh = {
+        name: "Body",
+        position,
+        normal,
+        uv,
+        joints,
+        weights,
+        index,
+        material: 0,
+    };
+    if (look.light) {
+        // The face keeps close to half the triangles; thinned apart, the
+        // two meet along the neck, whose edge both leave as it is.
+        const { thin, triangles } = look.light;
+        const sides: number[][] = [[], []];
+        for (let i = 0; i < index.length; i += 3) {
+            const corners = [index[i], index[i + 1], index[i + 2]];
+            const onHead = corners.every((v) => data.src[from[v]] < data.nHead);
+            sides[onHead ? 0 : 1].push(...corners);
+        }
+        const kept = sides.map((side, k) =>
+            thin(
+                { position, normal, uv, index: Uint32Array.from(side) },
+                Math.round(triangles * (k ? 0.55 : 0.45))
+            )
+        );
+        const all = new Uint32Array(kept[0].length + kept[1].length);
+        all.set(kept[0]);
+        all.set(kept[1], kept[0].length);
+        drawnMesh = keepUsed({ ...drawnMesh, index: all });
     }
 
     // Expressions: where the face goes, as the vertices that move.
-    const targets: VrmTarget[] = data.expressions.names.map((name) => {
+    const names = look.light ? [] : data.expressions.names;
+    const targets: VrmTarget[] = names.map((name) => {
         const shaped = stand(
             dress(shapePerson(data, head, body, { [name]: 1 }))
         );
@@ -248,26 +304,19 @@ export async function avatarParts(
         };
     });
 
-    const meshes: VrmMesh[] = [
-        {
-            name: "Body",
-            position,
-            normal,
-            uv,
-            joints,
-            weights,
-            index,
-            material: 0,
-            targets,
-        },
-    ];
+    if (targets.length) drawnMesh.targets = targets;
+    const meshes: VrmMesh[] = [drawnMesh];
     const images: VrmImage[] = [
         await encode(baked.colour, size, size, "colour"),
         await encode(baked.normal, size, size, "normal"),
-        await encode(baked.rough, size, size, "rough"),
     ];
+    // Drawn in numbers, a person is lit plainly: one roughness will do.
+    if (!look.light)
+        images.push(await encode(baked.rough, size, size, "rough"));
     const materials: VrmInput["materials"] = [
-        { name: "Body", colour: 0, normal: 1, rough: 2 },
+        look.light
+            ? { name: "Body", colour: 0, normal: 1, roughness: 0.62 }
+            : { name: "Body", colour: 0, normal: 1, rough: 2 },
     ];
     let hairTriangles = 0;
     if (look.hair) {
@@ -276,7 +325,7 @@ export async function avatarParts(
             p,
             n,
             maps.hairs,
-            look.hair,
+            look.light ? { ...look.hair, detail: 0.3 } : look.hair,
             look.seed ?? 1
         );
         const vertices = hair.position.length / 3;
@@ -288,22 +337,48 @@ export async function avatarParts(
             hairJoints.set(data.skinJoints.subarray(s * 4, s * 4 + 4), v * 4);
             hairWeights.set(data.skinWeights.subarray(s * 4, s * 4 + 4), v * 4);
         }
-        // The pictures are grey; the hair's colour comes with each vertex.
-        const tint = skin.hair.map((c) => Math.min(1, c * 1.7));
-        const colour = new Float32Array(hair.colour);
-        for (let v = 0; v < vertices; v++)
-            for (let c = 0; c < 3; c++) colour[v * 4 + c] *= tint[c];
-        meshes.push({
+        // The pictures are grey. The hair's colour is the material's, so
+        // it holds where vertex colours are not read; those carry each
+        // hair's shade and height, and a light version goes without.
+        const tint = skin.hair.map((c) => Math.min(1, c * 1.7)) as [
+            number,
+            number,
+            number
+        ];
+        let hairMesh: VrmMesh = {
             name: "Hair",
             position: hair.position.map((x) => x * 0.01),
             normal: hair.normal,
             uv: hair.uv,
-            colour,
+            colour: look.light ? undefined : hair.colour,
             joints: hairJoints,
             weights: hairWeights,
             index: hair.index,
             material: 1,
-        });
+        };
+        if (look.light && hair.kind === "fur") {
+            // Every copy of the scalp is thinned the same way. Without a
+            // height to each hair the copies end in a hard edge, so they
+            // stop short of the hairline and leave it to the painted skin.
+            const each = hair.index.length / hair.layers;
+            const full = (v: number) => maps.hairs[hair.root[v] * 4 + 3] > 0.62;
+            const inner: number[] = [];
+            for (let i = 0; i < each; i += 3) {
+                const corners = [...hair.index.subarray(i, i + 3)];
+                if (corners.every(full)) inner.push(...corners);
+            }
+            const one = look.light.thin(
+                { ...hairMesh, index: Uint32Array.from(inner) },
+                Math.round(look.light.triangles * 0.08)
+            );
+            const all = new Uint32Array(one.length * hair.layers);
+            for (let l = 0; l < hair.layers; l++)
+                for (let k = 0; k < one.length; k++)
+                    all[l * one.length + k] =
+                        one[k] + (l * vertices) / hair.layers;
+            hairMesh = keepUsed({ ...hairMesh, index: all });
+        }
+        meshes.push(hairMesh);
         if (hair.kind === "fur")
             images.push({
                 ...(await encode(bakeFur(!!look.hair.curly), 256, 256, "hair")),
@@ -312,21 +387,22 @@ export async function avatarParts(
         else images.push(await encode(bakeLocks(), 512, 256, "hair"));
         materials.push({
             name: "Hair",
-            colour: 3,
+            colour: images.length - 1,
+            tint,
             roughness: hair.kind === "fur" ? 0.9 : 0.72,
             doubleSided: hair.kind === "locks",
             cutout: 0.5,
         });
-        hairTriangles = hair.index.length / 3;
+        hairTriangles = hairMesh.index.length / 3;
     }
 
     // The format's expression names; "blink" closes both eyes.
-    const expressions = data.expressions.names.map((name, target) => ({
+    const expressions = names.map((name, target) => ({
         name,
         binds: [{ mesh: 0, target, weight: 1 }],
     }));
-    const left = data.expressions.names.indexOf("blinkLeft");
-    const right = data.expressions.names.indexOf("blinkRight");
+    const left = names.indexOf("blinkLeft");
+    const right = names.indexOf("blinkRight");
     if (left >= 0 && right >= 0)
         expressions.push({
             name: "blink",
@@ -366,7 +442,7 @@ export async function avatarParts(
     return {
         input,
         baked,
-        triangles: index.length / 3,
+        triangles: drawnMesh.index.length / 3,
         hairTriangles,
     };
 }

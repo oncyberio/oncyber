@@ -54,6 +54,8 @@ export interface VrmMaterial {
     doubleSided?: boolean;
     /** Texels less solid than this are not drawn. */
     cutout?: number;
+    /** A colour the picture is multiplied by. */
+    tint?: [number, number, number];
 }
 
 export interface VrmExpression {
@@ -102,6 +104,39 @@ function pad4(data: Int8Array): Int8Array {
 }
 
 const within = (uv: Float32Array) => uv.every((c) => c >= 0 && c <= 1);
+
+/** A mesh without the vertices no triangle uses. */
+export function keepUsed(mesh: VrmMesh): VrmMesh {
+    const count = mesh.position.length / 3;
+    const to = new Int32Array(count).fill(-1);
+    const from: number[] = [];
+    const index = mesh.index.map((v) => {
+        if (to[v] < 0) {
+            to[v] = from.length;
+            from.push(v);
+        }
+        return to[v];
+    });
+    const pick = <T extends Float32Array | Uint8Array>(
+        all: T,
+        size: number
+    ) => {
+        const out = all.slice(0, from.length * size) as T;
+        from.forEach((v, i) =>
+            out.set(all.subarray(v * size, v * size + size), i * size)
+        );
+        return out;
+    };
+    return {
+        ...mesh,
+        position: pick(mesh.position, 3),
+        normal: pick(mesh.normal, 3),
+        uv: pick(mesh.uv, 2),
+        joints: pick(mesh.joints, 4),
+        weights: pick(mesh.weights, 4),
+        index,
+    };
+}
 
 export function writeVrm(input: VrmInput): Uint8Array {
     const chunks: Uint8Array[] = [];
@@ -398,6 +433,7 @@ export function writeVrm(input: VrmInput): Uint8Array {
                 index: m.rough,
             };
         if (m.normal !== undefined) out.normalTexture = { index: m.normal };
+        if (m.tint) out.pbrMetallicRoughness.baseColorFactor = [...m.tint, 1];
         if (m.cutout !== undefined) {
             out.alphaMode = "MASK";
             out.alphaCutoff = m.cutout;

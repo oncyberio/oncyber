@@ -100,7 +100,46 @@ the result:
 | Making a file            | 4 to 6 seconds on one processor core                  |
 | Shape data shared by all | about 50 MB uncompressed (only needed to make people) |
 
-This is the close-up level only.
+Each person is also written as a light file, to draw in numbers:
+
+| Thing            | Full file         | Light file                |
+| ---------------- | ----------------- | ------------------------- |
+| Skin triangles   | about 59,000      | 7,000 (a setting)         |
+| Hair triangles   | 5,000 to 48,000   | 1,100 to 3,500            |
+| Pictures         | three at 2048     | colour and relief at 1024 |
+| Expressions      | 13                | none                      |
+| Mouth and lashes | teeth, gums, both | none (the mouth is shut)  |
+| File             | 3.4 to 4.3 MB     | 0.4 to 0.55 MB            |
+| Draws            | 2                 | 2                         |
+
+The light skin is the same mesh with fewer triangles over the same
+vertices, so the pictures, skeleton and weights carry over unchanged; the
+face keeps close to half of them. Its hair is fewer, wider locks, or
+fewer, thinned copies of the scalp that stop short of the hairline and
+leave that to the painted skin. For scale, the app's stock avatar is
+2,756 triangles, one draw and 1.4 MB.
+
+## How the app's avatar paths treat these files
+
+Read from the code, not yet tried in the app:
+
+-   **The lobby's crowd** (other visitors) bakes each avatar's motion and
+    refuses any file with morph targets or spring bones; such a visitor is
+    not drawn. The full file has morph targets, so the crowd needs the
+    light file. The visitor's own avatar is drawn live, where the full
+    file is accepted (expressions load but nothing in the app drives them
+    yet).
+-   **Spaces, instanced path** (files with few or no spring bones) keeps
+    only the colour picture and the material's colour, and draws cut-out
+    materials blended. This is why the hair's colour is the material's and
+    not the vertices': it survives. Relief and shine are dropped there.
+-   **Spaces, live path** is chosen by spring bones (more than five
+    joints) and draws one full mesh a visitor. Hair that moves on spring
+    bones would send these avatars down it, and out of the lobby's crowd.
+-   Nothing in the files needs a decoder the loaders lack: no mesh or
+    picture compression beyond glTF's quantization, which all three
+    loaders read. Skinned meshes sit at the origin with no transform of
+    their own, as the instanced path assumes.
 
 ## Checked, and how
 
@@ -109,7 +148,8 @@ This is the close-up level only.
 -   Six made-up people were written as avatar files and loaded back with
     the common VRM loader and standard materials: 55 bones and 13
     expressions found; posed by humanoid bone names (arms down, walking);
-    expressions and gaze set by name; pictures looked at.
+    expressions and gaze set by name; pictures looked at. The six light
+    files were loaded and posed the same way.
     `npm run check` in `tasks/avatar-human` repeats this.
 -   The body-in-motion export was read back with numpy.
 
@@ -117,9 +157,12 @@ This is the close-up level only.
 
 -   **Speed.** Every picture so far was drawn with software rendering.
     Nothing has been timed on a graphics card or a phone.
--   **Lower detail.** One level only. A crowd needs reduced meshes (the
-    body model has seven levels; the head needs its own made), smaller
-    pictures and hair without stacked copies.
+-   **In the app.** No file has been loaded in the lobby or a space; the
+    section above is from reading the code. Nothing picks the light file
+    for other visitors and the full one for the visitor's own avatar.
+-   **Lower detail still.** Two levels. The light one is about three
+    times the stock avatar's triangles and two draws; a far level (a few
+    hundred triangles, hair painted on) is not made.
 -   **Hair that moves.** Hair is rigid with the head; long hair needs
     spring bones or simulation, and still looks drawn close up.
 -   **Real clothes.** Painted garments are skin-tight by nature. The body

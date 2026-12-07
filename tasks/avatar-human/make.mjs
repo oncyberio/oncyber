@@ -6,7 +6,9 @@
 //
 // People are listed in people.json (PEOPLE=<file> for another list).
 // For vrm: PICTURES=1 also saves each person's baked pictures, PLAIN=1
-// keeps to plain floats (larger, for loaders without mesh quantization).
+// keeps to plain floats (larger, for loaders without mesh quantization),
+// LIGHT sets the skin triangles of the light file written beside each
+// (7000; 0 for none).
 // For frames: motions are "settle" and "walk"; RATE (frames a second,
 // 300) and SECONDS set the length.
 import { createRequire } from "node:module";

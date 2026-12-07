@@ -66,6 +66,13 @@ expressions and a gaze set-up, as VRM 1.0. `PICTURES=1` also saves the
 pictures; `PLAIN=1` writes plain floats for loaders that lack the glTF
 mesh quantization extension (the files are then about twice the size).
 
+Beside each goes `<name>.light.vrm`, to draw in numbers: the same
+skeleton and pictures at half the side, the skin thinned to 7,000
+triangles (`LIGHT=<triangles>`; `LIGHT=0` makes no light files), coarser
+hair, and no expressions, teeth or lashes. The lobby's crowd only draws
+files without expressions, so this is the one for other visitors; see
+`docs/realistic-avatars.md`.
+
 ## The body in motion, for a cloth simulator
 
 ```sh

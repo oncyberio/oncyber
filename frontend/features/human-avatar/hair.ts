@@ -33,6 +33,11 @@ export interface HairStyle {
     /** Waves along a lock, and how untidy locks are, 0 to 1. */
     wave?: number;
     messy?: number;
+    /**
+     * How much of the hair is made, 1 for all: less gives fewer copies of
+     * the scalp, and fewer, wider, coarser locks, to draw in numbers.
+     */
+    detail?: number;
 }
 
 export const HAIR_STYLES: Record<string, HairStyle> = {
@@ -101,6 +106,8 @@ export interface Hair {
     /** The scalp vertex each hair vertex is carried with. */
     root: Uint32Array;
     index: Uint32Array;
+    /** Fur: how many copies of the scalp, one after another. */
+    layers: number;
 }
 
 function random(seed: number) {
@@ -200,7 +207,10 @@ function growFur(
     }
     // The picture repeats every so many centimetres of scalp.
     const repeat = cm / Math.max(across, 1e-9) / (style.curly ? 3.2 : 1.3);
-    const layers = style.layers ?? 12;
+    const layers = Math.max(
+        2,
+        Math.round((style.layers ?? 12) * (style.detail ?? 1))
+    );
     const count = verts.length;
     const out: Hair = {
         kind: "fur",
@@ -210,6 +220,7 @@ function growFur(
         colour: new Float32Array(count * layers * 4),
         root: new Uint32Array(count * layers),
         index: new Uint32Array(tris.length * layers),
+        layers,
     };
     for (let i = 0; i < count; i++) {
         const v = data.src[verts[i]];
@@ -303,6 +314,7 @@ function growLocks(
         colour: new Float32Array(colour),
         root: new Uint32Array(root),
         index: new Uint32Array(index),
+        layers: 1,
     });
     if (!tris.length) return done();
 
@@ -382,7 +394,8 @@ function growLocks(
             (q[2] - centre[2]) / (radius[2] * radius[2]),
         ]);
 
-    const locks = style.locks ?? 600;
+    const detail = style.detail ?? 1;
+    const locks = Math.round((style.locks ?? 600) * detail);
     const fall = style.fall ?? 0.6;
     const parted = style.parted ?? 0;
     const sweep = style.sweep ?? 0.5;
@@ -441,14 +454,18 @@ function growLocks(
         );
         const segments = Math.max(
             3,
-            Math.min(14, Math.round(length / 2.4) + 2)
+            Math.round(
+                Math.min(14, Math.round(length / 2.4) + 2) * Math.sqrt(detail)
+            )
         );
         const step = length / segments;
         const variant = Math.floor(next() * 8);
         const shade = 0.8 + 0.35 * next();
         const phase = next() * 6.283;
         const waveSize = (style.wave ?? 0) * (0.5 + next());
-        const half = ((style.width ?? 1.6) / 2) * (0.75 + 0.5 * next());
+        const half =
+            (((style.width ?? 1.6) / 2) * (0.75 + 0.5 * next())) /
+            Math.sqrt(detail);
         const layer = next();
         const q = [...from];
         const base = position.length / 3;
@@ -461,7 +478,9 @@ function growLocks(
                 dir[0] * out[1] - dir[1] * out[0],
             ]);
             if (!isFinite(cross[0])) cross = [1, 0, 0];
-            const w = half * (0.55 + 0.45 * Math.min(1, u * 4));
+            // Wide locks start narrow, or their roots show as blocks.
+            const start = detail < 1 ? 0.2 : 0.55;
+            const w = half * (start + (1 - start) * Math.min(1, u * 4));
             position.push(
                 q[0] - cross[0] * w,
                 q[1] - cross[1] * w,
