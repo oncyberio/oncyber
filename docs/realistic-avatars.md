@@ -122,6 +122,56 @@ fewer, thinned copies of the scalp that stop short of the hairline and
 leave that to the painted skin. For scale, the app's stock avatar is
 2,756 triangles, one draw and 1.4 MB.
 
+## Hair as strands
+
+Avatar files carry hair as strips with a drawn picture of strands, which
+any viewer can show and which reads as drawn close up. The engine's own
+drawing (`buildPerson`) grows hair as strands instead, the way film and
+game digital humans carry it:
+
+-   **The groom** (`groom.ts`). A few hundred to a few thousand guide
+    hairs leave the scalp the way the style is combed, fall under their
+    weight, wave or coil, and stay outside the head and shoulders. Each
+    of 26,000 to 70,000 strands takes the shape of the guide nearest its
+    root and draws in toward it along its length, so hair gathers into
+    locks, with a length, a little frizz and a shade of its own; a few
+    in a hundred go their own way.
+-   **Its own shadow.** The hair is counted into small boxes, and each
+    place of each strand keeps how much light reaches it through the
+    hair from eight sides (above, the four sides, and three between the
+    front and above). A light is dimmed by a mix of the sides nearest
+    it, so hair is dark inside and under itself without a shadow pass.
+-   **Brows and lashes** (`faceHair.ts`) are strands as well: about 640
+    hairs a brow, upright by the nose and laid along the brow
+    toward the temple, and the lashes the face maps grow from the lids.
+    The skin keeps only a faint shade under the brows.
+-   **Drawing** (`strandHair.ts`). One small ribbon is the whole mesh and
+    every strand an instance of it, turned to the camera on the graphics
+    card from places kept in a texture: a head of hair is one draw. A
+    strand is never drawn thinner than a pixel; where it should be, it
+    is drawn or not by a draw of its own, so hair stays opaque and needs
+    no sorting. Further off, fewer strands are drawn, each wider, with
+    fewer places along them. Light is worked out along the hair: a white
+    sheen toward the root, a tinted one toward the tip, a glow when lit
+    from behind. In the shadow hair casts on skin, strands are widened
+    so the shadow is whole.
+
+| Style         | Strands | Places a strand | Triangles, all drawn | Textures |
+| ------------- | ------- | --------------- | -------------------- | -------- |
+| Buzz          | 70,000  | 4               | 420,000              | 7 MB     |
+| Crop          | 60,000  | 7               | 720,000              | 10 MB    |
+| Short         | 46,000  | 16              | 1,380,000            | 18 MB    |
+| Curls         | 26,000  | 31              | 1,560,000            | 19 MB    |
+| Bob and long  | 52,000  | 31              | 3,120,000            | 39 MB    |
+| Brows, lashes | 1,500   | 5               | 12,000               | 0.2 MB   |
+
+All of a style is drawn only when the head fills the picture: a portrait
+a metre off, 2,000 pixels high, draws about 30,000 strands of long hair
+(1.8 million triangles), and the count falls with distance. That is for
+a visitor's own avatar or one person seen close, not a crowd; people
+drawn in numbers keep the light files. How fast it draws is not
+measured: the pictures are made with software rendering.
+
 ## How the app's avatar paths treat these files
 
 The lobby's own avatar code was run on the files outside the app
@@ -169,14 +219,23 @@ from the code, not tried.
 -   **In the app.** The people are not in the avatar list, and nothing
     picks the light file for other visitors and the full one for the
     visitor's own avatar. Spaces are untried.
--   **The look.** Far from a film-quality digital human, the hair most of
-    all: strips with a drawn strand picture, not strands. Faces are lit
-    and shaded plainly in every picture made from the files.
+-   **The look.** Still short of a film-quality digital human. Strand
+    hair, brows and lashes are in the engine's own drawing only; avatar
+    files keep strips. The styles are few and simply shaped, with a hard
+    hairline and no stray short hairs along it; black hair reads as one
+    mass; the shadow of hair ends on skin shows as stripes. Skin has no
+    scanned detail (pores, fine lines and colour are made from noise),
+    and the scene is lit by three plain lights.
 -   **Lower detail still.** Two levels. The light one is about three
     times the stock avatar's triangles and two draws; a far level (a few
     hundred triangles, hair painted on) is not made.
--   **Hair that moves.** Hair is rigid with the head; long hair needs
-    spring bones or simulation, and still looks drawn close up.
+-   **Hair that moves.** Hair is rigid with the head, strips and strands
+    alike. Strands are grown round guides so that a rod solver on the
+    graphics card could move the guides and the strands follow; today a
+    strand's places are fixed when it is grown.
+-   **Strand hair's speed and size.** Not timed on a graphics card. Its
+    places are stored as full floats (up to 39 MB a head); half floats
+    and fewer places for straight hair would cut that.
 -   **Real clothes.** Painted garments are skin-tight by nature. The body
     export for a cloth simulator exists; draping, and bringing the result
     back into the file, do not.
@@ -186,6 +245,6 @@ from the code, not tried.
     for bent elbows, knees and shoulders.
 -   **Face tracking.** Expressions are the avatar format's presets, not
     the 52 shapes face tracking uses.
--   **Hair and clothes in the engine's own drawing.** The shader path
-    still shows a cropped scalp and a bare body.
+-   **Clothes in the engine's own drawing.** The shader path shows a
+    bare body.
 -   **Download size of the shape data.** Stored uncompressed.

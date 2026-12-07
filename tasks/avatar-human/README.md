@@ -92,12 +92,16 @@ npm run serve              # the shader viewer: http://localhost:8123
 npm run shots shots.json   # its pictures, into out/
 npm run check              # avatar files, loaded as any viewer would
 npm run lobby              # avatar files, through the lobby's own avatar code
+npm run strands            # the listed people with hair, brows and lashes as strands
 ```
 
 `serve` draws a person with the engine's own materials: drag to turn, and
 the panel makes new heads and bodies, changes skin and eyes, and shows the
 frame rate and which renderer the browser gave it (add `?renderer=webgl`
-for the fallback). It shows no worn hair or clothes yet. `check` loads each
+for the fallback). A spec with `hair` (a style's name) grows that style
+as strands; brows and lashes are always strands. It shows no clothes yet.
+`strands` draws the people of `people.json` that way, head and shoulders
+(`strand-checks.json`). `check` loads each
 `.vrm` with the common VRM loader and standard materials, poses it by its
 humanoid bones, sets expressions by name and saves pictures into `out/`:
 the proof that the files stand alone. `lobby` runs the lobby's avatar code on the

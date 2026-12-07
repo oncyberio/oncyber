@@ -13,9 +13,11 @@ import {
     buildPerson,
     loadPerson,
     randomWeights,
-    sampleHead,
 } from "../../../frontend/features/human-avatar";
 import type { BuiltPerson } from "../../../frontend/features/human-avatar";
+import { HAIR_STYLES } from "../../../frontend/features/human-avatar/hair";
+import { RELAXED } from "../../../frontend/features/human-avatar/pose";
+import { shapeOf } from "../make/shape";
 
 interface Spec {
     name: string;
@@ -44,6 +46,16 @@ interface Spec {
     eyes?: "brown" | "blue" | "green";
     scalp?: number;
     clay?: boolean;
+    /** As in the list of people: -1 lean to 1 heavy, 0 soft to 1 muscular. */
+    weight?: number;
+    muscle?: number;
+    /** A style of hair by name, grown as strands. */
+    hair?: string;
+    hairAmount?: number;
+    /** Arms at the sides in place of straight out. */
+    armsDown?: boolean;
+    /** Drawn this many times finer than the picture, then brought down. */
+    ratio?: number;
     /** "face" or "body", or a camera of one's own. */
     view?:
         | "face"
@@ -103,7 +115,10 @@ async function main() {
             !!given ||
             new URLSearchParams(location.search).get("renderer") === "webgl",
     });
-    renderer.setPixelRatio(given ? 1 : Math.min(window.devicePixelRatio, 2));
+    const ratio = given
+        ? spec.ratio ?? 1
+        : Math.min(window.devicePixelRatio, 2);
+    renderer.setPixelRatio(ratio);
     renderer.setSize(spec.width, spec.height, false);
     await renderer.init();
     renderer.toneMapping = THREE.NeutralToneMapping;
@@ -156,44 +171,69 @@ async function main() {
 
     const data = await loadPerson("/data");
     let person: BuiltPerson | null = null;
+    /** Strand hair is lit by the scene's lights, told to it by hand. */
+    const lightHair = () => {
+        for (const hair of person?.strands ?? []) {
+            hair.setLights(
+                [key, fill, rim].map((light) => ({
+                    direction: light.position
+                        .clone()
+                        .sub(light.target.position)
+                        .toArray() as [number, number, number],
+                    colour: light.color
+                        .clone()
+                        .multiplyScalar(light.intensity / Math.PI)
+                        .toArray() as [number, number, number],
+                })),
+                [0.3, 0.3, 0.33]
+            );
+            hair.setView(camera, spec.height * ratio);
+        }
+    };
     const show = (s: Spec) => {
         if (person) {
             scene.remove(person.object);
             person.dispose();
         }
-        const head = Array.from(
-            s.kind
-                ? sampleHead(data, {
-                      ...s.kind,
-                      seed: s.head || 1,
-                      spread: s.headSpread ?? 0.9,
-                  })
-                : s.head
-                ? randomWeights(s.head, 60, s.headSpread ?? 0.9)
-                : []
-        );
-        (s.headShape ?? []).forEach((w, k) => (head[k] = (head[k] ?? 0) + w));
+        // A person of a kind is made as the list of people makes them.
+        const listed = s.kind ? shapeOf(data, s) : null;
+        const head =
+            listed?.head ??
+            Array.from(
+                s.head ? randomWeights(s.head, 60, s.headSpread ?? 0.9) : []
+            );
+        const body =
+            listed?.body ??
+            Array.from(
+                s.body ? randomWeights(s.body, 20, s.bodySpread ?? 0.7) : []
+            );
+        if (!listed) {
+            (s.headShape ?? []).forEach(
+                (w, k) => (head[k] = (head[k] ?? 0) + w)
+            );
+            (s.bodyShape ?? []).forEach(
+                (w, k) => (body[k] = (body[k] ?? 0) + w)
+            );
+        }
         person = buildPerson(data, {
             head,
             expression: s.expression,
-            body: (() => {
-                const body = s.body
-                    ? randomWeights(s.body, 20, s.bodySpread ?? 0.7)
-                    : [];
-                (s.bodyShape ?? []).forEach(
-                    (w, k) => (body[k] = (body[k] ?? 0) + w)
-                );
-                return body;
-            })(),
+            body,
             skin: s.skin,
             eyes: EYES[s.eyes ?? "brown"],
             scalp: s.scalp,
             clay: s.clay,
+            hair: s.hair ? HAIR_STYLES[s.hair] : undefined,
+            hairAmount: s.hairAmount,
+            seed: s.head || 1,
+            pose: s.armsDown ? RELAXED : undefined,
         });
+        lightHair();
         scene.add(person.object);
     };
     show(spec);
     frame(spec.view);
+    lightHair();
 
     if (given) {
         renderer.render(scene, camera);
@@ -201,7 +241,9 @@ async function main() {
         renderer.render(scene, camera);
         (window as any).__done = {
             triangles: person!.triangles,
-            lashTriangles: person!.lashTriangles,
+            strands: person!.strands.map((hair) =>
+                hair.setView(camera, spec.height * ratio)
+            ),
         };
         return;
     }
@@ -234,7 +276,7 @@ async function main() {
                 30000 / (now - since)
             )} frames a second, ${
                 (renderer.backend as any).isWebGPUBackend ? "WebGPU" : "WebGL"
-            }, ${person!.triangles + person!.lashTriangles} triangles`;
+            }, ${person!.triangles} triangles`;
             frames = 0;
             since = now;
         }

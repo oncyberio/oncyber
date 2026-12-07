@@ -75,8 +75,8 @@ export interface EyeLook {
 }
 
 export const EYE_BROWN: EyeLook = {
-    iris: [0.19, 0.085, 0.03],
-    inner: [0.33, 0.17, 0.06],
+    iris: [0.115, 0.05, 0.018],
+    inner: [0.22, 0.105, 0.035],
     pupil: 0.3,
 };
 export const EYE_BLUE: EyeLook = {

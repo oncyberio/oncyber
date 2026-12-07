@@ -119,7 +119,7 @@ export interface Body {
     n: Float32Array;
 }
 
-function random(seed: number) {
+export function random(seed: number) {
     let s = seed >>> 0 || 1;
     return () => {
         s ^= s << 13;
@@ -131,13 +131,13 @@ function random(seed: number) {
     };
 }
 
-const unit = (v: number[]) => {
+export const unit = (v: number[]) => {
     const l = Math.hypot(v[0], v[1], v[2]) || 1;
     return [v[0] / l, v[1] / l, v[2] / l];
 };
 
 /** The scalp's extent and the ball that stands in for the skull. */
-function skull(data: PersonData, p: Float32Array, hairs: Float32Array) {
+export function skull(data: PersonData, p: Float32Array, hairs: Float32Array) {
     const lo = [1e9, 1e9, 1e9];
     const hi = [-1e9, -1e9, -1e9];
     for (let v = 0; v < data.nHead; v++) {
@@ -155,7 +155,7 @@ function skull(data: PersonData, p: Float32Array, hairs: Float32Array) {
 }
 
 /** How high on the head a place is: 1 on top, 0 low at the sides. */
-function height01(y: number, s: ReturnType<typeof skull>) {
+export function height01(y: number, s: ReturnType<typeof skull>) {
     const h = (y - (s.centre[1] - s.radius[1] * 0.15)) / (s.radius[1] * 0.85);
     return Math.min(1, Math.max(0, h));
 }
@@ -273,64 +273,17 @@ function growFur(
     return out;
 }
 
-function growLocks(
+/**
+ * What long hair may not enter: the skull, as a ball, and the neck and
+ * shoulders, as the body's own vertices near the head in a grid of
+ * small boxes.
+ */
+export function barrier(
     data: PersonData,
-    p: Float32Array,
-    n: Float32Array,
-    hairs: Float32Array,
-    style: HairStyle,
-    seed: number,
+    s: ReturnType<typeof skull>,
     body: Body
-): Hair {
-    const next = random(seed * 7919 + 13);
-    const s = skull(data, p, hairs);
+) {
     const { radius, centre } = s;
-    const group = data.meta.groups[0];
-    const tris: number[] = [];
-    const areas: number[] = [];
-    let total = 0;
-    for (let t = group.start; t < group.start + group.count; t += 3) {
-        const a = data.src[data.index[t]];
-        const b = data.src[data.index[t + 1]];
-        const c = data.src[data.index[t + 2]];
-        if (a >= data.nHead || b >= data.nHead || c >= data.nHead) continue;
-        if ((hairs[a * 4 + 3] + hairs[b * 4 + 3] + hairs[c * 4 + 3]) / 3 < 0.5)
-            continue;
-        const ux = p[b * 3] - p[a * 3];
-        const uy = p[b * 3 + 1] - p[a * 3 + 1];
-        const uz = p[b * 3 + 2] - p[a * 3 + 2];
-        const vx = p[c * 3] - p[a * 3];
-        const vy = p[c * 3 + 1] - p[a * 3 + 1];
-        const vz = p[c * 3 + 2] - p[a * 3 + 2];
-        total +=
-            Math.hypot(
-                uy * vz - uz * vy,
-                uz * vx - ux * vz,
-                ux * vy - uy * vx
-            ) / 2;
-        tris.push(a, b, c);
-        areas.push(total);
-    }
-    const position: number[] = [];
-    const normal: number[] = [];
-    const uv: number[] = [];
-    const colour: number[] = [];
-    const root: number[] = [];
-    const index: number[] = [];
-    const done = (): Hair => ({
-        kind: "locks",
-        position: new Float32Array(position),
-        normal: new Float32Array(normal),
-        uv: new Float32Array(uv),
-        colour: new Float32Array(colour),
-        root: new Uint32Array(root),
-        index: new Uint32Array(index),
-        layers: 1,
-    });
-    if (!tris.length) return done();
-
-    // The neck and shoulders, to keep long hair out of: body vertices
-    // near the head, in a grid of small boxes.
     const box = 3;
     const grid = new Map<string, number[]>();
     for (let v = data.nHead; v < data.meta.nSrc; v++) {
@@ -346,8 +299,6 @@ function growLocks(
         if (list) list.push(v);
         else grid.set(key, [v]);
     }
-    const crown = [centre[0], s.top - 0.5, centre[2] - radius[2] * 0.35];
-    const partX = centre[0] + (style.parting ?? 0) * radius[0] * 0.75;
     const chin = centre[1] - radius[1] * 1.25;
 
     /** Moves a point out of the head, neck and shoulders. */
@@ -405,6 +356,69 @@ function growLocks(
             q[1] > centre[1] ? (q[1] - centre[1]) / (radius[1] * radius[1]) : 0,
             (q[2] - centre[2]) / (radius[2] * radius[2]),
         ]);
+
+    return { outside, outward };
+}
+
+function growLocks(
+    data: PersonData,
+    p: Float32Array,
+    n: Float32Array,
+    hairs: Float32Array,
+    style: HairStyle,
+    seed: number,
+    body: Body
+): Hair {
+    const next = random(seed * 7919 + 13);
+    const s = skull(data, p, hairs);
+    const { radius, centre } = s;
+    const group = data.meta.groups[0];
+    const tris: number[] = [];
+    const areas: number[] = [];
+    let total = 0;
+    for (let t = group.start; t < group.start + group.count; t += 3) {
+        const a = data.src[data.index[t]];
+        const b = data.src[data.index[t + 1]];
+        const c = data.src[data.index[t + 2]];
+        if (a >= data.nHead || b >= data.nHead || c >= data.nHead) continue;
+        if ((hairs[a * 4 + 3] + hairs[b * 4 + 3] + hairs[c * 4 + 3]) / 3 < 0.5)
+            continue;
+        const ux = p[b * 3] - p[a * 3];
+        const uy = p[b * 3 + 1] - p[a * 3 + 1];
+        const uz = p[b * 3 + 2] - p[a * 3 + 2];
+        const vx = p[c * 3] - p[a * 3];
+        const vy = p[c * 3 + 1] - p[a * 3 + 1];
+        const vz = p[c * 3 + 2] - p[a * 3 + 2];
+        total +=
+            Math.hypot(
+                uy * vz - uz * vy,
+                uz * vx - ux * vz,
+                ux * vy - uy * vx
+            ) / 2;
+        tris.push(a, b, c);
+        areas.push(total);
+    }
+    const position: number[] = [];
+    const normal: number[] = [];
+    const uv: number[] = [];
+    const colour: number[] = [];
+    const root: number[] = [];
+    const index: number[] = [];
+    const done = (): Hair => ({
+        kind: "locks",
+        position: new Float32Array(position),
+        normal: new Float32Array(normal),
+        uv: new Float32Array(uv),
+        colour: new Float32Array(colour),
+        root: new Uint32Array(root),
+        index: new Uint32Array(index),
+        layers: 1,
+    });
+    if (!tris.length) return done();
+
+    const crown = [centre[0], s.top - 0.5, centre[2] - radius[2] * 0.35];
+    const partX = centre[0] + (style.parting ?? 0) * radius[0] * 0.75;
+    const { outside, outward } = barrier(data, s, body);
 
     const detail = style.detail ?? 1;
     const locks = Math.round((style.locks ?? 600) * detail);

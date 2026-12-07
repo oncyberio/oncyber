@@ -269,12 +269,17 @@ export function skinMaterial(look: Partial<SkinLook> = {}) {
     const cells2 = mx_worley_noise_float(p.mul(11.0).add(7.3), 1.0);
     const keepFine = smoothstep(0.5, 0.15, pixel.mul(28.0));
     const keepMid = smoothstep(0.5, 0.15, pixel.mul(11.0));
+    // Lips: fine lines that run across them, top to bottom.
+    const lipLines = abs(
+        mx_noise_float(vec3(p.x.mul(38.0), p.y.mul(5.0), p.z.mul(5.0)))
+    ).mul(smoothstep(0.5, 0.15, pixel.mul(38.0)));
     const height = cells
-        .mul(0.012)
+        .mul(0.01)
         .mul(keepFine)
-        .add(cells2.mul(0.02).mul(keepMid))
+        .add(cells2.mul(0.008).mul(keepMid))
         .mul(uRelief)
-        .mul(float(1).sub(lips.mul(0.5)))
+        .mul(float(1).sub(lips.mul(0.7)))
+        .add(lipLines.mul(lips).mul(0.014))
         .add(stubble.mul(onScalp.sign()).mul(0.01).mul(stubbleKeep));
     const sigmaX = dFdx(positionView);
     const sigmaY = dFdy(positionView);

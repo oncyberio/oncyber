@@ -134,7 +134,7 @@ export function eyeMaterial(frame: EyeFrame, look: EyeLook = EYE_BROWN) {
     const veins = smoothstep(0.035, 0.0, abs(veinNoise)).mul(
         away.mul(0.9).add(0.1)
     );
-    let white: any = vec3(0.86, 0.83, 0.79);
+    let white: any = vec3(0.74, 0.71, 0.68);
     white = mix(white, vec3(0.8, 0.52, 0.47), away.mul(0.35));
     white = mix(white, vec3(0.62, 0.16, 0.13), veins.mul(0.55));
 
