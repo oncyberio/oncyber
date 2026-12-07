@@ -1,4 +1,4 @@
-import { MOTIONS, mixPoses, posePerson } from "./pose";
+import { MOTIONS, legsUnderHips, mixPoses, posePerson } from "./pose";
 import type { PersonData } from "./person";
 
 /** An arm of two joints along x with a vertex at its end. */
@@ -57,5 +57,32 @@ describe("motions", () => {
             head: [5, 0, 0],
             neck: [0, 10, 0],
         });
+    });
+});
+
+describe("legsUnderHips", () => {
+    it("sets a splayed leg straight down, the foot flat", () => {
+        const leg = {
+            meta: { nSrc: 3, nRender: 0, groups: [] },
+            joints: [
+                { name: "hip", parent: -1, humanoid: "leftUpperLeg" },
+                { name: "knee", parent: 0, humanoid: "leftLowerLeg" },
+                { name: "ankle", parent: 1, humanoid: "leftFoot" },
+            ],
+            // A vertex at the knee, one at the ankle, one at the toes.
+            skinJoints: new Uint8Array([0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0]),
+            skinWeights: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+        } as unknown as PersonData;
+        // The thigh leans out by more than the shin.
+        const at = new Float32Array([10, 90, 0, 18, 50, 0, 22, 10, 0]);
+        const p = new Float32Array([18, 50, 0, 22, 10, 0, 22, 10, 12]);
+        const pose = legsUnderHips(leg, at);
+        expect(pose.leftUpperLeg[2]).toBeLessThan(0);
+        const stood = posePerson(leg, p, at, pose);
+        expect(stood[0]).toBeCloseTo(10, 3);
+        expect(stood[3]).toBeCloseTo(10, 3);
+        // The foot still points straight ahead.
+        expect(stood[6]).toBeCloseTo(10, 3);
+        expect(stood[8]).toBeCloseTo(12, 3);
     });
 });

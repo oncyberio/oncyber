@@ -112,6 +112,38 @@ const ease = (t: number) => {
     return x * x * (3 - 2 * x);
 };
 
+/**
+ * The turns that set each leg straight under its hip as seen from the
+ * front, feet flat. Motion made for a standard skeleton expects that
+ * rest; the body model rests with its legs apart, and would then stand
+ * and walk with them wide. `at` is the joints, from placeJoints.
+ */
+export function legsUnderHips(data: PersonData, at: Float32Array): Pose {
+    const joint = (name: string) =>
+        data.joints.findIndex((j) => j.humanoid === name);
+    /** How far a bone leans outward from straight down, in degrees. */
+    const lean = (from: number, to: number) =>
+        (Math.atan2(
+            at[to * 3] - at[from * 3],
+            at[from * 3 + 1] - at[to * 3 + 1]
+        ) *
+            180) /
+        Math.PI;
+    const pose: Pose = {};
+    for (const side of ["left", "right"]) {
+        const hip = joint(side + "UpperLeg");
+        const knee = joint(side + "LowerLeg");
+        const ankle = joint(side + "Foot");
+        if (hip < 0 || knee < 0 || ankle < 0) continue;
+        const thigh = lean(hip, knee);
+        const shin = lean(knee, ankle);
+        pose[side + "UpperLeg"] = [0, 0, -thigh];
+        pose[side + "LowerLeg"] = [0, 0, thigh - shin];
+        pose[side + "Foot"] = [0, 0, shin];
+    }
+    return pose;
+}
+
 /** Arms at the sides, a little bent. */
 export const RELAXED: Pose = {
     leftUpperArm: [0, 0, -72],

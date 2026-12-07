@@ -13,6 +13,7 @@ import { smoothNormals } from "./mesh";
 import { clothGap } from "./outfit";
 import type { Outfit } from "./outfit";
 import { placeJoints, shapePerson } from "./person";
+import { RELAXED, legsUnderHips, posePerson } from "./pose";
 import type { PersonData } from "./person";
 import { SKIN_DEFAULT } from "./tone";
 import type { SkinLook } from "./tone";
@@ -95,7 +96,17 @@ export async function avatarParts(
         }
         return out;
     };
-    const dressed = dress(bare);
+    // At rest the legs go straight under the hips, as motion made for a
+    // standard skeleton expects. Faces are untouched by it, so expression
+    // shapes need no such step.
+    const loose = dress(bare);
+    const looseAt = placeJoints(data, loose);
+    const dressed = posePerson(
+        data,
+        loose,
+        looseAt,
+        legsUnderHips(data, looseAt)
+    );
     let ground = Infinity;
     for (let v = 0; v < data.meta.nSrc; v++)
         ground = Math.min(ground, dressed[v * 3 + 1]);
@@ -320,13 +331,17 @@ export async function avatarParts(
     ];
     let hairTriangles = 0;
     if (look.hair) {
+        const down = posePerson(data, p, at, RELAXED);
+        const lowered = { p: down, n: smoothNormals(data, down) };
         const hair = growHair(
             data,
             p,
             n,
             maps.hairs,
             look.light ? { ...look.hair, detail: 0.3 } : look.hair,
-            look.seed ?? 1
+            look.seed ?? 1,
+            // Long hair falls round shoulders with the arms down.
+            lowered
         );
         const vertices = hair.position.length / 3;
         const hairJoints = new Uint8Array(vertices * 4);

@@ -1,0 +1,52 @@
+[
+    {
+        "name": "lobby_row",
+        "width": 1400,
+        "height": 700,
+        "lobby": {
+            "live": [
+                "/models/summer_unlit_fixed_scaled.vrm",
+                "/out/vrm/ada.vrm",
+                "/out/vrm/omar.vrm"
+            ],
+            "crowd": ["/out/vrm/kofi.light.vrm", "/out/vrm/zuri.light.vrm"],
+            "view": "front",
+            "after": 1
+        }
+    },
+    {
+        "name": "lobby_walk",
+        "width": 1400,
+        "height": 700,
+        "lobby": {
+            "live": [
+                "/models/summer_unlit_fixed_scaled.vrm",
+                "/out/vrm/ada.vrm",
+                "/out/vrm/omar.vrm"
+            ],
+            "crowd": ["/out/vrm/kofi.light.vrm", "/out/vrm/zuri.light.vrm"],
+            "view": "front",
+            "motion": "walk",
+            "after": 4
+        }
+    },
+    {
+        "name": "lobby_crowd",
+        "width": 1600,
+        "height": 900,
+        "lobby": {
+            "live": ["/out/vrm/finn.vrm"],
+            "crowd": [
+                "/out/vrm/ada.light.vrm",
+                "/out/vrm/kofi.light.vrm",
+                "/out/vrm/mei.light.vrm",
+                "/out/vrm/omar.light.vrm",
+                "/out/vrm/zuri.light.vrm",
+                "/out/vrm/finn.light.vrm"
+            ],
+            "copies": 4,
+            "view": "lobby",
+            "after": 1
+        }
+    }
+]

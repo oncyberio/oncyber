@@ -9,7 +9,8 @@
         "shots": "node view.mjs shots",
         "vrm": "node make.mjs vrm",
         "frames": "node make.mjs frames",
-        "check": "node view.mjs shots checks.json"
+        "check": "node view.mjs shots checks.json",
+        "lobby": "node view.mjs shots lobby-checks.json"
     },
     "engines": {
         "node": ">=22"

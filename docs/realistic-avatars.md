@@ -50,7 +50,10 @@ the result:
    humanoid bone names. The head takes the body's skin weights, so neck,
    jaw and eyes move with their joints. `placeJoints` moves each joint
    with the skin round it when the shape changes. `posePerson` is the
-   skinning arithmetic on the processor, for tests and exports.
+   skinning arithmetic on the processor, for tests and exports. The body
+   model rests with its legs apart; motion made for a standard skeleton
+   expects them straight under the hips, so an avatar file's rest pose is
+   set that way (`legsUnderHips`).
 3. **Expressions** (`person.ts`). Twelve named moves of the head (five
    mouth shapes for speech, a blink for each eye, five moods), read from
    the head model's expression network when the data is built.
@@ -121,7 +124,13 @@ leave that to the painted skin. For scale, the app's stock avatar is
 
 ## How the app's avatar paths treat these files
 
-Read from the code, not yet tried in the app:
+The lobby's own avatar code was run on the files outside the app
+(`npm run lobby` in `tasks/avatar-human`; the app's pages refuse automated
+browsers): a full file is drawn live as a visitor's own avatar is, a light
+file goes through the crowd, and both stand and walk with the lobby's
+motion. Twenty-four light avatars and one full one drew in 15 draws. The
+people are not in the app's avatar list. What follows about spaces is read
+from the code, not tried.
 
 -   **The lobby's crowd** (other visitors) bakes each avatar's motion and
     refuses any file with morph targets or spring bones; such a visitor is
@@ -157,9 +166,12 @@ Read from the code, not yet tried in the app:
 
 -   **Speed.** Every picture so far was drawn with software rendering.
     Nothing has been timed on a graphics card or a phone.
--   **In the app.** No file has been loaded in the lobby or a space; the
-    section above is from reading the code. Nothing picks the light file
-    for other visitors and the full one for the visitor's own avatar.
+-   **In the app.** The people are not in the avatar list, and nothing
+    picks the light file for other visitors and the full one for the
+    visitor's own avatar. Spaces are untried.
+-   **The look.** Far from a film-quality digital human, the hair most of
+    all: strips with a drawn strand picture, not strands. Faces are lit
+    and shaded plainly in every picture made from the files.
 -   **Lower detail still.** Two levels. The light one is about three
     times the stock avatar's triangles and two draws; a far level (a few
     hundred triangles, hair painted on) is not made.

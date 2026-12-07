@@ -110,6 +110,15 @@ export interface Hair {
     layers: number;
 }
 
+/**
+ * The body long hair falls round: the person as hair will mostly be
+ * seen, arms down. Hair shaped round arms held out stays flared.
+ */
+export interface Body {
+    p: Float32Array;
+    n: Float32Array;
+}
+
 function random(seed: number) {
     let s = seed >>> 0 || 1;
     return () => {
@@ -161,11 +170,12 @@ export function growHair(
     n: Float32Array,
     hairs: Float32Array,
     style: HairStyle,
-    seed = 1
+    seed = 1,
+    body: Body = { p, n }
 ): Hair {
     return style.kind === "fur"
         ? growFur(data, p, n, hairs, style)
-        : growLocks(data, p, n, hairs, style, seed);
+        : growLocks(data, p, n, hairs, style, seed, body);
 }
 
 function growFur(
@@ -269,7 +279,8 @@ function growLocks(
     n: Float32Array,
     hairs: Float32Array,
     style: HairStyle,
-    seed: number
+    seed: number,
+    body: Body
 ): Hair {
     const next = random(seed * 7919 + 13);
     const s = skull(data, p, hairs);
@@ -323,13 +334,14 @@ function growLocks(
     const box = 3;
     const grid = new Map<string, number[]>();
     for (let v = data.nHead; v < data.meta.nSrc; v++) {
-        if (p[v * 3 + 1] < s.top - 75 || Math.abs(p[v * 3]) > 32) continue;
+        if (body.p[v * 3 + 1] < s.top - 75 || Math.abs(body.p[v * 3]) > 32)
+            continue;
         const key =
-            Math.floor(p[v * 3] / box) +
+            Math.floor(body.p[v * 3] / box) +
             "," +
-            Math.floor(p[v * 3 + 1] / box) +
+            Math.floor(body.p[v * 3 + 1] / box) +
             "," +
-            Math.floor(p[v * 3 + 2] / box);
+            Math.floor(body.p[v * 3 + 2] / box);
         const list = grid.get(key);
         if (list) list.push(v);
         else grid.set(key, [v]);
@@ -367,9 +379,9 @@ function growLocks(
                     if (!list) continue;
                     for (const v of list) {
                         const d = Math.hypot(
-                            q[0] - p[v * 3],
-                            q[1] - p[v * 3 + 1],
-                            q[2] - p[v * 3 + 2]
+                            q[0] - body.p[v * 3],
+                            q[1] - body.p[v * 3 + 1],
+                            q[2] - body.p[v * 3 + 2]
                         );
                         if (d < best) {
                             best = d;
@@ -380,12 +392,12 @@ function growLocks(
         if (nearest < 0) return;
         const v = nearest * 3;
         const off =
-            (q[0] - p[v]) * n[v] +
-            (q[1] - p[v + 1]) * n[v + 1] +
-            (q[2] - p[v + 2]) * n[v + 2];
+            (q[0] - body.p[v]) * body.n[v] +
+            (q[1] - body.p[v + 1]) * body.n[v + 1] +
+            (q[2] - body.p[v + 2]) * body.n[v + 2];
         const want = 0.5 + gap;
         if (off < want)
-            for (let k = 0; k < 3; k++) q[k] += n[v + k] * (want - off);
+            for (let k = 0; k < 3; k++) q[k] += body.n[v + k] * (want - off);
     };
     const outward = (q: number[]) =>
         unit([

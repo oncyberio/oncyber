@@ -56,6 +56,28 @@ await build({
 
 const specs =
     mode === "shots" ? JSON.parse(fs.readFileSync(argument, "utf8")) : [];
+// The lobby's own avatar code, for specs that ask for it. Its files use
+// the frontend's path names, and one of its loaders asks where the page
+// is, which a single script cannot say by itself.
+const PUBLIC = path.join(HERE, "../../frontend/public");
+if (specs.some((spec) => spec.lobby))
+    await build({
+        entryPoints: [path.join(HERE, "view/lobby.ts")],
+        bundle: true,
+        format: "iife",
+        outdir: path.join(HERE, "out"),
+        target: "es2022",
+        logLevel: "error",
+        tsconfig: path.join(HERE, "../../frontend/tsconfig.json"),
+        define: { "import.meta.url": "__pageUrl" },
+        banner: { js: "var __pageUrl = location.href;" },
+        alias: {
+            "three/webgpu": path.join(three, "build/three.webgpu.js"),
+            "three/tsl": path.join(three, "build/three.tsl.js"),
+            "three/examples/jsm": path.join(three, "examples/jsm"),
+            three: path.join(three, "build/three.webgpu.js"),
+        },
+    });
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
     if (url.pathname === "/") {
@@ -65,15 +87,21 @@ const server = http.createServer((req, res) => {
             `<!doctype html><meta charset="utf-8"><title>Person</title><body><script>window.__spec=${JSON.stringify(
                 spec
             )}</script><script src="/out/${
-                spec?.vrm ? "check" : "page"
+                spec?.lobby ? "lobby" : spec?.vrm ? "check" : "page"
             }.js"></script>`
         );
         return;
     }
-    const file = path.join(HERE, path.normalize(url.pathname));
-    const allowed = ["data", "out"].some((folder) =>
-        file.startsWith(path.join(HERE, folder) + path.sep)
+    // The lobby's code fetches its motion clips and decoders by the paths
+    // the app serves them at.
+    const shared = ["lobby", "draco", "models"].includes(
+        url.pathname.split("/")[1]
     );
+    const root = shared ? PUBLIC : HERE;
+    const file = path.join(root, path.normalize(url.pathname));
+    const allowed = (
+        shared ? ["lobby", "draco", "models"] : ["data", "out"]
+    ).some((folder) => file.startsWith(path.join(root, folder) + path.sep));
     if (!allowed || !fs.existsSync(file)) {
         res.statusCode = 404;
         res.end();

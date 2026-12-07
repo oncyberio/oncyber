@@ -91,6 +91,7 @@ where nothing touches anything.
 npm run serve              # the shader viewer: http://localhost:8123
 npm run shots shots.json   # its pictures, into out/
 npm run check              # avatar files, loaded as any viewer would
+npm run lobby              # avatar files, through the lobby's own avatar code
 ```
 
 `serve` draws a person with the engine's own materials: drag to turn, and
@@ -99,6 +100,9 @@ frame rate and which renderer the browser gave it (add `?renderer=webgl`
 for the fallback). It shows no worn hair or clothes yet. `check` loads each
 `.vrm` with the common VRM loader and standard materials, poses it by its
 humanoid bones, sets expressions by name and saves pictures into `out/`:
-the proof that the files stand alone. Both picture tools draw with software
+the proof that the files stand alone. `lobby` runs the lobby's avatar code on the
+files outside the app: full files live, as a visitor's own avatar is
+drawn, and light files through the crowd, standing, walking and seen from
+the lobby's camera. All the picture tools draw with software
 rendering, so they run on a machine with no graphics card; their pictures
 show what is drawn, not how fast.
