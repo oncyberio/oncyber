@@ -1,4 +1,5 @@
 import { isMadeBase, madeCode, readMadeCode, type MadeFigure } from "./made";
+import { readSummerCode, summerCode, type SummerKit } from "./summerKit";
 
 /**
  * The procedural avatars a visitor can pick. Kept free of the generator's
@@ -148,3 +149,43 @@ export function madeAvatarUrl(made: MadeFigure) {
 /** What an address says was made with the sliders, or null. */
 export const madeAvatarOf = (url: string | undefined | null) =>
     figureAvatarOf(url)?.made ?? null;
+
+/**
+ * The address every Summer-style avatar (summerKit.ts) is known by. Like
+ * a procedural avatar's, nothing is fetched from it: the avatar is
+ * Summer's own model, made as its `kit` says.
+ */
+export const SUMMER_KIT_PATH = `${PATH}summer`;
+
+/** The address of a Summer-style avatar, which is also what it is saved as. */
+export const summerKitUrl = (kit: SummerKit) =>
+    `${SUMMER_KIT_PATH}?kit=${summerCode(kit)}`;
+
+/** What an address says to make in Summer's style, or null. */
+export function summerKitOf(url: string | undefined | null): SummerKit | null {
+    if (!url) return null;
+    try {
+        const parsed = new URL(url, "https://oncyber.invalid");
+        if (parsed.pathname !== SUMMER_KIT_PATH) return null;
+        return readSummerCode(parsed.searchParams.get("kit"));
+    } catch {
+        return null;
+    }
+}
+
+/** Whether an address is an avatar made on the picker's Custom tab. */
+export const isCustomAvatar = (url: string | undefined | null) =>
+    !!(madeAvatarOf(url) || summerKitOf(url));
+
+/**
+ * The avatar a space wears for a Summer-style one, which only the lobby
+ * makes: Summer, as drawn.
+ */
+export const SUMMER_STAND_IN = "sunshine";
+
+/**
+ * The avatar a space should look for in place of `id`: Summer for a
+ * Summer-style avatar, `id` itself otherwise.
+ */
+export const spaceAvatarId = <T extends string | undefined | null>(id: T) =>
+    summerKitOf(id) ? SUMMER_STAND_IN : id;

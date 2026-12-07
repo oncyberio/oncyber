@@ -82,4 +82,19 @@ describe("a catalogue avatar's address for a visitor", () => {
         });
         expect(figureAvatarOf(avatar.url).made).toMatchObject({ skin: 4 });
     });
+
+    it("is what a visitor who saved a Summer-style avatar comes back as", async () => {
+        const made =
+            "/avatars/procedural/summer?kit=1.2.4.1.1.1.1.0.3.8.9.13.8.15.15.12";
+        const avatar = await resolveLobbyAvatar({
+            walletId: WALLET,
+            settings: { vrm: made },
+        });
+        expect(avatar).toEqual({
+            id: made,
+            name: "Yours",
+            url: made,
+            scale: 1,
+        });
+    });
 });

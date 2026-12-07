@@ -408,6 +408,18 @@ test("free and owned avatars sit on their own tabs, opening on the one being wor
     expect(strip().style.getPropertyValue("--avatar-rows")).toBe("");
 });
 
+test("an avatar made on the Custom tab opens the picker there", () => {
+    for (const made of [
+        "/avatars/procedural/figure?made=1.4.7.6.8.1.0.2",
+        "/avatars/procedural/summer?kit=1.2.4.1.1.1.1.0.3.8.9.13.8.15.15.12",
+    ]) {
+        render(made, [...mine, ...items]);
+        expect(tab("Custom").getAttribute("aria-selected")).toBe("true");
+        act(() => root.unmount());
+        root = createRoot(container);
+    }
+});
+
 test("switching tabs browses without choosing, and keeps the keyboard on the tabs", () => {
     render("pepe", [...mine, ...items]);
     act(() => tab("Free").focus());

@@ -2,6 +2,8 @@ import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
 import {
     PROCEDURAL_AVATARS,
     proceduralAvatarId,
+    spaceAvatarId,
+    summerKitOf,
 } from "@features/procedural-avatar/catalogue";
 import { adoptsOwnedAvatar } from "./ownedAvatarChoice";
 import { defaultAvatarId } from "@utils/defaultAvatar";
@@ -449,10 +451,19 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
             // space shows the visitor's default avatar in their place.
             const travelling = readTravelAvatar(userData);
             const travellingAvatar =
-                travelling && !proceduralAvatarId(travelling.url)
+                travelling &&
+                !proceduralAvatarId(travelling.url) &&
+                !summerKitOf(travelling.url)
                     ? travelling
                     : null;
-            let vrmId = travellingAvatar?.id || userData?.settings?.vrm;
+            // A Summer-style avatar is made by the lobby only: a space
+            // shows Summer.
+            let vrmId = spaceAvatarId(
+                travellingAvatar?.id ||
+                    (summerKitOf(travelling?.url)
+                        ? travelling.url
+                        : userData?.settings?.vrm)
+            );
             if (
                 PROCEDURAL_AVATARS.some((item) => item.id === vrmId) ||
                 proceduralAvatarId(vrmId)

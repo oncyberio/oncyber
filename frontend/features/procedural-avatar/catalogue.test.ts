@@ -2,12 +2,21 @@
 import {
     FIGURE_LOOKS,
     PROCEDURAL_AVATARS,
+    SUMMER_STAND_IN,
+    isCustomAvatar,
+    madeAvatarUrl,
+    spaceAvatarId,
+    summerKitOf,
+    summerKitUrl,
     figureAvatarOf,
     figureAvatarUrl,
     figureLookFor,
     proceduralAvatarId,
 } from "./catalogue";
+import VRMS from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
 import { CHARACTERS } from "./characters";
+import { madeDefault } from "./made";
+import { summerDefault } from "./summerKit";
 import { FIGURE_STYLES } from "./figure/style";
 
 const generated = PROCEDURAL_AVATARS.filter((entry) => !entry.figure);
@@ -113,4 +122,36 @@ test("who someone is says which variation of a figure avatar they are", () => {
     expect(new Set(looks).size).toBeGreaterThan(1700);
     // A name that differs by a letter is someone else.
     expect(figureLookFor(`${wallet}0`)).not.toBe(look);
+});
+
+test("a Summer-style avatar's address is the whole of it", () => {
+    const kit = { ...summerDefault(), head: 3, shades: 2, tee: 1 };
+    const url = summerKitUrl(kit);
+    expect(url).toBe(
+        "/avatars/procedural/summer?kit=1.3.2.0.0.0.0.0.1.8.9.13.8.15.15.12"
+    );
+    expect(summerKitOf(url)).toEqual(kit);
+    expect(summerKitOf(`https://oncyber.io${url}`)).toEqual(kit);
+    // Not one: another path, or no kit, or a broken one.
+    expect(summerKitOf("/avatars/procedural/summer")).toBeNull();
+    expect(summerKitOf("/avatars/procedural/summer?kit=1.2")).toBeNull();
+    expect(summerKitOf(url.replace("summer", "runner"))).toBeNull();
+    expect(summerKitOf(null)).toBeNull();
+    // Nor a generated avatar of that name.
+    expect(proceduralAvatarId(url)).toBeNull();
+});
+
+test("avatars made on the Custom tab are known as such", () => {
+    expect(isCustomAvatar(summerKitUrl(summerDefault()))).toBe(true);
+    expect(isCustomAvatar(madeAvatarUrl(madeDefault()))).toBe(true);
+    expect(isCustomAvatar("/avatars/procedural/runner")).toBe(false);
+    expect(isCustomAvatar("sunshine")).toBe(false);
+    expect(isCustomAvatar(undefined)).toBe(false);
+});
+
+test("a space wears Summer for a Summer-style avatar", () => {
+    expect(spaceAvatarId(summerKitUrl(summerDefault()))).toBe(SUMMER_STAND_IN);
+    expect(VRMS[SUMMER_STAND_IN].name).toBe("Summer");
+    expect(spaceAvatarId("pepe")).toBe("pepe");
+    expect(spaceAvatarId(undefined)).toBeUndefined();
 });

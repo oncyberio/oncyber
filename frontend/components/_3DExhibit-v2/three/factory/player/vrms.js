@@ -5,6 +5,7 @@ import { defaultAvatarId } from "@utils/defaultAvatar";
 import {
     PROCEDURAL_AVATARS,
     proceduralAvatarId,
+    spaceAvatarId,
 } from "@features/procedural-avatar/catalogue";
 
 /*
@@ -18,7 +19,9 @@ export async function getAvatarMetadata({
     exhibit
 }) {
 
-    let vrmId = userData?.settings?.vrm;
+    // A Summer-style avatar is made by the lobby only; a space shows
+    // Summer.
+    let vrmId = spaceAvatarId(userData?.settings?.vrm);
 
     // Avatars generated in code are built by the lobby only; a space shows
     // the default avatar in their place.

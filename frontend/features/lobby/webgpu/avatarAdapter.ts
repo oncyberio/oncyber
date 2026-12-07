@@ -32,9 +32,14 @@ import { createProceduralRig } from "../proceduralRig";
 import {
     PROCEDURAL_AVATARS,
     figureAvatarOf,
-    madeAvatarOf,
+    isCustomAvatar,
     proceduralAvatarId,
+    summerKitOf,
 } from "@features/procedural-avatar/catalogue";
+import {
+    SUMMER_MODEL_URL,
+    type SummerKit,
+} from "@features/procedural-avatar/summerKit";
 import * as THREE from "three/webgpu";
 import { VRMLoaderPlugin } from "@pixiv/three-vrm";
 import { disposeAvatarGraph } from "./avatarResources";
@@ -172,14 +177,13 @@ interface ModernVRM {
      */
     tall?: number;
     /**
-     * A figure avatar's change to another person of its character that
-     * has its shape (only colours or height differ), made in place: the
-     * height it now stands at, as `tall`. Null where it can't be, and the
-     * avatar is to be built again.
+     * A change to the avatar at another address that has this one's shape
+     * (a figure avatar's person who differs only in colours or height, a
+     * Summer-style avatar painted otherwise), made in place: the height it
+     * now stands at, as `tall`. Null where it can't be, and the avatar is
+     * to be built again.
      */
-    restyle?: (
-        spec: NonNullable<ReturnType<typeof figureAvatarOf>>
-    ) => number | null;
+    restyle?: (url: string) => number | null;
 }
 interface ModernAvatarLoader {
     setCrossOrigin(value: string): ModernAvatarLoader;
@@ -246,8 +250,8 @@ export async function resolveLobbyAvatar(
     if (!id) id = defaultAvatarId(identity);
     else if (id === "square" || id === "check") id = pfpAvatarId(identity);
     if (id === "square") return { ...fallback, scale };
-    // An avatar made with the sliders is saved as its address.
-    if (madeAvatarOf(id)) return { id, name: "Yours", url: id, scale };
+    // An avatar made on the Custom tab is saved as its address.
+    if (isCustomAvatar(id)) return { id, name: "Yours", url: id, scale };
     const builtin = Object.values(catalogue).find((avatar) => avatar.id === id);
     if (builtin)
         return { id: builtin.id, name: builtin.name, url: builtin.url, scale };
@@ -504,8 +508,9 @@ async function buildFigureAvatar(
     // Colours are a row of the figure's own table of looks, and its hair
     // one colour: a person of the same shape is a change to those.
     let worn = style;
-    vrm.restyle = (next) => {
-        if (!spec || next.style !== spec.style) return null;
+    vrm.restyle = (url) => {
+        const next = figureAvatarOf(url);
+        if (!spec || !next || next.style !== spec.style) return null;
         const nextPerson = figures.figurePerson(base, next);
         const nextStyle = {
             ...figures.styleWearing(nextPerson.style, null),
@@ -532,12 +537,38 @@ async function buildFigureAvatar(
     return vrm;
 }
 
+/**
+ * A Summer-style avatar is Summer's own model, its pieces and picture
+ * made as its kit says (procedural-avatar/summer/). Another kit of the
+ * same shape repaints it in place.
+ */
+async function buildSummerAvatar(kit: SummerKit): Promise<ModernVRM> {
+    const [{ wearSummerKit }, vrm] = await Promise.all([
+        import("@features/procedural-avatar/summer/wear"),
+        parseAvatarFile(SUMMER_MODEL_URL),
+    ]);
+    try {
+        const repaint = await wearSummerKit(vrm.scene, kit);
+        vrm.restyle = (url) => {
+            const next = summerKitOf(url);
+            return next && repaint(next) ? 1 : null;
+        };
+        return vrm;
+    } catch (error) {
+        disposeAvatarGraph(vrm.scene);
+        throw error;
+    }
+}
+
 async function parseAvatar(url: string): Promise<LobbyAvatar> {
     const generated = proceduralAvatarId(url);
     const figure = figureAvatarOf(url);
+    const summer = summerKitOf(url);
     const [vrm, basics] = await Promise.all([
         figure || url === FIGURE_FAMILY_URL
             ? buildFigureAvatar(figure)
+            : summer
+            ? buildSummerAvatar(summer)
             : generated
             ? buildProceduralAvatar(generated)
             : parseAvatarFile(url),
@@ -1238,8 +1269,7 @@ async function parseAvatar(url: string): Promise<LobbyAvatar> {
         restyle:
             vrm.restyle && url !== FIGURE_FAMILY_URL
                 ? (next) => {
-                      const spec = figureAvatarOf(next);
-                      const tall = spec && vrm.restyle(spec);
+                      const tall = vrm.restyle(next);
                       if (!tall) return false;
                       root.scale.multiplyScalar(tall / (vrm.tall ?? 1));
                       vrm.tall = tall;

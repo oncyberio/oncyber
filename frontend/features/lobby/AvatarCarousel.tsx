@@ -5,7 +5,7 @@ import { avatarThumb, warmAvatarThumbs } from "./avatarThumb";
 import useClickAway from "./useClickAway";
 import MadeAvatarPanel from "./MadeAvatarPanel";
 import { MADE_AVATAR_NAME } from "./avatarSelection";
-import { madeAvatarOf } from "@features/procedural-avatar/catalogue";
+import { isCustomAvatar } from "@features/procedural-avatar/catalogue";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import {
     lobbyPanelTokens,
@@ -114,7 +114,7 @@ export default function AvatarCarousel({
     onClose,
 }: Props) {
     const selected = allItems.find((item) => item.id === selectedId);
-    const made = !!madeAvatarOf(selectedId);
+    const made = isCustomAvatar(selectedId);
     const selectedTab: AvatarTab | undefined = made
         ? "custom"
         : selected

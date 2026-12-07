@@ -1,0 +1,16 @@
+{
+    "name": "summer-kit",
+    "version": "1.0.0",
+    "private": true,
+    "description": "Maps Summer's picture so Summer-style avatars can be painted again in other colours, and finds what the avatar maker needs to know of its model",
+    "type": "module",
+    "scripts": {
+        "build": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON build.ts"
+    },
+    "engines": {
+        "node": ">=22.18"
+    },
+    "devDependencies": {
+        "pngjs": "7.0.0"
+    }
+}

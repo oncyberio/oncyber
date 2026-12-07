@@ -16,7 +16,18 @@ import {
 import {
     madeAvatarOf,
     madeAvatarUrl,
+    summerKitOf,
+    summerKitUrl,
 } from "@features/procedural-avatar/catalogue";
+import {
+    SUMMER_COLOURS,
+    SUMMER_LABELS,
+    SUMMER_PAINTS,
+    SUMMER_SHAPES,
+    summerDefault,
+    type SummerKit,
+    type SummerShape,
+} from "@features/procedural-avatar/summerKit";
 
 type Slider = (typeof MADE_SLIDERS)[number];
 
@@ -77,15 +88,142 @@ type Props = {
     onMake: (url: string) => void;
 };
 
+/** What a made avatar can start from: the figures, or Summer. */
+type Base = MadeBase | "summer";
+const BASES: { id: Base; name: string }[] = [
+    ...MADE_BASES.map(({ id, name }) => ({ id, name })),
+    { id: "summer", name: "Summer" },
+];
+
+/** The world behind the picker listens for keys too. */
+const keepKeys = (event: React.KeyboardEvent) => {
+    if (event.key !== "Escape" && event.key !== "Tab") event.stopPropagation();
+};
+
+/** -1, 1 or 0: the step an arrow key takes along a row of choices. */
+const stepOf = (key: string) =>
+    key === "ArrowRight" || key === "ArrowDown"
+        ? 1
+        : key === "ArrowLeft" || key === "ArrowUp"
+        ? -1
+        : 0;
+
+/** One slider: a label, what its value reads as, and the range. */
+function RangeRow({
+    id,
+    label,
+    reads,
+    value,
+    min,
+    max,
+    ends,
+    track,
+    onChange,
+}: {
+    id: string;
+    label: string;
+    reads: string;
+    value: number;
+    min: number;
+    max: number;
+    ends: [string, string];
+    track?: string;
+    onChange: (value: number) => void;
+}) {
+    return (
+        <div className="made-slider">
+            <label htmlFor={id}>
+                <span>{label}</span>
+                <span className="made-value">{reads}</span>
+            </label>
+            <input
+                id={id}
+                type="range"
+                min={min}
+                max={max}
+                step={1}
+                value={value}
+                aria-valuetext={`${reads}, ${ends[0]} to ${ends[1]}`}
+                data-coloured={track ? "" : undefined}
+                style={
+                    {
+                        "--track": track,
+                        "--at": `${((value - min) / (max - min)) * 100}%`,
+                    } as React.CSSProperties
+                }
+                onKeyDown={keepKeys}
+                onChange={(event) => onChange(Number(event.target.value))}
+            />
+        </div>
+    );
+}
+
+/** A row of choices, one of them checked: arrow keys move along it. */
+function ChoiceRow({
+    label,
+    options,
+    value,
+    onChange,
+}: {
+    label: string;
+    options: readonly string[];
+    value: number;
+    onChange: (value: number) => void;
+}) {
+    return (
+        <div className="made-choice">
+            <span className="made-choice-label" aria-hidden="true">
+                {label}
+            </span>
+            <div
+                role="radiogroup"
+                aria-label={label}
+                onKeyDown={(event) => {
+                    keepKeys(event);
+                    const step = stepOf(event.key);
+                    if (!step) return;
+                    event.preventDefault();
+                    const next =
+                        (value + step + options.length) % options.length;
+                    onChange(next);
+                    (
+                        event.currentTarget.children[next] as HTMLElement
+                    )?.focus();
+                }}
+            >
+                {options.map((option, i) => (
+                    <button
+                        key={option}
+                        type="button"
+                        role="radio"
+                        aria-checked={value === i}
+                        tabIndex={value === i ? 0 : -1}
+                        onClick={() => onChange(i)}
+                    >
+                        {option}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
+
 /**
- * The Custom tab of the avatar picker: a figure avatar made with sliders.
- * Each change is worn in the lobby as the sliders move, and saved as any
- * choice is once they rest (Lobby.tsx); the address holds the whole avatar (made.ts), so
- * everyone sees the same person.
+ * The Custom tab of the avatar picker: a figure avatar made with sliders,
+ * or an avatar in Summer's style made of its parts and their colours.
+ * Each change is worn in the lobby at once, and saved as any choice is
+ * once the sliders rest (Lobby.tsx); the address holds the whole avatar
+ * (made.ts, summerKit.ts), so everyone sees the same one.
  */
 export default function MadeAvatarPanel({ selectedId, onMake }: Props) {
     const [made, setMade] = useState<MadeFigure>(
         () => madeAvatarOf(selectedId) ?? madeDefault()
+    );
+    const [kit, setKit] = useState<SummerKit>(
+        () => summerKitOf(selectedId) ?? summerDefault()
+    );
+    const [start, setStart] = useState<Base>(() =>
+        summerKitOf(selectedId) ? "summer" : made.base
     );
     const ids = useId();
     const worn = useRef(selectedId);
@@ -93,15 +231,25 @@ export default function MadeAvatarPanel({ selectedId, onMake }: Props) {
     const make = useRef(onMake);
     make.current = onMake;
 
-    // Worn at once: colours and height change the avatar in place, and
-    // a step of build or weight swaps it for one built that way.
-    const change = (next: MadeFigure) => {
-        setMade(next);
-        const url = madeAvatarUrl(next);
+    // Worn at once: colours (and a figure's height) change the avatar in
+    // place, and any other change swaps it for one built that way.
+    const wear = (url: string) => {
         if (url !== worn.current) make.current(url);
     };
-    const chooseBase = (id: MadeBase) => {
-        if (id === made.base) return;
+    const change = (next: MadeFigure) => {
+        setMade(next);
+        setStart(next.base);
+        wear(madeAvatarUrl(next));
+    };
+    const changeKit = (next: SummerKit) => {
+        setKit(next);
+        setStart("summer");
+        wear(summerKitUrl(next));
+    };
+    const chooseBase = (id: Base) => {
+        if (id === start) return;
+        if (id === "summer") return changeKit(kit);
+        if (id === made.base) return change(made);
         // The other character's own colours, with the body kept.
         const own = madeDefault(id);
         const was = madeDefault(made.base);
@@ -112,11 +260,6 @@ export default function MadeAvatarPanel({ selectedId, onMake }: Props) {
             eyes: made.eyes === was.eyes ? own.eyes : made.eyes,
         });
     };
-    /** The world behind the picker listens for keys too. */
-    const keepKeys = (event: React.KeyboardEvent) => {
-        if (event.key !== "Escape" && event.key !== "Tab")
-            event.stopPropagation();
-    };
 
     return (
         <Panel aria-label="Make your avatar">
@@ -126,22 +269,12 @@ export default function MadeAvatarPanel({ selectedId, onMake }: Props) {
                 aria-label="Start from"
                 onKeyDown={(event) => {
                     keepKeys(event);
-                    const at = MADE_BASES.findIndex(
-                        (entry) => entry.id === made.base
-                    );
-                    const step =
-                        event.key === "ArrowRight" || event.key === "ArrowDown"
-                            ? 1
-                            : event.key === "ArrowLeft" ||
-                              event.key === "ArrowUp"
-                            ? -1
-                            : 0;
+                    const step = stepOf(event.key);
                     if (!step) return;
                     event.preventDefault();
+                    const at = BASES.findIndex((entry) => entry.id === start);
                     const next =
-                        MADE_BASES[
-                            (at + step + MADE_BASES.length) % MADE_BASES.length
-                        ];
+                        BASES[(at + step + BASES.length) % BASES.length];
                     chooseBase(next.id);
                     (
                         event.currentTarget.querySelector(
@@ -151,14 +284,14 @@ export default function MadeAvatarPanel({ selectedId, onMake }: Props) {
                 }}
             >
                 <span className="made-label">Start from</span>
-                {MADE_BASES.map((entry) => (
+                {BASES.map((entry) => (
                     <button
                         key={entry.id}
                         type="button"
                         role="radio"
                         data-base={entry.id}
-                        aria-checked={made.base === entry.id}
-                        tabIndex={made.base === entry.id ? 0 : -1}
+                        aria-checked={start === entry.id}
+                        tabIndex={start === entry.id ? 0 : -1}
                         onClick={() => chooseBase(entry.id)}
                     >
                         {entry.name}
@@ -167,56 +300,77 @@ export default function MadeAvatarPanel({ selectedId, onMake }: Props) {
                 <button
                     type="button"
                     className="made-reset"
-                    onClick={() => change(madeDefault(made.base))}
+                    onClick={() =>
+                        start === "summer"
+                            ? changeKit(summerDefault())
+                            : change(madeDefault(made.base))
+                    }
                 >
                     Reset
                 </button>
             </div>
-            <div className="made-sliders">
-                {MADE_SLIDERS.map((slider) => {
-                    const track = trackOf(slider.key, made);
-                    const id = `${ids}${slider.key}`;
-                    const value = made[slider.key];
-                    const reads = valueOf(slider.key, made);
-                    return (
-                        <div className="made-slider" key={slider.key}>
-                            <label htmlFor={id}>
-                                <span>{slider.label}</span>
-                                <span className="made-value">{reads}</span>
-                            </label>
-                            <input
-                                id={id}
-                                type="range"
-                                min={slider.min}
-                                max={slider.max}
-                                step={1}
-                                value={value}
-                                aria-valuetext={`${reads}, ${slider.ends[0]} to ${slider.ends[1]}`}
-                                data-coloured={track ? "" : undefined}
-                                style={
-                                    {
-                                        "--track": track,
-                                        "--at": `${
-                                            ((value - slider.min) /
-                                                (slider.max - slider.min)) *
-                                            100
-                                        }%`,
-                                    } as React.CSSProperties
-                                }
-                                onKeyDown={keepKeys}
-                                onChange={(event) =>
-                                    change({
-                                        ...made,
-                                        [slider.key]: Number(
-                                            event.target.value
-                                        ),
-                                    })
+            {start === "summer" ? (
+                <>
+                    <div className="made-choices">
+                        {(Object.keys(SUMMER_SHAPES) as SummerShape[]).map(
+                            (key) => (
+                                <ChoiceRow
+                                    key={key}
+                                    label={SUMMER_LABELS[key]}
+                                    options={SUMMER_SHAPES[key]}
+                                    value={kit[key]}
+                                    onChange={(value) =>
+                                        changeKit({ ...kit, [key]: value })
+                                    }
+                                />
+                            )
+                        )}
+                    </div>
+                    <div className="made-sliders made-paints">
+                        {SUMMER_PAINTS.map((key) => (
+                            <RangeRow
+                                key={key}
+                                id={`${ids}summer-${key}`}
+                                label={SUMMER_LABELS[key]}
+                                reads={SUMMER_COLOURS[kit[key]].name}
+                                value={kit[key]}
+                                min={0}
+                                max={SUMMER_COLOURS.length - 1}
+                                ends={[
+                                    SUMMER_COLOURS[0].name,
+                                    SUMMER_COLOURS[SUMMER_COLOURS.length - 1]
+                                        .name,
+                                ]}
+                                track={swatches(
+                                    SUMMER_COLOURS.map((entry) => entry.colour)
+                                )}
+                                onChange={(value) =>
+                                    changeKit({ ...kit, [key]: value })
                                 }
                             />
-                        </div>
-                    );
-                })}
-            </div>
+                        ))}
+                    </div>
+                </>
+            ) : (
+                <div className="made-sliders">
+                    {MADE_SLIDERS.map((slider) => (
+                        <RangeRow
+                            key={slider.key}
+                            id={`${ids}${slider.key}`}
+                            label={slider.label}
+                            reads={valueOf(slider.key, made)}
+                            value={made[slider.key]}
+                            min={slider.min}
+                            max={slider.max}
+                            ends={slider.ends}
+                            track={trackOf(slider.key, made)}
+                            onChange={(value) =>
+                                change({ ...made, [slider.key]: value })
+                            }
+                        />
+                    ))}
+                </div>
+            )}
         </Panel>
     );
 }
@@ -263,13 +417,60 @@ const Panel = styled.div`
         margin-left: auto;
         border-color: transparent;
     }
+    .made-choices {
+        display: grid;
+        /* The left column as wide as its chips, so the six shades fit on
+           one line beside them. */
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 8px 28px;
+    }
+    .made-choice-label {
+        display: block;
+        font-size: 12px;
+        line-height: 18px;
+    }
+    .made-choice [role="radiogroup"] {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 2px;
+    }
+    .made-choice button {
+        height: 24px;
+        padding: 0 9px;
+        border: 1px solid ${base.color.line.faint};
+        border-radius: 999px;
+        background: transparent;
+        color: ${lobby.color.secondary};
+        font-size: 11px;
+        line-height: 18px;
+        transition: border-color ${base.motion.fast}ms ease,
+            color ${base.motion.fast}ms ease;
+    }
+    .made-choice button:hover {
+        color: ${lobby.color.ink};
+    }
+    .made-choice [aria-checked="true"] {
+        border-color: #ffffff99;
+        color: ${lobby.color.ink};
+    }
+    .made-choice button:focus-visible,
+    .made-bases button:focus-visible {
+        outline: 2px solid var(--oc-accent, #2567ff);
+        outline-offset: 2px;
+    }
     .made-sliders {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 10px 28px;
     }
+    .made-paints {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px 20px;
+    }
     @media (max-width: 560px) {
-        .made-sliders {
+        .made-sliders,
+        .made-choices {
             grid-template-columns: minmax(0, 1fr);
         }
     }

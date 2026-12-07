@@ -67,7 +67,7 @@ import { lobbyAvatarUrl, resolveLobbyAvatar } from "./avatarSelection";
 import VRMS from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
 import {
     PROCEDURAL_AVATARS,
-    madeAvatarOf,
+    isCustomAvatar,
 } from "@features/procedural-avatar/catalogue";
 import { EMOTES } from "@components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/constants";
 // Loaded on first open: it pulls in account, bookmark and guestbook code.
@@ -228,7 +228,7 @@ export default function Lobby({
         (choice: typeof avatar) => {
             if (madeSave.current) clearTimeout(madeSave.current.timer);
             madeSave.current = null;
-            if (!madeAvatarOf(choice?.id)) return saveAvatar(choice);
+            if (!isCustomAvatar(choice?.id)) return saveAvatar(choice);
             const save = () => {
                 madeSave.current = null;
                 saveAvatar(choice);
@@ -412,7 +412,8 @@ export default function Lobby({
     const [sharedAvatar, setSharedAvatar] = useState<typeof avatar>(null);
     useEffect(() => {
         const tweaking =
-            madeAvatarOf(loadedAvatar?.url) && madeAvatarOf(sharedAvatar?.url);
+            isCustomAvatar(loadedAvatar?.url) &&
+            isCustomAvatar(sharedAvatar?.url);
         if (!tweaking) {
             setSharedAvatar(loadedAvatar);
             return;

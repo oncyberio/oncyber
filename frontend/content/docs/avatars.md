@@ -496,6 +496,37 @@ fade between. Other visitors are told of the change, and it is saved, once
 the sliders have rested for 0.8 s (`MADE_SETTLE_MS` in `lobby/Lobby.tsx`),
 so they build one avatar and not one for every step.
 
+The Custom tab can also start from **Summer**: Summer's own model, made
+again in its painted style from a choice of parts and a colour for each
+(`procedural-avatar/summerKit.ts`). Parts: the head's rays (sun, round,
+blaze, crown), shades (Summer's own, round, visor, slim, heart, none), what
+is on the lenses (crosses, dots, plain), short or long sleeves, shorts or
+trousers, and the print on the tee. Colours: skin, tee, lines, bottoms,
+socks, stripes, shoes, lenses and marks, from one palette with Summer's own
+among them. The address holds all of it,
+`/avatars/procedural/summer?kit=1.<head>.<shades>.<marks>.<sleeves>.<legs>.<print>.<skin>.<tee>.<lines>.<bottoms>.<socks>.<stripes>.<shoes>.<lens>.<mark>`
+(`summerKitUrl` in `catalogue.ts`), and is what is saved.
+
+Summer's picture is painted again rather than drawn anew, so its brushwork
+and shading stay. A kit made once from the model (`tasks/summer-kit`,
+`npm run build` there; it writes `public/models/summer-kit.png` and
+`.json`) says, for each texel, which part it belongs to (two, where parts
+meet, and how far between), and how much lighter or darker than that part's
+colour it is drawn. Wearing a kit (`procedural-avatar/summer/wear.ts`)
+paints each texel from its parts' chosen colours and that shade, and keeps
+Summer's own texel wherever nothing is changed. Under the print the kit
+holds the tee as it would be without it, so the print can come off. Rays
+are left out or moved, and shades other than Summer's are made as a few
+flat shapes in front of the face, skinned to the head
+(`summer/shades.ts`). A change of colour repaints the avatar on screen; a
+change of head, shades or marks builds it again.
+
+It costs what Summer does: one draw, a 1024² picture (4 MB on the card), and
+2,400 to 2,800 triangles against Summer's 2,756. Every visitor with a
+different kit is a model of their own in the crowd, as for an uploaded
+avatar. Spaces show Summer in its place (`spaceAvatarId` in
+`catalogue.ts`).
+
 A variation is a person of the character (`figure/vary.ts`,
 `variedFigure`): the same face and hair, with a complexion, a body and a
 height of its own. Which person a visitor is comes from who they are (their

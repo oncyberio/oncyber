@@ -52,7 +52,7 @@ import {
     readWalkingVisit,
 } from "./lobbyPreviewOptions";
 import { SpeechBubbles } from "./speechBubbles";
-import { madeAvatarOf } from "@features/procedural-avatar/catalogue";
+import { isCustomAvatar } from "@features/procedural-avatar/catalogue";
 import {
     WORLD_TRAVEL_HANDOFF_MS,
     easeWorldTravelHandoff,
@@ -1079,8 +1079,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     // with nothing loaded and nothing hidden.
                     const tweak =
                         local &&
-                        !!madeAvatarOf(visitor.url) &&
-                        !!madeAvatarOf(url) &&
+                        isCustomAvatar(visitor.url) &&
+                        isCustomAvatar(url) &&
                         visitor.scale === scale &&
                         visitor.photo === photo &&
                         visitor.cinematic === cinematic &&
