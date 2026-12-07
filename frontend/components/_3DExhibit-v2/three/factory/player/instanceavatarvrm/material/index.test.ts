@@ -148,6 +148,7 @@ test.each([false, true])(
         for (const [name, size] of Object.entries({
             offset: 3,
             rotationY: 1,
+            lean: 2,
             scale: 1,
             animations: 4,
             opacity: 1,
@@ -172,6 +173,8 @@ test.each([false, true])(
         builder.build();
         expect(builder.vertexShader).toContain("textureLoad(");
         expect(builder.vertexShader).toContain("fract(");
+        // each avatar's lean reaches the vertex stage
+        expect(builder.vertexShader).toContain("lean");
         expect(builder.fragmentShader).not.toContain("NaN");
     }
 );

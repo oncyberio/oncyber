@@ -65,6 +65,10 @@ import {
 
 	dot,
 
+	cross,
+
+	sqrt,
+
 	smoothstep,
 
 	positionLocal,
@@ -97,7 +101,8 @@ import { compactTravelAvatarFadeScale } from '@features/lobby/worldTravelCamera'
  * Instanced VRM avatar material (WebGPU / TSL port of the old unlit and lambert
  * GLSL shader pair).
  *
- * Per instance : offset (vec3), rotationY, scale, opacity, animations = [ previous clip, clip,
+ * Per instance : offset (vec3), rotationY, lean ( x and z of the avatar's up direction, 0 0
+ * upright ), scale, opacity, animations = [ previous clip, clip,
  * clip start time, crossfade duration ] and, for the pfp atlas, atlas = [ uv scale, uv offset ].
  *
  * Bone matrices are read with integer texel loads from the baked animation atlas
@@ -232,6 +237,8 @@ function buildVertex( material ) {
 
 	const rotationY  = attribute( 'rotationY', 'float' )
 
+	const lean       = attribute( 'lean', 'vec2' )
+
 	const scale      = attribute( 'scale', 'float' )
 
 	const animations = attribute( 'animations', 'vec4' )
@@ -326,7 +333,21 @@ function buildVertex( material ) {
 
 		const s = sin( rotationY )
 
-		const rotate = ( v ) => vec3( c.mul( v.x ).add( s.mul( v.z ) ), v.y, c.mul( v.z ).sub( s.mul( v.x ) ) )
+		const turn = ( v ) => vec3( c.mul( v.x ).add( s.mul( v.z ) ), v.y, c.mul( v.z ).sub( s.mul( v.x ) ) )
+
+		// then the lean : the shortest rotation taking +y to the avatar's up direction u,
+		// v cos + ( y x u ) x v + ( y x u ) ( ( y x u ) . v ) / ( 1 + cos ), with cos = u.y
+
+		const leanAxis = vec3( lean.y, 0.0, lean.x.negate() )
+
+		const leanCos = sqrt( max( tslFloat( 1.0 ).sub( dot( lean, lean ) ), 0.0 ) )
+
+		const rotate = ( v ) => {
+
+			const turned = turn( v ).toVar()
+
+			return turned.mul( leanCos ).add( cross( leanAxis, turned ) ).add( leanAxis.mul( dot( leanAxis, turned ).div( leanCos.add( 1.0 ) ) ) )
+		}
 
 		const position = rotate( transformed.mul( uniforms.baseScale ).mul( scale ) ).add( offset )
 

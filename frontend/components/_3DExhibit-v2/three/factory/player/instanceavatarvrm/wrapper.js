@@ -12,6 +12,12 @@ const tempVec = new Vector3()
 
 const tempVec2 = new Vector3()
 
+const UP = new Vector3( 0, 1, 0 )
+
+const tempUp = new Vector3()
+
+const tempLean = new Quaternion()
+
 import {
 
 	IDLE,
@@ -126,6 +132,10 @@ export default class AnimatedWrapper {
 		this.emote = -1
 
 		this._rotation = 0
+
+		// x and z of the direction the head points in; 0, 0 stands upright
+
+		this._lean = { x: 0, z: 0 }
 
 		this._color = null
 
@@ -774,11 +784,59 @@ export default class AnimatedWrapper {
 
 		this._rotation = val + ( this.isVersion0 ? 0 : Math.PI )
 
-		if( this.isHighQuality ) {
-
-			this.vrm.rotation.y = this._rotation
-		}
+		this.turnHighQuality()
 		// this._rotation = val +  Math.PI
+	}
+
+	/*
+	 * Tips the avatar off the vertical, about its feet, so it can ride something that
+	 * pitches and rolls ( a boat ). `up` is the unit direction its head points in ( only x
+	 * and z are read ); null stands it upright again. The turn ( rotation ) is applied
+	 * first, then the lean, on both kinds of avatar.
+	 */
+
+	set lean( up ){
+
+		const x = up?.x || 0
+
+		const z = up?.z || 0
+
+		if( x == this._lean.x && z == this._lean.z ) return
+
+		this._lean.x = x
+
+		this._lean.z = z
+
+		this.turnHighQuality()
+	}
+
+	get lean(){
+
+		return this._lean
+	}
+
+	turnHighQuality(){
+
+		if( !this.isHighQuality || !this.vrm ) return
+
+		const { x, z } = this._lean
+
+		if( x == 0 && z == 0 ) {
+
+			if( this.leaning ) this.vrm.rotation.set( 0, this._rotation, 0 )
+
+			else this.vrm.rotation.y = this._rotation
+
+			this.leaning = false
+
+			return
+		}
+
+		this.leaning = true
+
+		tempUp.set( x, Math.sqrt( Math.max( 0, 1 - x * x - z * z ) ), z )
+
+		this.vrm.quaternion.setFromAxisAngle( UP, this._rotation ).premultiply( tempLean.setFromUnitVectors( UP, tempUp ) )
 	}
 
 	get rotation(){

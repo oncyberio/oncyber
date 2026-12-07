@@ -206,6 +206,16 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
             }
         }
 
+        if (opts.lean) {
+
+            // x and z of each avatar's up direction (see wrapper.js `lean`)
+
+            this.items.lean = {
+                name: 'lean',
+                length: 2
+            }
+        }
+
         if (opts.opacity) {
 
             this.items.opacity = {
@@ -375,6 +385,24 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
 
 
                     this.attributes.rotationY.array[c] = wrapper.rotation
+
+                    if (this.items.lean) {
+
+                        const lean = wrapper.lean
+
+                        const leanX = lean?.x || 0
+
+                        const leanZ = lean?.z || 0
+
+                        tempArray[0] = leanX
+                        cacheKeys.lean = cacheKeys.lean || tempArray[0] != this.attributes.lean.array[c * 2]
+
+                        tempArray[0] = leanZ
+                        cacheKeys.lean = cacheKeys.lean || tempArray[0] != this.attributes.lean.array[c * 2 + 1]
+
+                        this.attributes.lean.array[c * 2]     = leanX
+                        this.attributes.lean.array[c * 2 + 1] = leanZ
+                    }
 
 
 

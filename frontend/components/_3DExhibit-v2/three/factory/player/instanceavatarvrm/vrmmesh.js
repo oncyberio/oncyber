@@ -160,7 +160,7 @@ class VRMMesh {
 
 					mesh  = new PipeLineMesh(
 
-						new InstanceGeometry( dummy.geometry, {boundingSphere: boundingSphere, vrmName: vrmName, rotationY: true, max: levels[0], sorting: false, animations: true, opacity: true, copyBuffer : nb > 0 ? meshes.children[0].geometry : null, scale: true }),
+						new InstanceGeometry( dummy.geometry, {boundingSphere: boundingSphere, vrmName: vrmName, rotationY: true, lean: true, max: levels[0], sorting: false, animations: true, opacity: true, copyBuffer : nb > 0 ? meshes.children[0].geometry : null, scale: true }),
 
 						diffuseMaterial,
 
@@ -241,7 +241,7 @@ class VRMMesh {
 	getVRMAtlasMesh( opts, texture, textureID ){
 
 
-		const geo = new InstanceGeometry( opts.geometry, {boundingSphere: opts.boundingSphere, scale: true, textureID : textureID, atlas: true, vrmName: opts.vrmName, rotationY: true, max: 16, sorting: false, animations: true, opacity: true })
+		const geo = new InstanceGeometry( opts.geometry, {boundingSphere: opts.boundingSphere, scale: true, textureID : textureID, atlas: true, vrmName: opts.vrmName, rotationY: true, lean: true, max: 16, sorting: false, animations: true, opacity: true })
 
 		// The head screen shows the profile photo as authored, unlit, like the
 		// lobby's avatars: room and avatar lights would shade the picture.

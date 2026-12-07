@@ -74,8 +74,17 @@ export type BoatHost = {
     /** Takes walking away from the visitor (true) or gives it back. */
     hold(held: boolean): void;
     isHeld(): boolean;
-    /** Puts the held avatar somewhere, facing along the ground direction. */
-    place(position: Vector3, facingX: number, facingZ: number): void;
+    /**
+     * Puts the held avatar somewhere, facing along the ground direction.
+     * With `up` (a unit direction) the avatar then leans, about its feet,
+     * until its head points that way; without it the avatar stands upright.
+     */
+    place(
+        position: Vector3,
+        facingX: number,
+        facingZ: number,
+        up?: Vector3
+    ): void;
     /** Stands the visitor at a point, free to walk. */
     standAt(position: Vector3): void;
     /**
@@ -129,6 +138,8 @@ export type DrivableBoatOptions = {
     pierColors?: { edge: number; lamp: number };
     mobile?: boolean;
 };
+
+const UP = new Vector3(0, 1, 0);
 
 /** The hull's heights above the water that count as hitting something. */
 const HULL_BAND: [number, number] = [0.25, 1.8];
@@ -573,6 +584,9 @@ export function setupDrivableBoat(
             : null;
 
     const helm = new Vector3();
+    const deckUp = new Vector3();
+    const facing = new Vector3();
+    const level = new Quaternion();
     const forward = new Vector3();
     const stops = [
         host.onFrame((delta) => {
@@ -608,12 +622,17 @@ export function setupDrivableBoat(
             applyPose();
 
             if (driving) {
+                // The avatar rides the hull rigidly: its feet at the helm,
+                // its head along the boat's up. A host turns it on the
+                // ground first and leans it after, so the facing it is given
+                // is the bow's direction with that lean taken out.
                 helm.set(...boat.helm).applyMatrix4(pose);
-                host.place(
-                    helm,
-                    Math.cos(state.heading),
-                    -Math.sin(state.heading)
-                );
+                deckUp.set(0, 1, 0).applyQuaternion(rotation);
+                facing
+                    .set(1, 0, 0)
+                    .applyQuaternion(rotation)
+                    .applyQuaternion(level.setFromUnitVectors(deckUp, UP));
+                host.place(helm, facing.x, facing.z, deckUp);
                 boat.setWheel(wheel);
                 host.helm?.(wheel);
                 const camera = swing ? host.camera() : null;

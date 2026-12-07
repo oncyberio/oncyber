@@ -7,6 +7,7 @@ import {
     Mesh,
     MeshBasicMaterial,
     PerspectiveCamera,
+    Quaternion,
     Vector3,
     VectorKeyframeTrack,
 } from "three/webgpu";
@@ -77,6 +78,8 @@ function fakeHost() {
         turned: 0,
         continuous: false,
         helm: [] as (number | null)[],
+        facing: [0, 0] as [number, number],
+        up: null as Vector3 | null,
     };
     const host: BoatHost = {
         playerPosition: () => state.player,
@@ -87,8 +90,15 @@ function fakeHost() {
         onKeyDown: (callback) => listen(keyDowns, callback),
         hold: (held) => void (state.held = held),
         isHeld: () => state.held,
-        place: (position) => void state.player.copy(position),
-        standAt: (position) => void state.player.copy(position),
+        place(position, facingX, facingZ, up) {
+            state.player.copy(position);
+            state.facing = [facingX, facingZ];
+            state.up = up ? up.clone() : null;
+        },
+        standAt(position) {
+            state.player.copy(position);
+            state.up = null;
+        },
         turnCamera(radians) {
             state.turned += radians;
             state.camera.rotateY(radians);
@@ -239,6 +249,37 @@ test("drives, carries the visitor, turns the wheel and comes back", () => {
     fake.run(0.1);
     expect(at().x).toBeCloseTo(BERTH.x, 5);
     expect(at().z).toBeCloseTo(BERTH.z, 5);
+});
+
+test("the visitor rides the hull rigidly: same place, same tilt, same frame", () => {
+    const { fake, boat, board } = setup();
+    board();
+    fake.state.keys.KeyW = true;
+    fake.state.keys.KeyA = true;
+    fake.run(3);
+    const hull = boat.object.matrix;
+    const bow = new Vector3().setFromMatrixColumn(hull, 0);
+    const deck = new Vector3().setFromMatrixColumn(hull, 1);
+    // under way and turning, the hull is off level both ways
+    expect(Math.abs(deck.x) + Math.abs(deck.z)).toBeGreaterThan(0.05);
+    // feet at the helm of the hull as it was last drawn
+    const helm = new Vector3(...boat.helm).applyMatrix4(hull);
+    expect(fake.state.player.distanceTo(helm)).toBeLessThan(1e-6);
+    // head along the deck's up
+    expect(fake.state.up.distanceTo(deck)).toBeLessThan(1e-6);
+    // a host turns the avatar on the ground, then leans it: that faces
+    // the bow exactly
+    const [x, z] = fake.state.facing;
+    expect(Math.hypot(x, z)).toBeCloseTo(1, 5);
+    const lean = new Quaternion().setFromUnitVectors(
+        new Vector3(0, 1, 0),
+        fake.state.up
+    );
+    const faces = new Vector3(x, 0, z).applyQuaternion(lean);
+    expect(faces.distanceTo(bow)).toBeLessThan(1e-6);
+
+    fake.press("KeyG");
+    expect(fake.state.up).toBeNull();
 });
 
 test("stops at what stands in the water and can be seen", () => {

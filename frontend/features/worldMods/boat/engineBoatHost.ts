@@ -30,10 +30,13 @@ export function engineBoatHost(): BoatHost {
         playerPosition: () => (Players as any).main?.position ?? null,
         keys: () => walking()?.playerState?.keyStates ?? {},
         camera: () => (Camera as any).current ?? null,
-        // The engine places its camera on PRE_UPDATE and draws on UPDATE.
-        // Listeners run in the order they were added, and the engine's were
-        // added when it started: these run after its camera, before the draw.
-        onFrame: (callback) => listen(Events.PRE_UPDATE, callback),
+        // A frame is DAWN_UPDATE, PRE_UPDATE, then the draw. On PRE_UPDATE
+        // the avatars write where they are drawn and the engine places its
+        // camera, so the boat moves on DAWN_UPDATE (the avatar is then drawn
+        // where this frame's boat is, not a frame behind it) and the chase
+        // camera goes last on PRE_UPDATE: listeners run in the order they
+        // were added, and the engine's were added when it started.
+        onFrame: (callback) => listen(Events.DAWN_UPDATE, callback),
         onLateFrame: (callback) => listen(Events.PRE_UPDATE, callback),
         onKeyDown: (callback) => listen(Events.KEY_DOWN, callback),
         hold(held) {
@@ -43,12 +46,21 @@ export function engineBoatHost(): BoatHost {
             still();
         },
         isHeld: () => !!(Players as any).main?.deactivated,
-        place(position: Vector3, facingX: number, facingZ: number) {
+        place(
+            position: Vector3,
+            facingX: number,
+            facingZ: number,
+            up?: Vector3
+        ) {
             const player = (Players as any).main;
             if (!player) return;
+            if (player.avatar3D) player.avatar3D.lean = up ?? null;
             player.position.copy(position);
             // the engine's heading: 0 faces -z (see groundMotion.js)
             player.rotation.set(0, Math.atan2(-facingX, -facingZ), 0);
+            // The engine hands the player's place to its avatar after the
+            // draw; do it now, or the avatar trails the boat by a frame.
+            player.updateAvatar?.();
             const world = walking();
             if (!world) return;
             const head = player.avatar3D?.headPosition?.y ?? 1.6;
@@ -61,6 +73,8 @@ export function engineBoatHost(): BoatHost {
                 world.target?.set(position.x, position.y + head, position.z);
         },
         standAt(position: Vector3) {
+            const avatar = (Players as any).main?.avatar3D;
+            if (avatar) avatar.lean = null;
             (Camera as any).teleportTo?.(position.clone());
             still();
         },
@@ -82,8 +96,10 @@ export function engineBoatHost(): BoatHost {
             const avatar = (Players as any).main?.avatar3D;
             if (!avatar) return;
             // an avatar without the poses (an odd rig) stands as it was
-            if (steer === null) releaseHelm(avatar);
-            else holdHelm(avatar, steer);
+            if (steer === null) {
+                releaseHelm(avatar);
+                avatar.lean = null;
+            } else holdHelm(avatar, steer);
         },
     };
 }
