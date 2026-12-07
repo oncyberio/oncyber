@@ -13,6 +13,7 @@ import {
     buildPerson,
     loadPerson,
     randomWeights,
+    sampleHead,
 } from "../../../frontend/features/human-avatar";
 import type { BuiltPerson } from "../../../frontend/features/human-avatar";
 
@@ -20,9 +21,19 @@ interface Spec {
     name: string;
     width: number;
     height: number;
+    /** A head of a kind, in place of the average one. */
+    kind?: {
+        gender: "female" | "male";
+        ancestry: "middleEastern" | "asian" | "white" | "black";
+    };
+    expression?: Record<string, number>;
     /** Seeds for a made-up head and body; 0 is the average. */
     head?: number;
     body?: number;
+    /** Body shape weights set by hand, ahead of the seeded ones. */
+    bodyShape?: number[];
+    /** Head shape weights added to the made-up head's. */
+    headShape?: number[];
     headSpread?: number;
     bodySpread?: number;
     skin?: {
@@ -150,9 +161,30 @@ async function main() {
             scene.remove(person.object);
             person.dispose();
         }
+        const head = Array.from(
+            s.kind
+                ? sampleHead(data, {
+                      ...s.kind,
+                      seed: s.head || 1,
+                      spread: s.headSpread ?? 0.9,
+                  })
+                : s.head
+                ? randomWeights(s.head, 60, s.headSpread ?? 0.9)
+                : []
+        );
+        (s.headShape ?? []).forEach((w, k) => (head[k] = (head[k] ?? 0) + w));
         person = buildPerson(data, {
-            head: s.head ? randomWeights(s.head, 60, s.headSpread ?? 0.9) : [],
-            body: s.body ? randomWeights(s.body, 20, s.bodySpread ?? 0.7) : [],
+            head,
+            expression: s.expression,
+            body: (() => {
+                const body = s.body
+                    ? randomWeights(s.body, 20, s.bodySpread ?? 0.7)
+                    : [];
+                (s.bodyShape ?? []).forEach(
+                    (w, k) => (body[k] = (body[k] ?? 0) + w)
+                );
+                return body;
+            })(),
             skin: s.skin,
             eyes: EYES[s.eyes ?? "brown"],
             scalp: s.scalp,

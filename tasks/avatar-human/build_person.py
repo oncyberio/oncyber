@@ -1,23 +1,30 @@
 # Builds one person mesh from a head model and a body model: the head is
 # laid over the body's own head, both are cut at the neck, and the gap is
-# closed with a strip of triangles. The layout is fixed, so the same
-# numbers always give the same person.
+# closed with a strip of triangles. The body is then stood in a T-pose
+# with its skeleton and skin weights, the head takes the body's weights,
+# and a set of named expressions is worked out. The layout is fixed, so
+# the same numbers always give the same person.
 #
-#   python3 -I build_person.py head.npz body.npz out/ [head modes]
+#   python3 build_person.py inputs/ data/
+#
+# inputs/ holds gnm_head.npz, identity_decoder_model.h5 and
+# expression_decoder_model.h5 (head), lod1.npz and rig.npz (body).
 import json
 import os
 import sys
 
+import h5py
 import numpy as np
 
-head_file, body_file, out = sys.argv[1], sys.argv[2], sys.argv[3]
-HEAD_MODES = int(sys.argv[4]) if len(sys.argv) > 4 else 80
+inputs, out = sys.argv[1], sys.argv[2]
+head_file = f"{inputs}/gnm_head.npz"
+body_file = f"{inputs}/lod1.npz"
 os.makedirs(out, exist_ok=True)
 
 # ---------------------------------------------------------------- head
 h = np.load(head_file)
 HT = h["template_vertex_positions"].astype(np.float64) * 100  # cm
-HB = h["vertex_identity_basis"][:HEAD_MODES].astype(np.float64) * 100
+HB = h["vertex_identity_basis"].astype(np.float64) * 100
 h_tri = h["triangles"].astype(np.int64)
 h_tuv = h["triangle_uvs"]
 names = list(map(str, h["vertex_group_names"]))
@@ -260,7 +267,221 @@ if (np.cross(e1, e2) * radial).sum() < 0:
     strip = strip[:, [0, 2, 1]]
 print("strip: %d triangles" % len(strip))
 
+# ------------------------------------------------------- the skeleton
+rig = np.load(f"{inputs}/rig.npz")
+joint_names = list(map(str, rig["joint_names"]))
+joint_parents = rig["joint_parents"].astype(np.int64)
+n_joints = len(joint_names)
+
+
+def quat_matrix(q):
+    x, y, z, w = q
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+    )
+
+
+# Where each joint rests: the bind pose undone.
+bind = rig["inverse_bind_pose"].astype(np.float64)
+joint_at = np.array([-(quat_matrix(row[3:7]).T @ row[:3]) / row[7] for row in bind])
+J = joint_names.index
+
+
+def subtree(j):
+    inside = np.zeros(n_joints, bool)
+    inside[j] = True
+    for k in range(n_joints):
+        if joint_parents[k] >= 0 and inside[joint_parents[k]]:
+            inside[k] = True
+    return inside
+
+
+def rotation_between(a, b):
+    a = a / np.linalg.norm(a)
+    b = b / np.linalg.norm(b)
+    v = np.cross(a, b)
+    cosine = a @ b
+    k = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + k + k @ k / (1 + cosine)
+
+
+# Arms out level, palms down: what a VRM file's rest pose is.
+turn = np.tile(np.eye(3), (n_joints, 1, 1))
+move = np.zeros((n_joints, 3))
+
+
+def rotate_about(j, r):
+    """Turns joint j's whole limb by r about where j rests now."""
+    pivot = joint_at[j].copy()
+    for k in np.where(subtree(j))[0]:
+        turn[k] = r @ turn[k]
+        move[k] = r @ (move[k] - pivot) + pivot
+        joint_at[k] = r @ (joint_at[k] - pivot) + pivot
+
+
+for side, sign in (("l", 1.0), ("r", -1.0)):
+    out_x = np.array([sign, 0.0, 0.0])
+    up, low, wrist = J(f"{side}_uparm"), J(f"{side}_lowarm"), J(f"{side}_wrist")
+    rotate_about(up, rotation_between(joint_at[low] - joint_at[up], out_x))
+    rotate_about(low, rotation_between(joint_at[wrist] - joint_at[low], out_x))
+    # Thumb side forward, so the palm faces the ground.
+    across = joint_at[J(f"{side}_index1")] - joint_at[J(f"{side}_pinky1")]
+    angle = np.arctan2(across[1], across[2])
+    c, s_ = np.cos(angle * sign), np.sin(angle * sign)
+    twist = np.array([[1, 0, 0], [0, c, -s_], [0, s_, c]]) if sign > 0 else np.array([[1, 0, 0], [0, c, s_], [0, -s_, c]])
+    rotate_about(up, twist)
+    across = joint_at[J(f"{side}_index1")] - joint_at[J(f"{side}_pinky1")]
+    print("%s arm: palm twist %.0f degrees, thumb side now %s" % (side, np.degrees(angle), np.round(across / np.linalg.norm(across), 2)))
+
+# The body's vertices and shape modes follow, by its own skin weights.
+si = b["skin_indices"].astype(np.int64)
+sw = b["skin_weights"].astype(np.float64)
+sw = sw / sw.sum(1, keepdims=True)
+body_weights = np.zeros((len(BT), n_joints))
+np.add.at(body_weights, (np.arange(len(BT))[:, None], si), sw)
+blend = np.einsum("vj,jab->vab", body_weights, turn)
+BT_posed = np.einsum("vab,vb->va", blend, BT) + body_weights @ move
+BB_posed = np.einsum("vab,kvb->kva", blend, BB)
+
+# The head takes the body's weights from the place nearest it on the
+# body's own head; eyes, teeth and tongue go with their joints.
+head_zone = np.where(((BT[:, 1] > top - 40) & (np.abs(BT[:, 0]) < 24))[b_tri].all(1))[0]
+skin_idx = np.where(skin)[0]
+ht, hw = closest_on_triangles(HT[skin_idx], BT[b_tri[head_zone]])
+head_weights = np.zeros((n_head, n_joints))
+head_weights[skin_idx] = (body_weights[b_tri[head_zone][ht]] * hw[:, :, None]).sum(1)
+band_w = np.zeros(n_head)
+band_w[band] = weight[band]
+ride = (body_weights[band_tri] * bw[:, :, None]).sum(1)
+head_weights[band] = head_weights[band] * (1 - band_w[band, None]) + ride * band_w[band, None]
+
+
+def all_to(mask, name):
+    head_weights[mask] = 0
+    head_weights[mask, J(name)] = 1
+
+
+all_to(g("left_eye"), "l_eye")
+all_to(g("right_eye"), "r_eye")
+all_to(g("upper_teeth_and_gums"), "c_head")
+all_to(g("lower_teeth_and_gums") | g("tongue"), "c_jaw")
+weights = np.vstack([head_weights, body_weights])
+# The eye joints sit at the middle of this head's eyeballs.
+for name, group in (("l_eye", "left_eye"), ("r_eye", "right_eye")):
+    ball = HT[g(group) & g("eye_exteriors")]
+    joint_at[J(name)] = (ball.max(0) + ball.min(0)) / 2
+
+# Joints nothing outside this model drives are folded into their parents.
+GONE = ("body_world", "talocrural", "subtalar", "transversetarsal", "wrist_twist", "teeth", "tongue")
+kept = [j for j, name in enumerate(joint_names) if not name.endswith(("_proc", "_null")) and not any(x in name for x in GONE)]
+to_kept = np.full(n_joints, -1)
+for j in range(n_joints):
+    k = j
+    while k not in kept:
+        k = joint_parents[k] if joint_parents[k] >= 0 else J("root")
+    to_kept[j] = kept.index(k)
+folded = np.zeros((len(weights), len(kept)))
+np.add.at(folded.T, to_kept, weights.T)
+top4 = np.argsort(-folded, axis=1)[:, :4]
+top4_w = np.take_along_axis(folded, top4, axis=1)
+top4_w = top4_w / top4_w.sum(1, keepdims=True)
+HUMANOID = {
+    "root": "hips", "c_spine0": "spine", "c_spine1": "chest", "c_spine2": "upperChest", "c_neck": "neck",
+    "c_head": "head", "c_jaw": "jaw", "l_eye": "leftEye", "r_eye": "rightEye",
+}
+for side, word in (("l", "left"), ("r", "right")):
+    HUMANOID.update({
+        f"{side}_clavicle": f"{word}Shoulder", f"{side}_uparm": f"{word}UpperArm", f"{side}_lowarm": f"{word}LowerArm",
+        f"{side}_wrist": f"{word}Hand", f"{side}_upleg": f"{word}UpperLeg", f"{side}_lowleg": f"{word}LowerLeg",
+        f"{side}_foot": f"{word}Foot", f"{side}_ball": f"{word}Toes",
+        f"{side}_thumb1": f"{word}ThumbMetacarpal", f"{side}_thumb2": f"{word}ThumbProximal", f"{side}_thumb3": f"{word}ThumbDistal",
+    })
+    for finger, vrm in (("index", "Index"), ("middle", "Middle"), ("ring", "Ring"), ("pinky", "Little")):
+        for k, part in ((1, "Proximal"), (2, "Intermediate"), (3, "Distal")):
+            HUMANOID[f"{side}_{finger}{k}"] = f"{word}{vrm}{part}"
+joints = []
+for j in kept:
+    p = joint_parents[j]
+    while p >= 0 and p not in kept:
+        p = joint_parents[p]
+    joints.append({
+        "name": joint_names[j],
+        "parent": kept.index(p) if p >= 0 else -1,
+        "at": [round(float(x), 4) for x in joint_at[j]],
+        **({"humanoid": HUMANOID[joint_names[j]]} if joint_names[j] in HUMANOID else {}),
+    })
+print("skeleton: %d joints kept of %d, %d named for VRM" % (len(kept), n_joints, sum("humanoid" in x for x in joints)))
+
+# ------------------------------------------------------ expressions
+def decoder(name):
+    f = h5py.File(f"{inputs}/{name}_decoder_model.h5", "r")
+    config = json.loads(f.attrs["model_config"])
+    layers = [l["config"]["name"] for l in config["config"]["layers"] if l["class_name"] == "Dense"]
+    return [(np.array(f["model_weights"][n][n]["kernel:0"]), np.array(f["model_weights"][n][n]["bias:0"])) for n in layers]
+
+
+def decode(net, latent, label):
+    x = np.concatenate([latent, label])
+    for i, (kernel, bias) in enumerate(net):
+        x = x @ kernel + bias
+        if i < len(net) - 1:
+            x = np.maximum(x, 0)
+    return x
+
+
+expression_net = decoder("expression")
+E = h["expression_basis"].astype(np.float64).reshape(len(h["expression_names"]), -1) * 100
+e_names = list(map(str, h["expression_names"]))
+LEFT = np.array([n.startswith("left_eye") for n in e_names])
+RIGHT = np.array([n.startswith("right_eye") for n in e_names])
+LOWER = np.array([n.startswith(("lower_face", "tongue")) for n in e_names])
+EVERY = np.ones(len(e_names), bool)
+SHOWN = ["surprise", "disgust", "suck", "compress_face", "stretch_face", "happy", "squint", "platysma", "blow", "funneler",
+         "smile_wide", "corners_down", "pucker", "wink_left", "wink_right", "mouth_left", "mouth_right", "lips_roll_in",
+         "snarl", "tongue_center"]
+
+
+def shown(name, part=EVERY, amount=1.0):
+    label = np.zeros(len(SHOWN))
+    label[SHOWN.index(name)] = 1
+    return decode(expression_net, np.zeros(expression_net[0][0].shape[0] - len(SHOWN)), label) * part * amount
+
+
+# VRM's own names, each built from what the head model knows how to show.
+EXPRESSIONS = {
+    "blinkLeft": shown("wink_left", LEFT, 1.1),
+    "blinkRight": shown("wink_right", RIGHT, 1.1),
+    "aa": shown("stretch_face", LOWER, 0.75),
+    "ih": shown("surprise", LOWER, 1.0),
+    "ou": shown("pucker", LOWER, 1.0),
+    "ee": shown("happy", LOWER, 0.7),
+    "oh": shown("funneler", LOWER, 1.0),
+    "happy": shown("happy"),
+    "angry": shown("snarl") + shown("squint", LEFT | RIGHT, 0.6),
+    "sad": shown("corners_down") + shown("squint", LEFT | RIGHT, 0.3),
+    "relaxed": shown("happy", LOWER, 0.35) + shown("squint", LEFT | RIGHT, 0.35),
+    "surprised": shown("surprise", EVERY, 1.25),
+}
+moves = np.stack([(c @ E).reshape(-1, 3) for c in EXPRESSIONS.values()])
+moves = scale * moves @ rot.T
+print("expressions: %s; largest move %.1f cm" % (", ".join(EXPRESSIONS), np.abs(moves).max()))
+
 # --------------------------------------------------------- write it out
+# One picture holds every surface: the body on the left half, the head's
+# skin top right, and eyes, teeth, gums and tongue in quarters below it.
+TILES = {"body": (0.0, 0.0, 0.5, 1.0), "M_Face": (0.5, 0.0, 0.5, 0.5), "eyes": (0.5, 0.5, 0.25, 0.25),
+         "M_Teeth": (0.75, 0.5, 0.25, 0.25), "gums": (0.5, 0.75, 0.25, 0.25), "tongue": (0.75, 0.75, 0.25, 0.25)}
+
+
+def place(tile, u, v):
+    x, y, w, hgt = TILES[tile]
+    return (x + w * (0.01 + 0.98 * u), y + hgt * (0.01 + 0.98 * v))
+
+
 masks = {
     "M_ScleraLeft": g("left_eye") & g("eye_exteriors"),
     "M_ScleraRight": g("right_eye") & g("eye_exteriors"),
@@ -280,6 +501,7 @@ for t in np.where(tri_group < 0)[0]:
         if masks[name][h_tri[t]].any():
             tri_group[t] = gi
             break
+tongue = g("tongue")
 
 key = {}
 src = []
@@ -304,14 +526,19 @@ def corner(v, uv_key, uvs):
 for gi, name in enumerate(order):
     begin = len(index)
     for t in np.where((tri_group == gi) & h_keep)[0]:
+        tile = name
+        if name == "M_GumsTongue":
+            tile = "tongue" if tongue[h_tri[t]].all() else "gums"
+        elif name not in ("M_Face", "M_Teeth"):
+            tile = "eyes"
         for k in range(3):
-            u = (float(h_tuv[t, k, 0]), float(h_tuv[t, k, 1]))
+            u = place(tile, float(h_tuv[t, k, 0]), float(h_tuv[t, k, 1]))
             index.append(corner(int(h_tri[t, k]), ("h", gi) + u, u))
     if gi == 0:
         for t in np.where(b_keep)[0]:
             for k in range(3):
                 u = b_uv[b_tuv[t, k]]
-                index.append(corner(int(b_tri[t, k]) + n_head, ("b", int(b_tuv[t, k])), (float(u[0]), float(u[1]))))
+                index.append(corner(int(b_tri[t, k]) + n_head, ("b", int(b_tuv[t, k])), place("body", float(u[0]), float(u[1]))))
         for t in strip:
             for v in t:
                 index.append(first[int(v)])
@@ -320,6 +547,7 @@ for gi, name in enumerate(order):
 # The body's own head is not drawn, but some of it is kept to say where
 # the head sits and how large it is for a given body.
 anchors = b_fit[::7] + n_head
+ALL = np.vstack([blended, BT_posed])
 regions = np.zeros((len(names), len(ALL)), np.float32)
 regions[:, :n_head] = vg
 
@@ -327,12 +555,20 @@ ALL.astype(np.float32).tofile(f"{out}/neutral.bin")
 np.array(src, np.uint32).tofile(f"{out}/src.bin")
 np.array(uv, np.float32).tofile(f"{out}/uv.bin")
 np.array(index, np.uint32).tofile(f"{out}/index.bin")
-HB.astype(np.float32).tofile(f"{out}/head_identity.bin")
-BB.astype(np.float32).tofile(f"{out}/body_identity.bin")
+# Head modes as 16-bit steps of each mode's own largest move.
+head_scale = np.abs(HB).reshape(len(HB), -1).max(1) / 32767
+np.round(HB / head_scale[:, None, None]).astype(np.int16).tofile(f"{out}/head_identity.bin")
+head_scale.astype(np.float32).tofile(f"{out}/head_identity_scale.bin")
+BB_posed.astype(np.float32).tofile(f"{out}/body_identity.bin")
 regions.tofile(f"{out}/regions.bin")
 np.hstack([band[:, None], band_tri + n_head]).astype(np.uint32).tofile(f"{out}/band.bin")
 np.hstack([bw, weight[band, None]]).astype(np.float32).tofile(f"{out}/band_weights.bin")
 anchors.astype(np.uint32).tofile(f"{out}/anchors.bin")
+top4.astype(np.uint8).tofile(f"{out}/skin_joints.bin")
+top4_w.astype(np.float32).tofile(f"{out}/skin_weights.bin")
+moves.astype(np.float32).tofile(f"{out}/expressions.bin")
+identity_net = decoder("identity")
+np.concatenate([np.concatenate([k.ravel(), bias]) for k, bias in identity_net]).astype(np.float32).tofile(f"{out}/identity_decoder.bin")
 eyes = {}
 for side in ("Left", "Right"):
     m = np.where(masks["M_Sclera" + side])[0]
@@ -350,6 +586,18 @@ json.dump(
         "band": int(len(band)),
         "anchors": int(len(anchors)),
         "height": float(top),
+        "joints": joints,
+        "expressions": list(EXPRESSIONS),
+        "identityDecoder": {
+            "latent": 64,
+            "genders": ["female", "male"],
+            "ancestries": ["middleEastern", "asian", "white", "black"],
+            "layers": [[int(k.shape[0]), int(k.shape[1])] for k, _ in identity_net],
+        },
+        # Free room in the picture: a patch for the lashes, and cells for
+        # the triangles that join head to body.
+        "hairTile": [0.75, 0.75 + 0.25 * 0.7, 0.25, 0.25 * 0.28],
+        "stripTile": [0.01, 0.01, 0.23, 0.19],
     },
     open(f"{out}/meta.json", "w"),
 )

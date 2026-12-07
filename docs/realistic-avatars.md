@@ -16,16 +16,24 @@ doll. So shape comes from statistical models built from scans of thousands
 of real people, published under licences that allow commercial use. A
 person is then a short list of numbers:
 
-| What          | Numbers                                     |
-| ------------- | ------------------------------------------- |
-| Head shape    | up to 170 weights (60 already give a face)  |
-| Body shape    | up to 45 weights                            |
-| Skin          | melanin, blood, oil, relief                 |
-| Eyes          | iris colours, pupil size                    |
-| Hair and brow | colour, fullness, how much scalp is covered |
+| What          | Numbers                                                       |
+| ------------- | ------------------------------------------------------------- |
+| Head shape    | a kind (sex, ancestry) and a seed, or up to 253 weights       |
+| Body shape    | weight, sex, muscle and a seed, or up to 45 weights; a height |
+| Skin          | melanin, blood, oil, relief, freckles                         |
+| Eyes          | iris colours, pupil size                                      |
+| Hair and brow | colour, fullness, a style (a dozen numbers)                   |
+| Clothes       | an outfit: sleeve, neck, hem and leg lengths, colours, weave  |
 
-Everything else is worked out from the shape when the person is built, or
-in the shader when it is drawn. There are no texture files.
+Everything else is worked out from the shape. There are two ways to draw
+the result:
+
+-   **With the engine's own materials** (`build.ts`): no texture files, the
+    look computed in the shader. Closest to the eye, and the place to try a
+    look.
+-   **As an avatar file** (`export.ts`): the same person baked into three
+    pictures and written as VRM 1.0 with a skeleton, expressions, hair and
+    clothes, for anything that reads that format.
 
 ## How a person is built
 
@@ -33,12 +41,25 @@ in the shader when it is drawn. There are no texture files.
    move the body. The head is then placed where that body carries its head
    and scaled to it, and the skin of the neck is drawn onto the body's
    surface, so one mesh comes out with no seam for any head on any body.
-2. **Maps** (`face.ts`). From the shaped mesh: how sharply the skin bends
+   `sampleHead` makes up a head of a given kind with the small network
+   that came with the head's scans; `sampleBody` sets the three body modes
+   that turned out to be weight, sex and muscle. The scans' average face
+   and body are heavy ones, so both lean the result unless asked not to.
+2. **Skeleton** (`person.ts`, `pose.ts`). The body model's rig, cut to 60
+   joints and turned into a T-pose when the data is built; 55 joints carry
+   humanoid bone names. The head takes the body's skin weights, so neck,
+   jaw and eyes move with their joints. `placeJoints` moves each joint
+   with the skin round it when the shape changes. `posePerson` is the
+   skinning arithmetic on the processor, for tests and exports.
+3. **Expressions** (`person.ts`). Twelve named moves of the head (five
+   mouth shapes for speech, a blink for each eye, five moods), read from
+   the head model's expression network when the data is built.
+4. **Maps** (`face.ts`). From the shaped mesh: how sharply the skin bends
    (for scattering), creases, where blood shows (cheeks, nose, ears, chin),
    the lips, where the brows and scalp hair grow, the lids' shadow on the
    eyes, and the lashes as fine strips grown from the lid's edge. These
    follow the face: a wider face gets wider brows.
-3. **Materials** (`skin.ts`, `eyes.ts`).
+5. **Materials** (`skin.ts`, `eyes.ts`), for the engine's own drawing.
     - Skin colour is computed from melanin and blood the way pigment
       absorbs light, so every tone comes from two numbers.
     - Light scattering under the skin is looked up from a small table
@@ -50,33 +71,66 @@ in the shader when it is drawn. There are no texture files.
     - The eye is one surface. The shader bends the line of sight at the
       cornea and finds the iris behind it; iris, pupil, limbus and veins
       are drawn from numbers.
-4. **Meshes** (`build.ts`). One mesh for skin, mouth and eyes and one for
-   the lashes.
+6. **Hair** (`hair.ts`). Short hair is fur: copies of the scalp stacked
+   outward, each showing the hairs that reach that high, cut out of one
+   small repeating picture. Longer hair is locks: strips that leave the
+   scalp, follow the combing, fall, and stay outside head and shoulders,
+   drawn with a picture of strands. Hair is carried by the skin it grows
+   from.
+7. **Clothes** (`outfit.ts`). A stopgap: garments are painted on the body
+   where rules on the resting body say they cover it, and the skin under
+   them stands off by the cloth's thickness. Real garments are meant to
+   be draped by a cloth simulator over the body in motion.
+8. **Pictures** (`bake.ts`). For avatar files, the same rules as the
+   shaders run on the processor into one square: colour, fine relief (as
+   a normal map) and shine, with skin, brows, scalp, eyes, teeth, gums
+   and clothes in one layout, so the body is one draw.
+9. **The file** (`vrm.ts`). A binary glTF written directly: skeleton,
+   skinned meshes, expressions as sparse morph targets (only the vertices
+   that move, with their normals), embedded pictures, and the humanoid,
+   expression and gaze tables.
 
 ## What it costs
 
-At the detail built so far: 57,598 triangles a person plus about 1,700
-for lashes, and about 34 MB of shape data shared by everyone. This is the close-up level only. The body model comes in
-seven levels of detail down to about 1,000 triangles; the head needs its
-own reduced levels made.
+| Thing                    | Size                                                  |
+| ------------------------ | ----------------------------------------------------- |
+| Body, face, eyes, lashes | about 59,000 triangles, one draw, three 2048 pictures |
+| Hair                     | 5,000 to 48,000 triangles by style, one draw          |
+| An avatar file           | 3.4 to 4.3 MB (about twice that without quantization) |
+| Making a file            | 4 to 6 seconds on one processor core                  |
+| Shape data shared by all | about 50 MB uncompressed (only needed to make people) |
+
+This is the close-up level only.
+
+## Checked, and how
+
+-   Tests beside the code cover the shape arithmetic, joints, posing, the
+    outfit rules, the picture helpers and the file writer.
+-   Six made-up people were written as avatar files and loaded back with
+    the common VRM loader and standard materials: 55 bones and 13
+    expressions found; posed by humanoid bone names (arms down, walking);
+    expressions and gaze set by name; pictures looked at.
+    `npm run check` in `tasks/avatar-human` repeats this.
+-   The body-in-motion export was read back with numpy.
 
 ## Not built or not measured yet
 
 -   **Speed.** Every picture so far was drawn with software rendering.
-    Nothing has been timed on a graphics card or a phone. Run the viewer
-    to see the frame rate on your machine.
--   **Hair.** Only cropped hair, drawn on the scalp. Longer hair needs
-    geometry (strips or cards) and is the largest gap to a finished look.
--   **Expressions and speech.** The head model has 383 expression modes;
-    they are not exported yet and are not named like the 52 shapes face
-    tracking uses, so a mapping is needed.
--   **Movement.** The person stands in the rest pose. The body model has a
-    skeleton of 127 joints and corrections for bent joints; none of it is
-    wired up.
--   **Clothes.** Bodies are bare. They are meant to be dressed by a cloth
-    simulator that takes the body as vertex positions over time, which
-    needs movement first.
--   **Download size.** The shape data is stored uncompressed.
--   **Matching head to body.** Head and body weights are independent, so
-    a heavy body can get a lean face. They should be linked.
--   **Distance.** No reduced levels, no crowd path.
+    Nothing has been timed on a graphics card or a phone.
+-   **Lower detail.** One level only. A crowd needs reduced meshes (the
+    body model has seven levels; the head needs its own made), smaller
+    pictures and hair without stacked copies.
+-   **Hair that moves.** Hair is rigid with the head; long hair needs
+    spring bones or simulation, and still looks drawn close up.
+-   **Real clothes.** Painted garments are skin-tight by nature. The body
+    export for a cloth simulator exists; draping, and bringing the result
+    back into the file, do not.
+-   **Proportions.** The body's shape modes change soft tissue only;
+    height is one overall scale, and limb lengths do not vary.
+-   **Bent joints.** Plain skinning, without the body model's corrections
+    for bent elbows, knees and shoulders.
+-   **Face tracking.** Expressions are the avatar format's presets, not
+    the 52 shapes face tracking uses.
+-   **Hair and clothes in the engine's own drawing.** The shader path
+    still shows a cropped scalp and a bare body.
+-   **Download size of the shape data.** Stored uncompressed.

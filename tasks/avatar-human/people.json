@@ -1,0 +1,87 @@
+[
+    {
+        "name": "ada",
+        "kind": { "gender": "female", "ancestry": "white" },
+        "head": 11,
+        "body": 3,
+        "stature": 0.96,
+        "skin": { "melanin": 0.12, "blood": 0.5, "hair": [0.16, 0.07, 0.025] },
+        "eyes": "green",
+        "freckles": 0.7,
+        "hair": "bob",
+        "outfit": "summer"
+    },
+    {
+        "name": "kofi",
+        "kind": { "gender": "male", "ancestry": "black" },
+        "head": 5,
+        "body": 5,
+        "stature": 1.04,
+        "muscle": 0.6,
+        "skin": {
+            "melanin": 0.85,
+            "blood": 0.4,
+            "hair": [0.008, 0.006, 0.005]
+        },
+        "eyes": "brown",
+        "hair": "crop",
+        "outfit": "tee"
+    },
+    {
+        "name": "mei",
+        "kind": { "gender": "female", "ancestry": "asian" },
+        "head": 23,
+        "body": 8,
+        "stature": 0.94,
+        "weight": -0.3,
+        "skin": {
+            "melanin": 0.2,
+            "blood": 0.42,
+            "hair": [0.006, 0.005, 0.005]
+        },
+        "eyes": "brown",
+        "hair": "long",
+        "outfit": "sweater"
+    },
+    {
+        "name": "omar",
+        "kind": { "gender": "male", "ancestry": "middleEastern" },
+        "head": 9,
+        "body": 2,
+        "stature": 1.02,
+        "skin": {
+            "melanin": 0.38,
+            "blood": 0.45,
+            "hair": [0.012, 0.009, 0.007]
+        },
+        "eyes": "brown",
+        "hair": "short",
+        "outfit": "sport"
+    },
+    {
+        "name": "zuri",
+        "kind": { "gender": "female", "ancestry": "black" },
+        "head": 31,
+        "body": 6,
+        "skin": {
+            "melanin": 0.7,
+            "blood": 0.42,
+            "hair": [0.008, 0.006, 0.005]
+        },
+        "eyes": "brown",
+        "hair": "curls",
+        "outfit": "tee"
+    },
+    {
+        "name": "finn",
+        "kind": { "gender": "male", "ancestry": "white" },
+        "head": 14,
+        "body": 4,
+        "stature": 1.06,
+        "weight": 0.3,
+        "skin": { "melanin": 0.16, "blood": 0.5, "hair": [0.22, 0.13, 0.05] },
+        "eyes": "blue",
+        "hair": "buzz",
+        "outfit": "sweater"
+    }
+]

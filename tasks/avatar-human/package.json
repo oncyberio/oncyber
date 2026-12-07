@@ -2,17 +2,22 @@
     "name": "avatar-human",
     "version": "1.0.0",
     "private": true,
-    "description": "Builds the data a realistic person is drawn from (a scan-derived head grafted onto a scan-derived body) and shows or photographs the result",
+    "description": "Builds the data a realistic person is made from (a scan-derived head grafted onto a scan-derived body), makes avatar files from it, and shows or photographs the result",
     "type": "module",
     "scripts": {
         "serve": "node view.mjs serve",
-        "shots": "node view.mjs shots"
+        "shots": "node view.mjs shots",
+        "vrm": "node make.mjs vrm",
+        "frames": "node make.mjs frames",
+        "check": "node view.mjs shots checks.json"
     },
     "engines": {
         "node": ">=22"
     },
     "devDependencies": {
+        "@pixiv/three-vrm": "3.5.5",
         "esbuild": "0.28.2",
-        "playwright": "1.63.0"
+        "playwright": "1.63.0",
+        "sharp": "0.35.5"
     }
 }

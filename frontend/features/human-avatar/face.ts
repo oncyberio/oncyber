@@ -16,11 +16,17 @@ export interface FaceMaps {
     zones: Float32Array;
     /** x along the brow (cm), y across it (cm), z brow strength, w scalp. */
     hairs: Float32Array;
+    /** How much hair grows at a place on the head's outside, 0 to 1. */
+    scalp: (x: number, y: number, z: number) => number;
     lashes: {
         position: Float32Array;
         normal: Float32Array;
         uv: Float32Array;
         index: Uint32Array;
+        /** Two a lash vertex: the lid vertices its hair grows between. */
+        roots: Uint32Array;
+        /** One a lash vertex: how far from the first root to the second. */
+        rootMix: Float32Array;
     };
 }
 
@@ -105,6 +111,53 @@ const smooth = (a: number, b: number, x: number) => {
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
     return t * t * (3 - 2 * t);
 };
+
+/**
+ * Where hair grows on a head, as a rule any place can be asked of: 1
+ * well inside the hairline, 0 outside it.
+ */
+function scalpField(
+    p: Float32Array,
+    exterior: ArrayLike<number>,
+    eyeLevel: number,
+    half: number
+) {
+    let top = -1e9;
+    let back = 1e9;
+    let front = -1e9;
+    // Measured on the skull and face alone: the neck's skin goes where
+    // the body puts it, which says nothing about the head.
+    for (let i = 0; i < exterior.length; i++) {
+        if (!exterior[i] || p[i * 3 + 1] < eyeLevel - half * 2.2) continue;
+        top = Math.max(top, p[i * 3 + 1]);
+        front = Math.max(front, p[i * 3 + 2]);
+        if (p[i * 3 + 1] > eyeLevel - half * 0.6)
+            back = Math.min(back, p[i * 3 + 2]);
+    }
+    const height = top - eyeLevel; // eye to crown
+    const depth = front - back;
+    return (px: number, py: number, pz: number) => {
+        const y = (py - eyeLevel) / height;
+        const z = (pz - back) / depth; // 0 back, 1 front
+        const side = Math.abs(px) / (half * 2.4);
+        // The line's height at this depth.
+        let line: number;
+        if (z > 0.8)
+            line =
+                0.56 +
+                0.05 * smooth(0.5, 1.0, side) -
+                0.04 * smooth(0.35, 0, side);
+        else if (z > 0.52)
+            // Down past the temple to the ear's top.
+            line =
+                0.56 -
+                (0.56 - 0.05) * smooth(0.8, 0.6, z) +
+                0.05 * smooth(0.5, 1.0, side) * smooth(0.6, 0.8, z);
+        else if (z > 0.34) line = 0.05 + 0.04 * smooth(0.52, 0.34, z);
+        else line = 0.09 - 0.75 * smooth(0.34, 0.08, z);
+        return smooth(line - 0.03, line + 0.05, y);
+    };
+}
 
 export interface FaceOptions {
     /** Hair on the scalp: 0 none (shaved), 1 cropped. */
@@ -247,40 +300,13 @@ export function faceMaps(
 
     // Scalp: above a line that runs from the forehead's top down past
     // the temple, over the ear and down to the nape.
+    const scalp = scalpField(p, exterior, eyeLevel, half);
     if (options.scalp > 0) {
         const ears = region("ears");
-        let top = -1e9;
-        let back = 1e9;
-        let front = -1e9;
-        for (let i = 0; i < count; i++) {
-            if (!exterior[i]) continue;
-            top = Math.max(top, p[i * 3 + 1]);
-            back = Math.min(back, p[i * 3 + 2]);
-            front = Math.max(front, p[i * 3 + 2]);
-        }
-        const height = top - eyeLevel; // eye to crown
-        const depth = front - back;
         for (let i = 0; i < count; i++) {
             if (!exterior[i] || ears[i] > 0) continue;
-            const y = (p[i * 3 + 1] - eyeLevel) / height;
-            const z = (p[i * 3 + 2] - back) / depth; // 0 back, 1 front
-            const side = Math.abs(p[i * 3]) / (half * 2.4);
-            // The line's height at this depth.
-            let line: number;
-            if (z > 0.72)
-                line =
-                    0.56 +
-                    0.1 * smooth(0.5, 1.0, side) -
-                    0.04 * smooth(0.35, 0, side);
-            else if (z > 0.52)
-                line =
-                    0.56 -
-                    (0.56 - 0.05) * smooth(0.72, 0.52, z) +
-                    0.1 * smooth(0.5, 1.0, side) * smooth(0.52, 0.72, z);
-            else if (z > 0.34) line = 0.05 + 0.04 * smooth(0.52, 0.34, z);
-            else line = 0.09 - 0.75 * smooth(0.34, 0.08, z);
             hairs[i * 4 + 3] =
-                smooth(line - 0.03, line + 0.05, y) * options.scalp;
+                scalp(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]) * options.scalp;
         }
     }
 
@@ -299,6 +325,12 @@ export function faceMaps(
         if (topo.neighbours[i].some((j) => socket[j] > 0))
             rings[p[i * 3] > 0 === eyes[0][0] > 0 ? 0 : 1].push(i);
     }
+    // The lids' edges are wet and in the lashes' shade.
+    for (const ring of rings)
+        for (const i of ring)
+            zones[i * 4 + 3] = Math.max(zones[i * 4 + 3], 0.75);
+    for (let i = 0; i < count; i++)
+        zones[i * 4 + 3] = zones[data.weld[i] * 4 + 3];
     // The lids' shadow on each eyeball: darker close under the lid.
     const ranges = [eyeRanges.left, eyeRanges.right];
     for (let e = 0; e < 2; e++) {
@@ -327,6 +359,8 @@ export function faceMaps(
     const normal: number[] = [];
     const uvs: number[] = [];
     const index: number[] = [];
+    const roots: number[] = [];
+    const rootMix: number[] = [];
     let seed = 12345;
     const random = () => {
         seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -416,6 +450,8 @@ export function faceMaps(
                         at[1] + tangent[1] * w,
                         at[2] + tangent[2] * w
                     );
+                    roots.push(a, b, a, b);
+                    rootMix.push(t, t);
                     normal.push(0, curl, 0.3, 0, curl, 0.3);
                     uvs.push(0, u, 1, u);
                     if (q < steps) {
@@ -429,11 +465,14 @@ export function faceMaps(
     return {
         zones,
         hairs,
+        scalp,
         lashes: {
             position: new Float32Array(position),
             normal: new Float32Array(normal),
             uv: new Float32Array(uvs),
             index: new Uint32Array(index),
+            roots: new Uint32Array(roots),
+            rootMix: new Float32Array(rootMix),
         },
     };
 }

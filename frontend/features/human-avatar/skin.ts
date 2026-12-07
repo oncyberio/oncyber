@@ -42,6 +42,11 @@ import {
     vec2,
     vec3,
 } from "three/tsl";
+import { ABSORB, SKIN_DEFAULT } from "./tone";
+import type { SkinLook } from "./tone";
+
+export { SKIN_DEFAULT };
+export type { SkinLook };
 
 /** d'Eon and Luebke's six-Gaussian fit of skin's diffusion (mm). */
 const PROFILE: [number, [number, number, number]][] = [
@@ -99,30 +104,6 @@ export function scatterTable(width = 64, height = 32, maxCurvature = 0.5) {
     return { table, maxCurvature };
 }
 
-export interface SkinLook {
-    /** Brow and scalp hair's colour, linear. */
-    hair: [number, number, number];
-    /** How full the brows are, 0 to 1. */
-    brows: number;
-    /** 0 the fairest skin, 1 the darkest. */
-    melanin: number;
-    /** Blood under the skin: 0 pale, 1 flushed. */
-    blood: number;
-    /** How strong the fine relief is. */
-    relief: number;
-    /** Oil: 0 matte, 1 shiny. */
-    oil: number;
-}
-
-export const SKIN_DEFAULT: SkinLook = {
-    hair: [0.035, 0.022, 0.014],
-    brows: 0.8,
-    melanin: 0.22,
-    blood: 0.45,
-    relief: 1,
-    oil: 0.45,
-};
-
 class SkinLightingModel extends (THREE as any).PhysicalLightingModel {
     skin: any;
     constructor(skin: any) {
@@ -177,9 +158,9 @@ class SkinLightingModel extends (THREE as any).PhysicalLightingModel {
 export const skinColour = Fn(([melanin, blood]: any[]) => {
     // Absorption per channel: melanin browns (most in blue), blood reddens
     // (most in green). Fitted by eye to fair and dark skin.
-    const base = vec3(0.1, 0.2, 0.42);
-    const mel = vec3(2.2, 2.75, 3.1);
-    const hem = vec3(0.1, 0.85, 0.75);
+    const base = vec3(...ABSORB.base);
+    const mel = vec3(...ABSORB.melanin);
+    const hem = vec3(...ABSORB.blood);
     return exp(base.add(mel.mul(melanin)).add(hem.mul(blood)).negate());
 });
 

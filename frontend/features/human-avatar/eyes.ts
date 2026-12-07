@@ -38,6 +38,11 @@ import {
     max,
     min,
 } from "three/tsl";
+import { EYE_BLUE, EYE_BROWN, EYE_GREEN, eyeBall } from "./eyeball";
+import type { EyeLook } from "./eyeball";
+
+export { EYE_BLUE, EYE_BROWN, EYE_GREEN };
+export type { EyeLook };
 
 export interface EyeFrame {
     centre: THREE.Vector3;
@@ -50,81 +55,14 @@ export interface EyeFrame {
 
 /** Reads an eyeball's centre, axis and size off its vertices. */
 export function eyeFrame(p: Float32Array, from: number, to: number): EyeFrame {
-    // Least-squares ball.
-    const n = to - from;
-    const ata = new Float64Array(16);
-    const atb = new Float64Array(4);
-    for (let i = from; i < to; i++) {
-        const row = [2 * p[i * 3], 2 * p[i * 3 + 1], 2 * p[i * 3 + 2], 1];
-        const b = p[i * 3] ** 2 + p[i * 3 + 1] ** 2 + p[i * 3 + 2] ** 2;
-        for (let r = 0; r < 4; r++) {
-            atb[r] += row[r] * b;
-            for (let c = 0; c < 4; c++) ata[r * 4 + c] += row[r] * row[c];
-        }
-    }
-    // Gauss.
-    const a = Array.from({ length: 4 }, (_, r) => [
-        ...ata.slice(r * 4, r * 4 + 4),
-        atb[r],
-    ]);
-    for (let c = 0; c < 4; c++) {
-        let best = c;
-        for (let r = c + 1; r < 4; r++)
-            if (Math.abs(a[r][c]) > Math.abs(a[best][c])) best = r;
-        [a[c], a[best]] = [a[best], a[c]];
-        for (let r = 0; r < 4; r++) {
-            if (r === c) continue;
-            const f = a[r][c] / a[c][c];
-            for (let k = c; k < 5; k++) a[r][k] -= f * a[c][k];
-        }
-    }
-    const s = a.map((row, i) => row[4] / row[i]);
-    const centre = new THREE.Vector3(s[0], s[1], s[2]);
-    let far = 0;
-    const axis = new THREE.Vector3();
-    const dists: number[] = [];
-    for (let i = from; i < to; i++) {
-        const d = Math.hypot(
-            p[i * 3] - s[0],
-            p[i * 3 + 1] - s[1],
-            p[i * 3 + 2] - s[2]
-        );
-        dists.push(d);
-        if (d > far) {
-            far = d;
-            axis.set(p[i * 3] - s[0], p[i * 3 + 1] - s[1], p[i * 3 + 2] - s[2]);
-        }
-    }
-    axis.normalize();
-    dists.sort((x, y) => x - y);
-    void n;
-    return { centre, axis, radius: dists[dists.length >> 1], apex: far };
+    const ball = eyeBall(p, from, to);
+    return {
+        centre: new THREE.Vector3(...ball.centre),
+        axis: new THREE.Vector3(...ball.axis),
+        radius: ball.radius,
+        apex: ball.apex,
+    };
 }
-
-export interface EyeLook {
-    /** The iris's colour, linear. */
-    iris: [number, number, number];
-    /** The colour nearer the pupil. */
-    inner: [number, number, number];
-    /** The pupil's radius as a part of the iris's. */
-    pupil: number;
-}
-
-export const EYE_BROWN: EyeLook = {
-    iris: [0.19, 0.085, 0.03],
-    inner: [0.33, 0.17, 0.06],
-    pupil: 0.3,
-};
-export const EYE_BLUE: EyeLook = {
-    iris: [0.12, 0.22, 0.34],
-    inner: [0.42, 0.36, 0.22],
-    pupil: 0.3,
-};
-export const EYE_GREEN: EyeLook = {
-    iris: [0.16, 0.24, 0.12],
-    inner: [0.42, 0.3, 0.1],
-    pupil: 0.3,
-};
 
 export function eyeMaterial(frame: EyeFrame, look: EyeLook = EYE_BROWN) {
     const material = new THREE.MeshPhysicalNodeMaterial();

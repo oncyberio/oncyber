@@ -20,6 +20,8 @@ export interface PersonLook {
     body?: ArrayLike<number>;
     skin?: Partial<SkinLook>;
     eyes?: EyeLook;
+    /** Named expressions, each 0 to 1 (see the data's list). */
+    expression?: Record<string, number>;
     /** How much of the scalp is covered by cropped hair, 0 to 1. */
     scalp?: number;
     /** One grey material over everything, to judge the shape alone. */
@@ -39,7 +41,12 @@ export function buildPerson(
     data: PersonData,
     look: PersonLook = {}
 ): BuiltPerson {
-    const p = shapePerson(data, look.head ?? [], look.body ?? []);
+    const p = shapePerson(
+        data,
+        look.head ?? [],
+        look.body ?? [],
+        look.expression
+    );
     const n = smoothNormals(data, p);
     const maps = faceMaps(data, data.regions, p, n, data.eyes, {
         scalp: look.scalp ?? 1,

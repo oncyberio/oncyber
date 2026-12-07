@@ -37,10 +37,13 @@ if (!three) {
 
 fs.mkdirSync(path.join(HERE, "out"), { recursive: true });
 await build({
-    entryPoints: [path.join(HERE, "view/page.ts")],
+    entryPoints: [
+        path.join(HERE, "view/page.ts"),
+        path.join(HERE, "view/check.ts"),
+    ],
     bundle: true,
     format: "iife",
-    outfile: path.join(HERE, "out/page.js"),
+    outdir: path.join(HERE, "out"),
     target: "es2022",
     logLevel: "error",
     alias: {
@@ -61,7 +64,9 @@ const server = http.createServer((req, res) => {
         res.end(
             `<!doctype html><meta charset="utf-8"><title>Person</title><body><script>window.__spec=${JSON.stringify(
                 spec
-            )}</script><script src="/out/page.js"></script>`
+            )}</script><script src="/out/${
+                spec?.vrm ? "check" : "page"
+            }.js"></script>`
         );
         return;
     }

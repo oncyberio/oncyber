@@ -1,0 +1,206 @@
+[
+    {
+        "name": "ada_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/ada.vrm",
+        "view": "face"
+    },
+    {
+        "name": "kofi_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/kofi.vrm",
+        "view": "face"
+    },
+    {
+        "name": "mei_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/mei.vrm",
+        "view": "face"
+    },
+    {
+        "name": "omar_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/omar.vrm",
+        "view": "face"
+    },
+    {
+        "name": "zuri_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/zuri.vrm",
+        "view": "face"
+    },
+    {
+        "name": "finn_face",
+        "width": 700,
+        "height": 800,
+        "vrm": "/out/vrm/finn.vrm",
+        "view": "face"
+    },
+    {
+        "name": "ada_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/ada.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [0, 0, -72],
+            "rightUpperArm": [0, 0, 72],
+            "leftLowerArm": [0, -12, 0],
+            "rightLowerArm": [0, 12, 0]
+        }
+    },
+    {
+        "name": "kofi_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/kofi.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [25, 0, -70],
+            "rightUpperArm": [-25, 0, 70],
+            "leftLowerArm": [0, -35, 0],
+            "rightLowerArm": [0, 25, 0],
+            "leftUpperLeg": [-28, 0, 0],
+            "rightUpperLeg": [22, 0, 0],
+            "leftLowerLeg": [20, 0, 0],
+            "rightLowerLeg": [38, 0, 0],
+            "spine": [4, -6, 0],
+            "head": [0, 10, 0]
+        }
+    },
+    {
+        "name": "mei_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/mei.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [0, 0, -72],
+            "rightUpperArm": [0, 0, 72],
+            "leftLowerArm": [0, -12, 0],
+            "rightLowerArm": [0, 12, 0]
+        }
+    },
+    {
+        "name": "omar_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/omar.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [0, 0, -72],
+            "rightUpperArm": [0, 0, 72],
+            "leftLowerArm": [0, -12, 0],
+            "rightLowerArm": [0, 12, 0]
+        }
+    },
+    {
+        "name": "zuri_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/zuri.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [25, 0, -70],
+            "rightUpperArm": [-25, 0, 70],
+            "leftLowerArm": [0, -35, 0],
+            "rightLowerArm": [0, 25, 0],
+            "leftUpperLeg": [-28, 0, 0],
+            "rightUpperLeg": [22, 0, 0],
+            "leftLowerLeg": [20, 0, 0],
+            "rightLowerLeg": [38, 0, 0],
+            "spine": [4, -6, 0],
+            "head": [0, 10, 0]
+        }
+    },
+    {
+        "name": "finn_pose",
+        "width": 520,
+        "height": 900,
+        "vrm": "/out/vrm/finn.vrm",
+        "view": "body",
+        "pose": {
+            "leftUpperArm": [0, 0, -72],
+            "rightUpperArm": [0, 0, 72],
+            "leftLowerArm": [0, -12, 0],
+            "rightLowerArm": [0, 12, 0]
+        }
+    },
+    {
+        "name": "ada_happy",
+        "width": 520,
+        "height": 620,
+        "vrm": "/out/vrm/ada.vrm",
+        "view": "face",
+        "yaw": -12,
+        "expression": {
+            "happy": 1
+        },
+        "lookAt": [0.6, 1.6, 2]
+    },
+    {
+        "name": "kofi_surprised",
+        "width": 520,
+        "height": 620,
+        "vrm": "/out/vrm/kofi.vrm",
+        "view": "face",
+        "yaw": -12,
+        "expression": {
+            "surprised": 1
+        },
+        "lookAt": [0.6, 1.6, 2]
+    },
+    {
+        "name": "mei_blink",
+        "width": 520,
+        "height": 620,
+        "vrm": "/out/vrm/mei.vrm",
+        "view": "face",
+        "yaw": -12,
+        "expression": {
+            "blink": 1
+        },
+        "lookAt": [0.6, 1.6, 2]
+    },
+    {
+        "name": "omar_angry",
+        "width": 520,
+        "height": 620,
+        "vrm": "/out/vrm/omar.vrm",
+        "view": "face",
+        "yaw": -12,
+        "expression": {
+            "angry": 1
+        },
+        "lookAt": [0.6, 1.6, 2]
+    },
+    {
+        "name": "zuri_aa",
+        "width": 520,
+        "height": 620,
+        "vrm": "/out/vrm/zuri.vrm",
+        "view": "face",
+        "yaw": -12,
+        "expression": {
+            "aa": 1
+        },
+        "lookAt": [0.6, 1.6, 2]
+    },
+    {
+        "name": "finn_sad",
+        "width": 520,
+        "height": 620,
+        "vrm": "/out/vrm/finn.vrm",
+        "view": "face",
+        "yaw": -12,
+        "expression": {
+            "sad": 1
+        },
+        "lookAt": [0.6, 1.6, 2]
+    }
+]
