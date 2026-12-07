@@ -101,10 +101,13 @@ export function buildPerson(
     const eyes = look.eyes ?? EYE_BROWN;
     // The brows are hairs of their own; under them the skin keeps only
     // their shade.
-    const skin = skinMaterial({
-        ...look.skin,
-        brows: (look.skin?.brows ?? SKIN_DEFAULT.brows) * 0.4,
-    });
+    const skin = skinMaterial(
+        {
+            ...look.skin,
+            brows: (look.skin?.brows ?? SKIN_DEFAULT.brows) * 0.4,
+        },
+        look.hair ? 0.45 : 1
+    );
     const byGroup: Record<string, THREE.Material> = {
         M_Face: skin.material,
         M_GumsTongue: plain(0x8a3a3a, 0.35),
@@ -180,7 +183,8 @@ export function buildPerson(
             look.hair,
             look.seed ?? 1,
             { p: down, n: look.pose ? n : smoothNormals(data, down) },
-            look.hairAmount ?? 1
+            look.hairAmount ?? 1,
+            maps.scalp
         );
         strands.push(createStrandHair(groom, { colour: strandColour(1.7) }));
     }

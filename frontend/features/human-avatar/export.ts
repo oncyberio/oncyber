@@ -28,7 +28,10 @@ export interface AvatarLook {
     eyes?: EyeLook;
     freckles?: number;
     outfit?: Outfit;
-    /** No style: the scalp's cropped hair alone. */
+    /**
+     * No style, or one under a centimetre long: the scalp's cropped
+     * hair alone, painted on the skin.
+     */
     hair?: HairStyle;
     seed?: number;
     /** Height as a part of the average person's (about 173 cm). */
@@ -122,6 +125,13 @@ export async function avatarParts(
     };
     const p = stand(dressed);
     const n = smoothNormals(data, p);
+    // Hair cut close to the scalp is the skin's own painted hair: copies
+    // of the scalp over it add a cap's hard edge, a draw and thousands
+    // of triangles, and show nothing the picture does not.
+    const worn =
+        look.hair && !(look.hair.kind === "fur" && look.hair.length < 1)
+            ? look.hair
+            : undefined;
     const maps = faceMaps(data, data.regions, p, n, data.eyes, {
         scalp: 1,
         lashes: 1,
@@ -138,7 +148,7 @@ export async function avatarParts(
             eyes: look.eyes ?? EYE_BROWN,
             outfit: look.outfit,
             freckles: look.freckles,
-            hair: !!look.hair,
+            hair: !!worn,
         },
         look.size ?? 2048
     );
@@ -330,7 +340,7 @@ export async function avatarParts(
             : { name: "Body", colour: 0, normal: 1, rough: 2 },
     ];
     let hairTriangles = 0;
-    if (look.hair) {
+    if (worn) {
         const down = posePerson(data, p, at, RELAXED);
         const lowered = { p: down, n: smoothNormals(data, down) };
         const hair = growHair(
@@ -338,7 +348,7 @@ export async function avatarParts(
             p,
             n,
             maps.hairs,
-            look.light ? { ...look.hair, detail: 0.3 } : look.hair,
+            look.light ? { ...worn, detail: 0.3 } : worn,
             look.seed ?? 1,
             // Long hair falls round shoulders with the arms down.
             lowered
@@ -396,7 +406,7 @@ export async function avatarParts(
         meshes.push(hairMesh);
         if (hair.kind === "fur")
             images.push({
-                ...(await encode(bakeFur(!!look.hair.curly), 256, 256, "hair")),
+                ...(await encode(bakeFur(!!worn.curly), 256, 256, "hair")),
                 repeat: true,
             });
         else images.push(await encode(bakeLocks(), 512, 256, "hair"));

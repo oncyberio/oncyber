@@ -61,7 +61,9 @@ npm run vrm -- kofi     # one person
 `people.json` lists people: a kind of head (sex and ancestry), seeds,
 weight, muscle, height, skin, eyes, hair style and outfit. Each file holds
 one skinned mesh for body, face, eyes, mouth and lashes with three baked
-pictures (colour, relief, shine), one mesh for hair, 55 humanoid bones, 13
+pictures (colour, relief, shine), one mesh for hair (none when it is cut
+close to the scalp, as the listed people's is: that is painted on the
+skin), 55 humanoid bones, 13
 expressions and a gaze set-up, as VRM 1.0. `PICTURES=1` also saves the
 pictures; `PLAIN=1` writes plain floats for loaders that lack the glTF
 mesh quantization extension (the files are then about twice the size).

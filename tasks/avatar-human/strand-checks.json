@@ -14,7 +14,7 @@
         },
         "eyes": "green",
         "freckles": 0.7,
-        "hair": "bob",
+        "hair": "buzz",
         "name": "strands_ada",
         "width": 900,
         "height": 1000,
@@ -42,7 +42,7 @@
             "hair": [0.008, 0.006, 0.005]
         },
         "eyes": "brown",
-        "hair": "crop",
+        "hair": "buzz",
         "name": "strands_kofi",
         "width": 900,
         "height": 1000,
@@ -70,7 +70,7 @@
             "hair": [0.006, 0.005, 0.005]
         },
         "eyes": "brown",
-        "hair": "long",
+        "hair": "buzz",
         "name": "strands_mei",
         "width": 900,
         "height": 1000,
@@ -97,7 +97,7 @@
             "hair": [0.012, 0.009, 0.007]
         },
         "eyes": "brown",
-        "hair": "short",
+        "hair": "buzz",
         "name": "strands_omar",
         "width": 900,
         "height": 1000,
@@ -123,7 +123,7 @@
             "hair": [0.008, 0.006, 0.005]
         },
         "eyes": "brown",
-        "hair": "curls",
+        "hair": "buzz",
         "name": "strands_zuri",
         "width": 900,
         "height": 1000,

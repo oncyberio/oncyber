@@ -98,8 +98,9 @@ the result:
 | Thing                    | Size                                                  |
 | ------------------------ | ----------------------------------------------------- |
 | Body, face, eyes, lashes | about 59,000 triangles, one draw, three 2048 pictures |
-| Hair                     | 5,000 to 48,000 triangles by style, one draw          |
-| An avatar file           | 3.4 to 4.3 MB (about twice that without quantization) |
+| Hair cut close           | painted on the skin: no triangles, no draw            |
+| Longer hair              | 5,000 to 48,000 triangles by style, one draw          |
+| An avatar file           | 3.0 to 3.1 MB cut close, up to 4.3 MB with long hair  |
 | Making a file            | 4 to 6 seconds on one processor core                  |
 | Shape data shared by all | about 50 MB uncompressed (only needed to make people) |
 
@@ -108,12 +109,12 @@ Each person is also written as a light file, to draw in numbers:
 | Thing            | Full file         | Light file                |
 | ---------------- | ----------------- | ------------------------- |
 | Skin triangles   | about 59,000      | 7,000 (a setting)         |
-| Hair triangles   | 5,000 to 48,000   | 1,100 to 3,500            |
+| Hair triangles   | 0 to 48,000       | 0 to 3,500                |
 | Pictures         | three at 2048     | colour and relief at 1024 |
 | Expressions      | 13                | none                      |
 | Mouth and lashes | teeth, gums, both | none (the mouth is shut)  |
-| File             | 3.4 to 4.3 MB     | 0.4 to 0.55 MB            |
-| Draws            | 2                 | 2                         |
+| File             | 3.0 to 4.3 MB     | 0.3 to 0.55 MB            |
+| Draws            | 1, or 2 with hair | 1, or 2 with hair         |
 
 The light skin is the same mesh with fewer triangles over the same
 vertices, so the pictures, skeleton and weights carry over unchanged; the
@@ -121,6 +122,13 @@ face keeps close to half of them. Its hair is fewer, wider locks, or
 fewer, thinned copies of the scalp that stop short of the hairline and
 leave that to the painted skin. For scale, the app's stock avatar is
 2,756 triangles, one draw and 1.4 MB.
+
+The listed people all wear their hair cut close to the scalp (the
+`buzz` style). In a file, hair under a centimetre long is the skin's own
+painted hair, with a hairline the picture draws finer than the mesh
+could: a person is then one draw, 3.0 to 3.1 MB, and 7,000 triangles
+and 0.3 MB as a light file. The longer styles are still there to wear;
+they cost what the tables say and look drawn close up.
 
 ## Hair as strands
 
@@ -135,7 +143,11 @@ game digital humans carry it:
     of 26,000 to 70,000 strands takes the shape of the guide nearest its
     root and draws in toward it along its length, so hair gathers into
     locks, with a length, a little frizz and a shade of its own; a few
-    in a hundred go their own way.
+    in a hundred go their own way. Toward the hairline fewer and
+    shorter hairs grow, so hair thins out to the line, and the line is
+    the face maps' rule asked at each root, finer than the mesh. Under
+    strands the painted scalp is faint, so skin shows between hairs
+    cut close.
 -   **Its own shadow.** The hair is counted into small boxes, and each
     place of each strand keeps how much light reaches it through the
     hair from eight sides (above, the four sides, and three between the
@@ -178,7 +190,8 @@ The lobby's own avatar code was run on the files outside the app
 (`npm run lobby` in `tasks/avatar-human`; the app's pages refuse automated
 browsers): a full file is drawn live as a visitor's own avatar is, a light
 file goes through the crowd, and both stand and walk with the lobby's
-motion. Twenty-four light avatars and one full one drew in 15 draws. The
+motion. Twenty-four light avatars and one full one, hair cut close,
+drew in 8 draws and 227,000 triangles. The
 people are not in the app's avatar list. What follows about spaces is read
 from the code, not tried.
 
@@ -221,14 +234,15 @@ from the code, not tried.
     visitor's own avatar. Spaces are untried.
 -   **The look.** Still short of a film-quality digital human. Strand
     hair, brows and lashes are in the engine's own drawing only; avatar
-    files keep strips. The styles are few and simply shaped, with a hard
-    hairline and no stray short hairs along it; black hair reads as one
-    mass; the shadow of hair ends on skin shows as stripes. Skin has no
-    scanned detail (pores, fine lines and colour are made from noise),
-    and the scene is lit by three plain lights.
+    files paint hair cut close and carry longer hair as strips. Longer
+    styles are few and simply shaped: black hair reads as one mass, and
+    the shadow of hair ends on skin shows as stripes, which is why the
+    listed people wear theirs cut close. Skin has no scanned detail
+    (pores, fine lines and colour are made from noise), and the scene is
+    lit by three plain lights.
 -   **Lower detail still.** Two levels. The light one is about three
-    times the stock avatar's triangles and two draws; a far level (a few
-    hundred triangles, hair painted on) is not made.
+    times the stock avatar's triangles; a far level (a few hundred
+    triangles) is not made.
 -   **Hair that moves.** Hair is rigid with the head, strips and strands
     alike. Strands are grown round guides so that a rod solver on the
     graphics card could move the guides and the strands follow; today a

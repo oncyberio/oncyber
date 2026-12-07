@@ -164,7 +164,12 @@ export const skinColour = Fn(([melanin, blood]: any[]) => {
     return exp(base.add(mel.mul(melanin)).add(hem.mul(blood)).negate());
 });
 
-export function skinMaterial(look: Partial<SkinLook> = {}) {
+/**
+ * `scalpPaint` is how strongly cropped hair is painted on the scalp: 1
+ * where the paint is all the hair there is, less under hair of strands,
+ * where skin should show between them.
+ */
+export function skinMaterial(look: Partial<SkinLook> = {}, scalpPaint = 1) {
     const l = { ...SKIN_DEFAULT, ...look };
     const material = new THREE.MeshPhysicalNodeMaterial();
     const { table, maxCurvature } = scatterTable();
@@ -254,7 +259,7 @@ export function skinMaterial(look: Partial<SkinLook> = {}) {
     const scalpEdge = mx_noise_float(p.mul(3.0)).mul(0.25);
     const onScalp = smoothstep(0.35, 0.65, scalp.add(scalpEdge)).mul(stubble);
 
-    const haired = brow.max(onScalp.mul(0.92));
+    const haired = brow.max(onScalp.mul(0.92 * scalpPaint));
     // Hair shadows the skin under it a little as well.
     colour = colour.mul(
         float(1)

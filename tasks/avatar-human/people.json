@@ -8,7 +8,7 @@
         "skin": { "melanin": 0.12, "blood": 0.5, "hair": [0.16, 0.07, 0.025] },
         "eyes": "green",
         "freckles": 0.7,
-        "hair": "bob",
+        "hair": "buzz",
         "outfit": "summer"
     },
     {
@@ -24,7 +24,7 @@
             "hair": [0.008, 0.006, 0.005]
         },
         "eyes": "brown",
-        "hair": "crop",
+        "hair": "buzz",
         "outfit": "tee"
     },
     {
@@ -40,7 +40,7 @@
             "hair": [0.006, 0.005, 0.005]
         },
         "eyes": "brown",
-        "hair": "long",
+        "hair": "buzz",
         "outfit": "sweater"
     },
     {
@@ -55,7 +55,7 @@
             "hair": [0.012, 0.009, 0.007]
         },
         "eyes": "brown",
-        "hair": "short",
+        "hair": "buzz",
         "outfit": "sport"
     },
     {
@@ -69,7 +69,7 @@
             "hair": [0.008, 0.006, 0.005]
         },
         "eyes": "brown",
-        "hair": "curls",
+        "hair": "buzz",
         "outfit": "tee"
     },
     {

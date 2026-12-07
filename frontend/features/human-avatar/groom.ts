@@ -96,7 +96,9 @@ function strandsOf(style: HairStyle): Strands {
 /**
  * Grows a style as strands on a shaped head. `hairs` is the face maps'
  * (its fourth number says how much hair grows at each vertex); `body` is
- * what long hair falls round.
+ * what long hair falls round; `grows` is the face maps' rule for how
+ * much hair grows at a place, which draws the hairline finer than the
+ * mesh can.
  */
 export function growGroom(
     data: PersonData,
@@ -106,7 +108,8 @@ export function growGroom(
     style: HairStyle,
     seed = 1,
     body: Body = { p, n },
-    amount = 1
+    amount = 1,
+    grows?: (x: number, y: number, z: number) => number
 ): Groom {
     const next = random(seed * 6151 + 29);
     const s = skull(data, p, hairs);
@@ -116,8 +119,8 @@ export function growGroom(
     const P = how.points;
     const N = Math.max(1, Math.round(how.strands * amount));
 
-    // Where hair grows: the scalp's triangles, by area and by how thickly
-    // hair grows there.
+    // Where hair grows: the scalp's triangles, by area. How thickly it
+    // grows at a place on them is asked of each follicle.
     const group = data.meta.groups[0];
     const tris: number[] = [];
     const sums: number[] = [];
@@ -127,9 +130,8 @@ export function growGroom(
         const b = data.src[data.index[t + 1]];
         const c = data.src[data.index[t + 2]];
         if (a >= data.nHead || b >= data.nHead || c >= data.nHead) continue;
-        const grown =
-            (hairs[a * 4 + 3] + hairs[b * 4 + 3] + hairs[c * 4 + 3]) / 3;
-        if (grown < 0.2) continue;
+        if (Math.max(hairs[a * 4 + 3], hairs[b * 4 + 3], hairs[c * 4 + 3]) <= 0)
+            continue;
         const ux = p[b * 3] - p[a * 3];
         const uy = p[b * 3 + 1] - p[a * 3 + 1];
         const uz = p[b * 3 + 2] - p[a * 3 + 2];
@@ -137,13 +139,11 @@ export function growGroom(
         const vy = p[c * 3 + 1] - p[a * 3 + 1];
         const vz = p[c * 3 + 2] - p[a * 3 + 2];
         total +=
-            (Math.hypot(
+            Math.hypot(
                 uy * vz - uz * vy,
                 uz * vx - ux * vz,
                 ux * vy - uy * vx
-            ) /
-                2) *
-            Math.min(1, (grown - 0.2) / 0.5);
+            ) / 2;
         tris.push(a, b, c);
         sums.push(total);
     }
@@ -157,34 +157,54 @@ export function growGroom(
     };
     if (!tris.length) return groom;
 
-    /** A place on the scalp, its normal and how thickly hair grows. */
+    /**
+     * A place on the scalp where a hair grows, its normal and how
+     * thickly hair grows there. Toward the hairline fewer places are
+     * taken, so the hair thins out to the line and does not end at one.
+     */
     const follicle = () => {
-        const pick = next() * total;
-        let low = 0;
-        let high = sums.length - 1;
-        while (low < high) {
-            const mid = (low + high) >> 1;
-            if (sums[mid] < pick) low = mid + 1;
-            else high = mid;
+        for (let tries = 0; ; tries++) {
+            const pick = next() * total;
+            let low = 0;
+            let high = sums.length - 1;
+            while (low < high) {
+                const mid = (low + high) >> 1;
+                if (sums[mid] < pick) low = mid + 1;
+                else high = mid;
+            }
+            let r1 = next();
+            let r2 = next();
+            if (r1 + r2 > 1) {
+                r1 = 1 - r1;
+                r2 = 1 - r2;
+            }
+            const a = tris[low * 3];
+            const b = tris[low * 3 + 1];
+            const c = tris[low * 3 + 2];
+            const mix = (arr: Float32Array, k: number, step = 3) =>
+                arr[a * step + k] * (1 - r1 - r2) +
+                arr[b * step + k] * r1 +
+                arr[c * step + k] * r2;
+            const at = [mix(p, 0), mix(p, 1), mix(p, 2)];
+            // The mesh says roughly where hair is (and keeps it off the
+            // ears); the line itself is the rule's, asked a little off
+            // the place so that it wanders as a real one does.
+            const rough = mix(hairs, 3, 4);
+            const wander =
+                Math.sin(at[0] * 2.1 + 1.3) * Math.sin(at[2] * 1.7) * 0.2 +
+                (next() - 0.5) * 0.5;
+            const grown = grows
+                ? rough > 0.01
+                    ? grows(at[0], at[1] + wander, at[2])
+                    : 0
+                : Math.min(1, Math.max(0, (rough - 0.2) / 0.5));
+            if (tries < 200 && next() >= grown) continue;
+            return {
+                at,
+                up: unit([mix(n, 0), mix(n, 1), mix(n, 2)]),
+                grown,
+            };
         }
-        let r1 = next();
-        let r2 = next();
-        if (r1 + r2 > 1) {
-            r1 = 1 - r1;
-            r2 = 1 - r2;
-        }
-        const a = tris[low * 3];
-        const b = tris[low * 3 + 1];
-        const c = tris[low * 3 + 2];
-        const mix = (arr: Float32Array, k: number, step = 3) =>
-            arr[a * step + k] * (1 - r1 - r2) +
-            arr[b * step + k] * r1 +
-            arr[c * step + k] * r2;
-        return {
-            at: [mix(p, 0), mix(p, 1), mix(p, 2)],
-            up: unit([mix(n, 0), mix(n, 1), mix(n, 2)]),
-            grown: Math.min(1, Math.max(0, (mix(hairs, 3, 4) - 0.2) / 0.5)),
-        };
     };
 
     const crown = [centre[0], s.top - 0.5, centre[2] - radius[2] * 0.35];
@@ -199,7 +219,7 @@ export function growGroom(
         const high = height01(at[1], s);
         const length =
             (style.sides + (style.length - style.sides) * high * high) *
-            (0.45 + 0.55 * grown);
+            (0.3 + 0.7 * grown);
         const fromCrown = [
             at[0] - crown[0],
             (at[1] - crown[1]) * 0.3,

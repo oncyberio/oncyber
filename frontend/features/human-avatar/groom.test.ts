@@ -107,6 +107,28 @@ describe("growGroom", () => {
         expect(fell / g.count).toBeGreaterThan(0.9);
     });
 
+    it("grows hair only where the rule for the hairline lets it", () => {
+        const { data, p, n, hairs } = dome();
+        // Hair above a level line, none below it.
+        const line = CENTRE[1] + 4;
+        const g = growGroom(
+            data,
+            p,
+            n,
+            hairs,
+            HAIR_STYLES.buzz,
+            1,
+            { p, n },
+            0.01,
+            (_x, y) => (y > line ? 1 : 0)
+        );
+        // The line wanders by under half a centimetre.
+        for (let s = 0; s < g.count; s++)
+            expect(g.position[s * g.points * 3 + 1]).toBeGreaterThan(
+                line - 0.5
+            );
+    });
+
     it("gives every strand a shade from 0 to 1", () => {
         const g = grow("long", 0.02);
         for (const shade of g.shade) {
