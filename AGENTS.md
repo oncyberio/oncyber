@@ -19,7 +19,7 @@ avatar, friends and voice as they travel between spaces.
 | `multiplayer/`                  | Colyseus rooms and the shared-world service: presence, chat, voice signaling, TURN credentials | `npm --prefix multiplayer ci` |
 | `cloud-functions/functions/`    | Firebase functions: 3D asset and avatar optimization, IPFS uploads                             | its own `npm ci`              |
 | `cloud-functions/artist-index/` | Firebase functions: artist search index                                                        | its own `npm ci`              |
-| `games/`                        | Games (plain three.js) and their lifecycle runtime, hidden at launch; see `docs/games.md`      | per game (`npm ci`)           |
+| `games/`                        | What games are built with: lifecycle runtime, kits and a starter. No game is kept here         | per package (`npm ci`)        |
 | `games/cli/`                    | The `oncyber` command: build, check and publish a game outside this repository                 | `npx oncyber` (npm `oncyber`) |
 | `scripts/`                      | Maintenance and content tools (gallery CDN, museum media, world CLI)                           | per script                    |
 | `tasks/`                        | Standalone asset tools (VRM resize, texture compression, FBX to VRM animation, camera splines) | per tool                      |
@@ -259,9 +259,16 @@ that was corrected.
 Start from [games/llms.txt](games/llms.txt): what a game must do, what is
 optional (lobby arrival, avatars, animations, walking, parties, voice,
 results, saved data), how it gets an interface of its own, and the SDK
-helper for each. Then the rules page above and the brief
-(`pnpm games:new <id>`). Done is `pnpm games:check <id>`
-passing. When the SDK gains or changes a helper, update `games/llms.txt` in
+helper for each. Then the rules page above and the brief.
+
+A game is not added to this repository. Make it in a folder of its own
+(`npx oncyber new <id>`), where done is `npx oncyber check` passing, and
+ship it with `npx oncyber publish`: it is then a draft under its owner's
+"My games" until it is listed ([docs/games/publishing.md](docs/games/publishing.md)).
+The repository keeps one starter, `games/lantern-tag`, which the site does
+not serve; `pnpm games:new <id>` and `pnpm games:check <id>` work on a copy
+of it in a checkout, for changes to the SDK itself, and builds are
+git-ignored. When the SDK gains or changes a helper, update `games/llms.txt` in
 the same change; `pnpm games:test` fails when it names something that isn't
 there.
 

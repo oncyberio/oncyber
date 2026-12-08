@@ -14,6 +14,7 @@ import {
     gamesPreviewEnabled,
     type GameDevice,
     type GameEntry,
+    type GameMedia,
 } from "../catalog";
 import {
     LOCAL_RELEASES_PATH,
@@ -22,7 +23,11 @@ import {
     type HostedRelease,
 } from "./gameRelease";
 import { GAME_SLUG, gamePath, gameSlugProblem } from "../gameSlug";
-import { readPublishedSaved, type SavedDeclarations } from "../saved/savedData";
+import {
+    readPublishedSaved,
+    readSavedDeclarations,
+    type SavedDeclarations,
+} from "../saved/savedData";
 import { isSiteAdmin } from "@utils/siteAdmins";
 
 /** Limits of one release and of one account (docs/games/publishing.md). */
@@ -127,6 +132,9 @@ export function mayPublish(
 // ---------------------------------------------------------------------------
 // Ids and rooms
 
+/** Names under /games/ that are the site's own pages (pages/games/). */
+export const RESERVED_IDS: readonly string[] = ["mine"];
+
 /** The one room a registered game's visitors share, for chat and voice. */
 export const registeredSocialRoom = (id: string) => `oncyber-${id}-social-v1`;
 
@@ -146,6 +154,8 @@ export function publishIdProblem(
         return "A game id has single dashes between its words and none at the end.";
     if (Object.hasOwn(catalog, id))
         return `${id} is a game in Oncyber's own catalog; choose another id.`;
+    if (RESERVED_IDS.includes(id))
+        return `/games/${id} is one of the site's own pages; choose another id.`;
     if (id.includes("-party-") || id.endsWith("-party"))
         return 'A game id cannot contain "-party-" or end in "-party": those name party rooms.';
     const room = registeredSocialRoom(id);
@@ -156,6 +166,95 @@ export function publishIdProblem(
             id.startsWith(`${game.id}-party-`)
     );
     return taken ? `${id} would share a room with another game.` : null;
+}
+
+// ---------------------------------------------------------------------------
+// Games of the site's own
+
+/**
+ * A game of the site's own ("house" game): one published by one of the
+ * site's admins (utils/siteAdmins.ts). Oncyber's own games are published
+ * like anyone's, from a repository of their own, and keep what a game in
+ * this repository's catalog had: a room of their own with its relay and
+ * its peers, the camera or microphone the page may share, where the social
+ * controls sit, every scope of saved data, and recorded results. Asked of
+ * the record's owner every time something is served, never stored as a
+ * flag: an account that stops being an admin stops having house games.
+ */
+export const houseOwner = (owner: unknown): boolean =>
+    typeof owner === "string" && isSiteAdmin(owner);
+
+/** One of Oncyber's rooms, by its name: `oncyber-` and up to eight words. */
+const HOUSE_ROOM = /^oncyber-[a-z0-9]+(?:-[a-z0-9]+){0,7}$/;
+/** How a party's room and a social room are spelled: `oncyber-<id>-...`. */
+const PARTY_ROOM = /^oncyber-.+-party(-|$)/;
+const SOCIAL_ROOM = /-social-v\d+$/;
+/** The most peers a game may ask the page for (scripts/games/listing.mjs). */
+export const HOUSE_MAX_PEERS = 200;
+const HOUSE_MEDIA: readonly GameMedia[] = ["camera", "microphone", "face"];
+const HOUSE_SIDES = ["top", "right", "bottom", "left"] as const;
+
+/** What only a house game's page entry carries. */
+export interface PublishedHouse {
+    /** The native room everyone playing joins, in place of the social room. */
+    room?: string;
+    /** Relay the game's packets between everyone in that room. */
+    relay?: boolean;
+    /** How many others in its room the page sends the game. */
+    peers?: number;
+    media?: GameMedia[];
+    /** Where the social controls sit: sides in pixels, or "auto". */
+    controlsStyle?: Partial<
+        Record<(typeof HOUSE_SIDES)[number], number | "auto">
+    >;
+}
+
+/**
+ * The house part of a listing entry, as the command sends it (a whole
+ * catalog entry: `room`, `relay`, `peers`, `media`, `controlsStyle`) or as
+ * a record stores it. Each field is read through its rule and left out
+ * when it does not fit; null when nothing is left. A room that spells a
+ * party's room or a social room is not a room of the game's own.
+ */
+export function readHouse(raw: unknown): PublishedHouse | null {
+    const from = (raw ?? {}) as Record<string, unknown>;
+    if (typeof from !== "object") return null;
+    const house: PublishedHouse = {};
+    const room = from.room;
+    if (
+        typeof room === "string" &&
+        room.length <= 60 &&
+        HOUSE_ROOM.test(room) &&
+        !PARTY_ROOM.test(room) &&
+        !SOCIAL_ROOM.test(room)
+    ) {
+        house.room = room;
+        if (from.relay === true) house.relay = true;
+        if (Number.isInteger(from.peers) && (from.peers as number) >= 1)
+            house.peers = Math.min(from.peers as number, HOUSE_MAX_PEERS);
+    }
+    if (Array.isArray(from.media)) {
+        const media = HOUSE_MEDIA.filter((kind) =>
+            (from.media as unknown[]).includes(kind)
+        );
+        if (media.length) house.media = media;
+    }
+    const style = from.controlsStyle;
+    if (style && typeof style === "object" && !Array.isArray(style)) {
+        const sides: PublishedHouse["controlsStyle"] = {};
+        for (const side of HOUSE_SIDES) {
+            const value = (style as Record<string, unknown>)[side];
+            if (
+                value === "auto" ||
+                (typeof value === "number" &&
+                    Number.isFinite(value) &&
+                    Math.abs(value) <= 4096)
+            )
+                sides[side] = value;
+        }
+        if (Object.keys(sides).length) house.controlsStyle = sides;
+    }
+    return Object.keys(house).length ? house : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -272,9 +371,11 @@ const plain = (min: number, max: number) =>
 
 /**
  * The listing the site keeps: the fields `pnpm games:catalog` builds from a
- * manifest, held to the listing rules (scripts/games/listing.mjs). Anything
- * else the command sends (rooms, the relay, `controlsStyle`, a
- * thumbnail address) is dropped: the site sets those itself.
+ * manifest, held to the listing rules (scripts/games/listing.mjs). The
+ * rooms, the relay, the peers, the media and `controlsStyle` are read into
+ * `house` (`readHouse`), which only a game of the site's own keeps
+ * (`planPublish`); anything else the command sends (a thumbnail address, a
+ * social room) is dropped: the site sets those itself.
  */
 export const publishEntrySchema = z
     .object({
@@ -294,9 +395,16 @@ export const publishEntrySchema = z
         devices: z.array(z.enum(DEVICES)).min(1).max(DEVICES.length),
         tags: z.array(z.string().regex(TAG)).min(1).max(6),
         crowdLabel: plain(0, 40).default(""),
+        // The house part: read field by field, never refused (`readHouse`).
+        room: z.unknown().optional(),
+        relay: z.unknown().optional(),
+        peers: z.unknown().optional(),
+        media: z.unknown().optional(),
+        controlsStyle: z.unknown().optional(),
     })
     .transform((entry): PublishedEntry => {
         const unique = <T>(list: T[]) => [...new Set(list)];
+        const house = readHouse(entry);
         return {
             title: entry.title,
             tagline: entry.tagline,
@@ -308,6 +416,7 @@ export const publishEntrySchema = z
             devices: DEVICES.filter((device) => entry.devices.includes(device)),
             tags: unique(entry.tags),
             crowdLabel: entry.crowdLabel,
+            ...(house ? { house } : {}),
         };
     });
 
@@ -362,6 +471,12 @@ export interface PublishedEntry {
     devices: GameDevice[];
     tags: string[];
     crowdLabel: string;
+    /**
+     * What the entry asks for beyond a listing: a room of its own, media,
+     * where the controls sit. Kept only for a game of the site's own
+     * (`planPublish`), and served only while its owner is an admin.
+     */
+    house?: PublishedHouse;
 }
 
 export interface PublishedRelease {
@@ -394,7 +509,8 @@ export interface PublishedGame {
     /**
      * The saved keys the current release declared and the site keeps for
      * it (`publishedSaved`, docs/games/saved-data.md): each visitor's own
-     * values. Left out when it declared none.
+     * values, and for a game of the site's own every scope. Left out when
+     * it declared none.
      */
     saved?: SavedDeclarations;
     /**
@@ -459,11 +575,19 @@ export function readPublishedGame(value: unknown): PublishedGame | null {
 /**
  * The saved keys the site keeps for a published game, from the `saved`
  * block of its game.json or from a stored record: read through the rules
- * every time, so nothing a release or a record says widens them. Null when
- * there are none.
+ * every time, so nothing a release or a record says widens them. `house`
+ * says the game is one of the site's own (`houseOwner` of its owner). Null
+ * when there are none.
  */
-export function publishedSaved(raw: unknown): SavedDeclarations | null {
-    const { declared } = readPublishedSaved(raw);
+export function publishedSaved(
+    raw: unknown,
+    house = false
+): SavedDeclarations | null {
+    // A game of the site's own keeps what a catalogued game may: every
+    // scope, at the catalogue's sizes.
+    const { declared } = house
+        ? readSavedDeclarations(raw)
+        : readPublishedSaved(raw);
     return Object.keys(declared).length ? { ...declared } : null;
 }
 
@@ -519,10 +643,17 @@ export function planPublish(options: {
     saved?: unknown;
     now: Date;
 }): { record: PublishedGame; publisher: Publisher } {
-    const { record, publisher, owner, id, entry, release, now } = options;
+    const { record, publisher, owner, id, release, now } = options;
+    // Only a game of the site's own keeps the house part of its entry.
+    const house = houseOwner(owner);
+    const { house: asked, ...listing } = options.entry;
+    const entry: PublishedEntry =
+        house && readHouse(asked)
+            ? { ...listing, house: readHouse(asked) }
+            : listing;
     // What this release saves replaces what the last one did: a key it no
     // longer declares is refused from now on, and its values are left alone.
-    const saved = publishedSaved(options.saved);
+    const saved = publishedSaved(options.saved, house);
     const problem = publishIdProblem(id);
     if (problem) refuse(problem);
     assertOwner(record, owner, id);
@@ -656,13 +787,19 @@ const releaseFolder = (id: string, release: string) =>
 /**
  * The page's entry for a registered game. The rooms are the site's, made
  * from the id here and never read from the record: no room of its own, no
- * relay outside a party, and one room for chat and voice.
+ * relay outside a party, and one room for chat and voice. A game of the
+ * site's own (`houseOwner`) is the exception: it has the room, relay,
+ * peers, media and controls its entry asks for (`readHouse`), every scope
+ * of saved data, and its results are recorded.
  */
 export function registeredGameEntry(record: PublishedGame): GameEntry {
     const { id, entry } = record;
     const current = record.releases.find(
         (stored) => stored.release === record.current
     );
+    const isHouse = houseOwner(record.owner);
+    const house = (isHouse && readHouse(entry.house)) || {};
+    const saved = publishedSaved(record.saved, isHouse);
     return {
         id,
         title: String(entry.title ?? id),
@@ -678,15 +815,18 @@ export function registeredGameEntry(record: PublishedGame): GameEntry {
         partySizes: Array.isArray(entry.partySizes) ? entry.partySizes : [],
         devices: DEVICES.filter((device) => entry.devices?.includes(device)),
         tags: Array.isArray(entry.tags) ? entry.tags : [],
-        room: null,
-        relay: false,
-        socialRoom: registeredSocialRoom(id),
+        room: house.room ?? null,
+        relay: house.relay === true,
+        // Chat and voice ride the game's own room when it has one.
+        ...(house.room ? {} : { socialRoom: registeredSocialRoom(id) }),
+        ...(house.peers ? { peers: house.peers } : {}),
+        ...(house.media ? { media: house.media } : {}),
+        ...(house.controlsStyle ? { controlsStyle: house.controlsStyle } : {}),
         crowdLabel: String(entry.crowdLabel ?? ""),
         registered: true,
+        ...(isHouse ? { house: true } : {}),
         ...(recordSlug(record) ? { slug: recordSlug(record) } : {}),
-        ...(publishedSaved(record.saved)
-            ? { saved: publishedSaved(record.saved) }
-            : {}),
+        ...(saved ? { saved } : {}),
     };
 }
 
@@ -707,6 +847,15 @@ export function publishedGameSummary(record: PublishedGame) {
     return {
         id: record.id,
         title: String(record.entry?.title ?? record.id),
+        tagline: String(record.entry?.tagline ?? ""),
+        // The card picture stored beside the current release, or "".
+        thumbnail:
+            current?.thumbnail && publishedGameLive(record)
+                ? `${releaseFolder(
+                      record.id,
+                      record.current
+                  )}${PUBLISH_THUMBNAIL}`
+                : "",
         status: record.status,
         release: record.current,
         publishedAt: current?.publishedAt ?? record.updatedAt,

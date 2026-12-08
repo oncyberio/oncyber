@@ -57,10 +57,11 @@ lobbyButton.onclick = () => departure.leave();
 The runtime turns the shot into a view relative to the avatar's feet (the
 same shape as the `arrival` view), refuses one the lobby can't frame (camera
 inside the avatar, avatar off screen or behind the camera), waits two drawn
-frames and answers. Ace is the worked example: `games/ace/src/departure.js`
-(the fade: the scene, a black veil, then the avatar alone on its own layer),
-the departure section of `games/ace/src/game.js` and the top of
-`games/ace/src/host.js`. Ace stages its last frame on the avatar kit's
+frames and answers. The starter is the worked example: `departureShot` and
+the leaving section of `games/lantern-tag/src/game.js`, and
+`createDeparture` in `games/lantern-tag/src/host.js`. Ace fades in three
+steps (the scene, a black veil, then the avatar alone on its own layer)
+and stages its last frame on the avatar kit's
 arrival state (`kit.arrival`, the arrival framing, `kit.pose`), the same
 state its arrival uses, so the two can't drift apart
 ([avatar-kit.md](avatar-kit.md)).

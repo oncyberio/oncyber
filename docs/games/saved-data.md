@@ -64,11 +64,12 @@ Where the page learns a game's keys depends on where the game lives:
     do. Each `npx oncyber publish` sends `game.json`, and the page answers
     for the keys that release declares
     ([Published games](#published-games)).
--   **A game in this repository** (`games/<id>/`): run
-    `node scripts/games/saved-data.mjs sync` and commit
-    `frontend/features/games/saved/savedData.declared.json`. The page and
-    the server know a repository game's keys only through that file; the
-    check fails when it is out of date.
+-   **A game being made in a checkout** (`games/<id>/`, from
+    `pnpm games:new`): `node scripts/games/saved-data.mjs sync` writes its
+    keys to `frontend/features/games/saved/savedData.declared.json`, the
+    one place the page and the server learn a catalogued game's keys. The
+    file is empty as committed, since no game is kept in the repository,
+    and the starter's keys are not in it.
 
 ## Scopes
 
@@ -107,6 +108,9 @@ less for it:
     saves. `npx oncyber check` says so before you publish
     (`SAVED_NOT_KEPT`), naming the key and why. Shared values are written
     by other players' games, so they wait until games are reviewed.
+-   One of Oncyber's own games, published from an account on the site's
+    admin list, keeps every scope at the sizes in the tables above
+    ([publishing.md](publishing.md#games-of-the-sites-own)).
 -   The page learns the keys from the `game.json` of the release on show.
     A new key, a new `stateVersion` or a larger `maxBytes` reaches the page
     with the next `npx oncyber publish`, not with a live draft: a draft
@@ -215,10 +219,10 @@ hears it (`CAPABILITY_NOT_GRANTED`, [contract.md](contract.md)). On the
 check's `?check=saved` visit the host must not play the scenario, as the
 starter's `OWN_VISITS` has it.
 
-A larger example, in the repository: Ace's `storage` service in
-`games/ace/src/host.js` (`get` answers `{ value, revision, outcome }`,
-`set` takes `ifRevision`), and `updateSaved` in `games/ace/src/saved.js`,
-the read, change, write loop over it for shared keys.
+For shared keys (`party`, `game`), have the host's service answer
+`{ value, revision, outcome }` from `get` and take `ifRevision` in `set`,
+and write through one read, change, write loop that tries again when the
+revision has moved. Ace does, for the party's format.
 
 Three things are **not** saved data:
 

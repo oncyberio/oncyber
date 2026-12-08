@@ -152,9 +152,16 @@ Different from the repository:
     generated catalog, the saved-data declarations the page reads, and
     `THIRD_PARTY_NOTICES.md`. In place of the second it fails any saved
     key a published game cannot keep (`SAVED_NOT_KEPT`).
--   Licence exceptions (`games/licenses.json` in the repository) are a
-    person's decision about one of the repository's games. Outside it there
-    are none: every bundled file needs an allowed licence.
+-   Licence exceptions are a person's decision about one of Oncyber's own
+    games. Every other game has none: each bundled file needs an allowed
+    licence.
+-   A game of Oncyber's own says so in its `package.json`
+    (`"oncyber": { "id": "...", "house": true }`). Its check then lets
+    `party` and `game` saved keys pass and reads the game's licence
+    exceptions from a `licenses.json` beside `game.json`. The flag changes
+    the check and nothing on the site, which keeps a room, shared saves and
+    recorded results only for a game published from one of its admins'
+    accounts (`docs/games/publishing.md`, "Games of the site's own").
 -   The avatar kit's lobby motion clips (`@oncyber/avatar-kit/motion/*`) are
     not in the package: they have no recorded licence. Generate clips in
     code, as the starter's `src/motion.js` does.

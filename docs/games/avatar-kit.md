@@ -41,8 +41,8 @@ instead of testing it:
 
 `games/kits/avatar/` is an optional library for three.js games. A game
 bundles it like any other source; the lifecycle runtime never imports it
-(the runtime has no renderer). Alias it in `vite.config.js` as Ace does
-(`games/ace/vite.config.js`), with `dedupe: ["three", "@pixiv/three-vrm"]`
+(the runtime has no renderer). Alias it in `vite.config.js` as the starter does
+(`games/lantern-tag/vite.config.js`), with `dedupe: ["three", "@pixiv/three-vrm"]`
 so the game and the kit share one copy of each.
 
 ```js
@@ -59,7 +59,7 @@ const kit = createAvatarKit({
 scene.add(kit.self.root, kit.group); // the visitor, and everyone else
 await kit.loadSelf();
 
-// From the host (Ace: games/ace/src/host.js hands these to the game)
+// From the host (the starter: games/lantern-tag/src/host.js hands these to the game)
 page.on("peers", (players) => kit.setPeers(players)); // poses, names, avatars, talking
 function enter(continuity) {
     const view = continuity.arrival.view; // null on a direct visit
@@ -112,7 +112,7 @@ Not built: a way to play a game's own clips on the kit's rig. `addClips`
 takes lobby clips only, so a game with its own motion either poses the
 bones by hand (`manual`, Ace) or keeps separate bodies for play and loads
 the visitor's avatar a second time from the same bytes (Padel's match
-bodies, `games/padel/src/avatars.js`). The kit also has no avatar for an
+bodies). The kit also has no avatar for an
 NPC, and its stand-in body has near-black legs that the departure stage
 cannot tell from the black frame; the check's main visit sends no avatar,
 so a game that shows the stand-in there fails `DEPARTURE_MISMATCH` (Padel

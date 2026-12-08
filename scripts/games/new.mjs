@@ -153,12 +153,21 @@ export function createGame({ root = repo, id, name = id }) {
         root,
         "frontend/features/games/saved/savedData.declared.json"
     );
-    if (existsSync(declared)) {
+    // The template itself is in no file of the page's (it is not a game
+    // the site serves), so its keys are read from its manifest: the fields
+    // the page reads, and no more.
+    const saved = JSON.parse(readFileSync(at("game.json"), "utf8")).saved;
+    if (existsSync(declared) && saved && Object.keys(saved).length) {
         const all = JSON.parse(readFileSync(declared, "utf8"));
-        if (all[TEMPLATE_ID]) {
-            all[id] = all[TEMPLATE_ID];
-            writeFileSync(declared, JSON.stringify(all, null, 4) + "\n");
-        }
+        all[id] = Object.fromEntries(
+            Object.entries(saved).map(
+                ([key, { scope, stateVersion, maxBytes }]) => [
+                    key,
+                    { scope, stateVersion, maxBytes },
+                ]
+            )
+        );
+        writeFileSync(declared, JSON.stringify(all, null, 4) + "\n");
     }
     writeFileSync(
         at("BRIEF.md"),

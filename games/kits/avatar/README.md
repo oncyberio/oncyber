@@ -8,8 +8,8 @@ the page says `entered`).
 
 A game bundles it. It is not part of the lifecycle runtime, which has no
 renderer. How to use it, the rule it serves and the check that enforces it:
-[docs/games/avatar-kit.md](../../../docs/games/avatar-kit.md). Ace uses it
-(`games/ace/src/main.js`).
+[docs/games/avatar-kit.md](../../../docs/games/avatar-kit.md). The starter uses it
+(`games/lantern-tag/src/game.js`).
 
 | File             | What it holds                                                                   | Imports three.js |
 | ---------------- | ------------------------------------------------------------------------------- | ---------------- |

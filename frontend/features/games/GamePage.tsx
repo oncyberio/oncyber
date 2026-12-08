@@ -201,8 +201,9 @@ export default function GamePage({
     // Match results: validated, recorded and shown by the page.
     const results = useGameResults({
         game: GAME,
-        // A registered game's results are not recorded yet.
-        recorded: !game.registered,
+        // A registered game's results are not recorded yet, unless it is
+        // one of the site's own.
+        recorded: !game.registered || game.house === true,
         fromGame,
         send: (message) => send.current(message),
         signedIn: () =>
@@ -527,6 +528,7 @@ export default function GamePage({
                 // A published game's keys ride on its entry; a catalogued
                 // game's are the page's own list.
                 published: game.saved,
+                house: game.house === true,
                 remote: createRemoteSavedStore(),
                 documentId: () => documentGeneration.current,
                 fromGame,

@@ -91,9 +91,9 @@ The listing stage runs inside `pnpm games:check <id>`
 | `LISTING_SLUG`          | `page.slug` is not 3 to 40 lowercase letters and digits in words joined by single dashes.                                                                                               |
 | `LISTING_CATALOG_STALE` | The site's catalog no longer matches the manifests. Run `pnpm games:catalog`.                                                                                                           |
 
-Keep the party block honest with a test in the game: Ace's
-`games/ace/test/listing.test.js` asserts the sizes the listing reads from it
-are exactly the sizes its format rules (`partyFormats`) offer something for.
+Keep the party block honest with a test in the game: one that asserts the
+sizes the listing reads from it are exactly the sizes its format rules
+(`partyFormats`) offer something for.
 
 ## The thumbnail
 

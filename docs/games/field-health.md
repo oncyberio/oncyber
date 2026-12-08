@@ -57,8 +57,7 @@ frame times are a sample of them (one visit in five).
     onError: (error) => health.stageFailed("update", error);
     ```
 
-    Ace does this at the top of `games/ace/src/host.js`, the garden in
-    `games/garden/src/host/browser.js`.
+    The starter does this in `games/lantern-tag/src/host.js`.
 
 3. Don't catch an error just to hide it. An uncaught error is how a broken
    game shows up; a swallowed one leaves a frozen game that looks healthy.

@@ -29,6 +29,13 @@ export const lobbyTokens = {
         shadow: "0 6px 18px #00000030",
         textShadow: "0 1px 2px #00000080",
     },
+    /** Panels drawn into the scene itself for a headset (the VR menu):
+     * near solid, since nothing behind them can be tinted or blurred. */
+    vr: {
+        panel: "rgba(16, 16, 15, 0.94)",
+        chip: "rgba(16, 16, 15, 0.9)",
+        clear: "rgba(0, 0, 0, 0)",
+    },
     /** The top bar over the lobby and spaces. */
     header: {
         /** A phone's left and right gutter, slim so the row spreads wide

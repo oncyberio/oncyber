@@ -1,4 +1,22 @@
-import { existsSync, readdirSync, readFileSync } from "fs";
+// The catalog lists no game today; these tests keep the games it once
+// held as their examples (features/games/testing/catalog.fixture.ts).
+jest.mock("@features/games/catalog.generated", () =>
+    jest.requireActual("@features/games/testing/catalog.fixture")
+);
+jest.mock("@features/games/saved/savedData.declared.json", () =>
+    jest.requireActual(
+        "@features/games/testing/savedData.declared.fixture.json"
+    )
+);
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+} from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 import {
     GAME_FILE_MATCHER,
@@ -97,25 +115,26 @@ test("the builds have one address: the frame's, the headers' and the gate's", ()
     expect(GAME_BUILDS_DIR).toBe(`public${GAME_BUILDS_PATH}`);
     expect(GAME_FILE_MATCHER).toBe(`${GAME_BUILDS_PATH}/:path*`);
     expect(committedFrame("ace").src).toBe("/game-builds/ace/index.html");
-    // The builds really are there, and none is left where a host would
-    // serve it at a game's own address, /games/<id>.
+    // No build is committed any more (.gitignore), and none is left where
+    // a host would serve it at a game's own address, /games/<id>.
     const publicDir = join(__dirname, "../../public");
-    expect(existsSync(join(publicDir, "game-builds/ace/index.html"))).toBe(
-        true
-    );
+    expect(
+        readFileSync(join(__dirname, "../../../.gitignore"), "utf8")
+    ).toMatch(/^\/frontend\/public\/game-builds\/$/m);
     expect(existsSync(join(publicDir, "games"))).toBe(false);
     // Every file of a build gets the policy, the folder's address included.
-    const rules = gameNetworkHeaders(join(publicDir, "game-builds"), {
+    const built = mkdtempSync(join(tmpdir(), "game-builds-"));
+    mkdirSync(join(built, "ace"));
+    const rules = gameNetworkHeaders(built, {
         existsSync,
         readdirSync,
         readFileSync,
     });
-    expect(rules.map((rule) => rule.source)).toEqual(
-        expect.arrayContaining([
-            "/game-builds/:id/:path*",
-            "/game-builds/ace/:path*",
-        ])
-    );
+    rmSync(built, { recursive: true, force: true });
+    expect(rules.map((rule) => rule.source)).toEqual([
+        "/game-builds/:id/:path*",
+        "/game-builds/ace/:path*",
+    ]);
 });
 
 test("the middleware matches a game's files, and asks before any other rule", () => {

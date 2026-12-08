@@ -13,7 +13,7 @@ exception, and says so.
 
 Use the locomotion kit, `games/kits/locomotion` (TypeScript source, no
 dependencies; alias `@oncyber/kit-locomotion` to its `src/index.ts` in the
-game's Vite config, as `games/ace/vite.config.js` does). Do not write a walk
+game's Vite config, as `games/lantern-tag/vite.config.js` does). Do not write a walk
 controller, and do not copy the numbers.
 
 ```js
@@ -61,8 +61,8 @@ page with nothing else on it. A game that runs through the lifecycle
 ([contract.md](contract.md)) may not: its keyboard is the declared actions
 ([keys-focus.md](keys-focus.md)) and its touch stick, buttons and gamepad
 are the runtime's ([devices.md](devices.md)). There, declare the lobby's
-actions in `runtime.input` and feed the walker from them, as Ace does
-(`updateArrive` in `games/ace/src/game.js`):
+actions in `runtime.input` and feed the walker from them, as the starter
+does (`games/lantern-tag/src/game.js`):
 
 ```js
 // game.json: up/down/left/right (0 to 1), "run" (ShiftLeft, ShiftRight),
@@ -110,8 +110,7 @@ is read back from the camera it placed.
     handed the state after a step and nothing else, so for thin walls (a
     pane of glass, a net) the game remembers the last position itself and
     sweeps from it; `advance` also calls it on the pose it draws, which is a
-    copy, not `walker.state` (Padel: `createClubConstraint` in
-    `games/padel/src/club.js`).
+    copy, not `walker.state` (Padel's club walls work this way).
 -   `walker.speed()` is in lobby metres per second; `GAIT.walk` (1.6) and
     `GAIT.run` (4.5) are the speeds the lobby's clips are authored at.
 -   A game with its own touch stick calls `controls.setStick(strafe, forward)`.

@@ -34,7 +34,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { GAME_MESSAGE_PREFIX } from "../../games/runtime/src/contract.ts";
-import { standalone } from "./layout.mjs";
+import { STARTER_ID, houseGame, standalone } from "./layout.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DECLARED = join(
@@ -90,6 +90,8 @@ async function allDeclared() {
     }).sort((a, b) => a.name.localeCompare(b.name))) {
         const file = join(root, "games", entry.name, "game.json");
         if (!entry.isDirectory() || !existsSync(file)) continue;
+        // The starter is not a game the site serves (layout.mjs).
+        if (entry.name === STARTER_ID) continue;
         const { declared } = readSavedDeclarations(
             JSON.parse(readFileSync(file, "utf8")).saved
         );
@@ -161,6 +163,8 @@ export async function savedStaticFindings({ id, manifest }) {
     // keep passes every stage here and then never saves on the game's page,
     // so it is a finding now. The page learns the keys from the release's
     // own game.json; there is no file to sync.
+    // A game of the site's own keeps every scope, as a catalogued one.
+    if (houseGame()) return findings;
     if (standalone()) {
         for (const why of publishedSavedFindings(
             (await rules()).readPublishedSaved(manifest.saved)
@@ -171,8 +175,12 @@ export async function savedStaticFindings({ id, manifest }) {
     const synced = existsSync(DECLARED)
         ? JSON.parse(readFileSync(DECLARED, "utf8"))
         : {};
-    // The synced file is the repository's.
-    if (!isDeepStrictEqual(synced[id] ?? {}, strip(declared)))
+    // The synced file is the repository's, and holds no key of the starter:
+    // the page serves no game of that id.
+    if (
+        id !== STARTER_ID &&
+        !isDeepStrictEqual(synced[id] ?? {}, strip(declared))
+    )
         findings.push({
             code: "SAVED_NOT_SYNCED",
             message:

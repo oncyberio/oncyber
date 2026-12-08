@@ -84,9 +84,10 @@ answerHudRequests(() => game.inspect(), { insets: () => safeArea.insets });
 ```
 
 `hudRects()` lists the marked elements that are laid out at that moment.
-Report every screen, not only the one showing: Ace adds a `hud-measure`
-class to the body for the one reading, which lays its hidden screens out
-(`games/ace/src/hud.js`, and the `hud-measure` rules in its `style.css`).
+Report every screen, not only the one showing: the starter adds a
+`hud-measure` class to the body for the one reading, which lays its hidden
+screens out (`games/lantern-tag/src/host.js`, and the `hud-measure` rules
+in its `src/ui.css`).
 Mark what is read or pressed, not full-screen backdrops, and not things
 anchored to the 3D world (a gauge over a player's head).
 

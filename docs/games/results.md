@@ -63,14 +63,12 @@ The rules live in one function, `readMatchResult` in
 
 Two games report today. Ace reports each match against the CPU (format
 `solo`) and each 1 v 1 between two party members (format `singles`, the
-shared party formats' ids): `games/ace/src/result.js`, through the
-`results` capability. In a 1 v 1 the member running the match makes its id
+shared party formats' ids), through the `results` capability. In a 1 v 1 the member running the match makes its id
 and sends it with the match's `start`; both browsers report under it, with
 both players by their roster room ids in id order, whoever ran the engine
 at the end and even when the CPU finished one side. A match left before it
 ends, and a match only watched, report nothing. Bloom Garden reports each race and bout a
-visitor's bloomling entered (`games/garden/src/game/result.js`), through
-the `results` capability; a visitor who only watched reports nothing.
+visitor's bloomling entered, through the `results` capability; a visitor who only watched reports nothing.
 
 ## What the page does
 

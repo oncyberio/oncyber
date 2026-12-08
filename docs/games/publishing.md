@@ -7,8 +7,10 @@ this repository. It is **unlisted**: reachable by its link, not shown in the
 lobby.
 
 This page is the contract between the command (`games/cli/`) and the site.
-Games kept in this repository still publish with `pnpm games:publish`
-([releases.md](releases.md)).
+Every game the site serves is published this way: the repository holds the
+SDK and its starter, `games/lantern-tag`, and no game of the site's own
+(below, "Games of the site's own"). The starter still builds, checks and
+publishes in place with `pnpm games:publish` ([releases.md](releases.md)).
 
 ## The loop
 
@@ -372,9 +374,18 @@ for the bucket's lifecycle rule (below).
 ### `mine`
 
 No input (`"params": []`). The account's games:
-`[{ id, title, status, release, publishedAt, url, slug }]`, unpublished
-ones included. `url` is the game's canonical address: `/<slug>` when it has
-one, else `/games/<id>`. `slug` is null without one.
+`[{ id, title, tagline, thumbnail, status, release, publishedAt, url, slug }]`,
+unpublished ones included. `url` is the game's canonical address: `/<slug>`
+when it has one, else `/games/<id>`. `slug` is null without one.
+`thumbnail` is the current release's own image, served by the releases
+route, or `""` when the release has none.
+
+The site shows the same list at `/games/mine` ("My games" in the profile
+menu, `frontend/features/games/mine/`): one card a game, newest first. An
+`unlisted` game reads **Draft**, a `listed` one **Listed**, an
+`unpublished` one **Taken down**. A draft opens for anyone who has its
+link; it is on no list but its owner's. `mine` is not a game id: `begin`
+refuses it.
 
 ### `link`
 
@@ -469,13 +480,17 @@ the same sandboxed frame, the release served by the site's releases route
 with the game's own policy, the kill switch, and the page's identity,
 avatar, party, chat and voice.
 
-Not yet, for a registered game:
+Not yet, for a registered game (the first two are kept for a game of the
+site's own, below):
 
 -   **Recorded results and the leaderboard.** The page still shows the
     result card and passes it to the party; the game hears
     `result-status` `unrecorded` with reason `NOT_RECORDED`.
 -   **Shared saved data.** `party` and `game` keys are answered
     `undeclared`, on the server and in the browser.
+-   **A room of its own, camera access, its own place for the page's
+    controls.** `room`, `relay`, `peers`, `media` and `controlsStyle` in
+    `game.json` are not kept.
 -   **A card in the lobby**, and with it the lobby's hidden prepare frame:
     arriving from the lobby loads the game when the page opens.
 -   **The working build**: `?draft` does nothing for a registered game.
@@ -489,6 +504,37 @@ What it does get:
 -   Like a catalogued game, on a preview or development site: live drafts
     for the account that owns it (`?live`, [live.md](live.md)), and its
     development server in the real page (`?dev=<port>`).
+
+## Games of the site's own
+
+Oncyber's own games are published like anyone's: their sources are kept
+outside this repository, one folder a game, and each goes up with
+`oncyber publish` from an account on the site's admin list
+(`frontend/utils/siteAdmins.ts`). A game owned by such an account keeps
+what a game in the catalog had, since a person at Oncyber answers for it:
+
+-   **A room of its own.** `room`, `relay` and `peers` from `game.json`
+    (`oncyber-<name>`, never a party's room or a social room; 200 peers at
+    most). Any other published game gets the site's social room for it.
+-   **`media`** (camera or face tracking the game asks the page for) and
+    **`controlsStyle`** (where the page's own controls sit).
+-   **Every saved-data scope**, at the sizes a catalogued game has: `party`
+    and `game` keys as well as `visitor`.
+-   **Recorded results and the leaderboard.**
+
+This is decided from the record's owner each time the game is read, never
+from a field of the record: `begin` drops the house part of an entry from
+any other account, and a record whose owner is not on the list is read
+without it whatever it holds
+(`frontend/features/games/publish/publishedGames.ts`, `houseOwner`,
+`readHouse`, `registeredGameEntry`).
+
+The game's package says so too, so that the check on the developer's
+machine agrees with the site: `"oncyber": { "id": "...", "house": true }`
+in `package.json` lets shared saved keys pass (`SAVED_NOT_KEPT` otherwise)
+and reads the game's own licence exceptions from a `licenses.json` beside
+`game.json` ([credits.md](credits.md)). The flag grants nothing on the
+site: published from any other account, the game is an ordinary one.
 
 ## Trust
 

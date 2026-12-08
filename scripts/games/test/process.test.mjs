@@ -110,8 +110,8 @@ test("the briefs are twelve, fixed in shape, with ids games:new accepts", () => 
     }
 });
 
-test("Ace, Garden and Padel pass the checks that need no browser", async () => {
-    for (const id of ["ace", "garden", "padel"]) {
+test("the starter passes the checks that need no browser", async () => {
+    for (const id of ["lantern-tag"]) {
         const manifest = JSON.parse(read(`games/${id}/game.json`));
         assert.deepEqual(
             await staticFindings({
@@ -148,11 +148,12 @@ function fakeRepo() {
         join(root, "frontend/features/games/saved/savedData.declared.json")
     );
     // The catalog is generated from the manifests (docs/games/listing.md),
-    // so a listed game is one with a manifest: Ace's stands in for it.
-    mkdirSync(join(root, "games/ace"), { recursive: true });
+    // so a listed game is one with a manifest: a copy of the starter's
+    // stands in for one.
+    mkdirSync(join(root, "games/yard"), { recursive: true });
     cpSync(
-        join(repo, "games/ace/game.json"),
-        join(root, "games/ace/game.json")
+        join(repo, "games/lantern-tag/game.json"),
+        join(root, "games/yard/game.json")
     );
     cpSync(
         join(repo, "frontend/features/games/catalog.generated.ts"),
@@ -277,13 +278,13 @@ test("games:new creates a renamed game with a brief, manifest, bot and scenario,
     );
     assert.throws(() => createGame({ root, id: "Bad Id" }), /lowercase/);
     // A listed game is never scaffolded over, and stays in the catalog.
-    assert.throws(() => createGame({ root, id: "ace" }), /already exists/);
+    assert.throws(() => createGame({ root, id: "yard" }), /already exists/);
     assert.match(
         readFileSync(
             join(root, "frontend/features/games/catalog.generated.ts"),
             "utf8"
         ),
-        /"id": "ace"/
+        /"id": "yard"/
     );
 });
 

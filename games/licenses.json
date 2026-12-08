@@ -62,36 +62,5 @@
             "text": false
         }
     },
-    "exceptions": [
-        {
-            "game": "ace",
-            "license": "LicenseRef-Oncyber-Lobby-Motion",
-            "reason": "The avatar kit's copies of frontend/public/lobby/native-avatar-motion.json and four clips of native-avatar-emotes.json. The lobby's source manifests pin the locomotion clips by hash but record no author or licence, and nothing in the repository records where the emotes came from.",
-            "confirmedBy": null
-        },
-        {
-            "game": "garden",
-            "license": "LicenseRef-Oncyber-Lobby-Motion",
-            "reason": "A copy of frontend/public/lobby/native-avatar-motion.json. The lobby's source manifests pin the clips by hash but record no author or licence.",
-            "confirmedBy": null
-        },
-        {
-            "game": "padel",
-            "license": "LicenseRef-Oncyber-Lobby-Motion",
-            "reason": "The avatar kit's copies of frontend/public/lobby/native-avatar-motion.json and four clips of native-avatar-emotes.json. The lobby's source manifests pin the locomotion clips by hash but record no author or licence, and nothing in the repository records where the emotes came from.",
-            "confirmedBy": null
-        },
-        {
-            "game": "padel",
-            "license": "LicenseRef-Rokoko-Free-Asset-Terms",
-            "reason": "The publisher's page allows personal and commercial use in games; these are its own terms, not an open licence, and no copy of them is kept.",
-            "confirmedBy": null
-        },
-        {
-            "game": "padel",
-            "license": "LicenseRef-Oncyber-Permission",
-            "reason": "The avatar's embedded metadata says redistribution prohibited, commercial use disallowed. Oncyber is understood to use it with the creator's permission; no written grant is in the repository.",
-            "confirmedBy": null
-        }
-    ]
+    "exceptions": []
 }

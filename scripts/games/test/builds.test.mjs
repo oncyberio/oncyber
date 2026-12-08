@@ -1,8 +1,10 @@
-// A game's build is committed (frontend/public/game-builds/<id>/), so it can fall
-// behind what it was built from. This test fails when it has: when the
-// runtime, a kit the game uses or the game's own source changed after the
-// build, or when the committed files are not the ones that build wrote.
-// The rule and the record are scripts/games/build-record.mjs.
+// A game's build (frontend/public/game-builds/<id>/) can fall behind what it
+// was built from: when the runtime, a kit the game uses or the game's own
+// source changed after the build, or when the files there are not the ones
+// that build wrote. The rule and the record are
+// scripts/games/build-record.mjs. No build is committed to this repository
+// (.gitignore), so here the rule is tested on a small repository of its
+// own, and on the starter's build when a person has made one.
 import assert from "node:assert/strict";
 import {
     cpSync,
@@ -28,10 +30,14 @@ import {
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
-test("every committed build was built from the source beside it", () => {
+test("a build made here was built from the source beside it", () => {
     const games = gameIds(repo);
-    assert.ok(games.length >= 4, `only ${games.length} games found`);
-    const drift = games.flatMap((id) => buildDrift(repo, id));
+    assert.ok(games.includes("lantern-tag"), "the starter is missing");
+    const drift = games
+        .filter((id) =>
+            existsSync(join(repo, "frontend/public/game-builds", id))
+        )
+        .flatMap((id) => buildDrift(repo, id));
     assert.deepEqual(drift, [], `\n${drift.join("\n")}\n`);
 });
 

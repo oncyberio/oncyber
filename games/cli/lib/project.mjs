@@ -101,5 +101,9 @@ export function readProject(dir = process.cwd()) {
         reports: join(dir, ".oncyber"),
         manifest,
         scripts: pkg.scripts ?? {},
+        // `"oncyber": { "house": true }`: the game is one of the site's
+        // own, published by a site admin, and is checked against what the
+        // site keeps for those (docs/games/publishing.md).
+        house: pkg.oncyber?.house === true,
     };
 }

@@ -5,7 +5,17 @@ repository and named by a hash of their contents. A small **pointer** says
 which release each game's page loads. Publishing uploads a release; rolling
 back moves the pointer and uploads nothing.
 
-**The committed build is the default.** A game's page loads
+**No game is kept in the repository any more** (December 2026): every game
+the site serves is published with the `oncyber` command and kept as a
+record with its releases ([publishing.md](publishing.md)), the catalog is
+empty and `frontend/public/game-builds/` is git-ignored. This page
+describes the release tools for a catalogued game, which now means a game
+being made in a checkout: the starter, or one from `pnpm games:new`. The
+store, the release id, what a release host must send and the releases
+route are shared with published games, and those parts hold for them
+too.
+
+**The checkout's build is the default.** A catalogued game's page loads
 `frontend/public/game-builds/<id>/` until a person switches that game to hosted
 releases with `pnpm games:release point <id>`. Publishing stores a release
 and lists it in the pointer file, but moves the pointer only for a game
@@ -36,9 +46,9 @@ that is already switched. No game is switched today.
 6. **Keep keys out of it.** With no settings, everything uses the local
    folder backend. `PINATA_JWT_KEY` is server-only and is never written to a
    pointer or a release.
-7. **Leave the committed builds.** `frontend/public/game-builds/<id>/` is what
-   every game loads today and the fallback for a game with no pointer. A
-   person removes it, not an agent.
+7. **Don't commit a build.** `frontend/public/game-builds/<id>/` is what a
+   catalogued game loads in a checkout and the fallback for one with no
+   pointer; it is git-ignored. A game ships by being published.
 
 ## Commands
 

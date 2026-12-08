@@ -194,4 +194,4 @@ build was not rebuilt after the runtime changed ([../games.md](../games.md),
 | `games/runtime/test/parity.test.mjs`               | Both halves loaded and compared: version, prefix, limits, and every reader |
 | `games/runtime/test/contract.fixtures.json`        | The cases both halves must answer the same way                             |
 | `scripts/games/contract-check.mjs`                 | The check stage                                                            |
-| `games/ace/`                                       | The reference: `src/host.js` (host), `src/game.js` (game), `scenario.json` |
+| `games/lantern-tag/`                               | The reference: `src/host.js` (host), `src/game.js` (game), `scenario.json` |

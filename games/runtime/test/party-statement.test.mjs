@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import {
-    partyStatement,
-    statedOptions,
-} from "../../../scripts/games/party-check.mjs";
-import { partyFormats } from "../src/party.ts";
+import { partyStatement } from "../../../scripts/games/party-check.mjs";
 
 // The options by size are the contract's `party.formats`.
 const formats = (sizes) =>
@@ -80,22 +76,12 @@ test("play must be something a party of two is offered", () => {
     assert.match(messages(statement({ play: "doubles" }))[0], /party\.play/);
 });
 
-test("the games in the repository state their parties, and Ace's matches the shared formats", () => {
-    for (const id of ["ace", "garden", "padel"]) {
-        const manifest = JSON.parse(
-            readFileSync(
-                new URL(`../../${id}/game.json`, import.meta.url),
-                "utf8"
-            )
-        );
-        assert.deepEqual(partyStatement(manifest), [], id);
-        if (id !== "ace") continue;
-        // The formats on offer are the ones game.json declares for each size.
-        for (let size = 1; size <= 8; size++)
-            assert.deepEqual(
-                statedOptions(manifest.party, size),
-                partyFormats(size).map((f) => f.id),
-                `party of ${size}`
-            );
-    }
+test("the starter states its party", () => {
+    const manifest = JSON.parse(
+        readFileSync(
+            new URL("../../lantern-tag/game.json", import.meta.url),
+            "utf8"
+        )
+    );
+    assert.deepEqual(partyStatement(manifest), []);
 });

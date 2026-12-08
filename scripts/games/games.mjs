@@ -576,10 +576,10 @@ if (command === "publish") {
         files,
     };
     writeFileSync(join(out, "release.json"), JSON.stringify(release, null, 2) + "\n");
-    console.log(`${id}: published release ${version} (${files.length} files). Commit frontend/public/game-builds/${id}.`);
-    // Hosted release: store the checked files. The pointer moves only for a game a person already switched to hosted releases (docs/games/releases.md); otherwise the page keeps loading the committed build.
+    console.log(`${id}: published release ${version} (${files.length} files) in ${relative(root, out)}. It is not committed: a game ships with "oncyber publish".`);
+    // Hosted release: store the checked files. The pointer moves only for a game a person already switched to hosted releases (docs/games/releases.md); otherwise the page keeps loading this checkout's build.
     const target = releaseTarget();
     const { entry, pointed } = await publishRelease({ game: id, dir: out, files, ...target });
-    console.log(`${id}: release ${entry.release} stored (${entry.backend}) at ${entry.base}; ` + (pointed ? `the page now loads it (pointer: ${relative(root, target.pointers)})` : `the page still loads the committed build. Switch with: pnpm games:release point ${id}`));
+    console.log(`${id}: release ${entry.release} stored (${entry.backend}) at ${entry.base}; ` + (pointed ? `the page now loads it (pointer: ${relative(root, target.pointers)})` : `the page still loads this checkout's build. Switch with: pnpm games:release point ${id}`));
 }
 process.exit(result.status === "passed" ? 0 : 1);

@@ -1,8 +1,7 @@
 # Painterly flight: a valley you fly through
 
-How Crane Valley (`games/crane-valley`) is built: a small plane flying
-through a long procedural valley, drawn as a warm painting, at desktop
-frame rates. Use it as the recipe for any game where the player travels a
+How Crane Valley is built: a small plane flying through a long procedural
+valley, drawn as a warm painting, at desktop frame rates. Use it as the recipe for any game where the player travels a
 long scenic path: flight, a boat down a river, a train, a glider, a bird.
 It complements the toon recipe (`docs/games/look.md` and the look kit):
 the same rules on seeds, budgets and the Oncyber contract, a different

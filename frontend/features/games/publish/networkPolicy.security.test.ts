@@ -1,4 +1,15 @@
+// The catalog lists no game today; these tests keep the games it once
+// held as their examples (features/games/testing/catalog.fixture.ts).
+jest.mock("@features/games/catalog.generated", () =>
+    jest.requireActual("@features/games/testing/catalog.fixture")
+);
+jest.mock("@features/games/saved/savedData.declared.json", () =>
+    jest.requireActual(
+        "@features/games/testing/savedData.declared.fixture.json"
+    )
+);
 import fs from "fs";
+import os from "os";
 import path from "path";
 import {
     gameContentSecurityPolicy,
@@ -15,8 +26,6 @@ const directive = (policy: string, name: string) =>
         ?.split(" ")
         .slice(1) ?? [];
 
-const games = path.join(__dirname, "../../../public/game-builds");
-const sources = path.join(__dirname, "../../../../games");
 const hash = "sha256-n0yitukgHPWhP2R0+VSC57iD+ieTtiIPDO1lA5N7OdE=";
 
 describe("game network boundary", () => {
@@ -173,6 +182,28 @@ describe("game network boundary", () => {
 });
 
 describe("game file headers", () => {
+    // Builds as the build step leaves them: each folder holds the
+    // declaration made from its game.json's `network`.
+    const declared: Record<string, { network: string[]; inline: string[] }> = {
+        quiet: { network: [], inline: [] },
+        media: {
+            network: ["cdn.example.com", "*.media.example.com"],
+            inline: [hash],
+        },
+        sockets: { network: ["rooms.example.com"], inline: [] },
+    };
+    const games = fs.mkdtempSync(path.join(os.tmpdir(), "game-builds-"));
+    for (const [id, { network, inline }] of Object.entries(declared)) {
+        fs.mkdirSync(path.join(games, id));
+        fs.writeFileSync(
+            path.join(games, id, "network.json"),
+            JSON.stringify({
+                hosts: readNetwork(network).hosts,
+                inlineScripts: inline,
+            })
+        );
+    }
+    afterAll(() => fs.rmSync(games, { recursive: true, force: true }));
     const rules = gameNetworkHeaders(games, fs);
     const policyFor = (source: string) =>
         rules.filter((rule) => rule.source === source).pop()?.headers[0];
@@ -190,28 +221,33 @@ describe("game file headers", () => {
         expect(rules[0].headers[0].value).toBe(gameContentSecurityPolicy([]));
     });
 
-    it.each(["ace", "garden", "padel"])(
+    it.each(Object.keys(declared))(
         "%s is served with exactly what its game.json declares",
         (id) => {
-            const manifest = JSON.parse(
-                fs.readFileSync(path.join(sources, id, "game.json"), "utf8")
-            );
-            const declared = readNetwork(manifest.network);
-            expect(Array.isArray(manifest.network)).toBe(true);
-            expect(declared.errors).toEqual([]);
-            const published = JSON.parse(
-                fs.readFileSync(path.join(games, id, "network.json"), "utf8")
-            );
-            expect(published.hosts).toEqual(declared.hosts);
+            const { hosts, errors } = readNetwork(declared[id].network);
+            expect(errors).toEqual([]);
             const header = policyFor(`/game-builds/${id}/:path*`);
             expect(header.key).toBe("Content-Security-Policy");
             expect(header.value).toBe(
-                gameContentSecurityPolicy(declared.hosts, {
-                    inlineScripts: published.inlineScripts,
+                gameContentSecurityPolicy(hosts, {
+                    inlineScripts: declared[id].inline,
                 })
             );
+            // A host one game declared is in no other game's header.
+            for (const other of Object.keys(declared))
+                if (other !== id && hosts.length)
+                    expect(
+                        policyFor(`/game-builds/${other}/:path*`).value
+                    ).not.toContain(hosts[0]);
         }
     );
+
+    it("a site with no builds folder still answers every build address strictly", () => {
+        const none = gameNetworkHeaders(path.join(games, "not-there"), fs);
+        expect(none).toHaveLength(1);
+        expect(none[0].source).toBe("/game-builds/:id/:path*");
+        expect(none[0].headers[0].value).toBe(gameContentSecurityPolicy([]));
+    });
 
     it("a tampered or missing declaration narrows to the game's own files", () => {
         const fake = (content: string | null) => ({

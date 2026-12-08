@@ -64,6 +64,7 @@ import {
     PublishRefused,
     RELEASE_MANIFEST,
     UPLOAD_ID,
+    houseOwner,
     mayPublish,
     planBegin,
     planLink,
@@ -199,7 +200,16 @@ export async function publishedSavedKeys(
 ): Promise<SavedDeclarations | null> {
     const record = await publishedGame(id);
     if (!record || !publishedGameLive(record)) return null;
-    return publishedSaved(record.saved);
+    return publishedSaved(record.saved, houseOwner(record.owner));
+}
+
+/**
+ * Whether a registered game's results are recorded and its leaderboard
+ * answers: a live game of the site's own (publishedGames.ts, `houseOwner`).
+ */
+export async function recordsResults(id: unknown): Promise<boolean> {
+    const record = await publishedGame(id);
+    return !!record && publishedGameLive(record) && houseOwner(record.owner);
 }
 
 /** What /games/<id> shows for a registered game, or null: no such page. */
@@ -386,8 +396,9 @@ export async function beginPublish(
         );
     const target = uploadTarget(pinned, storage);
     // The one thing read from the game.json: the saved keys it declares,
-    // held to what a published game may keep.
-    const saved = publishedSaved(input.manifest.saved);
+    // held to what a published game may keep (every scope, for a game of
+    // the site's own).
+    const saved = publishedSaved(input.manifest.saved, houseOwner(owner));
     const upload: PendingUpload = {
         id: randomBytes(18).toString("base64url"),
         owner,

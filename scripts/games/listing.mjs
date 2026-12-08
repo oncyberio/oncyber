@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
+import { STARTER_ID } from "./layout.mjs";
 
 /** The devices a game can claim (games/runtime/src/devices.ts). */
 export const DEVICES = ["desktop", "phone", "gamepad"];
@@ -355,11 +356,16 @@ export function reservedSiteLinks(root) {
     return new Set([...APP_PATHS, ...Object.keys(PAGE_REDIRECTS)]);
 }
 
-/** Every game with a manifest, by id. */
+/**
+ * Every game the site serves from this repository, by id: each folder of
+ * games/ with a manifest, but for the starter (layout.mjs, `STARTER_ID`),
+ * which is a template and not a game of the site's.
+ */
 export function readManifests(root) {
     const games = join(root, "games");
     const manifests = {};
     for (const id of readdirSync(games).sort()) {
+        if (id === STARTER_ID) continue;
         const path = join(games, id, "game.json");
         if (statSync(join(games, id)).isDirectory() && existsSync(path))
             manifests[id] = JSON.parse(readFileSync(path, "utf8"));

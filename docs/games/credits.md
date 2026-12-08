@@ -90,8 +90,11 @@ Adding a licence to `allowed`, or an entry to `exceptions`, is a person's
 decision. An exception names one game and one `LicenseRef-<name>` identifier
 with the reason; until `confirmedBy` holds a name and date it is reported as
 `RIGHTS_UNCONFIRMED` on every check and shown as "to be confirmed" in the
-notices. The exceptions there today record files that shipped before this
-rule; they are a list of open questions, not a precedent.
+notices. The list is empty today: no game in this repository has one. A
+game of Oncyber's own that lives outside the repository keeps its
+exceptions with it, in a `licenses.json` beside its `game.json`
+(`{ "exceptions": [...] }`, the same shape); no other published game has
+any ([publishing.md](publishing.md#games-of-the-sites-own)).
 
 ## Where credits show up
 

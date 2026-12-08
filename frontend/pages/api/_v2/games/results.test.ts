@@ -1,4 +1,14 @@
 /** @jest-environment node */
+// The catalog lists no game today; these tests keep the games it once
+// held as their examples (features/games/testing/catalog.fixture.ts).
+jest.mock("@features/games/catalog.generated", () =>
+    jest.requireActual("@features/games/testing/catalog.fixture")
+);
+jest.mock("@features/games/saved/savedData.declared.json", () =>
+    jest.requireActual(
+        "@features/games/testing/savedData.declared.fixture.json"
+    )
+);
 import fixtures from "../../../../../games/runtime/test/results.fixtures.json";
 
 // The procedures run against the real store code; only Firestore underneath
@@ -37,6 +47,13 @@ jest.mock("@utils/firebaseAdmin", () => ({
     },
 }));
 
+// Which published games are the site's own is the record's word
+// (publishedGamesServer, tested there); here it is this set.
+const mockHouseGames = new Set<string>();
+jest.mock("@features/games/publish/publishedGamesServer", () => ({
+    recordsResults: async (id: unknown) => mockHouseGames.has(String(id)),
+}));
+
 import GamesService from "./index";
 import { recordGameResult } from "@utils/firestore/gameResults";
 
@@ -45,6 +62,7 @@ const env = process.env as Record<string, string | undefined>;
 const previous = env.GAMES_PREVIEW;
 beforeEach(() => {
     mockDocs.clear();
+    mockHouseGames.clear();
     env.GAMES_PREVIEW = "1";
 });
 afterAll(() => {
@@ -138,6 +156,26 @@ test("results in quick succession are refused", async () => {
         outcome: "loss",
         standing: { played: 2, wins: 1 },
     });
+});
+
+test("a published game of the site's own is recorded like a catalogued one", async () => {
+    await expect(
+        report("user-a", { game: "hosted-game", result: valid })
+    ).rejects.toThrow("Unknown game");
+    mockHouseGames.add("hosted-game");
+    expect(
+        await report("user-a", { game: "hosted-game", result: valid })
+    ).toMatchObject({ recorded: true });
+    expect(
+        await (GamesService as any).leaderboard.call(
+            {},
+            { game: "hosted-game" }
+        )
+    ).toBeTruthy();
+    env.GAMES_PREVIEW = undefined;
+    await expect(
+        report("user-a", { game: "hosted-game", result: valid })
+    ).rejects.toThrow("Unknown game");
 });
 
 test("unknown games, hidden games and missing sessions write nothing", async () => {

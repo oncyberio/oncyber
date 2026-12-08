@@ -17,11 +17,37 @@ in a browser only the development server reads as on: a preview deployment
 serves a game to someone who has its address, and the lobby lists games on
 the development server alone.
 
+## Where the games are
+
+No game is kept in this repository. It holds what a game is built with and
+held to: the runtime, the kits, the check, the `oncyber` command
+(`games/cli/`) and one starter, `games/lantern-tag`, the worked example
+every new game is copied from. The starter is not a game the site serves:
+it has no entry in the catalog and no build is committed for it.
+
+Every game the site serves is published to it with the `oncyber` command
+from wherever its source lives, and is kept as a record with its releases
+([games/publishing.md](games/publishing.md)). That goes for Oncyber's own
+games too (Bloom Garden, Ace, Padel and the others): their sources are
+outside the repository, and they keep their rooms, results and shared
+saves because the account that published them is one of the site's
+admins ("Games of the site's own" on that page). A published game is
+unlisted until someone lists it; its owner sees it under "My games"
+(`/games/mine`) as a draft.
+
+The catalog (`frontend/features/games/catalog.generated.ts`) is therefore
+empty, and the code that serves a catalogued game from a build under
+`frontend/public/game-builds/` now serves only a game someone is making in
+a checkout (`pnpm games:new <id>`, while working on the SDK itself). That
+folder is git-ignored: a game does not ship by being committed. Where
+this page and the others say "a game in this repository" or "the
+committed build", read them as that local case.
+
 ## Addresses
 
 A game lives at `/games/<id>`: the site's page (`pages/games/[game].tsx`),
-which frames the game. Its committed build is served from somewhere else,
-`/game-builds/<id>/` (`frontend/public/game-builds/<id>/`), and that is
+which frames the game. A build kept in a checkout is served from somewhere
+else, `/game-builds/<id>/` (`frontend/public/game-builds/<id>/`), and that is
 deliberate. A host answers a folder's address with the index file inside
 it, ahead of any page: while builds were kept in `public/games/<id>/`, a
 deployment answered `/games/<id>` with the build's own `index.html`, the
@@ -98,7 +124,7 @@ What a person must still do, and what is not there:
 | `games/<id>/`                       | A game's source, its `game.json` manifest and `scenario.json`. Its own npm project. |
 | `games/kits/avatar/`                | Optional avatar kit for three.js games: [games/avatar-kit.md](games/avatar-kit.md). |
 | `games/kits/locomotion/`            | Optional kit to walk like the lobby: [games/locomotion.md](games/locomotion.md).    |
-| `frontend/public/game-builds/<id>/` | The published build, plus `release.json` and `check.json`. Committed.               |
+| `frontend/public/game-builds/<id>/` | A checkout's own build, plus `release.json` and `check.json`. Git-ignored.          |
 | `frontend/features/games/`          | The page side, in folders by area: the table below.                                 |
 | `frontend/features/frame/`          | What a page does for any frame it hosts, a game or a framed world: the table below. |
 | `frontend/pages/games/[game].tsx`   | `/games/<id>`.                                                                      |
@@ -109,7 +135,7 @@ What a person must still do, and what is not there:
 | `docs/games/listing.md`             | What a game's listing must contain, and what the lobby shows from it.               |
 | `scripts/games/releases/`           | Hosted releases and rollback: [games/releases.md](games/releases.md).               |
 | `games/runtime/messages.json`       | Every message kind, who sends it, and the file on each side that handles it.        |
-| `games/<id>/build.json`             | What the committed build was made from (`scripts/games/build-record.mjs`).          |
+| `games/<id>/build.json`             | What that build was made from (`scripts/games/build-record.mjs`). Git-ignored.      |
 
 The page side, `frontend/features/games/`:
 
@@ -265,8 +291,8 @@ trip frame by frame:
     departure → `arrival` → the game frames the visitor and answers
     `arrival-ready` → the lobby hides and the game shows → `entered`.
 
-What a game does with it (Ace's `goArrive` in `games/ace/src/game.js` is the
-reference):
+What a game does with it (the starter's arrival in
+`games/lantern-tag/src/game.js` is the reference):
 
 1. Scale the offsets by its own avatar height over `avatarHeight`.
 2. Turn the whole formation (camera and target together) so the camera
@@ -318,7 +344,7 @@ and 5 to 8 is offered, always with a solo option, and what late, dropped
 and extra players get; `games:check` holds the game to it and drops a
 member mid-match. All of it, with the API: [games/party.md](games/party.md).
 
-Ace plays 1 v 1 between two party members this way (`games/ace/src/duel.js`):
+Ace plays 1 v 1 between two party members this way:
 the CPU takes over a dropped player's side, and a third member can watch.
 Its doubles and tournaments show the seeded draw and are not played yet.
 
@@ -327,12 +353,17 @@ with a party of four; open it in several windows to share the room.
 
 ## The games today
 
+Oncyber's own games, each published from outside the repository ("Where
+the games are", above). What each asks of the page:
+
 | Game                        | Page                                                                     | Lifecycle | Check                                                     |
 | --------------------------- | ------------------------------------------------------------------------ | --------- | --------------------------------------------------------- |
 | Bloom Garden (`garden`)     | shared `GamePage`, sandboxed, shared room and relay                      | yes       | every stage but departure and locomotion; phone unclaimed |
 | ACE! Tennis (`ace`)         | shared `GamePage`, sandboxed, no room alone; 1 v 1 in a party's room     | yes       | every stage                                               |
 | Glasshouse Padel (`padel`)  | shared `GamePage`, sandboxed, a shared club room (no relay)              | yes       | every stage; phone unclaimed                              |
 | Lantern Tag (`lantern-tag`) | shared `GamePage`, sandboxed, no room alone; one round in a party's room | yes       | every stage                                               |
+
+Lantern Tag is also the starter in `games/lantern-tag`.
 
 A listed game without the lifecycle or a scenario fails the check
 (`CONTRACT_NO_LIFECYCLE`, `CONTRACT_NO_SCENARIO`). Padel was the third game
@@ -346,6 +377,12 @@ still greets with `garden:hello`; it keeps working and the check warns.
 
 Read [games/good-game.md](games/good-game.md) first: the rules a game is
 held to, the brief to fill in before building, and the definition of done.
+A game is made in a folder of its own, outside this repository:
+`npx oncyber new <id>` copies the starter there with the SDK beside it,
+and `npx oncyber check` and `npx oncyber publish` take it from there
+([../games/llms.txt](../games/llms.txt)). The steps below are the same
+thing inside a checkout, for work on the SDK itself; nothing made this
+way is committed.
 `pnpm games:new <id>` does steps 1 to 3 below from Lantern Tag
 (`games/lantern-tag`, the small worked example of the current contract and
 the same starter `oncyber new` uses), adds the brief, a bot stub and a
@@ -381,10 +418,14 @@ claimed phone doesn't pass. Rules: [games/devices.md](games/devices.md).
 ## Check and publish
 
 ```sh
-pnpm games:build garden      # build only, to try a change (it clears the last check)
-pnpm games:check garden      # run the check on the current build
-pnpm games:publish garden    # build, check, and write release.json if it passed
+pnpm games:build lantern-tag      # build only, to try a change (it clears the last check)
+pnpm games:check lantern-tag      # run the check on the current build
+pnpm games:publish lantern-tag    # build, check, and write release.json if it passed
 ```
+
+Those are for the starter and for a game being made in a checkout. A game
+in a folder of its own runs the same check with `npx oncyber check` and
+ships with `npx oncyber publish`.
 
 The check first reads `game.json` and `scenario.json` against the contract
 (`scripts/games/contract-check.mjs`). It then serves the build on a loopback
@@ -460,22 +501,23 @@ the last report against it.
 Every shipped file must also be credited under an allowed licence
 ([games/credits.md](games/credits.md)).
 
-A release is the set of files whose hashes make up its `release` id. Commit
-`frontend/public/game-builds/<id>` to ship it, with `games/<id>/build.json`.
+A release is the set of files whose hashes make up its `release` id. A
+game ships by being published with the `oncyber` command
+([games/publishing.md](games/publishing.md)), not by being committed: the
+build folder and `games/<id>/build.json` are git-ignored.
 
-A committed build can fall behind what it was built from: the runtime
-changes, the build does not, and the site serves the old one. Every build
-therefore ends by writing `games/<id>/build.json`: the hash of each file it
-was made from (the game's folder, `games/runtime/src` and each kit the game
-names) and of each file it wrote. `pnpm games:test` fails when an input
-changed since, or when the committed files are not that build
-(`scripts/games/test/builds.test.mjs`); CI runs it on every pull request.
-The fix is always `pnpm games:publish <id>` again. `node
+A build can fall behind what it was built from: the runtime changes, the
+build does not. Every build in a checkout therefore ends by writing
+`games/<id>/build.json`: the hash of each file it was made from (the
+game's folder, `games/runtime/src` and each kit the game names) and of
+each file it wrote. `pnpm games:test` fails when a build that is there no
+longer matches its record (`scripts/games/test/builds.test.mjs`). The fix
+is always `pnpm games:publish <id>` again. `node
 scripts/games/build-record.mjs --check` says the same thing on its own.
 
-Publishing also stores the release outside the repository. The page keeps
-loading the committed build until a person points the game at a stored
-release (`pnpm games:release point <id>`); from then on the page loads from
+In a checkout, publishing also stores the release in the local releases
+folder. The page keeps loading the checkout's build until a person points
+the game at a stored release (`pnpm games:release point <id>`); from then on the page loads from
 the pointer, and a publish moves it. Rollback, drafts, backends, what a
 release host must send and the `hosted` check stage:
 [games/releases.md](games/releases.md).

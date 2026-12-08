@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { STARTER_ID } from "./layout.mjs";
 import {
     CATALOG_PATH,
     GAME_SLUG,
@@ -387,10 +388,14 @@ test("the stage takes the thumbnail once, unless the game brings its own", async
     );
 });
 
-test("this repository's games have listings and a current catalog", () => {
-    const manifests = readManifests(root);
-    assert.ok(Object.keys(manifests).length >= 3);
-    for (const [id, manifest] of Object.entries(manifests))
-        assert.deepEqual(checkListing(manifest).findings, [], id);
+test("this repository serves no game of its own: the catalog is empty and current, and the starter has a listing", () => {
+    // Oncyber's games are published from a repository of their own
+    // (docs/games/publishing.md); the one game kept here is the starter,
+    // a template the catalog leaves out (layout.mjs, `STARTER_ID`).
+    assert.deepEqual(readManifests(root), {});
     assert.equal(catalogStale(root), null);
+    const starter = JSON.parse(
+        readFileSync(join(root, "games", STARTER_ID, "game.json"), "utf8")
+    );
+    assert.deepEqual(checkListing(starter).findings, []);
 });

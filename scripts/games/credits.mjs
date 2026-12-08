@@ -13,7 +13,14 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { GENERATED_THUMBNAIL } from "./listing.mjs";
-import { gameOut, gameSource, shown, standalone } from "./layout.mjs";
+import {
+    STARTER_ID,
+    gameOut,
+    gameSource,
+    houseGame,
+    shown,
+    standalone,
+} from "./layout.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const NOTICES = join(root, "THIRD_PARTY_NOTICES.md");
@@ -149,17 +156,46 @@ export async function auditGame(id) {
         name: manifest.name ?? id,
         credits: manifest.credits,
         files: builtFiles(gameOut(root, id)),
-        licenses: readJson(join(root, "games/licenses.json")),
+        licenses: licensesFor(source),
         dependencies,
         declaredLicenses: declaredLicenses(source, dependencies),
     });
 }
 
+/**
+ * The licence list a game is held to: the allow list and, for a game in
+ * this repository, the exceptions recorded here. A game of the site's own
+ * that lives outside the repository (layout.mjs, `houseGame`) keeps its
+ * exceptions with it, in a `licenses.json` of its own beside game.json:
+ * `{ "exceptions": [{ "game", "license", "reason", "confirmedBy" }] }`. An
+ * exception is a person's decision about one of Oncyber's games, so no
+ * other game outside the repository has any.
+ */
+function licensesFor(source) {
+    const licenses = readJson(join(root, "games/licenses.json"));
+    const own = join(source, "licenses.json");
+    if (!houseGame() || !existsSync(own)) return licenses;
+    const { exceptions } = readJson(own);
+    return {
+        ...licenses,
+        exceptions: [
+            ...(licenses.exceptions ?? []),
+            ...(Array.isArray(exceptions) ? exceptions : []),
+        ],
+    };
+}
+
+/**
+ * The games the notices file lists: the ones the site serves from this
+ * repository. Not the starter (layout.mjs), which has no build here; its
+ * credits are in its own game.json and its licence texts in its folder.
+ */
 function gameIds() {
     return readdirSync(join(root, "games"), { withFileTypes: true })
         .filter(
             (entry) =>
                 entry.isDirectory() &&
+                entry.name !== STARTER_ID &&
                 existsSync(join(root, "games", entry.name, "game.json"))
         )
         .map((entry) => entry.name)
@@ -200,9 +236,10 @@ export async function checkCredits(id) {
             join(gameOut(root, id), "credits.json"),
             JSON.stringify(audit.published, null, 2) + "\n"
         );
-        // The notices file lists the repository's games only.
+        // The notices file lists the games the site serves from here.
         if (
             !standalone() &&
+            id !== STARTER_ID &&
             (await expectedNotices()) !== readFileSync(NOTICES, "utf8")
         )
             findings.push({

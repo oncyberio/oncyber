@@ -174,10 +174,10 @@ and write it in `party.dropped`:
     for exactly this ([loading-and-pausing.md](loading-and-pausing.md)); the
     match is not suspended meanwhile.
 
-Ace does all five in `games/ace/src/duel.js` (who runs the match) and
-`games/ace/src/versus.js` (the snapshot); `games/ace/test/duel.test.js`
-plays whole matches through an in-memory room and is a template for
-testing your own.
+The starter does all five in `games/lantern-tag/src/match.js` (who runs
+the round, and the snapshot); `games/lantern-tag/test/match.test.js` plays
+whole rounds through an in-memory room and is a template for testing your
+own.
 
 ## What the check does
 

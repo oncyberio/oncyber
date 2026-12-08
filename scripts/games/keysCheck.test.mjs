@@ -64,8 +64,8 @@ test("reports the file and line, and leaves comments and other events alone", ()
     );
 });
 
-test("Ace and Garden take keys only as declared actions", async () => {
-    for (const id of ["ace", "garden"]) {
+test("the starter takes keys only as declared actions", async () => {
+    for (const id of ["lantern-tag"]) {
         const manifest = JSON.parse(
             readFileSync(join(root, "games", id, "game.json"), "utf8")
         );

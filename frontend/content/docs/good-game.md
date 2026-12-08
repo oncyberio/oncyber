@@ -180,7 +180,7 @@ bot never presses Escape, Enter or NumpadEnter: those are the page's
 The bot reads the game through `exposeInspect(facts)`, which the game's
 host calls once with a function that returns `inspect()` with three
 standard facts in it. A game whose `inspect()` already uses one of these
-names for something else maps it there (Ace: `games/ace/src/facts.js`).
+names for something else maps it there, in the function it hands over.
 
 | Key        | Value                                                              |
 | ---------- | ------------------------------------------------------------------ |

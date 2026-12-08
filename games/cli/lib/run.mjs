@@ -83,6 +83,7 @@ export function runCheck(project, flags = []) {
                 ...process.env,
                 ONCYBER_GAME_DIR: project.dir,
                 ONCYBER_GAME_OUT: project.out,
+                ...(project.house ? { ONCYBER_GAME_HOUSE: "1" } : {}),
                 // The SDK's TypeScript source loads from an installed
                 // package (register.mjs), in the check tool and in the
                 // Node processes its stages start.

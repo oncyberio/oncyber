@@ -120,16 +120,21 @@ export function signedInAccount(profile: {
  * The keys the page answers for a game. A catalogued game's are in
  * savedData.declared.json, which nothing else can stand in for. A game
  * published from outside the repository brings its own on its page entry
- * (`published`), held again to what a published game may keep.
+ * (`published`), held again to what a published game may keep: each
+ * visitor's own values, or every scope for a game of the site's own
+ * (`house`, which the server decides: publishedGames.ts `houseOwner`).
  */
 export function declaredForGame(
     game: string,
-    published?: unknown
+    published?: unknown,
+    house = false
 ): SavedDeclarations {
     const all: Record<string, unknown> = declaredByGame;
     if (Object.hasOwn(all, game))
         return readSavedDeclarations(all[game]).declared;
-    return readPublishedSaved(published).declared;
+    // A game of the site's own keeps every scope, as a catalogued one.
+    return (house ? readSavedDeclarations : readPublishedSaved)(published)
+        .declared;
 }
 
 /**
@@ -140,6 +145,8 @@ export function attachSavedData(options: {
     game: string;
     /** A published game's own keys, from its page entry (`GameEntry.saved`). */
     published?: unknown;
+    /** The published game is one of the site's own (`GameEntry.house`). */
+    house?: boolean;
     remote: SavedStore | null;
     fromGame(event: MessageEvent): boolean;
     send(message: object): void;
@@ -151,7 +158,7 @@ export function attachSavedData(options: {
     const { game, target = window } = options;
     const handle = createSavedDataBridge({
         game,
-        declared: declaredForGame(game, options.published),
+        declared: declaredForGame(game, options.published, options.house),
         local: createLocalSavedStore(),
         remote: options.remote,
         account: options.account,

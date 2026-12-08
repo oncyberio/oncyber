@@ -108,7 +108,7 @@ test("formats for a party follow the manifest's order", () => {
     assert.deepEqual(formatsForParty(party, 7), []);
 });
 
-for (const id of ["ace", "garden"])
+for (const id of ["lantern-tag"])
     test(`${id}'s game.json meets the contract`, () => {
         const json = JSON.parse(
             readFileSync(

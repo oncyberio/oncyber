@@ -53,7 +53,7 @@ of `players` keeps the room's rule. Volume follows distance today; `h` is
 kept for left and right.
 
 Add the alias to the game's `vite.config.js` next to the other runtime
-aliases (see `games/garden/vite.config.js`). Without the runtime, the same
+aliases (see `games/lantern-tag/vite.config.js`). Without the runtime, the same
 two messages work directly:
 
 | From | Kind      | Meaning                                                         |

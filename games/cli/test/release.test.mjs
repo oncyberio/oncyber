@@ -17,13 +17,17 @@ import { readProject } from "../lib/project.mjs";
 import { standinReleaseId } from "./standin.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const built = join(repo, "frontend/public/game-builds/lantern-tag");
+// A small build with the release.json `pnpm games:publish` writes for it
+// (scripts/games/games.mjs): the repository commits no game's build, so
+// this stands in for one. Every file in the folder is part of it; change
+// one and its release.json must be written again by that rule.
+const built = join(repo, "games/cli/test/fixtures/release");
 const manifest = JSON.parse(
     readFileSync(join(repo, "games/lantern-tag/game.json"), "utf8")
 );
 const committed = JSON.parse(readFileSync(join(built, "release.json"), "utf8"));
 
-test("a committed build gives the files and the release id pnpm games:publish wrote", async () => {
+test("a build gives the files and the release id pnpm games:publish wrote", async () => {
     const release = await describeRelease({
         id: "lantern-tag",
         out: built,
@@ -59,10 +63,12 @@ test("the listing entry is the one pnpm games:catalog generates", async () => {
         out: built,
         manifest,
     });
-    const { GAMES: games } = await import(
-        join(repo, "frontend/features/games/catalog.generated.ts")
+    // The catalog lists no game today; the entry is the one its generator
+    // builds from the same manifest (scripts/games/listing.mjs).
+    const { catalogEntry } = await import(
+        join(repo, "scripts/games/listing.mjs")
     );
-    assert.deepEqual(entry, games["lantern-tag"]);
+    assert.deepEqual(entry, catalogEntry("lantern-tag", manifest));
     for (const field of [
         "title",
         "tagline",

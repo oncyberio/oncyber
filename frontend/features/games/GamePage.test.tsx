@@ -1,4 +1,14 @@
 /** @jest-environment jsdom */
+// The catalog lists no game today; these tests keep the games it once
+// held as their examples (features/games/testing/catalog.fixture.ts).
+jest.mock("@features/games/catalog.generated", () =>
+    jest.requireActual("@features/games/testing/catalog.fixture")
+);
+jest.mock("@features/games/saved/savedData.declared.json", () =>
+    jest.requireActual(
+        "@features/games/testing/savedData.declared.fixture.json"
+    )
+);
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import {

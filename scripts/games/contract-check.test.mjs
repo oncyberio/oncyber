@@ -225,22 +225,20 @@ test("after the run, enter() must have received the staged visit", () => {
     );
 });
 
-test("in this repository: Ace, Garden and Padel meet the contract", () => {
-    const read = (id) =>
-        contractFindings({
-            root: repo,
-            id,
-            manifest: JSON.parse(
-                readFileSync(join(repo, "games", id, "game.json"), "utf8")
-            ),
-        });
-    for (const id of ["ace", "garden", "padel"])
-        assert.equal(isListed(repo, id), true);
-    assert.deepEqual(read("ace").findings, []);
-    assert.deepEqual(read("ace").warnings, []);
-    assert.deepEqual(read("ace").visit, { arrival: "lobby", party: 4 });
-    assert.deepEqual(read("garden").findings, []);
-    assert.deepEqual(read("padel").findings, []);
-    assert.deepEqual(read("padel").warnings, []);
-    assert.deepEqual(read("padel").visit, { arrival: "lobby", party: 2 });
+test("in this repository: the starter meets the contract, and is not a game the site lists", () => {
+    const id = "lantern-tag";
+    // The starter is a template: the catalog has no entry for it
+    // (layout.mjs, `STARTER_ID`). It is held to the contract all the same,
+    // as the game it becomes will be.
+    assert.equal(isListed(repo, id), false);
+    const read = contractFindings({
+        root: repo,
+        id,
+        listed: true,
+        manifest: JSON.parse(
+            readFileSync(join(repo, "games", id, "game.json"), "utf8")
+        ),
+    });
+    assert.deepEqual(read.findings, []);
+    assert.deepEqual(read.warnings, []);
 });

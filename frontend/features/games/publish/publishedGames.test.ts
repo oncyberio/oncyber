@@ -1,5 +1,16 @@
 /** @jest-environment node */
-import committed from "../../../public/game-builds/lantern-tag/release.json";
+// The catalog lists no game today; these tests keep the games it once
+// held as their examples (features/games/testing/catalog.fixture.ts).
+jest.mock("@features/games/catalog.generated", () =>
+    jest.requireActual("@features/games/testing/catalog.fixture")
+);
+jest.mock("@features/games/saved/savedData.declared.json", () =>
+    jest.requireActual(
+        "@features/games/testing/savedData.declared.fixture.json"
+    )
+);
+// A small build and the release.json `pnpm games:publish` wrote for it.
+import committed from "../../../../games/cli/test/fixtures/release/release.json";
 import { ADMINS } from "@utils/siteAdmins";
 import {
     PUBLISH_KEEP_RELEASES,
@@ -21,6 +32,7 @@ import {
     publisherAt,
     publishingEnabled,
     publishingGate,
+    readHouse,
     readPublishedGame,
     recordSlug,
     registeredGameEntry,
@@ -178,8 +190,8 @@ describe("ids", () => {
 });
 
 describe("the release id", () => {
-    test("is the id pnpm games:publish gave a committed game", () => {
-        expect(committed.files.length).toBeGreaterThan(5);
+    test("is the id pnpm games:publish gives a build", () => {
+        expect(committed.files.length).toBeGreaterThan(3);
         expect(releaseIdOf(committed.files)).toBe(committed.release);
         // In any order.
         expect(releaseIdOf([...committed.files].reverse())).toBe(
@@ -317,12 +329,56 @@ describe("what begin takes", () => {
     const parse = (patch: object) =>
         publishBeginSchema.safeParse({ ...input, ...patch });
 
-    test("the listing is kept; rooms, controlsStyle and anything else are dropped", () => {
+    test("the listing is kept, the room and controls are set apart as the house part, anything else is dropped", () => {
         const parsed = publishBeginSchema.parse(input);
-        expect(parsed.entry).toEqual(entry);
-        expect(Object.keys(parsed.entry).sort()).toEqual(
-            Object.keys(entry).sort()
-        );
+        const { house, ...listing } = parsed.entry;
+        expect(listing).toEqual(entry);
+        expect(Object.keys(listing).sort()).toEqual(Object.keys(entry).sort());
+        // Only a game of the site's own keeps it (planPublish).
+        expect(house).toEqual({
+            room: "oncyber-bloom-garden-v1",
+            relay: true,
+            controlsStyle: { top: 0 },
+        });
+        expect(
+            "house" in publishBeginSchema.parse({ ...input, entry }).entry
+        ).toBe(false);
+    });
+
+    test("the house part is read field by field, and never refuses a publish", () => {
+        expect(readHouse(null)).toBeNull();
+        expect(readHouse({ relay: true, peers: 40 })).toBeNull();
+        expect(
+            readHouse({
+                room: "oncyber-party-plaza-v1",
+                relay: true,
+                peers: 5000,
+                media: ["face", "screen", "face"],
+                controlsStyle: { top: 14, left: "auto", right: 16, color: 1 },
+            })
+        ).toEqual({
+            room: "oncyber-party-plaza-v1",
+            relay: true,
+            peers: 200,
+            media: ["face"],
+            controlsStyle: { top: 14, left: "auto", right: 16 },
+        });
+        // Not a room of the game's own: another site's, a party's, a
+        // social room.
+        for (const room of [
+            "elsewhere-room",
+            "oncyber-ace-party-abc",
+            "oncyber-ace-social-v1",
+            "oncyber-Room",
+            "oncyber-",
+        ])
+            expect(readHouse({ room, relay: true })).toBeNull();
+        expect(
+            publishBeginSchema.safeParse({
+                ...input,
+                entry: { ...entry, room: 12, media: "face", peers: "many" },
+            }).success
+        ).toBe(true);
     });
 
     test("the listing is tidied", () => {
@@ -762,6 +818,71 @@ describe("what the site serves from a record", () => {
         expect("saved" in registeredGameEntry(record())).toBe(false);
     });
 
+    test("a game of the site's own keeps its room, media, controls and every saved scope", () => {
+        const house = {
+            room: "oncyber-bloom-garden-v1",
+            relay: true,
+            peers: 64,
+            media: ["face" as const],
+            controlsStyle: { top: 14 },
+        };
+        const best = { scope: "visitor", stateVersion: 1, maxBytes: 262144 };
+        const tally = { scope: "game", stateVersion: 1, maxBytes: 64 };
+        const saved = { best, tally } as any;
+        const admin = ADMINS[0];
+        // Published by an admin: the house part and the shared keys stay.
+        const kept = planPublish({
+            record: null,
+            publisher: publisher(),
+            owner: admin,
+            id: "my-game",
+            entry: { ...entry, house },
+            release: stored(one),
+            saved,
+            now: NOW,
+        }).record;
+        expect(kept.entry.house).toEqual(house);
+        expect(kept.saved).toEqual({ best, tally });
+        expect(registeredGameEntry(kept)).toMatchObject({
+            room: "oncyber-bloom-garden-v1",
+            relay: true,
+            peers: 64,
+            media: ["face"],
+            controlsStyle: { top: 14 },
+            registered: true,
+            house: true,
+            saved: { best, tally },
+        });
+        // Its own room carries chat and voice.
+        expect("socialRoom" in registeredGameEntry(kept)).toBe(false);
+        // Published by anyone else: neither is kept.
+        const plain = planPublish({
+            record: null,
+            publisher: publisher(),
+            owner: "user-a",
+            id: "my-game",
+            entry: { ...entry, house },
+            release: stored(one),
+            saved,
+            now: NOW,
+        }).record;
+        expect("house" in plain.entry).toBe(false);
+        expect(plain.saved).toBeUndefined();
+        // And a record that says so is not believed: the owner is asked
+        // every time.
+        const claimed = registeredGameEntry(
+            record({ entry: { ...entry, house }, saved })
+        );
+        expect(claimed).toMatchObject({
+            room: null,
+            relay: false,
+            socialRoom: "oncyber-my-game-social-v1",
+        });
+        expect(claimed.house).toBeUndefined();
+        expect(claimed.media).toBeUndefined();
+        expect(claimed.saved).toBeUndefined();
+    });
+
     test("the frame is the current release, from this site's route", () => {
         expect(registeredGameFrame(record())).toEqual({
             src: `/api/games/releases/my-game/${one}/index.html`,
@@ -774,12 +895,20 @@ describe("what the site serves from a record", () => {
         expect(publishedGameSummary(record())).toEqual({
             id: "my-game",
             title: "My Game",
+            tagline: "a small game",
+            thumbnail: "",
             status: "unlisted",
             release: one,
             publishedAt: NOW.toISOString(),
             url: "/games/my-game",
             slug: null,
         });
+        // The card picture, when one is stored beside the current release.
+        expect(
+            publishedGameSummary(
+                record({ releases: [stored(one, { thumbnail: true })] })
+            ).thumbnail
+        ).toBe(`/api/games/releases/my-game/${one}/thumbnail.jpg`);
         // With a slug, that is the game's address.
         expect(publishedGameSummary(record({ slug: "sky-run" }))).toMatchObject(
             { url: "/sky-run", slug: "sky-run" }

@@ -1,4 +1,14 @@
 /** @jest-environment node */
+// The catalog lists no game today; these tests keep the games it once
+// held as their examples (features/games/testing/catalog.fixture.ts).
+jest.mock("@features/games/catalog.generated", () =>
+    jest.requireActual("@features/games/testing/catalog.fixture")
+);
+jest.mock("@features/games/saved/savedData.declared.json", () =>
+    jest.requireActual(
+        "@features/games/testing/savedData.declared.fixture.json"
+    )
+);
 // The procedures against an in-memory Firestore: what they keep where games
 // are on, and that they touch nothing where games are hidden.
 const mockDocs = new Map<string, Record<string, any>>();

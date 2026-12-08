@@ -74,6 +74,12 @@ export interface GameEntry {
      */
     registered?: boolean;
     /**
+     * A registered game of the site's own: published by one of the site's
+     * admins (publishedGames.ts, `houseOwner`). It keeps what a catalogued
+     * game has: its own room, every scope of saved data, recorded results.
+     */
+    house?: boolean;
+    /**
      * A registered game's saved keys, as its release declared them and the
      * site keeps them (docs/games/saved-data.md, "Published games"). A
      * catalogued game's are in saved/savedData.declared.json.

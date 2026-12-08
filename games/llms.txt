@@ -19,7 +19,6 @@ the same files are on your disk, in the package:
 | ---------------------------------------------- | ----------------------------------------------------- |
 | `games/lantern-tag/<file>` (the starter)       | `<file>`: your game is the starter, renamed           |
 | `games/runtime/`, `games/kits/`, `docs/games/` | the same path under `node_modules/oncyber/sdk/`       |
-| `games/ace/`, `games/crane-valley/`            | not on your disk: the repository's `games-dev` branch |
 
 ## How a game fits
 
@@ -130,9 +129,11 @@ Know before you start:
 -   The checks run a real browser, a few stages at a time. On a machine
     with no GPU set `GAMES_CHECK_TIMEOUT_S=600`; on a small one
     `GAMES_CHECK_JOBS=1` runs the stages one by one.
--   Fuller examples than the starter live in the repository's `games/`
-    folder on the `games-dev` branch: `games/ace/` (a whole tennis game),
-    `games/crane-valley/` (flight, `docs/games/painterly-flight.md`).
+-   The starter is the worked example: every kit and every check in one
+    small game. Oncyber's own games are published the way yours is, from
+    a repository of their own; none is kept in this one.
+-   One larger world is written up as a page, with the code of its parts:
+    a painterly flight through a valley, `docs/games/painterly-flight.md`.
 
 ## Required of every game
 
@@ -214,7 +215,7 @@ to the avatar's feet; open on the same picture.
 -   Leaving is the mirror: declare `"departure": "matched"` and send every
     exit through `createDeparture(...).leave()`
     (`@oncyber/game-runtime/departure`). The last frame is the avatar alone
-    on black. `games/ace/src/departure.js` shows the fade.
+    on black.
 
 Pages: `docs/games/good-game.md` rules 1 and 2, `docs/games/departure.md`.
 A game with no body to stand (a board seen from above) opts out with
@@ -685,41 +686,42 @@ done:
 
 ## In this repository
 
-Contributors to Oncyber build the repository's own games in `games/<id>/`
-with the same SDK, kits and checks, through `pnpm`:
+The repository keeps the SDK, the kits, the checks and one game: the
+starter, `games/lantern-tag/`. It is a template and a worked example, not
+a game the site serves: the catalog has no entry for it and no build is
+committed. Oncyber's own games are published like yours, from a repository
+of their own. Work on the starter, or on the SDK through it, with `pnpm`:
 
 ```sh
-pnpm games:new <id> --name "Game Name"   # creates games/<id>/ and lists it
-npm --prefix games/<id> install
-npm --prefix games/<id> run dev          # the game alone, on its own port
-pnpm games:look <id> src/world.js createLantern   # one thing alone, as `oncyber look`
-pnpm games:check <id>                    # done is this exiting 0
-pnpm games:publish <id>                  # build, check, write frontend/public/game-builds/<id>/
-pnpm games:live <id> --push --site <url> # live drafts, as `oncyber live`
-pnpm games:score <id>                    # each stage, pass or fail
+npm --prefix games/lantern-tag install
+npm --prefix games/lantern-tag run dev   # the starter alone, on its own port
+pnpm games:look lantern-tag src/world.js createLantern   # one thing alone, as `oncyber look`
+pnpm games:publish lantern-tag           # build, check, write frontend/public/game-builds/lantern-tag/
+pnpm games:check lantern-tag             # the checks again, on that build
+pnpm games:score lantern-tag             # each stage, pass or fail
 ```
 
--   Alias the SDK and the kits in the game's `vite.config.js`, as
-    `games/lantern-tag/vite.config.js` does. Bloom Garden (`games/garden/`)
-    predates the contract: do not copy from it.
+-   The starter aliases the SDK and the kits in its `vite.config.js`. A
+    game made with `oncyber new` gets them from the package instead.
 -   A game's address is `/games/<id>`, and also `/<slug>` once it has one
-    (3 to 40 lowercase letters and digits, words joined by single dashes).
-    A game here declares it as `page.slug` in `game.json` and runs
-    `pnpm games:catalog`; a published one claims it with
-    `oncyber link <id> <slug>`. The build is served from
-    `/game-builds/<id>/`, never from under `/games/`; use relative URLs
-    (`base: "./"`).
--   A build is committed, so it can fall behind its source:
-    `games/<id>/build.json` records what it was built from, and
-    `pnpm games:test` fails when the runtime, a kit the game uses or the
-    game's own files changed after it (`scripts/games/build-record.mjs`).
-    After changing any of them, run `pnpm games:publish <id>` again, and
-    commit `games/<id>/` and `frontend/public/game-builds/<id>/`.
+    (3 to 40 lowercase letters and digits, words joined by single dashes):
+    claim it with `oncyber link <id> <slug>`. Use relative URLs
+    (`base: "./"`): a release is loaded from an address of its own.
+-   A build made here is not committed (`.gitignore`). It can still fall
+    behind its source: `games/<id>/build.json` records what it was built
+    from, and `pnpm games:test` fails when the runtime, a kit the game
+    uses or the game's own files changed after a build that is on your
+    disk (`scripts/games/build-record.mjs`). Run
+    `pnpm games:publish lantern-tag` again.
+-   The repository's tooling can still hold games in `games/<id>/`
+    (`pnpm games:new <id>`, the catalog, a committed pointer to a hosted
+    release): the site serves what the catalog lists, and today it lists
+    none.
 
 ## Done
 
 `npx oncyber check` exits 0, `npx oncyber publish` has printed the game's
 link, and you have told your person what nobody has looked at or
-played yet. In the repository: `pnpm games:check <id>` exits 0 and
-`pnpm games:publish <id>` has written the build, both folders committed.
+played yet. For the starter in the repository: `pnpm games:publish
+lantern-tag` exits 0.
 Where every rule and finding code is explained: `docs/games/good-game.md`.

@@ -1,4 +1,14 @@
 /** @jest-environment node */
+// The catalog lists no game today; these tests keep the games it once
+// held as their examples (features/games/testing/catalog.fixture.ts).
+jest.mock("@features/games/catalog.generated", () =>
+    jest.requireActual("@features/games/testing/catalog.fixture")
+);
+jest.mock("@features/games/saved/savedData.declared.json", () =>
+    jest.requireActual(
+        "@features/games/testing/savedData.declared.fixture.json"
+    )
+);
 import { createHash } from "crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "fs";
 import { tmpdir } from "os";
@@ -32,6 +42,7 @@ import {
     loadRegisteredGameBySlug,
     minePublished,
     publishedSavedKeys,
+    recordsResults,
     setGameLink,
     unpublishGame,
 } from "./publishedGamesServer";
@@ -289,6 +300,8 @@ describe("mode site, end to end", () => {
                 publishedAt: NOW.toISOString(),
                 url: "/games/my-game",
                 slug: null,
+                tagline: "a small game",
+                thumbnail: `/api/games/releases/my-game/${release}/thumbnail.jpg`,
             },
         ]);
         expect(await minePublished("user-b", NOW)).toEqual([]);
@@ -921,6 +934,29 @@ describe("the page and the releases route", () => {
         expect(
             (await page("lantern-tag")).props.game.registered
         ).toBeUndefined();
+    });
+
+    test("a game of the site's own keeps its room and has its results recorded; anyone else's does not", async () => {
+        await publish(ADMINS[0], "house-game");
+        const house = (await page("house-game")).props.game;
+        expect(house).toMatchObject({
+            registered: true,
+            house: true,
+            room: "oncyber-bloom-garden-v1",
+            relay: true,
+        });
+        expect(house.socialRoom).toBeUndefined();
+        expect(await recordsResults("house-game")).toBe(true);
+        // The same build from another account: the site's shared room,
+        // and nothing recorded.
+        await publish("user-a", "my-game");
+        expect((await page("my-game")).props.game.house).toBeUndefined();
+        expect(await recordsResults("my-game")).toBe(false);
+        expect(await recordsResults("nobody-published-this")).toBe(false);
+        // Taken down, it records nothing more.
+        await unpublishGame(ADMINS[0], "house-game", NOW);
+        forgetPublishedGames();
+        expect(await recordsResults("house-game")).toBe(false);
     });
 
     test("the saved keys a release declares are kept with the game: each visitor's own, for the page and the server", async () => {

@@ -55,7 +55,7 @@ runs its own session, with the keyboard on `bindSessionKeys`
 ([keys-focus.md](keys-focus.md)), calls
 `bindDeviceControls(session, manifest.runtime.input)` from
 `@oncyber/game-runtime/device-controls` for the touch controls and the
-gamepad (see `games/ace/src/input.js`, and Garden's WebGL host). A game not
+gamepad (see the starter's `games/lantern-tag/src/host.js`). A game not
 on the lifecycle can call `bindBrowserInput(sink, manifest.runtime)` from
 `@oncyber/game-runtime/browser` with a sink that has `action(name, value)`,
 `clearInput()` and `phase: "entered"`.
@@ -127,7 +127,7 @@ exception: **if `devices` claims `phone` and the phone run fails, the check
 fails** (`PHONE_FAILED`) and nothing is published.
 
 To make a lifecycle game's host drive devices, pass the driver to
-`runCheck` (one line, see `games/garden/src/host/browser.js`):
+`runCheck` (one line, see the starter's `games/lantern-tag/src/host.js`):
 
 ```js
 import { deviceAct } from "@oncyber/game-runtime/device-check";
