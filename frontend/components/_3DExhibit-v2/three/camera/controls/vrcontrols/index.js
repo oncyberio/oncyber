@@ -1,7 +1,7 @@
 
 // @ts-check
 
-import { Group, Matrix4, PerspectiveCamera, Vector3 } from 'three'
+import { Group, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three'
 
 import Events from '@3events'
 
@@ -26,6 +26,20 @@ import { TWO_PI } from '@utils/js'
 
 
 import XRControllerFactory from "./xrcontrollerfactory"
+
+import Renderer from "@3renderer"
+
+import { VRMenu } from "./vrMenu"
+
+import { VR_MENU_START, menuTakesSelect, transitionVRMenu } from "./vrMenuMachine"
+
+import { choosePointer, floorTarget, holdsController, pointsByItself } from "./vrPointer"
+
+import { VRDiagnostics, describeDrawing } from "./vrDiagnostics"
+
+import { amplitude_logAnalyticsEvent } from "@utils/analytics"
+
+const DOWN = new Vector3(0, -1, 0)
 
 
 
@@ -66,6 +80,32 @@ export class VRControls extends AbstractControls {
         this.controller2 = null
 
         this.matrix1 = new Matrix4()
+
+        /**
+         * What aims: a controller, or the head on a headset without one
+         * (vrPointer.js). `lastPointer` is the controller that clicked last.
+         */
+        this.pointer = null
+
+        this.lastPointer = null
+
+        /** The look-down menu (vrMenu.js, vrMenuMachine.js). */
+        this.menu = null
+
+        /** @type { import('./vrMenuMachine').VRMenuState } */
+        this.menuState = VR_MENU_START
+
+        /** Whether the click being held started on the menu. */
+        this.menuPress = false
+
+        /** The floor the pointer is on, where a click moves to (or null). */
+        this.floorPoint = null
+
+        /** What this VR visit reports (vrDiagnostics.js). */
+        this.diagnostics = null
+
+        /** Whether a volume button is held as a click. */
+        this.volumeHeld = false
 
         /** @type { Group } */
         this.controllerGrip1 = null
@@ -167,33 +207,218 @@ export class VRControls extends AbstractControls {
 
 
 
-    onSelectStart1 = () => {
+    /**
+     * A click from any input source: a controller's trigger, a pinch, or a
+     * headset's own button (often reported on the second slot, or only
+     * while it is held), aimed by the pointer.
+     */
+    onSelectStart = (event) => {
+
+        if (pointsByItself(event?.target)) this.lastPointer = event.target
+
+        this.aim()
+
+        if (menuTakesSelect(this.menuState, this.menuHover())) {
+
+            this.menuPress = true
+
+            return
+        }
+
+        this.menuPress = false
 
         mediator.mousedown(this.payload1)
     }
 
-    onSelectEnd1 = () =>  {
+    onSelectEnd = () =>  {
+
+        if (this.menuPress) {
+
+            this.menuPress = false
+
+            this.setMenuState(transitionVRMenu(this.menuState, {
+
+                type: 'select',
+
+                hover: this.menuHover(),
+            }))
+
+            return
+        }
 
         mediator.mouseup(this.payload1)
 
+        const target = this.floorPoint?.clone()
+
         setTimeout(() => {
 
-            if(this.cursorPosition) {
-
-                const user = this.camera.parent
-
-                user.position.set(
-                    this.cursorPosition.x,
-                    user.position.y,
-                    this.cursorPosition.z,
-                )
-            }
+            if(target) this.moveTo(target)
         })
     }
 
-    onSelectStart2 = () => {}
+    /**
+     * Moves the visitor to `target` on a floor, keeping their height above
+     * the floor (a step up or down a level lands on it).
+     *
+     * @param { Vector3 } target
+     */
+    moveTo(target) {
 
-    onSelectEnd2 = () =>  {}
+        const user = this.camera.parent
+
+        const below = this.world.collisions ? this.world.rayIntersect(user.position, DOWN) : null
+
+        const height = below ? user.position.y - below.position.y : 0
+
+        user.position.set(target.x, below ? target.y + height : user.position.y, target.z)
+
+        this.playerState.veclocity?.set(0, 0, 0)
+
+        this.diagnostics?.moved()
+    }
+
+    /**
+     * What on the menu is aimed at: by the pointer, or, without a controller
+     * in hand, by the head too (a tracked hand need not point at it).
+     */
+    menuHover() {
+
+        if (!this.menu) return null
+
+        const hover = this.menu.hit(this.pointer)
+
+        if (hover !== null || this.pointer === this.camera || this.holdsController()) return hover
+
+        return this.menu.hit(this.camera)
+    }
+
+    /** Whether a controller is in hand (not a tracked hand, not the head). */
+    holdsController() {
+
+        return holdsController([this.controller1, this.controller2])
+    }
+
+    /**
+     * A volume button as the click, on a headset used without controllers
+     * (the head or a hand aims). With a controller in hand, the button is
+     * left to the volume.
+     *
+     * @param { boolean } down
+     * @returns { boolean } whether the button was used as a click
+     */
+    onVolume = (down) => {
+
+        if (down && this.holdsController()) return false
+
+        // A repeat of a held button stays ours; a release we never took is not.
+        if (down === this.volumeHeld) return down
+
+        this.volumeHeld = down
+
+        if (down) this.onSelectStart({ target: null })
+
+        else this.onSelectEnd()
+
+        return true
+    }
+
+    /** What floor the pointer is on: the world's collision mesh along its ray. */
+    findFloor() {
+
+        this.floorPoint = null
+
+        if (!this.pointer || !this.world.collisions) return
+
+        if (this.menuState.phase === 'open' || this.menuState.hover !== null) return
+
+        this.pointer.updateWorldMatrix(true, false)
+
+        this.tmpVec3.setFromMatrixPosition(this.pointer.matrixWorld)
+
+        this.tmpForward.set(0, 0, -1).transformDirection(this.pointer.matrixWorld)
+
+        const hit = this.world.rayIntersect(this.tmpVec3, this.tmpForward)
+
+        this.floorPoint = floorTarget(hit && {
+
+            distance: hit.distance,
+
+            position: hit.position,
+
+            normalY: hit.triangle.getNormal(this.tmpNormal).y,
+        })
+    }
+
+    /** Picks what aims this frame; tells the raycaster when it moved. */
+    aim() {
+
+        const pointer = choosePointer({
+
+            controllers: [this.controller1, this.controller2],
+
+            last: this.lastPointer,
+
+            head: this.camera,
+        })
+
+        if (pointer !== this.pointer || !this.matrix1.equals(pointer.matrixWorld)) {
+
+            this.pointer = pointer
+
+            this.matrix1.copy(pointer.matrixWorld)
+
+            this.payload1.controller = pointer
+
+            mediator.mousemove(this.payload1)
+        }
+    }
+
+    /** @param { import('./vrMenuMachine').VRMenuState } state */
+    setMenuState(state) {
+
+        if (state === this.menuState) return
+
+        if (state.phase !== this.menuState.phase) this.diagnostics?.menu(state.phase)
+
+        this.menuState = state
+
+        this.menu?.update(state, this.camera)
+
+        if (state.phase === 'exit') {
+
+            // Ending the session takes the page out of VR (world3D: VR_SESSION_END).
+            Renderer.xr?.getSession?.()?.end?.().catch(() => {})
+        }
+    }
+
+    tmpForward = new Vector3()
+
+    tmpNormal = new Vector3()
+
+    /** Shows the menu's button after a steady look down; dwell counts as a click. */
+    updateMenu(deltaTime) {
+
+        if (!this.menu) return
+
+        this.tmpForward.set(0, 0, -1).applyQuaternion(this.camera.getWorldQuaternion(this.tmpQuaternion))
+
+        const pitch = Math.asin(Math.max(-1, Math.min(1, this.tmpForward.y)))
+
+        this.setMenuState(transitionVRMenu(this.menuState, {
+
+            type: 'frame',
+
+            pitch,
+
+            look: this.tmpForward,
+
+            noController: !this.holdsController(),
+
+            hover: this.menuHover(),
+
+            dt: deltaTime,
+        }))
+    }
 
     onRaycast = (e) => {
 
@@ -212,27 +437,28 @@ export class VRControls extends AbstractControls {
 
     tmpVec3 = new Vector3()
 
+    tmpQuaternion = new Quaternion()
+
     state = {}
 
 
     update = (deltaTime, elapsedTime) => {
 
-        if(!this.matrix1.equals(this.controller1.matrixWorld)) {
+        this.aim()
 
-            this.matrix1.copy(this.controller1.matrixWorld)
+        this.updateMenu(deltaTime)
 
-            mediator.mousemove(this.payload1)
-        }
+        // The floor cursor; none while the menu is up or pointed at.
+        this.findFloor()
 
-
-        if(this.cursorPosition) {
+        if(this.floorPoint) {
 
             this.mouseCursor.visible = true
 
             this.mouseCursor.position.set(
-                this.cursorPosition.x,
-                this.cursorPosition.y + 0.01,
-                this.cursorPosition.z
+                this.floorPoint.x,
+                this.floorPoint.y + 0.01,
+                this.floorPoint.z
             );
 
 
@@ -334,13 +560,36 @@ export class VRControls extends AbstractControls {
 
         if(this.controller1 == null) return
 
-        this.controller1.addEventListener("selectstart", this.onSelectStart1)
+        this.controller1.addEventListener("selectstart", this.onSelectStart)
 
-        this.controller1.addEventListener("selectend", this.onSelectEnd1)
+        this.controller1.addEventListener("selectend", this.onSelectEnd)
 
-        this.controller2.addEventListener("selectstart", this.onSelectStart2)
+        this.controller2.addEventListener("selectstart", this.onSelectStart)
 
-        this.controller2.addEventListener("selectend", this.onSelectEnd2)
+        this.controller2.addEventListener("selectend", this.onSelectEnd)
+
+        if(this.menu == null) {
+
+            this.menu = new VRMenu()
+
+            this.cameraWrapper.add(this.menu.group)
+        }
+
+        const session = Renderer.xr?.getSession?.()
+
+        if (session && this.diagnostics == null) {
+
+            this.diagnostics = new VRDiagnostics({
+
+                session,
+
+                log: (name, properties) => { amplitude_logAnalyticsEvent(name, properties) },
+
+                drawing: describeDrawing(Renderer),
+
+                onVolume: this.onVolume,
+            })
+        }
 
 
         this.cameraWrapper.add(this.controller1)
@@ -356,13 +605,25 @@ export class VRControls extends AbstractControls {
 
         if(this.controller1 == null) return
 
-        this.controller1.removeEventListener("selectstart", this.onSelectStart1)
+        this.controller1.removeEventListener("selectstart", this.onSelectStart)
 
-        this.controller1.removeEventListener("selectend", this.onSelectEnd1)
+        this.controller1.removeEventListener("selectend", this.onSelectEnd)
 
-        this.controller2.removeEventListener("selectstart", this.onSelectStart2)
+        this.controller2.removeEventListener("selectstart", this.onSelectStart)
 
-        this.controller2.removeEventListener("selectend", this.onSelectEnd2)
+        this.controller2.removeEventListener("selectend", this.onSelectEnd)
+
+        this.diagnostics?.end()
+
+        this.diagnostics = null
+
+        this.volumeHeld = false
+
+        this.menu?.dispose()
+
+        this.menu = null
+
+        this.menuState = VR_MENU_START
 
 
         this.camera.parent.remove(this.controller1)
