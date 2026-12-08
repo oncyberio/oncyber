@@ -10,6 +10,7 @@
         "compare": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON compare.ts",
         "hair": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON hair.ts",
         "locks": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON locks.ts",
+        "mannequin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON mannequin.ts",
         "motion": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON motion.ts",
         "pack": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON pack.ts",
         "strands": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON strands.ts"
