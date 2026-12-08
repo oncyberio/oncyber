@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { MANNEQUIN_BONES, mannequinBase } from "./base";
+import { MANNEQUIN, MANNEQUIN_BONES, mannequinBase } from "./base";
 import { createMannequin, createMannequinCrowd } from "./create";
 import { AURA_STOPS, LOOK, LOOK_SIZE, auraAt, lookRow } from "./look";
 import {
@@ -43,15 +43,32 @@ describe("the mannequin's base", () => {
 
     it("stands as tall as it is asked to, its head its own length", () => {
         expect(base.places.crown[1]).toBeCloseTo(1.7, 3);
-        expect(base.head.length).toBeCloseTo(0.235, 6);
+        expect(base.head.length).toBe(MANNEQUIN.head.length);
         // A chin that comes to a point: much narrower than the skull.
         const half = (y: number) => {
             let x = 0;
             while (base.surface.eval(x, y, 0.01) < 0) x += 0.0005;
             return x;
         };
-        const chinY = 1.7 - 0.235;
+        const chinY = 1.7 - MANNEQUIN.head.length;
         expect(half(chinY + 0.02)).toBeLessThan(half(chinY + 0.14) * 0.6);
+    });
+
+    it("has a jaw: the face stays forward down to its flat underside", () => {
+        // How far forward the middle line comes at a height.
+        const front = (y: number) => {
+            let z = 0.2;
+            while (z > -0.1 && base.surface.eval(0, y, z) > 0) z -= 0.0005;
+            return z;
+        };
+        const chinY = 1.7 - MANNEQUIN.head.length;
+        const eyes = base.places.eyes[1];
+        // Above the chin the face is still most of the way forward ...
+        expect(front(chinY + 0.012)).toBeGreaterThan(front(eyes) * 0.7);
+        // ... and just below it the front steps back to the neck's.
+        expect(front(chinY + 0.012) - front(chinY - 0.012)).toBeGreaterThan(
+            0.03
+        );
     });
 });
 

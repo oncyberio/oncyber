@@ -3,6 +3,7 @@ import {
     ellipsoid,
     field,
     roundCone,
+    smax,
     type Basis,
     type Field,
     type Shape,
@@ -75,13 +76,19 @@ export interface MannequinProportions {
     /** The head: crown to chin, its width, and how deep it is over wide. */
     head: { length: number; width: number; depth: number };
     /**
-     * How wide the head still is at its bottom, as a part of its width
-     * (smaller is a more pointed chin), and how far forward the chin
-     * comes, as a part of the head's length.
+     * The chin. How wide the head still is at its bottom, as a part of
+     * its width (smaller is a more pointed chin), and how deep, as a
+     * part of its depth (the jaw: larger keeps the face forward down to
+     * the chin); how far forward the chin comes, and how much of an egg
+     * a jaw's flat underside cuts off below it, as parts of the head's
+     * length.
      */
-    chin: { width: number; forward: number };
-    /** The neck: its radius, and how long it shows below the chin. */
-    neck: { radius: number; length: number };
+    chin: { width: number; depth: number; forward: number; cut: number };
+    /**
+     * The neck: its radius, how long it shows below the chin, and how
+     * far it leans forward as it rises, in degrees.
+     */
+    neck: { radius: number; length: number; lean: number };
     /**
      * Half the distance between the shoulders' joints, and how far below
      * the neck's foot they lie: the more, the more they slope.
@@ -94,9 +101,11 @@ export interface MannequinProportions {
 /** The mannequin the Aura character is made on. */
 export const MANNEQUIN: MannequinProportions = {
     height: 1.7,
-    head: { length: 0.235, width: 0.168, depth: 1.12 },
-    chin: { width: 0.68, forward: 0.06 },
-    neck: { radius: 0.04, length: 0.115 },
+    // Fitted by outline to a model generated of the character (see
+    // tasks/avatar-figure/outline.ts): its head, jaw and neck.
+    head: { length: 0.224, width: 0.168, depth: 1.16 },
+    chin: { width: 0.48, depth: 1, forward: 0.075, cut: 0.06 },
+    neck: { radius: 0.046, length: 0.08, lean: 10 },
     shoulders: { half: 0.165, drop: 0.06 },
     armAngle: 50,
 };
@@ -150,19 +159,28 @@ export function mannequinBase(
     const crownY = height;
     const chinY = height - head.length;
     const skullR = head.width / 2;
-    const middle: Vec3 = [0, crownY - head.length / 2, 0];
     const skull: Vec3 = [0, crownY - skullR, 0];
+    // The egg runs on below the chin by `cut`, where the jaw's flat
+    // underside takes it off.
+    const eggLength = head.length * (1 + chin.cut);
     const egg = eggShape(
-        middle,
-        [skullR, head.length / 2, skullR * head.depth],
+        [0, crownY - eggLength / 2, 0],
+        [skullR, eggLength / 2, skullR * head.depth],
         1 - chin.width,
-        chin.forward * head.length
+        chin.forward * eggLength,
+        { depthTaper: 1 - chin.depth, floor: chin.cut > 0 ? chinY : undefined }
     );
 
     // --- Down the middle: neck, chest, belly, pelvis.
     // Set back under the skull, so the chin stands clear of it.
     const neckTop: Vec3 = [0, chinY + 0.045, -0.03];
-    const neckFoot: Vec3 = [0, chinY - neck.length, -0.022];
+    const neckFoot: Vec3 = [
+        0,
+        chinY - neck.length,
+        neckTop[2] -
+            Math.tan((neck.lean * Math.PI) / 180) *
+                (neckTop[1] - (chinY - neck.length)),
+    ];
     const headJoint: Vec3 = [0, chinY + 0.02, -0.015];
     const neckJoint: Vec3 = [0, neckFoot[1] + 0.02, -0.018];
     const torso = height / 1.7;
@@ -248,9 +266,10 @@ export function mannequinBase(
     part(
         "ribcage",
         "upperChest",
+        // Rounder behind, over the shoulder blades, than in front.
         ellipsoid(
-            [0, neckFoot[1] - 0.15 * torso, 0],
-            [0.135 * torso, 0.15 * torso, 0.094 * torso]
+            [0, neckFoot[1] - 0.15 * torso, -0.008],
+            [0.135 * torso, 0.15 * torso, 0.1 * torso]
         ),
         0
     );
@@ -272,6 +291,18 @@ export function mannequinBase(
         ),
         0.1
     );
+    // The seat: a soft round behind each hip, so the side view is not
+    // a column.
+    for (const side of [1, -1])
+        part(
+            `${side > 0 ? "left" : "right"} seat`,
+            "hips",
+            ellipsoid(
+                [side * 0.06 * torso, hipsJoint[1] - 0.075 * torso, -0.04],
+                [0.075 * torso, 0.085 * torso, 0.072 * torso]
+            ),
+            0.06
+        );
     // Each shoulder: one smooth slope from the foot of the neck out over
     // the arm's joint.
     both(
@@ -284,7 +315,7 @@ export function mannequinBase(
                 0.05,
                 0.046
             ),
-        0.07
+        0.05
     );
     part("neck", "neck", capsule(neckFoot, neckTop, neck.radius), 0.05);
     part("head", "head", egg, 0.018);
@@ -328,6 +359,18 @@ export function mannequinBase(
         "LowerLeg",
         (m) => roundCone(m(knee), m(ankle), 0.046, 0.03),
         0.012
+    );
+    // The calf, behind the top of the shin.
+    both(
+        "calf",
+        "LowerLeg",
+        (m) =>
+            ellipsoid(m([knee[0], knee[1] - 0.1 * torso, -0.012]), [
+                0.042 * torso,
+                0.1 * torso,
+                0.048 * torso,
+            ]),
+        0.03
     );
     both(
         "foot",
@@ -390,24 +433,32 @@ export function mannequinBase(
 
 /**
  * An egg: an ellipsoid whose lower half narrows towards its bottom, by
- * `taper` of its width there, and whose bottom comes forward by
- * `forward`. Its distance is the ellipsoid's in a space squeezed to
- * match, which is near enough for blending and meshing.
+ * `taper` of its width there (and by `depthTaper` of its depth, the same
+ * unless given), and whose bottom comes forward by `forward`. With
+ * `floor`, a flat underside cuts it there, softly, as a jaw's does. Its
+ * distance is the ellipsoid's in a space squeezed to match, which is
+ * near enough for blending and meshing.
  */
 export function eggShape(
     c: Vec3,
     r: Vec3,
     taper: number,
-    forward: number
+    forward: number,
+    { depthTaper = taper, floor }: { depthTaper?: number; floor?: number } = {}
 ): Shape {
     const inner = ellipsoid([0, 0, 0], r);
+    // How softly the underside meets the face: a round edge, not a line.
+    const soft = r[0] * 0.18;
     return {
         eval(x, y, z) {
             const down = Math.min(1, Math.max(0, (c[1] - y) / r[1]));
-            const narrow = 1 - taper * down ** 1.6;
-            const lx = (x - c[0]) / narrow;
-            const lz = (z - c[2] - forward * down * down) / narrow;
-            return inner.eval(lx, y - c[1], lz) * narrow;
+            const curve = down ** 1.6;
+            const wide = 1 - taper * curve;
+            const deep = 1 - depthTaper * curve;
+            const lx = (x - c[0]) / wide;
+            const lz = (z - c[2] - forward * down * down) / deep;
+            const egg = inner.eval(lx, y - c[1], lz) * Math.min(wide, deep);
+            return floor === undefined ? egg : smax(egg, floor - y, soft);
         },
     };
 }

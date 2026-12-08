@@ -21,6 +21,11 @@
  * `--level 1` draws a coarser level of detail. It prints the triangles
  * of each level and the draws each view took.
  *
+ * `--glb model.glb --fit model.fit.json` draws another model (one a
+ * generator made of the character, say) in the mannequin's place with
+ * the same skin, so the two can be set side by side; `npm run outline`
+ * writes the fit.
+ *
  * Drawn by a headless browser's software WebGL, the same on any machine.
  */
 import { createRequire } from "node:module";
@@ -40,8 +45,16 @@ const { values } = parseArgs({
         views: { type: "string" },
         level: { type: "string", default: "0" },
         out: { type: "string" },
+        glb: { type: "string" },
+        fit: { type: "string" },
     },
 });
+// Another model drawn in the mannequin's place, with its skin: see
+// outline.ts, which measures how to stand it there (--fit).
+const glb = values.glb && path.resolve(values.glb);
+const fit = values.fit
+    ? readFileSync(path.resolve(values.fit), "utf8")
+    : JSON.stringify({ scale: 1, offset: [0, 0, 0] });
 const outDir = path.resolve(
     values.out || path.join(HERE, "out", `mannequin-${values.style}`)
 );
@@ -60,6 +73,8 @@ const bundle = await bundlePage(
 const server = createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
     if (url.pathname === "/page.js") return response.end(readFileSync(bundle));
+    if (url.pathname === "/model.glb" && glb)
+        return response.end(readFileSync(glb));
     if (url.pathname === "/reference" && reference)
         return response.end(readFileSync(reference));
     if (url.pathname.startsWith("/drawn/"))
@@ -106,6 +121,7 @@ for (const name of names) {
         level: values.level,
     });
     for (const change of values.set) query.append("set", change);
+    if (glb) query.set("glb", fit);
     await page.goto(`${origin}/?${query}`, { timeout: 600_000 });
     await page.waitForFunction(
         "window.__mannequin && window.__mannequin.status",

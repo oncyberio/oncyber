@@ -3,12 +3,15 @@
  * character, then `window.__mannequin` says what it drew.
  */
 import * as THREE from "three/webgpu";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mannequinBase } from "../../../frontend/features/procedural-avatar/mannequin/base";
 import {
     createMannequin,
     createMannequinCrowd,
 } from "../../../frontend/features/procedural-avatar/mannequin/create";
 import type { MannequinStyle } from "../../../frontend/features/procedural-avatar/mannequin/look";
+import { createMannequinLooks } from "../../../frontend/features/procedural-avatar/mannequin/look";
+import { createMannequinMaterial } from "../../../frontend/features/procedural-avatar/mannequin/material";
 import { mannequinMesh } from "../../../frontend/features/procedural-avatar/mannequin/mesh";
 import {
     MANNEQUIN_STYLES,
@@ -62,7 +65,38 @@ async function main() {
     const level = Number(params.get("level") || 0);
 
     let figures = 1;
-    if (view.crowd) {
+    let triangles = mesh.levels.map((list) => list.length / 3);
+    const glb = params.get("glb");
+    if (glb) {
+        // Another model in the mannequin's place, with the same skin.
+        const { turn = 0, scale, offset } = JSON.parse(glb);
+        const gltf = await new GLTFLoader().loadAsync("/model.glb");
+        gltf.scene.updateMatrixWorld(true);
+        const looks = createMannequinLooks(base, 1);
+        looks.set(0, style);
+        const material = createMannequinMaterial(base, looks);
+        const fitted = new THREE.Matrix4()
+            .makeTranslation(offset[0], offset[1], offset[2])
+            .multiply(new THREE.Matrix4().makeScale(scale, scale, scale))
+            .multiply(new THREE.Matrix4().makeRotationY(turn));
+        triangles = [0];
+        gltf.scene.traverse((object) => {
+            const part = object as THREE.Mesh;
+            if (!part.isMesh) return;
+            const geometry = new THREE.BufferGeometry();
+            for (const name of ["position", "normal"]) {
+                const attribute = part.geometry.getAttribute(name);
+                if (attribute) geometry.setAttribute(name, attribute);
+            }
+            if (part.geometry.index) geometry.setIndex(part.geometry.index);
+            geometry.applyMatrix4(fitted.clone().multiply(part.matrixWorld));
+            if (!geometry.getAttribute("normal"))
+                geometry.computeVertexNormals();
+            triangles[0] += (geometry.index?.count ?? 0) / 3;
+            scene.add(new THREE.Mesh(geometry, material));
+        });
+        if (view.crowd) throw new Error("Draw a model in single views only");
+    } else if (view.crowd) {
         const count = view.crowd;
         const styles = Array.from({ length: count }, (_, i) =>
             variedStyle(style, i)
@@ -144,7 +178,7 @@ async function main() {
         // The renderer draws once more to put the picture on the page.
         draws: Math.max(0, draws - 1),
         figures,
-        triangles: mesh.levels.map((list) => list.length / 3),
+        triangles,
         vertices: mesh.positions.length / 3,
         makeMs: Math.round(makeMs),
     });
