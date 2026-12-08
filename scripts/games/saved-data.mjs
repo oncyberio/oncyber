@@ -34,7 +34,13 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { GAME_MESSAGE_PREFIX } from "../../games/runtime/src/contract.ts";
-import { STARTER_ID, houseGame, standalone } from "./layout.mjs";
+import {
+    STARTER_ID,
+    gameOut,
+    gameSource,
+    houseGame,
+    standalone,
+} from "./layout.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DECLARED = join(
@@ -667,7 +673,7 @@ if (
         /^[a-z0-9][a-z0-9-]{0,62}$/.test(id ?? "")
     ) {
         const manifest = JSON.parse(
-            readFileSync(join(root, "games", id, "game.json"), "utf8")
+            readFileSync(join(gameSource(root, id), "game.json"), "utf8")
         );
         const { chromium } = createRequire(import.meta.url)("playwright");
         const launch = () =>
@@ -678,7 +684,7 @@ if (
         const stage = await runSavedDataStage({
             id,
             manifest,
-            out: join(root, "frontend/public/game-builds", id),
+            out: gameOut(root, id),
             launch,
         });
         stage.findings.unshift(
