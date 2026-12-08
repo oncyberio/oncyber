@@ -160,13 +160,31 @@ interface Cut {
     /** How far forward its front, and back its back, come. */
     front: number;
     back: number;
+    /**
+     * Half the trunk's width alone: out from the middle to the first
+     * gap, so arms held away from the body are left out.
+     */
+    trunk: number;
+}
+
+/** Out from the smallest of `xs` to the first gap wider than `gap`. */
+function trunkOf(xs: number[], gap: number) {
+    xs.sort((a, b) => a - b);
+    let edge = xs[0];
+    for (const x of xs) {
+        if (x - edge > gap) break;
+        edge = x;
+    }
+    return edge;
 }
 
 function cutModel(tri: Tri, y: number, middle: number): Cut | null {
     let half = -Infinity;
     let front = -Infinity;
     let back = Infinity;
+    const xs: number[] = [];
     const take = (x: number, z: number) => {
+        xs.push(Math.abs(x - middle));
         half = Math.max(half, Math.abs(x - middle));
         front = Math.max(front, z);
         back = Math.min(back, z);
@@ -184,7 +202,9 @@ function cutModel(tri: Tri, y: number, middle: number): Cut | null {
             );
         }
     }
-    return half === -Infinity ? null : { half, front, back };
+    return half === -Infinity
+        ? null
+        : { half, front, back, trunk: trunkOf(xs, 0.025) };
 }
 
 // ---- The mannequin, built for Node from the app's own code.
@@ -242,6 +262,14 @@ function cutMannequin(y: number): Cut | null {
         const x = march((s) => surface(s, y, z), base.max[0], 0);
         if (x !== null) half = Math.max(half, x);
     }
+    // Every 2 mm out from the middle that is inside at any depth.
+    const xs: number[] = [];
+    for (let x = 0; x <= base.max[0]; x += 0.002)
+        for (let z = base.min[2]; z <= base.max[2]; z += 0.004)
+            if (surface(x, y, z) < 0) {
+                xs.push(x);
+                break;
+            }
     for (let x = 0; x <= base.max[0]; x += 0.003) {
         const f = march((s) => surface(x, y, s), base.max[2], base.min[2]);
         if (f === null) continue;
@@ -251,7 +279,9 @@ function cutMannequin(y: number): Cut | null {
             march((s) => surface(x, y, s), base.min[2], base.max[2])
         );
     }
-    return half === -Infinity ? null : { half, front, back };
+    return half === -Infinity
+        ? null
+        : { half, front, back, trunk: xs.length ? trunkOf(xs, 0.003) : 0 };
 }
 
 // ---- Stand the model where the mannequin stands.
@@ -405,6 +435,29 @@ for (const key of ["model", "mannequin"] as const) {
     };
     console.log(`  gap, head: ${gaps(crown, neckY)} cm`);
     console.log(`  gap, neck and shoulders: ${gaps(neckY, neckY - 0.12)} cm`);
+    if (!values.bust) {
+        // The build: the trunk's half-width down from the neck, arms
+        // left out, every 4 cm, and the gap over it.
+        console.log("  trunk half-width (cm), model mannequin:");
+        let line = "";
+        let [sum, count] = [0, 0];
+        for (const row of rows) {
+            if (row.y > neckY - 0.02 || row.y < 0.7) continue;
+            if (!row.model || !row.mannequin) continue;
+            sum += (row.model.trunk - row.mannequin.trunk) ** 2;
+            count++;
+            if (Math.round(row.y * 1000) % 40 >= step * 1000) continue;
+            line += `  ${fmt(row.y)}: ${fmt(row.model.trunk)} ${fmt(
+                row.mannequin.trunk
+            )}\n`;
+        }
+        console.log(line.trimEnd());
+        console.log(
+            `  gap, trunk: ${(
+                Math.sqrt(sum / Math.max(1, count)) * 100
+            ).toFixed(2)} cm`
+        );
+    }
 }
 
 // ---- The picture: front and side, the model grey, the mannequin in

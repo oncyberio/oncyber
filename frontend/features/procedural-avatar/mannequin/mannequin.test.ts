@@ -70,6 +70,19 @@ describe("the mannequin's base", () => {
             0.03
         );
     });
+
+    it("has a man's build: as wide at the chest as at the hips", () => {
+        // How far out the trunk reaches from the middle at a height.
+        const half = (y: number) => {
+            let x = 0;
+            while (x < 0.4 && base.surface.eval(x, y, 0) <= 0) x += 0.0005;
+            return x;
+        };
+        // At 1.7 m: the chest under the arms, the waist, the hips.
+        const [chest, waist, hips] = [half(1.24), half(1), half(0.86)];
+        expect(chest).toBeGreaterThan(hips);
+        expect(waist).toBeLessThan(chest * 0.8);
+    });
 });
 
 describe("the mannequin's mesh", () => {

@@ -96,6 +96,19 @@ export interface MannequinProportions {
     shoulders: { half: number; drop: number };
     /** How far below the horizontal the arms hang, in degrees. */
     armAngle: number;
+    /**
+     * The build, at 1.7 m (scaled with the height): half the width of
+     * the ribcage, of the waist and of the pelvis; how much seat there is
+     * (0 none, 1 full); and how thick the arms and legs are, over the
+     * first mannequin's.
+     */
+    build: {
+        chest: number;
+        waist: number;
+        hips: number;
+        seat: number;
+        limbs: number;
+    };
 }
 
 /** The mannequin the Aura character is made on. */
@@ -105,9 +118,12 @@ export const MANNEQUIN: MannequinProportions = {
     // tasks/avatar-figure/outline.ts): its head, jaw and neck.
     head: { length: 0.224, width: 0.168, depth: 1.16 },
     chin: { width: 0.48, depth: 1, forward: 0.075, cut: 0.06 },
-    neck: { radius: 0.046, length: 0.08, lean: 10 },
-    shoulders: { half: 0.165, drop: 0.06 },
+    neck: { radius: 0.05, length: 0.08, lean: 7 },
+    // A man's build, taken part way toward the outline of two generated
+    // men: broad shoulders and chest over narrow hips, thicker limbs.
+    shoulders: { half: 0.19, drop: 0.05 },
     armAngle: 50,
+    build: { chest: 0.17, waist: 0.13, hips: 0.125, seat: 0.4, limbs: 1.12 },
 };
 
 /** One of its shapes, and the bone that carries it. */
@@ -153,7 +169,8 @@ function alongBasis(along: Vec3): Basis {
 export function mannequinBase(
     proportions: MannequinProportions = MANNEQUIN
 ): MannequinBase {
-    const { height, head, chin, neck, shoulders, armAngle } = proportions;
+    const { height, head, chin, neck, shoulders, armAngle, build } =
+        proportions;
     // --- The head: an egg, its broad end the skull, narrowing to a
     // soft point at the chin, deeper than it is wide.
     const crownY = height;
@@ -203,8 +220,10 @@ export function mannequinBase(
     const elbow = add(shoulderJoint, scale(armDir, 0.285 * torso));
     const wrist = add(elbow, scale(armDir, 0.255 * torso));
     // --- The legs.
-    const hipJoint: Vec3 = [0.09, hipsJoint[1] - 0.06, 0];
-    const knee: Vec3 = [0.095, hipJoint[1] * 0.53, 0.012];
+    // The legs stand as far apart as the pelvis is wide.
+    const apart = build.hips / 0.14;
+    const hipJoint: Vec3 = [0.09 * apart, hipsJoint[1] - 0.06, 0];
+    const knee: Vec3 = [0.095 * apart, hipJoint[1] * 0.53, 0.012];
     const ankle: Vec3 = [0.1, 0.075, -0.012];
     const toes: Vec3 = [0.1, 0.02, 0.12];
 
@@ -233,6 +252,7 @@ export function mannequinBase(
         rightToes: mirror(toes),
     };
 
+    const limb = build.limbs * torso;
     const parts: MannequinPart[] = [];
     const part = (
         name: string,
@@ -269,7 +289,7 @@ export function mannequinBase(
         // Rounder behind, over the shoulder blades, than in front.
         ellipsoid(
             [0, neckFoot[1] - 0.15 * torso, -0.008],
-            [0.135 * torso, 0.15 * torso, 0.1 * torso]
+            [build.chest * torso, 0.15 * torso, 0.1 * torso]
         ),
         0
     );
@@ -278,7 +298,7 @@ export function mannequinBase(
         "spine",
         ellipsoid(
             [0, spineJoint[1] + 0.05 * torso, 0.006],
-            [0.12 * torso, 0.13 * torso, 0.085 * torso]
+            [build.waist * torso, 0.13 * torso, 0.085 * torso]
         ),
         0.12
     );
@@ -287,22 +307,31 @@ export function mannequinBase(
         "hips",
         ellipsoid(
             [0, hipsJoint[1] - 0.01 * torso, -0.005],
-            [0.14 * torso, 0.11 * torso, 0.092 * torso]
+            [build.hips * torso, 0.11 * torso, 0.092 * torso]
         ),
         0.1
     );
     // The seat: a soft round behind each hip, so the side view is not
     // a column.
-    for (const side of [1, -1])
-        part(
-            `${side > 0 ? "left" : "right"} seat`,
-            "hips",
-            ellipsoid(
-                [side * 0.06 * torso, hipsJoint[1] - 0.075 * torso, -0.04],
-                [0.075 * torso, 0.085 * torso, 0.072 * torso]
-            ),
-            0.06
-        );
+    if (build.seat > 0)
+        for (const side of [1, -1])
+            part(
+                `${side > 0 ? "left" : "right"} seat`,
+                "hips",
+                ellipsoid(
+                    [
+                        side * 0.06 * apart * torso,
+                        hipsJoint[1] - 0.075 * torso,
+                        -0.04 + 0.02 * (1 - build.seat),
+                    ],
+                    [
+                        0.075 * apart * torso,
+                        0.085 * torso,
+                        (0.052 + 0.02 * build.seat) * torso,
+                    ]
+                ),
+                0.06
+            );
     // Each shoulder: one smooth slope from the foot of the neck out over
     // the arm's joint.
     both(
@@ -312,8 +341,8 @@ export function mannequinBase(
             roundCone(
                 m([0.015, neckFoot[1] - 0.005, -0.02]),
                 m(shoulderJoint),
-                0.05,
-                0.046
+                0.05 * limb,
+                0.046 * limb
             ),
         0.05
     );
@@ -322,13 +351,14 @@ export function mannequinBase(
     both(
         "upper arm",
         "UpperArm",
-        (m) => roundCone(m(shoulderJoint), m(elbow), 0.045, 0.034),
+        (m) =>
+            roundCone(m(shoulderJoint), m(elbow), 0.045 * limb, 0.034 * limb),
         0.04
     );
     both(
         "forearm",
         "LowerArm",
-        (m) => roundCone(m(elbow), m(wrist), 0.033, 0.025),
+        (m) => roundCone(m(elbow), m(wrist), 0.033 * limb, 0.025 * limb),
         0.012
     );
     both(
@@ -351,13 +381,13 @@ export function mannequinBase(
     both(
         "thigh",
         "UpperLeg",
-        (m) => roundCone(m(hipJoint), m(knee), 0.075, 0.046),
+        (m) => roundCone(m(hipJoint), m(knee), 0.075 * limb, 0.046 * limb),
         0.06
     );
     both(
         "shin",
         "LowerLeg",
-        (m) => roundCone(m(knee), m(ankle), 0.046, 0.03),
+        (m) => roundCone(m(knee), m(ankle), 0.046 * limb, 0.03 * limb),
         0.012
     );
     // The calf, behind the top of the shin.
@@ -366,9 +396,9 @@ export function mannequinBase(
         "LowerLeg",
         (m) =>
             ellipsoid(m([knee[0], knee[1] - 0.1 * torso, -0.012]), [
-                0.042 * torso,
+                0.042 * limb,
                 0.1 * torso,
-                0.048 * torso,
+                0.048 * limb,
             ]),
         0.03
     );
