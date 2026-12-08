@@ -672,8 +672,15 @@ export function planPublish(options: {
         ...(record?.releases ?? []).filter(
             (stored) => stored.release !== release.release
         ),
-        // A release never changes: one already listed keeps its entry.
-        listed ?? release,
+        // A release never changes: one already listed keeps its entry. Its
+        // card picture is not one of its files, so one that arrives with a
+        // later publish of the same release is taken.
+        listed
+            ? {
+                  ...listed,
+                  ...(release.thumbnail ? { thumbnail: true } : {}),
+              }
+            : release,
     ].slice(-PUBLISH_KEEP_RELEASES);
     return {
         record: {

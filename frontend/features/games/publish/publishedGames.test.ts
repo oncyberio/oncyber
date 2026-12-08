@@ -670,6 +670,14 @@ describe("the record's moves", () => {
         });
         expect(back.publisher.releases).toBe(PUBLISH_MAX_RELEASES_PER_DAY);
         expect(back.record.releases).toEqual([stored("1".repeat(16))]);
+        // Its card picture may come with that later publish.
+        const pictured = publish(record(), {
+            publisher: spent,
+            release: stored("1".repeat(16), { bytes: 999, thumbnail: true }),
+        });
+        expect(pictured.record.releases).toEqual([
+            { ...stored("1".repeat(16)), thumbnail: true },
+        ]);
         // The next day the count starts again.
         const tomorrow = new Date("2026-11-18T00:00:01.000Z");
         expect(publisherAt(spent, tomorrow)).toEqual({
