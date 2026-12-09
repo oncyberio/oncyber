@@ -1,0 +1,6 @@
+{
+    "name": "bench",
+    "material": "weathered oak park-bench wood, silvery grey grain, cracked ends",
+    "texelsPerMeter": 512,
+    "pieces": [{ "id": "bench", "script": "bench.mjs" }]
+}

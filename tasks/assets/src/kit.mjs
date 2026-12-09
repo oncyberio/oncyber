@@ -7,6 +7,7 @@
 //     "name": "bunker",
 //     "material": "worn board-formed concrete with tie holes and chipped edges",
 //     "texelsPerMeter": 256,                     // optional
+//     "metalness": 0,                            // optional, 0 to 1
 //     "pieces": [
 //       { "id": "wall", "box": [4, 3, 0.3], "bevel": 0.02 },
 //       { "id": "bench", "parts": [{ "box": [1.6, 0.1, 0.4], "at": [0, 0.45, 0] }, ...] },
@@ -300,6 +301,7 @@ export async function runKit(
                 material: spec.material,
                 out: maps,
                 resolution,
+                metalness: spec.metalness ?? 0,
                 log,
             });
         else await placeholderAtlas(maps);
@@ -309,6 +311,7 @@ export async function runKit(
             size: 2048,
             baseBytes: await readFile(join(maps, "basecolor.png")),
             resolution,
+            metalness: spec.metalness ?? 0,
             log,
         });
     }

@@ -1,0 +1,6 @@
+{
+    "name": "crate",
+    "material": "rough sawn pale pine boards, visible grain and knots, scuffed edges",
+    "texelsPerMeter": 512,
+    "pieces": [{ "id": "crate", "script": "crate.mjs" }]
+}

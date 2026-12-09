@@ -1,0 +1,12 @@
+{
+    "name": "lamp",
+    "material": "aged brushed brass with darker patina in the corners and polished worn edges",
+    "texelsPerMeter": 512,
+    "pieces": [
+        {
+            "id": "lamp",
+            "script": "lamp.mjs"
+        }
+    ],
+    "metalness": 1
+}

@@ -145,6 +145,50 @@ export function faceBasis(n) {
 }
 
 /**
+ * The face's frame, turned to its own long side when the face sits at an
+ * angle in the world frame (a diagonal brace, a tilted slat): the turn that
+ * gives the smallest bounding rectangle wins, but only when it beats the
+ * upright frame by more than 10%, so walls and floors keep their grain
+ * level.
+ */
+export function alignedBasis(positions, island) {
+    const { u, v } = faceBasis(island.normal);
+    const pts = [];
+    for (const t of island.triangles)
+        for (let k = 0; k < 3; k++) {
+            const i = (t * 3 + k) * 3;
+            const p = [positions[i], positions[i + 1], positions[i + 2]];
+            pts.push([dot(p, u), dot(p, v)]);
+        }
+    const area = (a) => {
+        const [c, s] = [Math.cos(a), Math.sin(a)];
+        let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+        for (const [x, y] of pts) {
+            const px = c * x + s * y;
+            const py = -s * x + c * y;
+            x0 = Math.min(x0, px);
+            x1 = Math.max(x1, px);
+            y0 = Math.min(y0, py);
+            y1 = Math.max(y1, py);
+        }
+        return (x1 - x0) * (y1 - y0);
+    };
+    const upright = area(0);
+    let best = { a: 0, area: upright };
+    for (let d = 1; d < 90; d++) {
+        const a = (d * Math.PI) / 180;
+        const value = area(a);
+        if (value < best.area) best = { a, area: value };
+    }
+    if (best.area > upright * 0.9) return { u, v };
+    const [c, s] = [Math.cos(best.a), Math.sin(best.a)];
+    return {
+        u: u.map((x, k) => c * x + s * v[k]),
+        v: v.map((x, k) => -s * u[k] + c * x),
+    };
+}
+
+/**
  * Hotspot UVs for a flat triangle list. Each island is measured in its own
  * frame and given the atlas rectangle that fits it best: aspect first (a
  * face may turn 90 degrees to fit), then size against `texelsPerMeter`.
@@ -161,7 +205,7 @@ export function hotspotUvs(
     const cell = atlasSize / CELLS;
     const report = [];
     for (const island of islands(positions)) {
-        const { u, v } = faceBasis(island.normal);
+        const { u, v } = alignedBasis(positions, island);
         let min = [Infinity, Infinity];
         let max = [-Infinity, -Infinity];
         const coords = [];

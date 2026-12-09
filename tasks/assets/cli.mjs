@@ -20,7 +20,7 @@ const USAGE = `usage:
          [--resolution 1K|2K|4K] [--no-level] [--ktx2]
   kit    <spec.json> [--out <dir>] [--offline] [--seed 1] [--ktx2]
   ktx2   <file.glb> [--size 2048]
-  preview <file.glb> [--around] [--out sheet.jpg]
+  preview <file.glb> [--around | --object] [--out sheet.jpg]
   photo and kit take --preview too: a sheet of views beside the GLB`;
 
 const { values, positionals } = parseArgs({
@@ -43,6 +43,7 @@ const { values, positionals } = parseArgs({
         ktx2: { type: "boolean" },
         preview: { type: "boolean" },
         around: { type: "boolean" },
+        object: { type: "boolean" },
         help: { type: "boolean", short: "h" },
     },
 });
@@ -68,7 +69,7 @@ async function main() {
                 resolution: values.resolution,
                 level: !values["no-level"],
             },
-            log
+            log,
         );
         if (values.ktx2)
             report.ktx2 = await compress(report.glb, { size: 2048 });
@@ -90,7 +91,15 @@ async function main() {
             report.room.preview = (
                 await preview(
                     report.room.glb,
-                    report.room.glb.replace(/\.glb$/, ".views.jpg")
+                    report.room.glb.replace(/\.glb$/, ".views.jpg"),
+                )
+            ).out;
+        else if (values.preview)
+            report.preview = (
+                await preview(
+                    report.kit,
+                    report.kit.replace(/\.glb$/, ".views.jpg"),
+                    { mode: "object" },
                 )
             ).out;
         console.log(JSON.stringify(report, null, 2));
@@ -99,7 +108,7 @@ async function main() {
         console.log(
             await compress(target, {
                 size: values.size ? Number(values.size) : 2048,
-            })
+            }),
         );
     } else if (command === "preview") {
         if (!target) throw new Error("give a .glb");
@@ -107,9 +116,13 @@ async function main() {
         console.log(
             (
                 await preview(target, out, {
-                    mode: values.around ? "around" : "inside",
+                    mode: values.object
+                        ? "object"
+                        : values.around
+                          ? "around"
+                          : "inside",
                 })
-            ).out
+            ).out,
         );
     } else {
         console.log(USAGE);
@@ -121,7 +134,7 @@ main().catch((error) => {
     console.error(
         error instanceof GenerationProblem
             ? error.message
-            : error.stack || error
+            : error.stack || error,
     );
     process.exitCode = 1;
 });

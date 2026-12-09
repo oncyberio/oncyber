@@ -27,6 +27,9 @@ export function basePrompt(material) {
         "filling its rectangle exactly, edge to edge, with its own worn edges and bevel highlights",
         "along the rectangle's border. Keep every rectangle exactly where it is and the same size;",
         "keep the black gutters black.",
+        "Each rectangle is ONE continuous piece: no seams, joints, plank lines, tiles or",
+        "panel divisions inside a rectangle (the 3D model already has those as geometry).",
+        "Grain and brushing run along the rectangle's long side.",
         `Material: ${material}.`,
         "Flat, evenly lit albedo seen straight on: no shadows, no light gradients, no perspective,",
         "no directional streaks, no text or logos. Large rectangles are big surfaces, the long thin",
@@ -156,6 +159,7 @@ export async function makeAtlas({
     out,
     size = 2048,
     resolution = "2K",
+    metalness = 0,
     log = () => {},
 }) {
     await mkdir(out, { recursive: true });
@@ -180,7 +184,7 @@ export async function makeAtlas({
         .png()
         .toBuffer();
     await writeFile(join(out, "basecolor.png"), baseBytes);
-    return finishAtlas({ out, size, baseBytes, resolution, log });
+    return finishAtlas({ out, size, baseBytes, resolution, metalness, log });
 }
 
 /** The maps after the base colour (rerun alone from a saved basecolor.png). */
@@ -189,6 +193,7 @@ export async function finishAtlas({
     size,
     baseBytes,
     resolution = "2K",
+    metalness = 0,
     log = () => {},
 }) {
     log("atlas: normals, depth, roughness");
@@ -233,11 +238,11 @@ export async function finishAtlas({
     };
     for (const [name, bytes] of Object.entries(files))
         await writeFile(join(out, name), bytes);
-    return packAtlas({ out, size, files });
+    return packAtlas({ out, size, files, metalness });
 }
 
 /** Turns saved perception maps and roughness into normal.png and orm.png. */
-export async function packAtlas({ out, size, files }) {
+export async function packAtlas({ out, size, files, metalness = 0 }) {
     const at = { width: size, height: size };
     const maps = surfaceMaps(
         await readPixels(files["atlas-depth.png"], at),
@@ -254,7 +259,18 @@ export async function packAtlas({ out, size, files }) {
     );
     await writeFile(
         join(out, "orm.png"),
-        await raw(packOrm(maps.ao, roughness, size, size), size, size, 3)
+        await raw(
+            packOrm(
+                maps.ao,
+                roughness,
+                size,
+                size,
+                Math.round(Math.min(1, Math.max(0, metalness)) * 255),
+            ),
+            size,
+            size,
+            3,
+        )
             .png()
             .toBuffer(),
     );

@@ -30,7 +30,8 @@ renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1a1a1a);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 0.6));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x404040, 0.6);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 1.2);
 sun.position.set(3, 8, 4);
 scene.add(sun);
@@ -44,6 +45,14 @@ window.view = (from, to, fov) => {
   camera.position.fromArray(from); camera.lookAt(new THREE.Vector3().fromArray(to));
   renderer.render(scene, camera);
   return document.getElementById("c").toDataURL("image/png");
+};
+// One thing on its own: softer fill so albedo reads true (about 1:1 on a
+// face toward the light), one key light for shape.
+window.studio = () => {
+  scene.environmentIntensity = 0.45;
+  hemi.intensity = 0.15;
+  sun.intensity = 1.6;
+  sun.position.set(2, 5, 3);
 };
 window.ready = true;
 </script></body></html>`;
@@ -65,6 +74,34 @@ function views(mode, box) {
             from: [x, eye, z],
             to: [c[0], eye - 0.3, c[2]],
             fov: 75,
+        }));
+    }
+    if (mode === "object") {
+        // Four views around one thing, framed to fit it.
+        const r = Math.hypot(...max.map((v, k) => v - min[k])) / 2;
+        const fov = 35;
+        const d = (r / Math.sin((fov / 2) * (Math.PI / 180))) * 1.05;
+        const from = (yaw, pitch) => {
+            const [a, b] = [yaw, pitch].map((v) => (v * Math.PI) / 180);
+            return [
+                c[0] + d * Math.cos(b) * Math.sin(a),
+                c[1] + d * Math.sin(b),
+                c[2] + d * Math.cos(b) * Math.cos(a),
+            ];
+        };
+        return [
+            ["front, three quarters", 35, 20],
+            ["side", 90, 8],
+            ["back, three quarters", 215, 25],
+            ["close, from low", 20, -5],
+        ].map(([label, yaw, pitch], i) => ({
+            label,
+            from:
+                i === 3
+                    ? from(yaw, pitch).map((v, k) => c[k] + (v - c[k]) * 0.6)
+                    : from(yaw, pitch),
+            to: c,
+            fov,
         }));
     }
     // Around the camera that took the picture (at the origin before
@@ -142,6 +179,7 @@ export async function preview(glb, out, options = {}) {
                 );
             });
         const box = await page.evaluate(() => window.box);
+        if (mode === "object") await page.evaluate(() => window.studio());
         const shots = [];
         for (const v of options.views ?? views(mode, box)) {
             const data = await page.evaluate(
