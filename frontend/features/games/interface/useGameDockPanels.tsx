@@ -12,6 +12,7 @@ import {
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
 import { holdGamePause } from "../contract/gamePause";
+import { gamePickId } from "./staffPickCards";
 
 export type GameDockPanel = "search" | "more" | null;
 
@@ -23,7 +24,10 @@ export type GameDockPanel = "search" | "more" | null;
 export function useGameDockPanels({
     chat,
     onClosed,
+    gameId,
 }: {
+    /** The game, for a curator's "Add to staff picks" (the landing's feed). */
+    gameId?: string;
     /** Show or hide the chat from More; left out where there is none. */
     chat?: { shown: boolean; setShown(shown: boolean): void };
     /** Gives the game its focus back after a panel closes. */
@@ -42,6 +46,8 @@ export function useGameDockPanels({
     const canFullscreen =
         typeof document !== "undefined" &&
         typeof document.documentElement?.requestFullscreen === "function";
+
+    const staffPick = useStaffPick(panel === "more" ? gameId : undefined);
 
     useEffect(() => (panel ? holdGamePause() : undefined), [panel]);
     useEffect(() => {
@@ -189,6 +195,22 @@ export function useGameDockPanels({
                                 }}
                             />
                         </div>
+                        {staffPick.curator && (
+                            <div className="more-actions">
+                                <DockMoreAction
+                                    icon="star"
+                                    label={
+                                        staffPick.busy
+                                            ? "Saving…"
+                                            : staffPick.picked
+                                            ? "Remove from staff picks"
+                                            : "Add to staff picks"
+                                    }
+                                    disabled={staffPick.busy}
+                                    onClick={staffPick.toggle}
+                                />
+                            </div>
+                        )}
                         {chat && (
                             <div className="more-actions">
                                 <DockMoreAction
@@ -210,6 +232,60 @@ export function useGameDockPanels({
     );
 
     return { panel, actions, node };
+}
+
+/**
+ * Whether a game is a staff pick, for a visitor who may change that
+ * (pages/api/staff-picks.ts): asked when More opens. Nobody else sees it.
+ */
+function useStaffPick(gameId: string | undefined) {
+    const [state, setState] = useState({
+        curator: false,
+        picked: false,
+        busy: false,
+    });
+    const id = gameId ? gamePickId(gameId) : "";
+    useEffect(() => {
+        if (!id) return;
+        let live = true;
+        fetch(`/api/staff-picks?id=${encodeURIComponent(id)}`, {
+            credentials: "same-origin",
+        })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((answer) => {
+                if (live && answer)
+                    setState({
+                        curator: !!answer.curator,
+                        picked: !!answer.staffPick,
+                        busy: false,
+                    });
+            })
+            .catch(() => undefined);
+        return () => {
+            live = false;
+        };
+    }, [id]);
+    const toggle = () => {
+        if (!id || state.busy) return;
+        const picked = !state.picked;
+        setState((now) => ({ ...now, busy: true }));
+        fetch("/api/staff-picks", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ id, picked }),
+        })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((answer) =>
+                setState((now) => ({
+                    ...now,
+                    busy: false,
+                    picked: answer ? !!answer.staffPick : now.picked,
+                }))
+            )
+            .catch(() => setState((now) => ({ ...now, busy: false })));
+    };
+    return { ...state, toggle };
 }
 
 const SearchPosition = styled.div`

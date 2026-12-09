@@ -653,6 +653,7 @@ export default function GamePage({
                 ? { shown: chatShown, setShown: setChatShown }
                 : undefined,
         onClosed: backToGame,
+        gameId: game.id,
     });
     const messages = social.state?.messages ?? [];
     const talking = social.state?.talking ?? [];
