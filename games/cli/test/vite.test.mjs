@@ -107,6 +107,11 @@ test("a build keeps its source maps for the check, outside the build", () => {
     assert.equal(config.build.sourcemap, "hidden");
     assert.deepEqual(
         config.plugins.map((plugin) => plugin.name),
+        ["oncyber:keep-maps", "oncyber:models"]
+    );
+    // models: false keeps a build's model files as they are.
+    assert.deepEqual(
+        oncyberGame({ models: false }).plugins.map((plugin) => plugin.name),
         ["oncyber:keep-maps"]
     );
     // The game's own plugins are added after it.
@@ -114,7 +119,7 @@ test("a build keeps its source maps for the check, outside the build", () => {
         oncyberGame({ plugins: [{ name: "mine" }] }).plugins.map(
             (plugin) => plugin.name
         ),
-        ["oncyber:keep-maps", "mine"]
+        ["oncyber:keep-maps", "oncyber:models", "mine"]
     );
 
     const root = mkdtempSync(join(tmpdir(), "oncyber-maps-"));

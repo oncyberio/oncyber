@@ -210,6 +210,10 @@ async function expectedNotices() {
     return spliceNotices(readFileSync(NOTICES, "utf8"), creditsNotices(games));
 }
 
+/** What every unlisted file needs, even one the creator made. */
+export const OWN_FILE_HINT =
+    ' A file you made yourself (a model or texture you generated) still gets an entry: `{ "origin": "own", "files": ["<path>"] }` in game.json `credits` (docs/games/credits.md, `npx oncyber docs credits`).';
+
 /**
  * The `credits` stage of games:check. Writes credits.json beside the build
  * (what the page's credits panel reads) and returns blocking findings and
@@ -223,6 +227,7 @@ export async function checkCredits(id) {
                   ...finding,
                   message:
                       finding.message +
+                      OWN_FILE_HINT +
                       shelfHint(
                           /^(.+?) is in the build\b/.exec(
                               finding.message

@@ -25,7 +25,7 @@ It needs Node 22.18 or newer. `oncyber check`, `oncyber publish` and
 does not install:
 
 ```sh
-npm install --save-dev playwright && npx playwright install chromium
+npm install --save-dev playwright   # `npx playwright install chromium` only if no Chromium is installed
 ```
 
 (`PW_CHANNEL=chrome` checks in an installed Chrome instead.)

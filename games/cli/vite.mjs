@@ -6,7 +6,8 @@
 //
 // It maps every name the SDK's packages export (@oncyber/game-runtime/*,
 // @oncyber/avatar-kit, @oncyber/kit-locomotion, @oncyber/kit-physics,
-// @oncyber/kit-look, @oncyber/game-ui, @oncyber/figure) to the source this
+// @oncyber/kit-look, @oncyber/game-ui, @oncyber/kit-models,
+// @oncyber/figure) to the source this
 // package carries, which the game bundles, and builds to ./dist with
 // relative URLs so the build runs from any release address. Pass your own
 // Vite settings to add to these: oncyberGame({ plugins: [...] }).
@@ -20,6 +21,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { SDK } from "./lib/paths.mjs";
+import { lightModels } from "./lib/models.mjs";
 
 const runtime = `${SDK}/games/runtime/src`;
 const kits = `${SDK}/games/kits`;
@@ -38,6 +40,7 @@ export const SDK_PACKAGES = [
     ["@oncyber/kit-physics", "games/kits/physics"],
     ["@oncyber/kit-look", "games/kits/look"],
     ["@oncyber/game-ui", "games/kits/ui"],
+    ["@oncyber/kit-models", "games/kits/models"],
 ];
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -137,8 +140,12 @@ export function keepMaps() {
     };
 }
 
-/** A game's Vite config. `extra` is added to it. */
-export function oncyberGame(extra = {}) {
+/**
+ * A game's Vite config. `extra` is added to it. `models: false` keeps the
+ * build's .glb and .gltf files as they are instead of making them light
+ * (lib/models.mjs, docs/games/models.md).
+ */
+export function oncyberGame({ models = true, ...extra } = {}) {
     const { alias, ...resolveExtra } = extra.resolve ?? {};
     // The game's own aliases first, in either of Vite's two forms.
     const own = Array.isArray(alias)
@@ -175,6 +182,7 @@ export function oncyberGame(extra = {}) {
                     "@oncyber/kit-physics",
                     "@oncyber/kit-look",
                     "@oncyber/game-ui",
+                    "@oncyber/kit-models",
                     "@oncyber/figure",
                     // Finds its wasm beside its own modules, which the dev
                     // server's pre-bundle would move away from it.
@@ -190,7 +198,7 @@ export function oncyberGame(extra = {}) {
                 // from it; kept out of the build (keepMaps).
                 sourcemap: "hidden",
             },
-            plugins: [keepMaps()],
+            plugins: [keepMaps(), ...(models ? [lightModels()] : [])],
         },
         { ...extra, resolve: resolveExtra }
     );

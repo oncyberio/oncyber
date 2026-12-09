@@ -6,7 +6,9 @@ order: 5.5
 
 # Building a game for Oncyber
 
-> For a coding agent asked to make a game. A game is free web code (any
+> For a coding agent asked to make a game, or any interactive 3D
+> experience for Oncyber (a social place, a show, a toy: all of them are
+> "games" here and publish the same way). A game is free web code (any
 > renderer, plain three.js in the examples) that runs in a sandboxed frame
 > inside Oncyber. This page says what a game must do, what is optional, and
 > which helper does each thing, so the game fits Oncyber: visitors arrive
@@ -54,7 +56,7 @@ command this page or the tool itself names runs as written.
 ```sh
 npx oncyber@latest new <id> --name "Game Name"  # a working starter game in ./<id>
 cd <id> && npm install
-npm install --save-dev playwright && npx playwright install chromium   # once: the check's browser
+npm install --save-dev playwright   # once: the check's browser (`npx playwright install chromium` only if no Chromium is on the machine)
 npx oncyber docs                 # this page; `npx oncyber docs party` prints docs/games/party.md
 npx oncyber dev                  # the game alone, on a local port
 npx oncyber look src/world.js createLantern   # one thing you shaped, alone: six views and its numbers
@@ -156,7 +158,7 @@ Know before you start:
 | Chat and voice       | Never build your own. No `getUserMedia`, no `RTCPeerConnection`, no chat box.                                                                                                                                                                                                                      | `docs/games/voice-chat.md`          |
 | A party statement    | `game.json` → `party` says what a party of 1 to 8 is offered and what late, dropped and extra players get. A solo option at every size. A solo-only game states that; it still needs the statement.                                                                                                | `docs/games/party.md`               |
 | A bot                | `scenario.json` and `bot.json` play the game with nobody at the keyboard, reading `inspect()`.                                                                                                                                                                                                     | `docs/games/good-game.md` rule 5    |
-| Credits              | Every bundled file that is not yours has an author and a licence; original and procedural assets need nothing.                                                                                                                                                                                     | `docs/games/credits.md`             |
+| Credits              | Every bundled file is in `game.json` → `credits`: someone else's with its author and licence, one you made (a model you generated) as `{ "origin": "own", "files": [...] }`. Things drawn in code need nothing.                                                                                    | `docs/games/credits.md`             |
 
 Every message kind, who sends it and the file on each side that handles it
 is one list: `games/runtime/messages.json`. A game never posts a kind that
@@ -243,6 +245,12 @@ page.on("revealed", () => kit.arrival.enter()); // stand up
 kit.update(seconds, camera); // every frame
 ```
 
+-   Others see you move because the host sends your pose to the page each
+    frame: `page.pose(kit.pose(position, heading))` (in the starter,
+    `bridge.pose` in `src/host.js`); `page.on("peers")` brings theirs.
+-   `oncyber dev` and the check have no account, so they draw stand-ins,
+    not real avatars. Real ones show on the published game's page
+    (`<site>/games/<id>`, or a live draft there).
 -   Avatars load only through `services.avatar()`, so only ones the page
     vouches for. Declare the avatar host in `network`
     (`cyber.mypinata.cloud`).
@@ -274,13 +282,14 @@ Page: `docs/games/avatar-kit.md`.
 
 ### Animations
 
--   The kit plays the lobby's idle, walk, run, jump and wave, and lobby
-    emotes with `kit.emote("<name>")`, from clip files under
-    `games/kits/avatar/motion/`.
--   **Those clip files have no recorded licence yet**, so the package does
-    not carry them: a game made with `oncyber new` generates its clips in
-    code, as the starter's `src/motion.js` does
-    (`games/lantern-tag/src/motion.js`). In the repository, bundling them
+-   The kit plays idle, walk, run, jump and wave on any Oncyber avatar.
+    A game made with `oncyber new` gets them from the starter's
+    `src/motion.js` (`games/lantern-tag/src/motion.js`), which makes
+    those clips in code: keep it and pass it as the kit's `motion`.
+-   The lobby's own clip files and its emotes (`kit.emote("<name>")`) are
+    not in the package: their files have no recorded licence yet. Outside
+    the repository `kit.emote()` plays nothing; give your game its own
+    gestures in code instead (below). In the repository, bundling them
     needs an exception in `games/licenses.json`, which is a person's
     decision, not yours.
 -   The kit cannot play a game's own clip files on its rig. For a game
@@ -619,8 +628,9 @@ the two warnings).
 ## The world: shape it in code, and look at it
 
 A game's things are three.js code: one function for each thing, which
-builds it and returns it. That is the whole pipeline: no modelling tool,
-nothing to download, and a change is one edit. What code does not give is
+builds it and returns it. That is the whole pipeline for most things: no
+modelling tool, nothing to download, and a change is one edit (a model
+file of your own works too: "Your own model files" below). What code does not give is
 a view of what it made. So look, each time a shape changes:
 
 ```sh
@@ -673,6 +683,45 @@ Page: `docs/games/shapes.md` (the conventions, every line and note, the
 flags, and the shapes worth knowing: lathe, extrude, tube, merge,
 instances).
 
+### Your own model files
+
+A thing made elsewhere (a scan, a generated model, an exported scene) is a
+`.glb` in `public/` and is loaded through the host, never fetched by the
+game:
+
+1. Put it in `public/models/<name>.glb`. List `"models/<name>.glb"` in
+   `game.json` → `runtime.assets` and add `"assets"` to
+   `runtime.capabilities`.
+2. Credit it: `{ "origin": "own", "files": ["models/<name>.glb"] }` in
+   `credits` if you made it, else its author and licence.
+3. Load it with the models kit, once the renderer exists:
+
+```js
+import { createModelLoader } from "@oncyber/kit-models";
+
+const models = createModelLoader(renderer); // in prepare()
+const bytes = await services.asset("models/fountain.glb", signal);
+const { scene: fountain } = await models.parse(bytes);
+world.add(fountain);
+models.dispose(); // in dispose()
+```
+
+-   **The build makes it light.** `oncyber build` (so `check` and
+    `publish` too) rewrites every `.glb`/`.gltf` in the build in place:
+    textures become KTX2 (colours ETC1S, normal maps UASTC), meshes are
+    merged, quantized and compressed with meshopt. It prints a line per
+    model (`models: models/fountain.glb 139 KB -> 24 KB (1 texture to
+KTX2, meshes compressed)`). Only the models kit (or a GLTFLoader with
+    the same KTX2 loader and meshopt decoder) can read the result.
+-   Export models uncompressed: Draco is kept as it is, unconverted.
+    Textures over 4096 on a side get a warning.
+-   The starter's `src/host.js` already answers `services.asset()` from
+    the build; the runtime refuses a path not in `runtime.assets`.
+-   `npx oncyber look public/models/<name>.glb` shows it before you
+    place it.
+
+Page: `docs/games/models.md`.
+
 ## Make it good, not only correct
 
 The checks prove a game works. They do not look at it. Before calling a game
@@ -714,7 +763,7 @@ pnpm games:score lantern-tag             # each stage, pass or fail
     claim it with `oncyber link <id> <slug>`. Use relative URLs
     (`base: "./"`): a release is loaded from an address of its own.
 -   A build made here is not committed (`.gitignore`). It can still fall
-    behind its source: `games/<id>/build.json` records what it was built
+    behind its source: the `build.json` beside it records what it was built
     from, and `pnpm games:test` fails when the runtime, a kit the game
     uses or the game's own files changed after a build that is on your
     disk (`scripts/games/build-record.mjs`). Run

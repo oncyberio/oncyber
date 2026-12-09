@@ -73,7 +73,7 @@ kit.self.motion = { speed }; // or { air: true }, { wave: true }
 kit.update(seconds, camera);
 
 kit.emote("HIPHOP"); // a lobby emote; kit.emote("") ends it
-postPose(kit.pose(position, heading)); // others see the motion and the emote
+page.pose(kit.pose(position, heading)); // from the host, each frame: others see you move
 inspect: () => ({ ...kit.inspect() /* , the game's own facts */ });
 ```
 

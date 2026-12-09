@@ -47,6 +47,10 @@ export default defineConfig({
                 replacement: resolve("../kits/ui/src/index.ts"),
             },
             {
+                find: /^@oncyber\/kit-models$/,
+                replacement: resolve("../kits/models/src/index.js"),
+            },
+            {
                 find: /^@oncyber\/avatar-kit\/page$/,
                 replacement: `${avatarKit}/src/page.ts`,
             },

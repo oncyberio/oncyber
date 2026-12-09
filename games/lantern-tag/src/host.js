@@ -193,6 +193,17 @@ async function avatar(ref, signal) {
     return response.arrayBuffer();
 }
 
+// The game's own files, the paths in game.json → runtime.assets (the
+// runtime refuses any other), from the build beside this page: Vite copies
+// public/ to the build's root, so public/models/thing.glb is
+// "models/thing.glb". The game turns the bytes into a model with
+// @oncyber/kit-models (docs/games/models.md).
+async function asset(path, signal) {
+    const response = await fetch(new URL(path, document.baseURI), { signal });
+    if (!response.ok) throw new Error(`ASSET_HTTP_${response.status}`);
+    return response.arrayBuffer();
+}
+
 /** Standalone (vite dev) only: `?arrive` and `?party=3` stand in for a lobby trip. */
 function standInEnter() {
     const count = Number(params.get("party"));
@@ -270,7 +281,7 @@ async function start() {
         graphics,
         services: {
             identity,
-            asset: () => Promise.reject(new Error("NO_ASSETS")),
+            asset,
             call,
             avatar,
         },

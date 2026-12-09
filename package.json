@@ -33,7 +33,7 @@
         "games:release:test": "node --experimental-strip-types --test scripts/games/releases/test/*.test.mjs",
         "games:look:test": "npm ci --prefix games/lantern-tag --no-audit --no-fund && node --test scripts/games/test/e2e/look.test.mjs",
         "games:physics:test": "npm ci --prefix games/kits/physics --no-audit --no-fund && npm test --prefix games/kits/physics",
-        "games:cli:test": "node --experimental-strip-types --test games/cli/test/*.test.mjs",
+        "games:cli:test": "npm ci --prefix games/cli --no-audit --no-fund && node --experimental-strip-types --test games/cli/test/*.test.mjs",
         "prepare": "husky install"
     },
     "repository": {

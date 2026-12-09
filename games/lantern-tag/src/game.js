@@ -6,9 +6,7 @@
 // presses is the interface (ui.js): the game tells it what is true and
 // never touches the page itself.
 import * as THREE from "three";
-import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
-import basisScript from "three/addons/libs/basis/basis_transcoder.js?url";
-import basisWasm from "three/addons/libs/basis/basis_transcoder.wasm?url";
+import { createKTX2Loader } from "@oncyber/kit-models";
 import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
 import {
     GAMEPAD,
@@ -678,20 +676,9 @@ export default function createGame(context) {
             motion: async () => createMotion(),
             // Oncyber avatars may carry compressed textures.
             load: (bytes) => {
-                if (!ktx) {
-                    const manager = new THREE.LoadingManager();
-                    manager.setURLModifier((resource) =>
-                        resource.endsWith("basis_transcoder.js")
-                            ? basisScript
-                            : resource.endsWith("basis_transcoder.wasm")
-                            ? basisWasm
-                            : resource
-                    );
-                    ktx = new KTX2Loader(manager)
-                        .setTranscoderPath("/")
-                        .setWorkerLimit(1);
-                    ktx.detectSupport(renderer);
-                }
+                // The same loader reads your own models' KTX2 textures:
+                // createModelLoader(renderer) in @oncyber/kit-models.
+                ktx ??= createKTX2Loader(renderer);
                 return loadVRM(bytes, { ktx2: ktx });
             },
             height: HEIGHT,

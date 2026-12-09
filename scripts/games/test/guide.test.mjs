@@ -80,6 +80,8 @@ test("every import the guide shows resolves in the SDK", () => {
                 ? `games/kits/physics/src/${sub ?? "index"}.ts`
                 : pkg === "kit-look"
                 ? `games/kits/look/src/${sub ?? "index"}.ts`
+                : pkg === "kit-models"
+                ? `games/kits/models/src/${sub ?? "index"}.js`
                 : pkg === "game-ui"
                 ? kit("games/kits/ui", sub)
                 : null;
