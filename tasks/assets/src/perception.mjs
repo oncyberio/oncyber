@@ -186,7 +186,7 @@ export function orientNormals(normals, depth, width, height, fovDeg = 60) {
         d.field,
         d.width,
         d.height,
-        focalFor(d.width, fovDeg),
+        focalFor(d.width, fovDeg)
     );
     let best = null;
     for (const signs of SIGNS) {
@@ -265,7 +265,7 @@ export function calibrate(normals, depth, width, height, options = {}) {
         const moved = d.field.map((v) => Math.max(0.01, v + shift));
         return meanAngle(
             n.field,
-            depthNormals(moved, d.width, d.height, focalFor(d.width, fov)),
+            depthNormals(moved, d.width, d.height, focalFor(d.width, fov))
         );
     };
     let best = { fov: fovs[0], shift: shifts[0], error: Infinity };
@@ -480,7 +480,7 @@ export function reconstruct(depthImage, normalImage, options = {}) {
     for (let i = 0; i < confidence.length; i++)
         confidence[i] = decoded.off[i] < 0.08 ? 1 : 0.1;
     const raw = decoded.depth.map((d) =>
-        Number.isFinite(d) && d < (options.far ?? 60) ? d : NaN,
+        Number.isFinite(d) && d < (options.far ?? 60) ? d : NaN
     );
     let normals = null;
     let orientation = null;
@@ -533,7 +533,7 @@ export function reconstruct(depthImage, normalImage, options = {}) {
                 width,
                 height,
                 focalFor(width, cal.fov),
-                { ...options, confidence },
+                { ...options, confidence }
             );
             depth = solved.depth;
             breaks = solved.breaks;

@@ -93,7 +93,7 @@ export function syntheticRoom({
             const stored = [nc[0], -nc[1], -nc[2]];
             for (let k = 0; k < 3; k++)
                 normalImage[i * 3 + k] = Math.round(
-                    (stored[k] * 0.5 + 0.5) * 255,
+                    (stored[k] * 0.5 + 0.5) * 255
                 );
         }
     }

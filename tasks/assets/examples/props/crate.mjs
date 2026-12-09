@@ -40,7 +40,7 @@ export default ({ box, join, at }) => {
                     sx * (h + d / 2),
                     h,
                     sz * (h - f / 2),
-                ]),
+                ])
             );
         }
     for (const sy of [0, 1])
@@ -48,7 +48,7 @@ export default ({ box, join, at }) => {
             const y = sy ? S - f / 2 : f / 2;
             parts.push(
                 at(box([S, f, d], { bevel: 0.006 }), [0, y, s * (h + d / 2)]),
-                at(box([d, f, S], { bevel: 0.006 }), [s * (h + d / 2), y, 0]),
+                at(box([d, f, S], { bevel: 0.006 }), [s * (h + d / 2), y, 0])
             );
         }
     // Diagonal braces on the four sides.
@@ -58,13 +58,13 @@ export default ({ box, join, at }) => {
             at(
                 box([brace, f, d], { bevel: 0.006 }),
                 [0, h, s * (h + d / 2)],
-                [0, 0, 45],
+                [0, 0, 45]
             ),
             at(
                 box([d, f, brace], { bevel: 0.006 }),
                 [s * (h + d / 2), h, 0],
-                [45, 0, 0],
-            ),
+                [45, 0, 0]
+            )
         );
     }
     return join(...parts);

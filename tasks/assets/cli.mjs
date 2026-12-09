@@ -69,7 +69,7 @@ async function main() {
                 resolution: values.resolution,
                 level: !values["no-level"],
             },
-            log,
+            log
         );
         if (values.ktx2)
             report.ktx2 = await compress(report.glb, { size: 2048 });
@@ -91,7 +91,7 @@ async function main() {
             report.room.preview = (
                 await preview(
                     report.room.glb,
-                    report.room.glb.replace(/\.glb$/, ".views.jpg"),
+                    report.room.glb.replace(/\.glb$/, ".views.jpg")
                 )
             ).out;
         else if (values.preview)
@@ -99,7 +99,7 @@ async function main() {
                 await preview(
                     report.kit,
                     report.kit.replace(/\.glb$/, ".views.jpg"),
-                    { mode: "object" },
+                    { mode: "object" }
                 )
             ).out;
         console.log(JSON.stringify(report, null, 2));
@@ -108,7 +108,7 @@ async function main() {
         console.log(
             await compress(target, {
                 size: values.size ? Number(values.size) : 2048,
-            }),
+            })
         );
     } else if (command === "preview") {
         if (!target) throw new Error("give a .glb");
@@ -119,10 +119,10 @@ async function main() {
                     mode: values.object
                         ? "object"
                         : values.around
-                          ? "around"
-                          : "inside",
+                        ? "around"
+                        : "inside",
                 })
-            ).out,
+            ).out
         );
     } else {
         console.log(USAGE);
@@ -134,7 +134,7 @@ main().catch((error) => {
     console.error(
         error instanceof GenerationProblem
             ? error.message
-            : error.stack || error,
+            : error.stack || error
     );
     process.exitCode = 1;
 });

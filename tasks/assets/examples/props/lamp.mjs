@@ -1,52 +1,53 @@
-// A wall lamp: round back plate, an arm out from the wall, and a
-// cone shade hanging from it. The back plate sits on z = 0, the lamp
-// reaches toward +z.
-export default ({ lathe, cylinder, box, join, at }) => {
+// A wall lamp: a round back plate, a gooseneck arm out from the wall, a
+// cone shade hanging from it and a glowing bulb inside. The back plate
+// sits on z = 0, the lamp reaches toward +z.
+export default ({ lathe, tube, ball, glow, join, at }) => {
+    // Turned profiles are [radius, y]; the plate is turned to face +z.
     const plate = at(
-        lathe(
-            [
-                [0, 0],
-                [0.07, 0],
-                [0.075, 0.01],
-                [0.06, 0.025],
-                [0, 0.025],
-            ],
-            24,
-        ),
+        lathe([
+            [0, 0],
+            [0.075, 0],
+            [0.08, 0.006],
+            [0.08, 0.014],
+            [0.07, 0.022],
+            [0.03, 0.026],
+            [0.024, 0.05],
+            [0, 0.05],
+        ]),
         [0, 0, 0],
-        [90, 0, 0],
+        [90, 0, 0]
     );
-    const arm = at(cylinder(0.012, 0.3, 12), [0, 0, 0.15], [90, 0, 0]);
-    const elbow = at(box([0.04, 0.04, 0.04], { bevel: 0.006 }), [0, 0, 0.3]);
-    const drop = at(cylinder(0.008, 0.08, 10), [0, -0.04, 0.3]);
-    // Open cone, with a lip, both sides drawn.
+    const arm = tube(
+        [
+            [0, 0, 0.04],
+            [0, 0.01, 0.14],
+            [0, 0.07, 0.25],
+            [0, 0.08, 0.31],
+            [0, 0.04, 0.35],
+            [0, -0.01, 0.35],
+        ],
+        0.011
+    );
+    // The shade, outside then back up the inside, so it has thickness.
     const shade = at(
         lathe(
             [
-                [0.03, 0],
-                [0.035, -0.005],
-                [0.12, -0.13],
-                [0.13, -0.14],
-                [0.125, -0.145],
-                [0.115, -0.135],
-                [0.03, -0.01],
+                [0, 0.032],
+                [0.02, 0.032],
+                [0.024, 0.028],
+                [0.026, 0.0],
+                [0.04, -0.012],
+                [0.135, -0.13],
+                [0.142, -0.133],
+                [0.142, -0.139],
+                [0.134, -0.139],
+                [0.038, -0.02],
+                [0, -0.02],
             ],
-            24,
+            48
         ),
-        [0, -0.07, 0.3],
+        [0, -0.03, 0.35]
     );
-    const bulb = at(
-        lathe(
-            [
-                [0, 0],
-                [0.03, -0.02],
-                [0.035, -0.06],
-                [0.02, -0.09],
-                [0, -0.095],
-            ],
-            16,
-        ),
-        [0, -0.09, 0.3],
-    );
-    return join(plate, arm, elbow, drop, shade, bulb);
+    const bulb = glow(at(ball(0.032), [0, -0.105, 0.35]), [1, 0.82, 0.55], 6);
+    return join(plate, arm, shade, bulb);
 };

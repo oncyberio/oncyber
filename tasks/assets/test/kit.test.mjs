@@ -49,7 +49,7 @@ test("the example kit builds offline: kit, room and report", async () => {
 test("a three.js script piece: slots cut through a plate", async () => {
     const { scriptGeometry } = await import("../src/model.mjs");
     const { positions } = await scriptGeometry(
-        new URL("../examples/pieces/vent.mjs", import.meta.url).pathname,
+        new URL("../examples/pieces/vent.mjs", import.meta.url).pathname
     );
     const faces = islands(positions);
     // Front, back, 18 bevel faces, and four walls in each of seven slots.
@@ -57,6 +57,36 @@ test("a three.js script piece: slots cut through a plate", async () => {
     const { min, max } = bounds(positions);
     assert.deepEqual(
         max.map((v, k) => Number((v - min[k]).toFixed(3))),
-        [1.2, 0.6, 0.1],
+        [1.2, 0.6, 0.1]
     );
+});
+
+test("a round part is one wrapped strip, shaded smooth, and a glow is split off", async () => {
+    const { helpers, flatten } = await import("../src/model.mjs");
+    const { shadedNormals } = await import("../src/hotspot.mjs");
+    const g = flatten(helpers.cylinder(0.1, 0.5, 24));
+    const positions = Float32Array.from(g.attributes.position.array);
+    const smooth = Float32Array.from(g.attributes.smooth.array);
+    const { islands: faces } = hotspotUvs(positions, {
+        smooth,
+        sourceUvs: Float32Array.from(g.attributes.uv.array),
+    });
+    // The side as one piece, and the two caps.
+    assert.equal(faces.length, 3);
+    const side = faces.find((f) => f.wrapped);
+    assert.ok(Math.abs(side.size[0] - 2 * Math.PI * 0.1) < 0.02, side.size);
+    assert.equal(side.size[1], 0.5);
+    // On the side, a vertex normal points straight out from the axis.
+    const normals = shadedNormals(positions, smooth);
+    for (let i = 0; i < positions.length / 3; i++) {
+        if (Math.abs(normals[i * 3 + 1]) > 0.5) continue;
+        const r = Math.hypot(positions[i * 3], positions[i * 3 + 2]);
+        const d =
+            (normals[i * 3] * positions[i * 3] +
+                normals[i * 3 + 2] * positions[i * 3 + 2]) /
+            r;
+        assert.ok(d > 0.999, String(d));
+    }
+    const lit = flatten(helpers.glow(helpers.ball(0.03), [1, 0.8, 0.5], 4));
+    assert.equal(lit.attributes.glow.array[0], 4);
 });

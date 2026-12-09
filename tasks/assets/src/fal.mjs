@@ -14,7 +14,7 @@ function key() {
     const k = process.env.FAL_KEY;
     if (!k)
         throw new GenerationProblem(
-            "FAL_KEY is not set: the image models need a key in the environment",
+            "FAL_KEY is not set: the image models need a key in the environment"
         );
     return k;
 }
@@ -34,7 +34,7 @@ async function call(url, init = {}) {
         throw new GenerationProblem(
             `could not reach ${new URL(url).host} (${
                 error.cause?.code || error.message
-            }); ` + "is the host allowed on this network?",
+            }); ` + "is the host allowed on this network?"
         );
     }
     const text = await res.text();
@@ -42,8 +42,8 @@ async function call(url, init = {}) {
         throw new GenerationProblem(
             `${new URL(url).pathname} answered ${res.status}: ${text.slice(
                 0,
-                400,
-            )}`,
+                400
+            )}`
         );
     return text ? JSON.parse(text) : null;
 }
@@ -86,19 +86,19 @@ export async function run(endpoint, input, { timeout = 360_000, log } = {}) {
         if (status.status === "COMPLETED") break;
         if (status.status === "FAILED" || status.error)
             throw new GenerationProblem(
-                `${endpoint} failed: ${JSON.stringify(status).slice(0, 400)}`,
+                `${endpoint} failed: ${JSON.stringify(status).slice(0, 400)}`
             );
         if (Date.now() - started > timeout)
             throw new GenerationProblem(
                 `${endpoint} still running after ${timeout / 1000} s (${
                     job.request_id
-                })`,
+                })`
             );
         await new Promise((r) => setTimeout(r, 2000));
     }
     const out = await call(job.response_url);
     log?.(
-        `${endpoint} done in ${((Date.now() - started) / 1000).toFixed(0)} s`,
+        `${endpoint} done in ${((Date.now() - started) / 1000).toFixed(0)} s`
     );
     return { ...out, requestId: job.request_id };
 }
@@ -115,7 +115,7 @@ export async function download(url) {
         throw new GenerationProblem(
             `could not download from ${new URL(url).host} (${
                 error.cause?.code || error.message
-            }); ` + "is the host allowed on this network?",
+            }); ` + "is the host allowed on this network?"
         );
     }
     if (!res.ok)

@@ -46,12 +46,12 @@ window.view = (from, to, fov) => {
   renderer.render(scene, camera);
   return document.getElementById("c").toDataURL("image/png");
 };
-// One thing on its own: softer fill so albedo reads true (about 1:1 on a
-// face toward the light), one key light for shape.
+// One thing on its own: light mostly from the surroundings, so metal has
+// something to reflect, and one key light for shape.
 window.studio = () => {
-  scene.environmentIntensity = 0.45;
-  hemi.intensity = 0.15;
-  sun.intensity = 1.6;
+  scene.environmentIntensity = 0.9;
+  hemi.intensity = 0;
+  sun.intensity = 1.1;
   sun.position.set(2, 5, 3);
 };
 window.ready = true;
@@ -93,7 +93,7 @@ function views(mode, box) {
             ["front, three quarters", 35, 20],
             ["side", 90, 8],
             ["back, three quarters", 215, 25],
-            ["close, from low", 20, -5],
+            ["close, from below", 20, -35],
         ].map(([label, yaw, pitch], i) => ({
             label,
             from:
@@ -174,8 +174,8 @@ export async function preview(glb, out, options = {}) {
             .catch(() => {
                 throw new Error(
                     `the preview page did not load the model: ${errors.join(
-                        "; ",
-                    )}`,
+                        "; "
+                    )}`
                 );
             });
         const box = await page.evaluate(() => window.box);
@@ -184,20 +184,20 @@ export async function preview(glb, out, options = {}) {
         for (const v of options.views ?? views(mode, box)) {
             const data = await page.evaluate(
                 ([f, t, fov]) => window.view(f, t, fov),
-                [v.from, v.to, v.fov],
+                [v.from, v.to, v.fov]
             );
             const label = Buffer.from(
                 `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640"><rect x="10" y="10" width="${
                     v.label.length * 9 + 20
                 }" height="28" fill="rgba(0,0,0,0.6)"/><text x="20" y="30" font-family="sans-serif" font-size="16" fill="white">${
                     v.label
-                }</text></svg>`,
+                }</text></svg>`
             );
             shots.push(
                 await sharp(Buffer.from(data.split(",")[1], "base64"))
                     .composite([{ input: label }])
                     .png()
-                    .toBuffer(),
+                    .toBuffer()
             );
         }
         await sharp({
@@ -213,7 +213,7 @@ export async function preview(glb, out, options = {}) {
                     input,
                     left: (i % 2) * 960,
                     top: Math.floor(i / 2) * 640,
-                })),
+                }))
             )
             .jpeg({ quality: 88 })
             .toFile(out);

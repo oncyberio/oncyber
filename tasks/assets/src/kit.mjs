@@ -36,11 +36,11 @@ import {
     writeGlb,
 } from "./glb.mjs";
 import {
-    flatNormals,
     hotspotUvs,
     islands,
     layoutSvg,
     random,
+    shadedNormals,
 } from "./hotspot.mjs";
 import { bounds } from "./mesh.mjs";
 import { scriptGeometry } from "./model.mjs";
@@ -64,7 +64,7 @@ export async function glbTriangles(path) {
                 out.push(
                     m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
                     m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
-                    m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14],
+                    m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14]
                 );
             }
         }
@@ -88,25 +88,77 @@ function placed(positions, at = [0, 0, 0], turn = 0) {
     return out;
 }
 
-/** Pieces with their geometry, hotspot UVs and flat normals. */
+/**
+ * Splits a piece's triangles into the surface that takes the kit's
+ * material and its glowing parts, one per colour.
+ */
+function splitGlow(geometry) {
+    const { positions, glow } = geometry;
+    const count = positions.length / 9;
+    const keep = [];
+    const glows = new Map();
+    for (let t = 0; t < count; t++) {
+        const c = glow ? Array.from(glow.subarray(t * 9, t * 9 + 3)) : null;
+        if (!c || !(Math.max(...c) > 0)) {
+            keep.push(t);
+            continue;
+        }
+        const key = c.map((v) => v.toFixed(3)).join(",");
+        if (!glows.has(key)) glows.set(key, { color: c, triangles: [] });
+        glows.get(key).triangles.push(t);
+    }
+    const take = (array, size, triangles) => {
+        if (!array) return null;
+        const out = new Float32Array(triangles.length * 3 * size);
+        triangles.forEach((t, n) =>
+            out.set(
+                array.subarray(t * 3 * size, (t + 1) * 3 * size),
+                n * 3 * size
+            )
+        );
+        return out;
+    };
+    const part = (triangles) => ({
+        positions: take(positions, 3, triangles),
+        smooth: take(geometry.smooth, 1, triangles),
+        sourceUvs: take(geometry.sourceUvs, 2, triangles),
+    });
+    return {
+        surface: part(keep),
+        glows: [...glows.values()].map((g) => ({
+            color: g.color,
+            ...part(g.triangles),
+        })),
+    };
+}
+
+/** Pieces with their geometry, hotspot UVs and normals, and glowing parts. */
 export async function buildPieces(spec, { base = ".", seed = 1 } = {}) {
     const pieces = new Map();
     for (const [i, p] of spec.pieces.entries()) {
         const geometry = p.script
             ? await scriptGeometry(resolve(base, p.script))
             : p.glb
-              ? await glbTriangles(resolve(base, p.glb))
-              : pieceGeometry(p);
-        const { uvs, islands: faces } = hotspotUvs(geometry.positions, {
+            ? await glbTriangles(resolve(base, p.glb))
+            : pieceGeometry(p);
+        const { surface, glows } = splitGlow(geometry);
+        const { uvs, islands: faces } = hotspotUvs(surface.positions, {
             seed: seed + i * 101,
             texelsPerMeter: spec.texelsPerMeter ?? 256,
+            smooth: surface.smooth,
+            sourceUvs: surface.sourceUvs,
         });
         pieces.set(p.id, {
             id: p.id,
-            positions: geometry.positions,
-            normals: flatNormals(geometry.positions),
+            positions: surface.positions,
+            normals: shadedNormals(surface.positions, surface.smooth),
             uvs,
             faces,
+            glows: glows.map((g) => ({
+                color: g.color,
+                positions: g.positions,
+                normals: shadedNormals(g.positions, g.smooth),
+            })),
         });
     }
     return pieces;
@@ -114,23 +166,65 @@ export async function buildPieces(spec, { base = ".", seed = 1 } = {}) {
 
 const sequential = (n) => Uint32Array.from({ length: n }, (_, i) => i);
 
-/** The room's pieces baked into one mesh (one draw call). */
+/**
+ * The room's pieces baked into one mesh (one draw call), and their glowing
+ * parts gathered by colour.
+ */
 export function assemble(spec, pieces) {
     const positions = [];
+    const normals = [];
     const uvs = [];
+    const glows = new Map();
     for (const [k, entry] of (spec.room ?? []).entries()) {
         const piece = pieces.get(entry.piece);
         if (!piece) throw new Error(`room[${k}]: no piece "${entry.piece}"`);
         positions.push(...placed(piece.positions, entry.at, entry.turn));
+        normals.push(...placed(piece.normals, [0, 0, 0], entry.turn));
         uvs.push(...piece.uvs);
+        for (const g of piece.glows ?? []) {
+            const key = g.color.map((v) => v.toFixed(3)).join(",");
+            if (!glows.has(key))
+                glows.set(key, { color: g.color, positions: [], normals: [] });
+            const into = glows.get(key);
+            into.positions.push(...placed(g.positions, entry.at, entry.turn));
+            into.normals.push(...placed(g.normals, [0, 0, 0], entry.turn));
+        }
     }
     const p = Float32Array.from(positions);
     return {
         positions: p,
-        normals: flatNormals(p),
+        normals: Float32Array.from(normals),
         uvs: Float32Array.from(uvs),
         indices: sequential(p.length / 3),
+        glows: [...glows.values()],
     };
+}
+
+/** Mesh nodes for glowing parts, one material per colour. */
+function glowNodes(doc, name, glows, materials) {
+    return glows.map((g, n) => {
+        const key = g.color.map((v) => v.toFixed(3)).join(",");
+        if (!materials.has(key))
+            materials.set(
+                key,
+                material(
+                    doc,
+                    `glow-${materials.size}`,
+                    {},
+                    { color: [0, 0, 0, 1], emissive: g.color, roughness: 0.4 }
+                )
+            );
+        return meshNode(
+            doc,
+            `${name}-glow${n ? `-${n}` : ""}`,
+            {
+                positions: g.positions,
+                normals: g.normals,
+                indices: sequential(g.positions.length / 3),
+            },
+            materials.get(key)
+        );
+    });
 }
 
 /**
@@ -142,7 +236,7 @@ export function assemble(spec, pieces) {
 export function placeDecals(room, decal, seed) {
     const rnd = random(seed);
     const faces = islands(room.positions).filter((f) =>
-        decal.on === "floor" ? f.normal[1] > 0.9 : Math.abs(f.normal[1]) < 0.3,
+        decal.on === "floor" ? f.normal[1] > 0.9 : Math.abs(f.normal[1]) < 0.3
     );
     const centre = bounds(room.positions);
     const mid = centre.min.map((v, k) => (v + centre.max[k]) / 2);
@@ -159,10 +253,10 @@ export function placeDecals(room, decal, seed) {
                         room.positions[i + 1],
                         room.positions[i + 2],
                     ];
-                }),
+                })
             );
             const c = [0, 1, 2].map(
-                (k) => pts.reduce((s, p) => s + p[k], 0) / pts.length,
+                (k) => pts.reduce((s, p) => s + p[k], 0) / pts.length
             );
             const toMid = [mid[0] - c[0], 0, mid[2] - c[2]];
             const inward =
@@ -246,7 +340,7 @@ function quadGeometry(quads) {
 export async function placeholderAtlas(out, size = 512) {
     await mkdir(out, { recursive: true });
     const layout = await sharp(
-        Buffer.from(layoutSvg(size, Math.max(2, size / 170))),
+        Buffer.from(layoutSvg(size, Math.max(2, size / 170)))
     )
         .png()
         .toBuffer();
@@ -262,7 +356,7 @@ export async function placeholderAtlas(out, size = 512) {
             },
         })
             .png()
-            .toBuffer(),
+            .toBuffer()
     );
     await writeFile(
         join(out, "orm.png"),
@@ -275,7 +369,7 @@ export async function placeholderAtlas(out, size = 512) {
             },
         })
             .png()
-            .toBuffer(),
+            .toBuffer()
     );
 }
 
@@ -287,7 +381,7 @@ export async function placeholderAtlas(out, size = 512) {
  */
 export async function runKit(
     specPath,
-    { out, generate = true, seed = 1, resolution = "2K", log = () => {} },
+    { out, generate = true, seed = 1, resolution = "2K", log = () => {} }
 ) {
     const spec = JSON.parse(await readFile(specPath, "utf8"));
     const base = dirname(resolve(specPath));
@@ -345,6 +439,7 @@ export async function runKit(
     });
     // kit.glb: the pieces side by side along x, a metre apart.
     const nodes = [];
+    const glowMats = new Map();
     let x = 0;
     for (const piece of pieces.values()) {
         const b = bounds(piece.positions);
@@ -353,9 +448,11 @@ export async function runKit(
             doc,
             piece.id,
             { ...piece, indices: sequential(piece.positions.length / 3) },
-            kitMaterial,
+            kitMaterial
         ).setTranslation([shift, -b.min[1], 0]);
         nodes.push(node);
+        for (const glow of glowNodes(doc, piece.id, piece.glows, glowMats))
+            nodes.push(glow.setTranslation([shift, -b.min[1], 0]));
         x += b.size[0] + 1;
     }
     scene(doc, nodes, "kit");
@@ -368,7 +465,7 @@ export async function runKit(
             size: bounds(p.positions).size.map((v) => Number(v.toFixed(3))),
             faces: p.faces.length,
             mostStretched: Math.max(
-                ...p.faces.map((f) => Math.max(f.stretch, 1 / f.stretch)),
+                ...p.faces.map((f) => Math.max(f.stretch, 1 / f.stretch))
             ),
         })),
     };
@@ -379,7 +476,7 @@ export async function runKit(
                 roomDoc,
                 file,
                 await readFile(join(maps, file)),
-                "image/png",
+                "image/png"
             );
         const roomMat = material(roomDoc, spec.name ?? "kit", {
             baseColor: await rtex("basecolor.png"),
@@ -387,7 +484,11 @@ export async function runKit(
             orm: await rtex("orm.png"),
         });
         const room = assemble(spec, pieces);
-        const roomNodes = [meshNode(roomDoc, "room", room, roomMat)];
+        const roomNodes = [
+            meshNode(roomDoc, "room", room, roomMat),
+            ...glowNodes(roomDoc, "room", room.glows, new Map()),
+        ];
+        const before = roomNodes.length;
         for (const { decal, file, index } of decalFiles) {
             const quads = placeDecals(room, decal, seed + 7 * (index + 1));
             if (!quads.length) continue;
@@ -398,7 +499,7 @@ export async function runKit(
                 {
                     alpha: true,
                     roughness: 0.9,
-                },
+                }
             );
             void file;
             roomNodes.push(
@@ -406,8 +507,8 @@ export async function runKit(
                     roomDoc,
                     `decal-${index}`,
                     quadGeometry(quads),
-                    decalMat,
-                ),
+                    decalMat
+                )
             );
         }
         scene(roomDoc, roomNodes, "room");
@@ -416,7 +517,7 @@ export async function runKit(
             glb: join(out, "room.glb"),
             size: bounds(room.positions).size.map((v) => Number(v.toFixed(2))),
             ...counts(roomDoc),
-            decals: roomNodes.length - 1,
+            decals: roomNodes.length - before,
         };
     }
     await writeFile(join(out, "report.json"), JSON.stringify(report, null, 2));

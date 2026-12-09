@@ -2,7 +2,11 @@
 // glTF-Transform: meshes, PBR materials with their maps, decals, and the
 // shrink steps (weld, simplify, texture size) every asset goes through.
 import { Document, NodeIO } from "@gltf-transform/core";
-import { ALL_EXTENSIONS, KHRMaterialsUnlit } from "@gltf-transform/extensions";
+import {
+    ALL_EXTENSIONS,
+    KHRMaterialsEmissiveStrength,
+    KHRMaterialsUnlit,
+} from "@gltf-transform/extensions";
 import { prune, simplify, weld } from "@gltf-transform/functions";
 import { MeshoptSimplifier } from "meshoptimizer";
 
@@ -23,13 +27,16 @@ export function texture(doc, name, bytes, mimeType) {
 /**
  * A PBR material. `maps` may hold baseColor, normal, orm (occlusion in R,
  * roughness in G, metalness in B, glTF's packing), each a Texture.
+ * `options.emissive` [r, g, b] makes it glow (above 1 is brighter).
  */
 export function material(doc, name, maps = {}, options = {}) {
     const m = doc
         .createMaterial(name)
         .setBaseColorFactor(options.color ?? [1, 1, 1, 1])
         .setRoughnessFactor(options.roughness ?? 1)
-        .setMetallicFactor(options.metalness ?? 0)
+        // With a packed map, metalness comes from its blue channel: the
+        // factor multiplies it, so it must be 1 there.
+        .setMetallicFactor(options.metalness ?? (maps.orm ? 1 : 0))
         .setDoubleSided(Boolean(options.doubleSided));
     if (maps.baseColor) m.setBaseColorTexture(maps.baseColor);
     if (maps.normal) m.setNormalTexture(maps.normal);
@@ -38,6 +45,19 @@ export function material(doc, name, maps = {}, options = {}) {
         m.setMetallicRoughnessTexture(maps.orm);
     }
     if (options.alpha) m.setAlphaMode("BLEND");
+    if (options.emissive) {
+        // Colour up to 1, anything brighter as strength.
+        const peak = Math.max(...options.emissive, 1e-6);
+        const strength = Math.max(1, peak);
+        m.setEmissiveFactor(options.emissive.map((c) => c / strength));
+        if (strength > 1) {
+            const ext = doc.createExtension(KHRMaterialsEmissiveStrength);
+            m.setExtension(
+                "KHR_materials_emissive_strength",
+                ext.createEmissiveStrength().setEmissiveStrength(strength)
+            );
+        }
+    }
     if (options.unlit) {
         const unlit = doc.createExtension(KHRMaterialsUnlit);
         m.setExtension("KHR_materials_unlit", unlit.createUnlit());
@@ -55,7 +75,7 @@ export function meshNode(doc, name, geometry, mat) {
             .createAccessor()
             .setType("VEC3")
             .setArray(Float32Array.from(geometry.positions))
-            .setBuffer(buffer),
+            .setBuffer(buffer)
     );
     if (geometry.normals)
         prim.setAttribute(
@@ -64,7 +84,7 @@ export function meshNode(doc, name, geometry, mat) {
                 .createAccessor()
                 .setType("VEC3")
                 .setArray(Float32Array.from(geometry.normals))
-                .setBuffer(buffer),
+                .setBuffer(buffer)
         );
     if (geometry.uvs)
         prim.setAttribute(
@@ -73,7 +93,7 @@ export function meshNode(doc, name, geometry, mat) {
                 .createAccessor()
                 .setType("VEC2")
                 .setArray(Float32Array.from(geometry.uvs))
-                .setBuffer(buffer),
+                .setBuffer(buffer)
         );
     const count = geometry.positions.length / 3;
     prim.setIndices(
@@ -83,9 +103,9 @@ export function meshNode(doc, name, geometry, mat) {
             .setArray(
                 count > 65535
                     ? Uint32Array.from(geometry.indices)
-                    : Uint16Array.from(geometry.indices),
+                    : Uint16Array.from(geometry.indices)
             )
-            .setBuffer(buffer),
+            .setBuffer(buffer)
     );
     const mesh = doc.createMesh(name).addPrimitive(prim);
     return doc.createNode(name).setMesh(mesh);
@@ -108,7 +128,7 @@ export async function shrinkMeshes(doc, { ratio = 0.25, error = 0.002 } = {}) {
     await doc.transform(
         weld(),
         simplify({ simplifier: MeshoptSimplifier, ratio, error }),
-        prune(),
+        prune()
     );
 }
 

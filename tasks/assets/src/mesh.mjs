@@ -65,7 +65,7 @@ export function gridMesh(scene, options = {}) {
                 norms.push(
                     normals[i * 3],
                     -normals[i * 3 + 1],
-                    -normals[i * 3 + 2],
+                    -normals[i * 3 + 2]
                 );
             }
             uvs.push((x + 0.5) / width, (y + 0.5) / height);
@@ -107,7 +107,7 @@ export function gridMesh(scene, options = {}) {
                     c * stride,
                     r * stride,
                     Math.min(width - 1, (c + 1) * stride),
-                    Math.min(height - 1, (r + 1) * stride),
+                    Math.min(height - 1, (r + 1) * stride)
                 )
             ) {
                 dropped += 2;
@@ -179,7 +179,7 @@ export function levelOnFloor(mesh, options = {}) {
             k[0] * v[1] - k[1] * v[0],
         ];
         return [0, 1, 2].map(
-            (j) => v[j] * cos + cr[j] * s + k[j] * dot * (1 - cos),
+            (j) => v[j] * cos + cr[j] * s + k[j] * dot * (1 - cos)
         );
     };
     const height = rotate(c)[1];
