@@ -10,7 +10,8 @@
 //     "pieces": [
 //       { "id": "wall", "box": [4, 3, 0.3], "bevel": 0.02 },
 //       { "id": "bench", "parts": [{ "box": [1.6, 0.1, 0.4], "at": [0, 0.45, 0] }, ...] },
-//       { "id": "lamp", "glb": "pieces/lamp.glb" }
+//       { "id": "lamp", "glb": "pieces/lamp.glb" },
+//       { "id": "panel", "sculta": "panel = box(2, 0.12, 1) | bevel(\"all\", 0.015)" }
 //     ],
 //     "room": [ { "piece": "wall", "at": [0, 1.5, -4], "turn": 0 }, ... ],
 //     "decals": [ { "what": "rusty water leak running down", "on": "walls", "count": 4,
@@ -18,7 +19,9 @@
 //   }
 // Units are metres, y up. A piece's origin is its centre unless its GLB
 // says otherwise; `turn` is degrees about y.
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import sharp from "sharp";
@@ -85,13 +88,62 @@ function placed(positions, at = [0, 0, 0], turn = 0) {
     return out;
 }
 
+// The outside modelling tool's command-line package, pinned. It is under
+// the GPL, so it only ever runs as its own process: nothing of it is
+// bundled or imported here.
+export const SCULPT_PACKAGE = "sculta-3d@0.4.6";
+
+/**
+ * Runs a piece's script in the outside modelling tool (Z-up script, GLB
+ * out in metres, Y-up) and returns the GLB's path.
+ */
+export async function sculpted(piece, dir) {
+    const script = join(dir, `${piece.id}.sculta`);
+    const glb = join(dir, `${piece.id}.glb`);
+    await writeFile(script, piece.sculta);
+    const run = spawnSync(
+        "npx",
+        [
+            "--yes",
+            "-p",
+            SCULPT_PACKAGE,
+            "sculta",
+            "eval",
+            "--strict",
+            "--out",
+            glb,
+            "--render",
+            glb.replace(/\.glb$/, ".png"),
+            script,
+        ],
+        { encoding: "utf8", timeout: 120_000 }
+    );
+    if (run.status !== 0)
+        throw new Error(
+            `piece ${piece.id}: the modelling tool said ${(
+                run.stderr ||
+                run.stdout ||
+                ""
+            )
+                .trim()
+                .slice(0, 600)}`
+        );
+    return glb;
+}
+
 /** Pieces with their geometry, hotspot UVs and flat normals. */
-export async function buildPieces(spec, { base = ".", seed = 1 } = {}) {
+export async function buildPieces(
+    spec,
+    { base = ".", seed = 1, work = tmpdir() } = {}
+) {
     const pieces = new Map();
     for (const [i, p] of spec.pieces.entries()) {
-        const geometry = p.glb
-            ? await glbTriangles(resolve(base, p.glb))
-            : pieceGeometry(p);
+        const glb = p.sculta
+            ? await sculpted(p, work)
+            : p.glb
+            ? resolve(base, p.glb)
+            : null;
+        const geometry = glb ? await glbTriangles(glb) : pieceGeometry(p);
         const { uvs, islands: faces } = hotspotUvs(geometry.positions, {
             seed: seed + i * 101,
             texelsPerMeter: spec.texelsPerMeter ?? 256,
@@ -327,7 +379,9 @@ export async function runKit(
             index: i,
         });
     }
-    const pieces = await buildPieces(spec, { base, seed });
+    const work = join(out, "pieces");
+    await mkdir(work, { recursive: true });
+    const pieces = await buildPieces(spec, { base, seed, work });
     const doc = newDocument();
     const tex = async (file, mime = "image/png") =>
         texture(doc, file, await readFile(join(maps, file)), mime);

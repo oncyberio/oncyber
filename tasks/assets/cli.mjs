@@ -6,18 +6,22 @@
 //   node cli.mjs photo --maps out/thing --out out/thing     (rebuild, no model calls)
 //   node cli.mjs kit examples/bunker.json [--out out/bunker] [--offline]
 //   node cli.mjs ktx2 out/bunker/room.glb                   (writes room.ktx2.glb)
+//   node cli.mjs preview out/bunker/room.glb [--around]     (views from inside)
 import { parseArgs } from "node:util";
 import { compress } from "./src/commands.mjs";
 import { GenerationProblem } from "./src/fal.mjs";
 import { runKit } from "./src/kit.mjs";
 import { photoToGlb } from "./src/photo.mjs";
+import { preview } from "./src/preview.mjs";
 
 const USAGE = `usage:
   photo  (--prompt <text> | --image <file or url> | --maps <dir>) --out <dir>
          [--name asset] [--background] [--fov <deg>] [--lit] [--keep 0.25]
          [--resolution 1K|2K|4K] [--no-level] [--ktx2]
   kit    <spec.json> [--out <dir>] [--offline] [--seed 1] [--ktx2]
-  ktx2   <file.glb> [--size 2048]`;
+  ktx2   <file.glb> [--size 2048]
+  preview <file.glb> [--around] [--out sheet.jpg]
+  photo and kit take --preview too: a sheet of views beside the GLB`;
 
 const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -37,6 +41,8 @@ const { values, positionals } = parseArgs({
         seed: { type: "string" },
         size: { type: "string" },
         ktx2: { type: "boolean" },
+        preview: { type: "boolean" },
+        around: { type: "boolean" },
         help: { type: "boolean", short: "h" },
     },
 });
@@ -80,6 +86,13 @@ async function main() {
             report.kitKtx2 = await compress(report.kit);
             if (report.room) report.room.ktx2 = await compress(report.room.glb);
         }
+        if (values.preview && report.room)
+            report.room.preview = (
+                await preview(
+                    report.room.glb,
+                    report.room.glb.replace(/\.glb$/, ".views.jpg")
+                )
+            ).out;
         console.log(JSON.stringify(report, null, 2));
     } else if (command === "ktx2") {
         if (!target) throw new Error("give a .glb");
@@ -87,6 +100,16 @@ async function main() {
             await compress(target, {
                 size: values.size ? Number(values.size) : 2048,
             })
+        );
+    } else if (command === "preview") {
+        if (!target) throw new Error("give a .glb");
+        const out = values.out ?? target.replace(/\.glb$/, ".views.jpg");
+        console.log(
+            (
+                await preview(target, out, {
+                    mode: values.around ? "around" : "inside",
+                })
+            ).out
         );
     } else {
         console.log(USAGE);

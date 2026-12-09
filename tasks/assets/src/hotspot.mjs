@@ -208,10 +208,34 @@ export function hotspotUvs(
         const close = scored.filter((s) => s.score <= scored[0].score + 0.15);
         const pick = close[Math.floor(rnd() * close.length)];
         const [rx, ry, rw, rh] = LAYOUT[pick.index];
-        const x0 = (rx * cell + inset) / atlasSize;
-        const y0 = (ry * cell + inset) / atlasSize;
-        const x1 = ((rx + rw) * cell - inset) / atlasSize;
-        const y1 = ((ry + rh) * cell - inset) / atlasSize;
+        let x0 = (rx * cell + inset) / atlasSize;
+        let y0 = (ry * cell + inset) / atlasSize;
+        let x1 = ((rx + rw) * cell - inset) / atlasSize;
+        let y1 = ((ry + rh) * cell - inset) / atlasSize;
+        // A face much smaller than every rectangle (a slot's side, a
+        // bevel's end) takes a window of its own size at true texel
+        // density, somewhere inside the rectangle, instead of the whole
+        // rectangle squeezed onto it.
+        // Per axis: a face much thinner than its rectangle (a bevel strip
+        // on a long trim) takes a band of the rectangle as thin as it is.
+        let windowed = false;
+        if (pick.rw > pick.fw * 1.5) {
+            const ww = (pick.fw * texelsPerMeter) / atlasSize;
+            x0 += rnd() * (x1 - x0 - ww);
+            x1 = x0 + ww;
+            windowed = true;
+        }
+        if (pick.rh > pick.fh * 1.5) {
+            const wh = (pick.fh * texelsPerMeter) / atlasSize;
+            y0 += rnd() * (y1 - y0 - wh);
+            y1 = y0 + wh;
+            windowed = true;
+        }
+        // How much bigger the texture is drawn than it was painted (1 is
+        // true density), on the geometric mean of the two axes.
+        const sx = pick.rw > pick.fw * 1.5 ? 1 : pick.rw / pick.fw;
+        const sy = pick.rh > pick.fh * 1.5 ? 1 : pick.rh / pick.fh;
+        const stretch = Math.sqrt(sx * sy);
         const flipU = rnd() < 0.5;
         for (const [i, c] of coords) {
             let s = (c[0] - min[0]) / w;
@@ -227,9 +251,8 @@ export function hotspotUvs(
             rect: pick.index,
             turned: pick.turned,
             size: [Number(w.toFixed(3)), Number(h.toFixed(3))],
-            stretch: Number(
-                Math.sqrt((pick.rw * pick.rh) / (pick.fw * pick.fh)).toFixed(2)
-            ),
+            windowed,
+            stretch: Number(stretch.toFixed(2)),
         });
     }
     return { uvs, islands: report };

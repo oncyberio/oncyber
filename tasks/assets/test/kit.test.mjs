@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -28,15 +28,25 @@ test("a 4 x 3 wall face takes a wide hotspot, upright", () => {
 
 test("the example kit builds offline: kit, room and report", async () => {
     const out = await mkdtemp(join(tmpdir(), "kit-"));
-    const report = await runKit(
-        new URL("../examples/bunker.json", import.meta.url).pathname,
-        {
-            out,
-            generate: false,
-        }
+    // Without the piece that needs the outside modelling tool (a download).
+    const spec = JSON.parse(
+        await readFile(
+            new URL("../examples/bunker.json", import.meta.url),
+            "utf8"
+        )
     );
+    spec.pieces = spec.pieces.filter((p) => !p.sculta);
+    spec.room = spec.room.filter((r) => r.piece !== "vent");
+    const specPath = join(out, "bunker.json");
+    await writeFile(specPath, JSON.stringify(spec));
+    const report = await runKit(specPath, {
+        out: join(out, "kit"),
+        generate: false,
+    });
     assert.equal(report.pieces.length, 6);
     assert.deepEqual(report.room.size.map(Math.round), [9, 3, 9]);
+    for (const piece of report.pieces)
+        assert.ok(piece.mostStretched < 1.5, piece.id);
     const kit = await readGlb(report.kit);
     assert.equal(kit.getRoot().listNodes().length, 6);
     assert.equal(kit.getRoot().listMaterials().length, 1);
