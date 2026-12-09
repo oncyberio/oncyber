@@ -19,7 +19,7 @@ import { preview } from "./src/preview.mjs";
 
 const USAGE = `usage:
   photo  (--prompt <text> | --image <file or url> | --maps <dir>) --out <dir>
-         [--name asset] [--background] [--fov <deg>] [--lit] [--keep 0.25]
+         [--name asset] [--background] [--fov <deg>] [--pbr] [--keep 0.25]
          [--resolution 1K|2K|4K] [--no-level] [--ktx2]
   kit    <spec.json> [--out <dir>] [--offline] [--seed 1] [--ktx2]
   material save <maps dir> --name <name> [--what <the material in words>]
@@ -42,6 +42,7 @@ const { values, positionals } = parseArgs({
         background: { type: "boolean" },
         fov: { type: "string" },
         lit: { type: "boolean" },
+        pbr: { type: "boolean" },
         keep: { type: "string" },
         resolution: { type: "string" },
         "no-level": { type: "boolean" },
@@ -78,6 +79,7 @@ async function main() {
                 background: values.background,
                 fov: values.fov ? Number(values.fov) : undefined,
                 lit: values.lit,
+                pbr: values.pbr,
                 keep: values.keep ? Number(values.keep) : undefined,
                 resolution: values.resolution,
                 level: !values["no-level"],

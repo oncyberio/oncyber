@@ -42,3 +42,25 @@ test("maps on disk become a levelled, simplified GLB without calling a model", a
     assert.ok(mat.getBaseColorTexture());
     assert.ok(mat.getExtension("KHR_materials_unlit"));
 });
+
+test("fine relief: a bump on a tilted wall shows, the wall's own tilt does not", async () => {
+    const { detailNormalMap } = await import("../src/surface.mjs");
+    const [w, h] = [128, 96];
+    const normals = new Float32Array(w * h * 3);
+    // A wall turned 30 degrees about y, facing the camera (z < 0).
+    const wall = [Math.sin(Math.PI / 6), 0, -Math.cos(Math.PI / 6)];
+    for (let i = 0; i < w * h; i++) normals.set(wall, i * 3);
+    // One pixel leaning 15 degrees up from it.
+    const a = Math.PI / 12;
+    const at = 48 * w + 64;
+    normals.set(
+        [wall[0] * Math.cos(a), -Math.sin(a), wall[2] * Math.cos(a)],
+        at * 3
+    );
+    const map = detailNormalMap(normals, w, h);
+    const flat = [map[0], map[1], map[2]];
+    assert.deepEqual(flat, [128, 128, 255]);
+    // Leaning toward the picture's up: green above the middle.
+    assert.ok(map[at * 3 + 1] > 150, String(map[at * 3 + 1]));
+    assert.ok(Math.abs(map[at * 3] - 128) < 6);
+});

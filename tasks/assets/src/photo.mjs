@@ -10,6 +10,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import sharp from "sharp";
 import { download, imageInput, run } from "./fal.mjs";
 import {
     counts,
@@ -25,6 +26,7 @@ import { readPixels, resized } from "./image.mjs";
 import { bounds, gridMesh, levelOnFloor } from "./mesh.mjs";
 import { MODELS } from "./models.mjs";
 import { reconstruct } from "./perception.mjs";
+import { detailNormalMap, ormFromRoughness } from "./surface.mjs";
 
 const FILES = {
     color: "color.png",
@@ -33,7 +35,48 @@ const FILES = {
     background: "background.png",
     backgroundDepth: "background-depth.png",
     backgroundNormals: "background-normals.png",
+    albedo: "albedo.png",
+    roughness: "roughness.png",
 };
+
+export const ALBEDO_PROMPT =
+    "Convert this photo into its albedo map (diffuse base colour) for a PBR renderer, aligned " +
+    "pixel for pixel. Remove all lighting: no shadows, no highlights, no glow from lamps, no " +
+    "gradients across walls, floor or ceiling, no reflections. Every surface shows only its own " +
+    "flat material colour and texture, as under perfectly even white light. Keep every shape, " +
+    "edge, object and texture exactly where it is; do not add, remove or move anything.";
+
+export const PHOTO_ROUGHNESS_PROMPT =
+    "Convert this photo into its PBR roughness map, aligned pixel for pixel: grayscale only, " +
+    "white is rough and matte (plaster, fabric, raw wood), black is smooth and glossy (glass, " +
+    "polished floor, metal). Each surface gets the even grey of its material, ignoring the light " +
+    "and shadows in the photo. Keep every shape and edge exactly in place.";
+
+const ASPECTS = [
+    "1:1",
+    "4:3",
+    "3:4",
+    "3:2",
+    "2:3",
+    "16:9",
+    "9:16",
+    "5:4",
+    "4:5",
+];
+
+/** The listed aspect ratio nearest a picture's own. */
+export function nearestAspect(width, height) {
+    const ratio = (a) => {
+        const [w, h] = a.split(":").map(Number);
+        return w / h;
+    };
+    return ASPECTS.reduce((best, a) =>
+        Math.abs(Math.log(ratio(a) / (width / height))) <
+        Math.abs(Math.log(ratio(best) / (width / height)))
+            ? a
+            : best
+    );
+}
 
 /**
  * The filled-in background among a decomposition's layers: the one with
@@ -127,6 +170,36 @@ export async function gatherMaps(options, log = () => {}) {
                 })
             );
     }
+    if (options.pbr) {
+        // The picture without its light, and how rough each surface is.
+        const { width, height } = await sharp(maps.color).metadata();
+        for (const [name, prompt] of [
+            ["albedo", ALBEDO_PROMPT],
+            ["roughness", PHOTO_ROUGHNESS_PROMPT],
+        ]) {
+            if (have(name)) maps[name] = await readFile(at(name));
+            else
+                jobs.push(
+                    imageInput(maps.color)
+                        .then((input) =>
+                            run(
+                                MODELS.edit,
+                                {
+                                    prompt,
+                                    image_urls: [input],
+                                    aspect_ratio: nearestAspect(width, height),
+                                    resolution: options.resolution ?? "2K",
+                                    output_format: "png",
+                                },
+                                { log }
+                            )
+                        )
+                        .then(async (out) => {
+                            maps[name] = await download(out.images[0].url);
+                        })
+                );
+        }
+    }
     await Promise.all(jobs);
     if (maps.background) {
         const more = [];
@@ -195,7 +268,24 @@ export function behindSteps(main, bg, reach) {
     }
     for (let i = 0; i < near.length; i++)
         if (!(bg.depth[i] > main.depth[i] * 1.03)) near[i] = 0;
-    return near;
+    // Grown by a few pixels, to reach under the far side of each step:
+    // the main surface is cut a grid cell wide there, and the background,
+    // which agrees with it at that spot, closes the cut.
+    const grow = Math.max(3, Math.round(width / 200));
+    const wide = new Uint8Array(near.length);
+    for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+            if (!near[y * width + x]) continue;
+            for (let dy = -grow; dy <= grow; dy++) {
+                const yy = y + dy;
+                if (yy < 0 || yy >= height) continue;
+                for (let dx = -grow; dx <= grow; dx++) {
+                    const xx = x + dx;
+                    if (xx >= 0 && xx < width) wide[yy * width + xx] = 1;
+                }
+            }
+        }
+    return wide;
 }
 
 /** The whole pipeline. Returns the report it also writes as report.json. */
@@ -220,15 +310,58 @@ export async function photoToGlb(options, log = () => {}) {
         "image/jpeg"
     );
     // A picture already holds its light, so by default it is drawn as is.
-    const mat = material(
-        doc,
-        "picture",
-        { baseColor: colorTexture },
-        {
-            unlit: !options.lit,
-            doubleSided: true,
-        }
-    );
+    // With `pbr` it also answers to new light: the picture stays as the
+    // light the room already has (emissive), and on top of it sit the
+    // surface's own colour, fine relief and roughness.
+    let mat;
+    if (options.pbr) {
+        const side = options.textureSize ?? 2048;
+        const relief = detailNormalMap(main.normals, size.width, size.height);
+        const rough = await sharp(maps.roughness)
+            .resize(size.width, size.height, { fit: "fill" })
+            .greyscale()
+            .raw()
+            .toBuffer();
+        const rawPng = (data) =>
+            sharp(Buffer.from(data.buffer, data.byteOffset, data.byteLength), {
+                raw: { width: size.width, height: size.height, channels: 3 },
+            })
+                .png()
+                .toBuffer();
+        const normalBytes = await rawPng(relief);
+        const ormBytes = await rawPng(ormFromRoughness(rough));
+        await writeFile(join(options.out, "normal.png"), normalBytes);
+        await writeFile(join(options.out, "orm.png"), ormBytes);
+        mat = material(
+            doc,
+            "picture",
+            {
+                baseColor: texture(
+                    doc,
+                    "albedo",
+                    await sharp(maps.albedo)
+                        .resize(color.width, color.height, { fit: "fill" })
+                        .resize(side, side, {
+                            fit: "inside",
+                            withoutEnlargement: true,
+                        })
+                        .jpeg({ quality: 88, mozjpeg: true })
+                        .toBuffer(),
+                    "image/jpeg"
+                ),
+                emissive: colorTexture,
+                normal: texture(doc, "normal", normalBytes, "image/png"),
+                orm: texture(doc, "orm", ormBytes, "image/png"),
+            },
+            { doubleSided: true }
+        );
+    } else
+        mat = material(
+            doc,
+            "picture",
+            { baseColor: colorTexture },
+            { unlit: !options.lit, doubleSided: true }
+        );
     const mesh = gridMesh(main, { stride: options.stride });
     const level = options.level === false ? null : levelOnFloor(mesh);
     const nodes = [meshNode(doc, "surface", mesh, mat)];
@@ -269,8 +402,13 @@ export async function photoToGlb(options, log = () => {}) {
                     "image/jpeg"
                 ),
             },
-            { unlit: !options.lit, doubleSided: true }
+            { unlit: !options.lit && !options.pbr, doubleSided: true }
         );
+        if (options.pbr)
+            bgMat
+                .setEmissiveTexture(bgMat.getBaseColorTexture())
+                .setEmissiveFactor([1, 1, 1])
+                .setBaseColorFactor([0.6, 0.6, 0.6, 1]);
         // Only where it is needed: near the foreground's steps (what a step
         // to the side can uncover) and behind what the picture shows. The
         // layer is a repainting and never lines up exactly, so anywhere

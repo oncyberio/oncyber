@@ -27,7 +27,8 @@ export function texture(doc, name, bytes, mimeType) {
 /**
  * A PBR material. `maps` may hold baseColor, normal, orm (occlusion in R,
  * roughness in G, metalness in B, glTF's packing), each a Texture.
- * `options.emissive` [r, g, b] makes it glow (above 1 is brighter).
+ * `maps.emissive` is light the surface already holds. `options.emissive`
+ * [r, g, b] makes it glow (above 1 is brighter).
  */
 export function material(doc, name, maps = {}, options = {}) {
     const m = doc
@@ -40,6 +41,9 @@ export function material(doc, name, maps = {}, options = {}) {
         .setDoubleSided(Boolean(options.doubleSided));
     if (maps.baseColor) m.setBaseColorTexture(maps.baseColor);
     if (maps.normal) m.setNormalTexture(maps.normal);
+    // Light the surface already carries (a picture of it, lit).
+    if (maps.emissive)
+        m.setEmissiveTexture(maps.emissive).setEmissiveFactor([1, 1, 1]);
     if (maps.orm) {
         m.setOcclusionTexture(maps.orm);
         m.setMetallicRoughnessTexture(maps.orm);

@@ -51,7 +51,14 @@ with stand-in maps. Tests: `npm test` (no network).
    or a triangle is seen edge-on (no rubber sheets between a chair and the
    wall), turned so the floor it finds is `y = 0`.
 6. **GLB** (`src/glb.mjs`): the picture as its texture, unlit by default
-   (the picture already holds its light; `--lit` for PBR), welded and
+   (the picture already holds its light). With `--pbr` the room also
+   answers to new light: the image editor gives the picture without its
+   light (`albedo.png`) and a roughness map, the perception normals give
+   the fine relief as a normal map (`src/surface.mjs`: each normal against
+   the like-facing normals around it, so the mesh keeps the broad shape),
+   and the picture itself stays as the light the room already has
+   (emissive). Unlit engines draw the same picture; lit ones add to it.
+   Welded and
    simplified to a quarter of its triangles within 2 mm per metre.
 
 `report.json` gives the field of view, the floor's tilt, the camera

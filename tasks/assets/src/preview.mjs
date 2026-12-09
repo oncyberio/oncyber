@@ -54,6 +54,27 @@ window.studio = () => {
   sun.intensity = 1.1;
   sun.position.set(2, 5, 3);
 };
+// A view's own light: { env, sun, hemi } strengths, { emissive } how much
+// of the light the model carries is kept (0: lights out), and { lamps }
+// [{ at, color, power, reach }] point lights to add.
+const lamps = [];
+const base = { env: scene.environmentIntensity, sun: sun.intensity, hemi: hemi.intensity };
+window.light = (setup) => {
+  for (const lamp of lamps.splice(0)) scene.remove(lamp);
+  if (!setup) setup = {};
+  scene.environmentIntensity = setup.env ?? base.env;
+  sun.intensity = setup.sun ?? base.sun;
+  hemi.intensity = setup.hemi ?? base.hemi;
+  scene.traverse((o) => {
+    if (o.isMesh && o.material.emissiveMap) o.material.emissiveIntensity = setup.emissive ?? 1;
+  });
+  for (const l of setup.lamps ?? []) {
+    const lamp = new THREE.PointLight(new THREE.Color(...(l.color ?? [1, 1, 1])), l.power ?? 10, l.reach ?? 0, 2);
+    lamp.position.fromArray(l.at);
+    scene.add(lamp);
+    lamps.push(lamp);
+  }
+};
 window.ready = true;
 </script></body></html>`;
 
@@ -181,7 +202,12 @@ export async function preview(glb, out, options = {}) {
         const box = await page.evaluate(() => window.box);
         if (mode === "object") await page.evaluate(() => window.studio());
         const shots = [];
+        let lit = false;
         for (const v of options.views ?? views(mode, box)) {
+            if (v.light !== undefined || lit) {
+                await page.evaluate((setup) => window.light(setup), v.light);
+                lit = v.light !== undefined;
+            }
             const data = await page.evaluate(
                 ([f, t, fov]) => window.view(f, t, fov),
                 [v.from, v.to, v.fov]
