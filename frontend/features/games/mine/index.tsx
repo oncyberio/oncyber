@@ -6,6 +6,7 @@ import { UserContext } from "@components/context/UserContext";
 import Header from "@features/landing-carousel/components/Header";
 import BottomSearch from "@features/landing-carousel/components/BottomSearch";
 import Icon from "@features/landing-carousel/components/Icon";
+import { useGridSize } from "@features/landing-carousel/components/GridSizeSwitch";
 import {
     Page,
     BrowseSurface,
@@ -122,7 +123,7 @@ function useMyGames() {
 export function MyGamesGrid() {
     const { state, games, reload } = useMyGames();
     const [query, setQuery] = useState("");
-    const [size, setSize] = useState<1 | 2>(2);
+    const { size, control: sizeControl } = useGridSize();
     const loading = state === "loading";
     const failed = state === "error";
     useLandingBusy(loading);
@@ -134,22 +135,7 @@ export function MyGamesGrid() {
     if (cards.length) retained.current = cards;
     const contentKey = `explore:games:${query}`;
     const build = () => window.location.assign(BUILD_HREF);
-    const viewControls = (
-        <ViewControls>
-            <div className="density" role="group" aria-label="Grid size">
-                {([2, 1] as const).map((value) => (
-                    <button
-                        key={value}
-                        aria-label={`${value} by ${value} grid`}
-                        aria-pressed={size === value}
-                        onClick={() => setSize(value)}
-                    >
-                        {value}×{value}
-                    </button>
-                ))}
-            </div>
-        </ViewControls>
-    );
+    const viewControls = <ViewControls>{sizeControl}</ViewControls>;
     return (
         <Page>
             <a className="skip-link" href="#my-games">
@@ -184,10 +170,10 @@ export function MyGamesGrid() {
                                     return true;
                                 }}
                                 contentKey={contentKey}
-                                columns={size}
-                                visibleRows={size}
+                                columns={size.columns}
+                                visibleRows={size.rows}
                                 viewControls={viewControls}
-                                resetKey={`${contentKey}:${size}`}
+                                resetKey={`${contentKey}:${size.columns}x${size.rows}`}
                                 hasMore={false}
                                 loadingMore={false}
                                 error={false}
