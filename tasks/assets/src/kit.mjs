@@ -1,6 +1,6 @@
-// A modular kit from a spec: pieces (written as code, or any GLB, such as
-// one exported by an outside modelling tool), one hotspot material for all
-// of them, decals, and a room assembled from the pieces.
+// A modular kit from a spec: pieces (boxes, three.js scripts, or any GLB),
+// one hotspot material for all of them, decals, and a room assembled from
+// the pieces.
 //
 // Spec (JSON):
 //   {
@@ -11,7 +11,7 @@
 //       { "id": "wall", "box": [4, 3, 0.3], "bevel": 0.02 },
 //       { "id": "bench", "parts": [{ "box": [1.6, 0.1, 0.4], "at": [0, 0.45, 0] }, ...] },
 //       { "id": "lamp", "glb": "pieces/lamp.glb" },
-//       { "id": "panel", "sculta": "panel = box(2, 0.12, 1) | bevel(\"all\", 0.015)" }
+//       { "id": "vent", "script": "pieces/vent.mjs" }      // see model.mjs
 //     ],
 //     "room": [ { "piece": "wall", "at": [0, 1.5, -4], "turn": 0 }, ... ],
 //     "decals": [ { "what": "rusty water leak running down", "on": "walls", "count": 4,
@@ -19,9 +19,7 @@
 //   }
 // Units are metres, y up. A piece's origin is its centre unless its GLB
 // says otherwise; `turn` is degrees about y.
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import sharp from "sharp";
@@ -44,6 +42,7 @@ import {
     random,
 } from "./hotspot.mjs";
 import { bounds } from "./mesh.mjs";
+import { scriptGeometry } from "./model.mjs";
 import { pieceGeometry } from "./shapes.mjs";
 
 /** Every triangle of a GLB's meshes as one flat list, transforms applied. */
@@ -64,7 +63,7 @@ export async function glbTriangles(path) {
                 out.push(
                     m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
                     m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
-                    m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14]
+                    m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14],
                 );
             }
         }
@@ -88,62 +87,15 @@ function placed(positions, at = [0, 0, 0], turn = 0) {
     return out;
 }
 
-// The outside modelling tool's command-line package, pinned. It is under
-// the GPL, so it only ever runs as its own process: nothing of it is
-// bundled or imported here.
-export const SCULPT_PACKAGE = "sculta-3d@0.4.6";
-
-/**
- * Runs a piece's script in the outside modelling tool (Z-up script, GLB
- * out in metres, Y-up) and returns the GLB's path.
- */
-export async function sculpted(piece, dir) {
-    const script = join(dir, `${piece.id}.sculta`);
-    const glb = join(dir, `${piece.id}.glb`);
-    await writeFile(script, piece.sculta);
-    const run = spawnSync(
-        "npx",
-        [
-            "--yes",
-            "-p",
-            SCULPT_PACKAGE,
-            "sculta",
-            "eval",
-            "--strict",
-            "--out",
-            glb,
-            "--render",
-            glb.replace(/\.glb$/, ".png"),
-            script,
-        ],
-        { encoding: "utf8", timeout: 120_000 }
-    );
-    if (run.status !== 0)
-        throw new Error(
-            `piece ${piece.id}: the modelling tool said ${(
-                run.stderr ||
-                run.stdout ||
-                ""
-            )
-                .trim()
-                .slice(0, 600)}`
-        );
-    return glb;
-}
-
 /** Pieces with their geometry, hotspot UVs and flat normals. */
-export async function buildPieces(
-    spec,
-    { base = ".", seed = 1, work = tmpdir() } = {}
-) {
+export async function buildPieces(spec, { base = ".", seed = 1 } = {}) {
     const pieces = new Map();
     for (const [i, p] of spec.pieces.entries()) {
-        const glb = p.sculta
-            ? await sculpted(p, work)
+        const geometry = p.script
+            ? await scriptGeometry(resolve(base, p.script))
             : p.glb
-            ? resolve(base, p.glb)
-            : null;
-        const geometry = glb ? await glbTriangles(glb) : pieceGeometry(p);
+              ? await glbTriangles(resolve(base, p.glb))
+              : pieceGeometry(p);
         const { uvs, islands: faces } = hotspotUvs(geometry.positions, {
             seed: seed + i * 101,
             texelsPerMeter: spec.texelsPerMeter ?? 256,
@@ -189,7 +141,7 @@ export function assemble(spec, pieces) {
 export function placeDecals(room, decal, seed) {
     const rnd = random(seed);
     const faces = islands(room.positions).filter((f) =>
-        decal.on === "floor" ? f.normal[1] > 0.9 : Math.abs(f.normal[1]) < 0.3
+        decal.on === "floor" ? f.normal[1] > 0.9 : Math.abs(f.normal[1]) < 0.3,
     );
     const centre = bounds(room.positions);
     const mid = centre.min.map((v, k) => (v + centre.max[k]) / 2);
@@ -206,10 +158,10 @@ export function placeDecals(room, decal, seed) {
                         room.positions[i + 1],
                         room.positions[i + 2],
                     ];
-                })
+                }),
             );
             const c = [0, 1, 2].map(
-                (k) => pts.reduce((s, p) => s + p[k], 0) / pts.length
+                (k) => pts.reduce((s, p) => s + p[k], 0) / pts.length,
             );
             const toMid = [mid[0] - c[0], 0, mid[2] - c[2]];
             const inward =
@@ -293,7 +245,7 @@ function quadGeometry(quads) {
 export async function placeholderAtlas(out, size = 512) {
     await mkdir(out, { recursive: true });
     const layout = await sharp(
-        Buffer.from(layoutSvg(size, Math.max(2, size / 170)))
+        Buffer.from(layoutSvg(size, Math.max(2, size / 170))),
     )
         .png()
         .toBuffer();
@@ -309,7 +261,7 @@ export async function placeholderAtlas(out, size = 512) {
             },
         })
             .png()
-            .toBuffer()
+            .toBuffer(),
     );
     await writeFile(
         join(out, "orm.png"),
@@ -322,7 +274,7 @@ export async function placeholderAtlas(out, size = 512) {
             },
         })
             .png()
-            .toBuffer()
+            .toBuffer(),
     );
 }
 
@@ -334,7 +286,7 @@ export async function placeholderAtlas(out, size = 512) {
  */
 export async function runKit(
     specPath,
-    { out, generate = true, seed = 1, resolution = "2K", log = () => {} }
+    { out, generate = true, seed = 1, resolution = "2K", log = () => {} },
 ) {
     const spec = JSON.parse(await readFile(specPath, "utf8"));
     const base = dirname(resolve(specPath));
@@ -379,9 +331,7 @@ export async function runKit(
             index: i,
         });
     }
-    const work = join(out, "pieces");
-    await mkdir(work, { recursive: true });
-    const pieces = await buildPieces(spec, { base, seed, work });
+    const pieces = await buildPieces(spec, { base, seed });
     const doc = newDocument();
     const tex = async (file, mime = "image/png") =>
         texture(doc, file, await readFile(join(maps, file)), mime);
@@ -400,7 +350,7 @@ export async function runKit(
             doc,
             piece.id,
             { ...piece, indices: sequential(piece.positions.length / 3) },
-            kitMaterial
+            kitMaterial,
         ).setTranslation([shift, -b.min[1], 0]);
         nodes.push(node);
         x += b.size[0] + 1;
@@ -415,7 +365,7 @@ export async function runKit(
             size: bounds(p.positions).size.map((v) => Number(v.toFixed(3))),
             faces: p.faces.length,
             mostStretched: Math.max(
-                ...p.faces.map((f) => Math.max(f.stretch, 1 / f.stretch))
+                ...p.faces.map((f) => Math.max(f.stretch, 1 / f.stretch)),
             ),
         })),
     };
@@ -426,7 +376,7 @@ export async function runKit(
                 roomDoc,
                 file,
                 await readFile(join(maps, file)),
-                "image/png"
+                "image/png",
             );
         const roomMat = material(roomDoc, spec.name ?? "kit", {
             baseColor: await rtex("basecolor.png"),
@@ -445,7 +395,7 @@ export async function runKit(
                 {
                     alpha: true,
                     roughness: 0.9,
-                }
+                },
             );
             void file;
             roomNodes.push(
@@ -453,8 +403,8 @@ export async function runKit(
                     roomDoc,
                     `decal-${index}`,
                     quadGeometry(quads),
-                    decalMat
-                )
+                    decalMat,
+                ),
             );
         }
         scene(roomDoc, roomNodes, "room");

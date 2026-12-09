@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readGlb } from "../src/glb.mjs";
 import { hotspotUvs, islands, LAYOUT, CELLS } from "../src/hotspot.mjs";
 import { runKit } from "../src/kit.mjs";
+import { bounds } from "../src/mesh.mjs";
 import { bevelBox, triangulate } from "../src/shapes.mjs";
 
 test("a bevelled box has 26 flat faces, all facing out", () => {
@@ -28,28 +29,34 @@ test("a 4 x 3 wall face takes a wide hotspot, upright", () => {
 
 test("the example kit builds offline: kit, room and report", async () => {
     const out = await mkdtemp(join(tmpdir(), "kit-"));
-    // Without the piece that needs the outside modelling tool (a download).
-    const spec = JSON.parse(
-        await readFile(
-            new URL("../examples/bunker.json", import.meta.url),
-            "utf8"
-        )
-    );
-    spec.pieces = spec.pieces.filter((p) => !p.sculta);
-    spec.room = spec.room.filter((r) => r.piece !== "vent");
-    const specPath = join(out, "bunker.json");
-    await writeFile(specPath, JSON.stringify(spec));
+    const specPath = new URL("../examples/bunker.json", import.meta.url)
+        .pathname;
     const report = await runKit(specPath, {
         out: join(out, "kit"),
         generate: false,
     });
-    assert.equal(report.pieces.length, 6);
+    assert.equal(report.pieces.length, 7);
     assert.deepEqual(report.room.size.map(Math.round), [9, 3, 9]);
     for (const piece of report.pieces)
         assert.ok(piece.mostStretched < 1.5, piece.id);
     const kit = await readGlb(report.kit);
-    assert.equal(kit.getRoot().listNodes().length, 6);
+    assert.equal(kit.getRoot().listNodes().length, 7);
     assert.equal(kit.getRoot().listMaterials().length, 1);
     const room = await readGlb(report.room.glb);
     assert.equal(room.getRoot().listMeshes().length, 1);
+});
+
+test("a three.js script piece: slots cut through a plate", async () => {
+    const { scriptGeometry } = await import("../src/model.mjs");
+    const { positions } = await scriptGeometry(
+        new URL("../examples/pieces/vent.mjs", import.meta.url).pathname,
+    );
+    const faces = islands(positions);
+    // Front, back, 18 bevel faces, and four walls in each of seven slots.
+    assert.ok(faces.length >= 7 * 4 + 2, String(faces.length));
+    const { min, max } = bounds(positions);
+    assert.deepEqual(
+        max.map((v, k) => Number((v - min[k]).toFixed(3))),
+        [1.2, 0.6, 0.1],
+    );
 });

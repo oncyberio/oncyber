@@ -33,8 +33,8 @@ async function powerOfTwo(doc, size) {
                 await sharp(image)
                     .resize(w, h, { fit: "fill" })
                     .png()
-                    .toBuffer()
-            )
+                    .toBuffer(),
+            ),
         ).setMimeType("image/png");
     }
 }
@@ -57,7 +57,7 @@ export async function toKtx2(doc, { size = 2048 } = {}) {
             generateMipmap: true,
             imageDecoder,
             slots: /^normalTexture$/,
-        })
+        }),
     );
 }
 
@@ -68,6 +68,6 @@ export async function toWebp(doc, { size = 2048 } = {}) {
             encoder: sharp,
             targetFormat: "webp",
             resize: [size, size],
-        })
+        }),
     );
 }

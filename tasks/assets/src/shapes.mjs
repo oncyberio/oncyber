@@ -24,7 +24,7 @@ function outward(poly, centre = [0, 0, 0]) {
         u[0] * v[1] - u[1] * v[0],
     ];
     const m = [0, 1, 2].map(
-        (k) => poly.reduce((s, p) => s + p[k], 0) / poly.length - centre[k]
+        (k) => poly.reduce((s, p) => s + p[k], 0) / poly.length - centre[k],
     );
     return n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < 0
         ? poly.slice().reverse()
@@ -34,7 +34,7 @@ function outward(poly, centre = [0, 0, 0]) {
 /** Orders four points of a planar quad around its centre. */
 function ring(points, normal) {
     const c = [0, 1, 2].map(
-        (k) => points.reduce((s, p) => s + p[k], 0) / points.length
+        (k) => points.reduce((s, p) => s + p[k], 0) / points.length,
     );
     // A basis in the plane.
     const ref = Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
@@ -52,7 +52,7 @@ function ring(points, normal) {
         const d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
         return Math.atan2(
             d[0] * v[0] + d[1] * v[1] + d[2] * v[2],
-            d[0] * u[0] + d[1] * u[1] + d[2] * u[2]
+            d[0] * u[0] + d[1] * u[1] + d[2] * u[2],
         );
     };
     return points.slice().sort((a, b) => angle(a) - angle(b));
@@ -129,9 +129,9 @@ export function bevelBox([sx, sy, sz], bevel = 0) {
                         outward(
                             ring(
                                 pts,
-                                n.map((v) => v / l)
-                            )
-                        )
+                                n.map((v) => v / l),
+                            ),
+                        ),
                     );
                 }
         }
@@ -168,8 +168,8 @@ export function pieceGeometry(spec) {
             all.push(
                 ...moved(
                     bevelBox(part.box, part.bevel ?? 0),
-                    part.at ?? [0, 0, 0]
-                )
+                    part.at ?? [0, 0, 0],
+                ),
             );
         return triangulate(all);
     }

@@ -130,15 +130,15 @@ export function faceBasis(n) {
         v = unit(
             sub(
                 [0, 1, 0],
-                n.map((c) => c * n[1])
-            )
+                n.map((c) => c * n[1]),
+            ),
         );
     else
         v = unit(
             sub(
                 [0, 0, -1],
-                n.map((c) => c * -n[2])
-            )
+                n.map((c) => c * -n[2]),
+            ),
         );
     const u = unit(cross(v, n));
     return { u, v };
@@ -154,7 +154,7 @@ export function faceBasis(n) {
  */
 export function hotspotUvs(
     positions,
-    { seed = 1, texelsPerMeter = 256, atlasSize = 2048, inset = 8 } = {}
+    { seed = 1, texelsPerMeter = 256, atlasSize = 2048, inset = 8 } = {},
 ) {
     const rnd = random(seed);
     const uvs = new Float32Array((positions.length / 3) * 2);
@@ -191,7 +191,7 @@ export function hotspotUvs(
                 const [fw, fh] = turned ? [h, w] : [w, h];
                 const aspect = Math.abs(Math.log(rw / rh / (fw / fh)));
                 const size = Math.abs(
-                    Math.log(Math.sqrt((rw * rh) / (fw * fh)))
+                    Math.log(Math.sqrt((rw * rh) / (fw * fh))),
                 );
                 scored.push({
                     index,

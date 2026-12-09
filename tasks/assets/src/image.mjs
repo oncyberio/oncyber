@@ -33,6 +33,6 @@ export async function resized(input, max, format = "jpeg", quality = 88) {
     return format === "png"
         ? s.png().toBuffer()
         : format === "webp"
-        ? s.webp({ quality }).toBuffer()
-        : s.jpeg({ quality, mozjpeg: true }).toBuffer();
+          ? s.webp({ quality }).toBuffer()
+          : s.jpeg({ quality, mozjpeg: true }).toBuffer();
 }

@@ -140,13 +140,20 @@ export function nearestOrthogonal(h) {
     let x = h.slice();
     for (let k = 0; k < 50; k++) {
         const [a, b, c, d, e, f, g, i, j] = x;
-        const det = a * (e * j - f * i) - b * (d * j - f * g) + c * (d * i - e * g);
+        const det =
+            a * (e * j - f * i) - b * (d * j - f * g) + c * (d * i - e * g);
         if (!Number.isFinite(det) || Math.abs(det) < 1e-12) break;
         // Inverse transpose = cofactor matrix / det.
         const cof = [
-            e * j - f * i, -(d * j - f * g), d * i - e * g,
-            -(b * j - c * i), a * j - c * g, -(a * i - b * g),
-            b * f - c * e, -(a * f - c * d), a * e - b * d,
+            e * j - f * i,
+            -(d * j - f * g),
+            d * i - e * g,
+            -(b * j - c * i),
+            a * j - c * g,
+            -(a * i - b * g),
+            b * f - c * e,
+            -(a * f - c * d),
+            a * e - b * d,
         ];
         const next = x.map((v, n) => (v + cof[n] / det) / 2);
         const change = next.reduce((s, v, n) => s + Math.abs(v - x[n]), 0);
@@ -179,7 +186,7 @@ export function orientNormals(normals, depth, width, height, fovDeg = 60) {
         d.field,
         d.width,
         d.height,
-        focalFor(d.width, fovDeg)
+        focalFor(d.width, fovDeg),
     );
     let best = null;
     for (const signs of SIGNS) {
@@ -194,7 +201,11 @@ export function orientNormals(normals, depth, width, height, fovDeg = 60) {
         const h = new Array(9).fill(0);
         let used = 0;
         for (let i = 0; i < fromDepth.length / 3; i++) {
-            const q = [fromDepth[i * 3], fromDepth[i * 3 + 1], fromDepth[i * 3 + 2]];
+            const q = [
+                fromDepth[i * 3],
+                fromDepth[i * 3 + 1],
+                fromDepth[i * 3 + 2],
+            ];
             if (!Number.isFinite(q[0])) continue;
             const t = [turned[i * 3], turned[i * 3 + 1], turned[i * 3 + 2]];
             if (q[0] * t[0] + q[1] * t[1] + q[2] * t[2] < cos) continue;
@@ -207,12 +218,23 @@ export function orientNormals(normals, depth, width, height, fovDeg = 60) {
         m = nearestOrthogonal(h);
     }
     const error = meanAngle(turnNormals(n.field, m), fromDepth);
-    const start = [best.signs[0], 0, 0, 0, best.signs[1], 0, 0, 0, best.signs[2]];
+    const start = [
+        best.signs[0],
+        0,
+        0,
+        0,
+        best.signs[1],
+        0,
+        0,
+        0,
+        best.signs[2],
+    ];
     // Angle of the extra turn: trace of start^T * m = 1 + 2 cos(angle).
     let trace = 0;
     for (let r = 0; r < 3; r++)
         for (let c = 0; c < 3; c++) trace += start[c * 3 + r] * m[c * 3 + r];
-    const turn = (Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2))) * 180) / Math.PI;
+    const turn =
+        (Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2))) * 180) / Math.PI;
     // A turn must earn its place: a small gain is the field of view or
     // noise speaking, not a turned map.
     if (error > best.error - 2)
@@ -243,7 +265,7 @@ export function calibrate(normals, depth, width, height, options = {}) {
         const moved = d.field.map((v) => Math.max(0.01, v + shift));
         return meanAngle(
             n.field,
-            depthNormals(moved, d.width, d.height, focalFor(d.width, fov))
+            depthNormals(moved, d.width, d.height, focalFor(d.width, fov)),
         );
     };
     let best = { fov: fovs[0], shift: shifts[0], error: Infinity };
@@ -458,7 +480,7 @@ export function reconstruct(depthImage, normalImage, options = {}) {
     for (let i = 0; i < confidence.length; i++)
         confidence[i] = decoded.off[i] < 0.08 ? 1 : 0.1;
     const raw = decoded.depth.map((d) =>
-        Number.isFinite(d) && d < (options.far ?? 60) ? d : NaN
+        Number.isFinite(d) && d < (options.far ?? 60) ? d : NaN,
     );
     let normals = null;
     let orientation = null;
@@ -478,9 +500,15 @@ export function reconstruct(depthImage, normalImage, options = {}) {
             options.normalSigns
                 ? {
                       matrix: [
-                          options.normalSigns[0], 0, 0,
-                          0, options.normalSigns[1], 0,
-                          0, 0, options.normalSigns[2],
+                          options.normalSigns[0],
+                          0,
+                          0,
+                          0,
+                          options.normalSigns[1],
+                          0,
+                          0,
+                          0,
+                          options.normalSigns[2],
                       ],
                       signs: options.normalSigns,
                       turn: 0,
@@ -505,7 +533,7 @@ export function reconstruct(depthImage, normalImage, options = {}) {
                 width,
                 height,
                 focalFor(width, cal.fov),
-                { ...options, confidence }
+                { ...options, confidence },
             );
             depth = solved.depth;
             breaks = solved.breaks;

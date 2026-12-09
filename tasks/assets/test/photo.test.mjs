@@ -24,7 +24,7 @@ test("maps on disk become a levelled, simplified GLB without calling a model", a
             width: room.width,
             height: room.height,
             channels: 3,
-        })
+        }),
     );
     await writeFile(join(dir, "depth.png"), await pngBytes(room.depthImage));
     await writeFile(join(dir, "normals.png"), await pngBytes(room.normalImage));

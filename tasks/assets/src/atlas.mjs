@@ -76,7 +76,13 @@ export function surfaceMaps(depthImage, normalImage) {
     const { width, height } = depthImage;
     const depth = decodeDepthImage(depthImage).depth;
     const stored = decodeNormals(normalImage);
-    const { signs, matrix, error } = orientNormals(stored, depth, width, height, 40);
+    const { signs, matrix, error } = orientNormals(
+        stored,
+        depth,
+        width,
+        height,
+        40,
+    );
     const n = turnNormals(stored, matrix);
     const normal = new Uint8Array(width * height * 3);
     for (let i = 0; i < width * height; i++) {
@@ -94,20 +100,20 @@ export function surfaceMaps(depthImage, normalImage) {
         finite[Math.floor(finite.length * 0.98)] -
             finite[Math.floor(finite.length * 0.02)] || 1;
     const heightField = Float32Array.from(depth, (d) =>
-        Number.isFinite(d) ? -d / span : 0
+        Number.isFinite(d) ? -d / span : 0,
     );
     const ao = new Uint8Array(width * height);
     const near = blur(
         heightField,
         width,
         height,
-        Math.max(2, Math.round(width / 256))
+        Math.max(2, Math.round(width / 256)),
     );
     const far = blur(
         heightField,
         width,
         height,
-        Math.max(6, Math.round(width / 64))
+        Math.max(6, Math.round(width / 64)),
     );
     for (let i = 0; i < ao.length; i++) {
         const cavity =
@@ -167,7 +173,7 @@ export async function makeAtlas({
             resolution,
             output_format: "png",
         },
-        { log }
+        { log },
     );
     const baseBytes = await sharp(await download(base.images[0].url))
         .resize(size, size, { fit: "fill" })
@@ -196,7 +202,7 @@ export async function finishAtlas({
                 resolution,
                 thinking_level: "high",
             },
-            { log }
+            { log },
         ),
         run(
             MODELS.perception,
@@ -206,7 +212,7 @@ export async function finishAtlas({
                 resolution,
                 thinking_level: "high",
             },
-            { log }
+            { log },
         ),
         run(
             MODELS.edit,
@@ -217,7 +223,7 @@ export async function finishAtlas({
                 resolution,
                 output_format: "png",
             },
-            { log }
+            { log },
         ),
     ]);
     const files = {
@@ -235,7 +241,7 @@ export async function packAtlas({ out, size, files }) {
     const at = { width: size, height: size };
     const maps = surfaceMaps(
         await readPixels(files["atlas-depth.png"], at),
-        await readPixels(files["atlas-normals.png"], at)
+        await readPixels(files["atlas-normals.png"], at),
     );
     const roughness = await sharp(files["roughness.png"])
         .resize(size, size, { fit: "fill" })
@@ -244,13 +250,13 @@ export async function packAtlas({ out, size, files }) {
         .toBuffer();
     await writeFile(
         join(out, "normal.png"),
-        await raw(maps.normal, size, size, 3).png().toBuffer()
+        await raw(maps.normal, size, size, 3).png().toBuffer(),
     );
     await writeFile(
         join(out, "orm.png"),
         await raw(packOrm(maps.ao, roughness, size, size), size, size, 3)
             .png()
-            .toBuffer()
+            .toBuffer(),
     );
     return {
         normalSigns: maps.normalSigns,
@@ -276,7 +282,7 @@ export async function makeDecal({
             aspect_ratio: "1:1",
             resolution,
         },
-        { log }
+        { log },
     );
     const bytes = await download(result.images[0].url);
     await writeFile(join(out, `${name}.png`), bytes);

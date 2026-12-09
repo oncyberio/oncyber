@@ -55,7 +55,7 @@ export function meshNode(doc, name, geometry, mat) {
             .createAccessor()
             .setType("VEC3")
             .setArray(Float32Array.from(geometry.positions))
-            .setBuffer(buffer)
+            .setBuffer(buffer),
     );
     if (geometry.normals)
         prim.setAttribute(
@@ -64,7 +64,7 @@ export function meshNode(doc, name, geometry, mat) {
                 .createAccessor()
                 .setType("VEC3")
                 .setArray(Float32Array.from(geometry.normals))
-                .setBuffer(buffer)
+                .setBuffer(buffer),
         );
     if (geometry.uvs)
         prim.setAttribute(
@@ -73,7 +73,7 @@ export function meshNode(doc, name, geometry, mat) {
                 .createAccessor()
                 .setType("VEC2")
                 .setArray(Float32Array.from(geometry.uvs))
-                .setBuffer(buffer)
+                .setBuffer(buffer),
         );
     const count = geometry.positions.length / 3;
     prim.setIndices(
@@ -83,9 +83,9 @@ export function meshNode(doc, name, geometry, mat) {
             .setArray(
                 count > 65535
                     ? Uint32Array.from(geometry.indices)
-                    : Uint16Array.from(geometry.indices)
+                    : Uint16Array.from(geometry.indices),
             )
-            .setBuffer(buffer)
+            .setBuffer(buffer),
     );
     const mesh = doc.createMesh(name).addPrimitive(prim);
     return doc.createNode(name).setMesh(mesh);
@@ -108,7 +108,7 @@ export async function shrinkMeshes(doc, { ratio = 0.25, error = 0.002 } = {}) {
     await doc.transform(
         weld(),
         simplify({ simplifier: MeshoptSimplifier, ratio, error }),
-        prune()
+        prune(),
     );
 }
 

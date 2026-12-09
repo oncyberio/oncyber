@@ -31,7 +31,7 @@ test("8-bit depth keeps about 1% at room distances", () => {
     for (let i = 0; i < depth.length; i++)
         assert.ok(
             Math.abs(back[i] - depth[i]) / depth[i] < 0.012,
-            `${depth[i]} -> ${back[i]}`
+            `${depth[i]} -> ${back[i]}`,
         );
 });
 
@@ -59,7 +59,7 @@ test("a synthetic room comes back at its size, upright", () => {
     assert.ok(Math.abs(level.tilt - 10) < 3, `tilt ${level.tilt}`);
     assert.ok(
         Math.abs(level.cameraHeight - 1.6) < 0.15,
-        `eye ${level.cameraHeight}`
+        `eye ${level.cameraHeight}`,
     );
     const b = bounds(mesh.positions);
     assert.ok(Math.abs(b.size[0] - 6) < 0.5, `width ${b.size[0]}`);

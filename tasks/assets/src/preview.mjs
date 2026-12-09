@@ -137,8 +137,8 @@ export async function preview(glb, out, options = {}) {
             .catch(() => {
                 throw new Error(
                     `the preview page did not load the model: ${errors.join(
-                        "; "
-                    )}`
+                        "; ",
+                    )}`,
                 );
             });
         const box = await page.evaluate(() => window.box);
@@ -146,20 +146,20 @@ export async function preview(glb, out, options = {}) {
         for (const v of options.views ?? views(mode, box)) {
             const data = await page.evaluate(
                 ([f, t, fov]) => window.view(f, t, fov),
-                [v.from, v.to, v.fov]
+                [v.from, v.to, v.fov],
             );
             const label = Buffer.from(
                 `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640"><rect x="10" y="10" width="${
                     v.label.length * 9 + 20
                 }" height="28" fill="rgba(0,0,0,0.6)"/><text x="20" y="30" font-family="sans-serif" font-size="16" fill="white">${
                     v.label
-                }</text></svg>`
+                }</text></svg>`,
             );
             shots.push(
                 await sharp(Buffer.from(data.split(",")[1], "base64"))
                     .composite([{ input: label }])
                     .png()
-                    .toBuffer()
+                    .toBuffer(),
             );
         }
         await sharp({
@@ -175,7 +175,7 @@ export async function preview(glb, out, options = {}) {
                     input,
                     left: (i % 2) * 960,
                     top: Math.floor(i / 2) * 640,
-                }))
+                })),
             )
             .jpeg({ quality: 88 })
             .toFile(out);

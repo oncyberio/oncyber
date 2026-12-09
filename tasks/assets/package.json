@@ -20,9 +20,9 @@
         "@gltf-transform/functions": "^4.5.1",
         "ktx2-encoder": "^0.6.0",
         "meshoptimizer": "^0.22.0",
-        "sharp": "^0.34.5"
-    },
-    "devDependencies": {
-        "three": "file:../../vendor/three/three-0.187.0-dev.d90ae4b.tgz"
+        "sharp": "^0.34.5",
+        "three": "file:../../vendor/three/three-0.187.0-dev.d90ae4b.tgz",
+        "three-bvh-csg": "^0.0.19",
+        "three-mesh-bvh": "^0.10.0"
     }
 }

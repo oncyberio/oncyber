@@ -64,7 +64,7 @@ async function perceive(colorBytes, task, options, log) {
                 ? { prompt: options.perceptionPrompt }
                 : {}),
         },
-        { log }
+        { log },
     );
     return download(out.image.url);
 }
@@ -91,7 +91,7 @@ export async function gatherMaps(options, log = () => {}) {
                 resolution: options.resolution ?? "2K",
                 output_format: "png",
             },
-            { log }
+            { log },
         );
         maps.color = await download(out.images[0].url);
     } else throw new Error("give a prompt, an image, or a folder of maps");
@@ -106,7 +106,7 @@ export async function gatherMaps(options, log = () => {}) {
             jobs.push(
                 perceive(maps.color, task, options, log).then((b) => {
                     maps[name] = b;
-                })
+                }),
             );
     }
     if (options.background) {
@@ -121,10 +121,10 @@ export async function gatherMaps(options, log = () => {}) {
                         num_layers: 3,
                         resolution: options.resolution ?? "2K",
                     },
-                    { log }
+                    { log },
                 ).then(async (out) => {
                     maps.background = await opaqueLayer(out.layers);
-                })
+                }),
             );
     }
     await Promise.all(jobs);
@@ -139,7 +139,7 @@ export async function gatherMaps(options, log = () => {}) {
                 more.push(
                     perceive(maps.background, task, options, log).then((b) => {
                         maps[name] = b;
-                    })
+                    }),
                 );
         }
         await Promise.all(more);
@@ -217,7 +217,7 @@ export async function photoToGlb(options, log = () => {}) {
         doc,
         "color",
         await resized(maps.color, options.textureSize ?? 2048),
-        "image/jpeg"
+        "image/jpeg",
     );
     // A picture already holds its light, so by default it is drawn as is.
     const mat = material(
@@ -227,7 +227,7 @@ export async function photoToGlb(options, log = () => {}) {
         {
             unlit: !options.lit,
             doubleSided: true,
-        }
+        },
     );
     const mesh = gridMesh(main, { stride: options.stride });
     const level = options.level === false ? null : levelOnFloor(mesh);
@@ -245,7 +245,7 @@ export async function photoToGlb(options, log = () => {}) {
                 ...options,
                 fov: main.fov,
                 calibrate: false,
-            }
+            },
         );
         const ratios = [];
         for (let i = 0; i < bg.depth.length; i += 7) {
@@ -266,10 +266,10 @@ export async function photoToGlb(options, log = () => {}) {
                     doc,
                     "background",
                     await resized(maps.background, options.textureSize ?? 2048),
-                    "image/jpeg"
+                    "image/jpeg",
                 ),
             },
-            { unlit: !options.lit, doubleSided: true }
+            { unlit: !options.lit, doubleSided: true },
         );
         // Only where it is needed: near the foreground's steps (what a step
         // to the side can uncover) and behind what the picture shows. The
@@ -310,7 +310,7 @@ export async function photoToGlb(options, log = () => {}) {
     const after = counts(doc);
     const out = join(
         options.out,
-        options.name ? `${options.name}.glb` : "asset.glb"
+        options.name ? `${options.name}.glb` : "asset.glb",
     );
     await writeGlb(doc, out);
     const report = {
@@ -332,7 +332,7 @@ export async function photoToGlb(options, log = () => {}) {
     };
     await writeFile(
         join(options.out, "report.json"),
-        JSON.stringify(report, null, 2)
+        JSON.stringify(report, null, 2),
     );
     return report;
 }
