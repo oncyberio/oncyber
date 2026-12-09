@@ -1,0 +1,171 @@
+{
+    "name": "bunker",
+    "material": "worn board-formed brutalist concrete, faint plank grain, small tie holes, chipped edges, light grime",
+    "texelsPerMeter": 256,
+    "pieces": [
+        {
+            "id": "wall",
+            "box": [4, 3, 0.3],
+            "bevel": 0.03
+        },
+        {
+            "id": "floor",
+            "box": [4, 0.2, 4],
+            "bevel": 0.01
+        },
+        {
+            "id": "ceiling",
+            "box": [4, 0.2, 4]
+        },
+        {
+            "id": "pillar",
+            "box": [0.6, 3, 0.6],
+            "bevel": 0.04
+        },
+        {
+            "id": "trim",
+            "box": [4, 0.16, 0.08],
+            "bevel": 0.01
+        },
+        {
+            "id": "bench",
+            "parts": [
+                {
+                    "box": [2, 0.12, 0.5],
+                    "at": [0, 0.45, 0],
+                    "bevel": 0.015
+                },
+                {
+                    "box": [0.3, 0.39, 0.45],
+                    "at": [-0.75, 0.195, 0]
+                },
+                {
+                    "box": [0.3, 0.39, 0.45],
+                    "at": [0.75, 0.195, 0]
+                }
+            ]
+        }
+    ],
+    "room": [
+        {
+            "piece": "floor",
+            "at": [-2, -0.1, -2]
+        },
+        {
+            "piece": "ceiling",
+            "at": [-2, 3.1, -2]
+        },
+        {
+            "piece": "floor",
+            "at": [-2, -0.1, 2]
+        },
+        {
+            "piece": "ceiling",
+            "at": [-2, 3.1, 2]
+        },
+        {
+            "piece": "floor",
+            "at": [2, -0.1, -2]
+        },
+        {
+            "piece": "ceiling",
+            "at": [2, 3.1, -2]
+        },
+        {
+            "piece": "floor",
+            "at": [2, -0.1, 2]
+        },
+        {
+            "piece": "ceiling",
+            "at": [2, 3.1, 2]
+        },
+        {
+            "piece": "wall",
+            "at": [-2, 1.5, -4.15]
+        },
+        {
+            "piece": "wall",
+            "at": [-2, 1.5, 4.15],
+            "turn": 180
+        },
+        {
+            "piece": "wall",
+            "at": [2, 1.5, -4.15]
+        },
+        {
+            "piece": "wall",
+            "at": [2, 1.5, 4.15],
+            "turn": 180
+        },
+        {
+            "piece": "wall",
+            "at": [-4.15, 1.5, -2],
+            "turn": 90
+        },
+        {
+            "piece": "wall",
+            "at": [4.15, 1.5, -2],
+            "turn": -90
+        },
+        {
+            "piece": "wall",
+            "at": [-4.15, 1.5, 2],
+            "turn": 90
+        },
+        {
+            "piece": "wall",
+            "at": [4.15, 1.5, 2],
+            "turn": -90
+        },
+        {
+            "piece": "pillar",
+            "at": [-3.68, 1.5, -3.68]
+        },
+        {
+            "piece": "pillar",
+            "at": [-3.68, 1.5, 3.68]
+        },
+        {
+            "piece": "pillar",
+            "at": [3.68, 1.5, -3.68]
+        },
+        {
+            "piece": "pillar",
+            "at": [3.68, 1.5, 3.68]
+        },
+        {
+            "piece": "trim",
+            "at": [-2, 0.08, -3.96]
+        },
+        {
+            "piece": "trim",
+            "at": [2, 0.08, -3.96]
+        },
+        {
+            "piece": "bench",
+            "at": [0, 0, 0]
+        }
+    ],
+    "decals": [
+        {
+            "what": "rust-brown water leak streaks running down from the top",
+            "on": "walls",
+            "count": 5,
+            "size": [0.9, 1.8],
+            "anchor": "top"
+        },
+        {
+            "what": "dark damp grime and dust along the bottom edge",
+            "on": "walls",
+            "count": 4,
+            "size": [2, 0.5],
+            "anchor": "bottom"
+        },
+        {
+            "what": "a dried water stain puddle mark",
+            "on": "floor",
+            "count": 3,
+            "size": [1.2, 1.2]
+        }
+    ]
+}
