@@ -85,7 +85,8 @@ function views(mode, box) {
 }
 
 /** Writes a 2 x 2 sheet of views of `glb` to `out` (PNG). */
-export async function preview(glb, out, { mode = "inside" } = {}) {
+export async function preview(glb, out, options = {}) {
+    const mode = options.mode ?? "inside";
     const model = await readFile(glb);
     const server = createServer(async (req, res) => {
         const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
@@ -142,7 +143,7 @@ export async function preview(glb, out, { mode = "inside" } = {}) {
             });
         const box = await page.evaluate(() => window.box);
         const shots = [];
-        for (const v of views(mode, box)) {
+        for (const v of options.views ?? views(mode, box)) {
             const data = await page.evaluate(
                 ([f, t, fov]) => window.view(f, t, fov),
                 [v.from, v.to, v.fov]

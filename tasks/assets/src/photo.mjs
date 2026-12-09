@@ -35,6 +35,23 @@ const FILES = {
     backgroundNormals: "background-normals.png",
 };
 
+/**
+ * The filled-in background among a decomposition's layers: the one with
+ * the fewest see-through pixels (the model does not always put it first).
+ */
+async function opaqueLayer(layers) {
+    let best = null;
+    for (const layer of layers) {
+        const bytes = await download(layer.url);
+        const { data, channels } = await readPixels(bytes);
+        let clear = 0;
+        if (channels === 4)
+            for (let i = 3; i < data.length; i += 4) if (data[i] < 250) clear++;
+        if (!best || clear < best.clear) best = { bytes, clear };
+    }
+    return best.bytes;
+}
+
 async function perceive(colorBytes, task, options, log) {
     const out = await run(
         MODELS.perception,
@@ -106,7 +123,7 @@ export async function gatherMaps(options, log = () => {}) {
                     },
                     { log }
                 ).then(async (out) => {
-                    maps.background = await download(out.layers[0].url);
+                    maps.background = await opaqueLayer(out.layers);
                 })
             );
     }
@@ -136,6 +153,49 @@ async function sceneFrom(depthBytes, normalBytes, size, options) {
     const depth = await readPixels(depthBytes, size);
     const normals = normalBytes ? await readPixels(normalBytes, size) : null;
     return reconstruct(depth, normals, options);
+}
+
+/**
+ * Pixels the background may fill: within `reach` (a share of the
+ * picture's width) of a step in the main depth, and at least 3% further
+ * away than the main surface there.
+ */
+export function behindSteps(main, bg, reach) {
+    const { width, height, breaks } = main;
+    const r = Math.max(2, Math.round(width * reach));
+    const near = new Uint8Array(width * height);
+    if (!breaks) return near;
+    // Dilate the steps by r with two passes of a running window.
+    const row = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+        let last = -Infinity;
+        for (let x = 0; x < width; x++) {
+            const i = y * width + x;
+            if (breaks.right[i] || breaks.down[i]) last = x;
+            if (x - last <= r) row[i] = 1;
+        }
+        last = Infinity;
+        for (let x = width - 1; x >= 0; x--) {
+            const i = y * width + x;
+            if (breaks.right[i] || breaks.down[i]) last = x;
+            if (last - x <= r) row[i] = 1;
+        }
+    }
+    for (let x = 0; x < width; x++) {
+        let last = -Infinity;
+        for (let y = 0; y < height; y++) {
+            if (row[y * width + x]) last = y;
+            if (y - last <= r) near[y * width + x] = 1;
+        }
+        last = Infinity;
+        for (let y = height - 1; y >= 0; y--) {
+            if (row[y * width + x]) last = y;
+            if (last - y <= r) near[y * width + x] = 1;
+        }
+    }
+    for (let i = 0; i < near.length; i++)
+        if (!(bg.depth[i] > main.depth[i] * 1.03)) near[i] = 0;
+    return near;
 }
 
 /** The whole pipeline. Returns the report it also writes as report.json. */
@@ -211,7 +271,14 @@ export async function photoToGlb(options, log = () => {}) {
             },
             { unlit: !options.lit, doubleSided: true }
         );
-        const bgMesh = gridMesh(bg, { stride: options.stride });
+        // Only where it is needed: near the foreground's steps (what a step
+        // to the side can uncover) and behind what the picture shows. The
+        // layer is a repainting and never lines up exactly, so anywhere
+        // else it would show as a second, shifted copy of the room.
+        const bgMesh = gridMesh(bg, {
+            stride: options.stride,
+            mask: behindSteps(main, bg, options.fillReach ?? 0.08),
+        });
         if (level) {
             // Turn the background with the surface: level the two joined,
             // finding the floor on the surface's (untouched) copy only.
@@ -254,6 +321,7 @@ export async function photoToGlb(options, log = () => {}) {
             fov: main.fov,
             depthShift: Number(main.shift.toFixed(3)),
             normalSigns: main.normalSigns,
+            normalTurn: main.normalTurn,
             calibrationError: main.calibrationError,
         },
         floor: level,

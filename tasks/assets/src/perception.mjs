@@ -120,15 +120,56 @@ export function shrink(field, width, height, factor, components = 1) {
     return { field: out, width: w, height: h };
 }
 
+/** Applies a 3 x 3 matrix (row-major) to every normal of a field. */
+export function turnNormals(normals, m) {
+    const out = new Float32Array(normals.length);
+    for (let i = 0; i < normals.length; i += 3) {
+        const [x, y, z] = [normals[i], normals[i + 1], normals[i + 2]];
+        out[i] = m[0] * x + m[1] * y + m[2] * z;
+        out[i + 1] = m[3] * x + m[4] * y + m[5] * z;
+        out[i + 2] = m[6] * x + m[7] * y + m[8] * z;
+    }
+    return out;
+}
+
+/**
+ * The nearest orthogonal matrix to `h` (its polar factor), by Newton's
+ * iteration X <- (X + X^-T) / 2. Keeps h's handedness.
+ */
+export function nearestOrthogonal(h) {
+    let x = h.slice();
+    for (let k = 0; k < 50; k++) {
+        const [a, b, c, d, e, f, g, i, j] = x;
+        const det = a * (e * j - f * i) - b * (d * j - f * g) + c * (d * i - e * g);
+        if (!Number.isFinite(det) || Math.abs(det) < 1e-12) break;
+        // Inverse transpose = cofactor matrix / det.
+        const cof = [
+            e * j - f * i, -(d * j - f * g), d * i - e * g,
+            -(b * j - c * i), a * j - c * g, -(a * i - b * g),
+            b * f - c * e, -(a * f - c * d), a * e - b * d,
+        ];
+        const next = x.map((v, n) => (v + cof[n] / det) / 2);
+        const change = next.reduce((s, v, n) => s + Math.abs(v - x[n]), 0);
+        x = next;
+        if (change < 1e-10) break;
+    }
+    return x;
+}
+
 const SIGNS = [];
 for (const a of [1, -1])
     for (const b of [1, -1]) for (const c of [1, -1]) SIGNS.push([a, b, c]);
 
 /**
- * Which way the normal map's axes point. Models disagree (y up or down, z
- * toward the camera or away), so each of the eight sign choices is tried
- * against the depth map's own normals and the closest wins. A wrong choice
- * is off by 60 degrees or more; the right one by the map's noise.
+ * How the normal map's frame sits against the camera's. Models disagree
+ * on the axes' signs (y up or down, z toward the camera or away), and a
+ * map can also come back turned a little as a whole (a room seen square
+ * on, with its back wall's normals leaning 20 degrees sideways). So: the
+ * eight sign choices are tried against the depth map's own normals, then
+ * the best is refined to the rotation that brings the two fields closest
+ * (orthogonal Procrustes, on the pixels that already roughly agree).
+ * Returns the matrix (row-major, camera = matrix * stored), the signs it
+ * started from, how far it turns from them, and the mean angle left.
  */
 export function orientNormals(normals, depth, width, height, fovDeg = 60) {
     const factor = Math.max(1, Math.round(width / 160));
@@ -145,7 +186,38 @@ export function orientNormals(normals, depth, width, height, fovDeg = 60) {
         const error = meanAngle(flipNormals(n.field, signs), fromDepth);
         if (!best || error < best.error) best = { signs, error };
     }
-    return best;
+    let m = [best.signs[0], 0, 0, 0, best.signs[1], 0, 0, 0, best.signs[2]];
+    for (const limit of [40, 20]) {
+        const turned = turnNormals(n.field, m);
+        const cos = Math.cos((limit * Math.PI) / 180);
+        // h = sum of depthNormal * storedNormal^T over agreeing pixels.
+        const h = new Array(9).fill(0);
+        let used = 0;
+        for (let i = 0; i < fromDepth.length / 3; i++) {
+            const q = [fromDepth[i * 3], fromDepth[i * 3 + 1], fromDepth[i * 3 + 2]];
+            if (!Number.isFinite(q[0])) continue;
+            const t = [turned[i * 3], turned[i * 3 + 1], turned[i * 3 + 2]];
+            if (q[0] * t[0] + q[1] * t[1] + q[2] * t[2] < cos) continue;
+            const p = [n.field[i * 3], n.field[i * 3 + 1], n.field[i * 3 + 2]];
+            for (let r = 0; r < 3; r++)
+                for (let c = 0; c < 3; c++) h[r * 3 + c] += q[r] * p[c];
+            used++;
+        }
+        if (used < 50) break;
+        m = nearestOrthogonal(h);
+    }
+    const error = meanAngle(turnNormals(n.field, m), fromDepth);
+    const start = [best.signs[0], 0, 0, 0, best.signs[1], 0, 0, 0, best.signs[2]];
+    // Angle of the extra turn: trace of start^T * m = 1 + 2 cos(angle).
+    let trace = 0;
+    for (let r = 0; r < 3; r++)
+        for (let c = 0; c < 3; c++) trace += start[c * 3 + r] * m[c * 3 + r];
+    const turn = (Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2))) * 180) / Math.PI;
+    // A turn must earn its place: a small gain is the field of view or
+    // noise speaking, not a turned map.
+    if (error > best.error - 2)
+        return { matrix: start, signs: best.signs, turn: 0, error: best.error };
+    return { matrix: m, signs: best.signs, turn, error };
 }
 
 /**
@@ -229,7 +301,8 @@ export function normalSlopes(normals, width, height, f) {
 /**
  * Where depth really steps (an object in front of a wall), as two masks of
  * the edges to a pixel's right and below. A step is a jump in log depth
- * larger than `jump` that the normals do not explain.
+ * larger than `jump` that the normals do not explain (a slope the normals
+ * want but the depth does not show is not a step).
  */
 export function findBreaks(logDepth, slopes, width, height, jump = 0.03) {
     const right = new Uint8Array(width * height);
@@ -241,14 +314,20 @@ export function findBreaks(logDepth, slopes, width, height, jump = 0.03) {
                 const obs = logDepth[i + 1] - logDepth[i];
                 const g = (slopes.gx[i] + slopes.gx[i + 1]) / 2;
                 const expect = Number.isFinite(g) ? g : 0;
-                if (!Number.isFinite(obs) || Math.abs(obs - expect) > jump)
+                if (
+                    !Number.isFinite(obs) ||
+                    (Math.abs(obs) > jump && Math.abs(obs - expect) > jump)
+                )
                     right[i] = 1;
             }
             if (y + 1 < height) {
                 const obs = logDepth[i + width] - logDepth[i];
                 const g = (slopes.gy[i] + slopes.gy[i + width]) / 2;
                 const expect = Number.isFinite(g) ? g : 0;
-                if (!Number.isFinite(obs) || Math.abs(obs - expect) > jump)
+                if (
+                    !Number.isFinite(obs) ||
+                    (Math.abs(obs) > jump && Math.abs(obs - expect) > jump)
+                )
                     down[i] = 1;
             }
         }
@@ -392,12 +471,32 @@ export function reconstruct(depthImage, normalImage, options = {}) {
     let breaks = null;
     if (normalImage) {
         const stored = decodeNormals(normalImage);
-        orientation = options.normalSigns
-            ? { signs: options.normalSigns, error: null }
-            : orientNormals(stored, raw, width, height, options.fov ?? 60);
-        normals = flipNormals(stored, orientation.signs);
-        if (options.calibrate !== false)
+        // The frame and the camera depend on each other: orient with a
+        // guess, calibrate, orient again with the found field of view,
+        // calibrate again.
+        const orient = (fov) =>
+            options.normalSigns
+                ? {
+                      matrix: [
+                          options.normalSigns[0], 0, 0,
+                          0, options.normalSigns[1], 0,
+                          0, 0, options.normalSigns[2],
+                      ],
+                      signs: options.normalSigns,
+                      turn: 0,
+                      error: null,
+                  }
+                : orientNormals(stored, raw, width, height, fov);
+        orientation = orient(options.fov ?? 60);
+        normals = turnNormals(stored, orientation.matrix);
+        if (options.calibrate !== false) {
             cal = calibrate(normals, raw, width, height, options);
+            if (!options.fov && !options.normalSigns) {
+                orientation = orient(cal.fov);
+                normals = turnNormals(stored, orientation.matrix);
+                cal = calibrate(normals, raw, width, height, options);
+            }
+        }
         const shifted = raw.map((d) => Math.max(0.01, d + cal.shift));
         if (options.refine !== false) {
             const solved = refine(
@@ -423,6 +522,7 @@ export function reconstruct(depthImage, normalImage, options = {}) {
         shift: cal.shift,
         calibrationError: cal.error,
         normalSigns: orientation?.signs ?? null,
+        normalTurn: orientation ? Number(orientation.turn.toFixed(1)) : null,
         orientationError: orientation?.error ?? null,
     };
 }

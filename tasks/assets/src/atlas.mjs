@@ -17,7 +17,7 @@ import { decodeDepthImage } from "./hilbert.mjs";
 import { download, imageInput, run } from "./fal.mjs";
 import { layoutSvg } from "./hotspot.mjs";
 import { MODELS } from "./models.mjs";
-import { decodeNormals, flipNormals, orientNormals } from "./perception.mjs";
+import { decodeNormals, orientNormals, turnNormals } from "./perception.mjs";
 import { readPixels } from "./image.mjs";
 
 export function basePrompt(material) {
@@ -76,8 +76,8 @@ export function surfaceMaps(depthImage, normalImage) {
     const { width, height } = depthImage;
     const depth = decodeDepthImage(depthImage).depth;
     const stored = decodeNormals(normalImage);
-    const { signs, error } = orientNormals(stored, depth, width, height, 40);
-    const n = flipNormals(stored, signs);
+    const { signs, matrix, error } = orientNormals(stored, depth, width, height, 40);
+    const n = turnNormals(stored, matrix);
     const normal = new Uint8Array(width * height * 3);
     for (let i = 0; i < width * height; i++) {
         // Camera frame (x right, y down, z forward, facing -z) to tangent.
