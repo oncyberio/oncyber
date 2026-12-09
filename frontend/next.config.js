@@ -116,6 +116,9 @@ const GAMES_BRANCHES = [
     // TEMP: the agent devex pass (oncyber live, login --code); remove when
     // it merges.
     "claude/project-thread-2d1kr7",
+    // TEMP: the Búðir drive (framed from a local dev server with ?dev=);
+    // remove before this branch merges.
+    "claude/project-thread-jrnfsq",
 ];
 
 /** @type {import('next').NextConfig} */
