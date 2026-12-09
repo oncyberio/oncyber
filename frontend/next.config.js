@@ -116,6 +116,9 @@ const GAMES_BRANCHES = [
     // TEMP: the agent devex pass (oncyber live, login --code); remove when
     // it merges.
     "claude/project-thread-2d1kr7",
+    // TEMP: the games-free branch (games published as drafts, My games);
+    // remove before it merges.
+    "claude/games-hosted",
 ];
 
 /** @type {import('next').NextConfig} */
