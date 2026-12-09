@@ -119,6 +119,9 @@ const GAMES_BRANCHES = [
     // TEMP: the games-free branch (games published as drafts, My games);
     // remove before it merges.
     "claude/games-hosted",
+    // TEMP: the last checks before games-dev reaches main; remove before it
+    // merges.
+    "claude/project-thread-scl439",
 ];
 
 /** @type {import('next').NextConfig} */
