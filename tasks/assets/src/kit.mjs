@@ -6,6 +6,7 @@
 //   {
 //     "name": "bunker",
 //     "material": "worn board-formed concrete with tie holes and chipped edges",
+//                 // or "library:<slug>", a material kept in the library
 //     "texelsPerMeter": 256,                     // optional
 //     "metalness": 0,                            // optional, 0 to 1
 //     "pieces": [
@@ -42,6 +43,7 @@ import {
     random,
     shadedNormals,
 } from "./hotspot.mjs";
+import { libraryRef, useMaterial } from "./library.mjs";
 import { bounds } from "./mesh.mjs";
 import { scriptGeometry } from "./model.mjs";
 import { pieceGeometry } from "./shapes.mjs";
@@ -381,7 +383,14 @@ export async function placeholderAtlas(out, size = 512) {
  */
 export async function runKit(
     specPath,
-    { out, generate = true, seed = 1, resolution = "2K", log = () => {} }
+    {
+        out,
+        generate = true,
+        seed = 1,
+        resolution = "2K",
+        library,
+        log = () => {},
+    }
 ) {
     const spec = JSON.parse(await readFile(specPath, "utf8"));
     const base = dirname(resolve(specPath));
@@ -389,6 +398,14 @@ export async function runKit(
     const maps = join(out, "maps");
     await mkdir(maps, { recursive: true });
     const has = (f) => existsSync(join(maps, f));
+    // A material from the library: its maps as they are, nothing generated.
+    const kept = libraryRef(spec.material);
+    if (kept) {
+        const entry = await useMaterial(kept, maps, library);
+        log(`material: ${entry.name}, from the library`);
+        spec.texelsPerMeter ??= entry.texelsPerMeter;
+        spec.material = entry.description || entry.name;
+    }
     if (!has("basecolor.png")) {
         if (generate)
             await makeAtlas({

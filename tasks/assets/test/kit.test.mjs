@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -89,4 +89,45 @@ test("a round part is one wrapped strip, shaded smooth, and a glow is split off"
     }
     const lit = flatten(helpers.glow(helpers.ball(0.03), [1, 0.8, 0.5], 4));
     assert.equal(lit.attributes.glow.array[0], 4);
+});
+
+test("a material is kept in the library and used again without a model", async () => {
+    const { listMaterials, saveMaterial } = await import("../src/library.mjs");
+    const { placeholderAtlas } = await import("../src/kit.mjs");
+    const dir = await mkdtemp(join(tmpdir(), "library-"));
+    const maps = join(dir, "maps");
+    await placeholderAtlas(maps);
+    const library = join(dir, "library");
+    const entry = await saveMaterial({
+        maps,
+        name: "Test Stone",
+        description: "grey test stone",
+        texelsPerMeter: 512,
+        library,
+        withPreview: false,
+    });
+    assert.equal(entry.slug, "test-stone");
+    assert.deepEqual(
+        (await listMaterials(library)).map((m) => m.slug),
+        ["test-stone"]
+    );
+    const specPath = join(dir, "spec.json");
+    await writeFile(
+        specPath,
+        JSON.stringify({
+            name: "reuse",
+            material: "library:test-stone",
+            pieces: [{ id: "slab", box: [1, 0.1, 1] }],
+        })
+    );
+    // generate: true would call a model if the library were not used.
+    const report = await runKit(specPath, {
+        out: join(dir, "out"),
+        library,
+    });
+    assert.equal(report.pieces.length, 1);
+    await assert.rejects(
+        runKit(specPath, { out: join(dir, "out2"), library: join(dir, "no") }),
+        /no material "test-stone"/
+    );
 });

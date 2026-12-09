@@ -195,7 +195,7 @@ export async function preview(glb, out, options = {}) {
             );
             shots.push(
                 await sharp(Buffer.from(data.split(",")[1], "base64"))
-                    .composite([{ input: label }])
+                    .composite(v.label ? [{ input: label }] : [])
                     .png()
                     .toBuffer()
             );

@@ -5,12 +5,15 @@
 //   node cli.mjs photo --image picture.png --out out/thing [--background]
 //   node cli.mjs photo --maps out/thing --out out/thing     (rebuild, no model calls)
 //   node cli.mjs kit examples/bunker.json [--out out/bunker] [--offline]
+//   node cli.mjs material save out/bunker/maps --name "Bunker concrete"
 //   node cli.mjs ktx2 out/bunker/room.glb                   (writes room.ktx2.glb)
 //   node cli.mjs preview out/bunker/room.glb [--around]     (views from inside)
 import { parseArgs } from "node:util";
 import { compress } from "./src/commands.mjs";
 import { GenerationProblem } from "./src/fal.mjs";
 import { runKit } from "./src/kit.mjs";
+import { listMaterials, saveMaterial } from "./src/library.mjs";
+import { MODELS } from "./src/models.mjs";
 import { photoToGlb } from "./src/photo.mjs";
 import { preview } from "./src/preview.mjs";
 
@@ -19,9 +22,14 @@ const USAGE = `usage:
          [--name asset] [--background] [--fov <deg>] [--lit] [--keep 0.25]
          [--resolution 1K|2K|4K] [--no-level] [--ktx2]
   kit    <spec.json> [--out <dir>] [--offline] [--seed 1] [--ktx2]
+  material save <maps dir> --name <name> [--what <the material in words>]
+         [--metalness 0..1] [--texels 256] [--tags a,b]
+  material list
   ktx2   <file.glb> [--size 2048]
   preview <file.glb> [--around | --object] [--out sheet.jpg]
-  photo and kit take --preview too: a sheet of views beside the GLB`;
+  photo and kit take --preview too: a sheet of views beside the GLB
+  kit and material take --library <dir> (or ASSETS_LIBRARY): where kept
+  materials live; a spec uses one with "material": "library:<slug>"`;
 
 const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -44,6 +52,11 @@ const { values, positionals } = parseArgs({
         preview: { type: "boolean" },
         around: { type: "boolean" },
         object: { type: "boolean" },
+        library: { type: "string" },
+        what: { type: "string" },
+        metalness: { type: "string" },
+        texels: { type: "string" },
+        tags: { type: "string" },
         help: { type: "boolean", short: "h" },
     },
 });
@@ -80,6 +93,7 @@ async function main() {
             out: values.out,
             generate: !values.offline,
             seed: values.seed ? Number(values.seed) : 1,
+            library: values.library,
             resolution: values.resolution,
             log,
         });
@@ -103,6 +117,39 @@ async function main() {
                 )
             ).out;
         console.log(JSON.stringify(report, null, 2));
+    } else if (command === "material") {
+        const dir = positionals[2];
+        if (target === "list") {
+            for (const m of await listMaterials(values.library))
+                console.log(`${m.slug}\t${m.description || m.name}`);
+        } else if (target === "save") {
+            if (!dir || !values.name)
+                throw new Error(
+                    "material save <maps dir> --name <name> [--what <words>]"
+                );
+            console.log(
+                JSON.stringify(
+                    await saveMaterial({
+                        maps: dir,
+                        name: values.name,
+                        description: values.what,
+                        metalness: values.metalness
+                            ? Number(values.metalness)
+                            : 0,
+                        texelsPerMeter: values.texels
+                            ? Number(values.texels)
+                            : 256,
+                        tags: values.tags
+                            ? values.tags.split(",").map((t) => t.trim())
+                            : [],
+                        models: MODELS,
+                        library: values.library,
+                    }),
+                    null,
+                    2
+                )
+            );
+        } else throw new Error("material list | material save <maps dir>");
     } else if (command === "ktx2") {
         if (!target) throw new Error("give a .glb");
         console.log(

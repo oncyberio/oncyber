@@ -129,6 +129,26 @@ Metres, y up, `turn` in degrees about y. The steps:
    walls), `maps/`, `report.json` (sizes, triangles, how stretched the
    most stretched face is).
 
+## Keeping materials
+
+A material that came out well is kept, so a later kit, or another
+project, uses it again without generating anything:
+
+```sh
+node cli.mjs material save out/bunker/maps --name "Bunker concrete" \
+    --what "worn board-formed concrete" --tags concrete,wall
+node cli.mjs material list
+```
+
+A spec then names it: `"material": "library:bunker-concrete"`. The
+library is a plain folder (`--library <dir>`, or `ASSETS_LIBRARY`, or
+`library/` here, which git ignores), one folder per material:
+`material.json` (name, the words it was made from, texel density,
+metalness, the models), the three maps as WebP (colour lossy, normals and
+ORM near-lossless, about 4 to 8 MB together) and `preview.jpg`, a ball
+and a block wearing it. `index.json` lists them all. Being only files, it
+can be a repository of its own.
+
 ## Checking what came out
 
 -   `--preview` (or `node cli.mjs preview <glb>`): a sheet of four views,
