@@ -84,7 +84,7 @@ export const COMMANDS = {
         max: 1,
         flags: { code: false, site: true },
         help: {
-            code: "where no browser can reach this terminal (a cloud agent, SSH): `--code` prints a link to give a person and exits; `--code <code>` finishes with the code they bring back",
+            code: "where no browser can reach this terminal (a cloud agent, SSH; plain `login` does this by itself there): the first run prints a link for the person to approve and exits; run again, it finishes by itself once they have (waits up to 100 s). `--code <code>` takes the code the page shows, if they bring it",
             site: SITE_HELP,
         },
         more: "publishing",
@@ -98,7 +98,7 @@ export const COMMANDS = {
     },
     publish: {
         usage: "publish [--fresh] [--video] [--headed] [--site <site>]",
-        about: "Builds, checks and, when the check passes, uploads the game; prints its link. Right after a passing check with no source changed, it sends that build as it is. The game is unlisted: it runs at its link.",
+        about: "Builds, checks and, when the check passes, uploads the game; prints its link. Right after a passing check with no source changed, it sends that build as it is. It is a draft: it runs at its link and shows under the owner's My games.",
         max: 0,
         flags: { fresh: false, video: false, headed: false, site: true },
         help: {
@@ -370,9 +370,9 @@ export const HELP = `oncyber: build a game for Oncyber
                                      on one sheet and its numbers, in seconds
                                      (a module's export, or a .glb / .vrm)
   oncyber login                      sign in with the browser; saves a token
-  oncyber login --code [code]        sign in where no browser can reach this
+  oncyber login --code               sign in where no browser can reach this
                                      terminal (a cloud agent, SSH): prints a
-                                     link, then takes the code it shows
+                                     link to approve; run again to finish
   oncyber publish                    build, check, upload; prints the game's link
   oncyber live [--note "..."]        your drafts into your open game page as you
                                      save, without publishing. --once sends one,

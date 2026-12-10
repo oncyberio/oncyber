@@ -23,7 +23,7 @@ or the preview's URL), not on oncyber.io: there, change the code and run
 `npx oncyber publish` again.
 
 The commands talk to the site `package.json` names (`"oncyber": { "site":
-"oncyber" }`, oncyber.io), so none of them needs `--site`. `--site <url|beta|oncyber|local>` on a command talks
+"oncyber" }`, oncyber.io), so none of them needs `--site`. `--site <url|oncyber|local>` on a command talks
 to another one, and each site keeps its own login.
 
 Read first: `npx oncyber docs` (how a game fits Oncyber, what is required,

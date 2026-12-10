@@ -26,8 +26,8 @@ only when you use that area.
 Do every step yourself: the person you work for types nothing in a
 terminal. Their one step is approving the sign-in on the page
 `npx oncyber login` gives (they click Authorize; nothing to copy back).
-Some commands run long: the check and publish take 1 to 3 minutes (up to
-10 on a machine with no GPU), so give them a long timeout or run them in
+Some commands run long: the check and publish take 1 to 3 minutes (more on a
+slow machine with no GPU), so give them a long timeout or run them in
 the background and read `.oncyber/check.json` when they end. A page named
 `docs/games/<name>.md` here is `npx oncyber docs <name>` in a terminal, and
 https://github.com/oncyberio/oncyber/blob/main/docs/games/<name>.md on the
@@ -291,11 +291,22 @@ keep everything that makes it theirs.
       the lobby's. With their own avatars or controls, keep theirs and
       drop the starter's.
     - Where visitors arrive (the spawn in `src/game.js`) needs about 6 m
-      of clear, flat ground straight ahead: the check walks the lobby's
-      walk from there and compares the distance.
+      of ground straight ahead that the walk is not stopped on (what
+      `constrain` in `src/world.js` keeps visitors out of): the check walks
+      the lobby's walk from there and compares the distance.
+    - Their title: the page's header already shows the name, so keep
+      their title as part of the place (a sign, a title card) rather than
+      a second label at the top.
     - A silent place is fine: take `audio` out of `game.json`'s
-      capabilities and `connectGameAudio` out of `src/host.js` (with
-      `src/sound.js`); the check then skips its sound stage.
+      capabilities, and the starter's sound out where it is used
+      (`connectGameAudio`, `sound.setTalking` and `audio: sound` in
+      `src/host.js`, `createSound` in `src/game.js`, then `src/sound.js`);
+      the check then skips its sound stage.
+    - The rooftop's sculpture, if their place has none: its file
+      (`public/models/sculpture.glb`), its entry in `runtime.assets` and
+      its credit in `game.json`, its load in `src/game.js` and the
+      `sculpture` that `inspect()`, `bot.json` and `scenario.json` check.
+      Have those check something of theirs instead.
     - Drop what the starter has that their place doesn't (the rooftop's
       golden-hour sign and its Cinzel typeface: the host's font import,
       its credit and its licence file), and rewrite its `README.md`.
