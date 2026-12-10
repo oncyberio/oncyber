@@ -7,6 +7,7 @@ import { prepareRoomTextureUpgrade } from '@3utils/roomTextureUpgradeController'
 import { loadRoomModel } from '@3utils/loadRoomModel'
 import { streamedRoomUrl, selectRoomModelSource, publishRoomModelSource, classicRoomModelOptions, roomModelFallbacks } from '@3utils/roomModelSource'
 import { createStreamedRoom } from '@3utils/streamedRoom'
+import { applySceneRoom } from '@3utils/sceneRoom'
 
 import { EDIT_MODE, ERROR_CODES, GPU_TIER } from '@3constants'
 
@@ -154,6 +155,9 @@ class ClassicSpaceFactory extends SpaceFactoryAbstract {
                     publishRoomModelSource(modelSource)
                 }
                 textureUpgrade = streamed ? streamed.controller : prepareRoomTextureUpgrade(opts, modelSource, res.scene)
+
+                // A built scene (?scene): its painted backdrop stays out of the fog.
+                if (opts.roomParameters?.sceneRoom && !EDIT_MODE && !UPLOADER_MODE) applySceneRoom(res.scene)
 
                  // add debug if there is
                 this.addDebug( res )

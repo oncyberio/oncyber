@@ -1,0 +1,16 @@
+{
+  "name": "Highland cottage",
+  "version": 1,
+  "units": 1.9,
+  "spawn": {
+    "x": -21.849999999999998,
+    "z": 36.1,
+    "yaw": 2.502678668585906
+  },
+  "background": "#c4c9ca",
+  "fog": {
+    "near": 34.199999999999996,
+    "far": 285
+  },
+  "far": 798
+}

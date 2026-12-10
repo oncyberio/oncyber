@@ -56,6 +56,8 @@ export interface RoomParameters {
      * uploads defaulted to metres: visitors keep their own size there.
      */
     avatarSize?: number;
+    /** A built scene opened with ?scene (utils/sceneRoom.js). */
+    sceneRoom?: any;
     nonFungible?: boolean;
     near: number;
     far: number;

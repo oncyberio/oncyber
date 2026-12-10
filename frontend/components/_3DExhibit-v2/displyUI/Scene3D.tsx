@@ -83,6 +83,7 @@ import Events from "@3events";
 import { useWorld } from "../hooks/useWorld";
 import { Experience } from "@uitypes/experience";
 import { RoomParameters, Spline } from "@uitypes/roomParameters";
+import { loadSceneInfo, sceneSlug, withSceneRoom } from "@3utils/sceneRoom";
 import { getExhibitByCustomLink } from "@utils/csr";
 
 async function getExhibitData(slug) {
@@ -466,6 +467,24 @@ export function Scene3D_Child({
                     deepClone(DefaultRoomParameters),
                     deepClone(destination)
                 );
+                // ?scene=<slug>: this space opens in a built scene instead
+                // of its own room (utils/sceneRoom.js).
+                const builtScene = editMode || isUploader ? null : sceneSlug();
+                if (builtScene) {
+                    const info = await loadSceneInfo(builtScene).catch(
+                        (err) => (console.error(err), null)
+                    );
+                    if (info) {
+                        destination = withSceneRoom(destination, info);
+                        // Visitors keep their usual size, and the space's
+                        // works, placed for its own room, stay out.
+                        initExhibit.params = {
+                            ...initExhibit.params,
+                            avatarSize: undefined,
+                        };
+                        initExhibit.artworks = {};
+                    }
+                }
                 return { destination, portalData, cinematic };
             });
             void sceneInputsReady.catch(() => {});

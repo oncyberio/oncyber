@@ -28,7 +28,11 @@ export const VIEWS = {
     above: [[-25, 22, 30], [3, 0, 2], 55],
 };
 
-const TYPES = { ".js": "text/javascript", ".glb": "model/gltf-binary", ".json": "application/json" };
+const TYPES = {
+    ".js": "text/javascript",
+    ".glb": "model/gltf-binary",
+    ".json": "application/json",
+};
 
 const PAGE = (views) => `<!doctype html><html><body style="margin:0">
 <canvas id="c" width="1280" height="720"></canvas>
@@ -42,7 +46,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(info.background);
 scene.fog = new THREE.Fog(info.background, info.fog.near, info.fog.far);
-const gltf = await new GLTFLoader().loadAsync("/out/scene.glb");
+const gltf = await new GLTFLoader().loadAsync("/out/scene.raw.glb");
 scene.add(gltf.scene);
 gltf.scene.getObjectByName("collision_invisible").visible = false;
 gltf.scene.getObjectByName("backdrop")?.traverse(o => { if (o.material) o.material.fog = false; o.renderOrder = -1; });
@@ -64,7 +68,9 @@ window.ready = true;
 
 async function main() {
     const out = resolve(process.argv[2] || "out/shots");
-    const names = process.argv.slice(3).length ? process.argv.slice(3) : Object.keys(VIEWS);
+    const names = process.argv.slice(3).length
+        ? process.argv.slice(3)
+        : Object.keys(VIEWS);
     await mkdir(out, { recursive: true });
     const server = createServer(async (req, res) => {
         const url = decodeURIComponent(req.url.split("?")[0]);
@@ -73,8 +79,13 @@ async function main() {
                 res.setHeader("content-type", "text/html");
                 return res.end(PAGE(VIEWS));
             }
-            const file = url.startsWith("/three/") ? join(THREE_DIR, url.slice(7)) : join(root, url);
-            res.setHeader("content-type", TYPES[extname(file)] || "application/octet-stream");
+            const file = url.startsWith("/three/")
+                ? join(THREE_DIR, url.slice(7))
+                : join(root, url);
+            res.setHeader(
+                "content-type",
+                TYPES[extname(file)] || "application/octet-stream"
+            );
             res.end(await readFile(file));
         } catch {
             res.statusCode = 404;
@@ -84,15 +95,22 @@ async function main() {
     await new Promise((r) => server.listen(0, r));
     const require = createRequire(import.meta.url);
     const { chromium } = require(process.env.PLAYWRIGHT || "playwright");
-    const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const browser = await chromium.launch({
+        args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+    });
+    const page = await browser.newPage({
+        viewport: { width: 1280, height: 720 },
+    });
     page.on("console", (m) => m.type() === "error" && console.error(m.text()));
     await page.goto(`http://localhost:${server.address().port}/`);
     await page.waitForFunction(() => window.ready, null, { timeout: 120000 });
     const { writeFile } = await import("node:fs/promises");
     for (const name of names) {
         const data = await page.evaluate((n) => window.shoot(n), name);
-        await writeFile(join(out, `${name}.jpg`), Buffer.from(data.split(",")[1], "base64"));
+        await writeFile(
+            join(out, `${name}.jpg`),
+            Buffer.from(data.split(",")[1], "base64")
+        );
         console.log(name);
     }
     await browser.close();

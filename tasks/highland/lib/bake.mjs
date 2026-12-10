@@ -4,7 +4,10 @@
 // and the warm fire and lantern indoors. The scene is drawn unlit, so this
 // is all the light it has, and it costs nothing to draw.
 import * as THREE from "three";
-import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+    mergeGeometries,
+    mergeVertices,
+} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MeshBVH } from "three-mesh-bvh";
 import { random } from "./parts.mjs";
 
@@ -22,8 +25,15 @@ export function subdivide(geometry, max) {
     const names = Object.keys(geometry.attributes);
     const src = names.map((n) => geometry.attributes[n]);
     const out = names.map(() => []);
-    const corner = (i) => src.map((a) => Array.from({ length: a.itemSize }, (_, k) => a.array[i * a.itemSize + k]));
-    const lerp = (p, q) => p.map((attr, ai) => attr.map((v, k) => (v + q[ai][k]) / 2));
+    const corner = (i) =>
+        src.map((a) =>
+            Array.from(
+                { length: a.itemSize },
+                (_, k) => a.array[i * a.itemSize + k]
+            )
+        );
+    const lerp = (p, q) =>
+        p.map((attr, ai) => attr.map((v, k) => (v + q[ai][k]) / 2));
     const pos = (c) => new THREE.Vector3(...c[0]);
     const posIndex = names.indexOf("position");
     const emit = (c) => c.forEach((attr, ai) => out[ai].push(...attr));
@@ -57,9 +67,15 @@ export function subdivide(geometry, max) {
     };
     void pos;
     const count = geometry.attributes.position.count;
-    for (let i = 0; i < count; i += 3) split(corner(i), corner(i + 1), corner(i + 2), 0);
+    for (let i = 0; i < count; i += 3)
+        split(corner(i), corner(i + 1), corner(i + 2), 0);
     const g = new THREE.BufferGeometry();
-    names.forEach((n, ai) => g.setAttribute(n, new THREE.Float32BufferAttribute(out[ai], src[ai].itemSize)));
+    names.forEach((n, ai) =>
+        g.setAttribute(
+            n,
+            new THREE.Float32BufferAttribute(out[ai], src[ai].itemSize)
+        )
+    );
     return g;
 }
 
@@ -143,7 +159,9 @@ export function lightPart(part, bvh, lamps, { rays = 32 } = {}) {
         if (part.card) n.set(0, 1, 0);
         else n.fromBufferAttribute(nrm, i).normalize();
         // A tangent frame around the normal.
-        t1.set(Math.abs(n.y) < 0.9 ? 0 : 1, Math.abs(n.y) < 0.9 ? 1 : 0, 0).cross(n).normalize();
+        t1.set(Math.abs(n.y) < 0.9 ? 0 : 1, Math.abs(n.y) < 0.9 ? 1 : 0, 0)
+            .cross(n)
+            .normalize();
         t2.crossVectors(n, t1);
         const origin = pos.clone().addScaledVector(n, part.card ? 0.15 : 0.03);
         let sum = 0;
@@ -175,17 +193,26 @@ export function lightPart(part, bvh, lamps, { rays = 32 } = {}) {
             ray.set(pos.clone().addScaledVector(n, 0.03), to);
             const hit = bvh.raycastFirst(ray, THREE.DoubleSide, 0, dist - 0.15);
             if (hit) continue;
-            const fall = Math.pow(1 - dist / lamp.range, 2) / (1 + dist * dist * 0.35);
-            warm = warm.map((w, c) => w + lamp.color[c] * lamp.power * facing * fall);
+            const fall =
+                Math.pow(1 - dist / lamp.range, 2) / (1 + dist * dist * 0.35);
+            warm = warm.map(
+                (w, c) => w + lamp.color[c] * lamp.power * facing * fall
+            );
         }
         // Overcast light is a touch cool; shade gets cooler still.
         const cool = Math.min(1, light);
-        let rgb = [light * (0.95 + 0.04 * cool), light * (0.985 + 0.01 * cool), light * 1.03];
+        let rgb = [
+            light * (0.95 + 0.04 * cool),
+            light * (0.985 + 0.01 * cool),
+            light * 1.03,
+        ];
         rgb = rgb.map((v, c) => (v + warm[c]) * base[c]);
         if (part.mud) {
             // Mud splashed up the sides of the vehicle, thick near the ground.
             const above = pos.y - part.groundY;
-            const mud = Math.max(0, Math.min(1, (0.95 - above) / 0.7)) * (0.55 + 0.45 * rand());
+            const mud =
+                Math.max(0, Math.min(1, (0.95 - above) / 0.7)) *
+                (0.55 + 0.45 * rand());
             const mudColor = [0.2, 0.15, 0.1];
             rgb = rgb.map((v, c) => v * (1 - mud) + mudColor[c] * light * mud);
         }
@@ -203,7 +230,8 @@ export function preparePart(part, tile) {
         boxUv(g, tile);
     } else if (part.uv === "own" && g.attributes.uv && tile !== 1) {
         const uv = g.attributes.uv;
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / tile, uv.getY(i) / tile);
+        for (let i = 0; i < uv.count; i++)
+            uv.setXY(i, uv.getX(i) / tile, uv.getY(i) / tile);
     } else if (part.uv === "none") {
         g.deleteAttribute("uv");
     }

@@ -49,7 +49,10 @@ export function trackDistance(x, z) {
         const abz = b.z - a.z;
         const t = Math.max(
             0,
-            Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz))
+            Math.min(
+                1,
+                ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz)
+            )
         );
         const dx = x - (a.x + abx * t);
         const dz = z - (a.z + abz * t);
@@ -79,7 +82,8 @@ export function height(x, z) {
     const pad = padWeight(x, z);
     // The pad sits a little below the cottage floors.
     h = h * (1 - pad) - 0.04 * pad;
-    const onTrack = 1 - smooth(TRACK_WIDTH * 0.35, TRACK_WIDTH * 0.9, trackDistance(x, z));
+    const onTrack =
+        1 - smooth(TRACK_WIDTH * 0.35, TRACK_WIDTH * 0.9, trackDistance(x, z));
     h -= 0.07 * onTrack;
     return h;
 }
@@ -134,7 +138,14 @@ function track(b) {
             const r1 = i * across.length;
             // Wound to face up.
             for (let j = 0; j < across.length - 1; j++)
-                indices.push(r0 + j, r0 + j + 1, r1 + j, r0 + j + 1, r1 + j + 1, r1 + j);
+                indices.push(
+                    r0 + j,
+                    r0 + j + 1,
+                    r1 + j,
+                    r0 + j + 1,
+                    r1 + j + 1,
+                    r1 + j
+                );
         }
     }
     const g = new THREE.BufferGeometry();
@@ -162,7 +173,18 @@ const C = {
  * A straight wall from a to b along x or z, with openings
  * ({ at, width, bottom, top }, `at` along the wall from a).
  */
-function wall(b, axis, fixed, from, to, thick, low, high, material, openings = []) {
+function wall(
+    b,
+    axis,
+    fixed,
+    from,
+    to,
+    thick,
+    low,
+    high,
+    material,
+    openings = []
+) {
     const pieces = [];
     const sorted = [...openings].sort((p, q) => p.at - q.at);
     let cursor = from;
@@ -179,14 +201,27 @@ function wall(b, axis, fixed, from, to, thick, low, high, material, openings = [
         const mid = (s + e) / 2;
         const len = e - s;
         const center =
-            axis === "x" ? [mid, (y0 + y1) / 2, fixed] : [fixed, (y0 + y1) / 2, mid];
-        const size = axis === "x" ? [len, y1 - y0, thick] : [thick, y1 - y0, len];
+            axis === "x"
+                ? [mid, (y0 + y1) / 2, fixed]
+                : [fixed, (y0 + y1) / 2, mid];
+        const size =
+            axis === "x" ? [len, y1 - y0, thick] : [thick, y1 - y0, len];
         b.box(center, size, material, { collide: true });
     }
 }
 
 /** A window: frame, glazing bars, glass and sill, set in a wall. */
-function windowIn(b, axis, fixed, at, width, bottom, top, depth, panes = [2, 2]) {
+function windowIn(
+    b,
+    axis,
+    fixed,
+    at,
+    width,
+    bottom,
+    top,
+    depth,
+    panes = [2, 2]
+) {
     const frame = [0.32, 0.33, 0.31];
     const t = 0.07;
     const h = top - bottom;
@@ -200,15 +235,41 @@ function windowIn(b, axis, fixed, at, width, bottom, top, depth, panes = [2, 2])
     put(at - width / 2 + t / 2, (bottom + top) / 2, t, h, depth, frame);
     put(at + width / 2 - t / 2, (bottom + top) / 2, t, h, depth, frame);
     for (let i = 1; i < panes[0]; i++)
-        put(at - width / 2 + (width * i) / panes[0], (bottom + top) / 2, 0.035, h, depth * 0.6, frame);
+        put(
+            at - width / 2 + (width * i) / panes[0],
+            (bottom + top) / 2,
+            0.035,
+            h,
+            depth * 0.6,
+            frame
+        );
     for (let i = 1; i < panes[1]; i++)
         put(at, bottom + (h * i) / panes[1], width, 0.035, depth * 0.6, frame);
-    put(at, (bottom + top) / 2, width - t, h - t, 0.01, [0.16, 0.19, 0.2], "glass");
+    put(
+        at,
+        (bottom + top) / 2,
+        width - t,
+        h - t,
+        0.01,
+        [0.16, 0.19, 0.2],
+        "glass"
+    );
     // Stone sill
     put(at, bottom - 0.04, width + 0.12, 0.08, depth + 0.16, [0.55, 0.54, 0.5]);
 }
 
-function sloped(b, material, x0, x1, zHigh, yHigh, zLow, yLow, thick, options = {}) {
+function sloped(
+    b,
+    material,
+    x0,
+    x1,
+    zHigh,
+    yHigh,
+    zLow,
+    yLow,
+    thick,
+    options = {}
+) {
     const dz = zLow - zHigh;
     const dy = yLow - yHigh;
     const len = Math.hypot(dz, dy);
@@ -265,20 +326,43 @@ function cottage(b) {
     for (const side of [1, -1]) {
         const zEdge = side * (z1 + over);
         const yEdge = eaveY - (over * (ridge - eave)) / z1;
-        sloped(b, "slate", rx0, rx1, 0, ridge + 0.12, zEdge, yEdge, 0.12, { tile: 2 });
-        sloped(b, "planks", x0 + t, x1 - t, 0, ridge - 0.02, side * (z1 - t), eave - 0.02, 0.03, {
-            tile: 1.5,
+        sloped(b, "slate", rx0, rx1, 0, ridge + 0.12, zEdge, yEdge, 0.12, {
+            tile: 2,
         });
+        sloped(
+            b,
+            "planks",
+            x0 + t,
+            x1 - t,
+            0,
+            ridge - 0.02,
+            side * (z1 - t),
+            eave - 0.02,
+            0.03,
+            {
+                tile: 1.5,
+            }
+        );
     }
-    b.add(rod([rx0, ridge + 0.15, 0], [rx1, ridge + 0.15, 0], 0.09, 0.09, 8), "solid", {
-        color: [0.3, 0.31, 0.33],
-        uv: "none",
-    });
+    b.add(
+        rod([rx0, ridge + 0.15, 0], [rx1, ridge + 0.15, 0], 0.09, 0.09, 8),
+        "solid",
+        {
+            color: [0.3, 0.31, 0.33],
+            uv: "none",
+        }
+    );
     // Rafters and a tie beam, seen from inside.
     for (let x = x0 + 1.2; x < x1 - 0.8; x += 1.5) {
         for (const side of [1, -1]) {
             b.add(
-                rod([x, eave - 0.1, side * (z1 - t)], [x, ridge - 0.1, 0], 0.06, 0.06, 4),
+                rod(
+                    [x, eave - 0.1, side * (z1 - t)],
+                    [x, ridge - 0.1, 0],
+                    0.06,
+                    0.06,
+                    4
+                ),
                 "solid",
                 { color: [0.33, 0.26, 0.19], uv: "none" }
             );
@@ -290,70 +374,168 @@ function cottage(b) {
     }
 
     // Chimney on the west gable, with two pots.
-    b.box([x0 + 0.45, ridge + 0.35, 0], [0.9, 1.9, 1.1], "stone", { tile: 1.6, collide: true });
+    b.box([x0 + 0.45, ridge + 0.35, 0], [0.9, 1.9, 1.1], "stone", {
+        tile: 1.6,
+        collide: true,
+    });
     b.box([x0 + 0.45, ridge + 1.33, 0], [1.0, 0.08, 1.2], "solid", {
         color: [0.4, 0.4, 0.38],
         uv: "none",
     });
     for (const z of [-0.25, 0.25])
-        b.add(rod([x0 + 0.45, ridge + 1.36, z], [x0 + 0.45, ridge + 1.75, z], 0.13, 0.11, 10), "solid", {
-            color: [0.55, 0.32, 0.22],
-            uv: "none",
-        });
+        b.add(
+            rod(
+                [x0 + 0.45, ridge + 1.36, z],
+                [x0 + 0.45, ridge + 1.75, z],
+                0.13,
+                0.11,
+                10
+            ),
+            "solid",
+            {
+                color: [0.55, 0.32, 0.22],
+                uv: "none",
+            }
+        );
 
     // Inside: flagstone floor, a fireplace on the west gable, a table, a
     // bench, a chair, a shelf, a box bed against the east gable.
-    b.box([0, -0.01, 0], [x1 - x0 - 2 * t + 0.02, 0.1, z1 - z0 - 2 * t + 0.02], "flagstone", {
+    b.box(
+        [0, -0.01, 0],
+        [x1 - x0 - 2 * t + 0.02, 0.1, z1 - z0 - 2 * t + 0.02],
+        "flagstone",
+        {
+            floor: true,
+            tile: 2,
+        }
+    );
+    // Door sill stones level with the floor.
+    b.box([-2.9, -0.01, z1 - t / 2], [1.0, 0.1, t], "flagstone", {
         floor: true,
         tile: 2,
     });
-    // Door sill stones level with the floor.
-    b.box([-2.9, -0.01, z1 - t / 2], [1.0, 0.1, t], "flagstone", { floor: true, tile: 2 });
-    b.box([2.3, -0.01, z1 - t / 2], [1.0, 0.1, t], "flagstone", { floor: true, tile: 2 });
+    b.box([2.3, -0.01, z1 - t / 2], [1.0, 0.1, t], "flagstone", {
+        floor: true,
+        tile: 2,
+    });
     const fx = x0 + t;
-    b.box([fx + 0.25, 1.35, -1.25], [0.5, 2.7, 0.45], "stone", { collide: true, tile: 1.6 });
-    b.box([fx + 0.25, 1.35, 0.65], [0.5, 2.7, 0.45], "stone", { collide: true, tile: 1.6 });
-    b.box([fx + 0.25, 2.05, -0.3], [0.5, 1.3, 1.45], "stone", { collide: true, tile: 1.6 });
-    b.box([fx + 0.4, 0.06, -0.3], [0.8, 0.12, 1.7], "solid", { color: [0.36, 0.34, 0.31], uv: "none" });
-    b.box([fx + 0.02, 0.7, -0.3], [0.04, 1.4, 1.45], "solid", { color: [0.08, 0.07, 0.06], uv: "none" });
-    // Embers and a couple of logs on the fire.
-    b.box([fx + 0.25, 0.16, -0.3], [0.45, 0.06, 0.8], "glow", { color: [1.0, 0.42, 0.12], uv: "none" });
-    b.add(rod([fx + 0.2, 0.22, -0.6], [fx + 0.32, 0.25, 0.05], 0.07, 0.07, 8), "solid", {
-        color: [0.2, 0.14, 0.1],
+    b.box([fx + 0.25, 1.35, -1.25], [0.5, 2.7, 0.45], "stone", {
+        collide: true,
+        tile: 1.6,
+    });
+    b.box([fx + 0.25, 1.35, 0.65], [0.5, 2.7, 0.45], "stone", {
+        collide: true,
+        tile: 1.6,
+    });
+    b.box([fx + 0.25, 2.05, -0.3], [0.5, 1.3, 1.45], "stone", {
+        collide: true,
+        tile: 1.6,
+    });
+    b.box([fx + 0.4, 0.06, -0.3], [0.8, 0.12, 1.7], "solid", {
+        color: [0.36, 0.34, 0.31],
         uv: "none",
     });
-    b.box([fx + 0.12, 1.42, -0.3], [0.3, 0.08, 1.9], "solid", { color: [0.36, 0.27, 0.19], uv: "none" });
-    b.lamps.push({ position: [fx + 0.55, 0.45, -0.3], color: [1.0, 0.55, 0.25], power: 2.4, range: 7 });
+    b.box([fx + 0.02, 0.7, -0.3], [0.04, 1.4, 1.45], "solid", {
+        color: [0.08, 0.07, 0.06],
+        uv: "none",
+    });
+    // Embers and a couple of logs on the fire.
+    b.box([fx + 0.25, 0.16, -0.3], [0.45, 0.06, 0.8], "glow", {
+        color: [1.0, 0.42, 0.12],
+        uv: "none",
+    });
+    b.add(
+        rod([fx + 0.2, 0.22, -0.6], [fx + 0.32, 0.25, 0.05], 0.07, 0.07, 8),
+        "solid",
+        {
+            color: [0.2, 0.14, 0.1],
+            uv: "none",
+        }
+    );
+    b.box([fx + 0.12, 1.42, -0.3], [0.3, 0.08, 1.9], "solid", {
+        color: [0.36, 0.27, 0.19],
+        uv: "none",
+    });
+    b.lamps.push({
+        position: [fx + 0.55, 0.45, -0.3],
+        color: [1.0, 0.55, 0.25],
+        power: 2.4,
+        range: 7,
+    });
 
     const wood = [0.42, 0.31, 0.2];
     const table = (x, z) => {
-        b.box([x, 0.76, z], [1.7, 0.06, 0.85], "planks", { collide: true, tile: 1.5 });
+        b.box([x, 0.76, z], [1.7, 0.06, 0.85], "planks", {
+            collide: true,
+            tile: 1.5,
+        });
         for (const dx of [-0.75, 0.75])
             for (const dz of [-0.33, 0.33])
-                b.box([x + dx, 0.37, z + dz], [0.07, 0.74, 0.07], "solid", { color: wood, uv: "none" });
+                b.box([x + dx, 0.37, z + dz], [0.07, 0.74, 0.07], "solid", {
+                    color: wood,
+                    uv: "none",
+                });
     };
     table(0.2, -0.6);
-    b.box([0.2, 0.44, 0.1], [1.5, 0.05, 0.3], "planks", { collide: true, tile: 1.5 });
+    b.box([0.2, 0.44, 0.1], [1.5, 0.05, 0.3], "planks", {
+        collide: true,
+        tile: 1.5,
+    });
     for (const dx of [-0.62, 0.62])
-        b.box([0.2 + dx, 0.21, 0.1], [0.06, 0.42, 0.26], "solid", { color: wood, uv: "none" });
-    // Chair by the fire.
-    b.box([-2.4, 0.45, -0.5], [0.45, 0.05, 0.45], "solid", { color: wood, uv: "none", collide: true });
-    b.box([-2.62, 0.75, -0.5], [0.05, 0.6, 0.45], "solid", { color: wood, uv: "none" });
-    for (const dx of [-0.2, 0.2])
-        for (const dz of [-0.2, 0.2])
-            b.box([-2.4 + dx, 0.22, -0.5 + dz], [0.04, 0.44, 0.04], "solid", { color: wood, uv: "none" });
-    // Box bed along the east gable.
-    b.box([x1 - t - 0.5, 0.45, -0.7], [1.0, 0.9, 2.0], "planks", { collide: true, tile: 1.5 });
-    b.box([x1 - t - 0.5, 0.92, -0.7], [0.9, 0.12, 1.9], "solid", { color: [0.55, 0.5, 0.42], uv: "none" });
-    b.box([x1 - t - 0.5, 1.0, -0.7], [0.92, 0.08, 1.5], "solid", { color: [0.42, 0.18, 0.15], uv: "none" });
-    // Shelf with jars on the back wall.
-    b.box([-0.6, 1.55, z0 + t + 0.14], [1.6, 0.04, 0.26], "solid", { color: wood, uv: "none" });
-    const jars = random(3);
-    for (let i = 0; i < 6; i++)
-        b.add(rod([-1.25 + i * 0.25, 1.57, z0 + t + 0.14], [-1.25 + i * 0.25, 1.7 + jars() * 0.1, z0 + t + 0.14], 0.05, 0.05, 8), "solid", {
-            color: [0.25 + jars() * 0.4, 0.3 + jars() * 0.2, 0.25],
+        b.box([0.2 + dx, 0.21, 0.1], [0.06, 0.42, 0.26], "solid", {
+            color: wood,
             uv: "none",
         });
+    // Chair by the fire.
+    b.box([-2.4, 0.45, -0.5], [0.45, 0.05, 0.45], "solid", {
+        color: wood,
+        uv: "none",
+        collide: true,
+    });
+    b.box([-2.62, 0.75, -0.5], [0.05, 0.6, 0.45], "solid", {
+        color: wood,
+        uv: "none",
+    });
+    for (const dx of [-0.2, 0.2])
+        for (const dz of [-0.2, 0.2])
+            b.box([-2.4 + dx, 0.22, -0.5 + dz], [0.04, 0.44, 0.04], "solid", {
+                color: wood,
+                uv: "none",
+            });
+    // Box bed along the east gable.
+    b.box([x1 - t - 0.5, 0.45, -0.7], [1.0, 0.9, 2.0], "planks", {
+        collide: true,
+        tile: 1.5,
+    });
+    b.box([x1 - t - 0.5, 0.92, -0.7], [0.9, 0.12, 1.9], "solid", {
+        color: [0.55, 0.5, 0.42],
+        uv: "none",
+    });
+    b.box([x1 - t - 0.5, 1.0, -0.7], [0.92, 0.08, 1.5], "solid", {
+        color: [0.42, 0.18, 0.15],
+        uv: "none",
+    });
+    // Shelf with jars on the back wall.
+    b.box([-0.6, 1.55, z0 + t + 0.14], [1.6, 0.04, 0.26], "solid", {
+        color: wood,
+        uv: "none",
+    });
+    const jars = random(3);
+    for (let i = 0; i < 6; i++)
+        b.add(
+            rod(
+                [-1.25 + i * 0.25, 1.57, z0 + t + 0.14],
+                [-1.25 + i * 0.25, 1.7 + jars() * 0.1, z0 + t + 0.14],
+                0.05,
+                0.05,
+                8
+            ),
+            "solid",
+            {
+                color: [0.25 + jars() * 0.4, 0.3 + jars() * 0.2, 0.25],
+                uv: "none",
+            }
+        );
 }
 
 function leanTo(b) {
@@ -366,10 +548,15 @@ function leanTo(b) {
     const front = 2.25;
     const t = 0.1;
     // Floor
-    b.box([(lx0 + lx1) / 2, 0.0, (lz0 + lz1) / 2], [lx1 - lx0, 0.08, lz1 - lz0], "planks", {
-        floor: true,
-        tile: 1.5,
-    });
+    b.box(
+        [(lx0 + lx1) / 2, 0.0, (lz0 + lz1) / 2],
+        [lx1 - lx0, 0.08, lz1 - lz0],
+        "planks",
+        {
+            floor: true,
+            tile: 1.5,
+        }
+    );
     // Front (south) wall: a boarded base, a long band of windows, a header.
     const winBottom = 0.95;
     const winTop = 1.9;
@@ -380,26 +567,63 @@ function leanTo(b) {
     windowIn(b, "x", lz1 - t / 2, 1.55, 3.0, winBottom, winTop, 0.14, [5, 2]);
     windowIn(b, "x", lz1 - t / 2, 5.6, 2.6, winBottom, winTop, 0.14, [4, 2]);
     // Tin sheets nailed over part of the base, as in the photograph.
-    b.box([3.6, 0.45, lz1 + 0.01], [1.6, 0.95, 0.03], "corrugated", { tile: 1.5, collide: true });
+    b.box([3.6, 0.45, lz1 + 0.01], [1.6, 0.95, 0.03], "corrugated", {
+        tile: 1.5,
+        collide: true,
+    });
     // West end: boarded, a small window.
     const endWall = (x, door) => {
         const ops = door
             ? [{ at: 4.3, width: 1.0, bottom: -0.1, top: 2.0 }]
             : [{ at: 4.3, width: 0.7, bottom: 1.0, top: 1.7 }];
-        wall(b, "z", x, lz0, lz1, t, -0.1, front, door ? "corrugated" : "cladding", ops);
+        wall(
+            b,
+            "z",
+            x,
+            lz0,
+            lz1,
+            t,
+            -0.1,
+            front,
+            door ? "corrugated" : "cladding",
+            ops
+        );
         // The sloped part above the front wall height.
         const shape = new THREE.Shape();
         shape.moveTo(-lz0, front);
         shape.lineTo(-lz1, front);
         shape.lineTo(-lz0, back);
         shape.closePath();
-        const g = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
+        const g = new THREE.ExtrudeGeometry(shape, {
+            depth: t,
+            bevelEnabled: false,
+        });
         // Shape is in (-z, y); turn it so its first axis runs along z (a
         // rotation, so the faces keep their winding).
-        const m = new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1);
+        const m = new THREE.Matrix4().set(
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            -1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1
+        );
         g.applyMatrix4(m);
         g.translate(x - t / 2, 0, 0);
-        b.add(g, door ? "corrugated" : "cladding", { collide: true, tile: 1.5 });
+        b.add(g, door ? "corrugated" : "cladding", {
+            collide: true,
+            tile: 1.5,
+        });
         if (!door) windowIn(b, "z", x, 4.3, 0.7, 1.0, 1.7, 0.14, [2, 2]);
     };
     endWall(lx0 + t / 2, false);
@@ -407,31 +631,70 @@ function leanTo(b) {
     // East part, past the stone gable: a boarded back wall.
     wall(b, "x", lz0 + t / 2, C.x1, lx1, t, -0.1, back, "cladding");
     // Roof: one slope of tin from under the slate eave to the front.
-    sloped(b, "corrugated", lx0 - 0.15, lx1 + 0.25, lz0 - 0.1, back + 0.1, lz1 + 0.35, front - 0.12, 0.06, {
-        tile: 1.5,
-    });
+    sloped(
+        b,
+        "corrugated",
+        lx0 - 0.15,
+        lx1 + 0.25,
+        lz0 - 0.1,
+        back + 0.1,
+        lz1 + 0.35,
+        front - 0.12,
+        0.06,
+        {
+            tile: 1.5,
+        }
+    );
     // Posts and a beam inside.
     for (const x of [lx0 + 0.1, 3.55, lx1 - 0.1])
-        b.box([x, front / 2, lz1 - 0.15], [0.1, front, 0.1], "solid", { color: [0.36, 0.35, 0.33], uv: "none" });
+        b.box([x, front / 2, lz1 - 0.15], [0.1, front, 0.1], "solid", {
+            color: [0.36, 0.35, 0.33],
+            uv: "none",
+        });
     // Inside: a potting bench under the windows, tools, a lantern.
-    b.box([1.6, 0.85, lz1 - 0.4], [2.8, 0.05, 0.55], "planks", { tile: 1.5, collide: true });
+    b.box([1.6, 0.85, lz1 - 0.4], [2.8, 0.05, 0.55], "planks", {
+        tile: 1.5,
+        collide: true,
+    });
     for (const x of [0.3, 2.9])
-        b.box([x, 0.42, lz1 - 0.4], [0.06, 0.84, 0.5], "solid", { color: [0.4, 0.33, 0.25], uv: "none" });
+        b.box([x, 0.42, lz1 - 0.4], [0.06, 0.84, 0.5], "solid", {
+            color: [0.4, 0.33, 0.25],
+            uv: "none",
+        });
     const pots = random(9);
     for (let i = 0; i < 7; i++) {
         const x = 0.5 + i * 0.36;
-        b.add(rod([x, 0.88, lz1 - 0.4], [x, 1.0 + pots() * 0.05, lz1 - 0.4], 0.07, 0.09, 10), "solid", {
-            color: [0.6, 0.36, 0.25],
-            uv: "none",
-        });
+        b.add(
+            rod(
+                [x, 0.88, lz1 - 0.4],
+                [x, 1.0 + pots() * 0.05, lz1 - 0.4],
+                0.07,
+                0.09,
+                10
+            ),
+            "solid",
+            {
+                color: [0.6, 0.36, 0.25],
+                uv: "none",
+            }
+        );
     }
     // Lean-to woodstore inside the east end.
     logStack(b, [6.3, 0, lz0 + 0.55], 2.1, 4, 0, 11);
-    b.lamps.push({ position: [3.6, 2.0, lz0 + 1.6], color: [1.0, 0.8, 0.55], power: 0.9, range: 5 });
-    b.add(rod([3.6, 1.82, lz0 + 1.6], [3.6, 2.02, lz0 + 1.6], 0.07, 0.07, 8), "glow", {
-        color: [1.0, 0.78, 0.45],
-        uv: "none",
+    b.lamps.push({
+        position: [3.6, 2.0, lz0 + 1.6],
+        color: [1.0, 0.8, 0.55],
+        power: 0.9,
+        range: 5,
     });
+    b.add(
+        rod([3.6, 1.82, lz0 + 1.6], [3.6, 2.02, lz0 + 1.6], 0.07, 0.07, 8),
+        "glow",
+        {
+            color: [1.0, 0.78, 0.45],
+            uv: "none",
+        }
+    );
 }
 
 /** A stack of split logs along x, `rows` high, centred on `at`. */
@@ -445,10 +708,20 @@ function logStack(b, at, length, rows, yaw = 0, seed = 5) {
         for (let i = 0; i < count; i++) {
             const x = -length / 2 + r * 1.03 + i * r * 2.05 + (row % 2) * r;
             const y = r + row * r * 1.8;
-            const g = rod([x, y, -depth / 2], [x, y, depth / 2], r * (0.85 + rand() * 0.3), undefined, 7);
+            const g = rod(
+                [x, y, -depth / 2],
+                [x, y, depth / 2],
+                r * (0.85 + rand() * 0.3),
+                undefined,
+                7
+            );
             g.applyMatrix4(m);
             const tone = 0.75 + rand() * 0.35;
-            b.add(g, "solid", { color: [0.48 * tone, 0.36 * tone, 0.24 * tone], uv: "none", subdivide: 0 });
+            b.add(g, "solid", {
+                color: [0.48 * tone, 0.36 * tone, 0.24 * tone],
+                uv: "none",
+                subdivide: 0,
+            });
         }
     }
     const size = [length + 0.1, rows * r * 1.8 + r, depth];
@@ -466,7 +739,10 @@ function vehicle(b, position, yaw) {
     const ground = height(position[0], position[1]);
     const m = new THREE.Matrix4().compose(
         new THREE.Vector3(position[0], ground, position[1]),
-        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw),
+        new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 1, 0),
+            yaw
+        ),
         new THREE.Vector3(1, 1, 1)
     );
     const olive = [0.32, 0.34, 0.22];
@@ -474,11 +750,24 @@ function vehicle(b, position, yaw) {
     const canvas = [0.26, 0.24, 0.18];
     const steel = [0.28, 0.28, 0.27];
     const put = (center, size, color, material = "solid") =>
-        b.box(center, size, material, { color, uv: "none", matrix: m, subdivide: 0.35, mud: true, groundY: ground });
+        b.box(center, size, material, {
+            color,
+            uv: "none",
+            matrix: m,
+            subdivide: 0.35,
+            mud: true,
+            groundY: ground,
+        });
     const tube = (a, c, r, color, segments = 8) => {
         const g = rod(a, c, r, r, segments);
         g.applyMatrix4(m);
-        b.add(g, "solid", { color, uv: "none", subdivide: 0.35, mud: true, groundY: ground });
+        b.add(g, "solid", {
+            color,
+            uv: "none",
+            subdivide: 0.35,
+            mud: true,
+            groundY: ground,
+        });
     };
     const R = 0.37;
     const W = 0.28;
@@ -489,7 +778,13 @@ function vehicle(b, position, yaw) {
         for (const s of [-1, 1]) {
             const z = s * track;
             tube([x, R, z - W / 2], [x, R, z + W / 2], R, dark, 18);
-            tube([x, R, z + s * (W / 2)], [x, R, z + s * (W / 2 + 0.01)], R * 0.55, olive, 12);
+            tube(
+                [x, R, z + s * (W / 2)],
+                [x, R, z + s * (W / 2 + 0.01)],
+                R * 0.55,
+                olive,
+                12
+            );
         }
     }
     // Frame and axles.
@@ -516,10 +811,17 @@ function vehicle(b, position, yaw) {
     }
     // Front panel: a mesh of horizontal bars, round lamps, a bumper.
     put([1.59, 0.82, 0], [0.04, 0.48, 1.12], olive);
-    for (let i = 0; i < 4; i++) put([1.615, 0.66 + i * 0.09, 0], [0.02, 0.035, 0.62], dark);
+    for (let i = 0; i < 4; i++)
+        put([1.615, 0.66 + i * 0.09, 0], [0.02, 0.035, 0.62], dark);
     for (const s of [-1, 1]) {
         tube([1.6, 0.92, s * 0.43], [1.66, 0.92, s * 0.43], 0.085, steel, 14);
-        const lens = rod([1.66, 0.92, s * 0.43], [1.665, 0.92, s * 0.43], 0.07, 0.07, 14);
+        const lens = rod(
+            [1.66, 0.92, s * 0.43],
+            [1.665, 0.92, s * 0.43],
+            0.07,
+            0.07,
+            14
+        );
         lens.applyMatrix4(m);
         b.add(lens, "glow", { color: [0.85, 0.83, 0.7], uv: "none" });
     }
@@ -531,7 +833,11 @@ function vehicle(b, position, yaw) {
     tube([wx, 1.58, -0.66], [wx, 1.58, 0.66], 0.03, olive);
     tube([wx, 1.12, -0.66], [wx, 1.12, 0.66], 0.03, olive);
     const glass = new THREE.BoxGeometry(0.01, 0.42, 1.28);
-    b.place(glass, [wx, 1.35, 0], "glass", { color: [0.2, 0.22, 0.22], uv: "none", matrix: m });
+    b.place(glass, [wx, 1.35, 0], "glass", {
+        color: [0.2, 0.22, 0.22],
+        uv: "none",
+        matrix: m,
+    });
     // Seats, steering wheel, roll bar, spare wheel, jerrycan.
     for (const s of [-1, 1]) {
         put([-0.05, 0.98, s * 0.33], [0.5, 0.12, 0.46], canvas);
@@ -541,9 +847,14 @@ function vehicle(b, position, yaw) {
     const wheel = new THREE.TorusGeometry(0.19, 0.022, 6, 18);
     wheel.rotateY(Math.PI / 2);
     wheel.rotateZ(0.5);
-    b.place(wheel, [0.28, 1.32, 0.33], "solid", { color: dark, uv: "none", matrix: m });
+    b.place(wheel, [0.28, 1.32, 0.33], "solid", {
+        color: dark,
+        uv: "none",
+        matrix: m,
+    });
     tube([0.4, 1.1, 0.33], [0.28, 1.32, 0.33], 0.025, dark);
-    for (const s of [-1, 1]) tube([-0.75, 1.1, s * 0.64], [-0.75, 1.9, s * 0.64], 0.035, steel);
+    for (const s of [-1, 1])
+        tube([-0.75, 1.1, s * 0.64], [-0.75, 1.9, s * 0.64], 0.035, steel);
     tube([-0.75, 1.9, -0.64], [-0.75, 1.9, 0.64], 0.035, steel);
     tube([-1.5, 0.95, 0.2], [-1.62, 0.95, 0.2], R * 0.95, dark, 18);
     put([-1.48, 0.86, -0.42], [0.12, 0.4, 0.28], [0.25, 0.3, 0.2]);
@@ -564,28 +875,49 @@ function pole(b) {
         uv: "none",
     });
     b.collide([x, y + 1.5, z], [0.35, 3, 0.35]);
-    b.box([x, top - 0.35, z], [0.12, 0.1, 1.4], "solid", { color: [0.25, 0.2, 0.15], uv: "none" });
+    b.box([x, top - 0.35, z], [0.12, 0.1, 1.4], "solid", {
+        color: [0.25, 0.2, 0.15],
+        uv: "none",
+    });
     const ends = [-0.6, 0, 0.6].map((dz) => [x, top - 0.25, z + dz]);
     for (const e of ends)
-        b.add(rod([e[0], e[1] - 0.05, e[2]], [e[0], e[1] + 0.1, e[2]], 0.04, 0.03, 8), "solid", {
-            color: [0.7, 0.7, 0.68],
-            uv: "none",
-        });
+        b.add(
+            rod(
+                [e[0], e[1] - 0.05, e[2]],
+                [e[0], e[1] + 0.1, e[2]],
+                0.04,
+                0.03,
+                8
+            ),
+            "solid",
+            {
+                color: [0.7, 0.7, 0.68],
+                uv: "none",
+            }
+        );
     const wireColor = [0.08, 0.08, 0.08];
     // Down the glen, and one line to the cottage's west gable.
     for (const [i, e] of ends.entries()) {
-        b.add(wire(e, [-62, height(-62, 28) + 8.2, 28 + i * 0.6], 2.4), "solid", {
-            color: wireColor,
-            uv: "none",
-            occluder: false,
-            subdivide: 0,
-        });
-        b.add(wire(e, [20, height(20, -40) + 8.2, -40 + i * 0.6], 2.8), "solid", {
-            color: wireColor,
-            uv: "none",
-            occluder: false,
-            subdivide: 0,
-        });
+        b.add(
+            wire(e, [-62, height(-62, 28) + 8.2, 28 + i * 0.6], 2.4),
+            "solid",
+            {
+                color: wireColor,
+                uv: "none",
+                occluder: false,
+                subdivide: 0,
+            }
+        );
+        b.add(
+            wire(e, [20, height(20, -40) + 8.2, -40 + i * 0.6], 2.8),
+            "solid",
+            {
+                color: wireColor,
+                uv: "none",
+                occluder: false,
+                subdivide: 0,
+            }
+        );
     }
     b.add(wire(ends[2], [C.x0 - 0.05, C.eave + 1.2, 1.4], 0.35), "solid", {
         color: wireColor,
@@ -604,14 +936,18 @@ function inClearing(x, z, margin = 0) {
 
 function onFootprint(x, z, margin = 0.4) {
     return (
-        x > C.x0 - margin - 0.3 && x < 7.9 + margin && z > C.z0 - margin - 0.3 && z < C.z1 + 3.4 + margin
+        x > C.x0 - margin - 0.3 &&
+        x < 7.9 + margin &&
+        z > C.z0 - margin - 0.3 &&
+        z < C.z1 + 3.4 + margin
     );
 }
 
 function forest(b) {
     const rand = random(42);
     const placed = [];
-    const far = (x, z, d) => placed.every(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 > d * d);
+    const far = (x, z, d) =>
+        placed.every(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 > d * d);
     const [cx, cz] = CENTRE;
     // Big trees the visitor walks among, with real trunks.
     const feature = [
@@ -627,17 +963,31 @@ function forest(b) {
         const yaw = rand() * Math.PI;
         if (near) {
             const r = 0.18 + h * 0.012;
-            b.add(rod([x, y - 0.3, z], [x, y + h * 0.62, z], r * 1.25, r * 0.45, 12), "bark", {
-                uv: "own",
-                tile: 1,
-                subdivide: 1.2,
-            });
+            b.add(
+                rod(
+                    [x, y - 0.3, z],
+                    [x, y + h * 0.62, z],
+                    r * 1.25,
+                    r * 0.45,
+                    12
+                ),
+                "bark",
+                {
+                    uv: "own",
+                    tile: 1,
+                    subdivide: 1.2,
+                }
+            );
             // Root flare.
-            b.add(rod([x, y - 0.2, z], [x, y + 0.6, z], r * 1.9, r * 1.2, 12), "bark", {
-                uv: "own",
-                tile: 1,
-                subdivide: 0.8,
-            });
+            b.add(
+                rod([x, y - 0.2, z], [x, y + 0.6, z], r * 1.9, r * 1.2, 12),
+                "bark",
+                {
+                    uv: "own",
+                    tile: 1,
+                    subdivide: 0.8,
+                }
+            );
             b.collide([x, y + 1.5, z], [r * 2.2, 3, r * 2.2]);
         }
         b.card("spruce", [x, y, z], w, h, { planes: near ? 3 : 2, yaw });
@@ -659,18 +1009,25 @@ function forest(b) {
         if (nearSpawn(x, z, 4)) continue;
         if (trackDistance(x, z) < TRACK_WIDTH * 0.75 + 0.8) continue;
         const near = r < WALK_RADIUS + 4;
-        const spacing = near ? 4.2 : 3.4;
+        const spacing = near ? 5.4 : 3.6;
         if (!far(x, z, spacing)) continue;
         // Birches on the east side, as in the photograph.
         if (x > 9 && rand() < 0.33) {
             const y = height(x, z) - 0.1;
             const h = 11 + rand() * 6;
-            b.card("birch", [x, y, z], h * 0.25, h, { planes: 2, yaw: rand() * Math.PI });
+            b.card("birch", [x, y, z], h * 0.25, h, {
+                planes: 2,
+                yaw: rand() * Math.PI,
+            });
             if (near) {
-                b.add(rod([x, y - 0.2, z], [x, y + h * 0.5, z], 0.13, 0.05, 8), "solid", {
-                    color: [0.82, 0.8, 0.76],
-                    uv: "none",
-                });
+                b.add(
+                    rod([x, y - 0.2, z], [x, y + h * 0.5, z], 0.13, 0.05, 8),
+                    "solid",
+                    {
+                        color: [0.82, 0.8, 0.76],
+                        uv: "none",
+                    }
+                );
                 b.collide([x, y + 1.5, z], [0.3, 3, 0.3]);
             }
             const crown = new THREE.ConeGeometry(h * 0.1, h * 0.55, 6, 1, true);
@@ -691,7 +1048,10 @@ function forest(b) {
         [6, 13.8, 1.5],
     ];
     for (const [x, z, h] of saplings) {
-        b.card("sapling", [x, height(x, z) - 0.05, z], h * 0.7, h, { planes: 3, yaw: rand() });
+        b.card("sapling", [x, height(x, z) - 0.05, z], h * 0.7, h, {
+            planes: 3,
+            yaw: rand(),
+        });
         b.collide([x, height(x, z) + 0.8, z], [0.5, 1.6, 0.5]);
     }
     return placed;
@@ -719,10 +1079,16 @@ function undergrowth(b, trees) {
         const dead = rand() < (x < 0 ? 0.62 : 0.45);
         const h = (dead ? 0.7 : 0.75) + rand() * 0.6;
         const ratio = dead ? 1.23 : 1.02;
-        b.card(dead ? "bracken" : "fern", [x, height(x, z) - 0.04, z], h * ratio, h, {
-            planes: 3,
-            yaw: rand() * Math.PI,
-        });
+        b.card(
+            dead ? "bracken" : "fern",
+            [x, height(x, z) - 0.04, z],
+            h * ratio,
+            h,
+            {
+                planes: 3,
+                yaw: rand() * Math.PI,
+            }
+        );
         count++;
     }
     return count;
@@ -733,8 +1099,16 @@ function woodpiles(b) {
     logStack(b, [6.0, height(6, 6.35), 6.35], 2.0, 4, 0, 21);
     logStack(b, [8.5, height(8.5, 4.6), 4.6], 1.2, 3, Math.PI / 2, 33);
     // A couple of old pallets and a crate leaning on the wall.
-    b.box([8.0, 0.55, 6.0], [0.08, 1.1, 1.0], "cladding", { yaw: 0.25, tile: 1.5, collide: true });
-    b.box([-1.2, 0.25, 6.3], [0.6, 0.5, 0.45], "planks", { tile: 1.5, collide: true, yaw: 0.3 });
+    b.box([8.0, 0.55, 6.0], [0.08, 1.1, 1.0], "cladding", {
+        yaw: 0.25,
+        tile: 1.5,
+        collide: true,
+    });
+    b.box([-1.2, 0.25, 6.3], [0.6, 0.5, 0.45], "planks", {
+        tile: 1.5,
+        collide: true,
+        yaw: 0.3,
+    });
 }
 
 function boundary(b) {
@@ -764,7 +1138,13 @@ function backdrop(b) {
     // The image's middle is its horizon: put it a little above eye level
     // as seen from the cottage (the glen floor is lower to the west).
     g.translate(CENTRE[0], 4 + h * 0.06, CENTRE[1]);
-    b.add(g, "glen", { uv: "own", tile: 1, occluder: false, subdivide: 0, backdrop: true });
+    b.add(g, "glen", {
+        uv: "own",
+        tile: 1,
+        occluder: false,
+        subdivide: 0,
+        backdrop: true,
+    });
 }
 
 /** Builds every part of the scene. */

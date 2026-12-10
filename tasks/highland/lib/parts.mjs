@@ -157,7 +157,10 @@ export function rod(a, b, r0, r1 = r0, segments = 10, caps = true) {
     g.translate(0, length / 2, 0);
     const dir = vb.clone().sub(va).normalize();
     g.applyQuaternion(
-        new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir)
+        new THREE.Quaternion().setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            dir
+        )
     );
     g.translate(va.x, va.y, va.z);
     return g;

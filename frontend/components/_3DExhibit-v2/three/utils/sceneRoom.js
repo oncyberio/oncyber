@@ -86,8 +86,9 @@ export function withSceneRoom(destination, info) {
  */
 export function applySceneRoom(scene) {
     const backdrop = scene.getObjectByName('backdrop')
-    backdrop?.traverse((object) => {
-        const material = /** @type { any } */ (object).material
+    backdrop?.traverse((node) => {
+        const object = /** @type { any } */ (node)
+        const material = object.material
         if (!material) return
         for (const m of Array.isArray(material) ? material : [material]) {
             m.fog = false
@@ -95,6 +96,6 @@ export function applySceneRoom(scene) {
         }
         // Drawn first, behind everything else.
         object.renderOrder = -1
-        /** @type { any } */ (object).frustumCulled = false
+        object.frustumCulled = false
     })
 }

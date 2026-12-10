@@ -58,12 +58,16 @@ class SpaceFactory extends SpaceFactoryAbstract {
 
         const isNewUpload = opts.roomParameters.uPath?.fileURL != null
 
-        overrideRoomParameters(opts);
+        // A built scene (?scene) replaces the space's own room whole: its
+        // sky and kit pieces (terrain, walls) stay out.
+        const builtScene = opts.roomParameters.sceneRoom != null
+
+        if (!builtScene) overrideRoomParameters(opts);
 
         /** @type { SpaceData } */
         let spaceData;
 
-        let kitbashData = opts.exhibit.kitbash || {}
+        let kitbashData = builtScene ? {} : opts.exhibit.kitbash || {}
 
         let kit = opts.roomParameters.slug
 
