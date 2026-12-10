@@ -6,6 +6,9 @@ talks to the page in one message prefix, and declares in `game.json` how it
 takes arrivals and parties. `pnpm games:check <id>` enforces all of it.
 Overview of games: [../games.md](../games.md).
 
+Outside the repository, `pnpm games:new <id>` is `npx oncyber new <id>` and
+`pnpm games:check <id>` is `npx oncyber check`, run in the game's folder.
+
 ## Rules for a coding agent
 
 1. **Implement the lifecycle.** The game module's default export is a
@@ -37,10 +40,18 @@ Overview of games: [../games.md](../games.md).
       leaves after `enter()`.
 4. **Talk to the page through `connectPage()`**
    (`@oncyber/game-runtime/page`), which speaks `oncyber:game:<kind>`. Don't
-   post `<id>:<kind>` messages or add a kind for one game. In the host:
-   `page.hello()`, `await page.identity()`, `session.prepare()`,
-   `page.ready()`, `session.enter({ ...poses, ...(await page.enterData()) })`,
-   then `page.arrivalReady()` once the arrival frame is drawn.
+   post `<id>:<kind>` messages or add a kind for one game. In the host, in
+   this order: `createPartyLink()` (a game with parties), then
+   `connectPage()`; then every other helper that talks to the page
+   (`watchSafeArea()`, `connectVoice()`, `connectGameAudio()`,
+   `connectAvatar()`, `createDeparture()`, `connectSavedData()`, any other
+   `connect*`); then `page.hello()`, `await page.identity()`,
+   `session.prepare()`, `page.ready()`,
+   `session.enter({ ...poses, ...(await page.enterData()) })`, and
+   `page.arrivalReady()` once the arrival frame is drawn. The page's
+   `entered` then reveals the game; `connectPage()` hands it on as the
+   `revealed` event. The starter's `src/host.js`
+   (`games/lantern-tag/src/host.js`) is this order in full.
 5. **Declare `arrival` and `party` in `game.json`:**
 
     ```json
@@ -62,7 +73,7 @@ Overview of games: [../games.md](../games.md).
     is revealed at once. `party.sizes` is `[min, max]` within 1 to 8, and
     every size in it needs at least one format. Offer exactly the declared
     formats for a party's size (test it, as
-    `games/runtime/test/party-statement.test.mjs` does for Ace). The same
+    `games/runtime/test/party-statement.test.mjs` does for the starter). The same
     block states the party rule's answers (`solo`, `late`, `dropped`,
     `extra`, and `play` or `shared`): [party.md](party.md).
 

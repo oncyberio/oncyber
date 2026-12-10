@@ -89,7 +89,13 @@ function releaseHeaders(res: NextApiResponse, path: string, policy: string) {
         TYPES[extname(path).toLowerCase()] ?? "application/octet-stream"
     );
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    // A page is answered differently when opened as a tab (refused, below),
+    // so no shared cache may hand one answer to the other.
+    if (/\.html?$/i.test(path)) {
+        res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+        res.setHeader("Vary", "Sec-Fetch-Dest");
+    } else
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Security-Policy", policy);
 }
@@ -325,6 +331,16 @@ export default async function handler(
         rest.some((part) => !part || part === "." || part === "..")
     )
         return res.status(404).end();
+    // A game's page runs only in the game page's frame. Opened as a tab it
+    // would show a creator's page at this site's address (a fake sign-in),
+    // so a top-level visit is refused where the browser says it is one.
+    if (
+        /\.html?$/i.test(rest[rest.length - 1]) &&
+        req.headers?.["sec-fetch-dest"] === "document"
+    ) {
+        res.setHeader("Vary", "Sec-Fetch-Dest");
+        return refuse(res, 403);
+    }
     // A game outside the catalog is served only as its registry record
     // says: published, this release listed, and not stopped.
     let registered: Awaited<ReturnType<typeof registeredReleaseOf>> = null;

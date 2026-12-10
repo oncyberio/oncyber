@@ -27,6 +27,22 @@ type Budget = { budget: PacketBudget; dropped: number; toldAt: number };
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
 
+/**
+ * A picture or avatar address: an http(s) URL with no user name or
+ * password, or a path on the site ("/..."), at most 2048 characters; else
+ * "". The same rule the page applies (frontend/features/games/room/gameParty.ts).
+ */
+export function assetUrl(value: unknown) {
+    if (typeof value !== "string" || !value || value.length > 2048) return "";
+    if (/^\/(?![/\\])/.test(value)) return value;
+    try {
+        const url = new URL(value);
+        return /^https?:$/.test(url.protocol) && !url.username && !url.password ? value : "";
+    } catch (err) {
+        return "";
+    }
+}
+
 function decoded(value: unknown) {
     const raw = text(value, 400);
     try {
@@ -69,8 +85,8 @@ export class MatchChannel {
     join(client: Client, options: any) {
         const joined = this.roster.join(client.sessionId, options?.matchKey, {
             name: decoded(options?.username).slice(0, 24),
-            pfp: text(options?.avatar, 2048),
-            avatarUrl: text(options?.VRM, 2048),
+            pfp: assetUrl(options?.avatar),
+            avatarUrl: assetUrl(options?.VRM),
         });
         if (!joined) return;
         if (joined.replaced) {

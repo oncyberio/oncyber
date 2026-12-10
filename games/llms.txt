@@ -20,6 +20,7 @@ checks, publishes and live-edits an experience on your machine or in a
 cloud sandbox. Run every command in the experience's folder, as written:
 
 ```sh
+npx oncyber --version               # needs oncyber 0.1.1 or newer
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
@@ -27,7 +28,7 @@ npx oncyber dev                     # it alone, on a local port
 npx oncyber check                   # builds, then checks it in a real browser; done is exit 0
 npx oncyber login                   # once; --code where no browser can reach you
 npx oncyber publish                 # build, check, upload: prints its link on oncyber.io
-npx oncyber live --once --note "what changed"   # a change into your open page, no reload
+npx oncyber live --once --note "what changed"   # into your open page, no reload (a development or preview site only)
 ```
 
 1. **Start from the starter.** `new` writes a small, complete game
@@ -40,7 +41,10 @@ npx oncyber live --once --note "what changed"   # a change into your open page, 
    `STARTER:`: the world (`src/world.js`), the rules (`src/round.js`) and
    the party's match (`src/match.js`) in a game, and the interface
    (`src/ui.css`, `src/ui.js`). Keep `src/host.js`: it connects the
-   experience to the page in the order the checks expect.
+   experience to the page in the order the checks expect. The id is 3 to
+   32 lowercase letters, digits or dashes, starting with a letter: the
+   command's rule, stricter than the site's (3 to 41, starting with a
+   letter or a digit).
 2. **Check.** `npx oncyber check` takes a minute or two and names each
    stage as it ends. Findings come last, each with what to change. After a
    fix, `npx oncyber check --only <stage>` reruns that stage in seconds;
@@ -51,14 +55,19 @@ npx oncyber live --once --note "what changed"   # a change into your open page, 
    it prints, and runs `npx oncyber login --code <code>` with the code they
    bring back). Then `npx oncyber publish` prints the link,
    `https://oncyber.io/games/<id>`. A new experience is a **draft**: it runs
-   at its link with everything below, it is listed under the owner's
-   "My games", and nobody else is shown it. Oncyber's staff choose what
-   the homepage shows (staff picks). Page: `docs/games/publishing.md`.
-4. **Change it live.** Open `https://oncyber.io/games/<id>?live` signed in
-   as the owner, then `npx oncyber live --once --note "<what changed>"`
-   after each change: the open page swaps the new code in within a second
-   and keeps the visitor where they were. A draft that throws is rolled
-   back, and the command prints the error with its file and line.
+   at its link with everything below, it shows under the owner's
+   "My games" marked Draft, and nobody else is shown it. Oncyber's staff
+   may later mark it Listed, and they pick the games the homepage shows.
+   Nothing in the command does either. Page: `docs/games/publishing.md`.
+4. **Change it live, where the site allows it.** Live drafts work on a
+   development server or a preview site, not on oncyber.io: there you
+   change the code and run `npx oncyber publish` again. On a site that
+   allows them (`--site local`, or a preview's URL), publish once, open
+   `<site>/games/<id>?live` signed in as the owner, then run
+   `npx oncyber live --once --note "<what changed>"` after each change:
+   the open page swaps the new code in within a second and keeps the
+   visitor where they were. A draft that throws is rolled back, and the
+   command prints the error with its file and line.
 5. **After people play.** `npx oncyber health` says how it starts and runs
    on visitors' machines, by device.
 
@@ -84,7 +93,13 @@ the lobby keeps everything they had:
 | Their party (1 to 8 people who travelled together), its room, who arrived late or dropped                | sockets, WebRTC, a lobby or matchmaking  |
 | The dock: voice, chat, avatar, sound, Search worlds, More (full screen, copy link, hide chat)             | a chat box, a microphone, a mute button  |
 | The same dock and chat on phones, the touch stick and buttons for the actions you declare                | your own touch controls for movement     |
-| Saved data per visitor, results and the leaderboard, credits, the way back to the lobby                  | storage, a scoreboard server             |
+| Saved data per visitor, credits, the way back to the lobby (results: see below)                          | storage, a scoreboard server             |
+
+Two of these are kept today only for a game of the site's own: a
+published game's results are shown and passed to its party but not
+recorded for a leaderboard, and its `page.media` (face, camera,
+microphone) is not kept, so the page asks for none of them
+(`docs/games/publishing.md`, "Not yet").
 
 You write what is inside the frame: the world (three.js, or any renderer),
 its rules, and an interface of its own (title, HUD, menus, round-over)
@@ -161,7 +176,13 @@ created. What makes it an experience is in `game.json`:
     avatars, moving where they walk, whether they came with a party or
     alone. You write no networking for it: send your visitor's pose
     (`bridge.pose` in the starter) and draw the `peers` the page sends
-    (`kit.setPeers`). A party travelling from the lobby arrives together.
+    (`kit.setPeers`). Between visitors who are not one party only poses
+    travel: the `net` relay and the party's match channel exist only in a
+    party's room.
+-   **How friends get there.** A published experience has no card in the
+    lobby yet, so it is reached by its link (and from the homepage, if
+    Oncyber's staff pick it). Send your friends the link: everyone who
+    opens it is in the one room above.
 -   **What everyone should see the same** (the sun, a light show, a song on
     a loop) comes from the wall clock: `Date.now()` modulo the cycle. Clocks
     agree to within a second or so, and nothing is sent. Gameplay timing
@@ -186,7 +207,7 @@ created. What makes it an experience is in `game.json`:
 | Chat and voice       | Never build your own. No `getUserMedia`, no `RTCPeerConnection`, no chat box.                                                                                                                                           | `docs/games/voice-chat.md`          |
 | A party statement    | `game.json` → `party` says what a party of 1 to 8 is offered and what late, dropped and extra players get. A solo option at every size. A solo-only game states that; it still needs the statement.                     | `docs/games/party.md`               |
 | A bot                | `scenario.json` and `bot.json` play the game with nobody at the keyboard, reading `inspect()`.                                                                                                                          | `docs/games/good-game.md` rule 5    |
-| Credits              | Every bundled file is in `game.json` → `credits`: someone else's with its author and licence, one you made (a model you generated) as `{ "origin": "own", "files": [...] }`. Things drawn in code need nothing.     | `docs/games/credits.md`             |
+| Credits              | Every bundled file is in `game.json` → `credits`: someone else's with its author and licence, one you made yourself (drawn, recorded, generated by your own code) as `{ "origin": "own", "files": [...] }`. A model from an AI generator trained on others' work is not own-made: credit where it came from. Things drawn in code need nothing. | `docs/games/credits.md`             |
 
 Every message kind, who sends it and the file on each side that handles it
 is one list: `games/runtime/messages.json`. A game never posts a kind that
@@ -199,12 +220,18 @@ order matters and the checks depend on it:
 
 1. `createPartyLink()` first, if the game uses parties, then
    `const page = connectPage()`.
-2. `page.hello()`, `await page.identity()`.
-3. `session.prepare()`, draw one frame, then `page.ready()`.
-4. `session.enter({ ...poses, ...(await page.enterData()) })`.
-5. Draw two frames of the arrival, then `page.arrivalReady()`. Hold the
-   visitor still until the page says `revealed`.
-6. Pass later changes on: `page.on("party", (trip) => session.party(trip))`.
+2. Everything else that talks to the page, before `hello`:
+   `watchSafeArea()`, `connectVoice()`, `connectGameAudio()`,
+   `connectAvatar()`, `createDeparture()`, `connectSavedData()` and any
+   other `connect*` the game uses.
+3. `page.hello()`, then `await page.identity()`.
+4. `session.prepare()`, draw one frame, then `page.ready()`.
+5. `session.enter({ ...poses, ...(await page.enterData()) })`.
+6. Draw two frames of the arrival, then `page.arrivalReady()`. Hold the
+   visitor still until the page reveals the game: the page's message is
+   `entered`, which `connectPage()` hands you as the `revealed` event
+   (`page.on("revealed", ...)`, or `page.revealed` once it has come).
+7. Pass later changes on: `page.on("party", (trip) => session.party(trip))`.
 
 A visit opened with `?check=<stage>` is the check driving the game. Play
 `scenario.json` (`runCheck`) on the plain check visit only; skip it for the
@@ -262,14 +289,21 @@ A game with no body to stand (a board seen from above) opts out with
 Draw the visitor and other players as the avatars they arrived with.
 
 ```js
-import { createAvatarKit } from "@oncyber/avatar-kit";
+import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
+import { createKTX2Loader } from "@oncyber/kit-models";
 
-const kit = createAvatarKit({ services, motion, height: 1.75 });
+const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
+const kit = createAvatarKit({
+    services,
+    motion, // the starter's src/motion.js: async () => createMotion()
+    load: (bytes) => loadVRM(bytes, { ktx2 }),
+    height: 1.75,
+});
 scene.add(kit.self.root, kit.group); // the visitor, and everyone else
 await kit.loadSelf();
 page.on("peers", (players) => kit.setPeers(players));
 kit.arrival.stage(continuity.arrival.view); // crouched, hands empty
-page.on("revealed", () => kit.arrival.enter()); // stand up
+page.on("revealed", () => kit.arrival.enter()); // the page's `entered`: stand up
 kit.update(seconds, camera); // every frame
 ```
 
@@ -314,15 +348,22 @@ Page: `docs/games/avatar-kit.md`.
     A game made with `oncyber new` gets them from the starter's
     `src/motion.js` (`games/lantern-tag/src/motion.js`), which makes
     those clips in code: keep it and pass it as the kit's `motion`.
--   The lobby's own clip files and its emotes (`kit.emote("<name>")`) are
-    not in the package: their files have no recorded licence yet. Outside
-    the repository `kit.emote()` plays nothing; give your game its own
-    gestures in code instead (below). In the repository, bundling them
+-   What others see is the motion your pose carries, not your bones. The
+    pose sends one code: idle, walk, run, in the air, wave, or one of the
+    lobby's emote names (`EMOTE_ORDER` in
+    `games/kits/avatar/src/motion.ts`: `HIPHOP`, `MOONWALK`, `SITTING`,
+    ...). `kit.self.motion = { wave: true }` waves, and everyone sees it.
+-   `kit.emote("<name>")` plays a lobby emote, and sends it, only when the
+    kit was given clips for it through its `emotes` option. The lobby's own
+    clip files are not in the package (their files have no recorded licence
+    yet), so outside the repository it plays nothing unless you pass clips
+    of your own under those names. In the repository, bundling the lobby's
     needs an exception in `games/licenses.json`, which is a person's
     decision, not yours.
 -   The kit cannot play a game's own clip files on its rig. For a game
     motion (a swing, a throw) pose the bones yourself with
-    `kit.self.manual = true`, as Ace does.
+    `kit.self.manual = true`. Bones posed by hand are seen by nobody else:
+    others still see the motion code your pose sends.
 -   Clips must write every bone every frame, or the arrival crouch leaves
     the avatar sunk in the floor.
 
@@ -335,9 +376,11 @@ If the visitor walks, use the locomotion kit so it feels like the lobby
 ```js
 import {
     arrival,
-    bindControls,
+    createJumpInput,
     createWalker,
+    dragLook,
     phoneView,
+    updateCamera,
 } from "@oncyber/kit-locomotion";
 
 const phone = phoneView(); // the lobby's camera is 30% closer on a phone
@@ -346,11 +389,30 @@ const walker = createWalker(
     { ...spawn, rotation: arrived.avatarRotation },
     { scale: arrived.scale, constrain: keepInsideWalls }
 );
-const pose = walker.advance(seconds, controls.read(seconds)); // each frame
 const follow = arrived.camera; // the lobby's third-person camera, in your space
+const jump = createJumpInput();
+
+// In update(context, seconds): the actions game.json declares (up, down,
+// left, right, run, jump, lookX, lookY), never key listeners of your own.
+const { input, pressed, deltas } = context;
+if (deltas.lookX || deltas.lookY)
+    dragLook(follow, deltas.lookX * 100, deltas.lookY * 100);
+if (pressed.jump) jump.queue();
+const strafe = input.right - input.left;
+const forward = input.down - input.up; // -1 walks ahead
+updateCamera(follow, seconds, Math.abs(strafe) + Math.abs(forward) > 0.05);
+const pose = walker.advance(seconds, {
+    strafe,
+    forward,
+    yaw: follow.yaw,
+    running: input.run > 0,
+    jump: jump.read(seconds),
+});
 ```
 
--   Don't write a walk controller or copy the speeds.
+-   Don't write a walk controller or copy the speeds. The starter's
+    `src/game.js` (`games/lantern-tag/src/game.js`) does all of this,
+    with the touch stick and gamepad look; copy it from there.
 -   Stop the walker when input is paused (`walker.place({})`), or typing in
     chat slides the visitor.
 -   A game about another way of moving (skating, driving, a fixed court)
@@ -377,11 +439,20 @@ link.on("host", ({ self }) => {}); // one member simulates; it can change
     it. Members play each other over the match channel through the link.
 -   Don't open your own sockets or WebRTC. The slower `net` relay (about
     five packets a second) is for turn state only.
+-   The match channel and `net` exist only in a party's room. Visitors who
+    are not one party (everyone at a shared experience's link) share only
+    their poses (`page.pose`, and the `peers` the page sends).
+-   A published game has no lobby card yet, so visitors reach it by its
+    link (and from the homepage, if Oncyber's staff pick it). Someone who
+    opens the link plays alone, unless the game is one shared place
+    (`"format": "world"` with `party.shared`, "An experience, not a game"
+    above), where everyone at the link is in one room.
 -   Decide and write down what a late, dropped and extra player gets.
 -   A game that is one shared place for everyone declares `"shared"` with a
     sentence saying why.
 -   There is no helper yet for handing a running match to a new host or for
-    late joins; `games/lantern-tag/src/match.js` is a worked example.
+    late joins; the starter's `src/match.js` (`games/lantern-tag/src/match.js`)
+    is a worked example.
 
 Page: `docs/games/party.md`.
 
@@ -463,16 +534,22 @@ media.onMicrophone((samples, rate, at) => {}); // mono Float32Array
 button.onclick = () => media.ask({ face: true });
 ```
 
+-   Not yet for a game you publish: the page keeps `page.media` only for a
+    game of the site's own, so for yours `media.ask()` answers
+    `unavailable`. Design the game to work without it.
+
 Page: `docs/games/media.md`.
 
 ### Live editing
 
 Run the factory through `LiveSession` (`@oncyber/game-runtime/live`) and
-call `connectLive(session)` in the host, as the starter does. Once the game
-is published, open `<site>/games/<id>?live` signed in as its owner and run
-`npx oncyber live --note "<what changed>"`: each saved version is swapped
-into that page without reloading, and the page shows the note and the
-changed files to whoever is watching.
+call `connectLive(session)` in the host, as the starter does. Live drafts
+work on a development server or a preview site (`--site local`, or the
+preview's URL), never on oncyber.io: there, publish again. On such a site,
+once the game is published there, open `<site>/games/<id>?live` signed in
+as its owner and run `npx oncyber live --note "<what changed>"`: each
+saved version is swapped into that page without reloading, and the page
+shows the note and the changed files to whoever is watching.
 
 A swap makes a new instance of the game and hands it the old one's state:
 `suspend()` saves it, `restore(saved, how)` takes it. `how.handed` is true
@@ -509,7 +586,10 @@ results.abandon(); // left unfinished
 
 A result needs at least two sides. A solo score game reports the visitor
 against a named CPU side. Only results a whole party agrees on count for the
-leaderboard. Page: `docs/games/results.md`.
+leaderboard. For a game you publish, results are not recorded yet: the
+page shows the result card and passes it to the party, and the game hears
+`result-status` `unrecorded` (`docs/games/publishing.md`, "Not yet").
+Page: `docs/games/results.md`.
 
 ### Saved data
 
@@ -728,7 +808,9 @@ game:
    `game.json` → `runtime.assets` and add `"assets"` to
    `runtime.capabilities`.
 2. Credit it: `{ "origin": "own", "files": ["models/<name>.glb"] }` in
-   `credits` if you made it, else its author and licence.
+   `credits` if you made it yourself, else its author and licence. A model
+   from an AI generator trained on other people's work is not own-made:
+   credit where it came from (`docs/games/credits.md`).
 3. Load it with the models kit, once the renderer exists:
 
 ```js
@@ -742,14 +824,17 @@ models.dispose(); // in dispose()
 ```
 
 -   **The build makes it light.** `oncyber build` (so `check` and
-    `publish` too) rewrites every `.glb`/`.gltf` in the build in place:
-    textures become KTX2 (colours ETC1S, normal maps UASTC), meshes are
-    merged, quantized and compressed with meshopt. It prints a line per
-    model (`models: models/fountain.glb 139 KB -> 24 KB (1 texture to
-    KTX2, meshes compressed)`). Only the models kit (or a GLTFLoader with
-    the same KTX2 loader and meshopt decoder) can read the result.
--   Export models uncompressed: Draco is kept as it is, unconverted.
-    Textures over 4096 on a side get a warning.
+    `publish` too) rewrites every `.glb` in the build in place: colour
+    textures become KTX2 ETC1S, data maps (normal, roughness, occlusion)
+    KTX2 UASTC, sizes padded to a multiple of 4; meshes are quantized and
+    compressed with meshopt. Node names and attributes are kept. It
+    prints a line per model (`models: models/fountain.glb 139 KB -> 24 KB
+    (1 texture to KTX2, meshes compressed)`). Only the models kit (or a
+    GLTFLoader with the same KTX2 loader and meshopt decoder) can read
+    the result.
+-   Export `.glb`, uncompressed: a `.gltf` is kept as it is with a
+    warning, and a Draco model fails the build (the frame cannot run a
+    Draco decoder). Textures over 4096 on a side get a warning.
 -   The starter's `src/host.js` already answers `services.asset()` from
     the build; the runtime refuses a path not in `runtime.assets`.
 -   `npx oncyber look public/models/<name>.glb` shows it before you
@@ -770,8 +855,8 @@ done:
     motion. A game that still looks like the starter is not finished.
 -   Give a round a reason to be played twice: rising pace, a risk, a score
     worth beating.
--   Look at the check's screenshots in `games/<id>/.check/` and fix what
-    looks wrong. A stage can pass with the avatar drawn wrongly.
+-   Look at the check's screenshots in `.check/` in the game's folder
+    (`games/<id>/.check/` in this repository) and fix what looks wrong. A stage can pass with the avatar drawn wrongly.
 -   Say in your report what no person has looked at or played.
 
 ## In this repository

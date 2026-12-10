@@ -113,6 +113,21 @@ const vec = (value: unknown, length: number) =>
     value.every((part) => finite(part));
 
 /**
+ * A rotation as a unit quaternion [x, y, z, w], or null when it is not one:
+ * four finite numbers whose length is 0.5 to 2 (further off is a mistake,
+ * not rounding), scaled to length 1. One that is already about 1 is kept as
+ * it is, so a scene steps the same with or without this.
+ */
+export function unitQuat(value: unknown): Quat | null {
+    if (!vec(value, 4)) return null;
+    const [x, y, z, w] = value as Quat;
+    const length = Math.hypot(x, y, z, w);
+    if (!(length >= 0.5 && length <= 2)) return null;
+    if (Math.abs(length - 1) <= 1e-6) return [x, y, z, w];
+    return [x / length, y / length, z / length, w / length];
+}
+
+/**
  * Why a scene cannot be made, one line each, or an empty list. A scene that
  * passes never throws in `buildScene`, whatever sent it.
  */
@@ -180,8 +195,8 @@ export function checkScene(scene: unknown, limits = SCENE_LIMITS): string[] {
             else if (body.position.some((p) => Math.abs(p) > limits.extent))
                 bad("position is out of bounds");
         }
-        if (body.rotation !== undefined && !vec(body.rotation, 4))
-            bad("rotation is a quaternion [x, y, z, w]");
+        if (body.rotation !== undefined && !unitQuat(body.rotation))
+            bad("rotation is a quaternion [x, y, z, w] of length about 1");
         if (body.velocity !== undefined) {
             if (!vec(body.velocity, 3)) bad("velocity is [x, y, z]");
             else if (body.velocity.some((v) => Math.abs(v) > limits.speed))
@@ -679,8 +694,14 @@ export function createPhysicsWorld(
     return physics;
 }
 
-/** Every body of a scene, in order; their handles are 0, 1, 2 ... in a new world. */
+/**
+ * Every body of a scene, in order; their handles are 0, 1, 2 ... in a new
+ * world. A rotation is made a unit quaternion first (`unitQuat`).
+ */
 export function buildScene(physics: PhysicsWorld, scene: SceneSpec): number[] {
     if (scene.gravity) physics.setGravity(scene.gravity);
-    return scene.bodies.map((body) => physics.add(body));
+    return scene.bodies.map((body) => {
+        const rotation = body.rotation && unitQuat(body.rotation);
+        return physics.add(rotation ? { ...body, rotation } : body);
+    });
 }

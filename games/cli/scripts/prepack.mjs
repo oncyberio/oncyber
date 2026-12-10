@@ -5,7 +5,7 @@
 // (postpack): nothing here is committed.
 //
 //   sdk/games/runtime/         the lifecycle runtime (TypeScript source)
-//   sdk/games/kits/            the avatar, locomotion and UI kits
+//   sdk/games/kits/            every kit: avatar, locomotion, ui, models, physics, look
 //   sdk/games/lantern-tag/     the starter game's template
 //   sdk/games/llms.txt, BRIEF.md, licenses.json
 //   sdk/scripts/games/         the check tool

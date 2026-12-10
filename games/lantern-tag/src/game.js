@@ -819,6 +819,7 @@ export default function createGame(context) {
         follow = createFollowCamera({
             yaw: Number.isFinite(saved.yaw) ? saved.yaw : follow.yaw,
             scale: walker.scale,
+            phone: phoneView(),
         });
         placePlayer(walker.state);
         placeCamera();

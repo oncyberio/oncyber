@@ -58,12 +58,22 @@ refused.
 ## What the build does to it
 
 `oncyber build`, and so `oncyber check` and `oncyber publish`, rewrites every
-`.glb` and `.gltf` in `dist/` in place, under the same name:
+`.glb` in `dist/` in place, under the same name:
 
 | Part     | Becomes                                                                    | Why                                                                     |
 | -------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Textures | KTX2: ETC1S for colours, UASTC for normal maps, with mipmaps               | A fraction of the bytes on the graphics card, no stutter as they upload |
+| Textures | KTX2 with mipmaps, each side a multiple of 4 (resampled if it was not)     | A fraction of the bytes on the graphics card, no stutter as they upload |
 | Meshes   | Copies merged, unused data dropped, vertices quantized, meshopt-compressed | Smaller to download, decoded in a few milliseconds                      |
+
+Colour maps (base colour, emissive, sheen colour, specular colour) become
+ETC1S, stored sRGB. Every other map holds data, not colour (normal,
+metallic-roughness, occlusion, clearcoat, sheen roughness, transmission,
+thickness): it becomes UASTC, stored linear, so three reads its values as
+they were.
+
+What the build keeps, because a game may look it up by name: empty nodes
+(spawn points, markers), every vertex attribute (a second UV set, vertex
+colours), and every material, even two that look the same.
 
 It prints one line per model:
 
@@ -71,10 +81,15 @@ It prints one line per model:
 models: models/statue.glb 3.4 MB -> 610 KB (4 textures to KTX2, meshes compressed)
 ```
 
--   A model that is already compressed (meshopt or KTX2) is kept as it is,
-    so building twice changes nothing.
--   A Draco-compressed model is kept as it is: export it uncompressed and
-    let the build compress it.
+-   What a model already has is kept: meshopt meshes stay as they are,
+    KTX2 textures too, and only the rest is made light. Building twice
+    changes nothing.
+-   A `.gltf` is kept as it is, with a warning: export `.glb` to have it
+    made light. (Rewriting a `.gltf` would split it into files the game
+    does not list.)
+-   A Draco-compressed model fails the build: a game's frame cannot run a
+    Draco decoder. Export it again without Draco compression and let the
+    build compress it.
 -   A texture over 4096 pixels on a side gets a warning: phones may refuse
     it. Scale it down before you export.
 -   Only a loader with the KTX2 and meshopt decoders reads the result: the

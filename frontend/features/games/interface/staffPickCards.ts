@@ -23,7 +23,7 @@ export function pickedGameId(pick: unknown): string | null {
         : null;
 }
 
-const players = ({ min, max }: StaffPickGame["players"]) =>
+const players = ({ min = 1, max = min } = {} as StaffPickGame["players"]) =>
     min === max
         ? `${min} player${min === 1 ? "" : "s"}`
         : `${min} to ${max} players`;
@@ -42,7 +42,7 @@ export function staffPickGameCard(game: StaffPickGame): LandingCard {
         visits: 0,
         chains: [],
         collections: [],
-        tags: ["game", ...game.tags],
+        tags: ["game", ...(game.tags ?? [])],
         imageUrls: game.thumbnail ? [game.thumbnail] : [],
         portrait: false,
         buildStatus: [game.tagline, players(game.players)]

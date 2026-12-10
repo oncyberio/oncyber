@@ -13,7 +13,6 @@ const APP_PATHS = [
     "api",
     "cafe-terrace",
     "cli-auth",
-    "cafe-terrace",
     "collections",
     "create",
     "design",

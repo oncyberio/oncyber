@@ -1007,7 +1007,8 @@ describe("the page and the releases route", () => {
         expect(index.headers).toMatchObject({
             "content-type": "text/html; charset=utf-8",
             "access-control-allow-origin": "*",
-            "cache-control": "public, max-age=31536000, immutable",
+            "cache-control": "private, max-age=31536000, immutable",
+            vary: "Sec-Fetch-Dest",
             "x-content-type-options": "nosniff",
         });
         // The game's policy, from the network.json it uploaded.

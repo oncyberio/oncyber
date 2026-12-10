@@ -7,6 +7,7 @@ visits. It passes `npx oncyber check` as it is; make it yours from there.
 
 ```sh
 npm install
+npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber dev        # the game alone: add ?arrive, ?party=3 or ?round=20 to the address
 npx oncyber look src/world.js createLantern   # one thing alone: six views and its numbers, in seconds
 npm test               # the rules and the party's match, without a browser
@@ -14,8 +15,12 @@ npx oncyber check      # every check a published game is held to; done is this e
 npx oncyber check --only party   # one stage again after a fix, in seconds
 npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the game's link
-npx oncyber live --note "what changed"   # live drafts into your open ?live page
+npx oncyber live --note "what changed"   # live drafts into your open ?live page (a development or preview site)
 ```
+
+Live drafts work on a development server or a preview site (`--site local`,
+or the preview's URL), not on oncyber.io: there, change the code and run
+`npx oncyber publish` again.
 
 The commands talk to the site `package.json` names (`"oncyber": { "site":
 "oncyber" }`, oncyber.io), so none of them needs `--site`. `--site <url|beta|oncyber|local>` on a command talks

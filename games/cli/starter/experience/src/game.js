@@ -69,6 +69,7 @@ export default function createGame(context) {
         kit = null,
         sound = null,
         models = null,
+        sculpture = null,
         booted = false,
         trip = null,
         follow = createFollowCamera({
@@ -355,7 +356,7 @@ export default function createGame(context) {
         scene.add(world.group);
         models = createModelLoader(renderer);
         const bytes = await services.asset("models/sculpture.glb", signal);
-        const { scene: sculpture } = await models.parse(bytes);
+        ({ scene: sculpture } = await models.parse(bytes));
         scene.add(sculpture);
         progress(0.4, "Watching the sun…");
         figure = createFigure(HEIGHT);
@@ -448,6 +449,7 @@ export default function createGame(context) {
         follow = createFollowCamera({
             yaw: Number.isFinite(saved.yaw) ? saved.yaw : follow.yaw,
             scale: walker.scale,
+            phone: phoneView(),
         });
         placePlayer(walker.state);
         placeCamera();
@@ -492,7 +494,8 @@ export default function createGame(context) {
                 .join(","),
             golden: !sun.night,
             goldenLeft: Math.ceil(sun.left),
-            sculpture: scene.children.length > 0,
+            // The model loaded and is in the scene, not only the world.
+            sculpture: sculpture?.parent === scene,
             leaving: leaving.active,
             ...facts,
             avatarSelf:

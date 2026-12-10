@@ -135,6 +135,33 @@ export function mayPublish(
 /** Names under /games/ that are the site's own pages (pages/games/). */
 export const RESERVED_IDS: readonly string[] = ["mine"];
 
+/**
+ * Ids only the site's admins may take: the site's own games, which come
+ * back as house games published from an admin's account, and names that
+ * would read as Oncyber's own. Anyone else gets "choose another id".
+ */
+export const HOUSE_IDS: readonly string[] = [
+    "ace",
+    "bloom-garden",
+    "crane-valley",
+    "face-lab",
+    "garden",
+    "lantern-tag",
+    "loop-rally",
+    "padel",
+    "party-plaza",
+    "admin",
+    "official",
+    "oncyber",
+    "staff",
+];
+
+/** May `owner` take this id? Refuses an admin-only id to anyone else. */
+function assertMayTake(owner: string, id: string) {
+    if (HOUSE_IDS.includes(id) && !houseOwner(owner))
+        refuse(`${id} is kept for Oncyber's own games; choose another id.`);
+}
+
 /** The one room a registered game's visitors share, for chat and voice. */
 export const registeredSocialRoom = (id: string) => `oncyber-${id}-social-v1`;
 
@@ -626,6 +653,7 @@ export function planBegin(options: {
     const problem = publishIdProblem(id);
     if (problem) refuse(problem);
     assertOwner(record, owner, id);
+    assertMayTake(owner, id);
     if (!record && publisher.games.length >= PUBLISH_MAX_GAMES)
         refuse(`An account holds at most ${PUBLISH_MAX_GAMES} games.`);
     if (publisher.releases >= PUBLISH_MAX_RELEASES_PER_DAY)
@@ -680,6 +708,7 @@ export function planPublish(options: {
     const problem = publishIdProblem(id);
     if (problem) refuse(problem);
     assertOwner(record, owner, id);
+    assertMayTake(owner, id);
     if (!record && publisher.games.length >= PUBLISH_MAX_GAMES)
         refuse(`An account holds at most ${PUBLISH_MAX_GAMES} games.`);
     const listed = record?.releases.find(

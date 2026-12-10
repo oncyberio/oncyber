@@ -7,6 +7,11 @@ sandboxed, its permissions say `camera 'none'; microphone 'none'`, and
 them (a face that mirrors the visitor's, a sound-reactive toy) declares it,
 asks, and is handed what it needs while the visitor shares.
 
+Not yet for a game you publish with `npx oncyber publish`: the site keeps
+`page.media` only for a game of the site's own, so for any other game every
+ask answers `unavailable` ([publishing.md](publishing.md), "Not yet"). Make
+the game work without it.
+
 Three things can be asked for:
 
 -   `face`: the page tracks the visitor's face (MediaPipe's face

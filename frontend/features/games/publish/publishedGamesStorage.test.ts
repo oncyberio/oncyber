@@ -867,7 +867,8 @@ describe("the page and the releases route", () => {
             "content-type": "text/html; charset=utf-8",
             "content-length": Buffer.byteLength(BUILD["index.html"]),
             "access-control-allow-origin": "*",
-            "cache-control": "public, max-age=31536000, immutable",
+            "cache-control": "private, max-age=31536000, immutable",
+            vary: "Sec-Fetch-Dest",
             "x-content-type-options": "nosniff",
         });
         // The game's policy, from the network.json it uploaded.

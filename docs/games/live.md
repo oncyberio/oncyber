@@ -3,12 +3,17 @@
 Change a game's code and see it in the open game page within a second or
 two: no rebuild of the site, no deploy, no reload. The game keeps its
 state, the visitor keeps their place, and bad code never stays on the
-page. It works on two kinds of site:
+page. It works on two kinds of site, and not on
+oncyber.io: the production site never takes drafts
+(`liveEditingAllowed` in `frontend/features/games/live/gameLive.ts` is
+on only for a development server or a preview deployment). On oncyber.io,
+change the code and run `npx oncyber publish` again.
 
--   **A deployed site** (a preview, where live editing is on): you push
+-   **A preview site** (`--site <the preview's URL>`): you push
     drafts with your `oncyber` login; your own open `/games/<id>?live` page
     swaps each one in through the lifecycle.
--   **Your machine**: `/games/<id>?dev=<port>` frames the game's own Vite
+-   **Your machine** (`--site local`, a development server): drafts work
+    there too, and `/games/<id>?dev=<port>` frames the game's own Vite
     dev server, so Vite's hot reload runs inside the real page.
 
 ## On a deployed site: drafts

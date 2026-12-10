@@ -10,6 +10,12 @@ Every rule here exists because a person once had to correct a finished game.
 Each one has a line in this file, a helper in `games/runtime/src/` or a kit
 in `games/kits/`, and a check in `pnpm games:check`.
 
+Outside the repository, in a game made with `npx oncyber new`, the
+commands on this page are the `oncyber` command's: `pnpm games:new <id>` is
+`npx oncyber new <id>`, and `pnpm games:check <id>` is `npx oncyber check`,
+run in the game's folder. Paths under `games/<id>/` are the game's own
+folder.
+
 ## Before you build
 
 1. `pnpm games:new <id>` creates `games/<id>/` from Lantern Tag (the
@@ -26,10 +32,9 @@ in `games/kits/`, and a check in `pnpm games:check`.
 A game is a lifecycle ([contract.md](contract.md)): `prepare`, `enter`,
 `update`, `suspend`, `restore`, `dispose`, `inspect`, behind a host that
 talks to the page through `connectPage()`. Every message is
-`oncyber:game:<kind>`. Bloom Garden's build is from before the contract and
-still says `garden:<kind>`; the page and the checks answer it in that form
-and the check warns (`CONTRACT_LEGACY_PREFIX`). A new game speaks the
-contract.
+`oncyber:game:<kind>`. A build from before the contract still says
+`<id>:<kind>`; the page and the checks answer it in that form and the check
+warns (`CONTRACT_LEGACY_PREFIX`). A new game speaks the contract.
 
 ## The rules, in order
 
@@ -65,7 +70,8 @@ The lobby's last frame and the game's first frame are the same picture.
 -   The field of view is 58 degrees (72 when the page is narrower than
     600 px).
 -   The avatar ends the trip crouched with empty hands, then stands up when
-    the page sends `entered`. Keep the visitor still until they stand. Give
+    the page sends `entered` (the `revealed` event of `connectPage()`).
+    Keep the visitor still until they stand. Give
     them the racket, sword or tool when the match starts, not before.
 -   Don't hard-code these. `continuity.arrival.view` carries the actual view
     (`cameraOffset`, `cameraTargetOffset`, `avatarRotation`, `avatarHeight`,
@@ -85,7 +91,7 @@ The numbers come from the travel camera in
 `frontend/features/lobby/travelAnimationSequence.ts` (the crouch). For the
 check: `games/runtime/src/arrival.ts` (`LOBBY_HANDOFF`, `describeArrival`,
 which measures what the game is drawing; `mapArrivalView` is the bare
-rotation and scale for a game that uses no kit, as Bloom Garden does).
+rotation and scale for a game that uses no kit).
 Check: `handoff` (`HANDOFF_DISTANCE`, `HANDOFF_HEIGHT`, `HANDOFF_FOV`,
 `HANDOFF_FACING`, `HANDOFF_CROUCH`, `HANDOFF_HANDS`, `HANDOFF_FACTS`),
 within 15% on distance, 0.2 avatar heights on height and 2 degrees on the

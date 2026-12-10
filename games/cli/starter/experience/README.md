@@ -8,14 +8,19 @@ or results. It passes `npx oncyber check` as it is; make it yours from there.
 
 ```sh
 npm install
+npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber dev        # the place alone: add ?arrive or ?party=3 to the address
 npx oncyber look src/world.js createWorld   # one thing alone: six views and its numbers, in seconds
 npx oncyber check      # every check a published experience is held to; done is this exiting 0
 npx oncyber check --only party   # one stage again after a fix, in seconds
 npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the link
-npx oncyber live --note "what changed"   # live drafts into your open ?live page
+npx oncyber live --note "what changed"   # live drafts into your open ?live page (a development or preview site)
 ```
+
+Live drafts work on a development server or a preview site (`--site local`,
+or the preview's URL), not on oncyber.io: there, change the code and run
+`npx oncyber publish` again.
 
 The commands talk to the site `package.json` names (`"oncyber": { "site":
 "oncyber" }`, oncyber.io), so none of them needs `--site`. `--site <url|beta|oncyber|local>` on a command talks
@@ -28,9 +33,15 @@ starter), then `npx oncyber docs models` (your own .glb files),
 
 ## How it works
 
--   Everyone in a party arrives in the same place and sees the others as
-    their avatars: the page carries each visitor's pose to the others. You
-    write no networking for that.
+-   Everyone at its link is in one place (`"format": "world"` with
+    `party.shared` in `game.json`) and sees the others as their avatars,
+    whether they came with a party or alone: the page carries each
+    visitor's pose to the others. You write no networking for that. Only
+    poses travel between visitors who are not one party; the `net` relay
+    and the match channel exist only in a party's room.
+-   A published experience has no card in the lobby yet. Friends reach it
+    by its link (and from the homepage, if Oncyber's staff pick it), so
+    send them the link.
 -   What everyone should see the same, like the sun here, is worked out
     from the wall clock (`Date.now()`), so nothing is sent.
 -   Models: put `.glb` files in `public/models/`, list them in `game.json`

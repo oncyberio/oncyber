@@ -40,12 +40,14 @@ size includes a **solo** option: no member ever waits on another to play.
     and drops a member mid-match. Leave it out only if no option is played
     between members yet.
 -   `shared`: for a game that is one activity for everyone whatever the
-    count (Bloom Garden's island). Say why in a sentence; `formats` then
+    count (an island everyone shares). Say why in a sentence; `formats` then
     offers the same option throughout and the check skips the live part.
     A published experience with `"format": "world"` and `shared` is one
     place for everyone at its link: visitors who came alone are in its
     room together and see each other's avatars, like a party
-    ([publishing.md](publishing.md)).
+    ([publishing.md](publishing.md)). Between visitors who are not one
+    party only poses travel (`page.pose` and `peers`): the match channel
+    and `net` exist only in a party's room.
 
 Decide these before writing the multiplayer code. "What does the third
 person see?" has an answer in every game that ships; the only choice is
@@ -53,7 +55,11 @@ whether you wrote it down.
 
 ## What the page gives a party
 
-A lobby group that travels together lands in a room of its own. The game
+A lobby group that travels together lands in a room of its own. A game
+you publish has no card in the lobby yet, so today visitors reach it by
+its link (and from the homepage, if Oncyber's staff pick it): send your
+friends the link. Someone who opens it is alone unless the game is one
+shared place (`shared` above), where everyone at the link is in one room. The game
 gets one party message, the trip ([contract.md](contract.md)): in `enter()`
 (`continuity.trip`) and again through `party(trip)` whenever it changes.
 The roster is part of it, not a message of its own.
@@ -171,7 +177,7 @@ and write it in `party.dropped`:
     going answers and keeps it. The returner never resumes its own copy.
 -   **They reload the page**: same member `id`, a game that remembers
     nothing. Tell them their match is still on and offer their side back
-    (Ace: "Rejoin your match").
+    ("Rejoin your match").
 -   **A tab is hidden**: it draws no frames. Treat it as a drop: say so on
     the channel (`channel.flush()` sends it at once) and ask to rejoin
     when shown. The game's pausing calls `away(true)` and `away(false)`
@@ -216,7 +222,7 @@ link.on("choose", (option) => start(option)); // only ever fires under ?check
 ```
 
 `progress` is any number that grows only while the match is really being
-played (Ace uses the simulation clock: its own when it runs the match, the
+played (a match's simulation clock works: its own when it runs the match, the
 last snapshot's when it doesn't, so a guest that has lost the authority
 stops counting). Under `?check` nobody is at the keyboard, so
 the game must play the chosen option by itself.
@@ -233,10 +239,9 @@ party of two in a real room.
 
 ## Not built yet
 
--   Playing doubles and tournaments through in Ace: the draw is shown, only
-    1 v 1 is played.
 -   Datagrams: the channel rides the room's WebSocket. The shared lobby
     world has WebTransport; moving the channel there removes the stall on
     a lost packet. The game-side API would not change.
--   Guest-side prediction in Ace: the guest's own athlete moves when the
-    authority's snapshot says so, about one round trip late.
+-   Guest-side prediction: nothing in the SDK moves a guest's own player
+    ahead of the authority's snapshot, so it moves about one round trip
+    late.

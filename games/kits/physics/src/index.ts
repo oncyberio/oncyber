@@ -10,6 +10,7 @@ export {
     buildScene,
     checkScene,
     createPhysicsWorld,
+    unitQuat,
     type BodySpec,
     type Contact,
     type Motion,

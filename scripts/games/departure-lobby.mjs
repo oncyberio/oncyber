@@ -8,6 +8,8 @@
 //
 // See docs/games/departure.md.
 
+import { launchBrowser } from "./stages.mjs";
+
 // The app turns away browsers that announce themselves as automated.
 const USER_AGENT =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
@@ -35,8 +37,7 @@ export async function recordLobbyTrip({
 }) {
     // A browser of its own, without the check's WebGPU flags: headless
     // Chromium has no adapter, and the lobby's WebGL 2 path draws the same frames.
-    const own = await browser.browserType().launch({
-        channel: process.env.PW_CHANNEL || undefined,
+    const own = await launchBrowser(browser.browserType(), {
         args: ["--ignore-gpu-blocklist"],
     });
     const context = await own.newContext({ viewport, userAgent: USER_AGENT });

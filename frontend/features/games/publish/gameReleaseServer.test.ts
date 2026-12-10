@@ -47,7 +47,7 @@ afterAll(() => {
     rmSync(root, { recursive: true, force: true });
 });
 
-async function head(path: string[]) {
+async function head(path: string[], requestHeaders = {}) {
     const headers: Record<string, unknown> = {};
     let status = 0;
     const res: any = {
@@ -56,7 +56,10 @@ async function head(path: string[]) {
         status: (code: number) => ((status = code), res),
         end: () => res,
     };
-    await handler({ method: "HEAD", query: { path } } as any, res);
+    await handler(
+        { method: "HEAD", query: { path }, headers: requestHeaders } as any,
+        res
+    );
     return { status, headers };
 }
 
@@ -98,4 +101,19 @@ test("nothing outside a release is served", async () => {
         ["ace", RELEASE, "missing.js"],
     ])
         expect((await head(path)).status).toBe(404);
+});
+
+test("a game's page opened as a tab is refused; in its frame it is served", async () => {
+    const tab = await head(["ace", RELEASE, "index.html"], {
+        "sec-fetch-dest": "document",
+    });
+    expect(tab.status).toBe(403);
+    expect(tab.headers["cache-control"]).toBe("no-store");
+    const framed = await head(["ace", RELEASE, "index.html"], {
+        "sec-fetch-dest": "iframe",
+    });
+    expect(framed.status).toBe(200);
+    // Never one shared answer for both.
+    expect(framed.headers.vary).toBe("Sec-Fetch-Dest");
+    expect(framed.headers["cache-control"]).toMatch(/^private/);
 });

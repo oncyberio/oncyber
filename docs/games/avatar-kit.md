@@ -12,8 +12,8 @@ The lifecycle and the page bridge: [../games.md](../games.md).
    lobby arrival with its view (`continuity.arrival`,
    [contract.md](contract.md); the `arrival` message in a build before the
    contract), the first frame shows their avatar crouched, facing the
-   camera, with empty hands. When the page sends `entered`, the avatar
-   stands up. Give them a racket, a tool or a pet only after that.
+   camera, with empty hands. When the page sends `entered` (the `revealed`
+   event of `connectPage()`), the avatar stands up. Give them a racket, a tool or a pet only after that.
 3. **A game never draws its own avatar picker and never saves an avatar.**
    It has no account to read a visitor's avatars from or to save a choice
    to. To let the visitor change avatar, ask the page for its picker and
@@ -41,19 +41,23 @@ instead of testing it:
 
 `games/kits/avatar/` is an optional library for three.js games. A game
 bundles it like any other source; the lifecycle runtime never imports it
-(the runtime has no renderer). Alias it in `vite.config.js` as the starter does
-(`games/lantern-tag/vite.config.js`), with `dedupe: ["three", "@pixiv/three-vrm"]`
-so the game and the kit share one copy of each.
+(the runtime has no renderer). In this repository, alias it in
+`vite.config.js` as the starter does (`games/lantern-tag/vite.config.js`),
+with `dedupe: ["three", "@pixiv/three-vrm"]` so the game and the kit share
+one copy of each (a game made with `oncyber new`: nothing to alias).
 
 ```js
-import { createAvatarKit, arrivalFraming } from "@oncyber/avatar-kit";
+import { createAvatarKit, arrivalFraming, loadVRM } from "@oncyber/avatar-kit";
+import { createKTX2Loader } from "@oncyber/kit-models";
 import locomotionUrl from "@oncyber/avatar-kit/motion/locomotion.json?url";
 import emotesUrl from "@oncyber/avatar-kit/motion/emotes.json?url";
 
+const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
 const kit = createAvatarKit({
     services, // context.services: identity.avatar and avatar(ref, signal)
     motion: () => fetch(locomotionUrl).then((r) => r.json()),
     emotes: () => fetch(emotesUrl).then((r) => r.json()), // fetched on first use
+    load: (bytes) => loadVRM(bytes, { ktx2 }),
     height: 1.75,
 });
 scene.add(kit.self.root, kit.group); // the visitor, and everyone else
@@ -86,10 +90,19 @@ What it does:
     announced player's, nothing else is fetched.
 -   **Lobby motion.** Idle, walk, run, jump and wave from the lobby's own clip
     files (`motion/`, copied by `npm run motion`; a test fails when they
-    drift). Emotes are four short lobby loops by default.
+    drift). Emotes are four short lobby loops by default. Outside the
+    repository these clip files are not in the package: the starter makes
+    its clips in code (`src/motion.js`).
+-   **What others see.** A pose carries one motion code: idle, walk, run,
+    in the air, wave, or a lobby emote named in `EMOTE_ORDER`
+    (`games/kits/avatar/src/motion.ts`). `kit.self.motion = { wave: true }`
+    waves for everyone. `kit.emote(name)` plays and sends an emote only
+    when the kit has clips for that name from its `emotes` option. Bones a
+    game poses by hand (`manual`) are seen by nobody else.
 -   **Name tag and talking indicator** over each other player. The page
     decides who is talking; no audio reaches the game. The kit reads
-    `talking` on each entry of `peers`. Ace's host also sets it from the
+    `talking` on each entry of `peers`. The starter's host
+    (`games/lantern-tag/src/host.js`) also sets it from the
     voice helper (`connectVoice().isTalking(id)`,
     [voice-chat.md](voice-chat.md)) before handing the list to the kit.
 -   **Arrival pose.** `kit.arrival` holds the crouch until `entered`, then
@@ -100,23 +113,25 @@ What it does:
     ([locomotion.md](locomotion.md)). `arrivalFraming` is that helper asked
     for an avatar at the origin facing +z, for a game that only needs the
     framing. A game whose visitor then walks calls `arrival` itself and
-    keeps the follow camera it returns (Ace does); don't compute it twice.
--   **A game that poses the rig itself** (Ace's tennis swing) sets
+    keeps the follow camera it returns (the starter's `src/game.js` does);
+    don't compute it twice.
+-   **A game that poses the rig itself** (a tennis swing, a throw) sets
     `kit.self.manual = true` while it does, after `kit.self.rest()`.
 
-A game with its own avatar code (Garden's DOM-free reader) can keep it: pass
+A game with its own avatar code (its own VRM reader) can keep it: pass
 `load` to the kit, or report the same facts itself with `drawProbe()`
-(`@oncyber/avatar-kit/probe`) as Garden does.
+(`@oncyber/avatar-kit/probe`).
 
 Not built: a way to play a game's own clips on the kit's rig. `addClips`
 takes lobby clips only, so a game with its own motion either poses the
-bones by hand (`manual`, Ace) or keeps separate bodies for play and loads
-the visitor's avatar a second time from the same bytes (Padel's match
-bodies). The kit also has no avatar for an
-NPC, and its stand-in body has near-black legs that the departure stage
-cannot tell from the black frame; the check's main visit sends no avatar,
-so a game that shows the stand-in there fails `DEPARTURE_MISMATCH` (Padel
-gives a visitor without an avatar its house avatar instead).
+bones by hand (`manual`) or keeps separate bodies for play and loads the
+visitor's avatar a second time from the same bytes. The kit also has no
+avatar for an NPC, and its stand-in body has near-black legs that the
+departure stage cannot tell from the black frame; the check's main visit
+sends no avatar, so a game that shows the stand-in there fails
+`DEPARTURE_MISMATCH`. Give a visitor without an avatar a figure of your
+own instead, as the starter does (`standIn: false` and its cloaked
+bearer).
 
 ## Changing avatar
 
@@ -192,13 +207,13 @@ gets the lobby's view and the party in `enter`), and asks the game for
 not that an object exists. To answer the question, call
 `answerInspect(inspect)` from `@oncyber/avatar-kit/page` once (it only
 answers when the page was opened with `?check`). Findings are `AVATAR_*`
-in `check.json`; the frames are saved as
-`games/<id>/.check/avatar-arrival.png`, `avatar-party.png` and
-`avatar-changed.png`. The check's page also answers a game's
+in `check.json`; the frames are saved in `.check/` in the game's folder
+(`games/<id>/.check/` in this repository): `avatar-arrival.png`,
+`avatar-party.png` and `avatar-changed.png`. The check's page also answers a game's
 `avatar-picker` with a test avatar, as a visitor who chooses at once.
 
 If the headless browser loses its graphics device the stage fails with
 `AVATAR_GPU_LOST`: run with `PW_CHANNEL=chrome`, or
-`GAMES_CHECK_QUERY="&webgl"` for a game with a WebGL fallback (Garden).
+`GAMES_CHECK_QUERY="&webgl"` for a game with a WebGL fallback.
 
 Tests: `npm --prefix games/kits/avatar test`.

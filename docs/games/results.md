@@ -11,6 +11,13 @@ visitor's party. A result is one browser's word: it is stored and shown as
 player's page reported the same outcome: that one is **agreed by the
 party**, and only those count for the leaderboard ([trust.md](trust.md)).
 
+For a game you publish with `npx oncyber publish`, results are not recorded
+yet: the page still validates the result, shows the card and passes it to
+the party, and the game hears `result-status` `unrecorded` with reason
+`NOT_RECORDED`. Only a game of the site's own is recorded today
+([publishing.md](publishing.md), "Not yet"). Report results anyway: the
+check holds the game to them.
+
 ## Report from a game
 
 ```js

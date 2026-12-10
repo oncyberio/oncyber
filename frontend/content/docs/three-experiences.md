@@ -24,18 +24,22 @@ brings the people.
 
 ## Publish one
 
-You need Node 22. In an empty folder:
+You need Node 22.18 or newer, and oncyber 0.1.1 or newer
+(`npx oncyber --version`). In an empty folder:
 
 ```sh
-npx oncyber@latest new my-world --name "My World"
+npx oncyber@latest new my-world --name "My World" --experience   # a place; leave out --experience for a game
 cd my-world && npm install
+npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber check      # it runs your world in a real browser
 npx oncyber login      # once
 npx oncyber publish    # prints oncyber.io/games/my-world
 ```
 
 A new world starts as a draft: it works at its link and shows under "My
-games" in your profile. Oncyber's staff pick what the homepage shows.
+games" in your profile, marked Draft. Send friends the link: a world made
+with `--experience` is one place for everyone who opens it. Oncyber's staff
+pick what the homepage shows.
 
 :::details For coding agents
 

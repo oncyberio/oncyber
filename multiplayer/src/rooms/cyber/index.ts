@@ -13,6 +13,8 @@ import { ChatEventHandlers } from "./events/ChatEventsHandler";
 
 import { MatchChannel } from "./events/MatchChannelHandler";
 
+import { MATCH_ROSTER_MAX, isPartyRoom } from "./match/limits";
+
 import { PlayersCount } from "../../shared/events/PlayersCount";
 
 import { LOGS } from "../../utils/Logs";
@@ -58,7 +60,8 @@ export class CyberRoom extends Room<CyberState, Metadata> {
             }
         });
 
-        this.maxClients = MAX_PLAYERS;
+        // A party room holds no more than its roster does.
+        this.maxClients = isPartyRoom(options?.label) ? MATCH_ROSTER_MAX : MAX_PLAYERS;
 
         this.setMetadata({
             spaceId: options?.label,
@@ -90,8 +93,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     async onAuth(client: Client, options: JoinParams) {
         // The hint selects the room; all existing destination admission still applies.
         // Direct joinById must not bypass the same cohort partition used by /join.
-        if (readLobbyGroupCohort(options.lobbyGroupCohort) !== this.metadata.lobbyGroupCohort)
-            throw new ServerError(400, "This room belongs to a different lobby travel cohort.");
+        if (readLobbyGroupCohort(options.lobbyGroupCohort) !== this.metadata.lobbyGroupCohort) throw new ServerError(400, "This room belongs to a different lobby travel cohort.");
         // A password-gated world's room admits only joins carrying the signed
         // proof the web API gave for its password; the room is the world's by
         // its label (metadata.spaceId), whatever this join claims.
@@ -134,18 +136,13 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         let isMod = false;
 
         try {
-            isMod = await checkIsMod(
-                options.userId,
-                this.metadata.exhibitId,
-                options.token
-            );
+            isMod = await checkIsMod(options.userId, this.metadata.exhibitId, options.token);
         } catch (err) {
             console.log("checkIsMod failed onJoin", err);
         }
 
         // Only a verified session may evict another connection with its id.
-        if (provesUser(options.userId, options.token))
-            this.state.disconnectDuplicatePlayer(options.userId, "onJoin");
+        if (provesUser(options.userId, options.token)) this.state.disconnectDuplicatePlayer(options.userId, "onJoin");
 
         const player = new Player(client);
 
@@ -185,11 +182,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         // Tell existing clients to bring up a voice peer connection to the
         // newcomer. The joiner derives its own initial roster from
         // state.players (already synced before any message is delivered).
-        this.broadcast(
-            "rtc-join",
-            { sessionId: client.sessionId },
-            { except: client }
-        );
+        this.broadcast("rtc-join", { sessionId: client.sessionId }, { except: client });
 
         this.matchChannel?.join(client, options);
 
@@ -199,11 +192,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     async onLeave(client: Client, consented: boolean) {
         // Voice peers must tear down regardless of schema-player presence
         // (covers duplicate-session force-disconnects too).
-        this.broadcast(
-            "rtc-leave",
-            { sessionId: client.sessionId },
-            { except: client }
-        );
+        this.broadcast("rtc-leave", { sessionId: client.sessionId }, { except: client });
 
         this.matchChannel?.leave(client, consented);
 
@@ -228,9 +217,20 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     }
 
     async onDispose() {
-        await this.playersCount.dispose();
+        // The match channel (and its physics world) goes first, whatever
+        // the players count does.
+        try {
+            this.matchChannel?.dispose();
+        } catch (err) {
+            console.log("matchChannel dispose failed", err);
+        }
 
-        this.matchChannel?.dispose();
+        try {
+            await this.playersCount.dispose();
+        } catch (err) {
+            console.log("playersCount dispose failed", err);
+        }
+
         this.userAttributes.clear();
         this.channelAttributes.clear();
         this.chatRate.clear();

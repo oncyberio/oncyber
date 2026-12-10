@@ -4,6 +4,8 @@
 Fill this in before writing any game code. `pnpm games:new <id>` copies it to
 games/<id>/BRIEF.md. `pnpm games:check <id>` fails while a section is empty
 or still says TODO, and holds the Inspect section against the running game.
+Outside the repository these are `npx oncyber new <id>` and
+`npx oncyber check`, and the brief is BRIEF.md in the game's folder.
 Rules and the definition of done: docs/games/good-game.md.
 Text inside comments like this one is guidance and is ignored by the check.
 -->
@@ -104,7 +106,9 @@ TODO
 <!-- Where a finished or abandoned match returns to (the arrival), how the
      visitor leaves for the lobby (through the departure, from the arrival
      state), and what one finished match reports: exactly one result.
-     docs/games/departure.md, docs/games/results.md. -->
+     A game you publish has its results shown and passed to the party but
+     not recorded for a leaderboard yet (docs/games/publishing.md, "Not
+     yet"). docs/games/departure.md, docs/games/results.md. -->
 
 TODO
 
@@ -112,7 +116,8 @@ TODO
 
 <!-- The keys the game saves, each with its scope (visitor, party, game),
      declared in game.json "saved"; or "Nothing". Never sound settings or
-     results. docs/games/saved-data.md. -->
+     results. A game you publish keeps visitor keys only.
+     docs/games/saved-data.md. -->
 
 TODO
 

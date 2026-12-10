@@ -6,6 +6,7 @@ import {
     buildScene,
     checkScene,
     createPhysicsWorld,
+    unitQuat,
 } from "../src/world.ts";
 import { compose, createBodySync } from "../src/three.ts";
 import { followServer, readState } from "../src/follow.ts";
@@ -237,6 +238,29 @@ test("checkScene says what is wrong and passes a good scene", () => {
             bodies: new Array(401).fill({ shape: "sphere", radius: 1 }),
         }).some((l) => l.includes("at most"))
     );
+});
+
+test("a rotation is about a unit quaternion or refused, and made one", () => {
+    const box = (rotation) => ({
+        bodies: [{ shape: "box", size: [1, 1, 1], rotation }],
+    });
+    for (const bad of [
+        [0, 0, 0, 0],
+        [0, 0, 0, 0.1],
+        [0, 0, 0, 5],
+    ])
+        assert.ok(checkScene(box(bad)).some((l) => l.includes("rotation")));
+    assert.deepEqual(checkScene(box([0, 0, 0, 1.5])), []);
+    assert.deepEqual(unitQuat([0, 0, 0, 1.5]), [0, 0, 0, 1]);
+    // One already about 1 is kept bit for bit, so recorded worlds still match.
+    const ramp = PILE.bodies.find((b) => b.id === "ramp").rotation;
+    assert.deepEqual(unitQuat(ramp), ramp);
+    const physics = createPhysicsWorld(tumble);
+    buildScene(physics, box([0, 0, 0.6, 1.2]));
+    const q = physics.rotation(0);
+    assert.ok(Math.abs(Math.hypot(...q) - 1) < 1e-5);
+    assert.ok(q.every(Number.isFinite));
+    physics.dispose();
 });
 
 test("a mesh floor holds a sphere", () => {

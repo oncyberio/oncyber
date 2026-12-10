@@ -4,7 +4,9 @@ import { Server } from "colyseus";
 
 import { CyberRoom } from "../src/rooms/cyber";
 import { setWorldAccessLookup } from "../src/identity/worldAccess";
-import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isPartyRoom } from "../src/rooms/cyber/match/limits";
+import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, MATCH_ROSTER_MAX, isPartyRoom } from "../src/rooms/cyber/match/limits";
+import { assetUrl } from "../src/rooms/cyber/events/MatchChannelHandler";
+import { redactJoinBody } from "../src/express";
 import { PacketBudget, PartyRoster, seatId } from "../src/rooms/cyber/match/roster";
 
 process.env.MAX_PLAYERS = process.env.MAX_PLAYERS || "200";
@@ -138,6 +140,24 @@ describe("party roster rules", () => {
         const roster = new PartyRoster(8, 20_000, 3);
         for (let i = 0; i < 3; i++) assert.ok(roster.join(`s${i}`, "", profile("P")));
         assert.strictEqual(roster.join("s3", "", profile("P")), null);
+    });
+
+    it("takes a picture or avatar only as an http(s) URL or a path on the site", () => {
+        assert.strictEqual(assetUrl("https://example.com/a.png"), "https://example.com/a.png");
+        assert.strictEqual(assetUrl("http://example.com/a.vrm"), "http://example.com/a.vrm");
+        assert.strictEqual(assetUrl("/avatars/default.vrm"), "/avatars/default.vrm");
+        for (const bad of ["javascript:alert(1)", "data:image/png;base64,AAAA", "//evil.example/a.png", "/\\evil.example/a.png", "https://user:pw@example.com/a.png", "a", "", 7, null, `https://example.com/${"x".repeat(2048)}`]) assert.strictEqual(assetUrl(bad), "", String(bad));
+    });
+
+    it("keeps the seat key and the token out of a failed join's log line", () => {
+        const body = { userId: "u", label: PARTY, matchKey: key("a"), token: "secret-token", accessProof: "proof" };
+        const logged = redactJoinBody(body);
+        assert.strictEqual(logged.userId, "u");
+        assert.strictEqual(logged.label, PARTY);
+        for (const field of ["matchKey", "token", "accessProof"]) assert.strictEqual(logged[field], "[redacted]");
+        assert.strictEqual(body.matchKey, key("a"), "the request itself is unchanged");
+        assert.ok(!JSON.stringify(logged).includes(key("a")));
+        assert.strictEqual(redactJoinBody(undefined), undefined);
     });
 
     it("the packet budget averages the rate and allows one burst", () => {
@@ -307,6 +327,25 @@ describe("party room: roster and match channel", () => {
             packets[1].map((p: any) => p[1][2]),
             ["from a player"]
         );
+    });
+
+    it("a party room admits no more clients than its roster holds; other rooms keep MAX_PLAYERS", async () => {
+        const partyRoom = await colyseus.createRoom("cyber", { label: PARTY });
+        assert.strictEqual(partyRoom.maxClients, MATCH_ROSTER_MAX);
+        const plain = await colyseus.createRoom("cyber", { label: "space1" });
+        // MAX_PLAYERS is read when the room's module loads, before this file may set it.
+        assert.notStrictEqual(plain.maxClients, MATCH_ROSTER_MAX);
+    });
+
+    it("drops a roster picture or avatar that is not an http(s) URL", async () => {
+        const room = await colyseus.createRoom("cyber", { label: PARTY });
+        const client = await colyseus.connectTo(room, { ...joinOpts("a"), avatar: "javascript:alert(1)", VRM: "https://example.com/a.vrm" });
+        const rosters = collect(client, "game-roster");
+        collect(client, "rtc-join");
+        await tick();
+        const me = rosters.at(-1).members[0];
+        assert.strictEqual(me.pfp, "");
+        assert.strictEqual(me.avatarUrl, "https://example.com/a.vrm");
     });
 
     it("ordinary rooms have no roster and ignore match packets", async () => {

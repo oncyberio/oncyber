@@ -239,10 +239,13 @@ export default function ExperienceShell({
     shortcuts.current = actions;
     const [mac, setMac] = useState(false);
     useEffect(() => {
-        setMac(/Mac|iPhone|iPad/.test(navigator.platform));
+        const onMac = /Mac|iPhone|iPad/.test(navigator.platform);
+        setMac(onMac);
         const key = (event: KeyboardEvent) => {
             if (
-                !(event.metaKey || event.ctrlKey) ||
+                // Control on a Mac, as the tooltip says: Command with some
+                // letters is the system's (⌘M minimizes the window).
+                !(onMac ? event.ctrlKey && !event.metaKey : event.ctrlKey) ||
                 event.altKey ||
                 event.repeat ||
                 event.isComposing ||
@@ -411,9 +414,7 @@ export default function ExperienceShell({
                                 aria-label={action.label}
                                 aria-keyshortcuts={
                                     action.shortcut
-                                        ? `Meta+${shortcutKey(
-                                              action.shortcut
-                                          )} Control+${shortcutKey(
+                                        ? `Control+${shortcutKey(
                                               action.shortcut
                                           )}`
                                         : undefined

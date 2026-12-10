@@ -1,6 +1,6 @@
 // Load a game's own models (.glb, .gltf) in three.js.
 //
-// `oncyber build` (and so `check` and `publish`) rewrites every model in the
+// `oncyber build` (and so `check` and `publish`) rewrites every .glb in the
 // build: textures become KTX2 (smaller to download, far smaller on the
 // graphics card, no upload stutter) and meshes are compressed with
 // meshopt. Loading those needs three's KTX2 and meshopt decoders; this kit

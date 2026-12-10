@@ -43,6 +43,7 @@ import {
     releasePathProblem,
     servedRelease,
     sharedPlace,
+    HOUSE_IDS,
     type PublishedEntry,
     type PublishedGame,
     type PublishedRelease,
@@ -964,5 +965,27 @@ describe("what the site serves from a record", () => {
         const game = published(false, place1);
         expect("together" in game).toBe(false);
         expect("together" in registeredGameEntry(game)).toBe(false);
+    });
+});
+
+describe("ids kept for the site's own games", () => {
+    test("only a site admin may take one", () => {
+        expect(() =>
+            planBegin({
+                record: null,
+                publisher: publisher(),
+                owner: "user-a",
+                id: "official",
+            })
+        ).toThrow(/kept for Oncyber's own games/);
+        expect(() =>
+            planBegin({
+                record: null,
+                publisher: publisher(),
+                owner: ADMINS[0],
+                id: "official",
+            })
+        ).not.toThrow();
+        expect(HOUSE_IDS).toContain("oncyber");
     });
 });

@@ -8,6 +8,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { launchBrowser } from "../stages.mjs";
 import { currentRelease, readPointers } from "./pointer.mjs";
 import { publishRelease } from "./publish.mjs";
 import { releasePolicy, serveReleases } from "./serve.mjs";
@@ -157,9 +158,8 @@ export async function hostedReleaseStage({
         }
 
         if (chromium && !findings.length) {
-            browser = await chromium.launch({
+            browser = await launchBrowser(chromium, {
                 headless: !headed,
-                channel: process.env.PW_CHANNEL || undefined,
                 args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"],
             });
             network?.patrol(browser);

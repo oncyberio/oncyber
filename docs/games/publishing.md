@@ -3,10 +3,12 @@
 A creator builds a game on their own machine, signs in and publishes it with
 the `oncyber` command. The game then runs at `/games/<id>` inside Oncyber's
 game page, with the visitor's avatar, party, chat and voice, like a game in
-this repository. It is a **draft** (status `unlisted`): reachable by its link and listed
-under its owner's "My games", shown nowhere else. The homepage shows only
-the games Oncyber's staff pick (`curation/staff-picks`, an entry
-`game:<id>`; a curator toggles it from the game page's More menu).
+this repository. It is a **draft** (status `unlisted`): reachable by its
+link and shown under its owner's "My games" marked Draft, nowhere else.
+Oncyber's staff may mark a game Listed (status `listed`), and the homepage
+shows only the games they pick (`curation/staff-picks`, an entry
+`game:<id>`; a curator toggles it from the game page's More menu). Nothing
+in the command does either.
 
 This page is the contract between the command (`games/cli/`) and the site.
 Every game the site serves is published this way: the repository holds the
@@ -26,7 +28,7 @@ npx oncyber dev                  # the game alone, on a local port
 npx oncyber check                # builds, then the same checks as pnpm games:check
 npx oncyber login                # opens the browser; saves a token for the game's site
 npx oncyber publish              # build, check, upload; prints the game's link
-npx oncyber live                 # drafts into your open ?live page (live.md)
+npx oncyber live                 # drafts into your open ?live page, on a development or preview site (live.md)
 npx oncyber games                # what this account has published
 npx oncyber health               # how it starts and runs for real visitors, by device
 npx oncyber link my-game sky-run # also at /sky-run, when the name is free
@@ -147,7 +149,9 @@ Input:
 ```
 
 -   `id`: `^[a-z0-9][a-z0-9-]{2,40}$`, with single dashes and none at the
-    end. Not an id in this repository's catalog. It cannot contain `-party-`
+    end. The command is stricter: `oncyber new` takes 3 to 32 lowercase
+    letters, digits or dashes, starting with a letter
+    (`games/cli/lib/starter.mjs`), so a creator keeps to that. Not an id in this repository's catalog. It cannot contain `-party-`
     or end in `-party` (those spell party rooms). Free, or already owned by
     this account.
 -   `manifest`: the game's `game.json`, at most 64 KiB. The site reads one

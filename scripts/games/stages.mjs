@@ -178,11 +178,6 @@ export function failedLines(ended, { pageOf, again }) {
 }
 
 /**
- * Why the check's browser did not start, in words that say what to run, or
- * null when the failure is not one of the two known ones (it is then thrown
- * as it is). Playwright's own message is a banner inside a stack trace.
- */
-/**
  * Starts the check's browser. With no PW_CHANNEL and no downloaded Chromium,
  * it tries an installed Chrome before giving up, so a machine that has Chrome
  * needs no `playwright install`. The first error is the one kept.
@@ -210,6 +205,11 @@ export async function launchBrowser(chromium, options = {}) {
     }
 }
 
+/**
+ * Why the check's browser did not start, in words that say what to run, or
+ * null when the failure is not one of the two known ones (it is then thrown
+ * as it is). Playwright's own message is a banner inside a stack trace.
+ */
 export function launchProblem(error, { channel = "" } = {}) {
     const text = String(error?.message ?? error);
     if (/Executable doesn't exist|playwright install/i.test(text))

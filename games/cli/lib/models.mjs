@@ -1,28 +1,51 @@
 // A game's models, made light for visitors as the game is built.
 //
-// Every .glb and .gltf in a build is rewritten in place, under the same
-// name, so the code that loads it changes nothing:
+// Every .glb in a build is rewritten in place, under the same name, so the
+// code that loads it changes nothing:
 //
 // - textures become KTX2 (Basis Universal): a fraction of the bytes on the
 //   graphics card, uploaded without the stutter a PNG or JPEG costs. Colour
-//   textures are ETC1S (small); normal maps UASTC (exact enough for light).
+//   textures (base colour, emissive, sheen and specular colour) are ETC1S
+//   with the sRGB transfer; every other map holds data (normals, roughness,
+//   occlusion, ...) and is UASTC, linear.
 // - meshes are compressed with meshopt, after the copies of one thing are
-//   merged and what nothing uses is dropped.
+//   merged and what nothing uses is dropped. Empty nodes (spawn points,
+//   markers), every vertex attribute and every material are kept: a game
+//   may look them up by name.
+//
+// A .gltf is left as it is, with a warning: rewriting it would split it
+// into sidecar files the game does not list. A Draco-compressed model
+// fails the build: the game's frame cannot run a Draco decoder.
 //
 // Loading the result needs the KTX2 and meshopt decoders: the models kit
-// (@oncyber/kit-models) sets both up. A model already rewritten is left
-// alone, so building twice changes nothing.
+// (@oncyber/kit-models) sets both up. What a model already has (KTX2
+// textures, meshopt meshes) is left alone, so building twice changes
+// nothing.
 //
 // The tools are this package's own dependencies, loaded only when a build
 // has a model.
-import { readdirSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 
-/** Files this step rewrites. */
+/** Files this step looks at: .glb is rewritten, .gltf gets a warning. */
 export const MODEL_FILE = /\.(glb|gltf)$/i;
 
-/** The texture slots that hold directions, not colours: kept exact. */
-const DATA_SLOTS = /normalTexture/;
+/**
+ * The texture slots that hold colours, stored sRGB. Every other slot
+ * (metallicRoughness, occlusion, clearcoat*, sheenRoughness, transmission,
+ * thickness, specular, ...) holds data that three reads as linear.
+ */
+const COLOUR_SLOTS =
+    /^(baseColor|emissive|sheenColor|specularColor|diffuse|specularGlossiness)Texture$/i;
+
+/** The slots that hold directions. */
+const NORMAL_SLOTS = /normalTexture$/i;
+
+/** A path as the build's lines show it, with `/` on every system. */
+const shown = (path) => path.split(sep).join("/");
+
+/** Thrown for a model the build refuses: its message is the whole story. */
+class ModelRefused extends Error {}
 
 /** Textures larger than this on a side are worth a warning. */
 export const LARGE_TEXTURE = 4096;
@@ -65,25 +88,66 @@ async function tools() {
     };
 }
 
-/** RGBA pixels of a PNG or JPEG, for the KTX2 encoder. */
+/**
+ * RGBA pixels of a PNG or JPEG, for the KTX2 encoder, at a size that is a
+ * multiple of 4 on each side: block-compressed formats (BC, ETC, ASTC) are
+ * made of 4 x 4 blocks, and a KTX2 of another size fails on some paths.
+ */
 function decoder({ PNG, jpeg }) {
     return async (bytes) => {
         const buffer = Buffer.from(bytes);
+        let image;
         if (buffer[0] === 0x89 && buffer[1] === 0x50) {
-            const image = PNG.sync.read(buffer);
-            return {
-                data: new Uint8Array(image.data),
-                width: image.width,
-                height: image.height,
+            const png = PNG.sync.read(buffer);
+            image = {
+                data: new Uint8Array(png.data),
+                width: png.width,
+                height: png.height,
             };
+        } else {
+            const jpg = jpeg.decode(buffer, {
+                useTArray: true,
+                formatAsRGBA: true,
+                maxMemoryUsageInMB: 1024,
+            });
+            image = { data: jpg.data, width: jpg.width, height: jpg.height };
         }
-        const image = jpeg.decode(buffer, {
-            useTArray: true,
-            formatAsRGBA: true,
-            maxMemoryUsageInMB: 1024,
-        });
-        return { data: image.data, width: image.width, height: image.height };
+        return toBlocks(image);
     };
+}
+
+/** Up to the next multiple of 4. */
+export const blockSize = (n) => Math.max(4, Math.ceil(n / 4) * 4);
+
+/** RGBA pixels resampled (bilinear) to a multiple of 4 on each side. */
+export function toBlocks({ data, width, height }) {
+    const w = blockSize(width);
+    const h = blockSize(height);
+    if (w === width && h === height) return { data, width, height };
+    const out = new Uint8Array(w * h * 4);
+    const sx = width / w;
+    const sy = height / h;
+    for (let y = 0; y < h; y++) {
+        const fy = Math.min(Math.max((y + 0.5) * sy - 0.5, 0), height - 1);
+        const y0 = Math.floor(fy);
+        const y1 = Math.min(y0 + 1, height - 1);
+        const ty = fy - y0;
+        for (let x = 0; x < w; x++) {
+            const fx = Math.min(Math.max((x + 0.5) * sx - 0.5, 0), width - 1);
+            const x0 = Math.floor(fx);
+            const x1 = Math.min(x0 + 1, width - 1);
+            const tx = fx - x0;
+            for (let c = 0; c < 4; c++) {
+                const at = (px, py) => data[(py * width + px) * 4 + c];
+                const top = at(x0, y0) * (1 - tx) + at(x1, y0) * tx;
+                const bottom = at(x0, y1) * (1 - tx) + at(x1, y1) * tx;
+                out[(y * w + x) * 4 + c] = Math.round(
+                    top * (1 - ty) + bottom * ty
+                );
+            }
+        }
+    }
+    return { data: out, width: w, height: h };
 }
 
 /** The pixel size of a PNG or JPEG, without decoding it. */
@@ -120,16 +184,53 @@ function slotsOf(texture, root) {
         .map((edge) => edge.getName());
 }
 
+/** The `extensionsUsed` of a .glb, read from its JSON chunk. */
+function glbExtensions(path) {
+    const bytes = readFileSync(path);
+    if (bytes.length < 20 || bytes.readUInt32LE(0) !== 0x46546c67) return [];
+    const length = bytes.readUInt32LE(12);
+    try {
+        const json = JSON.parse(
+            bytes.subarray(20, 20 + length).toString("utf8")
+        );
+        return json.extensionsUsed ?? [];
+    } catch {
+        return [];
+    }
+}
+
 /**
  * Rewrite one model file in place.
  *
  * @returns {Promise<{ path: string, before: number, after: number,
- *   textures: number, meshes: boolean, skipped?: string, warnings: string[] }>}
+ *   textures: number, meshes: boolean, skipped?: string, warn?: boolean,
+ *   warnings: string[] }>}
  */
 export async function optimizeModel(path, t, { root = "" } = {}) {
-    const { core, extensions, functions } = t;
-    const name = relative(root, path) || path;
+    const name = shown(relative(root, path) || path);
     const before = statSync(path).size;
+    const kept = (skipped, warn = false) => ({
+        path: name,
+        before,
+        after: before,
+        textures: 0,
+        meshes: false,
+        skipped,
+        warn,
+        warnings: [],
+    });
+    // Rewriting a .gltf splits it into .gltf, .bin and one file per
+    // texture, named by slot: files the game does not list, which two
+    // models in one folder would overwrite.
+    if (!/\.glb$/i.test(path))
+        return kept("export .glb to have it made light", true);
+    if (glbExtensions(path).includes("KHR_draco_mesh_compression"))
+        throw new ModelRefused(
+            `models: ${name} is Draco-compressed, which a game cannot load (its frame cannot run a Draco decoder). ` +
+                "Export it again without Draco compression: the build compresses its meshes with meshopt."
+        );
+
+    const { core, extensions, functions } = t;
     const io = new core.NodeIO()
         .setLogger(new core.Logger(core.Logger.Verbosity.ERROR))
         .registerExtensions(extensions.ALL_EXTENSIONS)
@@ -140,49 +241,50 @@ export async function optimizeModel(path, t, { root = "" } = {}) {
     const document = await io.read(path);
     // Its notes on each step are not the creator's business.
     document.setLogger(new core.Logger(core.Logger.Verbosity.ERROR));
-    const used = document
-        .getRoot()
+    const root_ = document.getRoot();
+    const used = root_
         .listExtensionsUsed()
         .map((extension) => extension.extensionName);
     const warnings = [];
-    if (
+    const isImage = (texture) =>
+        ["image/png", "image/jpeg"].includes(texture.getMimeType()) &&
+        texture.getImage();
+    // What is already done is left alone: meshopt meshes stay as they
+    // are, KTX2 textures too. Only what is left is made light.
+    const meshesDone =
         used.includes("EXT_meshopt_compression") ||
-        used.includes("KHR_texture_basisu")
+        root_.listMeshes().length === 0;
+    const texturesLeft = root_.listTextures().some(isImage);
+    if (
+        (used.includes("EXT_meshopt_compression") ||
+            used.includes("KHR_texture_basisu")) &&
+        meshesDone &&
+        !texturesLeft
     )
-        return {
-            path: name,
-            before,
-            after: before,
-            textures: 0,
-            meshes: false,
-            skipped: "already light",
-            warnings,
-        };
-    if (used.includes("KHR_draco_mesh_compression"))
-        return {
-            path: name,
-            before,
-            after: before,
-            textures: 0,
-            meshes: false,
-            skipped:
-                "Draco-compressed: export it uncompressed and the build compresses it",
-            warnings,
-        };
+        return kept("already light");
 
-    await document.transform(
-        functions.dedup(),
-        functions.prune(),
-        functions.weld()
-    );
+    if (!meshesDone)
+        await document.transform(
+            // Materials are not merged: a game may change one by name.
+            functions.dedup({
+                propertyTypes: [
+                    core.PropertyType.ACCESSOR,
+                    core.PropertyType.MESH,
+                    core.PropertyType.TEXTURE,
+                ],
+            }),
+            // Empty nodes are spawn points and markers; an attribute no
+            // texture uses (a second UV set, vertex colours) may be read
+            // by the game.
+            functions.prune({ keepLeaves: true, keepAttributes: true }),
+            functions.weld()
+        );
 
     const decode = decoder(t);
-    const root_ = document.getRoot();
     let textures = 0;
     for (const texture of root_.listTextures()) {
-        const mime = texture.getMimeType();
-        const image = texture.getImage();
-        if (!image || !["image/png", "image/jpeg"].includes(mime)) continue;
+        const image = isImage(texture);
+        if (!image) continue;
         const size = imageSize(image);
         const label =
             texture.getURI() || texture.getName() || `texture ${textures + 1}`;
@@ -190,19 +292,20 @@ export async function optimizeModel(path, t, { root = "" } = {}) {
             warnings.push(
                 `${name}: ${label} is ${size.width} x ${size.height}; ${LARGE_TEXTURE} on a side is plenty, and phones may refuse more`
             );
-        const exact = slotsOf(texture, root_).some((slot) =>
-            DATA_SLOTS.test(slot)
-        );
+        const slots = slotsOf(texture, root_);
+        const colour = slots.every((slot) => COLOUR_SLOTS.test(slot));
+        const normal = slots.some((slot) => NORMAL_SLOTS.test(slot));
         const encoded = await quietly(() =>
             t.encodeToKTX2(image, {
-                isUASTC: exact,
-                isNormalMap: exact,
+                isUASTC: !colour,
+                isNormalMap: normal,
                 isKTX2File: true,
                 generateMipmap: true,
                 qualityLevel: 192,
                 compressionLevel: 2,
                 needSupercompression: true,
-                isSetKTX2SRGBTransferFunc: !exact,
+                isSetKTX2SRGBTransferFunc: colour,
+                isPerceptual: colour,
                 enableDebug: false,
                 imageDecoder: decode,
             })
@@ -218,23 +321,21 @@ export async function optimizeModel(path, t, { root = "" } = {}) {
     if (textures)
         document.createExtension(extensions.KHRTextureBasisu).setRequired(true);
 
-    const meshes = root_.listMeshes().length > 0;
-    if (meshes)
+    const meshes = !meshesDone;
+    if (meshes) {
         await document.transform(
             functions.reorder({ encoder: t.meshopt.MeshoptEncoder }),
             functions.quantize()
         );
-    if (meshes)
         document
             .createExtension(extensions.EXTMeshoptCompression)
             .setRequired(true)
             .setEncoderOptions({
                 method: extensions.EXTMeshoptCompression.EncoderMethod.FILTER,
             });
+    }
 
-    if (/\.glb$/i.test(path))
-        writeFileSync(path, await io.writeBinary(document));
-    else await io.write(path, document);
+    writeFileSync(path, await io.writeBinary(document));
     return {
         path: name,
         before,
@@ -267,7 +368,9 @@ const mb = (bytes) =>
 /** One line for a rewritten model. */
 export function describe(result) {
     if (result.skipped)
-        return `models: ${result.path} kept as it is (${result.skipped})`;
+        return `models: ${result.warn ? "warning " : ""}${
+            result.path
+        } kept as it is (${result.skipped})`;
     const parts = [];
     if (result.textures)
         parts.push(
@@ -289,7 +392,8 @@ export function describe(result) {
 export async function optimizeModels(folder, { log = console.log } = {}) {
     const files = findModels(folder);
     if (!files.length) return [];
-    const t = await tools();
+    // A build with only .gltf files has nothing to rewrite.
+    const t = files.some((path) => /\.glb$/i.test(path)) ? await tools() : null;
     const results = [];
     for (const path of files) {
         try {
@@ -299,10 +403,11 @@ export async function optimizeModels(folder, { log = console.log } = {}) {
             for (const warning of result.warnings)
                 log(`models: warning ${warning}`);
         } catch (error) {
+            if (error instanceof ModelRefused) throw error;
             throw new Error(
-                `models: ${relative(folder, path)} could not be made light: ${
-                    error.message
-                }. ` +
+                `models: ${shown(
+                    relative(folder, path)
+                )} could not be made light: ${error.message}. ` +
                     "Open it in a glTF viewer; if it loads there, build with oncyberGame({ models: false }) and say so in your BRIEF.md."
             );
         }
@@ -320,7 +425,7 @@ export function lightModels() {
         name: "oncyber:models",
         apply: "build",
         configResolved(config) {
-            outDir = join(config.root, config.build.outDir);
+            outDir = resolve(config.root, config.build.outDir);
         },
         async closeBundle() {
             if (outDir) await optimizeModels(outDir);

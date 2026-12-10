@@ -6,8 +6,9 @@ import { Server } from "colyseus";
 
 import { CyberRoom } from "../src/rooms/cyber";
 import { setWorldAccessLookup } from "../src/identity/worldAccess";
-import { loadEngine, ServerPhysics, PHYSICS_MAX_PUSH } from "../src/physics/serverPhysics";
-import { buildScene, createPhysicsWorld, BODY_FLOATS } from "../src/physics/world";
+import { loadEngine, physicsWorldsLive, ServerPhysics, PHYSICS_MAX_PUSH, PHYSICS_SLOW_FRAMES } from "../src/physics/serverPhysics";
+import * as worldModule from "../src/physics/world";
+import { buildScene, checkScene, createPhysicsWorld, unitQuat, BODY_FLOATS } from "../src/physics/world";
 
 // The scene the physics kit's own tests and the browser check step.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -111,6 +112,223 @@ describe("physics on the server", () => {
         assert.ok(Math.abs(v[2] - PHYSICS_MAX_PUSH) < 0.1, `speed ${v[2]}`);
         assert.ok(Math.abs(physics.world.position(physics.world.find("paddle"))[1] - 0.5) < 1e-4);
         assert.deepStrictEqual(physics.world.position(physics.world.find("wall")), [-9, 0, 0]);
+        physics.dispose();
+    });
+});
+
+/** A ServerPhysics over a fake room whose clock beats when told. */
+function fakeRoom(options: { cpu?: () => number; isHost?: boolean } = {}) {
+    const clock = { now: 0 };
+    const sent: any[] = [];
+    const client: any = { sessionId: "s1", send: (type: string, m: any) => sent.push(m) };
+    let beat: () => void = () => {};
+    const room = { clients: [client], clock: { setInterval: (fn: () => void) => ((beat = fn), { clear: () => (beat = () => {}) }) } };
+    const isHost = options.isHost ?? true;
+    const physics = new ServerPhysics(room, { isHost: () => isHost, isPlayer: () => true }, () => clock.now, options.cpu);
+    const frames = (n: number) => {
+        for (let i = 0; i < n; i++) {
+            clock.now += 1000 / 60;
+            beat();
+        }
+    };
+    return { physics, client, sent, clock, frames };
+}
+
+const BALL = { bodies: [{ id: "ball", shape: "sphere", radius: 0.5 }] };
+
+function withMaxWorlds(value: string | undefined, run: () => Promise<void>) {
+    return async () => {
+        const before = process.env.ARENA_PHYSICS_MAX_WORLDS;
+        if (value === undefined) delete process.env.ARENA_PHYSICS_MAX_WORLDS;
+        else process.env.ARENA_PHYSICS_MAX_WORLDS = value;
+        try {
+            await run();
+        } finally {
+            if (before === undefined) delete process.env.ARENA_PHYSICS_MAX_WORLDS;
+            else process.env.ARENA_PHYSICS_MAX_WORLDS = before;
+        }
+    };
+}
+
+describe("physics on the server: limits", () => {
+    it(
+        "steps at most ARENA_PHYSICS_MAX_WORLDS worlds in the process and refuses the next host",
+        withMaxWorlds("1", async () => {
+            const live = physicsWorldsLive();
+            const one = fakeRoom();
+            const two = fakeRoom();
+            await one.physics.receive(one.client, { op: "scene", scene: BALL });
+            assert.strictEqual(one.sent.at(-1).op, "scene");
+            assert.strictEqual(physicsWorldsLive(), live + 1);
+            await two.physics.receive(two.client, { op: "scene", scene: BALL });
+            assert.strictEqual(two.sent.at(-1).op, "refused");
+            assert.match(two.sent.at(-1).why, /as many physics worlds as it can \(1\)/);
+            assert.strictEqual(two.physics.world, null);
+            // The first room may still replace its own scene.
+            one.clock.now += 5000;
+            await one.physics.receive(one.client, { op: "scene", scene: BALL });
+            assert.strictEqual(one.sent.at(-1).op, "scene");
+            one.physics.dispose();
+            assert.strictEqual(physicsWorldsLive(), live);
+            await two.physics.receive(two.client, { op: "scene", scene: BALL });
+            assert.strictEqual(two.sent.at(-1).op, "scene");
+            two.physics.dispose();
+            assert.strictEqual(physicsWorldsLive(), live);
+        })
+    );
+
+    it(
+        "ARENA_PHYSICS_MAX_WORLDS=0 turns server physics off",
+        withMaxWorlds("0", async () => {
+            const { physics, client, sent } = fakeRoom();
+            await physics.receive(client, { op: "scene", scene: BALL });
+            assert.strictEqual(sent.at(-1).op, "refused");
+            assert.match(sent.at(-1).why, /off/);
+            assert.strictEqual(physics.world, null);
+        })
+    );
+
+    it("a host sets a scene or stops one about once every two seconds", async () => {
+        const { physics, client, sent, clock } = fakeRoom();
+        await physics.receive(client, { op: "scene", scene: BALL });
+        await physics.receive(client, { op: "stop" });
+        assert.deepStrictEqual(
+            sent.map((m) => m.op),
+            ["scene", "stop"]
+        );
+        await physics.receive(client, { op: "scene", scene: BALL });
+        assert.strictEqual(sent.at(-1).op, "refused");
+        assert.match(sent.at(-1).why, /every two seconds/);
+        assert.strictEqual(physics.world, null);
+        clock.now += 2000;
+        await physics.receive(client, { op: "scene", scene: BALL });
+        assert.strictEqual(sent.at(-1).op, "scene");
+        physics.dispose();
+    });
+
+    it("someone who is not the host spends none of the host's budget", async () => {
+        const host = fakeRoom();
+        const other = fakeRoom({ isHost: false });
+        for (let i = 0; i < 5; i++) await other.physics.receive(other.client, { op: "scene", scene: BALL });
+        assert.ok(other.sent.every((m) => m.op === "refused" && /only the host/.test(m.why)));
+        await host.physics.receive(host.client, { op: "scene", scene: BALL });
+        assert.strictEqual(host.sent.at(-1).op, "scene");
+        host.physics.dispose();
+    });
+
+    it("refuses a scene with too many bodies or triangles without serialising it", async () => {
+        let serialised = false;
+        const spy = { toJSON: () => ((serialised = true), {}) };
+        const { physics, client, sent, clock } = fakeRoom();
+        await physics.receive(client, { op: "scene", scene: { bodies: new Array(401).fill(spy) } });
+        assert.match(sent.at(-1).why, /at most 400 bodies/);
+        clock.now += 5000;
+        await physics.receive(client, { op: "scene", scene: { bodies: [{ shape: "mesh", triangles: { length: 9 * 20001 }, spy }] } });
+        assert.match(sent.at(-1).why, /mesh triangles/);
+        assert.strictEqual(serialised, false);
+    });
+
+    it("stops a world whose steps keep running over the budget and tells the room", async () => {
+        let cpu = 0;
+        const { physics, client, sent, frames } = fakeRoom({ cpu: () => (cpu += 10) });
+        const live = physicsWorldsLive();
+        await physics.receive(client, { op: "scene", scene: BALL });
+        assert.strictEqual(physicsWorldsLive(), live + 1);
+        frames(PHYSICS_SLOW_FRAMES - 1);
+        assert.ok(physics.world, "a few slow frames are forgiven");
+        frames(1);
+        assert.strictEqual(physics.world, null);
+        const stop = sent.at(-1);
+        assert.strictEqual(stop.op, "stop");
+        assert.match(stop.why, /too slow/);
+        assert.strictEqual(physicsWorldsLive(), live);
+    });
+
+    it("a fast frame resets the count of slow ones", async () => {
+        let cpu = 0;
+        let slow = true;
+        const { physics, client, frames } = fakeRoom({ cpu: () => (cpu += slow ? 10 : 0.5) });
+        await physics.receive(client, { op: "scene", scene: BALL });
+        for (let round = 0; round < 3; round++) {
+            slow = true;
+            frames(PHYSICS_SLOW_FRAMES - 1);
+            slow = false;
+            frames(1);
+        }
+        assert.ok(physics.world);
+        physics.dispose();
+    });
+
+    it("a step that throws stops and frees the world instead of the room's clock", async () => {
+        const { physics, client, sent, frames } = fakeRoom();
+        const live = physicsWorldsLive();
+        await physics.receive(client, { op: "scene", scene: BALL });
+        physics.world.advance = () => {
+            throw new Error("boom");
+        };
+        assert.doesNotThrow(() => frames(1));
+        assert.strictEqual(physics.world, null);
+        assert.strictEqual(sent.at(-1).op, "stop");
+        assert.match(sent.at(-1).why, /failed/);
+        assert.strictEqual(physicsWorldsLive(), live);
+    });
+
+    it("a scene that fails to build is freed and the host told", async () => {
+        const { physics, client, sent } = fakeRoom();
+        const live = physicsWorldsLive();
+        const real = worldModule.buildScene;
+        (worldModule as any).buildScene = () => {
+            throw new Error("boom");
+        };
+        try {
+            await physics.receive(client, { op: "scene", scene: BALL });
+        } finally {
+            (worldModule as any).buildScene = real;
+        }
+        assert.strictEqual(sent.at(-1).op, "refused");
+        assert.strictEqual(physics.world, null);
+        assert.strictEqual(physicsWorldsLive(), live);
+    });
+});
+
+describe("physics on the server: rotations", () => {
+    it("a scene's rotation must be about a unit quaternion; one off by rounding is made one", async () => {
+        const body = (rotation: number[]) => ({ bodies: [{ shape: "box", size: [1, 1, 1], rotation }] });
+        for (const bad of [
+            [0, 0, 0, 0],
+            [0, 0, 0, 0.1],
+            [0, 0, 0, 5],
+            [0, 0, 0, NaN],
+        ])
+            assert.match(checkScene(body(bad)).join(), /rotation/, String(bad));
+        assert.deepStrictEqual(checkScene(body([0, 0, 0, 1.5])), []);
+        assert.deepStrictEqual(unitQuat([0, 0, 0, 1.5]), [0, 0, 0, 1]);
+        assert.strictEqual(unitQuat([0, 0, 0, 3]), null);
+        const tumble = await loadEngine();
+        const world = createPhysicsWorld(tumble);
+        buildScene(world, body([0, 0, 0.6, 0.8 * 1.5]) as any);
+        const q = world.rotation(0);
+        assert.ok(Math.abs(Math.hypot(...q) - 1) < 1e-5, `|q| ${Math.hypot(...q)}`);
+        world.dispose();
+    });
+
+    it("a move with a rotation that is not a unit quaternion is ignored; a near one is normalised", async () => {
+        const { physics, client, frames } = fakeRoom();
+        await physics.receive(client, {
+            op: "scene",
+            scene: { gravity: [0, 0, 0], bodies: [{ id: "paddle", shape: "box", size: [1, 1, 0.2], motion: "kinematic" }] },
+        });
+        const paddle = physics.world.find("paddle");
+        await physics.receive(client, { op: "move", id: "paddle", position: [0, 0.1, 0], rotation: [0, 0, 0, 50] });
+        frames(1);
+        assert.deepStrictEqual(physics.world.position(paddle), [0, 0, 0], "the bad move did nothing");
+        await physics.receive(client, { op: "move", id: "paddle", position: [0, 0.1, 0], rotation: [0, 0, 0, 1.5] });
+        frames(1);
+        const at = physics.world.position(paddle);
+        const q = physics.world.rotation(paddle);
+        assert.ok([...at, ...q].every(Number.isFinite));
+        assert.ok(Math.abs(at[1] - 0.1) < 1e-4);
+        assert.ok(Math.abs(Math.hypot(...q) - 1) < 1e-5);
         physics.dispose();
     });
 });

@@ -12,9 +12,11 @@ exception, and says so.
 ## What to do
 
 Use the locomotion kit, `games/kits/locomotion` (TypeScript source, no
-dependencies; alias `@oncyber/kit-locomotion` to its `src/index.ts` in the
-game's Vite config, as `games/lantern-tag/vite.config.js` does). Do not write a walk
-controller, and do not copy the numbers.
+dependencies; in this repository, alias `@oncyber/kit-locomotion` to its
+`src/index.ts` in the game's Vite config, as
+`games/lantern-tag/vite.config.js` does; a game made with `oncyber new`:
+nothing to alias). Do not write a walk controller, and do not copy the
+numbers.
 
 ```js
 import {
@@ -116,7 +118,7 @@ is read back from the camera it placed.
     handed the state after a step and nothing else, so for thin walls (a
     pane of glass, a net) the game remembers the last position itself and
     sweeps from it; `advance` also calls it on the pose it draws, which is a
-    copy, not `walker.state` (Padel's club walls work this way).
+    copy, not `walker.state`.
 -   `walker.speed()` is in lobby metres per second; `GAIT.walk` (1.6) and
     `GAIT.run` (4.5) are the speeds the lobby's clips are authored at.
 -   A game with its own touch stick calls `controls.setStick(strafe, forward)`.
@@ -163,9 +165,7 @@ and exposes no walker fails.
 
 ## Today
 
-| Game        | Walks                                                  | `locomotion` |
-| ----------- | ------------------------------------------------------ | ------------ |
-| Ace         | Courtside after arrival, with the kit                  | `lobby`      |
-| Garden      | Its own controller (5.2 m/s; Shift slows down)         | not declared |
-| Padel       | In its club, with the kit                              | `lobby`      |
-| Lantern Tag | Its courtyard, before and during a round, with the kit | `lobby`      |
+| Starter                                  | Walks                                                  | `locomotion` |
+| ---------------------------------------- | ------------------------------------------------------ | ------------ |
+| Lantern Tag (`oncyber new`)              | Its courtyard, before and during a round, with the kit | `lobby`      |
+| The rooftop (`oncyber new --experience`) | Its roof, with the kit                                 | `lobby`      |

@@ -166,7 +166,7 @@
             "source": "https://github.com/BinomialLLC/basis_universal",
             "license": "Apache-2.0",
             "licenseFile": "licenses/basis-universal-Apache-2.0.txt",
-            "note": "Shipped inside the three.js package; decodes compressed avatar textures."
+            "note": "The models kit's own build, with no code made at runtime (games/kits/models/transcoder); decodes compressed textures. Its NOTICE is licenses/basis-universal-NOTICE.txt."
         },
         {
             "title": "Fredoka",

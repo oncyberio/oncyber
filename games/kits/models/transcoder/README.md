@@ -30,4 +30,8 @@ cp webgl/transcoder/build/basis_transcoder.{js,wasm} <this folder>/
 ```
 
 Check the result: `grep -c "new Function" basis_transcoder.js` prints 0,
-and `pnpm games:cli:test` decodes a texture under the frame's policy.
+and `pnpm games:cli:test` (`games/cli/test/transcoder.test.mjs`) finds no
+`new Function` or `eval(` in it, then decodes a KTX2 texture with it in a
+Node `vm` context where code from strings is refused and WebAssembly is
+allowed, the stand-in for the frame's policy. It is not a browser: the
+frame itself is not loaded.

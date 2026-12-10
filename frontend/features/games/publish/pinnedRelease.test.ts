@@ -161,7 +161,8 @@ test("a pinned release is fetched from its gateway and sent with the release hea
         // The route's own type for the extension, not the gateway's.
         "content-type": "text/html; charset=utf-8",
         "access-control-allow-origin": "*",
-        "cache-control": "public, max-age=31536000, immutable",
+        "cache-control": "private, max-age=31536000, immutable",
+        vary: "Sec-Fetch-Dest",
         "x-content-type-options": "nosniff",
         // The game's policy, from the release's own network.json.
         "content-security-policy": `${gameContentSecurityPolicy([
