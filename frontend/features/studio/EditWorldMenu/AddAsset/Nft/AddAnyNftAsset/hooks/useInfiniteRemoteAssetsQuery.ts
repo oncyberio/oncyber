@@ -14,6 +14,13 @@ import { fetchSolanaAssetById } from "@utils/solanaAssets";
 import { OpenSeaChain } from "@uitypes/Asset";
 import { fetchCounterPartyAssetById } from "@utils/counterpartyAssets";
 import {
+    fetchCosmosAssetById,
+    fetchCosmosCollectionAssets,
+} from "@utils/cosmosAssets";
+import { isCosmosContract } from "@utils/cosmosAddress";
+import { isStargazeName } from "@utils/stargazeNames";
+import { stargazeContract } from "@utils/stargazeContract";
+import {
     fetchTezosAssetById,
     fetchTezosCollectionAssets,
     formatTezosAsset,
@@ -36,6 +43,52 @@ export const OS_COLLECTION_PREFIX = "https://opensea.io/collection/";
 export const OBJKT_ASSET_PREFIX = "https://objkt.com/tokens/";
 
 export const OBJKT_COLLECTION_PREFIX = "https://objkt.com/collections/";
+
+/** stargaze.zone/m/<collection>[/<token id> | /tokens] */
+const STARGAZE_LINK =
+    /^https:\/\/(?:www\.)?stargaze\.zone\/m\/([a-z0-9_-]+)(?:\/([^/?#]+))?/i;
+
+/** Tabs of a collection page, not token ids: /m/badkids/activity, ... */
+const STARGAZE_COLLECTION_PAGES = new Set([
+    "tokens",
+    "offers",
+    "activity",
+    "analytics",
+    "holders",
+    "from-creator",
+]);
+
+/**
+ * A Stargaze collection or token: a stargaze.zone link (by contract or by
+ * the collection's name, as the site links them), a cosmos1… collection
+ * contract, or `<contract>/<token id>`. A name is turned into its contract
+ * when the collection loads (stargazeContract).
+ */
+export function parseStargazeQuery(id: string) {
+    let collection: string;
+    let tokenId: string | null = null;
+    const link = id.match(STARGAZE_LINK);
+    if (link) {
+        collection = link[1];
+        if (link[2] && !STARGAZE_COLLECTION_PAGES.has(link[2]))
+            tokenId = decodeURIComponent(link[2]);
+        // Only a link may name a collection: plain text is a contract.
+        if (!isCosmosContract(collection) && !isStargazeName(collection))
+            return null;
+    } else {
+        const [first, second] = id.trim().split("/");
+        collection = first;
+        tokenId = second || null;
+        if (!isCosmosContract(collection)) return null;
+    }
+    return {
+        blockchain: "cosmos" as const,
+        collection,
+        tokenId,
+        provider: "stargaze",
+        type: tokenId ? "asset" : "collection",
+    };
+}
 
 const OPEN_SEA_CHAIN_SLUGS = new Set([
     "ethereum",
@@ -175,6 +228,9 @@ export function parseQuery(
         };
     }
 
+    const stargaze = parseStargazeQuery(id);
+    if (stargaze) return stargaze;
+
     if (id.startsWith(OBJKT_ASSET_PREFIX)) {
         id = id.slice(OBJKT_ASSET_PREFIX.length);
 
@@ -197,7 +253,6 @@ export async function fetcher([
     url,
     [keys, previousPageData, index, abortController],
 ]) {
-
     const [blockchain, addr, tokenId, provider, type] = keys;
 
     let continuation = null;
@@ -225,7 +280,6 @@ export async function fetcher([
                 return res;
             }
         } else if (blockchain === "ethereum") {
-
             if (!tokenId) {
                 const data = await fetchChainCollection(
                     blockchain as OpenSeaChain,
@@ -318,6 +372,49 @@ export async function fetcher([
                 next: null,
             };
         }
+    }
+
+    if (provider === "stargaze") {
+        // A link by name: ask the server for the contract first.
+        const contract = await stargazeContract(addr).catch((err) => {
+            console.warn("[Stargaze] could not find the collection", err);
+            throw err;
+        });
+        if (tokenId) {
+            const data = await fetchCosmosAssetById(
+                contract,
+                tokenId,
+                abortController?.signal
+            );
+            // A warning: Next shows console.error as a full-page error.
+            if (data.success === false && !abortController?.signal?.aborted)
+                console.warn("[Stargaze] could not load the token", data.error);
+            if (data.success === true) {
+                return {
+                    assets: [formatAsset(data.asset)],
+                    hasMore: false,
+                    next: null,
+                };
+            }
+            return emptyResult.data;
+        }
+        const page = await fetchCosmosCollectionAssets(
+            contract,
+            continuation,
+            abortController?.signal
+        ).catch((err) => {
+            // The panel only says "Artwork unavailable"; the reason is here.
+            // Cancelled requests are routine (the panel re-fetches), and a
+            // warning, unlike console.error, doesn't take over the page.
+            if (!abortController?.signal?.aborted)
+                console.warn("[Stargaze] could not load the collection", err);
+            throw err;
+        });
+        return {
+            assets: page.assets.map((it) => formatAsset(it)),
+            hasMore: page.hasMore,
+            next: page.next,
+        };
     }
 
     if (provider === "objkt") {
