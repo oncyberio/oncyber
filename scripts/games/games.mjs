@@ -387,7 +387,7 @@ async function check() {
                 scan.findings.push(...keys.findings);
             });
         // The HUD must stay clear of what the page floats over the game.
-        if ((report || only) && !gameError && wants("safe-area")) also(async () => (safeArea = await visit((own) => stage("safe-area", () => checkSafeArea({ browser: own, origin, id, shots: join(source, ".check") })), 7)));
+        if ((report || only) && !gameError && wants("safe-area")) also(async () => (safeArea = await visit((own) => stage("safe-area", () => checkSafeArea({ browser: own, origin, id, title: manifest?.name, shots: join(source, ".check") })), 7)));
         // The same scenario on a phone and with a gamepad (docs/games/devices.md): one more visit of the check page each, the real controls pressed.
         if ((report || only) && wants("devices")) also(async () => (devices = await stage("devices", () => checkDevices({ browser, port: server.address().port, id, manifest, source, lifecycle, desktop: report ?? { status: "passed" }, each: (run) => visit(run, 24) }), (result) => ({ status: result.blocking.length ? "failed" : "passed", detail: firstOf(result.blocking) || (manifest.devices ?? []).join(", ") }))));
         // Other people as their Oncyber avatars, and the arrival pose (docs/games/avatar-kit.md).
@@ -559,7 +559,7 @@ async function check() {
     for (const warning of rights.warnings) console.log(`  warning ${warning.code}: ${warning.message}`);
     if (errors.length) console.log(`  ${errors.length} console error(s), first: ${errors[0]}`);
     for (const skip of avatars.skipped) console.log(`  avatars: ${skip.check} not checked: ${skip.why}`);
-    console.log(`  report: ${shown(root, join(reports, "check.json"))} · screenshot: ${shown(root, join(source, ".check/screenshot.png"))}` + (result.process.video ? ` · video: ${result.process.video.path}` : ""));
+    console.log(`  report: ${shown(root, join(reports, "check.json"))} · on Oncyber, in the page: ${shown(root, join(source, ".check/in-page.png"))} (and in-page-phone.png) · the frame alone: ${shown(root, join(source, ".check/screenshot.png"))}` + (result.process.video ? ` · video: ${result.process.video.path}` : ""));
     // What stops it, last, where the end of a long output is read first: each finding, then the stages to run again after a fix.
     for (const finding of result.findings) console.log(`  ${finding.code}: ${finding.message}`);
     if (result.status !== "passed") for (const line of failedLines()) console.log(line);

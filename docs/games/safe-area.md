@@ -1,8 +1,9 @@
 # Safe area: keep the HUD clear of the page
 
-The Oncyber page floats its own interface over a game's frame: the social
-controls (people, microphone, Lobby), the party chat the lobby keeps on
-screen, and on phones the notch and home bar. A game can't see any of it.
+The Oncyber page floats its own interface over a game's frame: the header
+(back, the game's name, the Oncyber mark, sign-in), the dock (avatar,
+sound, Search worlds, More), the Credits button, the party chat the lobby
+keeps on screen, and on phones the notch and home bar. A game can't see any of it.
 The page measures those overlays and tells the game how far in from each
 edge they reach.
 
@@ -102,7 +103,9 @@ requestHud(uiFrame) }))`, with the UI page answering from `hudRects()`.
 page's overlays, at 1280x720, a 390x844 phone and the same phone on its
 side. At each size it sends the insets the real page would (in the form
 the game greeted in), asks the game
-for `inspect().hud`, and fails on:
+for `inspect().hud`, and fails on the findings below. It saves the game
+inside that page as `.check/in-page.png` (desktop) and
+`.check/in-page-phone.png`: how a visitor sees it on Oncyber.
 
 | Finding             | Meaning                                       |
 | ------------------- | --------------------------------------------- |

@@ -134,7 +134,9 @@ Know before you start:
     world ("An interface of its own" below). The check warns
     (`UI_STARTER`) while it still wears the starter's.
 -   The report is `.oncyber/check.json` and its screenshots are in
-    `.check/`: look at them. A passing check prints a scene profile; a
+    `.check/`: look at them. `in-page.png` and `in-page-phone.png` show
+    the game inside Oncyber's page (header, dock, Credits), as visitors
+    see it; `screenshot.png` is the game's frame alone. A passing check prints a scene profile; a
     number over budget is a `warning SCENE_...` line that says what to
     change (`docs/games/scene-profile.md`). Warnings do not block a
     publish.
