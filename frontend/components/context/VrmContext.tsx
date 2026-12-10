@@ -1,6 +1,10 @@
 import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
 import { adoptsOwnedAvatar } from "./ownedAvatarChoice";
-import { AVATAR_SIZE_SETTING, spaceAvatarSize } from "@utils/avatarSize";
+import {
+    AVATAR_SIZE_SETTING,
+    savesPickedSize,
+    spaceAvatarSize,
+} from "@utils/avatarSize";
 import { defaultAvatarId } from "@utils/defaultAvatar";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import VrmApi from "@api/vrm/_api";
@@ -554,8 +558,9 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
 
             if (_roomParams) setRoomParams(_roomParams);
 
-            // The space's avatar size, else the visitor's one size
-            // (utils/avatarSize).
+            // The size the visitor arrives at: the space's avatar size, else
+            // the visitor's one size (utils/avatarSize). The slider shows it
+            // and moves it from here.
             setDefaultScale(
                 spaceAvatarSize(
                     // A size the space sets, else one from an older
@@ -584,15 +589,14 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
     }
 
     async function loadScale() {
-        // One size for every avatar the visitor wears, uploads included:
-        // the space's size when it sets one, else the visitor's
-        // (utils/avatarSize). `defaultScale` follows the slider at once.
+        // One size for every avatar the visitor wears, uploads included.
+        // `defaultScale` starts at the space's size (initVrm) and follows
+        // the slider at once; before it is set, the space's size, else the
+        // visitor's (utils/avatarSize).
         const scale = spaceAvatarSize(
             worldAvatarSize({ exhibit, roomParameters: roomParams }),
-            {
-                avatar_size:
-                    defaultScale ?? (userData?.settings as any)?.avatar_size,
-            }
+            userData?.settings,
+            defaultScale
         );
 
         await world.current.scaleVRM(scale);
@@ -902,9 +906,15 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
     }, []);
 
     // One avatar size for the visitor, whichever avatar they wear (see
-    // avatarScale): the slider saves it to their settings, uploads included.
+    // avatarScale): the slider changes it here and in the room at once. It
+    // is saved to their settings, uploads included, unless this space sets
+    // its own size: there it lasts for this visit (utils/avatarSize).
     const saveVisitorScale = (scale: number) => {
         setDefaultScale(scale);
+
+        const saves = savesPickedSize(
+            worldAvatarSize({ exhibit, roomParameters: roomParams })
+        );
 
         setSaveDebounced.current(async () => {
             if (MultiplayerService?.current?.roomService?.room?.send) {
@@ -914,7 +924,7 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
                 );
             }
 
-            if (user?.id) {
+            if (user?.id && saves) {
                 await _handleSaveSettings.current(AVATAR_SIZE_SETTING, scale);
             }
         });
