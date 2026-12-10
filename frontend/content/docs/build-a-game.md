@@ -231,12 +231,22 @@ keep everything that makes it theirs.
       or keep their server? A server of their own stays possible: declare
       its host in `game.json` → `network` (https and wss only). Default:
       Oncyber's, so avatars, parties and voice line up.
-    - **Their interface.** Keep it, as theirs: it stays inside the safe
-      areas and loses whatever the page already shows.
+    - **Things to collect or change** (pickups, doors, scores). Each
+      visitor's own, or shared? Default: each visitor's own. Shared works
+      only between people in one party (`net` or the match channel);
+      between everyone at a link only poses travel.
+    - **Their interface.** Keep it, as theirs, with its own typeface (even
+      a system one: the "nobody's font" rule is for new interfaces). It
+      stays inside the safe areas and loses whatever the page already
+      shows.
     - **The name, a one-line tagline and a short description**, if the
       project doesn't say.
    Then go on with the answers; don't stop again for small choices.
-3. **Make the starter beside their project** and move their code in:
+3. **Make the starter beside their project**: in the folder above
+   theirs, `npx oncyber new <id> --experience` (or without the flag for
+   a game), then copy their files into `<id>/public/` (models in
+   `public/models/`) and `npx oncyber look` each model there, to see it
+   is what they call it. Then move their code in:
     - Their scene setup goes in `prepare()` (or `src/world.js`); make the
       renderer on `graphics.canvas` (WebGLRenderer or WebGPURenderer) and
       size it in `resize()` from `graphics.width`, `height`, `pixelRatio`.
@@ -251,8 +261,14 @@ keep everything that makes it theirs.
     - Their HTML interface moves into `index.html` and `src/ui.js`, with
       its own look kept (`src/ui.css`), inside `--oncyber-safe-*`.
     - With Oncyber's avatars and walking, keep the starter's player,
-      camera and arrival code and put their world around it; with their
-      own, keep theirs and drop the starter's.
+      camera and arrival code and put their world around it; their own
+      character can stay as the figure shown for a visitor with no avatar
+      (`createFigure` in `src/world.js`). Tell them their camera is now
+      the lobby's. With their own avatars or controls, keep theirs and
+      drop the starter's.
+    - Drop what the starter has that their place doesn't (the rooftop's
+      golden-hour sign and its Cinzel typeface: the host's font import,
+      its credit and its licence file).
 4. **Rewrite `BRIEF.md`** to say what it is, then make `bot.json` and
    `scenario.json` walk or play it, and run `npx oncyber check` until it
    exits 0. Then `npx oncyber login` and `npx oncyber publish`, and give

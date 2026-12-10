@@ -286,7 +286,7 @@ async function check() {
         if (wants("first")) {
             const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
             // Chrome's "Failed to load resource" names no file; its location does.
-            page.on("console", (m) => m.type() === "error" && errors.push(withUrl(m).slice(0, 500)));
+            page.on("console", (m) => m.type() === "error" && !/\/favicon\.ico$/.test(m.location?.()?.url ?? "") && errors.push(withUrl(m).slice(0, 500)));
             page.on("pageerror", (e) => {
                 errors.push(String(e.message).slice(0, 500));
                 pageErrors.push(String(e.message).slice(0, 500));

@@ -184,6 +184,11 @@ export function failedLines(ended, { pageOf, again }) {
  */
 export async function launchBrowser(chromium, options = {}) {
     const channel = process.env.PW_CHANNEL || "";
+    // Chrome's own updater reaches out at start; a check talks to nobody.
+    options = {
+        ...options,
+        args: [...(options.args ?? []), "--disable-component-update"],
+    };
     try {
         return await chromium.launch({
             ...options,
