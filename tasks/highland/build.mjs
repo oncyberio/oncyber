@@ -97,9 +97,10 @@ async function main() {
     await save(doc, `${values.out}/scene.raw.glb`);
     if (!values.raw)
         await save(doc, `${values.out}/scene.glb`, await compress(doc));
+    // The engine's yaw 0 looks down -z (three.js cameras).
     const yaw = Math.atan2(
-        spawn.lookAt[0] - spawn.x,
-        spawn.lookAt[1] - spawn.z
+        -(spawn.lookAt[0] - spawn.x),
+        -(spawn.lookAt[1] - spawn.z)
     );
     const info = {
         name: "Highland cottage",
