@@ -52,3 +52,4 @@ games/kits/avatar/motion
 
 # generated from the design tokens (pnpm games:ui); a test compares it byte for byte
 games/kits/ui/oncyber-ui.css
+games/kits/models/transcoder/

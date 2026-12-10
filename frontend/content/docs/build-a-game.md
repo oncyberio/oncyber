@@ -23,10 +23,10 @@ the web.
 Paths on this page are the repository's. In a game made with `oncyber new`
 the same files are on your disk, in the package:
 
-| A path on this page                            | In your game's folder                           |
-| ---------------------------------------------- | ----------------------------------------------- |
-| `games/lantern-tag/<file>` (the starter)       | `<file>`: your game is the starter, renamed     |
-| `games/runtime/`, `games/kits/`, `docs/games/` | the same path under `node_modules/oncyber/sdk/` |
+| A path on this page                            | In your game's folder                                 |
+| ---------------------------------------------- | ----------------------------------------------------- |
+| `games/lantern-tag/<file>` (the starter)       | `<file>`: your game is the starter, renamed           |
+| `games/runtime/`, `games/kits/`, `docs/games/` | the same path under `node_modules/oncyber/sdk/`       |
 
 ## How a game fits
 
@@ -145,20 +145,20 @@ Know before you start:
 
 ## Required of every game
 
-| What                 | How                                                                                                                                                                                                                                                                                                | Page                                |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| The lifecycle        | The game module's default export returns `prepare`, `enter`, `update`, `suspend`, `restore`, `dispose`, `inspect`. The host owns the clock: no `requestAnimationFrame` or timers for gameplay; count `update(seconds)`.                                                                            | `docs/games/contract.md`            |
-| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`). Every message is `oncyber:game:<kind>`.                                                                                                                                                                              | `docs/games/contract.md`            |
-| Declared input       | Every action is in `game.json` → `runtime.input` with its keyboard, touch and gamepad binding. Read `context.input`, `context.pressed`, `context.deltas`. No raw key, touch or gamepad listeners.                                                                                                  | `docs/games/keys-focus.md`          |
-| The page's keys      | Escape, Enter and NumpadEnter belong to the page; M is yours (the page takes it only with Cmd or Ctrl). Typing in chat must not move the player.                                                                                                                                                   | `docs/games/keys-focus.md`          |
-| Devices              | `game.json` → `devices` lists what works: `desktop`, `phone`, `gamepad`. The site offers the game only on those. Claim a device only when it passes.                                                                                                                                               | `docs/games/devices.md`             |
-| Loading and pausing  | Report progress; the page shows the loading. Never make a loading screen, splash, spinner or progress bar of your own unless your human explicitly asks for one. Signal the first frame before `ready`, redraw on resize. One pause path: a solo game suspends, a match between people never does. | `docs/games/loading-and-pausing.md` |
-| Sound                | All sound goes through the SDK's one output (`connectGameAudio`). The page owns volume, mute and the first gesture. No private mute.                                                                                                                                                               | `docs/games/sound.md`               |
-| Screen space         | Keep the HUD inside the page's safe areas (`--oncyber-safe-*`).                                                                                                                                                                                                                                    | `docs/games/safe-area.md`           |
-| Chat and voice       | Never build your own. No `getUserMedia`, no `RTCPeerConnection`, no chat box.                                                                                                                                                                                                                      | `docs/games/voice-chat.md`          |
-| A party statement    | `game.json` → `party` says what a party of 1 to 8 is offered and what late, dropped and extra players get. A solo option at every size. A solo-only game states that; it still needs the statement.                                                                                                | `docs/games/party.md`               |
-| A bot                | `scenario.json` and `bot.json` play the game with nobody at the keyboard, reading `inspect()`.                                                                                                                                                                                                     | `docs/games/good-game.md` rule 5    |
-| Credits              | Every bundled file is in `game.json` → `credits`: someone else's with its author and licence, one you made (a model you generated) as `{ "origin": "own", "files": [...] }`. Things drawn in code need nothing.                                                                                    | `docs/games/credits.md`             |
+| What                 | How                                                                                                                                                                                                                     | Page                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| The lifecycle        | The game module's default export returns `prepare`, `enter`, `update`, `suspend`, `restore`, `dispose`, `inspect`. The host owns the clock: no `requestAnimationFrame` or timers for gameplay; count `update(seconds)`. | `docs/games/contract.md`            |
+| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`). Every message is `oncyber:game:<kind>`.                                                                                                   | `docs/games/contract.md`            |
+| Declared input       | Every action is in `game.json` → `runtime.input` with its keyboard, touch and gamepad binding. Read `context.input`, `context.pressed`, `context.deltas`. No raw key, touch or gamepad listeners.                       | `docs/games/keys-focus.md`          |
+| The page's keys      | Escape, Enter and NumpadEnter belong to the page; M is yours (the page takes it only with Cmd or Ctrl). Typing in chat must not move the player.                                                                                                                           | `docs/games/keys-focus.md`          |
+| Devices              | `game.json` → `devices` lists what works: `desktop`, `phone`, `gamepad`. The site offers the game only on those. Claim a device only when it passes.                                                                    | `docs/games/devices.md`             |
+| Loading and pausing  | Report progress; the page shows the loading. Never make a loading screen, splash, spinner or progress bar of your own unless your human explicitly asks for one. Signal the first frame before `ready`, redraw on resize. One pause path: a solo game suspends, a match between people never does.                                                                      | `docs/games/loading-and-pausing.md` |
+| Sound                | All sound goes through the SDK's one output (`connectGameAudio`). The page owns volume, mute and the first gesture. No private mute.                                                                                    | `docs/games/sound.md`               |
+| Screen space         | Keep the HUD inside the page's safe areas (`--oncyber-safe-*`).                                                                                                                                                         | `docs/games/safe-area.md`           |
+| Chat and voice       | Never build your own. No `getUserMedia`, no `RTCPeerConnection`, no chat box.                                                                                                                                           | `docs/games/voice-chat.md`          |
+| A party statement    | `game.json` → `party` says what a party of 1 to 8 is offered and what late, dropped and extra players get. A solo option at every size. A solo-only game states that; it still needs the statement.                     | `docs/games/party.md`               |
+| A bot                | `scenario.json` and `bot.json` play the game with nobody at the keyboard, reading `inspect()`.                                                                                                                          | `docs/games/good-game.md` rule 5    |
+| Credits              | Every bundled file is in `game.json` → `credits`: someone else's with its author and licence, one you made (a model you generated) as `{ "origin": "own", "files": [...] }`. Things drawn in code need nothing.     | `docs/games/credits.md`             |
 
 Every message kind, who sends it and the file on each side that handles it
 is one list: `games/runtime/messages.json`. A game never posts a kind that
@@ -597,13 +597,13 @@ setTime(round.left / round.total);
 await fly(caughtAt, iconEl); // what was won flies to its counter
 ```
 
-| To do this                              | `@oncyber/game-ui/juice`                               |
-| --------------------------------------- | ------------------------------------------------------ |
-| A value changed; no, or danger          | `pop(el)`, `shake(el)`                                 |
-| A card or rows arrive; something leaves | `enter(el)`, `stagger(list)`, `await leave(el)`        |
-| A number, a bar or ring, a named state  | `bindNumber(el)`, `meter(el)`, `setState(el, "low")`   |
-| A total counts itself up                | `roll(el, total, { onStep })`                          |
-| A reward here; a won thing flies there  | `burst(el)`, `await fly(from, to)`                     |
+| To do this                              | `@oncyber/game-ui/juice`                              |
+| --------------------------------------- | ----------------------------------------------------- |
+| A value changed; no, or danger          | `pop(el)`, `shake(el)`                                |
+| A card or rows arrive; something leaves | `enter(el)`, `stagger(list)`, `await leave(el)`       |
+| A number, a bar or ring, a named state  | `bindNumber(el)`, `meter(el)`, `setState(el, "low")`  |
+| A total counts itself up                | `roll(el, total, { onStep })`                         |
+| A reward here; a won thing flies there  | `burst(el)`, `await fly(from, to)`                    |
 | The same springs in CSS                 | `installSprings(root)`: `--juice-pop`, `--juice-enter` |
 
 -   Keep the interface in a module of its own that the live entry imports
@@ -711,7 +711,7 @@ models.dispose(); // in dispose()
     textures become KTX2 (colours ETC1S, normal maps UASTC), meshes are
     merged, quantized and compressed with meshopt. It prints a line per
     model (`models: models/fountain.glb 139 KB -> 24 KB (1 texture to
-KTX2, meshes compressed)`). Only the models kit (or a GLTFLoader with
+    KTX2, meshes compressed)`). Only the models kit (or a GLTFLoader with
     the same KTX2 loader and meshopt decoder) can read the result.
 -   Export models uncompressed: Draco is kept as it is, unconverted.
     Textures over 4096 on a side get a warning.
