@@ -1,0 +1,24 @@
+{
+    "name": "oncyber-highland",
+    "private": true,
+    "version": "0.1.0",
+    "description": "Builds the Highland cottage scene (stone cottage, lean-to, jeep, forest) as an Oncyber room GLB",
+    "type": "module",
+    "license": "MIT",
+    "scripts": {
+        "build": "node build.mjs",
+        "test": "node --test test/*.test.mjs"
+    },
+    "engines": {
+        "node": ">=22"
+    },
+    "dependencies": {
+        "@gltf-transform/core": "^4.5.1",
+        "@gltf-transform/extensions": "^4.5.1",
+        "@gltf-transform/functions": "^4.5.1",
+        "ktx2-encoder": "^0.6.0",
+        "sharp": "^0.34.5",
+        "three": "file:../../vendor/three/three-0.187.0-dev.d90ae4b.tgz",
+        "three-mesh-bvh": "^0.10.0"
+    }
+}
