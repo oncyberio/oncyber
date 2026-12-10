@@ -117,13 +117,40 @@ export function captureWorldLinks(
             url.search === win.location.search
         )
             return;
+        if (here && !newTab) {
+            // A link to another page of the site may be the world's own
+            // control (a destination card that plays the departure and
+            // hands the page its last frame). It runs first; the page is
+            // asked to travel only if nothing in the world took the click.
+            pending.set(event, url.pathname + url.search + url.hash);
+            const stop = event.stopPropagation;
+            const stopNow = event.stopImmediatePropagation;
+            event.stopPropagation = function () {
+                settle(event);
+                return stop.call(this);
+            };
+            event.stopImmediatePropagation = function () {
+                settle(event);
+                return stopNow.call(this);
+            };
+            return;
+        }
         event.preventDefault();
         event.stopPropagation();
-        if (here && !newTab)
-            post("travel", { href: url.pathname + url.search + url.hash });
-        else post("open-link", { href: onSite(url) });
+        post("open-link", { href: onSite(url) });
     };
+    const pending = new WeakMap<Event, string>();
+    const settle = (event: Event) => {
+        const href = pending.get(event);
+        if (href === undefined) return;
+        pending.delete(event);
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        post("travel", { href });
+    };
+    const settleClick = (event: MouseEvent) => settle(event);
     win.document.addEventListener("click", click, true);
+    win.addEventListener("click", settleClick);
 
     // A file the world made and wants saved (a photo of the scene): a
     // frame cannot save one, so it is handed to the page, which offers it.
@@ -162,6 +189,7 @@ export function captureWorldLinks(
     return () => {
         win.open = open;
         win.document.removeEventListener("click", click, true);
+        win.removeEventListener("click", settleClick);
         win.document.removeEventListener("click", saveClick, true);
         if (Anchor && press) Anchor.prototype.click = press;
     };

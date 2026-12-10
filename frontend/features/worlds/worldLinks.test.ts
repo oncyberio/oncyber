@@ -99,6 +99,32 @@ describe("a framed world's ways out", () => {
         });
     });
 
+    test("a link the world handles itself (a destination card) is not also a trip", () => {
+        const handled = (event: Event) => event.preventDefault();
+        document.addEventListener("click", handled);
+        try {
+            const event = click('<a href="/coco__bear" data-click>Go</a>');
+            expect(event.defaultPrevented).toBe(true);
+            expect(asked).toEqual([]);
+        } finally {
+            document.removeEventListener("click", handled);
+        }
+    });
+
+    test("a link whose click is stopped, but not taken, still travels", () => {
+        const stopping = (event: Event) => event.stopPropagation();
+        document.body.addEventListener("click", stopping);
+        try {
+            const event = click('<a href="/coco__bear" data-click>Go</a>');
+            expect(event.defaultPrevented).toBe(true);
+            expect(asked).toEqual([
+                { kind: "travel", data: { href: "/coco__bear" } },
+            ]);
+        } finally {
+            document.body.removeEventListener("click", stopping);
+        }
+    });
+
     test("a link to another site in the same tab is offered as a new one: a world cannot leave its frame", () => {
         click('<a href="https://elsewhere.example/" data-click>Out</a>');
         expect(asked).toEqual([
