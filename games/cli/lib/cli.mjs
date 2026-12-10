@@ -1,11 +1,13 @@
 // The `oncyber` command. docs/games/publishing.md is the contract for the
 // commands that talk to the site.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import {
     HELP,
     UsageError,
     commandHelp,
+    nearest,
     parseArgs,
     usageHint,
 } from "./args.mjs";
@@ -480,6 +482,87 @@ is only good on this machine, so it is safe to paste in a chat.`);
                 : `${id}: its link is given up. Its address is ${address}.`
         );
     },
+    // A space this account owns or edits: its content and its world
+    // script, from files (docs/games/spaces.md). The same procedures the
+    // studio and the space's AI sidebar use, with the same rules.
+    async world({ args: [what, ...more], flags }, context) {
+        const load = (file) => import(pathToFileURL(sdk("scripts", file)).href);
+        const usage = (message) => new UsageError(message, "world");
+        const KNOWN = ["spaces", "pull", "push", "snapshot", "script"];
+        if (!KNOWN.includes(what)) {
+            const meant = nearest(what, KNOWN);
+            throw usage(
+                `oncyber world has no ${what}${
+                    meant ? `. Did you mean \`world ${meant}\`?` : ""
+                } (${KNOWN.join(", ")})`
+            );
+        }
+        const again = `npx oncyber world${siteFlagText(context)}`;
+        // Files are read and written where the command was run.
+        const here = (path) => resolve(context.cwd, path);
+        const files = {
+            readFile: (path) => readFile(here(path), "utf8"),
+            writeFile: (path, text) => writeFile(here(path), text, "utf8"),
+            exists: (path) => existsSync(here(path)),
+        };
+        // `script reference` and `script check` read the site's rules only.
+        const connection = requireLogin(context);
+        const exhibit = (method, input) =>
+            connection.rpc("exhibit", method, input);
+        const { spaceLines, spaceRef } = await load("world-import.mjs");
+        const space = async (given) => {
+            if (!given)
+                throw usage(
+                    `oncyber world ${what} needs a space: its link, its address or its id (\`${again} spaces\` lists yours)`
+                );
+            return resolveSpace(given, spaceRef, () => exhibit("listMine", {}));
+        };
+        if (what === "spaces") {
+            const mine = await exhibit("listMine", {});
+            if (flags.json)
+                return void console.log(JSON.stringify(mine, null, 2));
+            const lines = spaceLines(mine, connection.baseUrl);
+            // The local stack's import is the repository's, not this one's.
+            console.log(
+                [
+                    ...lines.filter((line) => !line.startsWith("Copy one")),
+                    `Change one: \`${again} pull <link or id>\`, or its world script: \`${again} script pull <link or id>\``,
+                ].join("\n")
+            );
+            return;
+        }
+        if (what === "script") {
+            const [step, target, file] = more;
+            const { scriptCommand } = await load("world-script.mjs");
+            const needsSpace = ["pull", "push", "clear"].includes(step);
+            const args = [
+                step,
+                ...(needsSpace
+                    ? [await space(target)]
+                    : target
+                    ? [target]
+                    : []),
+                ...(file ? [file] : []),
+                ...(typeof flags.name === "string"
+                    ? ["--name", flags.name]
+                    : []),
+                ...(flags.rewind ? ["--rewind"] : []),
+            ];
+            return scriptCommand(
+                args,
+                (method, input) =>
+                    connection.rpc("worldScripts", method, input),
+                { baseUrl: connection.baseUrl, ...files }
+            );
+        }
+        const [target, file] = more;
+        const { contentCommand } = await load("world-content.mjs");
+        return contentCommand(
+            [what, await space(target), ...(file ? [file] : [])],
+            exhibit,
+            { baseUrl: connection.baseUrl, again, ...files }
+        );
+    },
     docs({ args: [topic], flags }) {
         if (flags.list) {
             for (const { name, title } of topicList())
@@ -494,6 +577,29 @@ is only good on this machine, so it is safe to paste in a chat.`);
         process.stdout.write(OUTSIDE_NOTE + readTopic(topic).text);
     },
 };
+
+/**
+ * A space's id from what a person has of it: its id, its link (`/<link>`)
+ * or its address on the site. A link is looked up among the account's own
+ * spaces; an id is taken as it is, and the site says if it is not theirs.
+ */
+export async function resolveSpace(given, spaceRef, listMine) {
+    const ref = spaceRef(given);
+    if (!ref) throw new Error(`not a space's link, address or id: ${given}`);
+    if (ref.id && !ref.maybeLink) return ref.id;
+    const { spaces = [] } = (await listMine()) ?? {};
+    const name = (ref.link ?? ref.id).toLowerCase();
+    const found = spaces.find(
+        (one) =>
+            one.id === ref.id ||
+            String(one.info?.customLink ?? "").toLowerCase() === name
+    );
+    if (found) return found.id;
+    if (ref.id) return ref.id;
+    throw new Error(
+        `none of this account's spaces is at /${ref.link}. \`npx oncyber world spaces\` lists them, with their ids`
+    );
+}
 
 /**
  * Run the command. Resolves with the exit code.

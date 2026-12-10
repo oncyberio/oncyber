@@ -153,6 +153,20 @@ export const COMMANDS = {
         flags: { clear: false, site: true },
         help: { clear: "give the address up", site: SITE_HELP },
     },
+    world: {
+        usage: "world <spaces | pull | push | snapshot | script> [space] [file] [--site <site>]",
+        about: "Changes a space you own or edit on the site, from files: `spaces` lists yours; `pull <space>` writes its info, artworks and kitbash to <id>.world.json and `push <space>` sends what you changed; `snapshot <space>` keeps a copy to go back to. `script reference | pull <space> | check <file> | push <space> | clear <space>` is the space's world script: code that runs on top of it for every visitor (a mini game, things that move, a HUD). <space> is its link, its address or its id.",
+        min: 1,
+        max: 4,
+        flags: { json: false, name: true, rewind: false, site: true },
+        help: {
+            json: "spaces: as JSON",
+            name: "script push: the script's name (default: its first-line comment)",
+            rewind: "script push: open spaces start the script again, for new rules; without it the change is added to what is running",
+            site: SITE_HELP,
+        },
+        more: "spaces",
+    },
     docs: {
         usage: "docs [topic] [--list]",
         about: "Prints the guide to building a game, or one page of it by name: `docs party`.",
@@ -369,6 +383,13 @@ export const HELP = `oncyber: build a game for Oncyber
                                      visitors, by device, and what that asks for
   oncyber link <id> <slug>           give a published game the address /<slug>
   oncyber link <id> --clear          give that address up; /games/<id> stays
+  oncyber world spaces               the spaces this account owns or edits
+  oncyber world pull|push <space>    a space's artworks, kitbash and info as
+                                     a file: pull, change it, push
+  oncyber world script pull|check|push <space>
+                                     the space's world script: code that runs
+                                     on it for every visitor (\`world script
+                                     reference\` says what it can do)
   oncyber docs [topic]               the guide to building a game, or one page (--list)
   oncyber logout [--all]             forget the saved login for this site (or all)
 

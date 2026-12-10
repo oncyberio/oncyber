@@ -238,25 +238,25 @@ describe("saving a space's script", () => {
         ).toMatchObject({ ok: true });
     });
 
-    test("an admin outside early access puts no script or style on a space, but may take scripts away", async () => {
+    test("an admin outside early access still saves a script and a style: only the model is early access", async () => {
         mockDocs.get("exhibits/space-1").worldScripts = [
             { ...script(), updatedAt: 5 },
         ];
         env.WORLD_SCRIPTS_AI_ALLOWLIST = "owner";
         const editor = as("editor");
-        for (const input of [{ scripts: [script("mine()")] }, { style }])
-            expect(
-                await editor.save({ experienceId: "space-1", ...input })
-            ).toEqual({
-                ok: false,
-                error: "World scripts are in early access for now.",
-            });
-        expect(space().worldScripts[0].source).toBe("world.add({});");
-        expect(space().worldStyle).toBeUndefined();
         expect(
-            await editor.save({ experienceId: "space-1", scripts: [], base: 5 })
-        ).toMatchObject({ ok: true, scripts: [] });
-        expect(space().worldScripts).toEqual([]);
+            await editor.save({
+                experienceId: "space-1",
+                scripts: [script("mine()")],
+                style,
+                base: 5,
+            })
+        ).toMatchObject({ ok: true });
+        expect(space().worldScripts[0].source).toBe("mine()");
+        expect(space().worldStyle).toBeDefined();
+        expect(
+            await as("visitor").save({ experienceId: "space-1", scripts: [] })
+        ).toMatchObject({ ok: false });
     });
 
     test("a save that builds on an older script than the space has is refused, not written over it", async () => {
@@ -480,12 +480,10 @@ describe("who is in early access", () => {
         });
     });
 
-    test("a site admin adds someone, who may then save a script", async () => {
-        const refused = await as("owner").save({
-            experienceId: "space-1",
-            scripts: [script()],
+    test("a site admin adds someone, who may then ask the model", async () => {
+        expect(await as("owner").access()).toMatchObject({
+            earlyAccess: false,
         });
-        expect(refused).toMatchObject({ ok: false });
         expect(await as("site-admin").grant("@Owner")).toMatchObject({
             ok: true,
             person: { accountId: "Owner", addedBy: "site-admin" },
@@ -493,11 +491,6 @@ describe("who is in early access", () => {
         expect(await as("owner").access()).toMatchObject({
             earlyAccess: true,
         });
-        const saved = await as("owner").save({
-            experienceId: "space-1",
-            scripts: [script()],
-        });
-        expect(saved).toMatchObject({ ok: true });
         expect(await as("site-admin").people()).toMatchObject({
             ok: true,
             people: [{ accountId: "Owner" }],

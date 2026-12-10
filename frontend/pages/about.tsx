@@ -181,7 +181,9 @@ export default function About({ lead, faq }: Props) {
                                 this into it. It moves your work onto Oncyber,
                                 asks what to keep, and publishes it: visitors
                                 arrive as their own avatars, with their friends,
-                                voice and chat.
+                                voice and chat. The same prompt lets your agent
+                                change a space you already have here, and add a
+                                game on top of it.
                             </p>
                             <CopyPromptButton
                                 agents={["claude", "codex", "cursor"]}

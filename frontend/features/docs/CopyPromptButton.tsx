@@ -43,19 +43,20 @@ export function contributePrompt(origin: string) {
 
 /**
  * The prompt for someone who made a 3D experience (often with an agent) and
- * wants it on Oncyber: the agent reads the games guide, asks the few
- * choices it lists, moves the work into a starter, checks and publishes.
+ * wants it on Oncyber, or who wants an agent to work on a space they have
+ * there: the agent reads the games guide and follows the section that
+ * fits, asking only the choices it lists.
  */
 export function publishPrompt(origin: string) {
     return [
-        "I made a 3D experience and want to publish it on Oncyber, where people visit it as their own avatars, with their friends, voice and chat.",
-        `Read ${origin}/games/llms.txt first and follow its section "Bring an experience you already made" with my project in this folder:`,
-        "read my project, ask me the few choices it lists (avatars, walking, who is together, my interface, my own multiplayer),",
-        "move my work into an Oncyber starter without losing what makes it mine, run `npx oncyber check` until it passes,",
-        "then publish it with `npx oncyber publish` and give me the link.",
-        "If there is no project here yet, start one with `npx oncyber new <id> --experience` and build what I describe.",
+        "I want my AI agent to work on Oncyber, where people visit 3D places as their own avatars, with their friends, voice and chat.",
+        `Read ${origin}/games/llms.txt first. Then, with what is in this folder and what I say below:`,
+        '- If I made a 3D experience, follow its section "Bring an experience you already made": read my project, ask me the few choices it lists (avatars, walking, who is together, my interface, my own multiplayer),',
+        "  move my work into an Oncyber starter without losing what makes it mine, run `npx oncyber check` until it passes, then publish it with `npx oncyber publish` and give me the link.",
+        '- If I want to change a space I already have on Oncyber (its artworks, its layout, or a game or moving things on top of it), follow its section "Change a space you already have".',
+        "- If there is nothing here yet, start with `npx oncyber new <id> --experience` and build what I describe.",
         "",
-        "About my experience:",
+        "What I want:",
         "",
     ].join("\n");
 }

@@ -4,7 +4,6 @@ import { db } from "@utils/firebaseAdmin";
 import { cleanStyle } from "@features/world-scripts/style";
 import { announceScript } from "@utils/worldScripts/announce";
 import {
-    hasEarlyAccess,
     isSpaceAdmin,
     scriptsSavedAt,
     scriptsSavedMark,
@@ -36,9 +35,10 @@ const scriptSchema = z.object({
  * Replaces a space's scripts. This is the only way they are written (the
  * space's other updates refuse these fields, utils/firestore/exhibitWrites).
  *
- * For the space's admins, checked in the write. Putting a script or a style
- * on a space is in early access, as asking the model for one is; taking a
- * space's scripts away (an empty list) is its admins' to do whenever.
+ * For the space's admins, checked in the write: any of them may put a
+ * script or a style on it, written by hand or by their own agent
+ * (`npx oncyber world script push`). Asking the site's model for one is
+ * what is in early access (./generate.ts), because it is paid for.
  *
  * `base` is when the script the caller started from was saved (0 for none).
  * A save that builds on something older than what the space has now is
@@ -66,12 +66,6 @@ export const save = proc({
             return { ok: false as const, error: "Nothing to save." };
         if (!worldScriptsEnabled())
             return { ok: false as const, error: "World scripts are off here." };
-        const adding = !!style || !!scripts?.length;
-        if (adding && !(await hasEarlyAccess(this.userId)))
-            return {
-                ok: false as const,
-                error: "World scripts are in early access for now.",
-            };
         const userId = this.userId.toLowerCase();
         const ref = db.collection("exhibits").doc(experienceId);
         const now = Date.now();

@@ -423,3 +423,87 @@ test("a game this account has not published: what lists its games, and what publ
         }
     );
 });
+
+test("world: a space is found by its link, pulled to a file, and a slip is answered", async () => {
+    const { createServer } = await import("node:http");
+    const asked = [];
+    const server = createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+            const { method, params, token } = JSON.parse(body);
+            asked.push([req.url, method, token]);
+            const value =
+                method === "listMine"
+                    ? {
+                          spaces: [
+                              {
+                                  id: "AbCdEfGhIjKlMnOpQrSt",
+                                  info: {
+                                      headline: "Hall",
+                                      customLink: "hall",
+                                  },
+                                  visits: 3,
+                              },
+                          ],
+                      }
+                    : method === "get"
+                    ? {
+                          id: params[0].id,
+                          info: { headline: "Hall" },
+                          artworks: {},
+                          kitbash: {},
+                      }
+                    : null;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ type: "Success", value }));
+        });
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    const site = `http://127.0.0.1:${server.address().port}`;
+    const cwd = mkdtempSync(join(home, "space-"));
+    const env = { ONCYBER_SESSION_TOKEN: "token-1" };
+    try {
+        const listed = await run(["world", "spaces", "--site", site], {
+            cwd,
+            env,
+        });
+        assert.equal(listed.code, 0);
+        assert.match(listed.text, /Hall\s+\/hall\s+AbCdEfGhIjKlMnOpQrSt/);
+        assert.match(listed.text, /world --site \S+ pull <link or id>/);
+
+        const pulled = await run(
+            ["world", "pull", `${site}/hall`, "--site", site],
+            { cwd, env }
+        );
+        assert.equal(pulled.code, 0, pulled.error);
+        assert.equal(
+            JSON.parse(
+                readFileSync(
+                    join(cwd, "AbCdEfGhIjKlMnOpQrSt.world.json"),
+                    "utf8"
+                )
+            ).info.headline,
+            "Hall"
+        );
+        assert.deepEqual(asked.at(-1), ["/api/_v2/exhibit", "get", "token-1"]);
+
+        const slip = await run(["world", "pul", "hall", "--site", site], {
+            cwd,
+            env,
+        });
+        assert.equal(slip.code, 2);
+        assert.match(slip.text, /Did you mean `world pull`\?/);
+
+        const nobody = await run(["world", "pull", "nowhere", "--site", site], {
+            cwd,
+            env,
+        });
+        assert.match(
+            nobody.error,
+            /none of this account's spaces is at \/nowhere/
+        );
+    } finally {
+        server.close();
+    }
+});

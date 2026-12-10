@@ -49,6 +49,7 @@ import { scriptCommand } from "./world-script.mjs";
 import { destinationCommand } from "./world-destination.mjs";
 import { loginLink, newLogin, pendingLogin } from "./world-login.mjs";
 import { importCommand, spacesCommand } from "./world-import.mjs";
+import { contentCommand } from "./world-content.mjs";
 
 const BASE_URL = process.env.ONCYBER_BASE_URL || "http://localhost:3000";
 
@@ -79,15 +80,6 @@ async function saveCredentials(token, userId) {
 // startup, matching how every other config value here is resolved.
 const TOKEN = process.env.ONCYBER_SESSION_TOKEN || loadSavedToken();
 
-// Above this many changed kitbash items, auto-snapshot before pushing — the
-// exact threshold matters less than "bulk changes get a safety net by
-// default" (see plan: there is no other rollback mechanism today).
-const AUTO_SNAPSHOT_THRESHOLD = 10;
-
-function shadowPath(file) {
-    return file.replace(/(\.json)?$/, ".base.json");
-}
-
 async function rpcCall(method, params, { service = "exhibit", token = TOKEN, baseUrl = BASE_URL } = {}) {
     if (!token) {
         throw new Error(`Not logged in — run \`world-cli.mjs login\` first.`);
@@ -106,91 +98,6 @@ async function rpcCall(method, params, { service = "exhibit", token = TOKEN, bas
     }
 
     return data.value;
-}
-
-function diffRecord(collection, before, after) {
-    const patches = [];
-    const beforeKeys = new Set(Object.keys(before));
-    const afterKeys = new Set(Object.keys(after));
-
-    for (const id of afterKeys) {
-        if (!beforeKeys.has(id)) {
-            patches.push({ op: "add", path: [collection, id], value: after[id] });
-        } else if (JSON.stringify(before[id]) !== JSON.stringify(after[id])) {
-            patches.push({ op: "replace", path: [collection, id], value: after[id] });
-        }
-    }
-
-    for (const id of beforeKeys) {
-        if (!afterKeys.has(id)) {
-            patches.push({ op: "remove", path: [collection, id] });
-        }
-    }
-
-    return patches;
-}
-
-async function readJson(path) {
-    return JSON.parse(await readFile(path, "utf-8"));
-}
-
-async function writeJson(path, value) {
-    await writeFile(path, JSON.stringify(value, null, 2) + "\n", "utf-8");
-}
-
-async function cmdPull(exhibitId, file) {
-    file = file || `${exhibitId}.world.json`;
-
-    const exhibit = await rpcCall("get", { id: exhibitId });
-
-    await writeJson(file, exhibit);
-    await writeJson(shadowPath(file), exhibit);
-
-    console.log(`Pulled exhibit ${exhibitId} -> ${file}`);
-    console.log(
-        `(${shadowPath(file)} tracks the last-synced state — don't hand-edit it, \`push\` diffs against it)`
-    );
-}
-
-async function cmdPush(exhibitId, file) {
-    file = file || `${exhibitId}.world.json`;
-
-    if (!existsSync(shadowPath(file))) {
-        throw new Error(
-            `No base snapshot found at ${shadowPath(file)} — run \`pull ${exhibitId} ${file}\` first.`
-        );
-    }
-
-    const current = await readJson(file);
-    const base = await readJson(shadowPath(file));
-
-    const patches = diffRecord("kitbash", base.kitbash || {}, current.kitbash || {});
-
-    if (patches.length === 0) {
-        console.log("No kitbash changes to push.");
-        return;
-    }
-
-    console.log(`Pushing ${patches.length} kitbash change(s)...`);
-
-    if (patches.length >= AUTO_SNAPSHOT_THRESHOLD) {
-        const snap = await rpcCall("snapshotCreate", {
-            id: exhibitId,
-            label: `auto: before ${patches.length}-item push via world-cli`,
-        });
-        console.log(`Auto-snapshot created: ${snap.id}`);
-    }
-
-    await rpcCall("update", { id: exhibitId, patches });
-
-    console.log("Push succeeded — re-pulling to refresh local state.");
-
-    await cmdPull(exhibitId, file);
-}
-
-async function cmdSnapshot(exhibitId, label) {
-    const snap = await rpcCall("snapshotCreate", { id: exhibitId, label });
-    console.log(`Snapshot created: ${snap.id}`);
 }
 
 function openBrowser(url) {
@@ -370,9 +277,12 @@ async function main() {
         process.exit(1);
     }
 
-    if (cmd === "pull") return cmdPull(exhibitId, rest[0]);
-    if (cmd === "push") return cmdPush(exhibitId, rest[0]);
-    if (cmd === "snapshot") return cmdSnapshot(exhibitId, rest[0]);
+    // A space's info, artworks and kitbash (./world-content.mjs).
+    if (["pull", "push", "snapshot"].includes(cmd))
+        return contentCommand([cmd, exhibitId, ...rest], (method, params) => rpcCall(method, params), {
+            baseUrl: BASE_URL,
+            again: "pnpm world",
+        });
 
     console.error(`Unknown command: ${cmd}`);
     process.exit(1);

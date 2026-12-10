@@ -1,12 +1,15 @@
 # World scripts
 
 A world script is a small JavaScript program that runs on top of a native
-space: a mini game, characters, effects, a quiz at each artwork. Creators
-describe what they want and an AI model writes it; they change it the same
-way while they're in the world, and the change lands without a reload.
+space: a mini game, characters, effects, a quiz at each artwork. A space's
+admins write it in a file, by hand or with their own coding agent, and push
+it (`npx oncyber world script push`); or, in early access, they describe
+what they want in the space's AI sidebar and the site's model writes it.
+Either way the change lands in open spaces without a reload.
 
-It is off unless `NEXT_PUBLIC_WORLD_SCRIPTS=1`. With it on, a space's saved
-script runs for every visitor; writing one with the AI is in early access.
+It is on unless `NEXT_PUBLIC_WORLD_SCRIPTS=0`. A space's saved script runs
+for every visitor. Any admin of a space may save one; asking the site's
+model for one is in early access, because each request is paid for.
 
 ## Early access
 
@@ -29,11 +32,10 @@ put an account there:
     deployment with no site admin to ask, such as one of your own.
 
 An account that is not in early access sees no AI button, in the dock or
-in the studio, and the server refuses its requests whatever the page
-shows: asking the model, and putting a script or a style on a space. An
-admin of a space who is not in early access can still take its scripts
-away. Being in early access does not make someone an editor: both are
-checked.
+in the studio, and the server refuses its requests to the model whatever
+the page shows. It may still save a script or a style it wrote itself, or
+take the space's scripts away, when it is one of the space's admins. Being
+in early access does not make someone an editor: both are checked.
 
 The page asks the server what an account may do (`access`) only when the
 answer could be yes: for the space's owner and its editors, who are on the
@@ -80,8 +82,14 @@ The sidebar is one way to make a space's script. The other is to write it
 in a file and push it: for a person who would rather write code, and for a
 coding agent working on a space from a terminal. Both go through the same
 checked procedure, `worldScripts.save`: the same rules about who may (the
-space's owner, an editor or a site admin, in early access), the same
-limits, the same one script to a space.
+space's owner, an editor or a site admin), the same limits, the same one
+script to a space.
+
+Outside this repository the `oncyber` command does the same, on the site
+the person signed in to (oncyber.io unless told otherwise), and takes a
+space's link as well as its id: `npx oncyber world script pull <link>`,
+`check`, `push`, `clear`, `reference`. `npx oncyber docs spaces` is the
+page an agent reads.
 
 ```sh
 pnpm world login                          # once: opens the browser to sign in

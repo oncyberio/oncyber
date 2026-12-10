@@ -80,6 +80,15 @@ from a failed one.
 | `link <id> <slug>`                                                                                             | Gives a published game the address `/<slug>` beside `/games/<id>`, when no page, space or other game has the name. `link <id> --clear` gives it up.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `docs [topic]`, `docs --list`                                                                                  | Prints the guide (`games/llms.txt`), or a page of `docs/games/` by name: `oncyber docs party`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
+## A space you already have
+
+The same command changes a space its account owns or edits, as files:
+`world spaces` lists them; `world pull <space>` and `world push <space>`
+move its artworks and edit its kitbash and info; `world script pull`,
+`check` and `push` are its world script, code that runs on top of it for
+every visitor. `<space>` is its link, its address or its id. See
+`npx oncyber docs spaces`.
+
 ## Which site
 
 Commands that talk to a site (`login`, `publish`, `live`, `games`,

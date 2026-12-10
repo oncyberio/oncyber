@@ -174,12 +174,13 @@ them, and so does its Vercel preview; see
     speaks the games contract to it (`features/worlds/`). Unset, worlds run
     in the page. The plan and its slices:
     [docs/plans/framed-worlds.md](docs/plans/framed-worlds.md).
--   **World scripts.** AI-written scripts on top of a native space
+-   **World scripts.** Scripts on top of a native space, written by the
+    AI sidebar or pushed from a file (`npx oncyber world script push`)
     (`features/world-scripts/`). In a framed world they run in the world's
     own frame and place their things by writing to the scene; unframed,
     they run in an opaque sandboxed frame and change the scene only
-    through checked messages. Off unless
-    `NEXT_PUBLIC_WORLD_SCRIPTS=1`. See [docs/world-scripts.md](docs/world-scripts.md).
+    through checked messages. On unless
+    `NEXT_PUBLIC_WORLD_SCRIPTS=0`. See [docs/world-scripts.md](docs/world-scripts.md).
 -   **Wallets.** `dApp/connect.tsx` returns a connection per chain. An Ethereum
     connection carries an ethers provider (`getEthersProvider(connection)`);
     sign and send through it.

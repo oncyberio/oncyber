@@ -5,7 +5,9 @@
 > On Oncyber all of them are "games": the same SDK, the same `oncyber`
 > command, the same page. This file says what you write, what Oncyber
 > already does for you, the commands from an empty folder to a link, and
-> which helper does each thing.
+> which helper does each thing. To change a space someone already has on
+> Oncyber (its artworks, its layout, a game on top of it), read "Change a
+> space you already have".
 
 Read this page, then `docs/games/good-game.md` (the rules and the checks).
 Open the page for an area only when you use that area. A page named
@@ -269,6 +271,32 @@ keep everything that makes it theirs.
    `scenario.json` walk or play it, and run `npx oncyber check` until it
    exits 0. Then `npx oncyber login` and `npx oncyber publish`, and give
    the person the link.
+
+## Change a space you already have
+
+Some people come with a space, not a project: a gallery or a world they
+made in Oncyber's studio. If they own it or edit it, you can change it from
+the terminal, as files, with the same `oncyber` command. It is not a game:
+no check and no publish; a push is live.
+
+```sh
+npx oncyber login                        # once (--code where no browser reaches you)
+npx oncyber world spaces                 # theirs: name, link, id
+npx oncyber world pull <space>           # -> <id>.world.json: info, artworks, kitbash
+npx oncyber world push <space>           # sends what you changed
+npx oncyber world script reference       # what a world script may use: read it first
+npx oncyber world script pull <space>    # -> <id>.world-script.js
+npx oncyber world script check <file>
+npx oncyber world script push <space>    # open spaces take it without a reload
+```
+
+`<space>` is its link, its address or its id. The content file moves,
+turns and resizes their artworks and edits the kitbash (terrain, meshes,
+lights, water, arrival). The world script is code that runs on top of the
+space for every visitor, sandboxed: a mini game, characters, things that
+move, a HUD. Say what you will change before the first push, since
+visitors see it at once. The whole page: `docs/games/spaces.md`
+(`npx oncyber docs spaces`).
 
 ## Required of every game
 

@@ -6,7 +6,6 @@ const path = require("path");
 const {
     siteOrigin,
     previewWorldOrigin,
-    trialPreview,
     looksSameSite,
 } = require("./utils/siteOrigin");
 const {
@@ -149,9 +148,9 @@ const nextConfig = {
         // Set in the environment, these are as set. A preview of the trial
         // branch turns both on by itself (utils/siteOrigin.js).
         NEXT_PUBLIC_WORLD_ORIGIN: worldOrigin,
-        NEXT_PUBLIC_WORLD_SCRIPTS:
-            process.env.NEXT_PUBLIC_WORLD_SCRIPTS ||
-            (trialPreview() ? "1" : ""),
+        // World scripts are on everywhere; "0" in the environment turns
+        // them off (features/world-scripts/basics.ts flagOn).
+        NEXT_PUBLIC_WORLD_SCRIPTS: process.env.NEXT_PUBLIC_WORLD_SCRIPTS || "1",
         // Every preview says its load stages in the console
         // (utils/loadTimings.ts); production never does unless asked.
         NEXT_PUBLIC_LOAD_STAGES:

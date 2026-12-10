@@ -15,6 +15,7 @@
 //   sdk/frontend/features/games/   the page's rules the check tool loads,
 //                                  in their folders (contract/, publish/, ...)
 //   sdk/docs/games/, sdk/docs/games.md
+//   sdk/scripts/world-{content,script,import}.mjs   `oncyber world`
 import {
     cpSync,
     existsSync,
@@ -95,6 +96,13 @@ copy("frontend/features/lobby/webgpu/crowdMaterial.ts");
 copy("scripts/games", {
     skip: (path) => isTest(path) || path.startsWith("scripts/games/fixtures"),
 });
+// `oncyber world`: a space's content and its world script, from files.
+for (const file of [
+    "scripts/world-content.mjs",
+    "scripts/world-script.mjs",
+    "scripts/world-import.mjs",
+])
+    copy(file);
 copy("docs/games");
 for (const file of ["docs/games.md", "games/llms.txt", "games/BRIEF.md"])
     copy(file);

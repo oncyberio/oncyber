@@ -137,7 +137,7 @@ export function saveRequest(
 }
 
 const STARTER = `// name: ${DEFAULT_NAME}
-// Runs once when the space starts. \`node scripts/world-cli.mjs script reference\`
+// Runs once when the space starts. \`npx oncyber world script reference\`
 // prints everything a script may use.
 ui.toast("Hello from a world script", 4);
 `;
