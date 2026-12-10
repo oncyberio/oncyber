@@ -447,7 +447,12 @@ The studio stays unframed until editing has its own plan.
     compiled shaders per origin, so the first visit after each push starts
     from nothing however often the world was visited before. A fixed world
     host for the branch (a domain assigned to it in Vercel, set as
-    `NEXT_PUBLIC_WORLD_ORIGIN` for previews) removes that. To see where a
+    `NEXT_PUBLIC_WORLD_ORIGIN` for previews) removes that. To give a
+    branch one: in the Vercel project's Domains, add a free
+    `<name>.vercel.app` for the Preview environment and that branch; in
+    Environment Variables, add `NEXT_PUBLIC_WORLD_ORIGIN` with that
+    address for that branch only (never Production); then build the
+    branch again, since the value is read at build time. To see where a
     slow load spends its time on a real machine, a preview build says each
     stage in the console as it happens (`[load] page …`, `[load] world …`; `NEXT_PUBLIC_LOAD_STAGES`,
     `frontend/utils/loadTimings.ts`).
