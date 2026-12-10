@@ -41,6 +41,25 @@ export function contributePrompt(origin: string) {
     ].join("\n");
 }
 
+/**
+ * The prompt for someone who made a 3D experience (often with an agent) and
+ * wants it on Oncyber: the agent reads the games guide, asks the few
+ * choices it lists, moves the work into a starter, checks and publishes.
+ */
+export function publishPrompt(origin: string) {
+    return [
+        "I made a 3D experience and want to publish it on Oncyber, where people visit it as their own avatars, with their friends, voice and chat.",
+        `Read ${origin}/games/llms.txt first and follow its section "Bring an experience you already made" with my project in this folder:`,
+        "read my project, ask me the few choices it lists (avatars, walking, who is together, my interface, my own multiplayer),",
+        "move my work into an Oncyber starter without losing what makes it mine, run `npx oncyber check` until it passes,",
+        "then publish it with `npx oncyber publish` and give me the link.",
+        "If there is no project here yet, start one with `npx oncyber new <id> --experience` and build what I describe.",
+        "",
+        "About my experience:",
+        "",
+    ].join("\n");
+}
+
 export default function CopyPromptButton({
     agents = AGENT_ICONS,
     className,

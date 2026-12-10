@@ -198,6 +198,66 @@ created. What makes it an experience is in `game.json`:
 -   `bot.json` walks around and `scenario.json` checks the arrival: keep
     both true to what the place does (the starter's are examples).
 
+## Bring an experience you already made
+
+Most people arrive with something that already runs: a three.js scene, a
+Vite or plain HTML project, maybe its own player, controls, UI or server.
+Don't rewrite it. Move it into a starter that already fits Oncyber, and
+keep everything that makes it theirs.
+
+1. **Read their project first.** Find the entry, where the renderer is
+   made, the animation loop, how files are loaded, the input listeners,
+   the interface (HTML over the canvas), sound, and any networking. Note
+   what Oncyber's page already does for them (the table above): a loading
+   screen, sign-in, chat, a mute or full-screen button of their own go.
+2. **Ask the person, once, only what you can't tell from the code.** One
+   message, each question with the answer you'd pick and why:
+    - **Game or experience?** Rounds, scores or a winner make it a game
+      (`npx oncyber new <id>`); a place to be makes it an experience
+      (`npx oncyber new <id> --experience`).
+    - **Avatars.** Use Oncyber's (each visitor arrives as their own avatar,
+      with a name tag and the avatar picker, the same as the lobby), or
+      keep their own character? Default: Oncyber's, unless the character
+      *is* the experience.
+    - **Walking and camera.** The lobby's walk, run, jump and third-person
+      camera (`@oncyber/kit-locomotion`), or their own controls? Default:
+      the lobby's for a place you walk around; theirs for a vehicle, a
+      flight, a puzzle.
+    - **Other people.** Everyone at the link together, people who came as
+      a party together, or alone? Default: everyone together for a place
+      (`"format": "world"` with `party.shared`).
+    - **Their own multiplayer, if they have one.** Replace it with
+      Oncyber's (poses for everyone, the match channel inside a party),
+      or keep their server? A server of their own stays possible: declare
+      its host in `game.json` → `network` (https and wss only). Default:
+      Oncyber's, so avatars, parties and voice line up.
+    - **Their interface.** Keep it, as theirs: it stays inside the safe
+      areas and loses whatever the page already shows.
+    - **The name, a one-line tagline and a short description**, if the
+      project doesn't say.
+   Then go on with the answers; don't stop again for small choices.
+3. **Make the starter beside their project** and move their code in:
+    - Their scene setup goes in `prepare()` (or `src/world.js`); make the
+      renderer on `graphics.canvas` (WebGLRenderer or WebGPURenderer) and
+      size it in `resize()` from `graphics.width`, `height`, `pixelRatio`.
+    - The body of their animation loop goes in `update(seconds)`. Delete
+      their `requestAnimationFrame`: the host owns the clock.
+    - Their files go in `public/`, listed in `runtime.assets`, loaded with
+      `services.asset(path)`; their `.glb` files with the models kit (made
+      KTX2 at build). Credit each one.
+    - Their key, mouse and touch listeners become actions in `game.json` →
+      `runtime.input`, read from `context.input` and `context.pressed`.
+    - Their sounds play into `context.audio.output` (`docs/games/sound.md`).
+    - Their HTML interface moves into `index.html` and `src/ui.js`, with
+      its own look kept (`src/ui.css`), inside `--oncyber-safe-*`.
+    - With Oncyber's avatars and walking, keep the starter's player,
+      camera and arrival code and put their world around it; with their
+      own, keep theirs and drop the starter's.
+4. **Rewrite `BRIEF.md`** to say what it is, then make `bot.json` and
+   `scenario.json` walk or play it, and run `npx oncyber check` until it
+   exits 0. Then `npx oncyber login` and `npx oncyber publish`, and give
+   the person the link.
+
 ## Required of every game
 
 | What                 | How                                                                                                                                                                                                                     | Page                                |
