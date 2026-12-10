@@ -422,6 +422,16 @@ test("a game this account has not published: what lists its games, and what publ
     );
 });
 
+test("a site with no accounts set up says so, not Google's words", () => {
+    const answer = explain(
+        "Unable to detect a Project Id in the current environment.",
+        { status: 500, method: "cli.claim", site: "http://localhost:13000" }
+    );
+    assert.equal(answer.code, "SITE_NOT_SET_UP");
+    assert.match(answer.message, /pnpm dev:local/);
+    assert.doesNotMatch(answer.message, /Project Id/);
+});
+
 test("world: a space is found by its link, pulled to a file, and a slip is answered", async () => {
     const { createServer } = await import("node:http");
     const asked = [];

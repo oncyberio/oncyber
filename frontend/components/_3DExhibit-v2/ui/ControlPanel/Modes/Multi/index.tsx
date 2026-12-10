@@ -235,7 +235,7 @@ export default function MultiPanel() {
                                 {voiceState.state.isMuted
                                     ? t`UNMUTE`
                                     : t`MUTED`}{" "}
-                                {t`MIC`} <span>(M)</span>
+                                {t`MIC`}
                             </span>
                         )}
 

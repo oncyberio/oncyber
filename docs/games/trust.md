@@ -97,10 +97,11 @@ each side's score and players by room id, the winner) through the party's
 room, and `judgeMatchResult` compares them. The players must be members of
 the room's roster by the ids the room gave them, and a report counts for
 the member the room says sent it. The page waits up to five seconds for the
-others, then records the result: `party-agreed` when every player's report
-matched, `solo-unverified` otherwise (someone missing, a dispute, or a
-match against the CPU). Only agreed results add to the standings the
-leaderboard lists.
+others, then shows whether every player's report matched. The site records the
+result as `solo-unverified` either way for now: the page's verdict is one
+player's word, so `party-agreed` waits until the room server vouches for a
+match. Only agreed results will add to the standings the leaderboard
+lists.
 
 For a game's result to reach `party-agreed`:
 

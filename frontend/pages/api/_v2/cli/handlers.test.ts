@@ -118,4 +118,31 @@ describe("a sign-in by link, finished without the code", () => {
         });
         expect(await ask(verifier)).toEqual({ pending: true });
     });
+
+    test("a link approved by a second account is refused, and never claimed", async () => {
+        const verifier = secret();
+        const challenge = challengeOf(verifier);
+        await mint("acc-1", { challenge });
+        // The same person approving again is fine.
+        await mint("acc-1", { challenge });
+        await expect(mint("acc-2", { challenge })).rejects.toThrow(
+            /another account/
+        );
+        expect(await ask(verifier)).toMatchObject({ userId: "acc-1" });
+        // Should two accounts' codes exist anyway, neither is handed out.
+        const other = secret();
+        mockDocs.set("cliAuthCodes/x1", {
+            userId: "acc-1",
+            challenge: challengeOf(other),
+            createdAt: Date.now(),
+            used: false,
+        });
+        mockDocs.set("cliAuthCodes/x2", {
+            userId: "acc-2",
+            challenge: challengeOf(other),
+            createdAt: Date.now(),
+            used: false,
+        });
+        await expect(ask(other)).rejects.toThrow(/more than one account/);
+    });
 });

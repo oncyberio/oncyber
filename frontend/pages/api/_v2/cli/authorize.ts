@@ -42,6 +42,20 @@ export const authorize = proc({
     }),
 
     async handler({ challenge }) {
+        // One account per link: a link someone else already approved is
+        // refused, so a stranger who saw it can't race the person to it.
+        if (challenge) {
+            const earlier = await db
+                .collection("cliAuthCodes")
+                .where("challenge", "==", challenge)
+                .limit(5)
+                .get();
+            if (earlier.docs.some((doc) => doc.data().userId !== this.userId))
+                throw new Error(
+                    "This sign-in link was already approved by another " +
+                        "account. Ask your agent for a new link."
+                );
+        }
         const code = crypto.randomBytes(24).toString("base64url");
 
         await db

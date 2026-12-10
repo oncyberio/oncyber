@@ -103,9 +103,10 @@ player's page under the same match id. The page sends its outcome with the
 summary through the party's room and compares it with what the other
 players' pages sent (`judgeMatchResult` in `gameResults.ts`, on
 `resultTrust.ts`; rules in [trust.md](trust.md)). When every player
-reported the same outcome the result is recorded as `party-agreed` and its
-card says "agreed by your party"; anything else, and every solo match, is
-`solo-unverified`. The page waits up to five seconds for the other reports
+reported the same outcome its card says "agreed by your party". The site
+still records every result as `solo-unverified` for now: the agreement is
+the reporting page's word, which one player could make up, so it ranks
+nothing until the room server vouches for matches. The page waits up to five seconds for the other reports
 before recording, so `result-status` for such a match can take that long.
 
 Both answer only where game pages do (everywhere unless `GAMES_PREVIEW=0`).

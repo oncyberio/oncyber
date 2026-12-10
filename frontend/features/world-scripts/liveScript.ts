@@ -88,6 +88,9 @@ export interface Landed {
     as: "kept" | "fresh" | "stopped" | "restyled";
 }
 
+/** Stops following; `listen()` opens the live feed when it was not open. */
+export type FollowStop = (() => void) & { listen(): void };
+
 /**
  * Follows the space's saved script from what the world started with.
  * `onLanded` hears of each save that landed, for whoever shows the script
@@ -96,6 +99,11 @@ export interface Landed {
  * `current` is the source running right now, when others run scripts here
  * too: an editor's sidebar has usually started what it then saves, and
  * that save must not start it a second time.
+ *
+ * The live feed loads Firebase and holds a connection open, and it refuses
+ * visitors who cannot edit the space anyway. With `live: false` the world
+ * only asks now and then (`asks`) until `listen()` is called, for someone
+ * who turned out to be an editor.
  */
 export function followSavedScript(
     spaceId: string,
@@ -103,8 +111,9 @@ export function followSavedScript(
     runtime: Pick<WorldScriptRuntime, "run" | "stop" | "setStyle">,
     onLanded: (landed: Landed) => void = () => {},
     deps: LiveScriptDeps = live,
-    current?: () => string
-) {
+    current?: () => string,
+    options: { live?: boolean } = {}
+): FollowStop {
     let source = started.source;
     let savedAt = started.savedAt;
     let style = JSON.stringify(started.style || null);
@@ -194,7 +203,7 @@ export function followSavedScript(
         }
     }
 
-    const unwatch = deps.watch(spaceId, (event) => {
+    const onEvent = (event: unknown) => {
         const notice = readScriptEvent(event, deps.now());
         if (!notice || stopped) return;
         // The save a notice is for is the one this world already has: the
@@ -210,7 +219,12 @@ export function followSavedScript(
         }
         if (notice.landing === "rewind") rewind = true;
         void follow();
-    });
+    };
+    let unwatch: (() => void) | null = null;
+    const listen = () => {
+        if (!unwatch && !stopped) unwatch = deps.watch(spaceId, onEvent);
+    };
+    if (options.live !== false) listen();
 
     // And asked, for a world the feed does not reach. Only something
     // newer than what this world has is a reason to read.
@@ -235,9 +249,12 @@ export function followSavedScript(
         started.source ? ASK_EVERY_MS : ASK_IDLE_EVERY_MS
     );
 
-    return () => {
-        stopped = true;
-        unwatch();
-        unask();
-    };
+    return Object.assign(
+        () => {
+            stopped = true;
+            unwatch?.();
+            unask();
+        },
+        { listen }
+    );
 }

@@ -31,7 +31,7 @@ function isLoopbackCallback(raw: string): boolean {
         const url = new URL(raw);
         return (
             (url.protocol === "http:" || url.protocol === "https:") &&
-            ["localhost", "127.0.0.1", "::1"].includes(url.hostname)
+            ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
         );
     } catch {
         return false;

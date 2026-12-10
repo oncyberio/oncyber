@@ -2,10 +2,7 @@ import { z } from "zod";
 import { proc, NoApi } from "@utils/rpc/server";
 import { findGame, gamesPreviewEnabled } from "@features/games/catalog";
 import { recordsResults } from "@features/games/publish/publishedGamesServer";
-import {
-    gameResultSchema,
-    resultMembers,
-} from "@features/games/results/gameResults";
+import { gameResultSchema } from "@features/games/results/gameResults";
 import { recordGameResult } from "@utils/firestore/gameResults";
 
 /**
@@ -14,12 +11,11 @@ import { recordGameResult } from "@utils/firestore/gameResults";
  * own standing), once per match, and marked unverified: it is what one
  * browser reported.
  *
- * `agreedBy` is the page's "party agreed" verdict (docs/games/trust.md):
- * the room ids of the players whose pages all reported this same outcome.
- * It is taken only when it names exactly the people the result says played,
- * two or more of them; such a result is stored as `party-agreed` and counts
- * for the leaderboard. It is the reporting page's word: nothing here
- * compares the members' records yet.
+ * `agreedBy` is the page's "party agreed" verdict (docs/games/trust.md).
+ * It is only the reporting page's word: one player can name made-up
+ * opponents in it. So it ranks nothing yet. Every result is stored as
+ * `solo-unverified` until the room server vouches for a match (its roster
+ * and the members' own reports compared here, not in the page).
  */
 export const reportResult = proc({
     auth: true,
@@ -37,17 +33,13 @@ export const reportResult = proc({
             throw new Error("Unknown game");
         // Parsed again as plain data: no `name: undefined` reaches Firestore.
         const clean = JSON.parse(JSON.stringify(result));
-        const played = [...resultMembers(clean)].sort();
-        const agreed =
-            played.length > 1 &&
-            Array.isArray(agreedBy) &&
-            [...new Set(agreedBy)].sort().join("\n") === played.join("\n");
+        void agreedBy;
         return recordGameResult(
             this.userId,
             game,
             clean,
             Date.now(),
-            agreed ? "party-agreed" : "solo-unverified"
+            "solo-unverified"
         );
     },
 });

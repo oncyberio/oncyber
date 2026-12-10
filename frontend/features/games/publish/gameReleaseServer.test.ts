@@ -117,3 +117,10 @@ test("a game's page opened as a tab is refused; in its frame it is served", asyn
     expect(framed.headers.vary).toBe("Sec-Fetch-Dest");
     expect(framed.headers["cache-control"]).toMatch(/^private/);
 });
+
+test("an SVG opened as a tab is refused too: it can carry a page", async () => {
+    const tab = await head(["ace", RELEASE, "login.svg"], {
+        "sec-fetch-dest": "document",
+    });
+    expect(tab.status).toBe(403);
+});

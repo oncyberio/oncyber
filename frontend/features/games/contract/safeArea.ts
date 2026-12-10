@@ -246,6 +246,29 @@ export function measureSafeArea(
     };
 }
 
+const OVERLAY_SELECTOR = `[${GAME_OVERLAY_ATTRIBUTE}]`;
+
+/**
+ * Whether a change in the page can change the safe area: anything added or
+ * removed, or an attribute on an overlay, inside one, around one, or around
+ * the frame. Not a style on anything else (a 3D embed's transform, which
+ * changes every frame).
+ */
+export function movesSafeArea(
+    record: Pick<MutationRecord, "type" | "target">,
+    frames: Element[] = []
+): boolean {
+    const { type: change, target } = record;
+    if (change !== "attributes") return true;
+    const element = target as Element;
+    if (!element || typeof element.matches !== "function") return false;
+    return (
+        !!element.closest(OVERLAY_SELECTOR) ||
+        !!element.querySelector(OVERLAY_SELECTOR) ||
+        frames.some((frame) => element === frame || element.contains(frame))
+    );
+}
+
 /**
  * How the bridge talks to the game. GamePage hands it its own way out and
  * its own reader, so a contract game hears `oncyber:game:safe-area` and an
@@ -323,9 +346,17 @@ export function bridgeGameSafeArea(
         const kind = kindOf(event.data);
         if (kind === "hello" || kind === "ready") measure(true);
     };
+    // Only a change that can move an overlay or the frame is measured for:
+    // a space's 3D embeds rewrite their own transforms every frame, and a
+    // measure is a layout.
+    const frames: Element[] = [frame];
+    if (host && view.frameElement) frames.push(view.frameElement);
     const changes =
         typeof MutationObserver === "function"
-            ? new MutationObserver(schedule)
+            ? new MutationObserver((records) => {
+                  if (records.some((record) => movesSafeArea(record, frames)))
+                      schedule();
+              })
             : null;
     for (const from of host ? [doc, host] : [doc])
         changes?.observe(from.body, {

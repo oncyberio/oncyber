@@ -272,6 +272,48 @@ describe("a world that is open follows its space's saved script", () => {
         expect(runtime.run).not.toHaveBeenCalled();
     });
 
+    test("the live feed is opened only when asked to listen", () => {
+        const watch = jest.fn((_id: string, _onEvent: unknown) => {});
+        const unwatched = jest.fn();
+        const deps = {
+            watch: (id: string, onEvent: (event: unknown) => void) => {
+                watch(id, onEvent);
+                return unwatched;
+            },
+            read: async () => null,
+            now: () => NOW,
+            pause: async () => {},
+            asks: async () => ({ savedAt: 0, landing: "add" as const }),
+            often: jest.fn(() => () => {}),
+        };
+        const runtime = {
+            run: jest.fn(),
+            stop: jest.fn(),
+            setStyle: jest.fn(),
+        };
+        // A visitor who cannot edit the space: asking, no feed.
+        const stop = followSavedScript(
+            "space-1",
+            { source: "a();", style: null, savedAt: 10 },
+            runtime as any,
+            () => {},
+            deps,
+            undefined,
+            { live: false }
+        );
+        expect(deps.often).toHaveBeenCalledTimes(1);
+        expect(watch).not.toHaveBeenCalled();
+        // Turned out to be an editor: the feed opens, once.
+        stop.listen();
+        stop.listen();
+        expect(watch).toHaveBeenCalledTimes(1);
+        stop();
+        expect(unwatched).toHaveBeenCalledTimes(1);
+        // Stopped: nothing opens again.
+        stop.listen();
+        expect(watch).toHaveBeenCalledTimes(1);
+    });
+
     test("a world the feed does not reach follows by asking", async () => {
         const world = open();
         // A guest: the feed refuses them, so no notice ever comes.

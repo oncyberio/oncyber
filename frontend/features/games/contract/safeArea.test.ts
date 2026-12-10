@@ -3,6 +3,7 @@ import {
     bridgeGameSafeArea,
     computeSafeInsets,
     measureOverlays,
+    movesSafeArea,
     type OverlayRect,
 } from "./safeArea";
 
@@ -267,6 +268,47 @@ describe("the page bridge", () => {
         expect(sent).toHaveLength(3);
         // Nothing went to the frame behind the page's back.
         expect(posted).toEqual([]);
+    });
+
+    test("a style change away from overlays and the frame is not measured for", async () => {
+        const embed = document.createElement("div");
+        document.body.appendChild(embed);
+        const controls = addOverlay("controls", 20, 14, 250, 44);
+        stop = bridgeGameSafeArea(frame, "ace");
+        await flush();
+        const measures = jest.spyOn(frame, "getBoundingClientRect");
+        measures.mockClear();
+        // A 3D embed turning, as it does every frame.
+        embed.style.transform = "translateZ(1px)";
+        await flush();
+        expect(measures).not.toHaveBeenCalled();
+        // The controls move: measured, and the game told.
+        place(controls, 20, 100, 250, 44);
+        controls.style.top = "100px";
+        await flush();
+        expect(measures).toHaveBeenCalled();
+        expect(posted.at(-1).insets.top).toBe(144);
+    });
+
+    test("what can move the safe area", () => {
+        const wrapper = document.createElement("div");
+        const overlay = addOverlay("controls", 0, 0, 10, 10);
+        wrapper.appendChild(overlay);
+        const inner = document.createElement("span");
+        overlay.appendChild(inner);
+        const embed = document.createElement("div");
+        document.body.append(wrapper, embed);
+        const attr = (target: Node) => ({
+            type: "attributes" as const,
+            target,
+        });
+        expect(movesSafeArea({ type: "childList", target: embed })).toBe(true);
+        expect(movesSafeArea(attr(overlay))).toBe(true);
+        expect(movesSafeArea(attr(inner))).toBe(true);
+        expect(movesSafeArea(attr(wrapper))).toBe(true);
+        expect(movesSafeArea(attr(embed))).toBe(false);
+        expect(movesSafeArea(attr(document.body), [frame])).toBe(true);
+        expect(movesSafeArea(attr(frame), [frame])).toBe(true);
     });
 
     test("stops when disposed", async () => {

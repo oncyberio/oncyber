@@ -44,7 +44,7 @@ npx oncyber --version               # needs oncyber 0.2.0 or newer
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
-npx oncyber dev                     # it alone, on a local port
+npx oncyber dev &                   # optional, to look at it yourself: it keeps running, so start it in the background
 npx oncyber check                   # builds, then checks it in a real browser; done is exit 0
 npx oncyber login                   # once: the person clicks Authorize (see 3. below)
 npx oncyber publish                 # build, check, upload: prints its link on oncyber.io
@@ -78,7 +78,9 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    person the link, say approving is all they do, then run
    `npx oncyber login --code`, which finishes by itself once they have
    approved (it waits up to 100 s each time; run it again if it says
-   "not approved yet"). Then `npx oncyber publish` prints the link,
+   "not approved yet"). With no person to approve (CI), set
+   `ONCYBER_SESSION_TOKEN` to a session token of the owner's instead.
+   Then `npx oncyber publish` prints the link,
    `https://oncyber.io/games/<id>`. A new experience is a **draft**: it runs
    at its link with everything below, it shows under the owner's
    "My games" marked Draft, and nobody else is shown it. Oncyber's staff
@@ -268,9 +270,14 @@ keep everything that makes it theirs.
 3. **Make the starter beside their project**: in the folder above
    theirs, `npx oncyber new <id> --experience` (or without the flag for
    a game). The id is usually their folder's name, which is taken there:
-   make it in another folder, or pick another id. Then copy their files into `<id>/public/` (models in
+   pick `<their-folder>-oncyber` as the id. Then copy their assets
+   (models, textures, sounds) into `<id>/public/` (models in
    `public/models/`) and `npx oncyber look` each model there, to see it
-   is what they call it. Then move their code in:
+   is what they call it. Their code goes in `src/`, not `public/`. Then
+   move it in:
+    - Imports from a CDN (an importmap, `unpkg`, `esm.sh`) don't load in
+      the sandbox: import `three` and the rest from npm, as the starter
+      does (`import * as THREE from "three"`).
     - Their scene setup goes in `prepare()` (or `src/world.js`); make the
       renderer on `graphics.canvas` (WebGLRenderer or WebGPURenderer) and
       size it in `resize()` from `graphics.width`, `height`, `pixelRatio`.
@@ -281,6 +288,13 @@ keep everything that makes it theirs.
       KTX2 at build). Credit each one.
     - Their key, mouse and touch listeners become actions in `game.json` →
       `runtime.input`, read from `context.input` and `context.pressed`.
+      The starter already binds W A S D, Shift and Space (jump): read
+      `runtime.input` first and give their actions other keys, or drop
+      the starter's binding they replace.
+    - The starter's rooftop (`createWorld` in `src/world.js`), its sky,
+      its title card in `src/ui.js` ("A rooftop at sunset") and its
+      `cyber.mypinata.cloud` network entry go when their world replaces
+      it: keep only what their place uses.
     - Their sounds play into `context.audio.output` (`docs/games/sound.md`).
     - Their HTML interface moves into `index.html` and `src/ui.js`, with
       its own look kept (`src/ui.css`), inside `--oncyber-safe-*`.
@@ -310,7 +324,10 @@ keep everything that makes it theirs.
     - Drop what the starter has that their place doesn't (the rooftop's
       golden-hour sign and its Cinzel typeface: the host's font import,
       its credit and its licence file), and rewrite its `README.md`.
-4. **Rewrite `BRIEF.md`** to say what it is, then make `bot.json` and
+4. **Rewrite `BRIEF.md`** to say what it is, keeping every heading the
+   starter's has (the check wants all of them filled in, and `## Inspect`
+   to name every key `inspect()` returns, `position` and `arrival`
+   included). Then make `bot.json` and
    `scenario.json` walk or play it, and run `npx oncyber check` until it
    exits 0. Open `.check/in-page.png` and `.check/in-page-phone.png`: the
    place as visitors see it, inside Oncyber's page, with its header and

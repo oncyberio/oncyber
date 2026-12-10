@@ -85,9 +85,13 @@ export default function NativeSpace({
         portalPreload.current = new AbortController();
         preloadExhibitPortalData(world, portalPreload.current.signal);
     }, []);
+    // World scripts follow the saved script only once the world shows:
+    // nothing of theirs competes with the room download.
+    const [worldDrawn, setWorldDrawn] = useState(false);
     // In the site's frame, the page is told once the world has drawn.
     const handleWorldDrawn = useCallback(() => {
         worldDocument()?.drawn();
+        setWorldDrawn(true);
         // From here the page shows the world: a later load in this document
         // (a portal) has no cover, and the engine draws its own stars.
         setLoadCovered(false);
@@ -258,7 +262,10 @@ export default function NativeSpace({
                             enableEditor={true}
                         />
                         {WORLD_SCRIPTS_ENABLED && !gatingError && (
-                            <WorldScriptLayer experience={experience} />
+                            <WorldScriptLayer
+                                experience={experience}
+                                drawn={worldDrawn}
+                            />
                         )}
                     </GatingErrorProvider>
                 </SceneContainer>

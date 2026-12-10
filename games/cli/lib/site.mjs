@@ -38,6 +38,19 @@ export function explain(message, { status, method, site, gate }) {
             message:
                 "the site did not accept the login (it may have expired). Run `npx oncyber login` again for this site",
         };
+    // The site's server can't reach its own accounts (no Firebase Admin
+    // set up): a local site started with `pnpm dev` and no keys.
+    if (
+        /Unable to detect a Project Id|Could not load the default credentials|FIREBASE_ADMIN/i.test(
+            text
+        )
+    )
+        return {
+            code: "SITE_NOT_SET_UP",
+            message: `${
+                site ?? "this site"
+            } has no accounts set up, so it can't sign anyone in. On oncyber.io this works; for a local site use \`pnpm dev:local\` (its emulators sign you in)`,
+        };
     // A space's procedures (`oncyber world`): not about games at all.
     if (/^(exhibit|worldScripts)\./.test(method ?? "")) {
         if (status === 404 || /invalid method|^not found\.?$/i.test(text))

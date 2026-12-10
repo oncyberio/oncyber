@@ -229,7 +229,7 @@ test("the leaderboard lists names and totals by wins, from agreed results only",
         (GamesService as any).leaderboard.call({}, { game: "ace" });
     expect(await board()).toEqual({ game: "ace", entries: [] });
 
-    // A match both players' pages agreed on counts for both.
+    // A page's own "agreed" ranks nothing: one player could make it up.
     const agreedBy = ["m1", "m2"];
     expect(
         await report("user-a", {
@@ -238,13 +238,33 @@ test("the leaderboard lists names and totals by wins, from agreed results only",
             agreedBy,
         })
     ).toMatchObject({ recorded: true, outcome: "win" });
-    await report("user-b", { game: "ace", result: versus("m2"), agreedBy });
     expect(
         mockDocs.get("gameResults/ace/matches/user-a_versus-one")
+    ).toMatchObject({ trust: "solo-unverified" });
+    expect(await board()).toEqual({ game: "ace", entries: [] });
+
+    // A match the room server vouches for counts for both.
+    const later = { ...versus("m1"), match: "versus-two" };
+    await recordGameResult(
+        "user-a",
+        "ace",
+        later as any,
+        Date.now() + 60_000,
+        "party-agreed"
+    );
+    await recordGameResult(
+        "user-b",
+        "ace",
+        { ...versus("m2"), match: "versus-two" } as any,
+        Date.now() + 60_000,
+        "party-agreed"
+    );
+    expect(
+        mockDocs.get("gameResults/ace/matches/user-a_versus-two")
     ).toMatchObject({ trust: "party-agreed", verified: false });
     expect(mockDocs.get("gameResults/ace/standings/user-a")).toMatchObject({
-        played: 2,
-        wins: 2,
+        played: 3,
+        wins: 3,
         rankedPlayed: 1,
         rankedWins: 1,
     });
@@ -257,7 +277,7 @@ test("the leaderboard lists names and totals by wins, from agreed results only",
     });
 });
 
-test("agreement is taken only for the people the result says played", async () => {
+test("a page's agreement is never taken as party-agreed", async () => {
     const trustOf = async (user: string, input: Record<string, unknown>) => {
         await report(user, { game: "ace", ...input });
         const match = (input.result as { match: string }).match;
@@ -285,5 +305,5 @@ test("agreement is taken only for the people the result says played", async () =
             result: versus("m1"),
             agreedBy: ["m2", "m1"],
         })
-    ).toBe("party-agreed");
+    ).toBe("solo-unverified");
 });

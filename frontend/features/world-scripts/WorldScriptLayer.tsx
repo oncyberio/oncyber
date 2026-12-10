@@ -7,7 +7,7 @@
  * (./runtimeRelay). Renders nothing and runs nothing unless
  * NEXT_PUBLIC_WORLD_SCRIPTS is on.
  */
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import styled from "styled-components";
 import { worldDocument } from "@features/worlds/worldDocument";
@@ -15,7 +15,8 @@ import { baseTokens, gameTokens, lobbyTokens } from "@styles/tokens";
 import type { HudCorner, WorldScriptRecord } from "./protocol";
 import { createController } from "./controller";
 import { createLocalRuntime, type WorldScriptRuntime } from "./runtime";
-import { followSavedScript } from "./liveScript";
+import { followSavedScript, type FollowStop } from "./liveScript";
+import { shouldAskAccess } from "./access";
 import { serveRuntime } from "./runtimeRelay";
 import type { WorldStyle } from "./style";
 import {
@@ -51,19 +52,65 @@ type LayerExperience = {
 
 export default function WorldScriptLayer({
     experience,
+    drawn = true,
 }: {
     experience: LayerExperience | null;
+    /**
+     * The world has drawn its first frame. Until then the saved script is
+     * not followed (nothing asked, no feed opened). Where nobody says, it
+     * is followed at once.
+     */
+    drawn?: boolean;
 }) {
     if (!WORLD_SCRIPTS_ENABLED || !experience?.id) return null;
-    return <Layer key={experience.id} experience={experience} />;
+    return <Layer key={experience.id} experience={experience} drawn={drawn} />;
 }
 
-function Layer({ experience }: { experience: LayerExperience }) {
+/**
+ * Whether this visitor may change the space's script, as far as the world
+ * can tell: the server's answer in the space's own page (./useScriptAccess).
+ * A framed world has no session, so there it is the owner or an editor by
+ * the account the page names; the page's feed carries the session.
+ */
+function useMayEdit(experience: LayerExperience, canEdit: boolean) {
+    const [framedEditor, setFramedEditor] = useState(false);
+    useEffect(() => {
+        const page = worldDocument();
+        if (!page) return;
+        let cancelled = false;
+        void page
+            .visitor()
+            .then((visitor) => {
+                const id = visitor?.guest ? "" : visitor?.account?.id;
+                if (
+                    !cancelled &&
+                    shouldAskAccess(experience, id, window.location.search)
+                )
+                    setFramedEditor(true);
+            })
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [experience.id]);
+    return canEdit || framedEditor;
+}
+
+function Layer({
+    experience,
+    drawn,
+}: {
+    experience: LayerExperience;
+    drawn: boolean;
+}) {
     const state = useWorldScripts();
     const shown = useWorldScriptScreen();
     // In a frame, who may change the script is the page's to ask: the
     // session is there.
     useScriptAccess(worldDocument() ? null : experience);
+    const mayEdit = useMayEdit(experience, state.canEdit);
+    /** Starts following the saved script; set by the effect below. */
+    const startFollowing = useRef<() => FollowStop | null>(() => null);
 
     useEffect(() => {
         const saved = savedScript(experience);
@@ -92,9 +139,13 @@ function Layer({ experience }: { experience: LayerExperience }) {
         });
         // While the space is open it follows its saved script: a push from
         // a terminal, or another editor's change, lands without a reload
-        // (./liveScript.ts).
-        const follow = () =>
-            followSavedScript(
+        // (./liveScript.ts). By asking now and then; the live feed, which
+        // loads Firebase and refuses everyone else, is opened for an
+        // editor alone (below).
+        let following: FollowStop | null = null;
+        const unfollow = () => following?.();
+        startFollowing.current = () =>
+            (following ||= followSavedScript(
                 experience.id,
                 {
                     source: saved.source,
@@ -125,8 +176,9 @@ function Layer({ experience }: { experience: LayerExperience }) {
                     });
                 },
                 undefined,
-                () => ran.source
-            );
+                () => ran.source,
+                { live: false }
+            ));
         if (page) {
             // The page drives this world's runtime and hears what it says.
             const served = serveRuntime(
@@ -150,8 +202,8 @@ function Layer({ experience }: { experience: LayerExperience }) {
                     { inWorld: true }
                 )
             );
-            const unfollow = follow();
             return () => {
+                startFollowing.current = () => null;
                 unfollow();
                 served.dispose();
                 runtime?.dispose();
@@ -159,13 +211,13 @@ function Layer({ experience }: { experience: LayerExperience }) {
             };
         }
         runtime = tracked(createLocalRuntime(saved, pageEvents()));
-        const unfollow = follow();
         const controller = createController(experience, runtime);
         setWorldScriptsController(controller);
         // For trying scripts from the console while developing.
         if (process.env.NODE_ENV === "development")
             (window as any).oncyberWorldScripts = controller;
         return () => {
+            startFollowing.current = () => null;
             unfollow();
             controller.dispose();
             setWorldScriptsController(null);
@@ -174,11 +226,28 @@ function Layer({ experience }: { experience: LayerExperience }) {
         };
     }, [experience.id]);
 
-    // The HUD stays clear of the site's interface as it comes and goes.
-    useEffect(() => followSafeArea(worldDocument()), []);
+    // Once the world shows; and its live feed once this is an editor.
+    useEffect(() => {
+        if (!drawn) return;
+        const following = startFollowing.current();
+        if (mayEdit) following?.listen();
+    }, [drawn, mayEdit]);
 
     const corners: HudCorner[] = ["top", "top-left", "top-right", "bottom"];
     const hud = Object.entries(shown.hud);
+    const showing = !!(hud.length || shown.toasts.length || shown.banner);
+    // The HUD stays clear of the site's interface as it comes and goes,
+    // from the first time a script shows something: measuring it watches
+    // the whole page, which no visitor without a script should pay for.
+    const [placed, setPlaced] = useState(false);
+    useEffect(() => {
+        if (showing) setPlaced(true);
+    }, [showing]);
+    useEffect(
+        () => (placed ? followSafeArea(worldDocument()) : undefined),
+        [placed]
+    );
+
     const sidebar =
         state.panelOpen && offersAiSidebar(state) && !worldDocument() ? (
             <AiSidebar />

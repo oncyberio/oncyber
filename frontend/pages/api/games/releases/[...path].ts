@@ -82,6 +82,12 @@ const RELEASE_ID = /^[0-9a-f]{16}$/;
 
 export const config = { api: { responseLimit: false } };
 
+/**
+ * Files a browser renders as a page of their own: HTML, and SVG or XML,
+ * which can carry script and forms too. Opened as a tab they are refused.
+ */
+const PAGE_FILE = /\.(html?|xhtml|svg|xml)$/i;
+
 /** The headers of every file of a release, whatever it is read from. */
 function releaseHeaders(res: NextApiResponse, path: string, policy: string) {
     res.setHeader(
@@ -91,7 +97,7 @@ function releaseHeaders(res: NextApiResponse, path: string, policy: string) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     // A page is answered differently when opened as a tab (refused, below),
     // so no shared cache may hand one answer to the other.
-    if (/\.html?$/i.test(path)) {
+    if (PAGE_FILE.test(path)) {
         res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
         res.setHeader("Vary", "Sec-Fetch-Dest");
     } else
@@ -333,9 +339,10 @@ export default async function handler(
         return res.status(404).end();
     // A game's page runs only in the game page's frame. Opened as a tab it
     // would show a creator's page at this site's address (a fake sign-in),
-    // so a top-level visit is refused where the browser says it is one.
+    // so a top-level visit is refused where the browser says it is one. An
+    // SVG can be such a page too.
     if (
-        /\.html?$/i.test(rest[rest.length - 1]) &&
+        PAGE_FILE.test(rest[rest.length - 1]) &&
         req.headers?.["sec-fetch-dest"] === "document"
     ) {
         res.setHeader("Vary", "Sec-Fetch-Dest");

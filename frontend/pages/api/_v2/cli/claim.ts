@@ -35,10 +35,19 @@ export const claim = proc({
             .limit(5)
             .get();
         const now = Date.now();
-        const waiting = found.docs.find((doc) => {
+        const fresh = found.docs.filter((doc) => {
             const data = doc.data();
             return !data.used && now - data.createdAt <= CODE_TTL_MS;
         });
+        // Approved from two accounts: someone else saw the link and got
+        // there first. Signing the terminal into either could put the
+        // person's work in a stranger's account, so neither is taken.
+        if (new Set(fresh.map((doc) => doc.data().userId)).size > 1)
+            throw new Error(
+                "This sign-in link was approved by more than one account. " +
+                    "Start again with a new link and keep it to yourself."
+            );
+        const waiting = fresh[0];
         if (!waiting) return { pending: true as const };
         return db.runTransaction(async (transaction) => {
             const doc = await transaction.get(waiting.ref);
