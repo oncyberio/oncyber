@@ -4,8 +4,9 @@
 // build: textures become KTX2 (smaller to download, far smaller on the
 // graphics card, no upload stutter) and meshes are compressed with
 // meshopt. Loading those needs three's KTX2 and meshopt decoders; this kit
-// sets both up, with the KTX2 transcoder bundled into the game's own build
-// (a game's frame may load no script from anywhere else). A model that was
+// sets both up, with a KTX2 transcoder bundled into the game's own build
+// (a game's frame may load no script from anywhere else, and may not build
+// code at runtime, which three's own transcoder does). A model that was
 // not rewritten loads the same way.
 //
 //   import { createModelLoader } from "@oncyber/kit-models";
@@ -22,8 +23,10 @@ import { LoadingManager } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import basisScript from "three/addons/libs/basis/basis_transcoder.js?url";
-import basisWasm from "three/addons/libs/basis/basis_transcoder.wasm?url";
+// Not three's copy: that one builds code at runtime, which a game's frame
+// refuses. This one is built without (transcoder/README.md).
+import basisScript from "../transcoder/basis_transcoder.js?url";
+import basisWasm from "../transcoder/basis_transcoder.wasm?url";
 
 /** The two files KTX2Loader asks for by name, at the addresses the build gave them. */
 export const TRANSCODER_FILES = {
