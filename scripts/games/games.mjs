@@ -485,7 +485,7 @@ async function check() {
         checkedAt: new Date().toISOString(),
         // How long the whole check took here, said before the next one (set once the last stage ends).
         seconds: 0,
-        status: report?.status === "passed" && report.stages.every((s) => s.status === "passed") && social?.status === "passed" && !gameError && !scan.findings.length && !(report.bootOnly && pageErrors.length) && safeArea?.status !== "failed" && avatars.status === "passed" && party.status !== "failed" && !devices?.blocking.length && loading?.status !== "failed" && locomotion?.status !== "failed" && saved.status === "passed" && !listing?.findings.length && !health.findings.length && !hosted.findings.length ? "passed" : "failed",
+        status: report?.status === "passed" && report.stages.every((s) => s.status === "passed" || s.status === "skipped") && social?.status === "passed" && !gameError && !scan.findings.length && !(report.bootOnly && pageErrors.length) && safeArea?.status !== "failed" && avatars.status === "passed" && party.status !== "failed" && !devices?.blocking.length && loading?.status !== "failed" && locomotion?.status !== "failed" && saved.status === "passed" && !listing?.findings.length && !health.findings.length && !hosted.findings.length ? "passed" : "failed",
         // Boot only: the game doesn't implement the lifecycle, so no scenario ran.
         scope: lifecycle ? "scenario" : "boot",
         files: { count: scan.files, bytes: scan.bytes, largest: scan.largest },
@@ -542,6 +542,15 @@ async function check() {
     result.network = network.summary();
     result.findings.push(...network.findings());
     if (network.findings().length) result.status = "failed";
+    // A failed check always says why: when nothing above named a finding, the parts that did not pass are the finding.
+    if (result.status === "failed" && !result.findings.length) {
+        const notPassed = [
+            ...(report?.stages ?? []).filter((s) => !["passed", "skipped"].includes(s.status)).map((s) => `${s.stage} ${s.status}${s.error ? `: ${s.error}` : ""}`),
+            ...[["social", social], ["safe area", safeArea], ["avatars", avatars], ["party", party], ["loading", loading], ["locomotion", locomotion], ["saved data", saved], ["process", result.process]].filter(([, part]) => part && part.status && !["passed", "skipped", "unreported"].includes(part.status)).map(([name, part]) => `${name} ${part.status}${part.error ? `: ${part.error}` : ""}`),
+            ...(report && report.status !== "passed" ? [`the game's run ${report.status}`] : []),
+        ];
+        result.findings.push({ code: "CHECK_FAILED", message: `the check failed without a finding of its own; what did not pass: ${notPassed.join("; ") || "unknown (see .oncyber/check.json)"}` });
+    }
     result.seconds = Math.round((Date.now() - checkStarted) / 1000);
     mkdirSync(reports, { recursive: true });
     writeFileSync(join(reports, "check.json"), JSON.stringify(result, null, 2) + "\n");

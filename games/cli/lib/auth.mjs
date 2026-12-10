@@ -488,3 +488,73 @@ export async function finishCodeLogin({
     rmSync(pending, { force: true });
     return { userId, path };
 }
+
+/** How long `login --code`, run again, waits for the person's approval. */
+export const APPROVAL_WAIT_MS = 100 * 1000;
+
+/**
+ * The sign-in started here by link, finished once the person approved it on
+ * the page: no code carried back. Asks the site every few seconds, for at
+ * most `timeoutMs` (under the two minutes an agent's shell commonly allows).
+ * Returns `{ userId, path }`, or null when it is not approved yet.
+ */
+export async function waitForApproval({
+    site,
+    rpc,
+    pending = pendingLoginPath(),
+    path = credentialsPath(),
+    timeoutMs = APPROVAL_WAIT_MS,
+    intervalMs = 3000,
+    now = Date.now,
+    sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+    again = "npx oncyber login",
+}) {
+    let saved = null;
+    try {
+        saved = JSON.parse(readFileSync(pending, "utf8"));
+    } catch {
+        // None started: said below.
+    }
+    const found = pendingCodeLogin(saved, site, now(), again);
+    if (found.error) throw new Error(found.error);
+    const until = now() + timeoutMs;
+    for (;;) {
+        const answer = await rpc("cli", "claim", { verifier: found.verifier });
+        if (answer && answer.pending === false && answer.token) {
+            saveCredentials(
+                { token: answer.token, userId: answer.userId, baseUrl: site },
+                path
+            );
+            rmSync(pending, { force: true });
+            return { userId: answer.userId, path };
+        }
+        if (now() + intervalMs > until) return null;
+        await sleep(intervalMs);
+    }
+}
+
+/** The sign-in by link started here for `site`, if one is waiting. */
+export function waitingLogin(
+    site,
+    pending = pendingLoginPath(),
+    now = Date.now()
+) {
+    try {
+        const saved = JSON.parse(readFileSync(pending, "utf8"));
+        const found = pendingCodeLogin(saved, site, now);
+        return found.error
+            ? null
+            : { link: codeLoginLink(site, challengeOf(found.verifier)) };
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * No browser here to open: a cloud machine, a container, SSH or CI. Plain
+ * `login` then signs in by link, as `login --code` does.
+ */
+export function noBrowserHere(env = process.env, os = platform()) {
+    if (env.SSH_CONNECTION || env.SSH_TTY || env.CI) return true;
+    return os === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY;
+}

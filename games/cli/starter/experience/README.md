@@ -15,7 +15,7 @@ npx oncyber check      # every check a published experience is held to; done is 
 npx oncyber check --only party   # one stage again after a fix, in seconds
 npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the link
-npx oncyber live --note "what changed"   # live drafts into your open ?live page (a development or preview site)
+npx oncyber live --once --note "what changed"   # live drafts into your open ?live page (a development or preview site)
 ```
 
 Live drafts work on a development server or a preview site (`--site local`,

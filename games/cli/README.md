@@ -16,7 +16,7 @@ the command's half.
 npx oncyber@latest new my-game --name "My Game"   # or: npm install -g oncyber
 ```
 
-This guide needs oncyber 0.1.1 or newer (`npx oncyber --version`): older
+This guide needs oncyber 0.2.0 or newer (`npx oncyber --version`): older
 versions have no `--experience`, no models kit and no models docs.
 
 A new game names this package as a dev dependency, so inside a game's
@@ -51,7 +51,7 @@ npx oncyber check                # builds, then the repository's pnpm games:chec
 npx oncyber check --only party   # one stage alone, in seconds, to try a fix
 npx oncyber login                # opens the browser; --code where none can reach you
 npx oncyber publish              # build, check, upload; prints the game's link
-npx oncyber live --note "faster lanterns"   # drafts into your open ?live page (a development or preview site)
+npx oncyber live --once --note "faster lanterns"   # drafts into your open ?live page (a development or preview site)
 npx oncyber games                # what this account has published
 npx oncyber health               # how it starts and runs for real visitors, by device
 npx oncyber link my-game sky-run # also at /sky-run, when the name is free

@@ -10,6 +10,22 @@ const mockSnap = (path: string) => ({
 jest.mock("@utils/firebaseAdmin", () => ({
     db: {
         collection: (name: string) => ({
+            where: (field: string, _op: string, value: unknown) => ({
+                limit: () => ({
+                    get: async () => ({
+                        docs: [...mockDocs.entries()]
+                            .filter(
+                                ([path, data]) =>
+                                    path.startsWith(`${name}/`) &&
+                                    data[field] === value
+                            )
+                            .map(([path, data]) => ({
+                                ref: { path },
+                                data: () => data,
+                            })),
+                    }),
+                }),
+            }),
             doc: (id: string) => ({
                 path: `${name}/${id}`,
                 set: async (data: Record<string, any>) =>
@@ -31,6 +47,7 @@ jest.mock("@utils/firebaseAdmin", () => ({
 import jwt from "jsonwebtoken";
 import { authorize, CODE_TTL_MS } from "./authorize";
 import { exchange } from "./exchange";
+import { claim } from "./claim";
 
 const mint = (userId: string, input: object = {}) =>
     (authorize as any).call({ userId }, input) as Promise<{ code: string }>;
@@ -82,5 +99,23 @@ describe("signing a terminal in", () => {
             createdAt: Date.now() - CODE_TTL_MS - 1,
         });
         await expect(trade({ code, verifier })).rejects.toThrow(/expired/);
+    });
+});
+
+describe("a sign-in by link, finished without the code", () => {
+    const ask = (verifier: string) => (claim as any).call({}, { verifier });
+
+    test("waits until the person approves, then answers the terminal that asked, once", async () => {
+        const verifier = secret();
+        expect(await ask(verifier)).toEqual({ pending: true });
+        await mint("acc-1", { challenge: challengeOf(verifier) });
+        // Someone else's secret gets nothing.
+        expect(await ask(secret())).toEqual({ pending: true });
+        const answer = await ask(verifier);
+        expect(answer).toMatchObject({ pending: false, userId: "acc-1" });
+        expect(jwt.verify(answer.token, "test-secret")).toMatchObject({
+            user: "acc-1",
+        });
+        expect(await ask(verifier)).toEqual({ pending: true });
     });
 });

@@ -62,15 +62,19 @@ rewrites both.
     refused with the field that is wrong. Copy an item of the same type
     from the file and change it.
 -   **`info`**: `headline` (its name), `description`, the sky and light in
-    `roomParameters`. Only the space's owner may change info, and the
+    `roomParameters`. Only the space's owner may change info (an editor's
+    push that changes it is refused whole: leave info as pulled), and the
     site keeps a few fields for itself (its link, its room, its pictures):
     a push says so and leaves them out.
 
+A push the site refuses says why and writes nothing; the file keeps your
+change to fix and push again.
+
 ## Its world script
 
-One script to a space. It runs in a sandbox beside the space, for every
-visitor, and changes the space only through what it is given: it cannot
-fetch, read the page or reach the visitor's account.
+One script to a space. It runs for every visitor, in a sandbox beside the
+space: it has no network, no page and no visitor's account, and changes the
+space only through what it is given (`world script reference` lists it).
 
 ```sh
 npx oncyber world script reference     # everything a script may use: read it first

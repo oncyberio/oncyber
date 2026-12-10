@@ -45,12 +45,26 @@ const ANY_BOT =
 // Heavy catalog pages — no bot (incl. AI assistants) needs these.
 const CATALOG = /^\/(templates|marketplace)(\/|$)/i;
 
+// Where an agent starts (/llms.txt): said on every refusal, so a tool that
+// was turned away from a page still finds the way in.
+const AGENT_LINK = '</llms.txt>; rel="alternate"; type="text/plain"';
+
 function deny() {
-    return new NextResponse("Automated access is not allowed.", {
-        status: 403,
-        headers: { "cache-control": "no-store" },
-    });
+    return new NextResponse(
+        "Automated access to this page is not allowed. AI agents and tools: start at /llms.txt (plain text), which links every doc as Markdown.",
+        {
+            status: 403,
+            headers: { "cache-control": "no-store", link: AGENT_LINK },
+        }
+    );
 }
+
+/**
+ * Pages an agent reads to learn what Oncyber is and how to publish on it:
+ * light, cached, and the first place a tool such as curl, a Python client
+ * or a headless browser goes. The tool rule below leaves them open.
+ */
+const AGENT_PAGES = /^\/(?:(?:ja\/)?(?:about|docs(?:\/[\w-]+)?)?)$/i;
 
 /**
  * A request to the world host (features/worlds): sent to the site when a
@@ -123,7 +137,7 @@ export function middleware(req: NextRequest) {
 
     // 3. Generic scraping tools: block on pages, but leave /api open so legit
     //    server-to-server / webhook callers keep working.
-    if (!isApi && TOOL.test(ua)) {
+    if (!isApi && !AGENT_PAGES.test(path) && TOOL.test(ua)) {
         return deny();
     }
 

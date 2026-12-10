@@ -138,15 +138,13 @@ test("login --code prints the command that finishes it, flag included", async ()
     const started = await run(["login", "--code"], { cwd: game });
     assert.equal(started.code, 0);
     assert.match(started.text, /https:\/\/example\.test\/cli-auth\?challenge=/);
-    assert.match(started.text, /\n {2}npx oncyber login --code <code>\n/);
+    assert.match(started.text, /run `npx oncyber login --code` again/);
+    assert.match(started.text, /`npx oncyber login --code <code>` takes it/);
     const flagged = await run(["login", "--code", "--site", "local"], {
         cwd: game,
     });
     assert.match(flagged.text, /http:\/\/localhost:13000\/cli-auth/);
-    assert.match(
-        flagged.text,
-        /\n {2}npx oncyber login --site local --code <code>\n/
-    );
+    assert.match(flagged.text, /`npx oncyber login --site local --code`/);
     // A code for the sign-in started on another site: said, both ways out.
     const wrong = await run(["login", "--code", "abc"], { cwd: game });
     assert.equal(wrong.code, 1);
@@ -506,4 +504,48 @@ test("world: a space is found by its link, pulled to a file, and a slip is answe
     } finally {
         server.close();
     }
+});
+
+test("login --code, run again: finishes once the person approved, with no code carried back", async () => {
+    const { createServer } = await import("node:http");
+    let approved = false;
+    const server = createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+            const { method } = JSON.parse(body);
+            res.setHeader("Content-Type", "application/json");
+            res.end(
+                JSON.stringify({
+                    type: "Success",
+                    value:
+                        method === "claim" && approved
+                            ? { pending: false, token: "t-1", userId: "acc-9" }
+                            : { pending: true },
+                })
+            );
+        });
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    const site = `http://127.0.0.1:${server.address().port}`;
+    try {
+        rmSync(join(home, ".oncyber"), { recursive: true, force: true });
+        const first = await run(["login", "--code", "--site", site]);
+        assert.equal(first.code, 0);
+        assert.match(first.text, /cli-auth\?challenge=/);
+        approved = true;
+        const second = await run(["login", "--code", "--site", site]);
+        assert.equal(second.code, 0, second.error);
+        assert.match(second.text, /Signed in to .* as acc-9/);
+        assert.ok(savedSites().includes(site));
+    } finally {
+        server.close();
+    }
+});
+
+test("plain login signs in by link where no browser can be opened", async () => {
+    const game = gameFolder("https://example.test");
+    const started = await run(["login"], { cwd: game, env: { CI: "1" } });
+    assert.equal(started.code, 0);
+    assert.match(started.text, /https:\/\/example\.test\/cli-auth\?challenge=/);
 });

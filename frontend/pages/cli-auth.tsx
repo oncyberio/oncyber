@@ -180,8 +180,8 @@ export default function CliAuth() {
         screen = (
             <Screen
                 eyebrow="oncyber login"
-                title="Give this code to your terminal."
-                lead="Paste it where you started signing in: your terminal, or the coding agent that gave you this link. It works once, in the next five minutes."
+                title="Approved. You can close this tab."
+                lead="Your terminal or coding agent signs in by itself now; nothing to paste. Only if it asks you for a code, give it this one: it works once, in the next five minutes."
             >
                 <Command data-cli-code>{code}</Command>
                 <Actions>

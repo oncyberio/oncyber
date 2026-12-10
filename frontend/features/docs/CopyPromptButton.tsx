@@ -49,12 +49,12 @@ export function contributePrompt(origin: string) {
  */
 export function publishPrompt(origin: string) {
     return [
-        "I want my AI agent to work on Oncyber, where people visit 3D places as their own avatars, with their friends, voice and chat.",
-        `Read ${origin}/games/llms.txt first. Then, with what is in this folder and what I say below:`,
-        '- If I made a 3D experience, follow its section "Bring an experience you already made": read my project, ask me the few choices it lists (avatars, walking, who is together, my interface, my own multiplayer),',
-        "  move my work into an Oncyber starter without losing what makes it mine, run `npx oncyber check` until it passes, then publish it with `npx oncyber publish` and give me the link.",
-        '- If I want to change a space I already have on Oncyber (its artworks, its layout, or a game or moving things on top of it), follow its section "Change a space you already have".',
-        "- If there is nothing here yet, start with `npx oncyber new <id> --experience` and build what I describe.",
+        "I want you to put my work on Oncyber, where people visit 3D places as their own avatars, with their friends, voice and chat.",
+        `Read ${origin}/llms.txt, then ${origin}/games/llms.txt, and do every step yourself: I won't type anything in a terminal. My only step is approving the sign-in when you give me the page or link.`,
+        "With what is in this folder and what I say below:",
+        '- If I made a 3D experience or game, follow "Bring an experience you already made": read my project, ask me once the few choices it lists (avatars, walking, who is together, my interface, my own multiplayer), move my work into an Oncyber starter without losing what makes it mine, run `npx oncyber check` until it passes, then publish it with `npx oncyber publish` and give me the link.',
+        '- If I want to change a space I already have on Oncyber (its artworks, its layout, or a game or moving things on top of it), follow "Change a space you already have".',
+        "- If there is nothing here yet, make what I describe: `npx oncyber new <id> --experience` for a place to be in, `npx oncyber new <id>` for a game with rounds.",
         "",
         "What I want:",
         "",

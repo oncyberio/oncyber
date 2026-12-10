@@ -2,7 +2,7 @@
 
 /** What `--site` says on every command that talks to a site. */
 const SITE_HELP =
-    "the site this command talks to: beta, oncyber, local or a URL (default: the game's package.json, then the last sign-in)";
+    "the site this command talks to: oncyber, local or a URL (default: the game's package.json, then the last sign-in)";
 
 /**
  * Each command: its arguments, the flags it takes (true = with a value),
@@ -400,11 +400,11 @@ command does and what each of its flags is for.
 The site a command talks to is, first of: --site <url|name>;
 ONCYBER_BASE_URL; "oncyber": { "site": ... } in the game's package.json
 (\`oncyber new\` writes "oncyber"); the site of the last
-sign-in; https://oncyber.io. Names: beta, oncyber, local. Each site keeps
+sign-in; https://oncyber.io. Names: oncyber, local. Each site keeps
 its own login.
 
 Environment:
-  ONCYBER_BASE_URL        the site: a URL, or beta, oncyber or local
+  ONCYBER_BASE_URL        the site: a URL, or oncyber or local
   ONCYBER_SESSION_TOKEN   a session token, used in place of a saved login
   GAMES_CHECK_TIMEOUT_S   how long the check waits for the game (default 180;
                           set 600 or more on a machine with no GPU)

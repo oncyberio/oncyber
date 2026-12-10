@@ -20,7 +20,7 @@ change the code and run `npx oncyber publish` again.
 
 ```sh
 npx oncyber publish                 # once: drafts are of a published game
-npx oncyber live --note "what changed"
+npx oncyber live --once --note "what changed"
 ```
 
 Then open `https://<the site>/games/<id>?live`, signed in as the same

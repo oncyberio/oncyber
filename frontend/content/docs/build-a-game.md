@@ -15,8 +15,20 @@ order: 5.5
 > Oncyber (its artworks, its layout, a game on top of it), read "Change a
 > space you already have".
 
-Read this page, then `docs/games/good-game.md` (the rules and the checks).
-Open the page for an area only when you use that area. A page named
+Read only what the task needs. Bringing a project the person already made:
+"From an empty folder to a link", then "Bring an experience you already
+made". Making one from nothing: "From an empty folder to a link", then the
+section for what you make. Changing a space: "Change a space you already
+have", nothing else. `docs/games/good-game.md` holds the rules behind each
+check finding: open it when the check names one. Open the page for an area
+only when you use that area.
+
+Do every step yourself: the person you work for types nothing in a
+terminal. Their one step is approving the sign-in on the page
+`npx oncyber login` gives (they click Authorize; nothing to copy back).
+Some commands run long: the check and publish take 1 to 3 minutes (up to
+10 on a machine with no GPU), so give them a long timeout or run them in
+the background and read `.oncyber/check.json` when they end. A page named
 `docs/games/<name>.md` here is `npx oncyber docs <name>` in a terminal, and
 https://github.com/oncyberio/oncyber/blob/main/docs/games/<name>.md on the
 web.
@@ -28,13 +40,13 @@ checks, publishes and live-edits an experience on your machine or in a
 cloud sandbox. Run every command in the experience's folder, as written:
 
 ```sh
-npx oncyber --version               # needs oncyber 0.1.1 or newer
+npx oncyber --version               # needs oncyber 0.2.0 or newer
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber dev                     # it alone, on a local port
 npx oncyber check                   # builds, then checks it in a real browser; done is exit 0
-npx oncyber login                   # once; --code where no browser can reach you
+npx oncyber login                   # once: the person clicks Authorize (see 3. below)
 npx oncyber publish                 # build, check, upload: prints its link on oncyber.io
 npx oncyber live --once --note "what changed"   # into your open page, no reload (a development or preview site only)
 ```
@@ -55,13 +67,18 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    letter or a digit).
 2. **Check.** `npx oncyber check` takes a minute or two and names each
    stage as it ends. Findings come last, each with what to change. After a
-   fix, `npx oncyber check --only <stage>` reruns that stage in seconds;
+   fix, `npx oncyber check --only <stage>` reruns that stage (about half a
+   minute, the build and the first stages included);
    done is still the whole check exiting 0. On a machine with no GPU set
    `GAMES_CHECK_TIMEOUT_S=600`; on a small one `GAMES_CHECK_JOBS=1`.
-3. **Publish.** `npx oncyber login` once (an agent the person's browser
-   cannot reach runs `npx oncyber login --code`, hands the person the link
-   it prints, and runs `npx oncyber login --code <code>` with the code they
-   bring back). Then `npx oncyber publish` prints the link,
+3. **Publish.** Sign in once. Where the command can open the person's
+   browser, `npx oncyber login` does, waits while they click Authorize,
+   and is done. Where it cannot (a cloud machine, SSH, CI, or a shell
+   with a time limit), it prints a link and returns at once: give the
+   person the link, say approving is all they do, then run
+   `npx oncyber login --code`, which finishes by itself once they have
+   approved (it waits up to 100 s each time; run it again if it says
+   "not approved yet"). Then `npx oncyber publish` prints the link,
    `https://oncyber.io/games/<id>`. A new experience is a **draft**: it runs
    at its link with everything below, it shows under the owner's
    "My games" marked Draft, and nobody else is shown it. Oncyber's staff
@@ -85,7 +102,7 @@ from six sides with its size and triangles (code cannot be seen, so look);
 `npx oncyber link <id> <slug>` adds `oncyber.io/<slug>`;
 `npx oncyber unpublish <id>` takes it down. Each command talks to the site
 the experience's `package.json` names (`"oncyber": { "site": "oncyber" }`);
-`--site <oncyber|beta|local|URL>` on one command says otherwise, and each
+`--site <oncyber|local|URL>` on one command says otherwise, and each
 site keeps its own sign-in.
 
 ## What Oncyber does, and what you write
@@ -245,10 +262,13 @@ keep everything that makes it theirs.
       shows.
     - **The name, a one-line tagline and a short description**, if the
       project doesn't say.
-   Then go on with the answers; don't stop again for small choices.
+   Then go on with the answers; don't stop again for small choices. If no
+   answer can come (you run unattended), take the defaults above and say
+   which you took when you give them the link.
 3. **Make the starter beside their project**: in the folder above
    theirs, `npx oncyber new <id> --experience` (or without the flag for
-   a game), then copy their files into `<id>/public/` (models in
+   a game). The id is usually their folder's name, which is taken there:
+   make it in another folder, or pick another id. Then copy their files into `<id>/public/` (models in
    `public/models/`) and `npx oncyber look` each model there, to see it
    is what they call it. Then move their code in:
     - Their scene setup goes in `prepare()` (or `src/world.js`); make the
@@ -270,13 +290,21 @@ keep everything that makes it theirs.
       (`createFigure` in `src/world.js`). Tell them their camera is now
       the lobby's. With their own avatars or controls, keep theirs and
       drop the starter's.
+    - Where visitors arrive (the spawn in `src/game.js`) needs about 6 m
+      of clear, flat ground straight ahead: the check walks the lobby's
+      walk from there and compares the distance.
+    - A silent place is fine: take `audio` out of `game.json`'s
+      capabilities and `connectGameAudio` out of `src/host.js` (with
+      `src/sound.js`); the check then skips its sound stage.
     - Drop what the starter has that their place doesn't (the rooftop's
       golden-hour sign and its Cinzel typeface: the host's font import,
-      its credit and its licence file).
+      its credit and its licence file), and rewrite its `README.md`.
 4. **Rewrite `BRIEF.md`** to say what it is, then make `bot.json` and
    `scenario.json` walk or play it, and run `npx oncyber check` until it
-   exits 0. Then `npx oncyber login` and `npx oncyber publish`, and give
-   the person the link.
+   exits 0. Open `.check/in-page.png` and `.check/in-page-phone.png`: the
+   place as visitors see it, inside Oncyber's page, with its header and
+   dock on top. Then sign in and `npx oncyber publish` (step 3 of "From an
+   empty folder to a link"), and give the person the link it prints.
 
 ## Change a space you already have
 
@@ -659,7 +687,7 @@ call `connectLive(session)` in the host, as the starter does. Live drafts
 work on a development server or a preview site (`--site local`, or the
 preview's URL), never on oncyber.io: there, publish again. On such a site,
 once the game is published there, open `<site>/games/<id>?live` signed in
-as its owner and run `npx oncyber live --note "<what changed>"`: each
+as its owner and run `npx oncyber live --once --note "<what changed>"`: each
 saved version is swapped into that page without reloading, and the page
 shows the note and the changed files to whoever is watching.
 

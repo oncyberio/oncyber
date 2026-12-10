@@ -320,6 +320,19 @@ const nextConfig = {
             });
         }
 
+        // Where an AI agent starts, said on every page's answer, so a client
+        // that reads only headers (or a HEAD request) finds it.
+        for (const source of ["/", "/about", "/docs/:path*"])
+            headers.push({
+                source,
+                headers: [
+                    {
+                        key: "Link",
+                        value: '</llms.txt>; rel="alternate"; type="text/plain"',
+                    },
+                ],
+            });
+
         // Internal tools and sign-in helpers stay out of search results.
         for (const source of [
             "/dev/:path*",
@@ -486,6 +499,7 @@ const nextConfig = {
         // Docs as plain text for agents (see features/docs/content.ts).
         const docsRewrites = [
             { source: "/llms.txt", destination: "/api/docs/llms" },
+            { source: "/.well-known/llms.txt", destination: "/api/docs/llms" },
             {
                 source: "/llms-full.txt",
                 destination: "/api/docs/llms?full=1",

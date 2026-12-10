@@ -38,6 +38,25 @@ export function explain(message, { status, method, site, gate }) {
             message:
                 "the site did not accept the login (it may have expired). Run `npx oncyber login` again for this site",
         };
+    // A space's procedures (`oncyber world`): not about games at all.
+    if (/^(exhibit|worldScripts)\./.test(method ?? "")) {
+        if (status === 404 || /invalid method|^not found\.?$/i.test(text))
+            return {
+                code: "WORLD_UNSUPPORTED",
+                message: `${
+                    site ?? "this site"
+                } runs an older Oncyber without ${method}; changing a space from the terminal works on oncyber.io`,
+            };
+        if (/forbidden|get out of here/i.test(text))
+            return {
+                code: "NOT_YOURS",
+                message: `${method} was refused: ${
+                    text.replace(/^forbidden:?\s*/i, "") ||
+                    "this account is not the space's owner or one of its editors"
+                }`,
+            };
+        return { code: "REFUSED", message: `${method} was refused: ${text}` };
+    }
     if (
         status === 404 ||
         /^not found\.?$/i.test(text) ||
@@ -52,7 +71,11 @@ export function explain(message, { status, method, site, gate }) {
                 status === 404 || /^not found\.?$|invalid method/i.test(text)
                     ? ""
                     : ` (${text})`
-            }. Games are published to oncyber.io: \`--site oncyber\` on this command (sign in there first: \`npx oncyber login --site oncyber\`), or "oncyber": { "site": "oncyber" } in the game's package.json so every command in its folder goes there`,
+            }. ${
+                /^https:\/\/(www\.)?oncyber\.(io|com)$/.test(site ?? "")
+                    ? "It does not publish games yet; nothing was sent"
+                    : 'Games are published to oncyber.io: `--site oncyber` on this command (sign in there first: `npx oncyber login --site oncyber`), or "oncyber": { "site": "oncyber" } in the game\'s package.json so every command in its folder goes there'
+            }`,
         };
     if (/is not a game this account has published/i.test(text))
         return {
@@ -96,7 +119,7 @@ export function createSite({
             throw new SiteError(
                 `cannot reach ${baseUrl}: ${
                     error?.cause?.message ?? error?.message ?? error
-                }. \`--site <url|beta|oncyber|local>\` chooses the site`,
+                }. \`--site <url|oncyber|local>\` chooses the site`,
                 { code: "UNREACHABLE" }
             );
         }

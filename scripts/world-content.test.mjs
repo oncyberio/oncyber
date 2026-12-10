@@ -54,7 +54,7 @@ test("pull, change, push: only the change goes, then the file is pulled again", 
         if (method === "update") {
             for (const patch of params.patches)
                 space[patch.path[0]][patch.path[1]] = patch.value;
-            return {};
+            return { success: true };
         }
     };
     const io = { ...files(), log: () => {} };
@@ -93,4 +93,28 @@ test("a push with no pull says to pull first", async () => {
         }),
         /npx oncyber world pull s1/
     );
+});
+
+test("a push the site refuses says so and keeps the file as changed", async () => {
+    const space = {
+        id: "s1",
+        info: {},
+        artworks: { a: { x: 0 } },
+        kitbash: {},
+    };
+    const rpc = async (method) =>
+        method === "get"
+            ? structuredClone(space)
+            : { success: false, error: "Get out of here" };
+    const io = { ...files(), log: () => {} };
+    await contentCommand(["pull", "s1"], rpc, io);
+    io.disk.set(
+        "s1.world.json",
+        JSON.stringify({ ...space, artworks: { a: { x: 9 } } })
+    );
+    await assert.rejects(
+        contentCommand(["push", "s1"], rpc, io),
+        /refused the push, nothing was written: this account is not the space's owner/
+    );
+    assert.equal(JSON.parse(io.disk.get("s1.world.json")).artworks.a.x, 9);
 });

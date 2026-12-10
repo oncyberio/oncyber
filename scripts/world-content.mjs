@@ -115,9 +115,9 @@ export async function contentCommand(args, rpc, io = {}) {
             } kitbash items.`
         );
         say(
-            `Change ${file}, then \`${again} push ${id}\`. Leave ${contentBase(
-                file
-            )} alone: push compares with it.`
+            `Change ${file}, then \`${again} push ${id}${
+                third ? ` ${third}` : ""
+            }\`. Leave ${contentBase(file)} alone: push compares with it.`
         );
         return;
     }
@@ -150,7 +150,17 @@ export async function contentCommand(args, rpc, io = {}) {
             });
             say(`Snapshot first: ${snap.id}`);
         }
-        await rpc("update", { id, patches });
+        const answer = await rpc("update", { id, patches });
+        // The site answers a refusal as a result, not an error: nothing
+        // was written, and the file keeps the change to try again.
+        if (answer?.success !== true)
+            throw new Error(
+                `${id} refused the push, nothing was written: ${
+                    answer?.error === "Get out of here"
+                        ? "this account is not the space's owner or one of its editors"
+                        : answer?.error || "no answer"
+                }. ${file} still has your change.`
+            );
         say(
             `Pushed ${patches.length} change${
                 patches.length === 1 ? "" : "s"

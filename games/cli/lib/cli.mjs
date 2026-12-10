@@ -23,6 +23,10 @@ import {
     siteName,
     startCodeLogin,
     siteToKeep,
+    APPROVAL_WAIT_MS,
+    noBrowserHere,
+    waitForApproval,
+    waitingLogin,
 } from "./auth.mjs";
 import { OUTSIDE_NOTE, readTopic, topicList } from "./docs.mjs";
 import { pathToFileURL } from "node:url";
@@ -235,18 +239,59 @@ The game's package.json names the site these talk to ("oncyber": { "site":
         const again = loginCommand(context);
         // `login <code>` is `login --code <code>`: the code is what matters.
         if (code !== undefined) flags.code = true;
+        // No browser to open here (a cloud machine, SSH, CI): by link.
+        if (!flags.code && code === undefined && noBrowserHere(context.env))
+            flags.code = true;
+        const anonymous = (service, method, input) =>
+            connection.rpc(service, method, input, { auth: false });
         if (flags.code && code === undefined) {
+            // Run again after the link was given: wait for the approval.
+            const waiting = waitingLogin(connection.baseUrl);
+            if (waiting) {
+                let done = null;
+                try {
+                    done = await waitForApproval({
+                        site: connection.baseUrl,
+                        rpc: anonymous,
+                        again,
+                    });
+                } catch (error) {
+                    // A site from before this way of signing in.
+                    if (
+                        !/invalid method|no such|404/i.test(
+                            String(error?.message)
+                        )
+                    )
+                        throw error;
+                }
+                if (done) {
+                    console.log(
+                        `Signed in to ${connection.baseUrl} as ${done.userId}. Saved to ${done.path}.`
+                    );
+                    return;
+                }
+                console.log(`Not approved yet. The link, again (it waits a day):
+
+  ${waiting.link}
+
+Once the person has approved it, run \`${again} --code\` again; it waits
+up to ${Math.round(
+                    APPROVAL_WAIT_MS / 1000
+                )} s each time. (Or they give you the code the page shows:
+\`${again} --code <code>\`.)`);
+                return 3;
+            }
             const link = startCodeLogin({ site: connection.baseUrl });
             console.log(`Open this link, sign in and approve (it waits a day):
 
   ${link}
 
-The page shows a code. Then run:
+Then run \`${again} --code\` again: it finishes by itself once the link is
+approved (it waits up to ${Math.round(APPROVAL_WAIT_MS / 1000)} s each time).
 
-  ${again} --code <code>
-
-An agent: give the link to your person and ask them for the code. The code
-is only good on this machine, so it is safe to paste in a chat.`);
+An agent: give the link to your person, and say that approving is all they
+do. Then run that command. If they hand you the code the page shows instead,
+\`${again} --code <code>\` takes it.`);
             return;
         }
         const signedIn = ({ userId, path }) =>
@@ -262,10 +307,7 @@ is only good on this machine, so it is safe to paste in a chat.`);
                 await finishCodeLogin({
                     site: connection.baseUrl,
                     code,
-                    rpc: (service, method, input) =>
-                        connection.rpc(service, method, input, {
-                            auth: false,
-                        }),
+                    rpc: anonymous,
                     again,
                 })
             );
