@@ -21,8 +21,8 @@ export const DEFAULT_BASE_URL = "https://oncyber.io";
 
 /**
  * Sites known by name, for `--site <name>` or ONCYBER_BASE_URL=<name>.
- * During the games beta, games are published to the games preview, not to
- * oncyber.io, which shows no games yet.
+ * Games are published to oncyber.io; `beta` is the games preview, for
+ * trying the SDK ahead of it.
  */
 export const NAMED_SITES = {
     beta: "https://oncyber-git-games-dev-oncyber.vercel.app",
@@ -30,7 +30,7 @@ export const NAMED_SITES = {
     local: "http://localhost:13000",
 };
 
-/** Where games are published during the beta (NAMED_SITES.beta). */
+/** The games preview (NAMED_SITES.beta). */
 export const BETA_SITE = NAMED_SITES.beta;
 
 /** A site named or written out, as its origin; `what` names it in an error. */
@@ -73,7 +73,7 @@ export const siteName = (site) =>
     Object.keys(NAMED_SITES).find((name) => NAMED_SITES[name] === site) ?? site;
 
 /**
- * The site a game's own package.json names: `"oncyber": { "site": "beta" }`
+ * The site a game's own package.json names: `"oncyber": { "site": "oncyber" }`
  * (a name or a URL), or null. `oncyber new` writes it, so every command run
  * in the game's folder talks to the same site with no flag.
  */

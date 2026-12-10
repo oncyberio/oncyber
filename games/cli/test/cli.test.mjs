@@ -59,13 +59,13 @@ function gameFolder(site) {
     return dir;
 }
 
-test("oncyber new: the game names the beta site, and the next steps need no flag", async () => {
+test("oncyber new: the game names oncyber.io, and the next steps need no flag", async () => {
     const made = await run(["new", "sky-run", "--name", "Sky Run"]);
     assert.equal(made.code, 0);
     const pkg = JSON.parse(
         readFileSync(join(home, "sky-run", "package.json"), "utf8")
     );
-    assert.deepEqual(pkg.oncyber, { id: "sky-run", site: "beta" });
+    assert.deepEqual(pkg.oncyber, { id: "sky-run", site: "oncyber" });
     // Every step is a command that runs as written, in order.
     for (const step of [
         "cd sky-run && npm install",
@@ -77,8 +77,8 @@ test("oncyber new: the game names the beta site, and the next steps need no flag
         "npx oncyber live ",
     ])
         assert.ok(made.text.includes(step), step);
-    assert.doesNotMatch(made.text, /--site beta/);
-    assert.match(made.text, /"oncyber": \{ "site":\s+"beta" \}/);
+    assert.doesNotMatch(made.text, /--site oncyber/);
+    assert.match(made.text, /"oncyber": \{ "site":\s+"oncyber" \}/);
     // Nothing is suggested bare: `oncyber` is not on the path after npx.
     assert.doesNotMatch(made.text, /(?<!npx )oncyber (check|login|publish)/);
 });

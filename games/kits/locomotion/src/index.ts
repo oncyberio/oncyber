@@ -36,6 +36,7 @@ export {
     createFollowCamera,
     dragLook,
     lobbyFov,
+    phoneView,
     turnLook,
     updateCamera,
     wheelLook,

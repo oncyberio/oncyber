@@ -24,13 +24,19 @@ import {
     cameraPose,
     createWalker,
     exposeLocomotionProbe,
+    phoneView,
 } from "@oncyber/kit-locomotion";
 
 const HEIGHT = 1.75; // the avatar's height in this game's units
 // 1. On arrival: the lobby's last frame, in this game's space.
 //    `view` is the page bridge's `arrival` view or enter()'s continuity;
 //    null (a direct visit) gives the lobby's follow camera.
-const arrived = arrival(view, { at: spawn, facing: 0, avatarHeight: HEIGHT });
+const arrived = arrival(view, {
+    at: spawn,
+    facing: 0,
+    avatarHeight: HEIGHT,
+    phone: phoneView(), // the camera settles 30% closer on a phone, as the lobby's
+});
 const walker = createWalker(
     { ...spawn, rotation: arrived.avatarRotation },
     { scale: arrived.scale, constrain: (s) => keepInsideWalls(s) }

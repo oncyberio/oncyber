@@ -21,10 +21,9 @@ import { idProblem } from "./project.mjs";
 export const STARTER_ID = /^[a-z][a-z0-9-]{2,31}$/;
 /**
  * The site a new game's commands talk to, written into its package.json
- * (auth.mjs `projectSite`): the games beta, where games are published
- * until oncyber.io takes them.
+ * (auth.mjs `projectSite`): Oncyber itself.
  */
-export const STARTER_SITE = "beta";
+export const STARTER_SITE = "oncyber";
 const TEMPLATE_ID = "lantern-tag";
 const TEMPLATE_NAME = "Lantern Tag";
 

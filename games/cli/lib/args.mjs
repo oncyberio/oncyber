@@ -18,7 +18,7 @@ export const COMMANDS = {
         flags: { name: true, site: true },
         help: {
             name: "the title visitors read (default: the id)",
-            site: "the site the game's commands talk to, written into its package.json (default: beta, the games beta site)",
+            site: "the site the game's commands talk to, written into its package.json (default: oncyber, oncyber.io)",
         },
     },
     dev: {
@@ -375,7 +375,7 @@ command does and what each of its flags is for.
 
 The site a command talks to is, first of: --site <url|name>;
 ONCYBER_BASE_URL; "oncyber": { "site": ... } in the game's package.json
-(\`oncyber new\` writes "beta", the games beta site); the site of the last
+(\`oncyber new\` writes "oncyber"); the site of the last
 sign-in; https://oncyber.io. Names: beta, oncyber, local. Each site keeps
 its own login.
 

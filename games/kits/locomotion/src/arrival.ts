@@ -40,6 +40,9 @@ export interface ArrivalOptions {
     avatarFacing?: number;
     /** The avatar's height in the game's units. Defaults to 1.8 (metres). */
     avatarHeight?: number;
+    /** A phone: the camera settles 30% closer, as the lobby's
+     * (`phoneView()`). */
+    phone?: boolean;
 }
 
 export interface Arrival {
@@ -159,7 +162,11 @@ export function arrival(view: unknown, options: ArrivalOptions): Arrival {
             ? avatarFacing
             : number(options.facing, 0)
         : incoming + turn;
-    const camera = createFollowCamera({ yaw: facing, scale });
+    const camera = createFollowCamera({
+        yaw: facing,
+        scale,
+        phone: options.phone,
+    });
     if (!lobby) {
         const flat = Math.cos(CAMERA.pitch) * camera.distance;
         return {

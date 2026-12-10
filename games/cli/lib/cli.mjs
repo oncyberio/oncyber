@@ -161,7 +161,7 @@ const commands = {
   npx oncyber live      your drafts, live in your open game page
 The game's package.json names the site these talk to ("oncyber": { "site":
 "${site}" }${
-            site === STARTER_SITE ? ", the games beta" : ""
+            site === STARTER_SITE ? ", oncyber.io" : ""
         }), so none of them needs --site.`);
     },
     dev: ({ rest }, { cwd }) => npmRun(readProject(cwd), "dev", rest),

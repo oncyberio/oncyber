@@ -20,6 +20,8 @@ export interface FollowCamera {
     scale: number;
     /** From the look point to the camera, in game units. */
     distance: number;
+    /** The distance's factor for this device: 1, or CAMERA.phoneDistance. */
+    reach: number;
     /** The look point relative to the avatar's feet, in game units. */
     look: Point;
     /** Set by `arrival`: the field of view the lobby handed over, and how
@@ -34,23 +36,37 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const ease = (rate: number, dt: number) =>
     1 - Math.exp(-rate * clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1));
 
+/**
+ * Whether this is a phone or tablet, for `createFollowCamera({ phone })`:
+ * the lobby brings its camera closer there. A touch screen as the main
+ * pointer, as the page's own controls decide.
+ */
+export function phoneView(): boolean {
+    return (
+        typeof matchMedia === "function" &&
+        matchMedia("(pointer: coarse)").matches
+    );
+}
+
 /** The lobby's field of view for a view this many CSS pixels wide. */
 export const lobbyFov = (width: number) =>
     width < CAMERA.narrowWidth ? CAMERA.narrowFov : CAMERA.fov;
 
 /** The lobby's follow camera, looking along `yaw`. */
 export function createFollowCamera(
-    options: { yaw?: number; scale?: number } = {}
+    options: { yaw?: number; scale?: number; phone?: boolean } = {}
 ): FollowCamera {
     const scale = options.scale && options.scale > 0 ? options.scale : 1;
     const yaw = options.yaw || 0;
+    const reach = options.phone ? CAMERA.phoneDistance : 1;
     return {
         yaw,
         pitch: CAMERA.pitch,
         targetYaw: yaw,
         targetPitch: CAMERA.pitch,
         scale,
-        distance: CAMERA.distance * scale,
+        reach,
+        distance: CAMERA.distance * scale * reach,
         look: { x: 0, y: CAMERA.lookHeight * scale, z: 0 },
         fov: null,
         fovBlend: 0,
@@ -117,7 +133,7 @@ export function updateCamera(
     camera.pitch += (camera.targetPitch - camera.pitch) * k;
     if (!camera.settling) return;
     const s = ease(ARRIVAL.settleRate, seconds);
-    const distance = CAMERA.distance * camera.scale,
+    const distance = CAMERA.distance * camera.scale * (camera.reach ?? 1),
         height = CAMERA.lookHeight * camera.scale;
     camera.distance += (distance - camera.distance) * s;
     camera.look.x += -camera.look.x * s;

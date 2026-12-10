@@ -14,6 +14,7 @@ import {
     arrival,
     cameraPose,
     createFollowCamera,
+    phoneView,
     createJumpInput,
     createWalker,
     dragLook,
@@ -94,7 +95,11 @@ export default function createGame(context) {
         ktx = null,
         booted = false,
         trip = null,
-        follow = createFollowCamera({ yaw: FACING, scale: HEIGHT / 1.8 });
+        follow = createFollowCamera({
+            yaw: FACING,
+            scale: HEIGHT / 1.8,
+            phone: phoneView(),
+        });
     const player = new THREE.Group();
     const walker = createWalker(
         { ...SPAWN, rotation: FACING },
@@ -295,6 +300,7 @@ export default function createGame(context) {
             at: SPAWN,
             facing: FACING,
             avatarHeight: HEIGHT,
+            phone: phoneView(),
         });
         follow = arrived.camera;
         walker.scale = arrived.scale;
@@ -525,7 +531,11 @@ export default function createGame(context) {
         state.lift = 0;
         if (kit.arrival.phase !== "standing") kit.arrival.stage(null);
         kit.self.motion = {};
-        follow = createFollowCamera({ yaw: follow.yaw, scale: walker.scale });
+        follow = createFollowCamera({
+            yaw: follow.yaw,
+            scale: walker.scale,
+            phone: phoneView(),
+        });
         resize();
         placePlayer(walker.state);
         placeCamera();

@@ -32,10 +32,10 @@ npm install --save-dev playwright   # `npx playwright install chromium` only if 
 
 ## The loop
 
-Run it as `npx oncyber <command>` in the game's folder. During the games
-beta, games are published to the beta site, and a new game says so in its
-`package.json` (`"oncyber": { "site": "beta" }`), so the commands below
-need no `--site`.
+Run it as `npx oncyber <command>` in the game's folder. Games are published
+to oncyber.io, and a new game says so in its `package.json`
+(`"oncyber": { "site": "oncyber" }`), so the commands below need no
+`--site`.
 
 ```sh
 npx oncyber@latest new my-game --name "My Game"   # a working starter game in ./my-game
@@ -80,7 +80,7 @@ from a failed one.
 Commands that talk to a site (`login`, `publish`, `live`, `games`,
 `health`, `link`, `unpublish`) use the first of: `--site <beta|oncyber|local|URL>`
 on the command, `ONCYBER_BASE_URL`, the game's `package.json`
-(`"oncyber": { "site": "beta" }`), the site of the last sign-in, then
+(`"oncyber": { "site": "oncyber" }`), the site of the last sign-in, then
 `https://oncyber.io`. Each says which site it talks to. A message that
 tells you to sign in names the command with the same site, so it runs as
 written. Every command takes `--site`, so one written out of habit on
@@ -104,7 +104,7 @@ ignore it.
 my-game/
   BRIEF.md         what the game is; the check reads it
   game.json        the manifest
-  package.json     "oncyber": { "id": "my-game", "site": "beta" }: the id it
+  package.json     "oncyber": { "id": "my-game", "site": "oncyber" }: the id it
                    publishes under, and the site its commands talk to
   vite.config.js   export default oncyberGame()
   src/  test/  public/  scenario.json  bot.json

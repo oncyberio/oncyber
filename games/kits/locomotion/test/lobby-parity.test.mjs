@@ -216,6 +216,16 @@ test("camera constants match createLobbyScene.tsx", () => {
         [CAMERA.distance]
     );
     assert.deepEqual(
+        numbers(
+            read(
+                "frontend/components/_3DExhibit-v2/three/camera/phoneCameraDistance.ts"
+            ),
+            /PHONE_CAMERA_DISTANCE = ([\d.]+);/,
+            "the phone's camera distance"
+        ),
+        [CAMERA.phoneDistance]
+    );
+    assert.deepEqual(
         numbers(scene, /targetYaw -= dx \* ([\d.]+);/, "the drag yaw"),
         [CAMERA.dragYaw]
     );

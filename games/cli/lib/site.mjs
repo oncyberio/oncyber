@@ -52,7 +52,7 @@ export function explain(message, { status, method, site, gate }) {
                 status === 404 || /^not found\.?$|invalid method/i.test(text)
                     ? ""
                     : ` (${text})`
-            }. During the games beta, games are published to the beta site: add \`--site beta\` to this command (sign in there first: \`npx oncyber login --site beta\`), or put "oncyber": { "site": "beta" } in the game's package.json so every command in its folder goes there`,
+            }. Games are published to oncyber.io: \`--site oncyber\` on this command (sign in there first: \`npx oncyber login --site oncyber\`), or "oncyber": { "site": "oncyber" } in the game's package.json so every command in its folder goes there`,
         };
     if (/is not a game this account has published/i.test(text))
         return {

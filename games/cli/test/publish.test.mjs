@@ -232,7 +232,7 @@ test("publishing not enabled on this site, or not for this account", async () =>
             }),
             (error) =>
                 error.code === "PUBLISHING_OFF" &&
-                /does not take games.*--site beta/.test(error.message)
+                /does not take games.*--site oncyber/.test(error.message)
         );
         assert.equal(off.state.games.size, 0);
         await assert.rejects(

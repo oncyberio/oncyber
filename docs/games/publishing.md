@@ -14,9 +14,8 @@ publishes in place with `pnpm games:publish` ([releases.md](releases.md)).
 
 ## The loop
 
-During the games beta, games are published to the beta site, a preview of
-the `games-dev` branch; oncyber.io does not take games yet. A new game
-names that site in its `package.json`, so no command needs to be told.
+Games are published to oncyber.io. A new game names that site in its
+`package.json`, so no command needs to be told.
 
 ```sh
 npx oncyber@latest new my-game   # a working starter game in ./my-game
@@ -49,8 +48,8 @@ The first of these that is set:
 1. `--site <name or URL>` on the command: `beta`, `oncyber`, `local`
    (`http://localhost:13000`, a development server) or a URL.
 2. `ONCYBER_BASE_URL` in the environment.
-3. The game's own `package.json`: `"oncyber": { "site": "beta" }`. The
-   starter writes this, so a game made with `oncyber new` goes to the beta
+3. The game's own `package.json`: `"oncyber": { "site": "oncyber" }`. The
+   starter writes this, so a game made with `oncyber new` goes to the
    site from its folder with no flag; `oncyber new <id> --site local`
    writes another one.
 4. The site of the last sign-in on this machine.

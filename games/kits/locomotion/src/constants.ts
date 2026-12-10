@@ -47,6 +47,9 @@ export const GAIT = { walk: 1.6, run: 4.5 } as const;
 export const CAMERA = {
     /** From the look point to the camera. */
     distance: 5,
+    /** The distance's factor on a phone: 30% closer, as the lobby's
+     * (frontend/components/_3DExhibit-v2/three/camera/phoneCameraDistance.ts). */
+    phoneDistance: 0.7,
     /** The look point's height above the avatar's feet. */
     lookHeight: 1.2,
     /** Resting pitch, radians. Negative looks down. */

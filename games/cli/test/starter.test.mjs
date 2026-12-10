@@ -74,8 +74,8 @@ test("the starter is named as asked, and speaks as itself", () => {
     assert.deepEqual(manifest.page, { crowdLabel: "in the courtyard" });
     const pkg = JSON.parse(read("package.json"));
     assert.equal(pkg.name, "sky-run");
-    // Its id, and the site its commands talk to: the games beta.
-    assert.deepEqual(pkg.oncyber, { id: "sky-run", site: "beta" });
+    // Its id, and the site its commands talk to: oncyber.io.
+    assert.deepEqual(pkg.oncyber, { id: "sky-run", site: "oncyber" });
     assert.equal(pkg.scripts.build, "vite build");
     assert.match(pkg.devDependencies.oncyber, /^file:/);
     assert.ok(pkg.dependencies.three);

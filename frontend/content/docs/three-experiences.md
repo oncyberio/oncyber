@@ -1,31 +1,53 @@
 ---
 title: Bring your own world
-description: The idea: any 3D world, made with any engine, can be a space in Oncyber.
+description: Make a 3D experience or game with three.js and publish it on Oncyber with one command.
 order: 3
 ---
 
 # Bring your own world
 
-Any 3D world on the web, made with three.js, WebGPU or any other engine,
-should be able to become a space in Oncyber. That's what we're building
-towards.
+Any 3D experience you make with three.js (or another engine) can run inside
+Oncyber: a game, a show, a place to hang out. You write the world; Oncyber
+brings the people.
 
-## The idea
+## What you get
 
--   **Your engine, your files.** You build your world however you like and keep
-    it wherever you like. Oncyber never needs to import your engine.
--   **Oncyber brings the people.** Visitors walk in from the lobby with the
-    same identity, avatar and friends they have everywhere else in Oncyber, and
-    keep chatting and talking while they're in your world.
--   **One way to move.** Worlds feel like the rest of Oncyber: the same keys to
-    walk, run, jump and look around, and the same menu to head back out.
+-   **Visitors arrive as themselves.** They walk in from the lobby with the
+    same identity, avatar and friends, and keep chatting and talking while
+    they're in your world.
+-   **One way to move.** The same keys to walk, run, jump and look around as
+    the lobby, and the same dock and menu to head back out.
 -   **Safe by default.** Your world runs in a sandbox. It never touches a
-    visitor's account or wallet; anything sensitive goes through Oncyber, which
-    asks the visitor first, every time.
+    visitor's account or wallet; Oncyber's page owns all of that.
+-   **Light by default.** Your models are compressed when you publish
+    (KTX2 textures, compressed meshes), so they load fast on phones too.
+
+## Publish one
+
+You need Node 22. In an empty folder:
+
+```sh
+npx oncyber@latest new my-world --name "My World"
+cd my-world && npm install
+npx oncyber check      # it runs your world in a real browser
+npx oncyber login      # once
+npx oncyber publish    # prints oncyber.io/games/my-world
+```
+
+A new world starts as a draft: it works at its link and shows under "My
+games" in your profile. Oncyber's staff pick what the homepage shows.
+
+:::details For coding agents
+
+Read [/games/llms.txt](/games/llms.txt) first: what a world must do, what is
+optional (lobby arrival, avatars, animations, walking, parties, voice, your
+own models, saved data), and the SDK helper for each. `npx oncyber docs`
+prints the same guide in a terminal.
+
+:::
 
 ## Help build it
 
-This is open work. If you want to help, start with
-[Contribute](/docs/contributing), and see [Multiplayer](/docs/multiplayer) and
-[Avatars](/docs/avatars) for how identity and presence work in Oncyber's own
-spaces.
+This is open work. Start with [Contribute](/docs/contributing), and see
+[Multiplayer](/docs/multiplayer) and [Avatars](/docs/avatars) for how
+identity and presence work in Oncyber's own spaces.
