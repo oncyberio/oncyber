@@ -47,6 +47,9 @@ models.dispose();
 `models.ktx2` is the same KTX2 loader for the avatar kit
 (`loadVRM(bytes, { ktx2: models.ktx2 })`) and for a loose `.ktx2` texture.
 `models.gltf` is the GLTFLoader, for a plugin of your own.
+A game with avatars and no models of its own needs only the KTX2 loader:
+`createKTX2Loader(renderer)` from the same kit. Make one of either per
+game, not both: each starts its own transcoder.
 
 The kit carries three's KTX2 transcoder into the game's build: a game's
 frame runs no script from anywhere else, so a transcoder on a CDN would be

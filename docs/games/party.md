@@ -42,6 +42,10 @@ size includes a **solo** option: no member ever waits on another to play.
 -   `shared`: for a game that is one activity for everyone whatever the
     count (Bloom Garden's island). Say why in a sentence; `formats` then
     offers the same option throughout and the check skips the live part.
+    A published experience with `"format": "world"` and `shared` is one
+    place for everyone at its link: visitors who came alone are in its
+    room together and see each other's avatars, like a party
+    ([publishing.md](publishing.md)).
 
 Decide these before writing the multiplayer code. "What does the third
 person see?" has an answer in every game that ships; the only choice is

@@ -37,6 +37,7 @@ import {
     othersProblems,
     readAvatarRule,
 } from "../../games/kits/avatar/src/facts.js";
+import { launchBrowser } from "./stages.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 // A small Oncyber avatar with no textures, served to the game as both players.
@@ -209,9 +210,8 @@ export async function avatarStage({
         return done();
 
     const server = await serve(id, out);
-    const browser = await chromium.launch({
+    const browser = await launchBrowser(chromium, {
         headless: !headed,
-        channel: process.env.PW_CHANNEL || undefined,
         args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"],
     });
     // The game's files under its declared network policy (networkCheck.mjs).

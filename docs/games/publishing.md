@@ -3,8 +3,10 @@
 A creator builds a game on their own machine, signs in and publishes it with
 the `oncyber` command. The game then runs at `/games/<id>` inside Oncyber's
 game page, with the visitor's avatar, party, chat and voice, like a game in
-this repository. It is **unlisted**: reachable by its link, not shown in the
-lobby.
+this repository. It is a **draft** (status `unlisted`): reachable by its link and listed
+under its owner's "My games", shown nowhere else. The homepage shows only
+the games Oncyber's staff pick (`curation/staff-picks`, an entry
+`game:<id>`; a curator toggles it from the game page's More menu).
 
 This page is the contract between the command (`games/cli/`) and the site.
 Every game the site serves is published this way: the repository holds the
@@ -74,9 +76,9 @@ The site decides with `GAMES_PUBLISHING`:
 | `off`           | Nobody but the site's admins. |
 
 The site's admins (`frontend/utils/siteAdmins.ts`) may always publish,
-whatever the value. A published game is unlisted whoever publishes it: it
-runs at its link and is shown on no list until a person at Oncyber lists it
-(see "What the site keeps" below).
+whatever the value. A published game is a draft (`unlisted`) whoever publishes it: it
+runs at its link, shows under its owner's "My games", and reaches the
+homepage only as a staff pick.
 
 Registered games are served only where game pages are
 (`gamesPreviewEnabled()`), like every other game. Where game pages are
@@ -171,7 +173,11 @@ Input:
     `controlsStyle`) is dropped, not refused, so a whole catalog
     entry may be sent. The site sets the rooms itself: no room of the
     game's own, no relay outside a party, and `oncyber-<id>-social-v1` for
-    chat and voice.
+    chat and voice. An experience that is one place for everyone (its
+    `game.json` says `"format": "world"` and `party.shared`) also hears who
+    is in that room and sends its visitor's pose there, so visitors who
+    came alone see each other too; the record keeps `"together": true`
+    while its current release says so.
 
 -   `files`: every file of the release, as [releases.md](releases.md) lists a
     release (`network.json` and `credits.json` included; `check.json`,
@@ -454,7 +460,8 @@ One record per game in the `publishedGames` collection:
 ```
 
 `status` is `unlisted` or `unpublished`. A person at Oncyber may set
-`listed` later; nothing in the command can. `releases` keeps the last 20.
+`listed` later; nothing in the command can. Neither puts the game on the
+homepage: only a staff pick does. `releases` keeps the last 20.
 `saved` holds the keys the page answers for, from the `game.json` of the
 latest publish; it is absent when that release declares none it may keep.
 `thumbnail` is there when a `thumbnail.jpg` is stored beside the release.

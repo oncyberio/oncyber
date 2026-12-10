@@ -182,12 +182,40 @@ export function failedLines(ended, { pageOf, again }) {
  * null when the failure is not one of the two known ones (it is then thrown
  * as it is). Playwright's own message is a banner inside a stack trace.
  */
+/**
+ * Starts the check's browser. With no PW_CHANNEL and no downloaded Chromium,
+ * it tries an installed Chrome before giving up, so a machine that has Chrome
+ * needs no `playwright install`. The first error is the one kept.
+ */
+export async function launchBrowser(chromium, options = {}) {
+    const channel = process.env.PW_CHANNEL || "";
+    try {
+        return await chromium.launch({
+            ...options,
+            channel: channel || undefined,
+        });
+    } catch (error) {
+        if (
+            channel ||
+            !/Executable doesn't exist|playwright install/i.test(
+                String(error?.message ?? error)
+            )
+        )
+            throw error;
+        try {
+            return await chromium.launch({ ...options, channel: "chrome" });
+        } catch {
+            throw error;
+        }
+    }
+}
+
 export function launchProblem(error, { channel = "" } = {}) {
     const text = String(error?.message ?? error);
     if (/Executable doesn't exist|playwright install/i.test(text))
         return channel
             ? `the check's browser is not installed: PW_CHANNEL=${channel} asks for an installed ${channel}, and there is none here. Install it, or unset PW_CHANNEL and run \`npx playwright install chromium\``
-            : "the check's browser is not downloaded yet. In the game's folder: `npx playwright install chromium` (once), then run this again. PW_CHANNEL=chrome uses an installed Chrome instead";
+            : "the check's browser is not downloaded yet. In the game's folder: `npx playwright install chromium` (once), then run this again (an installed Chrome is used when there is one)";
     if (
         /error while loading shared libraries|Host system is missing dependencies/i.test(
             text

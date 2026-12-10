@@ -180,6 +180,29 @@ test("party sizes are read from the party block's formats", () => {
     const capped = good();
     capped.party.sizes = [1, 2];
     assert.deepEqual(partySizesOf(capped), [2]);
+    // A shared place: the whole party meets in its one option.
+    const hangout = {
+        party: {
+            sizes: [1, 8],
+            formats: [
+                {
+                    id: "hang",
+                    label: "Hang out",
+                    sizes: [1, 2, 3, 4, 5, 6, 7, 8],
+                },
+            ],
+            solo: "hang",
+            shared: "One rooftop for the whole party.",
+        },
+    };
+    assert.deepEqual(partySizesOf(hangout), [2, 3, 4, 5, 6, 7, 8]);
+    assert.ok(
+        !checkListing({
+            ...good(),
+            party: hangout.party,
+            listing: { ...good().listing, players: { min: 1, max: 8 } },
+        }).findings.some((finding) => finding.code === "LISTING_PLAYERS")
+    );
 });
 
 test("devices, tags and tagline are checked", () => {

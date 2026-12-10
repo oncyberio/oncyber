@@ -135,6 +135,7 @@ const commands = {
             id,
             name: typeof flags.name === "string" ? flags.name : id,
             site,
+            experience: flags.experience === true,
         });
         const at = relative(cwd, target) || ".";
         // The check needs a browser: say so now, not after the first build.
@@ -143,16 +144,26 @@ const commands = {
             : `
   npm install --save-dev playwright && npx playwright install chromium
                         once: the check runs the game in a real browser`;
-        console.log(`${at}/ created: the starter game, ${
+        const experience = flags.experience === true;
+        const change = experience
+            ? `Rewrite BRIEF.md for your place, then change src/world.js (the place),
+  src/game.js (arrival, walking, what changes over time) and src/ui.css
+  with src/ui.js (the interface: draw your place's own). Your own models
+  go in public/models/ (\`npx oncyber docs models\`).
+  npx oncyber look src/world.js createWorld`
+            : `Rewrite BRIEF.md for your game, then change src/world.js (the world),
+  src/round.js (the rules), src/match.js (the party's match) and
+  src/ui.css with src/ui.js (the interface: draw your game's own).
+  npx oncyber look src/world.js createLantern`;
+        console.log(`${at}/ created: the starter ${
+            experience ? "experience" : "game"
+        }, ${
             files.length
         } files. It passes \`npx oncyber check\` as it is. Next:
   cd ${at} && npm install${browser}
   npx oncyber docs      how a game fits Oncyber, and the helper for each thing
   npx oncyber dev       the game alone, on a local port
-  Rewrite BRIEF.md for your game, then change src/world.js (the world),
-  src/round.js (the rules), src/match.js (the party's match) and
-  src/ui.css with src/ui.js (the interface: draw your game's own).
-  npx oncyber look src/world.js createLantern
+  ${change}
                         one thing you shaped, alone, from six sides, with
                         its numbers: seconds, each time you change it
   npx oncyber check     builds, then checks; done is this exiting 0

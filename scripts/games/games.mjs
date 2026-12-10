@@ -50,7 +50,7 @@ import { hostedReleaseStage } from "./releases/stage.mjs";
 import { publishRelease, releaseTarget } from "./releases/publish.mjs";
 import { RELEASE_REPORTS } from "./releases/storage.mjs";
 import { gameOut, gameReports, gameSource, shown, standalone } from "./layout.mjs";
-import { FIRST_VISIT, OWN_VISIT, STAGE_PAGE, checkJobs, failedLines as failedStageLines, firstOf, launchProblem, onlyStages, slots, stageLine } from "./stages.mjs";
+import { FIRST_VISIT, OWN_VISIT, STAGE_PAGE, checkJobs, failedLines as failedStageLines, firstOf, launchBrowser, launchProblem, onlyStages, slots, stageLine } from "./stages.mjs";
 import { silentGame, thrownFinding, thrownIn, thrownLines, thrownPlaces } from "./thrown.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -250,7 +250,13 @@ async function check() {
     } catch {
         fail(outside ? "Playwright not found. Install it beside the game: npm install --save-dev playwright && npx playwright install chromium" : "Playwright not found (npm i -g playwright, or set NODE_PATH)");
     }
+    const withUrl = (m) => {
+        const text = m.text(), url = m.location?.()?.url;
+        return /^Failed to load resource/.test(text) && url && !text.includes(url) ? `${text}: ${url.replace(/^http:\/\/127\.0\.0\.1:\d+/, "")}` : text;
+    };
     const server = await serve();
+    // Every stage loads the game from here, also when `--only` skips the first visit.
+    network.serving(server.address().port);
     const errors = [], pageErrors = [];
     // How long the last one took here, so whoever runs it (an agent's shell has a time limit) knows what to allow.
     const lastSeconds = (() => {
@@ -263,7 +269,7 @@ async function check() {
     console.error(only ? `${id}: ${["static", ...only].join(", ")} only, on ${shown(root, out)}. Not a check: a publish needs every stage.` : `${id}: checking ${shown(root, out)} in a real browser (${scan.files} files, ${(scan.bytes / 1048576).toFixed(1)} MiB). ${lastSeconds ? `The last check here took ${lastSeconds} s` : "A minute or two; longer on a machine with no GPU"}. Each stage is named as it ends.`);
     told("static", scan.findings.length ? "failed" : "passed", firstOf(scan.findings));
     // Every browser the check opens is watched for requests to hosts the game didn't declare (docs/games/trust.md).
-    const launch = async () => network.patrol(await chromium.launch({ headless: !headed, channel: process.env.PW_CHANNEL || undefined, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"] }));
+    const launch = async () => network.patrol(await launchBrowser(chromium, { headless: !headed, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"] }));
     // The first browser: one that will not start is said in words, with what to run (stages.mjs), not as Playwright's banner in a stack trace.
     const browser = await launch().catch((error) => {
         const problem = launchProblem(error, { channel: process.env.PW_CHANNEL || "" });
@@ -279,7 +285,8 @@ async function check() {
         let posted = [];
         if (wants("first")) {
             const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-            page.on("console", (m) => m.type() === "error" && errors.push(m.text().slice(0, 500)));
+            // Chrome's "Failed to load resource" names no file; its location does.
+            page.on("console", (m) => m.type() === "error" && errors.push(withUrl(m).slice(0, 500)));
             page.on("pageerror", (e) => {
                 errors.push(String(e.message).slice(0, 500));
                 pageErrors.push(String(e.message).slice(0, 500));

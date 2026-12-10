@@ -11,12 +11,14 @@ const SITE_HELP =
  */
 export const COMMANDS = {
     new: {
-        usage: 'new <id> [--name "Name"] [--site <site>]',
-        about: "Writes a working starter game into ./<id>: a small, complete game that passes the check as created. The id is 3 to 32 lowercase letters, digits or dashes.",
+        usage: 'new <id> [--name "Name"] [--experience] [--site <site>]',
+        about: "Writes a working starter into ./<id> that passes the check as created: a small game with rounds, or with --experience a place to be together (no rounds, scores or results). The id is 3 to 32 lowercase letters, digits or dashes.",
         min: 1,
         max: 1,
-        flags: { name: true, site: true },
+        flags: { name: true, site: true, experience: false },
         help: {
+            experience:
+                "start from a place to hang out instead of a game: a rooftop at sunset, everyone in the party together, a model loaded through the models kit",
             name: "the title visitors read (default: the id)",
             site: "the site the game's commands talk to, written into its package.json (default: oncyber, oncyber.io)",
         },
@@ -341,6 +343,7 @@ export function parseArgs(argv) {
 export const HELP = `oncyber: build a game for Oncyber
 
   oncyber new <id> [--name "Name"]   a working starter game in ./<id>
+  oncyber new <id> --experience      a place to be together instead: no rounds
   oncyber dev                        in a game folder: the game alone, on a local port
   oncyber build                      build the game to ./dist
   oncyber check [--video]            build, then the checks a published game is

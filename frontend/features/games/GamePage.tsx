@@ -139,7 +139,9 @@ export default function GamePage({
     const roomLabel = party
         ? partyRoomLabel(GAME, party.id)
         : sharedRoom ?? game.socialRoom ?? null;
-    const playsInRoom = !!(party || sharedRoom);
+    // An experience that is one place for everyone (`together`) hears who
+    // is in its social room too, so visitors outside a party see each other.
+    const playsInRoom = !!(party || sharedRoom || game.together);
     const relay = party ? true : game.relay;
     const [room, setRoom] = useState<GameRoom | null>(null);
     const [roomState, setRoomState] = useState<GameRoomState | null>(null);

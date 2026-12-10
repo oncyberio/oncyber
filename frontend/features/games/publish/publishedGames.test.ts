@@ -42,6 +42,7 @@ import {
     releaseManifestText,
     releasePathProblem,
     servedRelease,
+    sharedPlace,
     type PublishedEntry,
     type PublishedGame,
     type PublishedRelease,
@@ -930,5 +931,38 @@ describe("what the site serves from a record", () => {
         expect(
             registeredGameEntry(record({ slug: "../x" })).slug
         ).toBeUndefined();
+    });
+
+    test("an experience that is one place for everyone is together at its link", () => {
+        const place = { format: "world", party: { shared: "One roof." } };
+        expect(sharedPlace(place)).toBe(true);
+        expect(sharedPlace({ ...place, format: "match" })).toBe(false);
+        expect(sharedPlace({ format: "world", party: { shared: " " } })).toBe(
+            false
+        );
+        expect(sharedPlace({ format: "world" })).toBe(false);
+        expect(sharedPlace(null)).toBe(false);
+        const published = (together: boolean, prior: PublishedGame | null) =>
+            planPublish({
+                record: prior,
+                publisher: publisher(),
+                owner: "user-a",
+                id: "my-game",
+                entry,
+                release: stored(one),
+                together,
+                now: NOW,
+            }).record;
+        const place1 = published(true, null);
+        expect(place1.together).toBe(true);
+        expect(registeredGameEntry(place1)).toMatchObject({
+            together: true,
+            socialRoom: "oncyber-my-game-social-v1",
+        });
+        // What the current release says: a later release that is a game
+        // with rounds is not.
+        const game = published(false, place1);
+        expect("together" in game).toBe(false);
+        expect("together" in registeredGameEntry(game)).toBe(false);
     });
 });

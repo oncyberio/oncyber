@@ -20,7 +20,7 @@ checks, publishes and live-edits an experience on your machine or in a
 cloud sandbox. Run every command in the experience's folder, as written:
 
 ```sh
-npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id>
+npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber dev                     # it alone, on a local port
@@ -30,13 +30,16 @@ npx oncyber publish                 # build, check, upload: prints its link on o
 npx oncyber live --once --note "what changed"   # a change into your open page, no reload
 ```
 
-1. **Start from the starter.** `new` writes a small, complete experience
+1. **Start from the starter.** `new` writes a small, complete game
    (Lantern Tag, renamed) that passes the check as written: visitors walk a
    courtyard as their own avatars, with their party, and play a round.
-   Rewrite `BRIEF.md` (what it is, for whom) first, then change the world
-   (`src/world.js`), the rules (`src/round.js`), the party's match
-   (`src/match.js`) and the interface (`src/ui.css`, `src/ui.js`) where
-   the source says `STARTER:`. Keep `src/host.js`: it connects the
+   `new <id> --experience` writes a place instead (a rooftop at sunset with
+   a model on it, no rounds): start there for a social place, a show or a
+   toy ("An experience, not a game" below). Rewrite `BRIEF.md` (what it
+   is, for whom) first, then change the code where the source says
+   `STARTER:`: the world (`src/world.js`), the rules (`src/round.js`) and
+   the party's match (`src/match.js`) in a game, and the interface
+   (`src/ui.css`, `src/ui.js`). Keep `src/host.js`: it connects the
    experience to the page in the order the checks expect.
 2. **Check.** `npx oncyber check` takes a minute or two and names each
    stage as it ends. Findings come last, each with what to change. After a
@@ -126,6 +129,47 @@ Know before you start:
     handles it is one list: `games/runtime/messages.json`.
 -   One larger world is written up with the code of its parts: a
     painterly flight through a valley, `docs/games/painterly-flight.md`.
+
+## An experience, not a game
+
+A place to be together (a hangout, a gallery, a show, a toy) is published
+like a game and gets the same page: avatars, parties, voice, chat, the dock.
+Start it with `npx oncyber new <id> --experience`, which passes the check as
+created. What makes it an experience is in `game.json`:
+
+```json
+"format": "world",
+"party": {
+    "sizes": [1, 8],
+    "formats": [
+        { "id": "together", "label": "Hang out together", "sizes": [2, 3, 4, 5, 6, 7, 8] },
+        { "id": "hangout", "label": "Hang out", "sizes": [1, 2, 3, 4, 5, 6, 7, 8] }
+    ],
+    "solo": "hangout",
+    "shared": "The roof is one place for everyone who comes up.",
+    "late": "A member who arrives later steps onto the same roof.",
+    "dropped": "Their avatar goes; everyone else carries on.",
+    "extra": "Everyone is on the roof together; nobody waits for a seat."
+}
+```
+
+-   No `results`, no `saved` and no `play`: there is no round to finish.
+    The check skips results and the live party match, and still runs the
+    rest (arrival, walking, avatars, devices, leaving).
+-   **Who sees whom.** With `"format": "world"` and `party.shared`, everyone
+    at its link is in one room: each visitor sees the others as their
+    avatars, moving where they walk, whether they came with a party or
+    alone. You write no networking for it: send your visitor's pose
+    (`bridge.pose` in the starter) and draw the `peers` the page sends
+    (`kit.setPeers`). A party travelling from the lobby arrives together.
+-   **What everyone should see the same** (the sun, a light show, a song on
+    a loop) comes from the wall clock: `Date.now()` modulo the cycle. Clocks
+    agree to within a second or so, and nothing is sent. Gameplay timing
+    still counts `update(seconds)`.
+-   **Your models**: put `.glb` files in `public/models/` and see "Your own
+    model files" below. The starter loads one that way.
+-   `bot.json` walks around and `scenario.json` checks the arrival: keep
+    both true to what the place does (the starter's are examples).
 
 ## Required of every game
 

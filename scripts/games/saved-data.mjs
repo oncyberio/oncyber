@@ -41,6 +41,7 @@ import {
     houseGame,
     standalone,
 } from "./layout.mjs";
+import { launchBrowser } from "./stages.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DECLARED = join(
@@ -677,8 +678,7 @@ if (
         );
         const { chromium } = createRequire(import.meta.url)("playwright");
         const launch = () =>
-            chromium.launch({
-                channel: process.env.PW_CHANNEL || undefined,
+            launchBrowser(chromium, {
                 args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"],
             });
         const stage = await runSavedDataStage({

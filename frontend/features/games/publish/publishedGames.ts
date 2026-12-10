@@ -514,6 +514,12 @@ export interface PublishedGame {
      */
     saved?: SavedDeclarations;
     /**
+     * One place for everyone at its link (`sharedPlace`): the current
+     * release's game.json says `"format": "world"` and `party.shared`.
+     * Visitors outside a party then see each other in its social room.
+     */
+    together?: boolean;
+    /**
      * The game's short address, /<slug>, when its owner claimed one
      * (`planLink`, gameSlug.ts). The game is at /games/<id> either way.
      */
@@ -631,6 +637,21 @@ export function planBegin(options: {
     return { ...publisher, uploads: publisher.uploads + 1 };
 }
 
+/**
+ * An experience that is one place for everyone who comes (docs/games/party.md,
+ * `shared`): its game.json is `"format": "world"` with a `party.shared`
+ * sentence. Read from the release's game.json at publish.
+ */
+export function sharedPlace(manifest: unknown): boolean {
+    const m = manifest as { format?: unknown; party?: { shared?: unknown } };
+    return (
+        !!m &&
+        m.format === "world" &&
+        typeof m.party?.shared === "string" &&
+        !!m.party.shared.trim()
+    );
+}
+
 /** A verified release becomes the game's current one. */
 export function planPublish(options: {
     record: PublishedGame | null;
@@ -641,6 +662,8 @@ export function planPublish(options: {
     release: PublishedRelease;
     /** The `saved` block of the release's game.json, as it was sent. */
     saved?: unknown;
+    /** The release is one place for everyone (`sharedPlace`). */
+    together?: boolean;
     now: Date;
 }): { record: PublishedGame; publisher: Publisher } {
     const { record, publisher, owner, id, release, now } = options;
@@ -691,6 +714,8 @@ export function planPublish(options: {
             current: release.release,
             releases,
             ...(saved ? { saved } : {}),
+            // Like `saved`, what the current release says.
+            ...(options.together ? { together: true } : {}),
             // A new release keeps the game's link.
             ...(recordSlug(record) ? { slug: recordSlug(record) } : {}),
             createdAt: record?.createdAt ?? at,
@@ -834,6 +859,8 @@ export function registeredGameEntry(record: PublishedGame): GameEntry {
         ...(isHouse ? { house: true } : {}),
         ...(recordSlug(record) ? { slug: recordSlug(record) } : {}),
         ...(saved ? { saved } : {}),
+        // Everyone at its link shares the social room's poses, not only a party.
+        ...(record.together === true && !house.room ? { together: true } : {}),
     };
 }
 

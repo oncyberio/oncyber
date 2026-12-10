@@ -37,6 +37,7 @@ import { createRequire } from "node:module";
 import { GAME_MESSAGE_PREFIX } from "../../games/runtime/src/contract.ts";
 import { savedFreshVisitor } from "./saved-data.mjs";
 import { gameOut, gameSource, shown } from "./layout.mjs";
+import { launchBrowser } from "./stages.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -285,9 +286,8 @@ async function play({
     const query = (bot.query ? `&${bot.query}` : "") + (record ? "&video" : "");
     const server = await serve(id, out, query);
     const videoDir = mkdtempSync(join(tmpdir(), "oncyber-bot-"));
-    const browser = await chromium.launch({
+    const browser = await launchBrowser(chromium, {
         headless: !headed,
-        channel: process.env.PW_CHANNEL || undefined,
         args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"],
     });
     // The game's files under its declared network policy (networkCheck.mjs).

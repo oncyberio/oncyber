@@ -199,6 +199,10 @@ export function networkStage(manifest, out) {
                     }; games ship their code as files and may not use eval, inline handlers or script added after the build`
                 );
         },
+        /** The check's own server: its requests are the game's files, never a finding. */
+        serving(port) {
+            own.add(`127.0.0.1:${port}`);
+        },
         /** Watch every request the page and its frames and workers make. */
         watch(page, port) {
             own.add(`127.0.0.1:${port}`);

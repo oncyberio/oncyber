@@ -74,6 +74,7 @@ import {
     publishedGameLive,
     publishedGameSummary,
     publishedSaved,
+    sharedPlace,
     publisherAt,
     publishingEnabled,
     readPublishedGame,
@@ -108,6 +109,8 @@ export interface PendingUpload {
     entry: PublishedEntry;
     /** The saved keys the site will keep for this release, when it has any. */
     saved?: SavedDeclarations;
+    /** The release is one place for everyone (`sharedPlace`). */
+    together?: boolean;
     checkedAt: string;
     mode: UploadMode;
     createdAt: number;
@@ -399,6 +402,8 @@ export async function beginPublish(
     // held to what a published game may keep (every scope, for a game of
     // the site's own).
     const saved = publishedSaved(input.manifest.saved, houseOwner(owner));
+    // And whether it is one place for everyone at its link.
+    const together = sharedPlace(input.manifest);
     const upload: PendingUpload = {
         id: randomBytes(18).toString("base64url"),
         owner,
@@ -411,6 +416,7 @@ export async function beginPublish(
         })),
         entry: input.entry,
         ...(saved ? { saved } : {}),
+        ...(together ? { together } : {}),
         checkedAt: input.check.checkedAt,
         mode: target.mode,
         createdAt: now.getTime(),
@@ -739,6 +745,7 @@ export async function finishPublish(
             id: game,
             entry: upload.entry,
             saved: upload.saved,
+            together: upload.together === true,
             release: stored,
             now,
         });
@@ -790,6 +797,7 @@ export async function finishPublish(
                 id: game,
                 entry: upload.entry,
                 saved: upload.saved,
+                together: upload.together === true,
                 release: stored,
                 now,
             });

@@ -50,7 +50,8 @@ const whole = (value, min, max) =>
 /**
  * The party sizes a game has a format for beyond its solo option, read from
  * the one `party` block (docs/games/party.md): `sizes: [min, max]` and
- * `formats: [{ id, sizes }]`, `solo` naming the solo format.
+ * `formats: [{ id, sizes }]`, `solo` naming the solo format. A `shared`
+ * party meets in every option it lists, the solo one too.
  */
 export function partySizesOf(manifest) {
     const party = manifest?.party;
@@ -60,8 +61,12 @@ export function partySizesOf(manifest) {
             ? party.sizes
             : [1, MAX_PARTY];
     const sizes = new Set();
+    // A shared place (`shared`, a hangout or a world everyone is in at
+    // once) is met in by the whole party through its one option, the
+    // solo one included.
+    const shared = typeof party.shared === "string" && !!party.shared.trim();
     for (const format of party.formats)
-        if (record(format) && format.id !== party.solo)
+        if (record(format) && (shared || format.id !== party.solo))
             for (const size of Array.isArray(format.sizes) ? format.sizes : [])
                 if (whole(size, 2, MAX_PARTY) && size >= min && size <= max)
                     sizes.add(size);

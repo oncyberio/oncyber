@@ -86,6 +86,45 @@ const NOTES = {
     ],
 };
 
+/**
+ * `oncyber new <id> --experience`: a place to be together, not a game. The
+ * same template with starter/experience/ laid over it: a rooftop at sunset
+ * (format "world", a party that shares one place, no rounds, results or
+ * saved data, a model loaded through the models kit). The files of the
+ * template's rounds and match are left out.
+ */
+const EXPERIENCE_DROP = new Set([
+    "src/round.js",
+    "src/match.js",
+    "test/round.test.js",
+    "test/match.test.js",
+    "public/licenses/Fredoka-OFL-1.1.txt",
+]);
+const EXPERIENCE_NOTES = {
+    "src/world.js": [
+        "STARTER: the place. Everything a visitor sees is built in this file from",
+        "code, and the one model (public/models/sculpture.glb) is loaded in",
+        "src/game.js through the models kit. Change the place here: the ground,",
+        "the edges, the light, the sky. keepOnRoof() is where visitors may walk.",
+    ],
+    "src/game.js": [
+        "STARTER: the experience the page runs: arrival, walking, everyone's",
+        "avatars, the sun (from the wall clock, so a party sees the same sky",
+        "without sending anything), leaving. There are no rounds: game.json says",
+        '"format": "world". The lifecycle: `npx oncyber docs contract`.',
+    ],
+    "src/ui.css": [
+        "STARTER: the interface's look, drawn for the starter's rooftop at",
+        "sunset: dusk plum, sun gold, Cinzel. Your place is another place. Draw",
+        "its look from its own world: `npx oncyber docs interface`.",
+    ],
+    "src/ui.js": [
+        "STARTER: the interface: a title card for direct visits and a small sign",
+        "on the roof. The game calls it with values; it never reaches into the",
+        "game. Keep that shape. `npx oncyber docs interface`.",
+    ],
+};
+
 /** A note as a comment in its file's own language. */
 const noted = (path, lines) =>
     path.endsWith(".css")
@@ -94,7 +133,7 @@ const noted = (path, lines) =>
 
 const BRIEF_NOTE = (name) =>
     `> **Starter brief.** This describes ${name} as \`oncyber new\` created it: the\n` +
-    "> starter game, unchanged. Rewrite each section for your own game before\n" +
+    "> starter, unchanged. Rewrite each section for your own before\n" +
     "> you change the code; the check holds the game to what is written here,\n" +
     "> and warns (`BRIEF_STARTER`) until this note is deleted.\n" +
     "> How to write one: `npx oncyber docs brief`.\n";
@@ -155,7 +194,7 @@ export function starterProblem({ id, name }) {
  * Write the starter game into `target`.
  *
  * @param {{ target: string, id: string, name?: string, template?: string,
- *   overlay?: string, pkg?: string, site?: string }} options
+ *   overlay?: string, pkg?: string, site?: string, experience?: boolean }} options
  *   `template` is Lantern Tag's folder, `overlay` the files kept in
  *   starter/, `pkg` the dependency the game's package.json names for this
  *   package (its version range when installed, a `file:` path from a
@@ -171,6 +210,7 @@ export function createStarter({
     overlay = join(PACKAGE, "starter"),
     pkg = packageSpec(target),
     site = STARTER_SITE,
+    experience = false,
 }) {
     const problem = starterProblem({ id, name });
     if (problem) throw new Error(problem);
@@ -193,15 +233,32 @@ export function createStarter({
         files.push(path);
     };
 
-    for (const path of walk(template)) {
+    const layer = join(overlay, "experience");
+    const layered = new Set(experience ? walk(layer) : []);
+    const notes = experience ? EXPERIENCE_NOTES : NOTES;
+    const source = (path) => (layered.has(path) ? layer : template);
+    const paths = experience
+        ? [
+              ...new Set([
+                  ...walk(template).filter(
+                      (path) => !EXPERIENCE_DROP.has(path)
+                  ),
+                  ...layered,
+              ]),
+          ]
+        : walk(template);
+
+    for (const path of paths) {
+        const from = source(path);
         if (!TEXT.test(path)) {
             mkdirSync(dirname(join(target, path)), { recursive: true });
-            cpSync(join(template, path), join(target, path));
+            cpSync(join(from, path), join(target, path));
             files.push(path);
             continue;
         }
-        let text = rename(readFileSync(join(template, path), "utf8"));
-        if (NOTES[path]) text = noted(path, NOTES[path]) + text;
+        let text = readFileSync(join(from, path), "utf8");
+        text = from === layer ? fill(text, { id, name }) : rename(text);
+        if (notes[path]) text = noted(path, notes[path]) + text;
         if (path === "BRIEF.md")
             text = text.replace(/^(# .*\n)/, `$1\n${BRIEF_NOTE(name)}`);
         if (path === "game.json") {
@@ -231,7 +288,9 @@ export function createStarter({
                 scripts: {
                     dev: "vite --host 127.0.0.1",
                     build: "vite build",
-                    test: "node --test test/*.test.js",
+                    ...(experience
+                        ? {}
+                        : { test: "node --test test/*.test.js" }),
                     check: "oncyber check",
                 },
                 dependencies: from.dependencies,
@@ -241,11 +300,24 @@ export function createStarter({
             2
         ) + "\n"
     );
-    for (const file of readdirSync(overlay))
+    for (const file of readdirSync(overlay, { withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => entry.name))
         write(
             // npm leaves a file named .gitignore out of a package.
             file === "gitignore" ? ".gitignore" : file,
-            fill(readFileSync(join(overlay, file), "utf8"), { id, name })
+            fill(
+                readFileSync(
+                    join(
+                        experience && existsSync(join(layer, file))
+                            ? layer
+                            : overlay,
+                        file
+                    ),
+                    "utf8"
+                ),
+                { id, name }
+            )
         );
     return { target, files: files.sort() };
 }

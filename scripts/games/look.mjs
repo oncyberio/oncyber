@@ -38,7 +38,7 @@ import {
     notes,
     parseCallArgs,
 } from "./look-facts.mjs";
-import { launchProblem } from "./stages.mjs";
+import { launchBrowser, launchProblem } from "./stages.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The page's files, served under this folder of the game's dev server. */
@@ -528,9 +528,8 @@ export async function look({
     let browser;
     try {
         try {
-            browser = await playwright.chromium.launch({
+            browser = await launchBrowser(playwright.chromium, {
                 headless: true,
-                channel: process.env.PW_CHANNEL || undefined,
                 args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"],
             });
         } catch (error) {

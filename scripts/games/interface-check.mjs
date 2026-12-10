@@ -248,7 +248,12 @@ const listed = (parts) =>
  *
  * @param {string} [page] how the reader opens the interface page.
  */
-export function starterReport(starter, game, page = "docs/games/interface.md") {
+export function starterReport(
+    starter,
+    game,
+    page = "docs/games/interface.md",
+    whose = "Lantern Tag's, drawn from a yard of lanterns at night"
+) {
     if (!starter || !game) return { marks: null, warnings: [] };
     const marks = starterMarks(starter, game);
     return {
@@ -262,7 +267,7 @@ export function starterReport(starter, game, page = "docs/games/interface.md") {
                               marks.map(
                                   ({ mark, detail }) => `${mark} (${detail})`
                               )
-                          )}. That look is Lantern Tag's, drawn from a yard of lanterns at night. Draw this game's from its own world: its own colours, a typeface chosen for it, an icon that is a thing in it, and motion that fits it (${page})`,
+                          )}. That look is ${whose}. Draw this game's from its own world: its own colours, a typeface chosen for it, an icon that is a thing in it, and motion that fits it (${page})`,
                       },
                   ]
                 : [],
@@ -316,9 +321,31 @@ export async function scanInterface(page, { source, sdk, guide } = {}) {
     // The starter itself is Lantern Tag: its look is its own.
     const isStarter =
         !starterFolder || !source || resolve(starterFolder) === resolve(source);
-    const starter = isStarter
-        ? { marks: null, warnings: [] }
-        : starterReport(lookOf(starterFolder), lookOf(source), guide);
+    // An experience starts from the starter with `oncyber new --experience`'s
+    // layer on top (games/cli/starter/experience): its look is a starter's too.
+    const layer = sdk
+        ? [
+              join(sdk, "games", "cli", "starter", "experience"),
+              join(sdk, "..", "starter", "experience"),
+          ].find((folder) => existsSync(folder))
+        : null;
+    const game = isStarter ? null : lookOf(source);
+    const reports = isStarter
+        ? []
+        : [starterFolder, layer]
+              .filter(Boolean)
+              .map((folder) =>
+                  starterReport(
+                      lookOf(folder),
+                      game,
+                      guide,
+                      folder === layer
+                          ? "the starter experience's, drawn from a rooftop at sunset"
+                          : undefined
+                  )
+              );
+    const starter = reports.find((report) => report.warnings.length) ??
+        reports[0] ?? { marks: null, warnings: [] };
     return {
         screens: plain.screens,
         starter: starter.marks,

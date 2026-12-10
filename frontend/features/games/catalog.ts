@@ -85,6 +85,13 @@ export interface GameEntry {
      * catalogued game's are in saved/savedData.declared.json.
      */
     saved?: SavedDeclarations;
+    /**
+     * A registered experience that is one place for everyone
+     * (publishedGames.ts `sharedPlace`): visitors outside a party hear
+     * about each other in its social room and send their poses there, so
+     * everyone at its link sees everyone.
+     */
+    together?: boolean;
 }
 
 export type GameMedia = "camera" | "microphone" | "face";

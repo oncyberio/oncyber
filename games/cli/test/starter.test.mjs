@@ -226,3 +226,70 @@ test("from a checkout, a new game names this package by where it is", () => {
         /^file:\/.*games\/cli$/
     );
 });
+
+test("--experience writes a place: format world, one shared party, no rounds", () => {
+    const place = join(dir, "sun-deck");
+    const made = createStarter({
+        target: place,
+        id: "sun-deck",
+        name: "Sun Deck",
+        experience: true,
+    });
+    const at = (file) => join(place, file);
+    for (const file of [
+        "BRIEF.md",
+        "README.md",
+        ".gitignore",
+        "game.json",
+        "bot.json",
+        "scenario.json",
+        "index.html",
+        "src/game.js",
+        "src/host.js",
+        "src/world.js",
+        "src/motion.js",
+        "public/models/sculpture.glb",
+        "public/licenses/Cinzel-OFL-1.1.txt",
+        "public/licenses/three-MIT.txt",
+    ])
+        assert.ok(existsSync(at(file)), file);
+    for (const file of [
+        "src/round.js",
+        "src/match.js",
+        "test",
+        "public/licenses/Fredoka-OFL-1.1.txt",
+    ])
+        assert.ok(!existsSync(at(file)), file);
+    assert.deepEqual(
+        made.files,
+        all(place)
+            .map((path) => path.slice(place.length + 1))
+            .sort()
+    );
+    for (const path of all(place))
+        if (/\.(js|json|html|css|md)$/.test(path))
+            assert.doesNotMatch(
+                readFileSync(path, "utf8"),
+                /lantern-tag|Lantern Tag|Rooftop|%[A-Z]+%|round\.js|match\.js/,
+                path
+            );
+    const manifest = JSON.parse(readFileSync(at("game.json"), "utf8"));
+    assert.equal(manifest.name, "Sun Deck");
+    assert.equal(manifest.format, "world");
+    assert.ok(manifest.party.shared);
+    assert.ok(!("results" in manifest) && !("saved" in manifest));
+    assert.ok(manifest.runtime.assets.includes("models/sculpture.glb"));
+    const pkg = JSON.parse(readFileSync(at("package.json"), "utf8"));
+    assert.deepEqual(pkg.oncyber, { id: "sun-deck", site: "oncyber" });
+    // No rules to test without a browser.
+    assert.ok(!("test" in pkg.scripts));
+    assert.match(
+        readFileSync(at("src/world.js"), "utf8"),
+        /^\/\/ STARTER: the place/
+    );
+    assert.match(readFileSync(at("README.md"), "utf8"), /--experience/);
+    assert.match(
+        readFileSync(at("BRIEF.md"), "utf8"),
+        /\*\*Starter brief\.\*\*/
+    );
+});

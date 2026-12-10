@@ -23,6 +23,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
+import { launchBrowser } from "./stages.mjs";
 
 // The channel's limits, as multiplayer/src/rooms/cyber/match/limits.ts
 // (held to the runtime's and the page's by games/runtime/test/parity.test.mjs).
@@ -273,9 +274,8 @@ export async function partyCheck({
         return done("failed");
     }
     const server = await serve(id, out);
-    const browser = await chromium.launch({
+    const browser = await launchBrowser(chromium, {
         headless: !headed,
-        channel: process.env.PW_CHANNEL || undefined,
         args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"],
     });
     // The game's files under its declared network policy (networkCheck.mjs).

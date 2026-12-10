@@ -1,0 +1,63 @@
+# %NAME%
+
+An experience for Oncyber, created with `npx oncyber new %ID% --experience`.
+As created it is the starter experience: a rooftop at sunset with a
+sculpture in the middle, where friends come up together as their avatars,
+walk around and watch the golden hour run down. There are no rounds, scores
+or results. It passes `npx oncyber check` as it is; make it yours from there.
+
+```sh
+npm install
+npx oncyber dev        # the place alone: add ?arrive or ?party=3 to the address
+npx oncyber look src/world.js createWorld   # one thing alone: six views and its numbers, in seconds
+npx oncyber check      # every check a published experience is held to; done is this exiting 0
+npx oncyber check --only party   # one stage again after a fix, in seconds
+npx oncyber login      # once (add --code where no browser can reach you)
+npx oncyber publish    # build, check, upload; prints the link
+npx oncyber live --note "what changed"   # live drafts into your open ?live page
+```
+
+The commands talk to the site `package.json` names (`"oncyber": { "site":
+"oncyber" }`, oncyber.io), so none of them needs `--site`. `--site <url|beta|oncyber|local>` on a command talks
+to another one, and each site keeps its own login.
+
+Read first: `npx oncyber docs` (how an experience fits Oncyber and the
+helper for each thing; its section "An experience, not a game" is this
+starter), then `npx oncyber docs models` (your own .glb files),
+`npx oncyber docs interface` and `npx oncyber docs good-game`.
+
+## How it works
+
+-   Everyone in a party arrives in the same place and sees the others as
+    their avatars: the page carries each visitor's pose to the others. You
+    write no networking for that.
+-   What everyone should see the same, like the sun here, is worked out
+    from the wall clock (`Date.now()`), so nothing is sent.
+-   Models: put `.glb` files in `public/models/`, list them in `game.json`
+    (`runtime.assets`, a credit), load them with `services.asset()` and the
+    models kit. `oncyber build` makes their textures KTX2 and their meshes
+    small.
+
+## Where to change things
+
+| File            | What                                                                 |
+| --------------- | -------------------------------------------------------------------- |
+| `BRIEF.md`      | What the place is. Rewrite it first; the check reads it.             |
+| `game.json`     | The manifest: name, listing, devices, input, party, assets, credits. |
+| `src/world.js`  | The place: everything a visitor sees, one function for each thing.   |
+| `src/ui.css`    | The interface's look. It is the starter's: draw your place's own.    |
+| `src/ui.js`     | The interface: the title card and the sign on the roof.              |
+| `src/game.js`   | The lifecycle: arrival, walking, avatars, the sun, leaving.          |
+| `src/host.js`   | The browser host: the page bridge and every runtime helper.          |
+| `src/motion.js` | The avatars' idle, walk, run and jump, generated in code.            |
+| `src/sound.js`  | Every sound, synthesised.                                            |
+| `public/models` | Your model files, made light at build.                               |
+| `scenario.json` | The lifecycle scenario the check plays.                              |
+| `bot.json`      | The bot that walks around through declared input.                    |
+
+The build goes to `dist/`, the check's report to `.oncyber/check.json`, its
+screenshots to `.check/` and a look's sheet to `.oncyber/look/`. Look at the
+pictures: a stage can pass with something drawn wrongly.
+
+The id it is published under is `oncyber.id` in `package.json`, and the
+site it is published to is `oncyber.site`.
