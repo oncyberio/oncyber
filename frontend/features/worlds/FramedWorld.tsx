@@ -17,7 +17,9 @@ import {
     beginWorldTravel,
     finishWorldTravel,
     pendingWorldTravel,
+    type WorldTravel,
 } from "@utils/nativeWorldTravel";
+import { TravelChat, TravelCover } from "./TravelChrome";
 import { readLobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
 import { SignInSheetContext } from "@ui/components/ConnectWallet/SignInSheetHost";
 import {
@@ -64,6 +66,17 @@ const PageWorldScripts = dynamic(
  * that page is showing: a page with no world to arrive in lets it go.
  */
 const UNCLAIMED_TRIP_MS = 1500;
+
+/**
+ * What the page that leaves hands the page that arrives, so Oncyber's own
+ * interface stays put through a trip: the dock's buttons (the next world
+ * sends its own once it is in), and whether the visitor's microphone was
+ * on (it comes on again in the next world's room, if its rules allow).
+ */
+/** How long after arriving a microphone that was on may come on again. */
+const MIC_RESUME_MS = 30_000;
+
+const carried: { dock: DockAction[]; mic: boolean } = { dock: [], mic: false };
 
 function closeFrame(frame: unknown) {
     if (typeof ImageBitmap !== "undefined" && frame instanceof ImageBitmap)
@@ -116,10 +129,23 @@ export default function FramedWorld({
     const router = useRouter();
     // A trip from the world before this one arrives here: its held frame
     // stays up until this world has drawn (./WorldFrameView).
-    useState(() => {
+    // The page draws the cover itself (./TravelChrome), under its dock.
+    const [trip, setTrip] = useState<WorldTravel | null>(() => {
         const trip = pendingWorldTravel();
-        if (trip) trip.claimed = true;
+        if (!trip) return null;
+        trip.claimed = true;
+        return trip;
     });
+    useEffect(() => {
+        if (!trip) return;
+        let here = true;
+        void trip.done.then(() => here && setTrip(null));
+        return () => {
+            here = false;
+        };
+    }, [trip]);
+    const arriving = useRef(!!trip);
+    arriving.current = !!trip;
     // Each attempt is a new frame.
     const [attempt, setAttempt] = useState(0);
     const [failed, setFailed] = useState(false);
@@ -147,12 +173,39 @@ export default function FramedWorld({
     const visitor = usePageVisitor(gate);
     // The one dock: the world's buttons, drawn here, with the page's own
     // microphone in the voice button's place (./worldDock).
-    const [dock, setDock] = useState<DockAction[]>([]);
+    const [dock, setDock] = useState<DockAction[]>(() =>
+        trip ? carried.dock : []
+    );
+    useEffect(() => {
+        carried.dock = dock;
+    }, [dock]);
     // Whether the visitor is connected and how many are here: the world
     // knows, the page shows it beside the title it draws.
     const [connection, setConnection] = useState<DockConnection | null>(null);
     const [voice, setVoice] = useState<WorldVoiceView | null>(null);
     const world = useRef<WorldControls | null>(null);
+    // A microphone that was on in the world left comes on again here, once
+    // this world's rules let the visitor speak; not if they don't by the
+    // time the visitor has settled in (a moderator letting them speak
+    // later is not a reason to open it).
+    const resumeMic = useRef(trip && carried.mic ? Date.now() : 0);
+    useEffect(() => {
+        if (!voice) return;
+        if (resumeMic.current) {
+            if (Date.now() - resumeMic.current > MIC_RESUME_MS)
+                resumeMic.current = 0;
+            else if (
+                voice.allowed &&
+                voice.state !== "live" &&
+                voice.state !== "connecting"
+            ) {
+                resumeMic.current = 0;
+                world.current?.toggleVoice();
+            }
+            return;
+        }
+        carried.mic = voice.state === "live";
+    }, [voice]);
     // World scripts: the script runs in the world, the sidebar is here.
     const scriptRuntime = useRef<RemoteRuntime | null>(null);
     const worldScripts = useWorldScripts();
@@ -309,7 +362,14 @@ export default function FramedWorld({
         // the switch of frames is never seen.
         const held = heldFrame(frame);
         const view = readLobbyTravelView(data?.view);
-        const trip = held ? beginWorldTravel(view || undefined, held) : null;
+        const trip =
+            held || view
+                ? beginWorldTravel(view || undefined, undefined, {
+                      covered: true,
+                      cover: held,
+                  })
+                : null;
+        if (trip) setTrip(trip);
         // A page that does not frame a world (a game) never takes the trip
         // up: it is let go once that page is showing.
         void router.push(to).then(
@@ -375,7 +435,9 @@ export default function FramedWorld({
                 moderates={(label) => authority.current.moderates(label)}
                 account={account}
                 onDock={(actions, line) => {
-                    setDock(actions);
+                    // Until the next world is in, the dock keeps the
+                    // buttons it had: a world still loading has none.
+                    if (actions.length || !arriving.current) setDock(actions);
                     setConnection(line);
                 }}
                 onVoice={setVoice}
@@ -400,6 +462,8 @@ export default function FramedWorld({
                 gated={isGated(gate)}
                 controls={world}
             />
+            {trip && <TravelCover trip={trip} />}
+            {trip && <TravelChat />}
             {avatars.picker}
             {scripted && (
                 <PageWorldScripts

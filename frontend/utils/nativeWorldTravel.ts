@@ -1,8 +1,13 @@
 import { holdArtworkPresentation } from "./artworkPresentation";
 import type { LobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
 export const WORLD_TRAVEL_READY = "oncyber:world-travel-ready";
-type Travel = {
+export type WorldTravel = {
     view?: LobbyTravelView;
+    /**
+     * The departure's last frame, for a page that draws its own cover
+     * (a framed world's page keeps its dock and chat above it).
+     */
+    cover?: HTMLCanvasElement;
     ready: boolean;
     claimed: boolean;
     finish(): void;
@@ -40,7 +45,7 @@ export function takeWorldTravelFrame(
     departureFrames.delete(view);
     return frame;
 }
-let active: Travel | undefined;
+let active: WorldTravel | undefined;
 export const pendingWorldTravel = () => active;
 export function finishWorldTravel(travel = active) {
     travel?.finish();
@@ -61,14 +66,17 @@ export function beginWorldTravel(
          * frame over it: the world arrives under that, drawing no cover.
          */
         covered?: boolean;
+        /** With `covered`: the frame the page's own cover shows. */
+        cover?: HTMLCanvasElement;
     } = {}
 ) {
     active?.finish();
     let settle = () => {};
     const done = new Promise<void>((resolve) => (settle = resolve));
     if (options.covered) {
-        const travel: Travel = {
+        const travel: WorldTravel = {
             view: view || undefined,
+            cover: options.cover,
             ready: false,
             claimed: false,
             done,
@@ -131,7 +139,7 @@ export function beginWorldTravel(
               { duration: 1600, iterations: Infinity }
           )
         : undefined;
-    const travel: Travel = {
+    const travel: WorldTravel = {
         view: view || undefined,
         ready: false,
         claimed: false,

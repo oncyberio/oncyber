@@ -14,11 +14,17 @@ jest.mock("@utils/spaceEntrance", () => ({
     finishSpaceEntrance: () => mockFinishEntrance(),
 }));
 // A trip begun on this page: the world's last frame, held over the switch.
-const mockBeginTravel = jest.fn((view?: any) => ({ view, claimed: false }));
+let mockPendingTrip: any;
+const mockBeginTravel = jest.fn((view?: any, _source?: any, options?: any) => ({
+    view,
+    cover: options?.cover,
+    claimed: false,
+    done: new Promise<void>(() => {}),
+}));
 jest.mock("@utils/nativeWorldTravel", () => ({
     finishWorldTravel: (trip?: any) => mockFinishTravel(trip),
     beginWorldTravel: (...args: any[]) => mockBeginTravel(...args),
-    pendingWorldTravel: () => undefined,
+    pendingWorldTravel: () => mockPendingTrip,
 }));
 jest.mock("next/router", () => ({
     useRouter: () => ({
@@ -639,9 +645,17 @@ test("a trip from the world holds its last frame until the next world arrives", 
         });
         expect(drawn).toHaveBeenCalledWith(frame, 0, 0);
         expect(frame.close).toHaveBeenCalled();
-        const [held, canvas] = mockBeginTravel.mock.calls[0] as any[];
+        const [held, , options] = mockBeginTravel.mock.calls[0] as any[];
         expect(held).toEqual(view);
-        expect(canvas.width).toBe(4);
+        // The page draws the frame itself, under its own dock, and keeps a
+        // chat box in its place while no world holds one.
+        expect(options.covered).toBe(true);
+        expect(options.cover.width).toBe(4);
+        const cover = document.querySelector('[data-world-travel="cover"]');
+        expect(cover?.querySelector("canvas")).toBe(options.cover);
+        expect(
+            document.querySelector('[data-world-travel="chat"] input')
+        ).not.toBeNull();
         expect(mockPush).toHaveBeenCalledWith("/second-space");
         // A page that never takes the trip up (a game) lets it go.
         await act(async () => {
@@ -947,6 +961,63 @@ describe("the one dock", () => {
         expect(host.querySelector("[data-notice]").textContent).toBe(
             "Microphone access was declined. You can still listen."
         );
+    });
+
+    test("a trip to another world keeps the dock, and a microphone that was on comes on again there", async () => {
+        worldDock();
+        await joinRoom();
+        allow();
+        act(() => action("voice").click());
+        act(() => mockVoices[0].options.onChange("live", ""));
+        // The next world's page, mid-trip.
+        mockPendingTrip = {
+            claimed: false,
+            done: new Promise<void>(() => {}),
+        };
+        try {
+            act(() => root.unmount());
+            root = createRoot(host);
+            await render();
+            listen();
+            expect(mockPendingTrip.claimed).toBe(true);
+            // the buttons stay while the next world loads, which has none
+            expect(action("emotes").textContent).toBe("Emotes");
+            fromWorld({ type: "oncyber:game:dock", actions: [] });
+            expect(action("emotes")).not.toBeNull();
+            expect(
+                host.querySelector('[data-world-travel="chat"] input')
+            ).not.toBeNull();
+            // the next room's voice: on again once its rules allow it
+            await joinRoom();
+            const voice = mockVoices.at(-1);
+            expect(voice).not.toBe(mockVoices[0]);
+            expect(voice.toggle).not.toHaveBeenCalled();
+            allow();
+            expect(voice.toggle).toHaveBeenCalledTimes(1);
+        } finally {
+            mockPendingTrip = undefined;
+        }
+    });
+
+    test("a trip with the microphone off leaves it off", async () => {
+        worldDock();
+        await joinRoom();
+        allow();
+        mockPendingTrip = {
+            claimed: false,
+            done: new Promise<void>(() => {}),
+        };
+        try {
+            act(() => root.unmount());
+            root = createRoot(host);
+            await render();
+            listen();
+            await joinRoom();
+            allow();
+            expect(mockVoices.at(-1).toggle).not.toHaveBeenCalled();
+        } finally {
+            mockPendingTrip = undefined;
+        }
     });
 
     test("leaving the room ends the page's voice in it", async () => {
