@@ -126,6 +126,37 @@ describe("createWorldDocument", () => {
         expect(asked).toBeLessThan(100);
     });
 
+    test("hears the pose a trip arrives in, and sends its own with the last frame", () => {
+        const w = fakeWindow();
+        const world = createWorldDocument(w.win, frame)!;
+        const view = {
+            cameraOffset: { x: 0, y: 2, z: 4 },
+            cameraTargetOffset: { x: 0, y: 1, z: 0 },
+            avatarRotation: 0.5,
+            avatarLift: 0,
+            fov: 50,
+        };
+        expect(world.arrival()).toBeNull();
+        w.fromPage({ type: "oncyber:game:identity", travelView: view });
+        expect(world.arrival()).toEqual(view);
+
+        const bitmap = { width: 2, height: 2 } as any;
+        world.travel("/next", view, bitmap);
+        expect(w.posted.at(-1)!.message).toEqual({
+            type: "oncyber:game:travel",
+            href: "/next",
+            view,
+            frame: bitmap,
+        });
+    });
+
+    test("a pose that is not one is no arrival", () => {
+        const w = fakeWindow();
+        const world = createWorldDocument(w.win, frame)!;
+        w.fromPage({ type: "oncyber:game:identity", travelView: { fov: 9e9 } });
+        expect(world.arrival()).toBeNull();
+    });
+
     test("learns from the page who is visiting", async () => {
         const w = fakeWindow();
         const world = createWorldDocument(w.win, frame);

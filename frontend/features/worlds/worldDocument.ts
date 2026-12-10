@@ -22,6 +22,10 @@ import { keepFramesComing } from "./worldFrames";
 import { loadReport, watchGaps, watchHeld } from "./loadReport";
 import { captureWorldLinks } from "./worldLinks";
 import { readWorldVisitor, type WorldVisitor } from "./worldVisitor";
+import {
+    readLobbyTravelView,
+    type LobbyTravelView,
+} from "@features/lobby/lobbyJourneyProtocol";
 
 /** The id a native world goes by in the games contract. */
 export const WORLD_GAME_ID = "world";
@@ -47,8 +51,18 @@ export interface WorldDocument extends FrameLink {
      * leaving the frame. The page keeps its address bar on it.
      */
     location(href: string, title?: string): void;
-    /** Go somewhere else on the site: only the page can. */
-    travel(href: string): void;
+    /**
+     * Go somewhere else on the site: only the page can. With the pose the
+     * visitor left in and the last frame drawn, the page holds that frame
+     * over the trip and the next world arrives in that pose.
+     */
+    travel(href: string, view?: LobbyTravelView, frame?: ImageBitmap): void;
+    /**
+     * The pose a visitor arrives in, when the page says this world was
+     * reached by a trip from another (`identity`). Read once the visitor
+     * is known.
+     */
+    arrival(): LobbyTravelView | null;
     /**
      * Asks the page something only it can know (it holds the account).
      * Undefined when the page does not answer.
@@ -90,10 +104,15 @@ export function createWorldDocument(
 ): WorldDocument | null {
     if (!win || !frame || !isWorldDocument(win, frame)) return null;
     const started = win.performance.now();
-    const post = (kind: string, data: object = {}) =>
+    const post = (
+        kind: string,
+        data: object = {},
+        transfer: Transferable[] = []
+    ) =>
         win.parent.postMessage(
             { type: GAME_MESSAGE_PREFIX + kind, ...data },
-            frame.site
+            frame.site,
+            transfer
         );
 
     let greeted = false;
@@ -101,6 +120,7 @@ export function createWorldDocument(
     let beating: ReturnType<Window["setInterval"]> | undefined;
     const heard = new Set<(kind: string, data: any) => void>();
     let name: (visitor: WorldVisitor | null) => void = () => {};
+    let arrival: LobbyTravelView | null = null;
     const visitor = new Promise<WorldVisitor | null>((resolve) => {
         name = resolve;
     });
@@ -126,6 +146,7 @@ export function createWorldDocument(
             return [...heard].forEach((handler) => handler(kind, event.data));
         if (greeted) return;
         greeted = true;
+        arrival = readLobbyTravelView(event.data?.travelView);
         name(readWorldVisitor(event.data));
     };
     win.addEventListener("message", receive);
@@ -179,9 +200,18 @@ export function createWorldDocument(
             reported = href;
             post("location", { href, ...(title ? { title } : {}) });
         },
-        travel(href) {
-            post("travel", { href });
+        travel(href, view, frame) {
+            post(
+                "travel",
+                {
+                    href,
+                    ...(view ? { view } : {}),
+                    ...(frame ? { frame } : {}),
+                },
+                frame ? [frame] : []
+            );
         },
+        arrival: () => arrival,
         progress(value, label = "") {
             if (!drawn) post("progress", { value, label });
         },

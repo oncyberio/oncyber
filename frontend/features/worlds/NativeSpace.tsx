@@ -33,6 +33,10 @@ import { WORLD_SCRIPTS_ENABLED } from "@features/world-scripts/store";
 // a WebGL context); shows a graceful fallback otherwise.
 import Exhibit3DDisplay from "@3/displyUI/Exhibit3DGate";
 import { worldDocument } from "./worldDocument";
+import { pendingWorldTravel } from "@utils/nativeWorldTravel";
+
+/** How long a world reached by a trip may take to stage the visitor's pose. */
+const ARRIVAL_WAIT_MS = 10_000;
 
 const Error = dynamic(() => import("@components/Error"));
 // Sandboxed scripts on top of the world; off unless NEXT_PUBLIC_WORLD_SCRIPTS.
@@ -90,7 +94,17 @@ export default function NativeSpace({
     const [worldDrawn, setWorldDrawn] = useState(false);
     // In the site's frame, the page is told once the world has drawn.
     const handleWorldDrawn = useCallback(() => {
-        worldDocument()?.drawn();
+        // Arriving from another world, the page shows this one only once
+        // the visitor stands in the pose they left in (utils/nativeWorldTravel).
+        // Never longer than ARRIVAL_WAIT_MS: a world that cannot stage the
+        // pose (a gated space) is shown as it is.
+        const travel = worldDocument() ? pendingWorldTravel() : undefined;
+        if (travel)
+            void Promise.race([
+                travel.done,
+                new Promise((wait) => setTimeout(wait, ARRIVAL_WAIT_MS)),
+            ]).then(() => worldDocument()?.drawn());
+        else worldDocument()?.drawn();
         setWorldDrawn(true);
         // From here the page shows the world: a later load in this document
         // (a portal) has no cover, and the engine draws its own stars.

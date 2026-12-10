@@ -127,6 +127,14 @@ default.
     so its ways out (search, the lobby) are a `travel` request the page
     carries out, on the site only. Back is the page's.
 
+    A trip from one world to another looks as it does unframed: the
+    world plays its exit and hands the page the pose the visitor left in
+    and its last frame. The page holds that frame over the route change,
+    tells the next world the pose with its visitor, and lets go once that
+    world has drawn the visitor standing in it (`utils/nativeWorldTravel`).
+    The next world starts as entered (its dock is there at once), and in
+    a page opened from the lobby the lobby's address bar follows it.
+
 3. **The room, voice and chat in the page.** In three steps.
 
     1. **The room.** _(Done.)_ The page holds the world's room connection,

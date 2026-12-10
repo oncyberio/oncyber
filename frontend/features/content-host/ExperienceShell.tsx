@@ -141,6 +141,11 @@ export interface ExperienceShellProps {
     onTitleClick?(): void;
     /** Native scenes: invite mouse users to click in and look around. */
     lookHint?: boolean;
+    /**
+     * Something else owns the bottom of the screen (search, the avatar
+     * picker), so the dock steps out of its way, as it does unframed.
+     */
+    dockAway?: boolean;
     onConnected?: (
         userData: any,
         account: string,
@@ -194,6 +199,7 @@ export default function ExperienceShell({
     spaceId,
     onTitleClick,
     lookHint = false,
+    dockAway = false,
     onConnected,
 }: ExperienceShellProps) {
     const locked = usePointerLocked();
@@ -384,8 +390,12 @@ export default function ExperienceShell({
                     data-game-overlay-edge="bottom"
                     role="toolbar"
                     aria-label="World actions"
-                    aria-hidden={framedWorld || undefined}
-                    style={framedWorld ? { visibility: "hidden" } : undefined}
+                    aria-hidden={framedWorld || dockAway || undefined}
+                    style={
+                        framedWorld || dockAway
+                            ? { visibility: "hidden", pointerEvents: "none" }
+                            : undefined
+                    }
                 >
                     {actions.map((action) => (
                         <div

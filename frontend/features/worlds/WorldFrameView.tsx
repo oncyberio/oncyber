@@ -19,7 +19,10 @@ import { SCRIPT_MESSAGE } from "@features/world-scripts/basics";
 import { deferred, liveSpace, signedOutLiveSpace } from "@utils/liveSpace";
 import { sayLoadStage } from "@utils/loadTimings";
 import { relayLobbyDestination } from "@utils/lobbyDestinationBridge";
-import { finishWorldTravel } from "@utils/nativeWorldTravel";
+import {
+    finishWorldTravel,
+    pendingWorldTravel,
+} from "@utils/nativeWorldTravel";
 import { finishSpaceEntrance } from "@utils/spaceEntrance";
 import { WORLD_GAME_ID } from "./worldDocument";
 import { bridgeGameSafeArea } from "@features/games/contract/safeArea";
@@ -113,7 +116,8 @@ export default function WorldFrameView({
     /** The world's address changed, and the title it gives the place. */
     onLocation(href: unknown, title: unknown): void;
     /** The world asks to go somewhere else on the site. */
-    onTravel(href: unknown): void;
+    /** With the pose the visitor left in and the world's last frame. */
+    onTravel(href: unknown, data: any): void;
     /** Who the page joins a room as, for the world's room. */
     identify(label: string): Promise<RoomIdentity>;
     /** Whether the page's visitor moderates the space with this label. */
@@ -371,7 +375,7 @@ export default function WorldFrameView({
                     event.data.title
                 );
             if (kind === "travel")
-                return handlers.current.onTravel(event.data.href);
+                return handlers.current.onTravel(event.data.href, event.data);
             if (kind !== "hello") return;
             const said =
                 typeof event.data.doc === "string"
@@ -398,9 +402,13 @@ export default function WorldFrameView({
                 sayLoadStage("page", "told-world-its-visitor");
                 told.current = present.current;
             }
+            // Reached by a trip from another world: the pose the visitor
+            // left in, for the world to arrive in (utils/nativeWorldTravel).
+            const arrival = pendingWorldTravel()?.view;
             element.current?.contentWindow?.postMessage(
                 {
                     ...present.current.message,
+                    ...(arrival ? { travelView: arrival } : {}),
                     type: `${GAME_MESSAGE_PREFIX}identity`,
                 },
                 frameTarget(frame.world)

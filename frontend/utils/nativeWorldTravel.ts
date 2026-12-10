@@ -6,6 +6,8 @@ type Travel = {
     ready: boolean;
     claimed: boolean;
     finish(): void;
+    /** Settles once the trip is over, arrived or not. */
+    done: Promise<void>;
 };
 // A GPU drawing buffer may be cleared after presentation. Capture synchronously
 // with the final render, before routing tears down the source canvas.
@@ -25,6 +27,19 @@ export function captureWorldTravelFrame(
     context.drawImage(source, 0, 0);
     departureFrames.set(view, frame);
 }
+/**
+ * The frame captured for a departure, for whoever shows it next: a framed
+ * world hands it to the page around it (features/worlds), which holds it
+ * while the next world loads. Taken once.
+ */
+export function takeWorldTravelFrame(
+    view: LobbyTravelView | undefined | void
+): HTMLCanvasElement | undefined {
+    if (!view) return undefined;
+    const frame = departureFrames.get(view);
+    departureFrames.delete(view);
+    return frame;
+}
 let active: Travel | undefined;
 export const pendingWorldTravel = () => active;
 export function finishWorldTravel(travel = active) {
@@ -39,9 +54,32 @@ export function markWorldTravelReady() {
  * Reveal it only after the new room has staged and rendered its matching pose. */
 export function beginWorldTravel(
     view?: LobbyTravelView | void,
-    source?: HTMLCanvasElement
+    source?: HTMLCanvasElement,
+    options: {
+        /**
+         * The page around a framed world already holds the departure's
+         * frame over it: the world arrives under that, drawing no cover.
+         */
+        covered?: boolean;
+    } = {}
 ) {
     active?.finish();
+    let settle = () => {};
+    const done = new Promise<void>((resolve) => (settle = resolve));
+    if (options.covered) {
+        const travel: Travel = {
+            view: view || undefined,
+            ready: false,
+            claimed: false,
+            done,
+            finish() {
+                settle();
+                if (active === travel) active = undefined;
+            },
+        };
+        active = travel;
+        return travel;
+    }
     const releaseArtwork = holdArtworkPresentation();
     const overlay = document.createElement("div");
     overlay.dataset.worldTravel = "loading";
@@ -97,7 +135,9 @@ export function beginWorldTravel(
         view: view || undefined,
         ready: false,
         claimed: false,
+        done,
         finish() {
+            settle();
             releaseArtwork();
             pulse?.cancel();
             overlay.remove();

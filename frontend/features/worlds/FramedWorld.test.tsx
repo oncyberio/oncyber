@@ -13,8 +13,12 @@ const mockFinishTravel = jest.fn();
 jest.mock("@utils/spaceEntrance", () => ({
     finishSpaceEntrance: () => mockFinishEntrance(),
 }));
+// A trip begun on this page: the world's last frame, held over the switch.
+const mockBeginTravel = jest.fn((view?: any) => ({ view, claimed: false }));
 jest.mock("@utils/nativeWorldTravel", () => ({
-    finishWorldTravel: () => mockFinishTravel(),
+    finishWorldTravel: (trip?: any) => mockFinishTravel(trip),
+    beginWorldTravel: (...args: any[]) => mockBeginTravel(...args),
+    pendingWorldTravel: () => undefined,
 }));
 jest.mock("next/router", () => ({
     useRouter: () => ({
@@ -209,6 +213,8 @@ const shown = () => host.querySelector("[data-title]")!.textContent;
 beforeEach(async () => {
     jest.useFakeTimers();
     mockPush.mockReset();
+    mockPush.mockResolvedValue(true);
+    mockBeginTravel.mockClear();
     mockReplace.mockReset();
     mockSheetOpen.mockReset().mockReturnValue(() => {});
     mockFinishEntrance.mockReset();
@@ -601,6 +607,61 @@ test("travel the world asks for is done by the page, on this site only", () => {
     });
     fromWorld({ type: "oncyber:game:travel", href: "//elsewhere.example" });
     expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+test("a trip from the world holds its last frame until the next world arrives", async () => {
+    // What the world sends: the pose it left in and its last frame.
+    class FakeBitmap {
+        width = 4;
+        height = 2;
+        close = jest.fn();
+    }
+    (globalThis as any).ImageBitmap = FakeBitmap;
+    const drawn = jest.fn();
+    const getContext = jest
+        .spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockReturnValue({ drawImage: drawn } as any);
+    jest.useFakeTimers();
+    try {
+        const frame = new FakeBitmap();
+        const view = {
+            cameraOffset: { x: 0, y: 2, z: 4 },
+            cameraTargetOffset: { x: 0, y: 1, z: 0 },
+            avatarRotation: 0.5,
+            avatarLift: 0,
+            fov: 50,
+        };
+        fromWorld({
+            type: "oncyber:game:travel",
+            href: "/second-space",
+            view,
+            frame,
+        });
+        expect(drawn).toHaveBeenCalledWith(frame, 0, 0);
+        expect(frame.close).toHaveBeenCalled();
+        const [held, canvas] = mockBeginTravel.mock.calls[0] as any[];
+        expect(held).toEqual(view);
+        expect(canvas.width).toBe(4);
+        expect(mockPush).toHaveBeenCalledWith("/second-space");
+        // A page that never takes the trip up (a game) lets it go.
+        await act(async () => {
+            await Promise.resolve();
+            jest.advanceTimersByTime(2000);
+        });
+        expect(mockFinishTravel).toHaveBeenCalledWith(
+            mockBeginTravel.mock.results[0].value
+        );
+    } finally {
+        jest.useRealTimers();
+        getContext.mockRestore();
+        delete (globalThis as any).ImageBitmap;
+    }
+});
+
+test("a trip without a frame is a plain route change", () => {
+    fromWorld({ type: "oncyber:game:travel", href: "/second-space" });
+    expect(mockBeginTravel).not.toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith("/second-space");
 });
 
 test("a world cannot send its visitor to an address that acts when opened", () => {

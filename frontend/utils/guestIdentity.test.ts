@@ -1,3 +1,4 @@
+/** @jest-environment jsdom */
 import {
     adoptGuestId,
     guestId,
@@ -47,4 +48,31 @@ test("a framed world takes the page's guest id, and only a real one", () => {
     ])
         expect(adoptGuestId(bad)).toBe(false);
     expect(guestId()).toBe("Anon-pagepage1234");
+});
+
+test("a page of the site framed by another takes that page's guest", () => {
+    // The lobby keeps its guest where a world it frames can find it.
+    const lobby = guestId();
+    expect((window as any).__oncyberGuestId).toBe(lobby);
+    const parent = { __oncyberGuestId: "Anon-lobbylobby42" } as any;
+    parent.parent = parent;
+    const spy = jest.spyOn(window, "parent", "get").mockReturnValue(parent);
+    try {
+        resetGuestIdentity();
+        expect(guestId()).toBe("Anon-lobbylobby42");
+        // Another site's frame cannot be read: a guest of its own.
+        spy.mockReturnValue({
+            get parent(): Window {
+                throw new Error("cross-origin");
+            },
+            get __oncyberGuestId(): string {
+                throw new Error("cross-origin");
+            },
+        } as any);
+        resetGuestIdentity();
+        expect(guestId()).not.toBe("Anon-lobbylobby42");
+        expect(isGuestId(guestId())).toBe(true);
+    } finally {
+        spy.mockRestore();
+    }
 });

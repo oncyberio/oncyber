@@ -363,8 +363,10 @@ function send(
     const session = initializeLobbyDestinationBridge();
     if (!session) return;
     // On a page that frames the world, the world speaks for the journey;
-    // the page itself only says when the world could not be loaded at all.
-    if (session.relay && type !== "error") return;
+    // the page itself only says when the world could not be loaded at all,
+    // and where it is: after a trip inside the page, the world there was
+    // not opened by the lobby and says nothing to it.
+    if (session.relay && type !== "error" && type !== "location") return;
     window.parent.postMessage(
         {
             protocol: LOBBY_DESTINATION_PROTOCOL,

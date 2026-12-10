@@ -10,13 +10,42 @@ const GUEST_ID = /^Anon-[A-Za-z0-9_-]{4,64}$/;
 
 let id = "";
 
+// Where a page keeps its guest id for the site's own frames inside it.
+const SHARED = "__oncyberGuestId";
+
+/**
+ * The guest id of the page this one is framed by, on this site: a world
+ * opened from the lobby is visited by the lobby's guest, not a new one.
+ * Empty when there is no such page (another site's frame is never read).
+ */
+function framingGuestId(): string {
+    if (typeof window === "undefined") return "";
+    try {
+        let frame: Window = window;
+        while (frame.parent && frame.parent !== frame) {
+            frame = frame.parent;
+            const value = (frame as any)[SHARED];
+            if (typeof value === "string" && GUEST_ID.test(value)) return value;
+        }
+    } catch {}
+    return "";
+}
+
+function share() {
+    if (typeof window !== "undefined") (window as any)[SHARED] = id;
+}
+
 /** This page's guest id. */
 export function guestId(): string {
-    if (!id)
-        id = `Anon-${
-            globalThis.crypto?.randomUUID?.() ||
-            Math.random().toString(36).slice(2).padEnd(8, "0")
-        }`;
+    if (!id) {
+        id =
+            framingGuestId() ||
+            `Anon-${
+                globalThis.crypto?.randomUUID?.() ||
+                Math.random().toString(36).slice(2).padEnd(8, "0")
+            }`;
+        share();
+    }
     return id;
 }
 
@@ -27,6 +56,7 @@ export function guestId(): string {
 export function adoptGuestId(value: unknown): boolean {
     if (typeof value !== "string" || !GUEST_ID.test(value)) return false;
     id = value;
+    share();
     return true;
 }
 
@@ -63,4 +93,5 @@ export function shownName(name: string): string {
 /** Test seam: forget this page's guest. */
 export function resetGuestIdentity() {
     id = "";
+    if (typeof window !== "undefined") delete (window as any)[SHARED];
 }

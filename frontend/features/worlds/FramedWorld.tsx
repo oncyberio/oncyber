@@ -9,7 +9,16 @@ import {
     publicPageHref,
     replaceExperienceLocation,
 } from "@utils/experienceLocation";
-import { failLobbyDestination } from "@utils/lobbyDestinationBridge";
+import {
+    failLobbyDestination,
+    publishLobbyDestinationLocation,
+} from "@utils/lobbyDestinationBridge";
+import {
+    beginWorldTravel,
+    finishWorldTravel,
+    pendingWorldTravel,
+} from "@utils/nativeWorldTravel";
+import { readLobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
 import { SignInSheetContext } from "@ui/components/ConnectWallet/SignInSheetHost";
 import {
     offersAiSidebar,
@@ -51,6 +60,36 @@ const PageWorldScripts = dynamic(
 );
 
 /**
+ * How long a trip's held frame waits for the next page to take it up, once
+ * that page is showing: a page with no world to arrive in lets it go.
+ */
+const UNCLAIMED_TRIP_MS = 1500;
+
+function closeFrame(frame: unknown) {
+    if (typeof ImageBitmap !== "undefined" && frame instanceof ImageBitmap)
+        frame.close();
+}
+
+/** A frame the world sent (an ImageBitmap), drawn on a canvas of the page. */
+function heldFrame(frame: unknown): HTMLCanvasElement | undefined {
+    if (typeof ImageBitmap === "undefined" || !(frame instanceof ImageBitmap))
+        return undefined;
+    try {
+        const canvas = document.createElement("canvas");
+        canvas.width = frame.width;
+        canvas.height = frame.height;
+        const context = canvas.getContext("2d");
+        if (!context || !canvas.width || !canvas.height) return undefined;
+        context.drawImage(frame, 0, 0);
+        return canvas;
+    } catch {
+        return undefined;
+    } finally {
+        frame.close();
+    }
+}
+
+/**
  * A native world in a frame (docs/plans/framed-worlds.md). The page keeps
  * the account, the header and every prompt; the world is served from the
  * world host and cannot reach any of it.
@@ -75,6 +114,12 @@ export default function FramedWorld({
     scripts?: PageScriptSpace | null;
 }) {
     const router = useRouter();
+    // A trip from the world before this one arrives here: its held frame
+    // stays up until this world has drawn (./WorldFrameView).
+    useState(() => {
+        const trip = pendingWorldTravel();
+        if (trip) trip.claimed = true;
+    });
     // Each attempt is a new frame.
     const [attempt, setAttempt] = useState(0);
     const [failed, setFailed] = useState(false);
@@ -176,6 +221,8 @@ export default function FramedWorld({
         if (!location) return;
         home.current ||= window.location.pathname;
         replaceExperienceLocation(location.href);
+        // Opened from the lobby, the lobby's address bar follows too.
+        publishLobbyDestinationLocation();
         if (location.pathname === home.current) return setElsewhere(null);
         const there = {
             pathname: location.pathname,
@@ -239,22 +286,42 @@ export default function FramedWorld({
         }
         return answer;
     };
-    const travel = (href: unknown) => {
+    const travel = (href: unknown, data?: any) => {
         // Only ever to a page: an address that acts when it is opened is
         // not somewhere a world sends its visitor.
         const to = publicPageHref(href, window.location.origin);
-        if (!to) return;
+        const frame = data?.frame;
+        if (!to) return closeFrame(frame);
         // Back to the space this page opened, from where a portal led:
         // the route is already this one, so the frame is what goes back.
         if (
             elsewhere &&
             new URL(to, window.location.origin).pathname === home.current
         ) {
+            closeFrame(frame);
             replaceExperienceLocation(to);
             setElsewhere(null);
             return restart();
         }
-        void router.push(to);
+        // The world played its exit and sent the pose the visitor left in
+        // and its last frame: hold that frame over the trip, and the next
+        // world arrives in that pose under it (utils/nativeWorldTravel), so
+        // the switch of frames is never seen.
+        const held = heldFrame(frame);
+        const view = readLobbyTravelView(data?.view);
+        const trip = held ? beginWorldTravel(view || undefined, held) : null;
+        // A page that does not frame a world (a game) never takes the trip
+        // up: it is let go once that page is showing.
+        void router.push(to).then(
+            (went) => {
+                if (!trip) return;
+                if (!went) return finishWorldTravel(trip);
+                setTimeout(() => {
+                    if (!trip.claimed) finishWorldTravel(trip);
+                }, UNCLAIMED_TRIP_MS);
+            },
+            () => trip && finishWorldTravel(trip)
+        );
     };
     // The AI sidebar's button is the page's own, beside the world's: for
     // an editor of this space in early access, while the world is in it.
@@ -343,6 +410,14 @@ export default function FramedWorld({
                 />
             )}
             <ExperienceShell
+                // The world's search panel and the page's avatar picker
+                // own the bottom of the screen, as they do unframed.
+                dockAway={
+                    avatars.isOpen ||
+                    dock.some(
+                        (action) => action.id === "search" && action.expanded
+                    )
+                }
                 title={elsewhere ? elsewhere.title : title}
                 spaceId={elsewhere ? elsewhere.spaceId : spaceId}
                 onExit={() => void router.push("/")}
