@@ -208,7 +208,7 @@ export default function AccountSidebar({
                             </span>
                             {arrow}
                         </Link>
-                        {/* Games are hidden at launch, and so is this row. */}
+                        {/* Where games are hidden (GAMES_PREVIEW=0), so is this row. */}
                         {gamesPreviewEnabled() && (
                             <Link
                                 className="sidebar-row"

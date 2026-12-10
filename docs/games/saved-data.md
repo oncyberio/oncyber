@@ -300,7 +300,7 @@ write counts in `gameSavedQuota`, both reached only through the Admin SDK.
 Party values carry `expiresAt`; add a Firestore TTL policy on that field to
 have them deleted (they are ignored once expired either way).
 
-Games are hidden at launch and so is what they save: where game pages do
+Where games are hidden, so is what they save: where game pages do
 not answer (`gamesPreviewEnabled`, [../games.md](../games.md)), `savedRead`
 and `savedWrite` touch nothing and answer as for a game that declared no
 keys.

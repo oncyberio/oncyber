@@ -112,15 +112,6 @@ const GAMES_BRANCHES = [
     "claude/loving-wozniak-rpwrgv",
     // The games-dev catch-up with main; remove when it merges.
     "claude/project-thread-e57q1r",
-    // TEMP: the agent devex pass (oncyber live, login --code); remove when
-    // it merges.
-    "claude/project-thread-2d1kr7",
-    // TEMP: the games-free branch (games published as drafts, My games);
-    // remove before it merges.
-    "claude/games-hosted",
-    // TEMP: the last checks before games-dev reaches main; remove before it
-    // merges.
-    "claude/project-thread-scl439",
 ];
 
 /** @type {import('next').NextConfig} */
@@ -156,9 +147,6 @@ const nextConfig = {
         NEXT_PUBLIC_LOAD_STAGES:
             process.env.NEXT_PUBLIC_LOAD_STAGES ||
             (process.env.VERCEL_ENV === "preview" ? "1" : ""),
-        // Games before launch, in the browser too (features/games/
-        // gamesPreview.ts): where GAMES_PREVIEW=1, and on every preview of
-        // the games-dev branch so its lobby lists and travels to games.
         // A games-dev preview plays on a server running games-dev's own
         // multiplayer code (party match channel, server physics), not the
         // production arena: Fly app oncyber-arena-games.
@@ -168,12 +156,9 @@ const nextConfig = {
             GAMES_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
                 ? "https://oncyber-arena-games.fly.dev"
                 : ""),
-        NEXT_PUBLIC_GAMES_PREVIEW:
-            process.env.GAMES_PREVIEW === "1" ||
-            (process.env.VERCEL_ENV === "preview" &&
-                GAMES_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF))
-                ? "1"
-                : "",
+        // Games are launched: on everywhere. GAMES_PREVIEW=0 in the
+        // environment hides them again (pages, builds, publishing).
+        NEXT_PUBLIC_GAMES_PREVIEW: process.env.GAMES_PREVIEW === "0" ? "" : "1",
         NEXT_PUBLIC_AWE_PLAYER_ORIGIN:
             process.env.NEXT_PUBLIC_AWE_PLAYER_ORIGIN ||
             (process.env.VERCEL_ENV === "preview" &&

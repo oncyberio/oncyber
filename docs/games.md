@@ -6,16 +6,12 @@ gives them a small lifecycle, a page bridge for identity, rooms and saved
 data, and a browser check that must pass before a release is published. It
 ships no engine. Why: [plans/agent-built-worlds.md](plans/agent-built-worlds.md).
 
-Games are hidden at launch. Nothing of a game answers outside development
-unless `GAMES_PREVIEW=1` is set: not its page (`/games/<id>`), not the files
-of its build (`/game-builds/<id>/...`, `check.json` and `release.json` included,
-stopped in `frontend/middleware.ts`), not its hosted releases
-(`/api/games/releases/`), its saved data, its results or publishing. One
-function decides for all of them: `gamesPreviewEnabled` in
-`frontend/features/games/gamesPreview.ts`. The variable is the server's, so
-in a browser only the development server reads as on: a preview deployment
-serves a game to someone who has its address, and the lobby lists games on
-the development server alone.
+Games are on. A deployment hides them again with `GAMES_PREVIEW=0`: then
+nothing of a game answers, not its page (`/games/<id>`), not the files of its
+build (`/game-builds/<id>/...`, stopped in `frontend/middleware.ts`), not its
+hosted releases (`/api/games/releases/`), its saved data, its results or
+publishing. One function decides for all of them: `gamesPreviewEnabled` in
+`frontend/features/games/gamesPreview.ts`.
 
 ## Where the games are
 

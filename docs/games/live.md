@@ -163,7 +163,7 @@ The frame accepts no address on any other origin.
 
 Live editing is on where dev frames are: the development server and
 preview deployments (`NEXT_PUBLIC_VERCEL_ENV=preview`), with games preview
-on (`GAMES_PREVIEW=1` outside development). Drafts are kept in Firestore
+on (no `GAMES_PREVIEW=0`). Drafts are kept in Firestore
 under `gameLive/<game>/drafts/<account>`. The pieces:
 `frontend/features/games/live/`, `frontend/pages/api/_v2/gameLive/`,
 `frontend/pages/api/games/live/`, `games/runtime/src/live.ts` and

@@ -664,7 +664,7 @@ run these.
     Set no lifecycle rule, retention policy or object versioning that
     touches `games/`: releases there are kept.
 
-6. **Switch it on.** On the server: `GAMES_PREVIEW=1`, `GAMES_PUBLISHING`
+6. **Switch it on.** On the server: games on (no `GAMES_PREVIEW=0`), `GAMES_PUBLISHING`
    if anyone but any signed-in account is to publish (a list of account
    ids, or `off` for admins only), the bucket's name as above, and no
    `GAMES_RELEASES_DIR`. `begin` then answers with mode `storage`.

@@ -108,7 +108,7 @@ card says "agreed by your party"; anything else, and every solo match, is
 `solo-unverified`. The page waits up to five seconds for the other reports
 before recording, so `result-status` for such a match can take that long.
 
-Both answer only where game pages do (development, or `GAMES_PREVIEW=1`).
+Both answer only where game pages do (everywhere unless `GAMES_PREVIEW=0`).
 
 Firestore, per game:
 

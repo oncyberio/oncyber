@@ -19,7 +19,7 @@ import {
  * Collections: `gameSaved` (one document per value) and `gameSavedQuota`
  * (one per account). Only the Admin SDK touches them.
  *
- * Games are hidden at launch, and so is what they save: where game pages do
+ * Where games are hidden, so is what they save: where game pages do
  * not answer (`gamesPreviewEnabled`), neither procedure reads or writes, and
  * each answers as it does for a game that declared nothing.
  *

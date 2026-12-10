@@ -12,8 +12,7 @@ export { gamesPreviewEnabled } from "./gamesPreview";
  * `public/game-builds/<id>/`, built from `games/<id>/` with `pnpm games:publish`.
  * The entries are generated from each game's `game.json` (`listing` and
  * `page`) by `pnpm games:catalog`; see docs/games/listing.md.
- * Games are hidden at launch: nothing of a game answers outside development
- * unless `GAMES_PREVIEW=1` is set (`gamesPreviewEnabled`, gamesPreview.ts).
+ * Where games are hidden (`GAMES_PREVIEW=0`), nothing of a game answers (`gamesPreviewEnabled`, gamesPreview.ts).
  */
 /** The devices a game claims in `devices` (docs/games/devices.md). */
 export type GameDevice = "desktop" | "phone" | "gamepad";

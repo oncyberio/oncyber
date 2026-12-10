@@ -1,13 +1,12 @@
 /**
- * The one switch that hides games until launch. Everything of a game
+ * The one switch that can hide games again (they are on since launch). Everything of a game
  * answers only where it is on: its page (/games/<id>), its static build
  * (/game-builds/<id>/..., `hiddenGameFile` below, asked by middleware.ts),
  * its hosted releases, its saved data, its results and its publishing.
  *
- * On: the development server, or a deployment that sets `GAMES_PREVIEW=1`,
- * or a preview of the games-dev branch. next.config.js turns either of the
- * last two into `NEXT_PUBLIC_GAMES_PREVIEW=1`, which reaches the browser and
- * the edge too, so there the lobby lists games and travels to them.
+ * On everywhere unless a deployment sets `GAMES_PREVIEW=0`: next.config.js
+ * turns that into `NEXT_PUBLIC_GAMES_PREVIEW`, which reaches the browser and
+ * the edge too, so the lobby lists games and travels to them.
  *
  * No imports: the middleware loads this file at the edge.
  */

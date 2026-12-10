@@ -84,8 +84,7 @@ export default function LobbyExplorePanel({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [context]);
     const resolvedCards = useDestinationPreviews(discovery.cards, true);
-    // Games are hidden at launch: listed on the development server only,
-    // and never inside a group's or a filtered feed.
+    // Games are listed where they are on (gamesPreview.ts), and never inside a group's or a filtered feed.
     const showGames =
         !groupName && !filters.chain && !filters.owner && !filters.collection;
     const games = useGameCards(filters.q, showGames, active, partyTrips);
