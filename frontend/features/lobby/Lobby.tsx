@@ -2091,6 +2091,11 @@ const LobbySurface = styled.div`
     &[data-travelling] {
         z-index: 20;
     }
+    /* A dock icon drawn from a file (the phone's chat and close buttons)
+       is dark ink; light it like the rest of the dock, as spaces do. */
+    .dock-button img.experience-icon {
+        filter: invert(1);
+    }
     &[data-entered],
     &[data-revealing],
     &[data-return-preparing] {
