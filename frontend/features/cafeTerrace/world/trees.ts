@@ -393,14 +393,25 @@ export function treeMaterial(paint: Paint, leaves: THREE.Texture) {
                 .mul(id.mul(0.18).add(0.91))
                 .mul(moon.mul(0.55).add(0.75))
                 .mul(mix(vec3(1.0), vec3(1.7, 1.5, 0.75), lamp));
-            // Bark: the far trees' brown, in strokes running up the trunk.
-            const strokes = paint.relief(
-                vec2(p.x.add(p.z).mul(1.4), p.y.mul(0.35))
+            // Bark in the same strokes: the canvas's own brushwork stretched
+            // up the trunk, between a violet-dark shadow and a warm umber,
+            // so the trunk is painted like its crown and not smooth.
+            const streak = dot(
+                paint.brush(
+                    "foliage",
+                    vec2(p.x.add(p.z).mul(2.6), p.y.mul(0.5)).add(shift)
+                ),
+                vec3(0.3, 0.59, 0.11)
             );
-            const bark = vec3(0.2, 0.12, 0.065)
-                .mul(strokes)
-                .mul(moon.mul(0.5).add(0.6))
-                .mul(mix(vec3(1.0), vec3(1.4, 1.2, 0.85), lamp));
+            const grain = smoothstep(0.08, 0.32, streak);
+            const bark = mix(
+                vec3(0.05, 0.04, 0.08),
+                vec3(0.24, 0.13, 0.06),
+                grain
+            )
+                .mul(paint.relief(vec2(p.x.add(p.z).mul(1.4), p.y.mul(0.35))))
+                .mul(moon.mul(0.55).add(0.55))
+                .mul(mix(vec3(1.0), vec3(1.35, 1.15, 0.85), lamp));
             const leafy = step(0.5, part);
             const colour = mix(bark, leaf, leafy);
             // Alpha only cuts the sprays out (alphaTest). The last pass
