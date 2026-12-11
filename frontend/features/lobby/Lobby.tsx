@@ -2555,7 +2555,7 @@ const LobbySurface = styled.div`
             display: none;
         }
         .chat-composer {
-            height: 40px;
+            height: ${lobby.chat.phoneComposerHeight}px;
         }
         .chat-input-bar input {
             font-size: 16px;

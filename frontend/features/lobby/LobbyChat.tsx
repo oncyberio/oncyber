@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../landing-carousel/components/Icon";
+import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import type { LobbyMessage, LobbyPlayer } from "./LobbyConnection";
 import LobbyDockIcon from "./LobbyDockIcon";
 import type {
@@ -124,6 +125,7 @@ export default function LobbyChat({
     buttonRef: React.RefObject<HTMLButtonElement>;
     hidden: boolean;
 }) {
+    useKeyboardLift();
     const [pickerOpen, setPickerOpen] = useState(false);
     const { phase, switching, switchView, cancel } = useChatViewTransition();
     const [recipient, setRecipient] = useState<Contact | null>(null);

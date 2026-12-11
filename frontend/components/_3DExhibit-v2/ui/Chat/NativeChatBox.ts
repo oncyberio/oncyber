@@ -2,7 +2,11 @@ import styled, { css } from "styled-components";
 import { brandFoundation } from "@styles/brand";
 import { lobbyTokens } from "@styles/tokens";
 import { conversationStyles } from "@features/lobby/conversationStyles";
-import { nativeChatPlacement } from "@features/content-host/experienceChrome";
+import {
+    keyboardLift,
+    keyboardLiftTransition,
+    nativeChatPlacement,
+} from "@features/content-host/experienceChrome";
 
 /**
  * Where a space's chat sits and how it looks. Its own file so the page
@@ -13,6 +17,7 @@ export const NativeChatBox = styled.div<{ $hidden: boolean }>`
     ${brandFoundation}
     ${conversationStyles}
     ${nativeChatPlacement}
+    ${keyboardLift}
     color: ${lobbyTokens.color.controlInk};
     pointer-events: auto;
     /* The lobby's party chat is open in this spot. */
@@ -45,14 +50,15 @@ export const NativeChatBox = styled.div<{ $hidden: boolean }>`
     }
     @media (max-width: 680px) {
         transition: opacity 180ms ease,
-            transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s;
+            transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s,
+            ${keyboardLiftTransition};
         &:not([data-phone-chat-open]) {
             opacity: 0;
             visibility: hidden;
             pointer-events: none;
             transform: translateX(12px);
             transition: opacity 120ms ease, transform 180ms ease,
-                visibility 0s 120ms;
+                visibility 0s 120ms, ${keyboardLiftTransition};
         }
         @media (prefers-reduced-motion: reduce) {
             &,

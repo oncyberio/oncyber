@@ -139,3 +139,19 @@ export const experienceDockLabel = css`
     white-space: nowrap;
     pointer-events: none;
 `;
+
+/**
+ * A chat fixed to the bottom rises above a phone's keyboard on a glide
+ * (utils/browser/keyboardLift), instead of the page jolting to show it.
+ */
+export const keyboardLiftTransition =
+    "translate 240ms cubic-bezier(0.2, 0.8, 0.2, 1)";
+export const keyboardLift = css`
+    @media (pointer: coarse) {
+        translate: 0 calc(-1 * var(--keyboard-lift, 0px));
+        transition: ${keyboardLiftTransition};
+        @media (prefers-reduced-motion: reduce) {
+            transition: none;
+        }
+    }
+`;

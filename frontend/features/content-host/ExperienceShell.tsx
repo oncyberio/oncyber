@@ -18,11 +18,13 @@ import { goToLobby, goToPreviousExperience } from "@utils/experienceNavigation";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
 import { isTypingTarget } from "@features/games/contract/gameInput";
+import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import {
     aboveDockBottom,
     experienceControl,
     experienceDockControl,
     experienceDockLabel,
+    keyboardLift,
     nativeChatBottom,
     nativePhoneControlsQuery,
     phoneDockButtonSize,
@@ -521,6 +523,7 @@ function ExperienceChat({
     showLines?: boolean;
     onClose?(): void;
 }) {
+    useKeyboardLift();
     const logRef = useRef<HTMLDivElement>(null);
     const atBottom = useRef(true);
     const seen = useRef(new Set(chat.messages.map((message) => message.id)));
@@ -966,6 +969,7 @@ const Shell = styled.div`
         width: 280px;
         max-width: calc(100% - 32px);
         pointer-events: auto;
+        ${keyboardLift}
     }
     .experience-chat-log {
         overflow: auto;
@@ -1137,17 +1141,17 @@ const Shell = styled.div`
             left: 16px;
         }
         .experience-chat-composer {
-            height: 40px;
+            height: ${lobby.chat.phoneComposerHeight}px;
         }
         .experience-chat-input input {
             font-size: 16px;
         }
     }
     /* Phones: the chat folded into the dock (withPhoneChat). The bar is
-       as tall as the lobby's, 44px. */
+       as tall as the lobby's. */
     @media ${nativePhoneControlsQuery} {
         &[data-phone-chat] .experience-chat-composer {
-            height: 44px;
+            height: ${lobby.chat.phoneComposerHeight}px;
         }
         &[data-phone-chat] .experience-chat-toggle {
             display: none;
