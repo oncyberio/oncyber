@@ -30,7 +30,8 @@ import {
 } from "./terrace";
 import { createPipeline } from "./post";
 import { createControls } from "./controls";
-import { ANIM, createAvatar, type Avatar } from "./avatar";
+import { ANIM, type Avatar } from "./avatar";
+import { createLobbyBody } from "./lobbyBody";
 import type { ArrivalView } from "./controls";
 import {
     readLobbyTravelView,
@@ -420,6 +421,7 @@ export function createWorld(options: WorldOptions): World {
                 z: chair.z,
                 // The back of a chair faces away from its table; a sitter faces the table.
                 heading: chair.turn + Math.PI,
+                kind: "table" as const,
             })),
             ...town.benches.flatMap((bench) =>
                 [-0.42, 0.42].map((side) => ({
@@ -427,6 +429,7 @@ export function createWorld(options: WorldOptions): World {
                     y: bench.y,
                     z: bench.z - Math.sin(bench.turn) * side,
                     heading: bench.turn,
+                    kind: "bench" as const,
                 }))
             ),
         ];
@@ -496,6 +499,7 @@ export function createWorld(options: WorldOptions): World {
             labels: options.labels,
             paint,
             fallbackUrl: options.fallbackAvatarUrl,
+            raycast: (x, z, dx, dz, far) => collider.raycast(x, z, dx, dz, far),
         });
         disposables.push(peers);
         setPeers = (players) => peers.receive(players);
@@ -525,12 +529,10 @@ export function createWorld(options: WorldOptions): World {
         setAvatar = (url) => {
             if (!url || url === avatarUrl) return;
             avatarUrl = url;
-            avatarLoading = createAvatar(
+            avatarLoading = createLobbyBody(
                 url,
                 options.fallbackAvatarUrl,
-                paint,
-                undefined,
-                true
+                paint
             )
                 .then((next) => {
                     if (disposed || avatarUrl !== url) return next.dispose();
@@ -633,7 +635,7 @@ export function createWorld(options: WorldOptions): World {
                 avatar.root.rotation.y = player.heading;
                 // Sitting down and getting up are blended, never snapped.
                 if (player.sitBlend > 0) {
-                    avatar.setSit(player.sitBlend);
+                    avatar.setSit(player.sitBlend, player.seat?.kind);
                     // Hips over the seat: 0.47 m up, plus the thickness of a person.
                     const seated = player.seat
                         ? player.seat.y + 0.56 - avatar.sitHeight
@@ -642,9 +644,26 @@ export function createWorld(options: WorldOptions): World {
                 } else {
                     if (avatar.seated) avatar.setSit(0);
                     bodyY = player.y;
+                    const motion = controls.motion;
                     avatar.update(dt, {
                         anim: player.anim,
                         speed: player.speed,
+                        // The lobby's own controller, fed as the lobby feeds it.
+                        motion: {
+                            speed: player.speed,
+                            stopping: !motion.asking,
+                            restConfirmed: true,
+                            stopDistance: motion.asking
+                                ? undefined
+                                : player.speed / 28,
+                            grounded: controls.air <= 0,
+                            height: controls.air,
+                            verticalVelocity: motion.verticalVelocity,
+                            jumpCount: motion.jumpCount,
+                            turnRate: motion.turnRate,
+                            headingError: motion.headingError,
+                            turnIntent: motion.headingError,
+                        },
                     });
                 }
                 avatar.root.position.set(player.x, bodyY, player.z);

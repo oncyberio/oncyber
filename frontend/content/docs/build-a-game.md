@@ -487,6 +487,9 @@ kit.update(seconds, camera); // every frame
 -   A visitor with no avatar still appears. The kit's stand-in body is too
     dark for the departure check; draw your own simple figure for that case.
 -   Name tags and talking indicators over other players come with the kit.
+    They hide behind walls and scenery. A tag of your own keeps the depth
+    test on (a DOM label tests line of sight first): a name seen through a
+    wall gives away who is in the next room (`TAGS_THROUGH_WALLS`).
 -   To opt out: `"avatars": { "others": "other", "why": "<one sentence>" }`.
 
 Changing avatar: never draw your own picker and never save an avatar. Ask
@@ -512,7 +515,11 @@ Page: `docs/games/avatar-kit.md`.
 
 ### Animations
 
--   The kit plays idle, walk, run, jump and wave on any Oncyber avatar.
+-   The kit plays idle, walk, run, jump, the double jump, the fall and
+    wave on any Oncyber avatar. Feed it what the walker knows:
+    `kit.self.motion = { speed, air, jumps: walker.state.jumpCount, vy }`.
+    Sits and emotes blend in and out of the pose; never stop the mixer
+    (`stopAllAction` drops the body to its T-pose for a frame).
     A game made with `oncyber new` gets them from the starter's
     `src/motion.js` (`games/lantern-tag/src/motion.js`), which makes
     those clips in code: keep it and pass it as the kit's `motion`.

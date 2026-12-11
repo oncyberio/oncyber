@@ -219,6 +219,7 @@ export function createAvatar(
     const given: Array<Record<string, ClipData>> = [];
     let emote = "",
         wasAir = false,
+        wasDouble = false,
         bob = 0,
         playing = "";
 
@@ -290,6 +291,7 @@ export function createAvatar(
         rig = null;
         emote = "";
         wasAir = false;
+        wasDouble = false;
         playing = "";
     };
 
@@ -400,13 +402,19 @@ export function createAvatar(
                 motion,
                 Boolean(motion.emote && r.clips.has(motion.emote))
             );
+            // A body given only the plain jump uses it for the whole air.
+            for (const name of ["DOUBLE_JUMP", "FALL"])
+                if (want[name] && !r.clips.has(name)) {
+                    want.JUMP = (want.JUMP ?? 0) + want[name];
+                    delete want[name];
+                }
             const speed = motion.speed ?? 0;
             let top = 0;
             for (const [name, clip] of r.clips) {
                 clip.weight = approach(
                     clip.weight,
                     want[name] ?? 0,
-                    name === "JUMP" ? 14 : 9,
+                    name === "JUMP" || name === "DOUBLE_JUMP" ? 14 : 9,
                     seconds
                 );
                 clip.action.setEffectiveWeight(clip.weight);
@@ -426,6 +434,11 @@ export function createAvatar(
             if (air && !wasAir && r.clips.has("JUMP"))
                 r.clips.get("JUMP")!.action.time = 0.35;
             wasAir = air;
+            // The second jump flips from its start, every time.
+            const double = air && (motion.jumps ?? 0) >= 2;
+            if (double && !wasDouble && r.clips.has("DOUBLE_JUMP"))
+                r.clips.get("DOUBLE_JUMP")!.action.time = 0;
+            wasDouble = double;
             if (r.clips.size) r.mixer.update(seconds);
             else
                 for (const bone of Object.values(r.bones))

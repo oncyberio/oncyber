@@ -1,7 +1,8 @@
 // Other visitors: their own VRMs, painted like everything else, moving
 // between the room's samples with a name floating above.
 import * as THREE from "three/webgpu";
-import { ANIM, createAvatar, type Avatar, type AvatarPaint } from "./avatar";
+import { ANIM, type Avatar, type AvatarPaint } from "./avatar";
+import { createLobbyBody } from "./lobbyBody";
 
 export type PeerSample = {
     id: string;
@@ -45,14 +46,43 @@ export function createPeers(options: {
     labels: HTMLElement;
     paint: AvatarPaint;
     fallbackUrl: string;
+    /**
+     * Distance from (x, z) along (dx, dz) to the first wall, or `far`. A
+     * name over someone behind a wall stays hidden, as their body is.
+     */
+    raycast?: (
+        x: number,
+        z: number,
+        dx: number,
+        dz: number,
+        far: number
+    ) => number;
 }) {
     const { scene, camera, labels, paint, fallbackUrl } = options;
+    /** Whether a wall stands between the camera and (x, z). */
+    const behindWall = (x: number, z: number) => {
+        if (!options.raycast) return false;
+        const dx = x - camera.position.x;
+        const dz = z - camera.position.z;
+        const far = Math.hypot(dx, dz);
+        if (far < 0.5) return false;
+        return (
+            options.raycast(
+                camera.position.x,
+                camera.position.z,
+                dx / far,
+                dz / far,
+                far
+            ) <
+            far - 0.4
+        );
+    };
     const peers = new Map<string, Peer>();
     const projected = new THREE.Vector3();
 
     function loadBody(peer: Peer) {
         const url = peer.vrm;
-        createAvatar(url, fallbackUrl, paint)
+        createLobbyBody(url, fallbackUrl, paint)
             .then((avatar) => {
                 if (peer.removed || peer.vrm !== url) return avatar.dispose();
                 peer.avatar?.dispose();
@@ -198,7 +228,8 @@ export function createPeers(options: {
                 projected.z < 1 &&
                 Math.abs(projected.x) < 1.1 &&
                 Math.abs(projected.y) < 1.1 &&
-                distance < 260;
+                distance < 260 &&
+                !behindWall(pose.x, pose.z);
             peer.label.hidden = !visible;
             if (visible)
                 peer.label.style.transform = `translate(${

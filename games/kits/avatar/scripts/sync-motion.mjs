@@ -14,11 +14,56 @@ const out = resolve(here, "../motion");
 // The lobby's full set is 2.3 MiB; a game that wants more can pass its own.
 export const KIT_EMOTES = ["HIPHOP", "MOONWALK", "PRAYING", "SITTING"];
 
-export function build() {
-    const locomotion = readFileSync(
-        resolve(lobby, "native-avatar-motion.json"),
-        "utf8"
+// The lobby's locomotion (frontend/features/lobby/optionalMotionPack.ts
+// loadDefaultMotion): the packed core and air clips, under the names the
+// kit plays. The wave is still the native one.
+const PACKS = [
+    "locomotion/core.0e2fa3a1be67.lcp",
+    "locomotion/air.2dccf421740f.lcp",
+];
+export const KIT_LOCOMOTION = {
+    IDLE: "IDLE",
+    WALK: "WALK",
+    RUN: "RUN",
+    JUMP: "JUMP_IDLE",
+    // The second jump, in the air, as the lobby does it.
+    DOUBLE_JUMP: "JUMP_DOUBLE",
+    FALL: "FALLING",
+};
+// Keys to a hundred-thousandth: invisible, and a third of the size.
+const round = (value) => Math.round(value * 1e5) / 1e5;
+
+export async function build() {
+    const { decodeCC0LocomotionPack } = await import(
+        "../../../../frontend/features/lobby/cc0LocomotionPack.ts"
     );
+    const packed = Object.assign(
+        {},
+        ...PACKS.map(
+            (pack) =>
+                decodeCC0LocomotionPack(readFileSync(resolve(lobby, pack)))
+                    .clips
+        )
+    );
+    const native = JSON.parse(
+        readFileSync(resolve(lobby, "native-avatar-motion.json"), "utf8")
+    );
+    const clips = {};
+    for (const [name, source] of Object.entries(KIT_LOCOMOTION)) {
+        const clip = packed[source];
+        if (!clip) throw new Error(`The lobby has no ${source} clip`);
+        clips[name] = {
+            ...clip,
+            name,
+            uuid: `kit-${name}`,
+            tracks: clip.tracks.map((track) => ({
+                ...track,
+                values: track.values.map(round),
+            })),
+        };
+    }
+    clips.WAVING = native.WAVING;
+    const locomotion = JSON.stringify(clips);
     const all = JSON.parse(
         readFileSync(resolve(lobby, "native-avatar-emotes.json"), "utf8")
     );
@@ -31,7 +76,7 @@ export function build() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const check = process.argv.includes("--check");
     let stale = 0;
-    for (const [name, text] of Object.entries(build())) {
+    for (const [name, text] of Object.entries(await build())) {
         const path = resolve(out, name);
         let current = "";
         try {

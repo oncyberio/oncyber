@@ -45,6 +45,7 @@ const settle = (avatar, crouch = 0, frames = 40) => {
 
 test("the kit's motion files are the lobby's", () => {
     execFileSync(process.execPath, [
+        "--experimental-strip-types",
         file("../scripts/sync-motion.mjs").pathname,
         "--check",
     ]);
@@ -134,6 +135,9 @@ test("name tag: shows the name, and the talking indicator only while talking", (
     assert.equal(icon.visible, false);
     tag.setName("A much longer name than before");
     assert.equal(tag.name, "A much longer name than ");
+    // Never through walls: the plate and the indicator keep the depth test.
+    for (const sprite of tag.object.children)
+        assert.equal(sprite.material.depthTest, true);
     tag.dispose();
 });
 
@@ -389,4 +393,34 @@ test("kit: no avatar service or no avatar leaves a stand-in, not a crash", async
     assert.equal(facts.avatarOthersDrawn, 1);
     assert.equal(facts.avatarOthersVrm, 0);
     kit.dispose();
+});
+
+test("air: a second jump plays the lobby's double jump, a long drop falls", async () => {
+    const { clipWeights, poseCode, readPoseCode, LOCOMOTION } = await import(
+        "../src/motion.ts"
+    );
+    assert.deepEqual(clipWeights({ air: true }), { JUMP: 1 });
+    assert.deepEqual(clipWeights({ air: true, jumps: 2 }), { DOUBLE_JUMP: 1 });
+    assert.deepEqual(clipWeights({ air: true, vy: -6 }), { FALL: 1 });
+    // The wire carries them, so others see the flip too.
+    assert.deepEqual(
+        clipWeights(readPoseCode(poseCode({ air: true, jumps: 2 }))),
+        {
+            DOUBLE_JUMP: 1,
+        }
+    );
+    assert.deepEqual(
+        clipWeights(readPoseCode(poseCode({ air: true, vy: -6 }))),
+        {
+            FALL: 1,
+        }
+    );
+    // And the clips ship with the kit, synced from the lobby.
+    const shipped = JSON.parse(
+        readFileSync(
+            new URL("../motion/locomotion.json", import.meta.url),
+            "utf8"
+        )
+    );
+    for (const name of LOCOMOTION) assert.ok(shipped[name], name);
 });

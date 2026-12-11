@@ -38,6 +38,8 @@ import {
 /** What an avatar asks of the look it stands in. */
 export type AvatarPaint = Pick<Paint, "warmth" | "shade" | "relief" | "haze">;
 export { ANIM } from "./controls";
+import type { SeatKind } from "./controls";
+import type { LobbyMotionInput } from "@features/lobby/locomotion";
 import { ANIM } from "./controls";
 
 export const AVATAR_HEIGHT = 1.8;
@@ -153,7 +155,7 @@ function fetchBytes(url) {
  * anchored to the body break the surface up, and a Prussian-blue contour is
  * drawn where the form turns away, the way Van Gogh outlined his figures.
  */
-function paintAvatar(root, paint: AvatarPaint) {
+export function paintAvatar(root, paint: AvatarPaint) {
     const replacements = new Map();
     const convert = (source) => {
         if (!source) return source;
@@ -596,13 +598,20 @@ export type Avatar = {
     root: THREE.Group;
     height: number;
     sit(): number;
-    setSit(amount: number): void;
+    setSit(amount: number, kind?: SeatKind): void;
     readonly sitHeight: number;
     stand(): void;
     readonly seated: boolean;
     crouch(): boolean;
     standUp(): number;
     readonly travelPose: "crouched" | "rising" | null;
-    update(dt: number, state?: { anim?: number; speed?: number }): void;
+    update(
+        dt: number,
+        state?: {
+            anim?: number;
+            speed?: number;
+            motion?: Partial<LobbyMotionInput>;
+        }
+    ): void;
     dispose(): void;
 };

@@ -4,7 +4,15 @@
  */
 
 /** The lobby's locomotion clips (motion/locomotion.json). */
-export const LOCOMOTION = ["IDLE", "WALK", "RUN", "JUMP", "WAVING"] as const;
+export const LOCOMOTION = [
+    "IDLE",
+    "WALK",
+    "RUN",
+    "JUMP",
+    "DOUBLE_JUMP",
+    "FALL",
+    "WAVING",
+] as const;
 /**
  * Every lobby emote, in a fixed order: an emote's place in this list is its
  * number on the wire, so two games that ship different subsets still agree.
@@ -32,12 +40,18 @@ export interface Motion {
     speed?: number;
     /** Off the ground. */
     air?: boolean;
+    /** Jumps since leaving the ground: 2 plays the lobby's double jump. */
+    jumps?: number;
+    /** Metres a second upward while in the air (negative falling). */
+    vy?: number;
     wave?: boolean;
     /** A lobby emote name; plays until it is cleared. */
     emote?: string;
 }
 
 const EMOTE_BASE = 8;
+/** Coming down faster than this (m/s) plays the fall, as in the lobby. */
+const FALLING = -4;
 
 /** The `a` field of a room pose (0..31) for this motion. */
 export function poseCode(motion: Motion): number {
@@ -45,7 +59,12 @@ export function poseCode(motion: Motion): number {
         motion.emote as (typeof EMOTE_ORDER)[number]
     );
     if (emote >= 0) return EMOTE_BASE + emote;
-    if (motion.air) return 3;
+    if (motion.air)
+        return (motion.jumps ?? 0) >= 2
+            ? 5
+            : (motion.vy ?? 0) < FALLING
+            ? 6
+            : 3;
     if (motion.wave) return 4;
     const speed = motion.speed ?? 0;
     return speed < 0.3 ? 0 : speed < 2.8 ? 1 : 2;
@@ -57,6 +76,8 @@ export function readPoseCode(a: unknown, speed = 0): Motion {
     if (code >= EMOTE_BASE && code < EMOTE_BASE + EMOTE_ORDER.length)
         return { emote: EMOTE_ORDER[code - EMOTE_BASE], speed: 0 };
     if (code === 3) return { air: true, speed };
+    if (code === 5) return { air: true, jumps: 2, speed };
+    if (code === 6) return { air: true, vy: FALLING - 1, speed };
     if (code === 4) return { wave: true, speed: 0 };
     // Walk and run carry no speed on the wire: use the measured one, or a
     // typical one when the pose hasn't moved yet.
@@ -71,7 +92,12 @@ export function clipWeights(
     hasEmote = true
 ): Record<string, number> {
     if (motion.emote && hasEmote) return { [motion.emote]: 1 };
-    if (motion.air) return { JUMP: 1 };
+    if (motion.air) {
+        // The lobby's air: a second jump flips, a long drop falls.
+        if ((motion.jumps ?? 0) >= 2) return { DOUBLE_JUMP: 1 };
+        if ((motion.vy ?? 0) < FALLING) return { FALL: 1 };
+        return { JUMP: 1 };
+    }
     if (motion.wave) return { WAVING: 1 };
     const speed = motion.speed ?? 0;
     if (speed < 0.3) return { IDLE: 1 };
@@ -84,8 +110,12 @@ export function clipWeights(
 }
 
 /** Play locomotion at the speed of travel so feet don't slide. */
+/** Ground speeds (m/s) the walk and run clips are authored for: the
+ * lobby's own calibration (frontend/features/lobby/locomotion.ts). */
+export const GAIT_SPEEDS = { WALK: 1.6, RUN: 4.5 };
+
 export function clipRate(name: string, speed: number): number {
-    if (name === "WALK") return Math.max(0.6, speed / 1.5);
-    if (name === "RUN") return Math.max(0.7, speed / 5);
+    if (name === "WALK") return Math.max(0.6, speed / GAIT_SPEEDS.WALK);
+    if (name === "RUN") return Math.max(0.7, speed / GAIT_SPEEDS.RUN);
     return 1;
 }

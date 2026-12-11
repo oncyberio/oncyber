@@ -13,7 +13,15 @@ import { PAINTING_ASPECT } from "./terrace";
 export const ANIM = { idle: 0, walk: 1, run: 2, jump: 3, wave: 4, sit: 5 };
 
 /** A chair someone can sit on: where it stands and which way a sitter faces. */
-export type Seat = { x: number; y: number; z: number; heading: number };
+/** A café chair faces its table; a bench faces the square. They sit differently. */
+export type SeatKind = "table" | "bench";
+export type Seat = {
+    x: number;
+    y: number;
+    z: number;
+    heading: number;
+    kind?: SeatKind;
+};
 
 /** How close a chair has to be to offer itself, in metres. */
 const REACH = 1.35;
@@ -398,6 +406,12 @@ export function createControls(options: Options) {
 
     return {
         player,
+        /** The lobby motion controller's input: jumps, falls, turns. */
+        motion: follow.motion,
+        /** Height above the ground, while jumping. */
+        get air() {
+            return walker.air;
+        },
         update,
         showEasel,
         interact,

@@ -633,7 +633,13 @@ export default function createGame(context) {
         const pace = walker.speed();
         kit.self.motion = pose.floor
             ? { speed: pace }
-            : { air: true, speed: pace };
+            : {
+                  air: true,
+                  speed: pace,
+                  // The second jump flips and a long drop falls, as in the lobby.
+                  jumps: walker.state.jumpCount,
+                  vy: walker.state.vy,
+              };
 
         if (state.screen === "match")
             match.update(seconds, [walker.state.x, walker.state.z]);

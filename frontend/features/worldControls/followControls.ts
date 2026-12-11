@@ -109,6 +109,14 @@ export function createFollowControls(options: FollowOptions) {
     let verticalSpeed = 0;
     let jumpCount = 0;
     let jumpHeld = false;
+    /** What the lobby's motion controller reads each frame. */
+    const motion = {
+        asking: false,
+        verticalVelocity: 0,
+        jumpCount: 0,
+        turnRate: 0,
+        headingError: 0,
+    };
     const jumpInput = createLobbyJumpInput();
 
     let yaw = options.start.yaw ?? 0;
@@ -343,6 +351,8 @@ export function createFollowControls(options: FollowOptions) {
         pitch += (targetPitch - pitch) * (1 - Math.exp(-18 * dt));
         const asking = Math.abs(strafe) + Math.abs(forward) > 0.01;
 
+        const headingBefore = player.heading;
+        motion.headingError = 0;
         if (held) {
             velocity.vx = velocity.vz = 0;
             player.speed = 0;
@@ -368,6 +378,7 @@ export function createFollowControls(options: FollowOptions) {
                     Math.cos(facing - player.heading)
                 );
                 player.heading += turn * (1 - Math.exp(-12 * dt));
+                motion.headingError = turn;
             }
             // Jumps: two in a row, as in the lobby.
             if (jump && !jumpHeld && jumpCount < 2) {
@@ -385,6 +396,10 @@ export function createFollowControls(options: FollowOptions) {
             player.y = ground(player.x, player.z) + player.air;
         }
         jumpHeld = jump;
+        motion.asking = asking && !held;
+        motion.verticalVelocity = verticalSpeed;
+        motion.jumpCount = jumpCount;
+        motion.turnRate = (player.heading - headingBefore) / Math.max(dt, 1e-4);
 
         // ---- camera: the lobby's follow, shortened where a wall is in the way ----
         const lookY = player.y + FOLLOW.lookHeight;
@@ -434,6 +449,7 @@ export function createFollowControls(options: FollowOptions) {
 
     return {
         player,
+        motion,
         update,
         /** Where the follow camera wants to be this frame. */
         camera: { position: cameraPosition, quaternion: cameraQuaternion },

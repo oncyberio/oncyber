@@ -57,7 +57,11 @@ export interface NameTag {
     dispose(): void;
 }
 
-/** A name plate with a talking indicator above it. */
+/**
+ * A name plate with a talking indicator above it. It hides behind walls and
+ * scenery like anything else in the world: a tag seen through a wall gives
+ * away who is in the next room.
+ */
 export function createNameTag(
     name: string,
     options: { canvas?: CanvasFactory } = {}
@@ -68,11 +72,11 @@ export function createNameTag(
     const material = (canvas: any) => {
         const map = new THREE.CanvasTexture(canvas);
         map.colorSpace = THREE.SRGBColorSpace;
-        // Tags read through walls and scenery, like the lobby's.
+        // Drawn after the world and over its own avatar, but never through
+        // a wall: the depth test stays on.
         return new THREE.SpriteMaterial({
             map,
             transparent: true,
-            depthTest: false,
             depthWrite: false,
         });
     };

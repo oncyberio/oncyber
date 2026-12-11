@@ -36,6 +36,7 @@ import { partyCheck } from "./party-check.mjs";
 import { resultsHarness, resultsPlan, resultsStage } from "./results-stage.mjs";
 import { checkDevices, devicesHarness } from "./devices.mjs";
 import { checkLoading, loadingHarness, scanOwnLoading } from "./loading-check.mjs";
+import { scanTagsThroughWalls } from "./tags-check.mjs";
 import { locomotionStage } from "./locomotion-check.mjs";
 import { scanInterface } from "./interface-check.mjs";
 import { soundHarness, soundStage } from "./sound-check.mjs";
@@ -348,6 +349,8 @@ async function check() {
         scan.findings.push(...scanOwnVoice(out));
         // One loading experience, the page's (docs/games/loading-and-pausing.md).
         scan.findings.push(...scanOwnLoading(out, manifest));
+        // Name tags hide behind walls (docs/games/good-game.md, "Avatars").
+        scan.findings.push(...scanTagsThroughWalls(out, manifest));
         // Every stage from here opens a visit of its own and waits on the game far more than on this machine (a round the bot plays, a party that forms), so they run side by side, `jobs` at a time, each in a browser of its own: on software rendering a browser draws all its pages on one thread. GAMES_CHECK_JOBS=1 runs them one by one.
         const origin = `http://127.0.0.1:${server.address().port}`;
         const side = slots(jobs);
