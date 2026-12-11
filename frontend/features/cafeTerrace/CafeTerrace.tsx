@@ -432,6 +432,10 @@ const Stage = styled.main`
         white-space: nowrap;
         will-change: transform;
     }
+    /* display: flex above would beat the hidden attribute otherwise. */
+    .peer-label[hidden] {
+        display: none;
+    }
     .peer-label img {
         width: 18px;
         height: 18px;

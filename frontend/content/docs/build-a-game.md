@@ -489,7 +489,10 @@ kit.update(seconds, camera); // every frame
 -   Name tags and talking indicators over other players come with the kit.
     They hide behind walls and scenery. A tag of your own keeps the depth
     test on (a DOM label tests line of sight first): a name seen through a
-    wall gives away who is in the next room (`TAGS_THROUGH_WALLS`).
+    wall gives away who is in the next room (`TAGS_THROUGH_WALLS`). A DOM
+    label also hides when its player is off screen or behind the camera;
+    if its CSS sets `display`, add `[hidden] { display: none }` or the
+    `hidden` attribute does nothing and the label sticks to the screen edge.
 -   To opt out: `"avatars": { "others": "other", "why": "<one sentence>" }`.
 
 Changing avatar: never draw your own picker and never save an avatar. Ask
