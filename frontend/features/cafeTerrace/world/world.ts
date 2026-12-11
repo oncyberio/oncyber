@@ -146,7 +146,11 @@ export function createWorld(options: WorldOptions): World {
     const clock = new THREE.Clock();
     let debug: any = null;
     let setPeers: World["setPeers"] = () => {};
-    let setAvatar: World["setAvatar"] = () => {};
+    // Asked for before the world is built: kept, and loaded once it is.
+    let wantedAvatar = options.avatarUrl;
+    let setAvatar: World["setAvatar"] = (url) => {
+        if (url) wantedAvatar = url;
+    };
     let showEasel: World["showEasel"] = () => {};
     let arrive: World["arrive"] = async () => {};
     let standUp: World["standUp"] = () => {};
@@ -587,7 +591,7 @@ export function createWorld(options: WorldOptions): World {
                 fov: camera.fov,
             });
         };
-        setAvatar(options.avatarUrl || options.fallbackAvatarUrl);
+        setAvatar(wantedAvatar || options.fallbackAvatarUrl);
 
         const resize = () => {
             const width = options.canvas.clientWidth || window.innerWidth;
