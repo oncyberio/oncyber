@@ -110,8 +110,11 @@ export default function LobbyChat({
     disabledReason = "",
     groupConversations,
     notices,
+    directRequest,
 }: {
     social: ConversationSocial;
+    /** Open a DM with this person (or character) when `nonce` changes. */
+    directRequest?: { id: string; nonce: number };
     groupConversations?: GroupConversations;
     notices?: React.ReactNode;
     /** The shared view's public conversation is scoped by its transport. */
@@ -569,6 +572,22 @@ export default function LobbyChat({
         switching,
         hidden,
     ]);
+    const handledDirectRequest = useRef<number>();
+    useEffect(() => {
+        if (
+            !directRequest ||
+            handledDirectRequest.current === directRequest.nonce ||
+            switching ||
+            hidden
+        )
+            return;
+        const person = social.players.find(
+            (item) => item.id === directRequest.id
+        );
+        if (!person) return;
+        handledDirectRequest.current = directRequest.nonce;
+        choose({ id: person.id, name: person.name, avatar: person.avatar });
+    }, [directRequest?.nonce, social.players, switching, hidden]);
     const showSearch = () => {
         if (switching) return;
         focusPicker.current = false;

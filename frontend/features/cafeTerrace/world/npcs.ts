@@ -7,6 +7,17 @@
 import * as THREE from "three/webgpu";
 import { ANIM, createAvatar, type Avatar, type AvatarPaint } from "./avatar";
 import type { Collider, Geo, Terrain } from "./terrain";
+import { personaFor, TOWNSFOLK_PREFIX, type Persona } from "../townsfolk";
+
+/** Someone one can walk up to and talk with. */
+export type Townsperson = {
+    id: string;
+    persona: Persona;
+    x: number;
+    y: number;
+    z: number;
+    seated: boolean;
+};
 
 type Beat = {
     ax: number;
@@ -218,7 +229,15 @@ export function createNpcs(options: {
         .catch(() => {});
 
     // The café crowd. Seated figures hold one pose; the barmen idle.
-    type Still = { avatar: Avatar; x: number; z: number; idle: boolean };
+    type Still = {
+        avatar: Avatar;
+        x: number;
+        z: number;
+        idle: boolean;
+        /** Where they stand facing when nobody talks to them. */
+        heading: number;
+        who: Townsperson;
+    };
     const still: Still[] = [];
     const CHAIR_SEAT = 0.47;
     fetch(`${options.baseUrl}/index.json`)
@@ -257,6 +276,17 @@ export function createNpcs(options: {
                                 x: spot.x,
                                 z: spot.z,
                                 idle: !sit,
+                                heading: spot.heading,
+                                who: {
+                                    id: `${TOWNSFOLK_PREFIX}${person.name}-${still.length}`,
+                                    persona: personaFor(person.name),
+                                    x: avatar.root.position.x,
+                                    y:
+                                        avatar.root.position.y +
+                                        (sit ? 1.2 : 1.55),
+                                    z: avatar.root.position.z,
+                                    seated: sit,
+                                },
                             });
                         })
                         .catch(() => {});
@@ -280,6 +310,7 @@ export function createNpcs(options: {
         })
         .catch(() => {});
 
+    const speaking = new Map<string, object>();
     let frame = 0;
     function update(dt: number) {
         for (const person of still) {
@@ -288,7 +319,20 @@ export function createNpcs(options: {
                 camera.position.z - person.z
             );
             person.avatar.root.visible = distance < 70;
-            if (person.idle && distance < 30)
+            const talk = person.avatar.conversation;
+            // Standing people turn to whoever talks with them, and back.
+            if (person.idle) {
+                const goal = talk?.look
+                    ? Math.atan2(talk.look.x - person.x, talk.look.z - person.z)
+                    : person.heading;
+                const root = person.avatar.root;
+                const turn = Math.atan2(
+                    Math.sin(goal - root.rotation.y),
+                    Math.cos(goal - root.rotation.y)
+                );
+                root.rotation.y += turn * Math.min(1, dt * 4);
+            }
+            if ((person.idle && distance < 30) || person.avatar.conversing)
                 person.avatar.update(dt, { anim: ANIM.idle, speed: 0 });
         }
         frame++;
@@ -321,8 +365,39 @@ export function createNpcs(options: {
         }
     }
 
+    const byId = (id: string) => still.find((person) => person.who.id === id);
+
     return {
         update,
+        /** Townsfolk within `reach` of (x, z), nearest first. */
+        near(x: number, z: number, reach: number): Townsperson[] {
+            return still
+                .map((person) => ({
+                    person,
+                    distance: Math.hypot(person.x - x, person.z - z),
+                }))
+                .filter(({ distance }) => distance <= reach)
+                .sort((a, b) => a.distance - b.distance)
+                .map(({ person }) => person.who);
+        },
+        /** Turn to (or away from, with null) someone they talk with. */
+        attend(id: string, look: THREE.Vector3 | null) {
+            const talk = byId(id)?.avatar.conversation;
+            if (talk) talk.look = look;
+        },
+        /** Say a line for this many seconds. */
+        speak(id: string, seconds: number) {
+            const talk = byId(id)?.avatar.conversation;
+            if (!talk) return;
+            talk.speaking = true;
+            const token = {};
+            speaking.set(id, token);
+            setTimeout(() => {
+                if (speaking.get(id) !== token) return;
+                talk.speaking = false;
+                speaking.delete(id);
+            }, seconds * 1000);
+        },
         get count() {
             return npcs.length;
         },

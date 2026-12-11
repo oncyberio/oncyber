@@ -81,8 +81,29 @@ it("shows a sent chat line at once and relays it to the room", () => {
     );
     expect(onChange).toHaveBeenLastCalledWith(
         expect.objectContaining({
-            messages: [expect.objectContaining({ text: "Bonsoir", own: true })],
+            messages: [
+                expect.objectContaining({ text: "Bonsoir", sessionId: "me" }),
+            ],
         })
     );
     expect(city.sendChat("   ")).toBe(false);
+});
+
+it("sends a DM to one person in the room, and shows it in that thread", () => {
+    const { city, room, onChange } = connected({});
+    expect(city.sendChat("psst", "x")).toBe(true);
+    expect(room.send).toHaveBeenCalledWith(
+        "chat-peer",
+        expect.objectContaining({
+            to: "x",
+            data: expect.objectContaining({ type: "MESSAGE", text: "psst" }),
+        })
+    );
+    expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+            messages: [
+                expect.objectContaining({ text: "psst", recipientId: "x" }),
+            ],
+        })
+    );
 });

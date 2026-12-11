@@ -49,6 +49,7 @@ import {
     planCafes,
 } from "./cafes";
 import { createSeatPrompt } from "./seatPrompt";
+import type { Townsperson } from "./npcs";
 import { createBrushwork } from "./brushwork";
 
 export type WorldOptions = {
@@ -69,6 +70,10 @@ export type WorldOptions = {
     onEasel?(active: boolean): void;
     /** What pressing E would do now ("sit" on a free chair, "stand" up), or null. */
     onPrompt?(prompt: "sit" | "stand" | null): void;
+    /** Townsfolk close enough to talk with, nearest first, when that changes. */
+    onTownsfolk?(near: Townsperson[]): void;
+    /** T (or a click on "Talk to …"): the visitor turns to this person. */
+    onTalk?(person: Townsperson): void;
 };
 
 export type World = {
@@ -81,6 +86,10 @@ export type World = {
     setPaused(paused: boolean): void;
     /** Same as pressing E: sit on the chair on offer, or stand up. */
     interact(): boolean;
+    /** A townsperson turns to the visitor (true) or back to their own business. */
+    attend(id: string, on: boolean): void;
+    /** A townsperson says a line lasting this many seconds. */
+    speak(id: string, seconds: number): void;
     /**
      * Arriving from the lobby: once the visitor's body is in, stand it in
      * the square, crouched, under the lobby's last shot (or behind it, with
@@ -94,6 +103,11 @@ export type World = {
     stats(): Record<string, number | string>;
     dispose(): void;
 };
+
+/** How close a townsperson has to be to offer "Talk to …", in metres. */
+const TALK_REACH = 2.4;
+/** Townsfolk this close are in the chat's list of people to write to. */
+const TALK_LIST = 9;
 
 const QUALITY = (() => {
     if (typeof navigator === "undefined")
@@ -157,6 +171,8 @@ export function createWorld(options: WorldOptions): World {
     let standUp: World["standUp"] = () => {};
     let departureView: World["departureView"] = () => null;
     let interact: () => boolean = () => false;
+    let attend: World["attend"] = () => {};
+    let speak: World["speak"] = () => {};
     let frames = 0;
     let frameMs = 0;
     let counts: Record<string, number | string> = {};
@@ -466,6 +482,10 @@ export function createWorld(options: WorldOptions): World {
         // "E Sit down" floats over the chair itself; clicking it works too.
         const seatPrompt = createSeatPrompt(scene);
         disposables.push(seatPrompt);
+        let talkOffer: Townsperson | null = null;
+        let nearIds = "";
+        /** The townsperson turned to the visitor, and where they stand. */
+        let attending: Townsperson | null = null;
         // A click, not the end of a drag, on the sign does what E does.
         let pressedAt: { x: number; y: number } | null = null;
         const onPress = (event: PointerEvent) =>
@@ -480,9 +500,23 @@ export function createWorld(options: WorldOptions): World {
             if (!still) return;
             // At the easel, a click steps into the painting (as a drag does).
             if (controls.easelActive) controls.showEasel(false);
-            else if (seatPrompt.hit(event, camera, options.canvas))
-                controls.interact();
+            else if (seatPrompt.hit(event, camera, options.canvas)) {
+                if (talkOffer) options.onTalk?.(talkOffer);
+                else controls.interact();
+            }
         };
+        // T talks with the nearest townsperson in reach.
+        const onKey = (event: KeyboardEvent) => {
+            if (event.code !== "KeyT" || event.repeat || !talkOffer) return;
+            const target = event.target as HTMLElement | null;
+            if (target?.closest?.("input, textarea, [contenteditable]")) return;
+            event.preventDefault();
+            options.onTalk?.(talkOffer);
+        };
+        window.addEventListener("keydown", onKey);
+        disposables.push({
+            dispose: () => window.removeEventListener("keydown", onKey),
+        });
         options.canvas.addEventListener("pointerdown", onPress);
         options.canvas.addEventListener("click", onClick);
         disposables.push({
@@ -492,6 +526,16 @@ export function createWorld(options: WorldOptions): World {
             },
         });
         interact = () => controls.interact();
+        attend = (id, on) => {
+            if (attending && (attending.id !== id || !on))
+                npcs.attend(attending.id, null);
+            attending = on
+                ? npcs
+                      .near(controls.player.x, controls.player.z, 40)
+                      .find((person) => person.id === id) || null
+                : null;
+        };
+        speak = (id, seconds) => npcs.speak(id, seconds);
 
         const peers = createPeers({
             scene,
@@ -618,6 +662,7 @@ export function createWorld(options: WorldOptions): World {
 
         let lastPose = 0;
         let bodyY = 0;
+        const lookAt = new THREE.Vector3();
         let lastSent = "";
         let first: (() => void) | null = null;
         const firstFrame = new Promise<void>((resolve) => (first = resolve));
@@ -674,7 +719,48 @@ export function createWorld(options: WorldOptions): World {
             terrace.update(dt, camera);
             town.update(camera);
             woods.update(camera);
-            seatPrompt.update(controls.prompt, camera);
+            // Whoever the visitor talks with follows them with their eyes,
+            // until they walk off.
+            if (attending) {
+                if (
+                    Math.hypot(attending.x - player.x, attending.z - player.z) >
+                    6
+                ) {
+                    npcs.attend(attending.id, null);
+                    attending = null;
+                } else
+                    npcs.attend(
+                        attending.id,
+                        lookAt.set(player.x, bodyY + 1.55, player.z)
+                    );
+            }
+            // Someone to talk with, when no chair is on offer.
+            if (frames % 6 === 0) {
+                const near = npcs.near(player.x, player.z, TALK_LIST);
+                const ids = near.map((person) => person.id).join();
+                if (ids !== nearIds) {
+                    nearIds = ids;
+                    options.onTownsfolk?.(near);
+                }
+                const closest = near[0];
+                talkOffer =
+                    closest &&
+                    !controls.prompt &&
+                    !controls.easelActive &&
+                    Math.hypot(closest.x - player.x, closest.z - player.z) <
+                        TALK_REACH
+                        ? closest
+                        : null;
+            }
+            seatPrompt.update(
+                controls.prompt ||
+                    (talkOffer && {
+                        kind: "talk",
+                        seat: talkOffer,
+                        label: `Talk to ${talkOffer.persona.name}`,
+                    }),
+                camera
+            );
             paint.atEasel.value = controls.easelBlend;
             pipeline.render(controls.stillness, controls.easelBlend);
             // QA only: draw the scene extra times to measure its GPU cost. (The
@@ -741,6 +827,8 @@ export function createWorld(options: WorldOptions): World {
         setAvatar: (url) => setAvatar(url),
         showEasel: (active) => showEasel(active),
         interact: () => interact(),
+        attend: (id, on) => attend(id, on),
+        speak: (id, seconds) => speak(id, seconds),
         arrive: (view) => ready.then(() => arrive(view)),
         standUp: () => standUp(),
         departureView: () => departureView(),

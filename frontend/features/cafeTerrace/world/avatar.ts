@@ -39,6 +39,7 @@ import {
 export type AvatarPaint = Pick<Paint, "warmth" | "shade" | "relief" | "haze">;
 export { ANIM } from "./controls";
 import type { SeatKind } from "./controls";
+import { createConversationPose, type Conversation } from "./conversation";
 import type { LobbyMotionInput } from "@features/lobby/locomotion";
 import { ANIM } from "./controls";
 
@@ -403,6 +404,9 @@ export async function createAvatar(
     vrm.scene.position.y -= bounds.min.y;
     root.scale.setScalar(height / rawHeight);
 
+    // Talking with a visitor: head, hands and mouth, over the clips.
+    const conversation = createConversationPose(vrm, root);
+
     let current = -1;
     const play = (index) => {
         const next = actions[index] ? index : ANIM.idle;
@@ -548,8 +552,19 @@ export async function createAvatar(
         get travelPose() {
             return travelPose;
         },
+        conversation: conversation.state,
+        get conversing() {
+            return conversation.active;
+        },
         update(dt, { anim = ANIM.idle, speed = 0 } = {}) {
-            if (seated) return;
+            if (seated) {
+                // A seated pose is held; only a conversation moves it.
+                if (conversation.active) {
+                    vrm.update(dt);
+                    conversation.apply(dt);
+                }
+                return;
+            }
             if (travelPose) {
                 // The trip's own clips play until the body is standing.
                 if (travelPose === "rising") {
@@ -584,6 +599,7 @@ export async function createAvatar(
             }
             mixer.update(dt);
             vrm.update(dt);
+            conversation.apply(dt);
         },
         dispose() {
             mixer.stopAllAction();
@@ -605,6 +621,9 @@ export type Avatar = {
     crouch(): boolean;
     standUp(): number;
     readonly travelPose: "crouched" | "rising" | null;
+    /** Townsfolk only: who they talk with and whether they speak now. */
+    conversation?: Conversation;
+    readonly conversing?: boolean;
     update(
         dt: number,
         state?: {

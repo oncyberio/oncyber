@@ -127,7 +127,7 @@ export async function createLobbyBody(
             if (!node) continue;
             rotate(node, left, (pose.pitch ?? 0) * posture);
             // Out to the side: the left arm turns one way, the right the other.
-            const side = bone.startsWith("left") ? -1 : 1;
+            const side = bone.startsWith("left") ? 1 : -1;
             rotate(node, front, (pose.roll ?? 0) * posture * side);
         }
     };

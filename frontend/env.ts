@@ -112,6 +112,8 @@ export const nodeEnv = {
     // requests one account may make in a day. Read in
     // utils/worldScripts/server.ts.
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+    TOWNSFOLK_MODEL: process.env.TOWNSFOLK_MODEL,
+    TOWNSFOLK_DAILY_LIMIT: process.env.TOWNSFOLK_DAILY_LIMIT,
     WORLD_SCRIPTS_AI_ALLOWLIST: process.env.WORLD_SCRIPTS_AI_ALLOWLIST,
     WORLD_SCRIPTS_AI_DAILY_LIMIT: process.env.WORLD_SCRIPTS_AI_DAILY_LIMIT,
     // Server-only. "1" shows games before launch: their pages, static

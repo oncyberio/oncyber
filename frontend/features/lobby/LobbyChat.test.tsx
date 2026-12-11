@@ -10,6 +10,7 @@ let root: ReturnType<typeof createRoot>;
 let social: any;
 let hidden: boolean;
 let setOpen: (open: boolean) => void;
+let directRequest: { id: string; nonce: number } | undefined;
 const inputRef = React.createRef<HTMLInputElement>();
 const buttonRef = React.createRef<HTMLButtonElement>();
 
@@ -24,6 +25,7 @@ function Chat() {
             inputRef={inputRef}
             buttonRef={buttonRef}
             hidden={hidden}
+            directRequest={directRequest}
         />
     );
 }
@@ -92,6 +94,7 @@ beforeEach(() => {
     document.body.append(container);
     root = createRoot(container);
     hidden = false;
+    directRequest = undefined;
     social = {
         status: "connected",
         sessionId: "self",
@@ -1388,4 +1391,18 @@ test("saved direct conversations stay accessible after the live roster empties",
     expect(container.textContent).toContain("Saved conversation");
     openConversation("Global");
     expect(input().getAttribute("aria-label")).toBe("Message the lobby");
+});
+
+test("a direct request opens that person's conversation, once per nonce", () => {
+    render();
+    directRequest = { id: "bob", nonce: 1 };
+    render();
+    expect(selector().getAttribute("aria-label")).toContain("Bob");
+    type("hello");
+    submit();
+    expect(social.sendMessage).toHaveBeenCalledWith("hello", "bob");
+    // The same request again does not pull the visitor back.
+    openConversation("Alice");
+    render();
+    expect(selector().getAttribute("aria-label")).toContain("Alice");
 });

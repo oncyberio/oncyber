@@ -18,6 +18,10 @@ import {
     waitForLobbyDestinationEntry,
 } from "@utils/lobbyDestinationBridge";
 import { WorldStars } from "@features/worlds/WorldStars";
+import LobbyChat, { type ConversationSocial } from "@features/lobby/LobbyChat";
+import { NativeChatBox } from "@components/_3DExhibit-v2/ui/Chat/NativeChatBox";
+import { TOWNSFOLK_PREFIX } from "./townsfolk";
+import { useTownsfolk } from "./useTownsfolk";
 import { baseTokens } from "@styles/tokens";
 import { WorldRoom, type WorldRoomState } from "./room";
 import { createWorld, type World } from "./world/world";
@@ -61,7 +65,8 @@ export default function CafeTerrace() {
     const [room, setRoom] = useState<WorldRoom | null>(null);
     const [roomState, setRoomState] = useState<WorldRoomState | null>(null);
     const [chatOpen, setChatOpen] = useState(false);
-    const [draft, setDraft] = useState("");
+    const chatInput = useRef<HTMLInputElement>(null);
+    const chatButton = useRef<HTMLButtonElement>(null);
     // Arriving from the lobby waits for the visitor's own body.
     const avatarChosen = useRef<{ promise: Promise<void>; done(): void }>();
     if (!avatarChosen.current) {
@@ -120,6 +125,9 @@ export default function CafeTerrace() {
             onProgress: (value) => lobbyDestinationProgress(value),
             onPose: (pose) => poseSink.current?.(pose),
             onEasel: (active) => !disposed && setEasel(active),
+            onTownsfolk: (near) =>
+                !disposed && townsfolkRef.current.onNear(near),
+            onTalk: (person) => !disposed && townsfolkRef.current.talk(person),
         });
         world.current = instance;
         (window as any).__cafeWorld = instance;
@@ -223,6 +231,60 @@ export default function CafeTerrace() {
     }, [identity, entered, ready]);
 
     const connected = roomState?.status === "connected";
+    // The lobby's chat: the room, DMs to people in it, and DMs to the
+    // townsfolk (who answer, and speak as they do).
+    const selfId = roomState?.sessionId || "visitor";
+    const townsfolk = useTownsfolk({
+        world,
+        sessionId: selfId,
+        name: identity?.name || "Guest",
+        avatar: identity?.pfp || "",
+        signedIn: !!identity && !identity.userId.startsWith("guest-"),
+    });
+    // Enter from the world opens the chat, as in the lobby.
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key !== "Enter" || event.repeat || easel || !ready)
+                return;
+            const target = event.target as HTMLElement | null;
+            if (target?.closest?.("input, textarea, [contenteditable]")) return;
+            event.preventDefault();
+            setChatOpen(true);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [easel, ready]);
+    const townsfolkRef = useRef(townsfolk);
+    townsfolkRef.current = townsfolk;
+    const social: ConversationSocial = useMemo(
+        () => ({
+            sessionId: selfId,
+            status: connected
+                ? "connected"
+                : roomState?.status === "error"
+                ? "offline"
+                : "connecting",
+            players: [
+                {
+                    id: selfId,
+                    name: identity?.name || "Guest",
+                    avatar: identity?.pfp || "",
+                    isLocal: true,
+                },
+                ...(roomState?.people || []),
+                ...townsfolk.contacts,
+            ],
+            messages: [
+                ...(roomState?.messages || []),
+                ...townsfolk.messages,
+            ].sort((a, b) => a.sentAt - b.sentAt),
+            sendMessage: (text, recipientId) =>
+                recipientId?.startsWith(TOWNSFOLK_PREFIX)
+                    ? townsfolk.send(recipientId, text)
+                    : !!room?.sendChat(text, recipientId),
+        }),
+        [selfId, connected, roomState, identity, townsfolk, room]
+    );
     const status = connected
         ? roomState.players === 1
             ? "Just you here"
@@ -304,20 +366,22 @@ export default function CafeTerrace() {
                     }}
                     exitLabel="Back to the lobby"
                     actions={actions}
-                    chat={{
-                        open: chatOpen,
-                        onToggle: () => setChatOpen((open) => !open),
-                        messages: roomState?.messages || [],
-                        value: draft,
-                        onChange: setDraft,
-                        onSend: () => {
-                            if (room?.sendChat(draft)) setDraft("");
-                            setChatOpen(true);
-                        },
-                        disabled: !connected,
-                        notice: roomState?.voiceError || undefined,
-                    }}
                 />
+            )}
+            {!error && ready && (
+                <NativeChatBox $hidden={easel} data-world-chat="cafe-terrace">
+                    <LobbyChat
+                        social={social}
+                        roomLabel="Café Terrace"
+                        spaceLabel="painting"
+                        open={chatOpen}
+                        onOpenChange={setChatOpen}
+                        inputRef={chatInput}
+                        buttonRef={chatButton}
+                        hidden={easel}
+                        directRequest={townsfolk.request}
+                    />
+                </NativeChatBox>
             )}
             {/* One loading screen for every world: the host's stars until
                 the town has drawn (none on a trip: the lobby covers it). */}

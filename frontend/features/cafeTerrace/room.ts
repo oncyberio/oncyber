@@ -1,4 +1,5 @@
 import { Client, type Room } from "colyseus.js";
+import type { LobbyMessage } from "@features/lobby/LobbyConnection";
 import { ARENA_HTTP_URL, ARENA_WS_URL } from "@utils/arena/constants";
 import { ColyseusSignaling } from "@utils/voiceChat/ColyseusSignaling";
 import type { WebRTCClient } from "@utils/voiceChat/WebRTCClient";
@@ -43,17 +44,15 @@ export type WorldPeer = WorldPose & {
 
 export type VoiceState = "off" | "connecting" | "live" | "muted";
 
-export type WorldMessage = {
-    id: string;
-    name: string;
-    text: string;
-    avatar?: string;
-    own?: boolean;
-};
+/** The lobby chat's message: public, or a DM when `recipientId` is set. */
+export type WorldMessage = LobbyMessage;
 
 export type WorldRoomState = {
     status: "connecting" | "connected" | "error";
     players: number;
+    /** This visit's id in the room, and the people one can write to. */
+    sessionId: string;
+    people: Array<{ id: string; name: string; avatar: string }>;
     messages: WorldMessage[];
     voiceState: VoiceState;
     voiceError: string;
@@ -83,6 +82,8 @@ export class WorldRoom {
     state: WorldRoomState = {
         status: "connecting",
         players: 0,
+        sessionId: "",
+        people: [],
         messages: [],
         voiceState: "off",
         voiceError: "",
@@ -141,11 +142,21 @@ export class WorldRoom {
                     message?.server_ts
                 )
             );
+            // A DM: the room hands it to us alone.
+            room.onMessage("chat-peer", (message: any) =>
+                this.receiveChat(
+                    message?.data,
+                    message?.from,
+                    message?.server_ts,
+                    room.sessionId,
+                    message?.profile
+                )
+            );
             // Messages this client has no use for; registered so they are not warnings.
-            for (const type of ["chat-peer", "attr-reply", "kick"])
+            for (const type of ["attr-reply", "kick"])
                 room.onMessage(type, () => {});
             this.sendPose();
-            this.update({ status: "connected" });
+            this.update({ status: "connected", sessionId: room.sessionId });
             void this.listen().catch((error) =>
                 console.warn("[cafe-terrace] voice:", error)
             );
@@ -156,47 +167,63 @@ export class WorldRoom {
     }
 
     private sequence = 0;
-    private receiveChat(data: any, from: string, sentAt: number) {
+    private receiveChat(
+        data: any,
+        from: string,
+        sentAt: number,
+        recipientId?: string,
+        profile?: { username?: string; avatar?: string }
+    ) {
         const room = this.room;
         if (!room || data?.type !== "MESSAGE" || typeof data.text !== "string")
             return;
         // Our own lines are shown as soon as they are sent.
         if (from === room.sessionId) return;
         const text = data.text.trim().slice(0, 500);
-        const player = (room.state as any)?.players?.get?.(from);
+        const player = (room.state as any)?.players?.get?.(from) || profile;
         if (!text || !player) return;
         this.pushMessage({
             id: `${from}-${sentAt}-${this.sequence++}`,
+            sessionId: from,
             name: decode(player.username) || "Visitor",
             avatar: typeof player.avatar === "string" ? player.avatar : "",
             text,
+            sentAt: finite(sentAt) || Date.now(),
+            recipientId,
         });
     }
 
-    private pushMessage(message: WorldMessage) {
+    /** A line in the chat that did not come through the room (a townsperson's). */
+    pushMessage(message: WorldMessage) {
         this.update({
             messages: [...this.state.messages, message].slice(-MAX_MESSAGES),
         });
     }
 
-    sendChat = (value: string) => {
+    /** Send to the room, or to one person in it as a DM. */
+    sendChat = (value: string, recipientId?: string) => {
         const text = value.trim().slice(0, 500);
         if (!text || !this.room) return false;
+        const data = {
+            type: "MESSAGE",
+            text,
+            acc_date: new Date().toISOString(),
+        };
         try {
-            this.room.send("chat-channel", {
-                type: "MESSAGE",
-                text,
-                acc_date: new Date().toISOString(),
-            });
+            if (recipientId)
+                this.room.send("chat-peer", { to: recipientId, data });
+            else this.room.send("chat-channel", data);
         } catch {
             return false;
         }
         this.pushMessage({
             id: `me-${Date.now()}-${this.sequence++}`,
+            sessionId: this.room.sessionId,
             name: this.identity.name,
             avatar: this.identity.pfp,
             text,
-            own: true,
+            sentAt: Date.now(),
+            recipientId,
         });
         return true;
     };
@@ -260,8 +287,17 @@ export class WorldRoom {
                 this.last.delete(id);
                 this.distances.delete(id);
             }
-        if (peers.length + 1 !== this.state.players)
-            this.update({ players: peers.length + 1 });
+        const people = peers.map((peer) => ({
+            id: peer.id,
+            name: peer.name,
+            avatar: peer.pfp,
+        }));
+        if (
+            peers.length + 1 !== this.state.players ||
+            people.map((p) => p.id + p.name).join() !==
+                this.state.people.map((p) => p.id + p.name).join()
+        )
+            this.update({ players: peers.length + 1, people });
         this.updateVolumes();
         return peers;
     }

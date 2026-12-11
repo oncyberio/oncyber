@@ -3,12 +3,11 @@
 // turned to face you, drawn over everything so a table never hides it.
 // Clicking (or tapping) it does what E does.
 import * as THREE from "three/webgpu";
-import type { Seat } from "./controls";
 
 const WIDTH = 0.44; // metres
 const HEIGHT = 0.15;
 
-function card(label: string) {
+function card(label: string, key = "E") {
     const scale = 4;
     const w = 180 * scale;
     const h = 60 * scale;
@@ -34,7 +33,7 @@ function card(label: string) {
     g.font = "600 19px Inter, system-ui, sans-serif";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText("E", 28, 31);
+    g.fillText(key, 28, 31);
     g.textAlign = "left";
     g.font = "500 19px Inter, system-ui, sans-serif";
     g.fillText(label, 58, 31);
@@ -44,10 +43,26 @@ function card(label: string) {
     return map;
 }
 
+/** Sit on a chair, stand up, or talk with someone (`label`: "Talk to Joseph"). */
+export type Prompt = {
+    kind: "sit" | "stand" | "talk";
+    seat: { x: number; y: number; z: number };
+    label?: string;
+};
+
 export function createSeatPrompt(scene: THREE.Scene) {
-    const maps = { sit: card("Sit down"), stand: card("Stand up") };
+    const maps = new Map<string, THREE.CanvasTexture>([
+        ["sit", card("Sit down")],
+        ["stand", card("Stand up")],
+    ]);
+    const mapFor = (prompt: Prompt) => {
+        const key =
+            prompt.kind === "talk" ? `talk:${prompt.label}` : prompt.kind;
+        if (!maps.has(key)) maps.set(key, card(prompt.label || "Talk", "T"));
+        return maps.get(key);
+    };
     const material = new THREE.MeshBasicNodeMaterial({
-        map: maps.sit,
+        map: maps.get("sit"),
         transparent: true,
         depthTest: false,
         depthWrite: false,
@@ -60,28 +75,31 @@ export function createSeatPrompt(scene: THREE.Scene) {
     mesh.frustumCulled = false;
     mesh.visible = false;
     scene.add(mesh);
-    let kind: "sit" | "stand" | null = null;
+    let kind: string | null = null;
     let shown = 0;
     const view = new THREE.Vector3();
     const corner = new THREE.Vector3();
 
     return {
-        update(
-            prompt: { kind: "sit" | "stand"; seat: Seat } | null,
-            camera: THREE.Camera
-        ) {
+        update(prompt: Prompt | null, camera: THREE.Camera) {
             const target = prompt ? 1 : 0;
             shown += (target - shown) * 0.25;
             if (prompt) {
-                if (prompt.kind !== kind) {
-                    kind = prompt.kind;
-                    material.map = maps[kind];
+                const key = `${prompt.kind}:${prompt.label || ""}`;
+                if (key !== kind) {
+                    kind = key;
+                    material.map = mapFor(prompt);
                     material.needsUpdate = true;
                 }
                 // Over the seat when it is on offer; over the sitter's head once seated.
                 mesh.position.set(
                     prompt.seat.x,
-                    prompt.seat.y + (prompt.kind === "sit" ? 1.05 : 1.55),
+                    prompt.seat.y +
+                        (prompt.kind === "sit"
+                            ? 1.05
+                            : prompt.kind === "talk"
+                            ? 0.5
+                            : 1.55),
                     prompt.seat.z
                 );
             }
@@ -119,8 +137,7 @@ export function createSeatPrompt(scene: THREE.Scene) {
             mesh.removeFromParent();
             geometry.dispose();
             material.dispose();
-            maps.sit.dispose();
-            maps.stand.dispose();
+            maps.forEach((map) => map.dispose());
         },
     };
 }

@@ -46,6 +46,8 @@ const BONES = [
     ["upperChest", "chest", [0, 1.32, 0]],
     ["neck", "upperChest", [0, 1.47, 0]],
     ["head", "neck", [0, 1.55, 0]],
+    // The mouth hangs on the jaw, which opens (scales) as they talk.
+    ["jaw", "head", [0, 1.583, 0.09]],
 ];
 for (const [side, sign] of [
     ["left", 1],
@@ -209,6 +211,7 @@ function upTheSpine(p) {
 
 // ---- the people ---------------------------------------------------------------
 const SKIN = srgb("#f2c9a4");
+const FEATURE = srgb("#3a1f1a");
 const SHOE = srgb("#2a211c");
 const WHITE = srgb("#f4f0e2");
 
@@ -567,6 +570,24 @@ function head(f, { hair, beard, beardColour, long }) {
             hair,
             "head"
         );
+    // Two dabs for eyes and one for the mouth, dark as the painting's.
+    for (const x of [-0.032, 0.032])
+        f.add(
+            ball(new THREE.Vector3(x, 1.652, 0.094), 0.009, 0.007, 0.006, 1),
+            FEATURE,
+            "head"
+        );
+    f.add(
+        ball(
+            new THREE.Vector3(0, 1.583, beard === "beard" ? 0.106 : 0.092),
+            0.021,
+            0.006,
+            0.01,
+            1
+        ),
+        FEATURE,
+        "jaw"
+    );
     const whiskers = srgb(beardColour || "#2b1a12");
     if (beard === "moustache" || beard === "beard")
         f.add(
