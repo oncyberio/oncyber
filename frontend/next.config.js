@@ -156,6 +156,11 @@ const nextConfig = {
             GAMES_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
                 ? "https://oncyber-arena-games.fly.dev"
                 : ""),
+        // Café Terrace leads the staff picks on previews; production
+        // only once NEXT_PUBLIC_FEATURED_WORLDS=1 is set there.
+        NEXT_PUBLIC_FEATURED_WORLDS:
+            process.env.NEXT_PUBLIC_FEATURED_WORLDS ||
+            (process.env.VERCEL_ENV === "preview" ? "1" : ""),
         // Games are launched: on everywhere. GAMES_PREVIEW=0 in the
         // environment hides them again (pages, builds, publishing).
         NEXT_PUBLIC_GAMES_PREVIEW: process.env.GAMES_PREVIEW === "0" ? "" : "1",

@@ -14,6 +14,7 @@ import {
     lobbyDestinationPrepared,
     lobbyDestinationProgress,
     registerLobbyDestinationEntry,
+    requestLobbyDestinationBack,
     waitForLobbyDestinationEntry,
 } from "@utils/lobbyDestinationBridge";
 import { WorldRoom, type WorldRoomState } from "./room";
@@ -59,6 +60,13 @@ export default function CafeTerrace() {
     const [roomState, setRoomState] = useState<WorldRoomState | null>(null);
     const [chatOpen, setChatOpen] = useState(false);
     const [draft, setDraft] = useState("");
+    // Arriving from the lobby waits for the visitor's own body.
+    const avatarChosen = useRef<{ promise: Promise<void>; done(): void }>();
+    if (!avatarChosen.current) {
+        let done = () => {};
+        const promise = new Promise<void>((resolve) => (done = resolve));
+        avatarChosen.current = { promise, done };
+    }
 
     // The account can still be loading on arrival: resolve who we are once it
     // settles. The lobby's unsaved avatar choice travels in session storage.
@@ -121,10 +129,31 @@ export default function CafeTerrace() {
             if (world.current === instance) world.current = null;
         };
         // The lobby admits us once the first frame exists; start animating then,
-        // so the reveal lands on a world that is already moving.
-        const unregister = registerLobbyDestinationEntry(async () => {
-            instance.setPaused(false);
-        }, dispose);
+        // so the reveal lands on a world that is already moving. Just before
+        // it reveals the world it sends its last shot of the visitor: they
+        // land crouched in the square under that same shot, as the body they
+        // left in, and stand up as the lobby lets go. Leaving hands the shot
+        // on screen back, so the lobby picks the visitor up where they stood.
+        const unregister = registerLobbyDestinationEntry(
+            async () => {
+                instance.setPaused(false);
+            },
+            dispose,
+            {
+                prepareReveal: async (options) => {
+                    await Promise.race([
+                        avatarChosen.current.promise,
+                        new Promise((resolve) => setTimeout(resolve, 4000)),
+                    ]);
+                    if (disposed) return;
+                    await instance.arrive(options?.travelView ?? null);
+                },
+                reveal: async () => {
+                    instance.standUp();
+                },
+                depart: async () => instance.departureView() ?? undefined,
+            }
+        );
         const watchdog = setTimeout(() => {
             if (disposed || ready) return;
             const message = `${CAFE_TERRACE_TITLE} is taking too long to load.`;
@@ -164,7 +193,9 @@ export default function CafeTerrace() {
     }, []);
 
     useEffect(() => {
-        if (identity) world.current?.setAvatar(identity.avatarUrl);
+        if (!identity) return;
+        world.current?.setAvatar(identity.avatarUrl);
+        avatarChosen.current.done();
     }, [identity]);
 
     // One shared room per visit, joined once we are actually in the world.
@@ -264,7 +295,11 @@ export default function CafeTerrace() {
                 <ExperienceShell
                     title={CAFE_TERRACE_TITLE}
                     status={status}
-                    onExit={() => void router.push("/?lobby=1")}
+                    onExit={() => {
+                        // From a lobby trip, the lobby takes the visitor back.
+                        if (!requestLobbyDestinationBack())
+                            void router.push("/?lobby=1");
+                    }}
                     exitLabel="Back to the lobby"
                     actions={actions}
                     chat={{

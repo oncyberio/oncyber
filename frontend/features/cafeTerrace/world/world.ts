@@ -31,6 +31,11 @@ import {
 import { createPipeline } from "./post";
 import { createControls } from "./controls";
 import { ANIM, createAvatar, type Avatar } from "./avatar";
+import type { ArrivalView } from "./controls";
+import {
+    readLobbyTravelView,
+    type LobbyTravelView,
+} from "@features/lobby/lobbyJourneyProtocol";
 import { createPeers, type PeerSample } from "./peers";
 import { createNpcs } from "./npcs";
 import {
@@ -75,6 +80,16 @@ export type World = {
     setPaused(paused: boolean): void;
     /** Same as pressing E: sit on the chair on offer, or stand up. */
     interact(): boolean;
+    /**
+     * Arriving from the lobby: once the visitor's body is in, stand it in
+     * the square, crouched, under the lobby's last shot (or behind it, with
+     * no shot), and resolve when that picture is on screen.
+     */
+    arrive(view: ArrivalView | null): Promise<void>;
+    /** The lobby revealed the world: stand up, then hand over the camera. */
+    standUp(): void;
+    /** Leaving for the lobby: the shot on screen now, relative to the feet. */
+    departureView(): LobbyTravelView | null;
     stats(): Record<string, number | string>;
     dispose(): void;
 };
@@ -133,6 +148,9 @@ export function createWorld(options: WorldOptions): World {
     let setPeers: World["setPeers"] = () => {};
     let setAvatar: World["setAvatar"] = () => {};
     let showEasel: World["showEasel"] = () => {};
+    let arrive: World["arrive"] = async () => {};
+    let standUp: World["standUp"] = () => {};
+    let departureView: World["departureView"] = () => null;
     let interact: () => boolean = () => false;
     let frames = 0;
     let frameMs = 0;
@@ -498,20 +516,76 @@ export function createWorld(options: WorldOptions): World {
 
         let avatar: Avatar | null = null;
         let avatarUrl = "";
+        /** Settles once the body last asked for is in (or failed). */
+        let avatarLoading: Promise<void> = Promise.resolve();
         setAvatar = (url) => {
             if (!url || url === avatarUrl) return;
             avatarUrl = url;
-            createAvatar(url, options.fallbackAvatarUrl, paint)
+            avatarLoading = createAvatar(
+                url,
+                options.fallbackAvatarUrl,
+                paint,
+                undefined,
+                true
+            )
                 .then((next) => {
                     if (disposed || avatarUrl !== url) return next.dispose();
+                    const crouched = avatar?.travelPose === "crouched";
                     avatar?.dispose();
                     avatar = next;
                     // A new body starts standing; it sits on the next frame if need be.
+                    if (crouched) next.crouch();
                     scene.add(next.root);
                 })
                 .catch((error) =>
                     console.warn("[cafe-terrace] avatar:", error?.message)
                 );
+        };
+        arrive = async (view) => {
+            // The body the page asked for last, however many swaps that takes.
+            for (let tries = 0; tries < 4; tries++) {
+                const loading = avatarLoading;
+                await loading;
+                if (loading === avatarLoading) break;
+            }
+            if (disposed) return;
+            const heading = controls.arrive(view);
+            if (avatar) {
+                avatar.root.rotation.y = heading;
+                if (view) avatar.crouch();
+            }
+            // One drawn frame of the new picture before the lobby lets go.
+            const drawn = frames;
+            const started = performance.now();
+            while (
+                !disposed &&
+                frames < drawn + 2 &&
+                performance.now() - started < 1500
+            )
+                await new Promise((resolve) => requestAnimationFrame(resolve));
+        };
+        standUp = () => {
+            const seconds = avatar?.standUp() ?? 0;
+            controls.release(seconds * 0.5);
+        };
+        departureView = () => {
+            const player = controls.player;
+            const feet = new THREE.Vector3(player.x, bodyY, player.z);
+            const offset = camera.position.clone().sub(feet);
+            const target = camera
+                .getWorldDirection(new THREE.Vector3())
+                .multiplyScalar(Math.max(1, offset.length()))
+                .add(offset);
+            return readLobbyTravelView({
+                cameraOffset: offset,
+                cameraTargetOffset: target,
+                avatarRotation: player.heading,
+                avatarLift: 0,
+                avatarTravelPose: "idle",
+                avatarHeight: avatar?.height ?? 1.8,
+                cameraMode: "third-person",
+                fov: camera.fov,
+            });
         };
         setAvatar(options.avatarUrl || options.fallbackAvatarUrl);
 
@@ -644,6 +718,9 @@ export function createWorld(options: WorldOptions): World {
         setAvatar: (url) => setAvatar(url),
         showEasel: (active) => showEasel(active),
         interact: () => interact(),
+        arrive: (view) => ready.then(() => arrive(view)),
+        standUp: () => standUp(),
+        departureView: () => departureView(),
         setPaused(value) {
             paused = value;
             if (!value) clock.getDelta();

@@ -39,6 +39,66 @@ type Options = {
     onPrompt?(prompt: "sit" | "stand" | null): void;
 };
 
+/** The lobby's view of the visitor as it hands it over, relative to the feet. */
+export type ArrivalView = {
+    cameraOffset: { x: number; y: number; z: number };
+    cameraTargetOffset: { x: number; y: number; z: number };
+    avatarHeight?: number;
+    fov: number;
+};
+
+/** Seconds the camera takes to ease from the lobby's shot into the follow. */
+export const ARRIVAL_HANDOFF_SECONDS = 0.8;
+
+/** Where a visitor from the lobby lands: in the open square, just behind
+ * the easel, with the follow camera looking south along the café (yaw is
+ * the camera's bearing from the body, as in followControls). */
+export function arrivalSpot(easel: { x: number; z: number }) {
+    return { x: easel.x - 3.8, z: easel.z - 0.7, yaw: Math.PI };
+}
+
+/**
+ * The lobby's last shot in this world: turned about the feet so its camera
+ * sits at bearing `yaw` from the body, and sized to this world's avatar.
+ * Null for a view with no usable camera.
+ */
+export function arrivalShot(
+    view: ArrivalView,
+    yaw: number,
+    feet: THREE.Vector3,
+    height = 1.8
+) {
+    const { cameraOffset: c, cameraTargetOffset: t } = view;
+    const dx = c.x - t.x,
+        dz = c.z - t.z;
+    const length = Math.hypot(dx, c.y - t.y, dz);
+    if (!(length > 0.3 && length < 100) || !(view.fov > 5 && view.fov < 150))
+        return null;
+    const bearing = Math.hypot(dx, dz) > 1e-6 ? Math.atan2(dx, dz) : 0;
+    const turn = yaw - bearing;
+    const sin = Math.sin(turn),
+        cos = Math.cos(turn);
+    const frame =
+        height /
+        (view.avatarHeight >= 0.2 && view.avatarHeight <= 10
+            ? view.avatarHeight
+            : 1.8);
+    const map = (p: { x: number; y: number; z: number }) =>
+        new THREE.Vector3(
+            (p.x * cos + p.z * sin) * frame,
+            p.y * frame,
+            (p.z * cos - p.x * sin) * frame
+        ).add(feet);
+    const position = map(c);
+    const target = map(t);
+    const pose = new THREE.Object3D();
+    pose.position.copy(position);
+    pose.lookAt(target);
+    // Object3D.lookAt points +z at the target; cameras look down -z.
+    pose.rotateY(Math.PI);
+    return { position, quaternion: pose.quaternion.clone(), fov: view.fov };
+}
+
 export function createControls(options: Options) {
     const { canvas, camera, terrain, collider, easel } = options;
 
@@ -52,6 +112,15 @@ export function createControls(options: Options) {
     let rose: { x: number; z: number; heading: number } | null = null;
     let offered: Seat | null = null;
     let prompt: "sit" | "stand" | null = null;
+    /** The lobby's last shot, held while the visitor arrives (see arrive). */
+    let staged: {
+        position: THREE.Vector3;
+        quaternion: THREE.Quaternion;
+        fov: number;
+    } | null = null;
+    let stagedBlend = 0;
+    /** Seconds before the held shot eases into the follow camera. */
+    let stagedHold = 0;
     let fixed: {
         position: THREE.Vector3;
         target: THREE.Vector3;
@@ -131,11 +200,7 @@ export function createControls(options: Options) {
     const follow = createFollowControls({
         canvas,
         // You arrive just behind the easel, looking south along the café.
-        start: {
-            x: easel.position.x - 3.8,
-            z: easel.position.z - 0.7,
-            yaw: Math.PI,
-        },
+        start: arrivalSpot(easel.position),
         ground: (x, z) => options.floor?.(x, z) ?? terrain.height(x, z),
         collide(point, radius) {
             collider.resolve(point, radius);
@@ -157,6 +222,9 @@ export function createControls(options: Options) {
         cameraReach: (x, z, dx, dz, far) => collider.raycast(x, z, dx, dz, far),
         ceiling: options.ceiling,
         onActivity(kind) {
+            // Moving or looking ends the arrival shot early.
+            if (staged && stagedHold > 0 && stagedHold !== Infinity)
+                stagedHold = 0;
             leaveEasel();
             // Walking or jumping gets you up off the chair.
             if (seat && kind !== "look") stand();
@@ -235,7 +303,7 @@ export function createControls(options: Options) {
 
     let frame = 0;
     function update(dt: number) {
-        follow.hold(easelActive || !!seat);
+        follow.hold(easelActive || !!seat || stagedHold === Infinity);
         follow.update(dt);
         moveAlong(dt);
 
@@ -290,6 +358,26 @@ export function createControls(options: Options) {
             camera.aspect = aspect;
             camera.updateProjectionMatrix();
         }
+        // ---- an arrival from the lobby: its last shot, then the follow ----
+        if (staged) {
+            if (stagedHold !== Infinity) {
+                stagedHold -= dt;
+                if (stagedHold <= 0)
+                    stagedBlend = Math.max(
+                        0,
+                        stagedBlend - dt / ARRIVAL_HANDOFF_SECONDS
+                    );
+            }
+            const s = stagedBlend * stagedBlend * (3 - 2 * stagedBlend);
+            camera.position.lerp(staged.position, s);
+            camera.quaternion.slerp(staged.quaternion, s);
+            const lens = camera.fov + (staged.fov - camera.fov) * s;
+            if (Math.abs(camera.fov - lens) > 0.001) {
+                camera.fov = lens;
+                camera.updateProjectionMatrix();
+            }
+            if (stagedBlend === 0) staged = null;
+        }
         if (fixed) {
             camera.position.copy(fixed.position);
             camera.lookAt(fixed.target);
@@ -313,6 +401,49 @@ export function createControls(options: Options) {
         update,
         showEasel,
         interact,
+        /**
+         * Arrive from the lobby: stand in the square (not at the easel) and
+         * hold the lobby's last shot of the visitor, turned so it looks the
+         * way this world wants. The body stays put until `release`.
+         * Returns the body's heading (it faces that camera).
+         */
+        arrive(view: ArrivalView | null) {
+            easelActive = false;
+            easelBlend = 0;
+            options.onEasel?.(false);
+            seat = null;
+            rose = null;
+            sitting = sitGoal = 0;
+            const start = arrivalSpot(easel.position);
+            follow.place(start.x, start.z, start.yaw + Math.PI);
+            follow.lookFrom(start.yaw - Math.PI);
+            const feet = new THREE.Vector3(
+                follow.player.x,
+                follow.player.y,
+                follow.player.z
+            );
+            const shot = view && arrivalShot(view, start.yaw, feet);
+            if (!shot) {
+                staged = null;
+                stagedBlend = 0;
+                stagedHold = 0;
+                return follow.player.heading;
+            }
+            staged = shot;
+            stagedBlend = 1;
+            stagedHold = Infinity;
+            const heading = Math.atan2(
+                shot.position.x - feet.x,
+                shot.position.z - feet.z
+            );
+            follow.place(feet.x, feet.z, heading);
+            return heading;
+        },
+        /** Let go of the arrival shot after `seconds`: the body may walk now. */
+        release(seconds = 0) {
+            if (staged) stagedHold = Math.max(0, seconds);
+            else stagedHold = 0;
+        },
         /** Hold the camera on a fixed shot (cover images, QA); null releases it. */
         setShot(shot: typeof fixed) {
             fixed = shot;

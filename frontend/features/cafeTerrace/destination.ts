@@ -25,14 +25,21 @@ export const CAFE_TERRACE_CARD: LandingCard = {
     buildStatus: "Open world · multiplayer",
 };
 
-/** The world leads the first page of the curated feeds. */
+/**
+ * Whether the world shows in the feed. On for every preview; production
+ * shows it only once NEXT_PUBLIC_FEATURED_WORLDS=1 is set there.
+ */
+export const FEATURED_WORLDS_ON =
+    process.env.NEXT_PUBLIC_FEATURED_WORLDS === "1";
+
+/** The world leads the first page of the staff picks. */
 export function withFeaturedWorlds(
     cards: LandingCard[],
     category: string,
-    cursor: string
+    cursor: string,
+    on = FEATURED_WORLDS_ON
 ) {
-    if (cursor || (category !== "staff" && category !== "most-visited"))
-        return cards;
+    if (!on || cursor || category !== "staff") return cards;
     return [
         CAFE_TERRACE_CARD,
         ...cards.filter((card) => card.id !== CAFE_TERRACE_CARD.id),

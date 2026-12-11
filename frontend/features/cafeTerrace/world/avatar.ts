@@ -28,6 +28,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { MOON, surfacePlane, type Paint } from "./paint";
+import {
+    loadTravelAnimationPack,
+    TRAVEL_ANIMATION_SPEED,
+} from "@features/lobby/travelAnimationPack";
 
 /** What an avatar asks of the look it stands in. */
 export type AvatarPaint = Pick<Paint, "warmth" | "shade" | "relief" | "haze">;
@@ -296,7 +300,10 @@ export async function createAvatar(
     fallbackUrl: string,
     paint: AvatarPaint,
     /** Standing height in metres, hat included. */
-    height = AVATAR_HEIGHT
+    height = AVATAR_HEIGHT,
+    /** The visitor's own body: it also gets the lobby's travel clips, to
+     * arrive crouched and stand up the way it left the lobby. */
+    travel = false
 ): Promise<Avatar> {
     let vrm;
     for (const candidate of [...new Set([url, fallbackUrl].filter(Boolean))]) {
@@ -322,10 +329,24 @@ export async function createAvatar(
 
     const mixer = new THREE.AnimationMixer(vrm.scene);
     const actions = [];
-    const pack = await loadMotionPack().catch((error) => {
-        console.warn("[cafe-terrace] motion pack unavailable:", error.message);
-        return {};
-    });
+    const [pack, travelPack] = await Promise.all([
+        loadMotionPack().catch((error) => {
+            console.warn(
+                "[cafe-terrace] motion pack unavailable:",
+                error.message
+            );
+            return {};
+        }),
+        travel
+            ? loadTravelAnimationPack().catch((error) => {
+                  console.warn(
+                      "[cafe-terrace] travel clips unavailable:",
+                      error.message
+                  );
+                  return null;
+              })
+            : null,
+    ]);
     // Retarget before display scaling, so the hips' translation scales once.
     CLIP_FOR.forEach((name, index) => {
         if (!pack[name]) return;
@@ -336,6 +357,25 @@ export async function createAvatar(
         }
         actions[index] = action;
     });
+    // The lobby's trip clips: crouched waiting, then standing up.
+    const crouchClip = travelPack?.clips.TRAVEL_CROUCH_IDLE;
+    const standClip = travelPack?.clips.TRAVEL_STAND_UP;
+    const crouchAction = crouchClip
+        ? mixer.clipAction(retarget(vrm, crouchClip))
+        : null;
+    const standAction = standClip
+        ? mixer.clipAction(retarget(vrm, standClip))
+        : null;
+    if (standAction) {
+        standAction.setLoop(THREE.LoopOnce, 1);
+        standAction.clampWhenFinished = true;
+        standAction.setEffectiveTimeScale(
+            TRAVEL_ANIMATION_SPEED.TRAVEL_STAND_UP
+        );
+    }
+    /** "crouched" until stood up, "rising" while the stand-up plays. */
+    let travelPose: "crouched" | "rising" | null = null;
+    let risingFor = 0;
     vrm.scene.position.y -= bounds.min.y;
     root.scale.setScalar(height / rawHeight);
 
@@ -450,8 +490,52 @@ export async function createAvatar(
         get anim() {
             return current;
         },
+        /** Crouch where the lobby left the visitor. False without the clips. */
+        crouch() {
+            if (!crouchAction || !standAction || seated) return false;
+            mixer.stopAllAction();
+            crouchAction.reset().play();
+            current = -1;
+            travelPose = "crouched";
+            mixer.update(0);
+            vrm.update(0);
+            return true;
+        },
+        /** Stand up from the crouch. Returns how long that takes, in seconds. */
+        standUp() {
+            if (travelPose !== "crouched") return 0;
+            travelPose = "rising";
+            risingFor = 0;
+            standAction.reset().play();
+            crouchAction.crossFadeTo(standAction, 0.1, false);
+            return standClip.duration / TRAVEL_ANIMATION_SPEED.TRAVEL_STAND_UP;
+        },
+        get travelPose() {
+            return travelPose;
+        },
         update(dt, { anim = ANIM.idle, speed = 0 } = {}) {
             if (seated) return;
+            if (travelPose) {
+                // The trip's own clips play until the body is standing.
+                if (travelPose === "rising") {
+                    risingFor += dt;
+                    const length =
+                        standClip.duration /
+                        TRAVEL_ANIMATION_SPEED.TRAVEL_STAND_UP;
+                    if (risingFor >= length) {
+                        travelPose = null;
+                        current = ANIM.idle;
+                        const idle = actions[ANIM.idle];
+                        if (idle) {
+                            idle.reset().play();
+                            standAction.crossFadeTo(idle, 0.18, false);
+                        }
+                    }
+                }
+                mixer.update(dt);
+                vrm.update(dt);
+                return;
+            }
             play(anim);
             const action = actions[current];
             if (action && (current === ANIM.walk || current === ANIM.run)) {
@@ -483,6 +567,9 @@ export type Avatar = {
     readonly sitHeight: number;
     stand(): void;
     readonly seated: boolean;
+    crouch(): boolean;
+    standUp(): number;
+    readonly travelPose: "crouched" | "rising" | null;
     update(dt: number, state?: { anim?: number; speed?: number }): void;
     dispose(): void;
 };

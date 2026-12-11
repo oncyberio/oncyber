@@ -1,4 +1,5 @@
 import { staffPickGameCards } from "@features/games/interface/staffPickCards";
+import { withFeaturedWorlds } from "@features/cafeTerrace/destination";
 import { matchesArtistNames } from "@utils/artistSearch";
 import { matchesSearchText } from "@utils/searchText";
 import { resize } from "@utils/urlUtils";
@@ -236,10 +237,16 @@ export function landingFeedFromResponse(
     return {
         // Missing previews use a local reference-mark cover in both renderers.
         // Staff-picked games first, then the picked spaces.
-        cards: [
-            ...(category === "staff" ? staffPickGameCards(result.games) : []),
-            ...toLandingCards(exhibits),
-        ],
+        cards: withFeaturedWorlds(
+            [
+                ...(category === "staff"
+                    ? staffPickGameCards(result.games)
+                    : []),
+                ...toLandingCards(exhibits),
+            ],
+            category,
+            cursor
+        ),
         // The staff picks are followed by the most popular worlds.
         cursor:
             category === "staff"
