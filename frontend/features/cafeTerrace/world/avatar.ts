@@ -28,6 +28,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { MOON, surfacePlane, type Paint } from "./paint";
+import { loadDefaultMotion } from "@features/lobby/optionalMotionPack";
+import { LOBBY_GAIT_SPEEDS } from "@features/lobby/locomotion";
 import {
     loadTravelAnimationPack,
     TRAVEL_ANIMATION_SPEED,
@@ -39,15 +41,20 @@ export { ANIM } from "./controls";
 import { ANIM } from "./controls";
 
 export const AVATAR_HEIGHT = 1.8;
-// Served by the Oncyber frontend (public/lobby): one motion pack for every surface.
-const MOTION_URL = "/lobby/native-avatar-motion.json";
+// Served by the Oncyber frontend (public/lobby): the lobby's own locomotion
+// (features/lobby/optionalMotionPack.ts) for standing, walking, running and
+// jumping, and the native wave.
+const WAVE_URL = "/lobby/native-avatar-motion.json";
 // Height of the Mixamo reference rig's hips, in the clips' centimetres.
 const SOURCE_HIPS_HEIGHT = 96.74480000054845;
 
-const CLIP_FOR = ["IDLE", "WALK", "RUN", "JUMP", "WAVING"];
-// Ground speed (m/s) at which the walk and run clips play at their authored rate.
-const WALK_RATE = 1.5;
-const RUN_RATE = 4.6;
+/** The clip each ANIM plays (idle is picked per body, as in the lobby). */
+const CLIP_FOR = ["IDLE", "WALK", "RUN", "JUMP_IDLE", "WAVING"];
+const IDLES = ["IDLE", "IDLE_ONCYBER"];
+// Ground speed (m/s) at which the walk and run clips play at their authored
+// rate: the lobby's calibration (LOBBY_GAIT_SPEEDS).
+const WALK_RATE = LOBBY_GAIT_SPEEDS.WALK;
+const RUN_RATE = LOBBY_GAIT_SPEEDS.RUN;
 
 const RIG_MAP = {
     mixamorigHips: "hips",
@@ -97,10 +104,20 @@ for (const side of ["Left", "Right"]) {
 
 let motionPack;
 function loadMotionPack() {
-    motionPack ||= fetch(MOTION_URL).then((response) => {
-        if (!response.ok) throw new Error(`Motion pack: ${response.status}`);
-        return response.json();
-    });
+    motionPack ||= Promise.all([
+        loadDefaultMotion(async (url) => {
+            const response = await fetch(url);
+            if (!response.ok)
+                throw new Error(`Motion pack: ${response.status}`);
+            return response.arrayBuffer();
+        }),
+        fetch(WAVE_URL)
+            .then((response) => (response.ok ? response.json() : {}))
+            .catch(() => ({})),
+    ]).then(([locomotion, native]) => ({
+        ...locomotion,
+        ...(native.WAVING ? { WAVING: native.WAVING } : {}),
+    }));
     motionPack.catch(() => (motionPack = null));
     return motionPack;
 }
@@ -348,7 +365,12 @@ export async function createAvatar(
             : null,
     ]);
     // Retarget before display scaling, so the hips' translation scales once.
-    CLIP_FOR.forEach((name, index) => {
+    const idle = IDLES.filter((name) => pack[name]);
+    CLIP_FOR.forEach((wanted, index) => {
+        const name =
+            index === ANIM.idle && idle.length
+                ? idle[Math.floor(Math.random() * idle.length)]
+                : wanted;
         if (!pack[name]) return;
         const action = mixer.clipAction(retarget(vrm, pack[name]));
         if (index === ANIM.jump || index === ANIM.wave) {
@@ -430,14 +452,25 @@ export async function createAvatar(
         sitBones.forEach((bone, i) => bone.node.quaternion.copy(saved[i]));
         vrm.update(0);
     }
+    // Every bone the clips drive, to hold the pose they leave.
+    const poseBones = Object.keys(vrm.humanoid.humanBones)
+        .map((name) => vrm.humanoid.getNormalizedBoneNode(name))
+        .filter(Boolean);
+    const hipsNode = vrm.humanoid.getNormalizedBoneNode("hips");
     let seated = false;
     let sitAmount = 0;
     function setSit(amount: number) {
         amount = THREE.MathUtils.clamp(amount, 0, 1);
         if (amount > 0 && !seated) {
-            // Leaving the clips: remember the pose they left, to blend from.
+            // Leaving the clips: keep the pose they left, to blend from.
+            // Stopping the mixer puts every bone it drove back in its rest
+            // pose (a T-pose), so the whole pose is put back right after.
             seated = true;
+            const held = poseBones.map((node) => node.quaternion.clone());
+            const hipsAt = hipsNode?.position.clone();
             mixer.stopAllAction();
+            poseBones.forEach((node, i) => node.quaternion.copy(held[i]));
+            if (hipsAt) hipsNode.position.copy(hipsAt);
             current = -1;
             sitBones.forEach((bone) => bone.from.copy(bone.node.quaternion));
         }

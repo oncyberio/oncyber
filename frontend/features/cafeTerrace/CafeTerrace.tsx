@@ -17,6 +17,8 @@ import {
     requestLobbyDestinationBack,
     waitForLobbyDestinationEntry,
 } from "@utils/lobbyDestinationBridge";
+import { WorldStars } from "@features/worlds/WorldStars";
+import { baseTokens } from "@styles/tokens";
 import { WorldRoom, type WorldRoomState } from "./room";
 import { createWorld, type World } from "./world/world";
 import { PAINTING_ASPECT } from "./world/terrace";
@@ -317,23 +319,17 @@ export default function CafeTerrace() {
                     }}
                 />
             )}
-            <div
-                className="veil"
-                data-hidden={ready || undefined}
-                role="status"
-            >
-                {error ? (
-                    <>
-                        <p>{error}</p>
-                        <a href="/?lobby=1">Back to the lobby</a>
-                    </>
-                ) : (
-                    <>
-                        <h1>{CAFE_TERRACE_TITLE}</h1>
-                        <p>Arles, September 1888. Mixing the paint…</p>
-                    </>
-                )}
-            </div>
+            {/* One loading screen for every world: the host's stars until
+                the town has drawn (none on a trip: the lobby covers it). */}
+            {!error && (
+                <WorldStars phase={ready ? "ready" : "loading"} gated={false} />
+            )}
+            {error && (
+                <div className="veil" role="alert">
+                    <p>{error}</p>
+                    <a href="/?lobby=1">Back to the lobby</a>
+                </div>
+            )}
         </Stage>
     );
 }
@@ -342,7 +338,7 @@ const Stage = styled.main`
     position: fixed;
     inset: 0;
     overflow: hidden;
-    background: #060b22;
+    background: ${baseTokens.color.frameCover};
     color: #fff;
     font-family: Inter, system-ui, sans-serif;
     canvas {
@@ -442,18 +438,7 @@ const Stage = styled.main`
         place-content: center;
         gap: 10px;
         text-align: center;
-        background: radial-gradient(circle at 50% 60%, #14245c, #060b22 70%);
-        transition: opacity 700ms ease, visibility 0s 700ms;
-    }
-    .veil[data-hidden] {
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
-    }
-    .veil h1 {
-        margin: 0;
-        font: 600 28px/1.2 Inter, system-ui, sans-serif;
-        color: #ffd978;
+        background: ${baseTokens.color.frameCover};
     }
     .veil p {
         margin: 0;
@@ -461,6 +446,6 @@ const Stage = styled.main`
         font-size: 14px;
     }
     .veil a {
-        color: #fff;
+        color: inherit;
     }
 `;

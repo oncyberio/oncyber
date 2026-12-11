@@ -238,7 +238,7 @@
     "features/ai/components/GPTInput/Suggestions/index.tsx": 18,
     "features/ai/components/GPTInput/index.tsx": 12,
     "features/ai/components/Whisper.tsx": 1,
-    "features/cafeTerrace/CafeTerrace.tsx": 10,
+    "features/cafeTerrace/CafeTerrace.tsx": 5,
     "features/content-host/DockMorePanel.tsx": 5,
     "features/content-host/EmbeddedExperience.tsx": 19,
     "features/content-host/ExperienceShell.tsx": 25,
