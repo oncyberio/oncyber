@@ -20,6 +20,8 @@ import {
     type WorldTravel,
 } from "@utils/nativeWorldTravel";
 import { TravelChat, TravelCover } from "./TravelChrome";
+import styled from "styled-components";
+import { phoneDockStyles } from "@features/content-host/phoneDock";
 import { readLobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
 import { SignInSheetContext } from "@ui/components/ConnectWallet/SignInSheetHost";
 import {
@@ -473,58 +475,70 @@ export default function FramedWorld({
                     heard={scriptRuntime}
                 />
             )}
-            <ExperienceShell
-                // The world's search panel and the page's avatar picker
-                // own the bottom of the screen, as they do unframed.
-                dockAway={
-                    avatars.isOpen ||
-                    dock.some(
-                        (action) => action.id === "search" && action.expanded
-                    )
-                }
-                title={elsewhere ? elsewhere.title : title}
-                spaceId={elsewhere ? elsewhere.spaceId : spaceId}
-                onExit={() => void router.push("/")}
-                actions={docked}
-                connection={
-                    connection && !elsewhere
-                        ? {
-                              state: connection.state,
-                              count: connection.count,
-                              reason: connection.reason,
-                              action: connection.action
-                                  ? {
-                                        label: connection.action,
-                                        onClick: () =>
-                                            world.current?.press(
-                                                CONNECTION_ACTION
-                                            ),
-                                    }
-                                  : undefined,
-                          }
-                        : connection
-                        ? { state: connection.state, count: connection.count }
-                        : undefined
-                }
-                connectionState={connection?.state}
-                notice={
-                    failed
-                        ? {
-                              message: "This world didn't load.",
-                              onRetry: reload,
-                          }
-                        : stalled
-                        ? {
-                              message: "This world stopped responding.",
-                              onRetry: reload,
-                          }
-                        : offers.offer
-                        ? offers.offer
-                        : voice?.error
-                        ? { message: voice.error }
-                        : undefined
-                }
-            />
+            <PhoneDock>
+                <ExperienceShell
+                    // The world's search panel and the page's avatar picker
+                    // own the bottom of the screen, as they do unframed.
+                    dockAway={
+                        avatars.isOpen ||
+                        dock.some(
+                            (action) =>
+                                action.id === "search" && action.expanded
+                        )
+                    }
+                    title={elsewhere ? elsewhere.title : title}
+                    spaceId={elsewhere ? elsewhere.spaceId : spaceId}
+                    onExit={() => void router.push("/")}
+                    actions={docked}
+                    connection={
+                        connection && !elsewhere
+                            ? {
+                                  state: connection.state,
+                                  count: connection.count,
+                                  reason: connection.reason,
+                                  action: connection.action
+                                      ? {
+                                            label: connection.action,
+                                            onClick: () =>
+                                                world.current?.press(
+                                                    CONNECTION_ACTION
+                                                ),
+                                        }
+                                      : undefined,
+                              }
+                            : connection
+                            ? {
+                                  state: connection.state,
+                                  count: connection.count,
+                              }
+                            : undefined
+                    }
+                    connectionState={connection?.state}
+                    notice={
+                        failed
+                            ? {
+                                  message: "This world didn't load.",
+                                  onRetry: reload,
+                              }
+                            : stalled
+                            ? {
+                                  message: "This world stopped responding.",
+                                  onRetry: reload,
+                              }
+                            : offers.offer
+                            ? offers.offer
+                            : voice?.error
+                            ? { message: voice.error }
+                            : undefined
+                    }
+                />
+            </PhoneDock>
         </main>
     );
 }
+
+/** The dock on a phone, the same as in the lobby, a space or a game. */
+const PhoneDock = styled.div`
+    display: contents;
+    ${phoneDockStyles}
+`;
