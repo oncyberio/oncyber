@@ -111,7 +111,7 @@ export const COMMANDS = {
     },
     live: {
         usage: 'live [--once] [--note "what changed"] [--wait <seconds>] [--site <site>]',
-        about: "Sends the game's source to its open <site>/games/<id>?live page as a draft on every save; the page swaps it in without reloading. Says how each draft went in the page: running, or rolled back with the error and the place in your source. The game must be published once.",
+        about: "Sends the game's source to its open <site>/games/<id> page as a draft on every save; the page swaps it in without reloading. Says how each draft went in the page: running, or rolled back with the error and the place in your source. The game must be published once.",
         max: 0,
         flags: { once: false, note: true, wait: true, site: true },
         help: {

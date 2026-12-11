@@ -1,5 +1,5 @@
 // Push drafts of a game's code to a site, where its open
-// `/games/<id>?live` pages swap them in through the lifecycle without
+// `/games/<id>` pages swap them in through the lifecycle without
 // reloading (docs/games/live.md).
 //
 //   pnpm games:live <id> --push [--site <url>] [--once]
@@ -529,7 +529,7 @@ export async function liveDrafts({
     const memory = readMemory(dir);
     let last = memory.modules ?? null;
     let lastCommit = memory.commit ?? "";
-    const page = `${site}/games/${id}?live`;
+    const page = `${site}/games/${id}`;
     let reminded = false;
     const send = async ({ code, modules, map, root }) => {
         const commit = commitOf(dir);

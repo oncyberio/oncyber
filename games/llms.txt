@@ -84,7 +84,7 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    development server or a preview site, not on oncyber.io: there you
    change the code and run `npx oncyber publish` again. On a site that
    allows them (`--site local`, or a preview's URL), publish once, open
-   `<site>/games/<id>?live` signed in as the owner, then run
+   `<site>/games/<id>` signed in as the owner, then run
    `npx oncyber live --once --note "<what changed>"` after each change:
    the open page swaps the new code in within a second and keeps the
    visitor where they were. A draft that throws is rolled back, and the
@@ -708,7 +708,7 @@ Run the factory through `LiveSession` (`@oncyber/game-runtime/live`) and
 call `connectLive(session)` in the host, as the starter does. Live drafts
 work on a development server or a preview site (`--site local`, or the
 preview's URL), never on oncyber.io: there, publish again. On such a site,
-once the game is published there, open `<site>/games/<id>?live` signed in
+once the game is published there, open `<site>/games/<id>` signed in
 as its owner and run `npx oncyber live --once --note "<what changed>"`: each
 saved version is swapped into that page without reloading, and the page
 shows the note and the changed files to whoever is watching.

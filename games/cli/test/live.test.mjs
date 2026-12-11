@@ -117,7 +117,7 @@ test("--once: sends the draft with what changed, then says the page runs it", as
     assert.match(first.said[0], /draft 1 of sky-run sent .*: First try/);
     assert.match(
         first.said.at(-1),
-        /no open page has run draft 1 yet. Open .*\/games\/sky-run\?live/
+        /no open page has run draft 1 yet. Open .*\/games\/sky-run/
     );
     const kept = standin.state.drafts.get("sky-run/account-1");
     assert.equal(kept.note, "First try");

@@ -285,9 +285,8 @@ export default function GamePage({
         documentId: () => documentGeneration.current,
     });
 
-    // Live editing (docs/games/live.md): with `?live` on a development or
-    // preview site, the visitor's own drafts of this game swap in as they
-    // push them.
+    // Live editing (docs/games/live.md): on a development or preview site,
+    // a signed-in owner's drafts of this game swap in as they push them.
     const liveStatus = useGameLive({
         game: GAME,
         frame,

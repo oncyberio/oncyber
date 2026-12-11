@@ -10,7 +10,7 @@ on only for a development server or a preview deployment). On oncyber.io,
 change the code and run `npx oncyber publish` again.
 
 -   **A preview site** (`--site <the preview's URL>`): you push
-    drafts with your `oncyber` login; your own open `/games/<id>?live` page
+    drafts with your `oncyber` login; your own open `/games/<id>` page
     swaps each one in through the lifecycle.
 -   **Your machine** (`--site local`, a development server): drafts work
     there too, and `/games/<id>?dev=<port>` frames the game's own Vite
@@ -23,7 +23,7 @@ npx oncyber publish                 # once: drafts are of a published game
 npx oncyber live --once --note "what changed"
 ```
 
-Then open `https://<the site>/games/<id>?live`, signed in as the same
+Then open `https://<the site>/games/<id>`, signed in as the same
 account (an agent gives its person this link). Each time you save, the
 game's live entry is bundled and sent as your draft with a note and the
 list of source files that changed since the last one; the page fetches it

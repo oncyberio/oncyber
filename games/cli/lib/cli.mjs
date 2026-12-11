@@ -407,7 +407,7 @@ do. Then run that command. If they hand you the code the page shows instead,
                 connection.baseUrl
             }/games/${
                 project.id
-            }?live signed in as this account, then \`npx oncyber live${siteFlagText(
+            } signed in as this account, then \`npx oncyber live${siteFlagText(
                 context
             )} --once --note "what changed"\` after each change swaps it into that page.`
         );

@@ -15,8 +15,8 @@ import {
 } from "./liveNotice";
 
 /**
- * Live editing on this page (docs/games/live.md): with `?live`, on a site
- * where it runs, the page asks for the signed-in account's newest draft of
+ * Live editing on this page (docs/games/live.md): on a site where it runs
+ * (a preview or a development server), for a signed-in visitor, the page asks for the signed-in account's newest draft of
  * this game every `LIVE_PULL_MS`, hands its address to the frame, which
  * swaps it in through the lifecycle, and shows how that went. A frame that
  * loads again (a reload, a crash) is handed the newest draft when it greets
@@ -39,15 +39,19 @@ export function useGameLive(options: {
     const { game } = options;
     const latest = useRef(options);
     latest.current = options;
-    const [live, setLive] = useState(false);
+    // On a site where it runs, a signed-in owner's page follows their
+    // drafts by itself. `?live` only matters to ask for it signed out
+    // (the page then says to sign in) or to show the chip before a draft.
+    const [site, setSite] = useState({ allowed: false, asked: false });
+    const live = site.allowed && (site.asked || options.signedIn);
     const [draft, setDraft] = useState<NoticeDraft | null>(null);
     const [status, setStatus] = useState<NoticeSwap | null>(null);
     const [problem, setProblem] = useState("");
     useEffect(() => {
-        setLive(
-            liveEditingAllowed() &&
-                new URLSearchParams(window.location.search).has("live")
-        );
+        setSite({
+            allowed: liveEditingAllowed(),
+            asked: new URLSearchParams(window.location.search).has("live"),
+        });
     }, []);
 
     useEffect(() => {
@@ -97,6 +101,11 @@ export function useGameLive(options: {
                     hand();
                 }
             } catch (error) {
+                // Not this account's game: a visitor's page stays quiet.
+                if (!site.asked) {
+                    stopped = true;
+                    return;
+                }
                 setProblem(
                     error instanceof Error ? error.message : String(error)
                 );
@@ -158,7 +167,7 @@ export function useGameLive(options: {
             clearTimeout(timer);
             window.removeEventListener("message", receive);
         };
-    }, [live, game]);
+    }, [live, site.asked, game]);
 
     // News of a draft opens the card; it folds by itself after a while, so
     // nothing stays over the game. The chip opens and folds it too.
@@ -180,7 +189,8 @@ export function useGameLive(options: {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [notice.title, notice.note, notice.files, notice.error, notice.tone]);
 
-    if (!live) return null;
+    // Unasked, nothing shows until the owner has pushed a draft.
+    if (!live || (!site.asked && !draft)) return null;
     const dot =
         notice.tone === "bad"
             ? gameChrome.color.error

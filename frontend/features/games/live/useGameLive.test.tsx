@@ -83,9 +83,30 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-test("off the live page there is no notice", async () => {
+test("signed in, without ?live: the page follows drafts but shows nothing until one lands", async () => {
     window.history.replaceState(null, "", "/games/sky-hop");
     act(() => root.render(<Harness />));
+    await settle();
+    expect(pull).toHaveBeenCalled();
+    expect(chip()).toBeNull();
+    pull.mockResolvedValue({ version: 1, at: 1, url: "/draft/1" });
+    await pass(1000);
+    expect(chip()).not.toBeNull();
+});
+
+test("without ?live, a game that isn't the visitor's stays quiet", async () => {
+    window.history.replaceState(null, "", "/games/sky-hop");
+    pull.mockRejectedValue(new Error("Unknown game"));
+    act(() => root.render(<Harness />));
+    await settle();
+    await pass(3000);
+    expect(pull).toHaveBeenCalledTimes(1);
+    expect(chip()).toBeNull();
+});
+
+test("signed out, without ?live: nothing runs", async () => {
+    window.history.replaceState(null, "", "/games/sky-hop");
+    act(() => root.render(<Harness signedIn={false} />));
     await settle();
     expect(chip()).toBeNull();
     expect(pull).not.toHaveBeenCalled();
