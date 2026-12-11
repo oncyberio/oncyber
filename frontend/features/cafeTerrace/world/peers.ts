@@ -113,6 +113,8 @@ export function createPeers(options: {
             if (!peer) {
                 const label = document.createElement("div");
                 label.className = "peer-label";
+                // Hidden until the first frame places it over its owner.
+                label.hidden = true;
                 label.append(
                     document.createElement("img"),
                     document.createElement("span")

@@ -79,8 +79,23 @@ export function createPipeline(
     const line = smoothstep(0.012, 0.045, bend).mul(
         smoothstep(260.0, 60.0, z0)
     );
+    // Leaves over leaves get no contour. Only foliage is green in the
+    // night's palette, so where all five samples lean green the crown stays
+    // one mass of strokes; its edge against the sky, a wall or its trunk
+    // keeps the line.
+    const leafy = (offset: any) => {
+        const c = color.sample(screenUV.add(offset)).rgb;
+        return smoothstep(1.02, 1.12, c.g.div(max(c.r, c.b).add(0.015)));
+    };
+    const inLeaves = leafy(vec2(0.0, 0.0))
+        .mul(leafy(vec2(reach.x, 0.0)))
+        .mul(leafy(vec2(reach.x.negate(), 0.0)))
+        .mul(leafy(vec2(0.0, reach.y)))
+        .mul(leafy(vec2(0.0, reach.y.negate())));
     // At the easel the canvas has its own outlines; these fade in as you step out.
-    const outline = line.mul(mix(f32(0.9), f32(0.0), easel));
+    const outline = line
+        .mul(inLeaves.oneMinus())
+        .mul(mix(f32(0.9), f32(0.0), easel));
     painted = mix(painted, vec3(0.012, 0.016, 0.05), outline);
 
     // Canvas weave, and a gentle darkening into the corners once you walk.

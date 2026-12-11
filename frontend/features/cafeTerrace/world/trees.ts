@@ -24,6 +24,8 @@ import {
     sin,
     smoothstep,
     step,
+    abs,
+    pow,
     texture,
     uv,
     vec2,
@@ -364,32 +366,45 @@ export function treeMaterial(paint: Paint, leaves: THREE.Texture) {
             const p = positionWorld;
             const moon = smoothstep(-0.2, 0.7, dot(normalWorld, MOON));
             const lamp = smoothstep(0.05, 0.8, paint.warmth(p, normalWorld));
-            // Leaves: the painted spray, a little darker or lighter per tree.
+            // One brushwork for the whole crown: the painting's own foliage,
+            // laid on in world space from three sides (as the far trees and
+            // the woods are), so the sprays and the mass under them are the
+            // same strokes. A spray's texture only cuts its shape out, and
+            // lifts its upper strokes a little where they catch the light.
+            const shift = vec2(id.mul(7.0), id.mul(3.0));
+            const n = abs(normalWorld);
+            const wx = pow(n.x, 4.0);
+            const wy = pow(n.y, 4.0);
+            const wz = pow(n.z, 4.0);
+            const wrapped = paint
+                .brush("foliage", p.zy.div(2.2).add(shift))
+                .mul(wx)
+                .add(paint.brush("foliage", p.xz.div(2.2).add(shift)).mul(wy))
+                .add(paint.brush("foliage", p.xy.div(2.2).add(shift)).mul(wz))
+                .div(wx.add(wy).add(wz));
             const spray = texture(leaves, uv());
-            // At night the greens go blue-dark, as on the canvas; the
-            // strokes that face the moon keep their lighter green.
-            const green = spray.rgb
-                .mul(vec3(0.55, 0.78, 0.66))
-                .mul(id.mul(0.25).add(0.85))
-                .mul(moon.mul(0.65).add(0.45))
-                .mul(mix(vec3(1.0), vec3(1.45, 1.3, 0.75), lamp));
-            // Bark: warm brown strokes running up the trunk.
+            const isCore = step(1.5, part);
+            const isSpray = step(0.5, part).mul(isCore.oneMinus());
+            const catchLight = dot(spray.rgb, vec3(0.3, 0.59, 0.11))
+                .mul(1.6)
+                .add(0.75);
+            const leaf = wrapped
+                .mul(mix(f32(0.82), catchLight, isSpray))
+                .mul(id.mul(0.18).add(0.91))
+                .mul(moon.mul(0.55).add(0.75))
+                .mul(mix(vec3(1.0), vec3(1.7, 1.5, 0.75), lamp));
+            // Bark: the far trees' brown, in strokes running up the trunk.
             const strokes = paint.relief(
                 vec2(p.x.add(p.z).mul(1.4), p.y.mul(0.35))
             );
-            const bark = mix(vec3(0.11, 0.06, 0.03), vec3(0.2, 0.11, 0.05), id)
+            const bark = vec3(0.2, 0.12, 0.065)
                 .mul(strokes)
-                .mul(moon.mul(0.7).add(0.5))
-                .mul(mix(vec3(1.0), vec3(1.6, 1.3, 0.85), lamp));
-            // The core: the painting's own foliage, darker inside the crown.
-            const isCore = step(1.5, part);
-            const isSpray = step(0.5, part).mul(isCore.oneMinus());
-            const core = paint
-                .brush("foliage", uv().mul(vec2(3.0, 1.6)).add(id.mul(5.0)))
-                .mul(vec3(0.7, 0.95, 0.7))
-                .mul(moon.mul(0.5).add(0.55))
-                .mul(mix(vec3(1.0), vec3(1.45, 1.3, 0.75), lamp));
-            const colour = mix(mix(bark, green, isSpray), core, isCore);
+                .mul(moon.mul(0.5).add(0.6))
+                .mul(mix(vec3(1.0), vec3(1.4, 1.2, 0.85), lamp));
+            const leafy = step(0.5, part);
+            const colour = mix(bark, leaf, leafy);
+            // Alpha only cuts the sprays out (alphaTest). The last pass
+            // draws no contour inside the green of a crown (post.ts).
             return vec4(
                 paint.canvas(paint.haze(colour)),
                 mix(f32(1.0), spray.a, isSpray)
