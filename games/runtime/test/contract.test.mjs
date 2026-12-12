@@ -377,3 +377,30 @@ test("standalone, the client answers with defaults", async () => {
     });
     assert.equal(page.revealed, true);
 });
+
+test("a local identity timeout cannot silence the greeting to a late page", async () => {
+    const f = frame();
+    const page = connectPage({
+        ...options,
+        window: f.win,
+        identityTimeoutMs: 1,
+    });
+    try {
+        page.hello();
+        assert.equal((await page.identity()).name, "You");
+        f.sent.length = 0;
+        page.ready();
+        assert.deepEqual(f.kinds(), [
+            "oncyber:game:hello",
+            "oncyber:game:ready",
+        ]);
+        f.deliver({ type: "oncyber:game:identity", name: "Ada" });
+        assert.equal((await page.identity()).name, "Ada");
+        assert.equal(f.kinds().at(-1), "oncyber:game:ready");
+        f.sent.length = 0;
+        page.ready();
+        assert.deepEqual(f.kinds(), ["oncyber:game:ready"]);
+    } finally {
+        page.dispose();
+    }
+});

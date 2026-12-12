@@ -8,6 +8,13 @@ in `frontend/features/games/`: `loading/gameLoading.ts`,
 `contract/gamePause.ts`. `pnpm games:check <id>` enforces all
 of it (`scripts/games/loading-check.mjs`).
 
+On direct visits the page retries a loaded frame once if it never greets
+the page or reports progress. After the game starts, it keeps its work.
+The 25-second stall timer pauses in hidden tabs and resets when progress advances.
+A late `ready` can still open the game while the visitor sees **Try again**.
+Use `connectPage` for the handshake. Its guest fallback lets preparation
+start while the host is busy and keeps trying to reach the host.
+
 ## The rules
 
 1. **Report progress while you prepare.** Call `progress(value, label)`

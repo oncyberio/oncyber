@@ -71,6 +71,7 @@ export function connectPage(options: PageOptions = {}) {
         enter: EnterData | null = null,
         trip: Trip | null = null;
     let selfId = "",
+        receivedIdentity = false,
         readyPosted = false,
         revealed = !embedded,
         helloTimer: ReturnType<typeof setInterval> | undefined;
@@ -99,6 +100,7 @@ export function connectPage(options: PageOptions = {}) {
         const kind = gameMessageKind(event.data?.type);
         const data = event.data;
         if (kind === "identity") {
+            receivedIdentity = true;
             identity = {
                 name: text(data.name, NAME_MAX) || "You",
                 pfp: text(data.pfp, 2048),
@@ -180,7 +182,7 @@ export function connectPage(options: PageOptions = {}) {
             let tries = 0;
             helloTimer = setInterval(
                 () =>
-                    identity || ++tries > 40
+                    receivedIdentity || ++tries > 40
                         ? clearInterval(helloTimer)
                         : hello(),
                 250
@@ -220,6 +222,9 @@ export function connectPage(options: PageOptions = {}) {
         },
         /** Prepared: the game is built and can be entered. */
         ready() {
+            // A local guest fallback lets the game prepare, but is not
+            // an acknowledgement from a parent that was still starting.
+            if (!receivedIdentity) hello();
             readyPosted = true;
             post("ready");
         },

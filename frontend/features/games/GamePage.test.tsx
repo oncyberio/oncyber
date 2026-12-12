@@ -718,3 +718,26 @@ test("More opens the page's credits without reserving a floating chip", async ()
     expect(document.activeElement).toBe(host.querySelector("iframe"));
     expect(types()).toContain("oncyber:game:resume");
 });
+
+test("a late direct ready clears the retry prompt and enters exactly once", async () => {
+    jest.useFakeTimers();
+    try {
+        await mount();
+        await fromGame({ type: "oncyber:game:hello", contract: 3 });
+        await act(async () => {
+            jest.advanceTimersByTime(120010);
+        });
+        expect(host.textContent).toContain("Try again");
+        await fromGame({ type: "oncyber:game:ready" });
+        await fromGame({ type: "oncyber:game:ready" });
+        await act(async () => {
+            jest.advanceTimersByTime(60);
+        });
+        expect(host.textContent).not.toContain("Try again");
+        expect(
+            types().filter((t) => t === "oncyber:game:entered")
+        ).toHaveLength(1);
+    } finally {
+        jest.useRealTimers();
+    }
+});

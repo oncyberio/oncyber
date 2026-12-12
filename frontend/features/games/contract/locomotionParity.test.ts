@@ -15,10 +15,12 @@ import {
     state,
     step,
 } from "../../../../multiplayer/protocol/movement";
-import { MOTION } from "../../../../games/kits/locomotion/src/constants";
 
 // The kit is source for Node and Vite, which import "./file.ts" by its
 // extension; loading it at run time keeps that out of this project's types.
+const { MOTION } = jest.requireActual(
+    "../../../../games/kits/locomotion/src/constants"
+);
 const { createJumpInput, keyCode, readKeys } = jest.requireActual(
     "../../../../games/kits/locomotion/src/input"
 );

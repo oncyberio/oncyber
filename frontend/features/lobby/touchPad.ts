@@ -6,8 +6,11 @@ export const TOUCH = {
     travel: 22,
     left: 22,
     bottom: 184,
+    // tokens-ok: shared border token exported to standalone games without frontend imports.
     border: "#ffffff1f",
+    // tokens-ok: shared background token exported to standalone games without frontend imports.
     background: "#111318b3",
+    // tokens-ok: shared knob token exported to standalone games without frontend imports.
     knob: "#d8dce04d",
 } as const;
 

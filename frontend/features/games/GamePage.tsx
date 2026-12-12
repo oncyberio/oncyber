@@ -62,6 +62,7 @@ import { useGameDeparture } from "./room/useGameDeparture";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { useGameResults } from "./results/useGameResults";
+import { watchGameStartup } from "./loading/watchGameStartup";
 import { useGameLoading } from "./loading/GameLoadingCover";
 import { gamePauseHeld, useGamePause } from "./contract/gamePause";
 import { useGameAudio } from "./interface/GameSound";
@@ -132,6 +133,7 @@ export default function GamePage({
     const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
     const [ready, setReady] = useState(false);
     const [error, setError] = useState("");
+    const [stalled, setStalled] = useState(false);
     const [identity, setIdentity] = useState<GameIdentity | null>(null);
     // A party that travelled here together plays in a room of its own,
     // with the relay on so its members can run matches between them.
@@ -435,7 +437,8 @@ export default function GamePage({
         }
         const fail = (message: string, code: string) => {
             failed = true;
-            clearTimeout(watchdog);
+            watchdog.stop();
+            setStalled(false);
             setError(message);
             failLobbyDestination(message, code);
         };
@@ -457,6 +460,8 @@ export default function GamePage({
             if (!fromGame(event)) return;
             const message = readGameMessage(event.data?.type, GAME);
             const type = message?.kind;
+            if (type === "hello" || type === "first-frame") watchdog.activity();
+            else if (type === "progress") watchdog.activity(event.data.value);
             if (type === "arrival-ready") {
                 arrivalStaged?.();
             } else if (type === "hello") {
@@ -501,7 +506,9 @@ export default function GamePage({
                 post("menu-ready", { ids: items.map(({ id }) => id) });
             } else if (type === "ready" && !prepared && !failed) {
                 prepared = true;
-                clearTimeout(watchdog);
+                watchdog.stop();
+                setStalled(false);
+                setError("");
                 setReady(true);
                 lobbyDestinationPrepared();
                 announceEntry();
@@ -531,18 +538,24 @@ export default function GamePage({
             },
             inJourney ? 250 : 0
         );
-        // A game builds its world and compiles its shaders before the first frame.
-        const watchdog = setTimeout(() => {
-            if (disposed || prepared) return;
-            fail(
-                `${gameName} is taking too long to load. Return to the lobby and try again.`,
-                `${GAME}-load-timeout`
-            );
-        }, 120000);
+        const watchdog = watchGameStartup(frame.current, !inJourney, () => {
+            if (disposed || prepared || failed) return;
+            if (inJourney) {
+                fail(
+                    `${gameName} is taking too long to load. Return to the lobby and try again.`,
+                    `${GAME}-load-timeout`
+                );
+                return;
+            }
+            // A direct visit has no lobby trip to cancel. Accept a late
+            // ready from this frame until the visitor chooses to retry.
+            setStalled(true);
+            setError(`${gameName} is taking longer than expected.`);
+        });
         return () => {
             disposeGame();
             clearTimeout(fallback);
-            clearTimeout(watchdog);
+            watchdog.stop();
             window.removeEventListener("message", receive);
             unregister();
         };
@@ -879,6 +892,15 @@ export default function GamePage({
             {error && (
                 <GameNotice role="status">
                     <p style={{ margin: 0 }}>{error}</p>
+                    {stalled && (
+                        <ActionButton
+                            $variant="white"
+                            $shape="pill"
+                            onClick={() => window.location.reload()}
+                        >
+                            Try again
+                        </ActionButton>
+                    )}
                     <ActionButton
                         as="a"
                         $variant="white"
