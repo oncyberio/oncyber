@@ -398,7 +398,7 @@ async function check() {
         // The same scenario on a phone and with a gamepad (docs/games/devices.md): one more visit of the check page each, the real controls pressed.
         if ((report || only) && wants("devices")) also(async () => (devices = await stage("devices", () => checkDevices({ browser, port: server.address().port, id, manifest, source, lifecycle, desktop: report ?? { status: "passed" }, each: (run) => visit(run, 24) }), (result) => ({ status: result.blocking.length ? "failed" : "passed", detail: firstOf(result.blocking) || (manifest.devices ?? []).join(", ") }))));
         // Other people as their Oncyber avatars, and the arrival pose (docs/games/avatar-kit.md).
-        if (wants("avatars")) also(async () => (avatars = await side(() => stage("avatars", () => avatarStage({ id, manifest, source, out, chromium, headed, network })), 6)));
+        if (wants("avatars")) also(async () => (avatars = await side(() => stage("avatars", () => avatarStage({ id, manifest, source, out, chromium, headed, network }), (result) => ({ status: result?.status, detail: firstOf(result?.findings) || (result?.facts?.motion?.avatarMotion === "page" ? "moving on the lobby's own clips" : "") })), 6)));
         // What the game offers a party, and that a dropped member doesn't stop it.
         if (wants("party")) also(async () => (party = await side(() => stage("party", () => partyCheck({ id, manifest, out, source, headed, network })), 12)));
         // Saved data: save, reload, read back; then boot against old saves.
