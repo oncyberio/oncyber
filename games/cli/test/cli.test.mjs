@@ -29,14 +29,14 @@ after(() => {
 });
 
 /** Run the command; what it printed, and how it ended. */
-async function run(argv, { cwd = home, env = {} } = {}) {
+async function run(argv, { cwd = home, env = {}, open, tty } = {}) {
     const lines = [];
     const log = console.log;
     const error = console.error;
     console.log = (...words) => lines.push(words.join(" "));
     console.error = (...words) => lines.push(words.join(" "));
     try {
-        const code = await main(argv, { cwd, env });
+        const code = await main(argv, { cwd, env, open, tty });
         return { code, text: lines.join("\n") };
     } catch (thrown) {
         return { code: 1, text: lines.join("\n"), error: thrown.message };
@@ -551,6 +551,138 @@ test("login --code, run again: finishes once the person approved, with no code c
     } finally {
         server.close();
     }
+});
+
+/** A site that signs in by link: `claim` answers once `state.approved`. */
+async function linkSite(state) {
+    const { createServer } = await import("node:http");
+    const server = createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+            const { method } = JSON.parse(body);
+            state.calls.push(method);
+            res.setHeader("Content-Type", "application/json");
+            if (state.older && method === "claim")
+                return res.end(
+                    JSON.stringify({ type: "Error", error: "invalid method" })
+                );
+            res.end(
+                JSON.stringify({
+                    type: "Success",
+                    value:
+                        method === "exchange"
+                            ? { token: "t-old", userId: "acc-old" }
+                            : method === "claim" && state.approved
+                            ? { pending: false, token: "t-2", userId: "acc-7" }
+                            : { pending: true },
+                })
+            );
+        });
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    return { server, site: `http://127.0.0.1:${server.address().port}` };
+}
+
+// A browser can be opened: a display on Linux, any Mac.
+const withBrowser = { DISPLAY: ":0" };
+
+test("plain login opens the one link, good on any device, and finishes when it is approved", async () => {
+    const state = { approved: false, calls: [] };
+    const { server, site } = await linkSite(state);
+    const opened = [];
+    try {
+        rmSync(join(home, ".oncyber"), { recursive: true, force: true });
+        // The person clicks Authorize in the browser that opened.
+        const done = await run(["login", "--site", site], {
+            env: withBrowser,
+            open: (url) => {
+                opened.push(url);
+                state.approved = true;
+            },
+        });
+        assert.equal(done.code, 0, done.error);
+        assert.equal(opened.length, 1);
+        // The link names a challenge, not a port on this machine.
+        assert.match(opened[0], /\/cli-auth\?challenge=[\w-]+$/);
+        assert.match(done.text, /works on any device \(a phone too\)/);
+        assert.match(done.text, /Waiting for the approval, 100 s at most/);
+        assert.match(done.text, /Signed in to .* as acc-7/);
+        assert.ok(savedSites().includes(site));
+    } finally {
+        server.close();
+    }
+});
+
+test("plain login: a wait that runs out loses nothing, and the next run picks the same link up", async () => {
+    const state = { approved: false, calls: [] };
+    const { server, site } = await linkSite(state);
+    const opened = [];
+    const open = (url) => opened.push(url);
+    try {
+        rmSync(join(home, ".oncyber"), { recursive: true, force: true });
+        const first = await run(["login", "--wait", "0", "--site", site], {
+            env: withBrowser,
+            open,
+        });
+        assert.equal(first.code, 3);
+        assert.match(first.text, /Not approved yet/);
+        assert.ok(first.text.includes(opened[0]));
+        assert.match(
+            first.text,
+            new RegExp(`run \`npx oncyber login --site ${site}\` again`)
+        );
+        // Approved an hour later, on a phone.
+        state.approved = true;
+        const second = await run(["login", "--site", site], {
+            env: withBrowser,
+            open,
+        });
+        assert.equal(second.code, 0, second.error);
+        assert.match(second.text, /Signed in to .* as acc-7/);
+        // The browser opened once: the second run only waited.
+        assert.equal(opened.length, 1);
+    } finally {
+        server.close();
+    }
+});
+
+test("plain login on a site from before sign-in by link: the browser comes back to this terminal", async () => {
+    const state = { older: true, calls: [] };
+    const { server, site } = await linkSite(state);
+    try {
+        rmSync(join(home, ".oncyber"), { recursive: true, force: true });
+        const done = await run(["login", "--site", site], {
+            env: withBrowser,
+            // The older page sends the browser back with a code.
+            open: (url) => {
+                const page = new URL(url);
+                const back = new URL(page.searchParams.get("callback"));
+                back.searchParams.set("code", "c-1");
+                back.searchParams.set("state", page.searchParams.get("state"));
+                fetch(back, { redirect: "manual" }).catch(() => {});
+            },
+        });
+        assert.equal(done.code, 0, done.error);
+        assert.match(done.text, /Signed in to .* as acc-old/);
+        assert.deepEqual(state.calls, ["claim", "exchange"]);
+    } finally {
+        server.close();
+    }
+});
+
+test("login --wait is how long one run waits, within an hour", async () => {
+    const { approvalWaitMs } = await import("../lib/auth.mjs");
+    assert.equal(approvalWaitMs(undefined), 100_000);
+    assert.equal(
+        approvalWaitMs(undefined, { browser: true, tty: true }),
+        300_000
+    );
+    assert.equal(approvalWaitMs(undefined, { browser: true }), 100_000);
+    assert.equal(approvalWaitMs("600"), 600_000);
+    assert.equal(approvalWaitMs("0"), 0);
+    assert.equal(approvalWaitMs("99999"), 3_600_000);
+    assert.equal(approvalWaitMs("soon"), 100_000);
 });
 
 test("plain login signs in by link where no browser can be opened", async () => {

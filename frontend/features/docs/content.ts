@@ -157,6 +157,26 @@ export function siteNote(site: string) {
     ];
 }
 
+/**
+ * The games guide as an agent on `site` should read it: the note first,
+ * and the three places that name oncyber.io for a new game say this site.
+ * The guide itself is unchanged when `site` is empty (production).
+ */
+export function guideForSite(body: string, site: string) {
+    if (!site) return body;
+    const note = siteNote(site)
+        .map((line) => (line ? `> ${line}` : ""))
+        .join("\n");
+    const here = body
+        .split('npx oncyber@latest new <id> --name "Its Name"')
+        .join(`npx oncyber@latest new <id> --name "Its Name" --site ${site}`)
+        .split("prints its link on oncyber.io")
+        .join("prints its link on this site")
+        .split("`https://oncyber.io/games/<id>`")
+        .join(`\`${site}/games/<id>\``);
+    return `${note}\n${here}`;
+}
+
 export function llmsText(
     origin: string,
     featured: FeaturedSpace[] = [],
@@ -188,9 +208,11 @@ export function llmsText(
         "and do every step yourself with the `oncyber` command (npm package",
         "`oncyber`, Node 22.18 or newer): the person you work for types",
         "nothing. Their one step is approving the sign-in: they click",
-        "Authorize on the page `npx oncyber login` opens, or on the link it",
-        "prints where it can't open a browser (then `npx oncyber login --code`",
-        "finishes by itself once they have). A three.js project they already",
+        "Authorize on the link `npx oncyber login` prints (it also opens it",
+        "where it can). Give them that link every time: it works on any",
+        'device, their phone too, and for a day. If the command says "not',
+        'approved yet", run it again: it waits on the same link. A three.js',
+        "project they already",
         'made: follow the guide\'s "Bring an experience you already made". From',
         "an empty folder: `npx oncyber@latest new <id>` (add `--experience`",
         "for a place, not a game), `cd <id> && npm install`, `npm install",

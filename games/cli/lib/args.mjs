@@ -79,12 +79,13 @@ export const COMMANDS = {
         more: "shapes",
     },
     login: {
-        usage: "login [--code [code]] [--site <site>]",
-        about: "Signs in to the site and saves a token for it on this machine. Opens a browser and waits.",
+        usage: "login [--code [code]] [--wait <seconds>] [--site <site>]",
+        about: "Signs in to the site and saves a token for it on this machine. Opens the sign-in link in a browser and waits for the person to click Authorize. The same link works on any other device (their phone) and for a day; run again, the command picks the wait back up, so nothing is lost when a wait runs out (it then exits 3).",
         max: 1,
-        flags: { code: false, site: true },
+        flags: { code: false, wait: true, site: true },
         help: {
-            code: "where no browser can reach this terminal (a cloud agent, SSH; plain `login` does this by itself there): the first run prints a link for the person to approve and exits; run again, it finishes by itself once they have (waits up to 100 s). `--code <code>` takes the code the page shows, if they bring it",
+            code: "where no browser can be opened here (a cloud agent, SSH; plain `login` does this by itself there): the first run prints the link for the person to approve and exits; run again, it finishes by itself once they have. `--code <code>` takes the code the page shows, if they bring it",
+            wait: "how long this run waits for the approval, in seconds (default 300 for a person at a terminal, 100 otherwise; at most 3600). An agent whose shell allows a long command can pass more and run once",
             site: SITE_HELP,
         },
         more: "publishing",
@@ -369,10 +370,12 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber look <file> [export]       one thing the game draws, alone: six views
                                      on one sheet and its numbers, in seconds
                                      (a module's export, or a .glb / .vrm)
-  oncyber login                      sign in with the browser; saves a token
-  oncyber login --code               sign in where no browser can reach this
-                                     terminal (a cloud agent, SSH): prints a
-                                     link to approve; run again to finish
+  oncyber login                      sign in: opens a link to approve and waits
+                                     (the link works on any device, for a day;
+                                     run again to pick the wait back up)
+  oncyber login --code               the same where no browser can be opened
+                                     (a cloud agent, SSH): prints the link;
+                                     run again to finish
   oncyber publish                    build, check, upload; prints the game's link
   oncyber live [--note "..."]        your drafts into your open game page as you
                                      save, without publishing. --once sends one,

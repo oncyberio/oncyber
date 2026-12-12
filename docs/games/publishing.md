@@ -26,7 +26,7 @@ npx oncyber@latest new my-game   # a working starter game in ./my-game
 cd my-game && npm install
 npx oncyber dev                  # the game alone, on a local port
 npx oncyber check                # builds, then the same checks as pnpm games:check
-npx oncyber login                # opens the browser; saves a token for the game's site
+npx oncyber login                # a link to approve, on any device; saves a token for the game's site
 npx oncyber publish              # build, check, upload; prints the game's link
 npx oncyber live                 # drafts into your open ?live page, on a development or preview site (live.md)
 npx oncyber games                # what this account has published
@@ -93,19 +93,26 @@ take one down, `GAMES_DISABLED`).
 
 ## Signing in
 
-The command uses the existing sign-in for terminal tools: it opens
-`/cli-auth`, the signed-in visitor authorises, and the command exchanges the
-code for a session token (`pages/api/_v2/cli/authorize.ts`, `exchange.ts`).
-The token is saved to `~/.oncyber/credentials.json` with mode 600, one
-per site, and is only ever sent to the site it is for.
+The command uses the existing sign-in for terminal tools. `oncyber login`
+makes a `/cli-auth?challenge=...` link, opens it in a browser where it can
+and prints it: the person signs in and authorises there, on this machine
+or any other device (the link is good for a day), and the command, which
+has been asking the site every few seconds, gets a session token for the
+verifier that never left this machine (`pages/api/_v2/cli/authorize.ts`,
+`claim.ts`). One run waits 100 seconds (300 for a person at a terminal,
+`--wait <seconds>` for longer) and exits 3 when the wait runs out; run
+again, it picks the same link back up from
+`~/.oncyber/pending-login.json`. The token is saved to
+`~/.oncyber/credentials.json` with mode 600, one per site, and is only
+ever sent to the site it is for.
 
-Where no browser on this machine can reach the person (a cloud sandbox,
-SSH), `oncyber login --code` prints a `/cli-auth?challenge=...` link and
-exits. The person opens it, signs in, authorises, and gets a short code;
-`oncyber login --code <code>` exchanges it together with a verifier that
-never left this machine, so the code is useless anywhere else and may pass
-through a chat. The pending sign-in is kept in
-`~/.oncyber/pending-login.json` for a day.
+Where no browser can be opened (a cloud sandbox, SSH), the first run
+prints the link and exits, as `oncyber login --code` does. The page also
+shows a short code: `oncyber login --code <code>` exchanges it together
+with the verifier (`exchange.ts`), so the code is useless anywhere else
+and may pass through a chat. A site from before sign-in by link has no
+`claim`: there `oncyber login` opens `/cli-auth` with a callback to a port
+on this machine, and the browser must come back to it within five minutes.
 
 ## The calls
 

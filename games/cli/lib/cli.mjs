@@ -1,6 +1,6 @@
 // The `oncyber` command. docs/games/publishing.md is the contract for the
 // commands that talk to the site.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import {
@@ -23,8 +23,10 @@ import {
     siteName,
     startCodeLogin,
     siteToKeep,
-    APPROVAL_WAIT_MS,
+    approvalWaitMs,
     noBrowserHere,
+    openBrowser,
+    pendingLoginPath,
     waitForApproval,
     waitingLogin,
 } from "./auth.mjs";
@@ -148,8 +150,10 @@ const commands = {
         const browser = hasPlaywright({ dir: target })
             ? ""
             : `
-  npm install --save-dev playwright && npx playwright install chromium
-                        once: the check runs the game in a real browser`;
+  npm install --save-dev playwright
+                        once: the check runs the game in a real browser
+                        (\`npx playwright install chromium\` too, only if
+                        the check says no Chromium is installed)`;
         const experience = flags.experience === true;
         const change = experience
             ? `Rewrite BRIEF.md for your place, then change src/world.js (the place),
@@ -173,7 +177,7 @@ const commands = {
                         one thing you shaped, alone, from six sides, with
                         its numbers: seconds, each time you change it
   npx oncyber check     builds, then checks; done is this exiting 0
-  npx oncyber login     once (add --code where no browser reaches you)
+  npx oncyber login     once; its link works on any device, for a day
   npx oncyber publish   build, check, upload; prints the game's link
   npx oncyber live      your drafts, live in your open game page
 The game's package.json names the site these talk to ("oncyber": { "site":
@@ -235,92 +239,113 @@ The game's package.json names the site these talk to ("oncyber": { "site":
         }
     },
     async login({ args: [code], flags }, context) {
-        const connection = createSite({ baseUrl: where(context).site });
+        const site = where(context).site;
+        const connection = createSite({ baseUrl: site });
         const again = loginCommand(context);
         // `login <code>` is `login --code <code>`: the code is what matters.
         if (code !== undefined) flags.code = true;
-        // No browser to open here (a cloud machine, SSH, CI): by link.
-        if (!flags.code && code === undefined && noBrowserHere(context.env))
-            flags.code = true;
+        // A browser can be opened here: plain `login` opens the link in it.
+        // Nowhere to open one (a cloud machine, SSH, CI): by link alone.
+        const browser = !flags.code && !noBrowserHere(context.env);
         const anonymous = (service, method, input) =>
             connection.rpc(service, method, input, { auth: false });
-        if (flags.code && code === undefined) {
-            // Run again after the link was given: wait for the approval.
-            const waiting = waitingLogin(connection.baseUrl);
-            if (waiting) {
-                let done = null;
-                try {
-                    done = await waitForApproval({
-                        site: connection.baseUrl,
-                        rpc: anonymous,
-                        again,
-                    });
-                } catch (error) {
-                    // A site from before this way of signing in.
-                    if (
-                        !/invalid method|no such|404/i.test(
-                            String(error?.message)
-                        )
-                    )
-                        throw error;
-                }
-                if (done) {
-                    console.log(
-                        `Signed in to ${connection.baseUrl} as ${done.userId}. Saved to ${done.path}.`
-                    );
-                    return;
-                }
-                console.log(`Not approved yet. The link, again (it waits a day):
-
-  ${waiting.link}
-
-Once the person has approved it, run \`${again} --code\` again; it waits
-up to ${Math.round(
-                    APPROVAL_WAIT_MS / 1000
-                )} s each time. (Or they give you the code the page shows:
-\`${again} --code <code>\`.)`);
-                return 3;
-            }
-            const link = startCodeLogin({ site: connection.baseUrl });
-            console.log(`Open this link, sign in and approve (it waits a day):
+        const signedIn = ({ userId, path }) =>
+            console.log(
+                `Signed in to ${site} as ${userId}. Saved to ${path}. Commands here now talk to that site${siteNote(
+                    context
+                )}.`
+            );
+        if (code !== undefined) {
+            signedIn(
+                await finishCodeLogin({ site, code, rpc: anonymous, again })
+            );
+            return;
+        }
+        // A site from before signing in by link answers `claim` this way.
+        // (site.mjs words an unknown method as "does not take games").
+        const older = (error) =>
+            error?.code === "PUBLISHING_OFF" ||
+            /invalid method|no such|404/i.test(String(error?.message));
+        // Signing in is one link: opened here where a browser can be, and
+        // good on any other device (the person's phone) for a day. The
+        // command run again picks the wait back up.
+        const rerun = browser ? again : `${again} --code`;
+        const waitMs = approvalWaitMs(flags.wait, {
+            browser,
+            tty: context.tty ?? Boolean(process.stdout.isTTY),
+        });
+        const seconds = Math.round(waitMs / 1000);
+        let waiting = waitingLogin(site);
+        if (!waiting) {
+            const link = startCodeLogin({ site });
+            if (!browser) {
+                console.log(`Open this link, sign in and approve (it waits a day):
 
   ${link}
 
-Then run \`${again} --code\` again: it finishes by itself once the link is
-approved (it waits up to ${Math.round(APPROVAL_WAIT_MS / 1000)} s each time).
+Then run \`${rerun}\` again: it finishes by itself once the link is
+approved (it waits up to ${seconds} s each time; \`--wait <seconds>\` for longer).
 
 An agent: give the link to your person, and say that approving is all they
 do. Then run that command. If they hand you the code the page shows instead,
 \`${again} --code <code>\` takes it.`);
-            return;
-        }
-        const signedIn = ({ userId, path }) =>
-            console.log(
-                `Signed in to ${
-                    connection.baseUrl
-                } as ${userId}. Saved to ${path}. Commands here now talk to that site${siteNote(
-                    context
-                )}.`
-            );
-        if (flags.code) {
-            signedIn(
-                await finishCodeLogin({
-                    site: connection.baseUrl,
-                    code,
+                return;
+            }
+            try {
+                // Asked once before a browser opens: does this site sign
+                // in by link at all?
+                await waitForApproval({
+                    site,
                     rpc: anonymous,
                     again,
-                })
+                    timeoutMs: 0,
+                });
+            } catch (error) {
+                if (!older(error)) throw error;
+                // It does not: the browser comes back to this terminal.
+                rmSync(pendingLoginPath(), { force: true });
+                signedIn(
+                    await login({
+                        site,
+                        rpc: anonymous,
+                        again,
+                        open: context.open,
+                    })
+                );
+                return;
+            }
+            console.log(`Opening ${link}`);
+            console.log(
+                `Sign in there and click Authorize. The same link works on any device (a phone too) and waits a day: if no browser opens here, or the person is elsewhere, give it to them.`
             );
-            return;
+            // Said before the wait, so whoever runs this with a time limit
+            // (an agent's shell) knows how long it may sit silent.
+            console.log(
+                `Waiting for the approval, ${seconds} s at most (\`--wait <seconds>\` for longer; run again, this picks the same link back up)...`
+            );
+            (context.open ?? openBrowser)(link);
+            waiting = { link };
         }
-        signedIn(
-            await login({
-                site: connection.baseUrl,
-                rpc: (service, method, input) =>
-                    connection.rpc(service, method, input, { auth: false }),
+        let done = null;
+        try {
+            done = await waitForApproval({
+                site,
+                rpc: anonymous,
                 again,
-            })
-        );
+                timeoutMs: waitMs,
+            });
+        } catch (error) {
+            if (!older(error)) throw error;
+        }
+        if (done) return void signedIn(done);
+        console.log(`Not approved yet. The link, again (it waits a day, on any device):
+
+  ${waiting.link}
+
+Once the person has approved it, run \`${rerun}\` again; it waits
+up to ${seconds} s each time (\`--wait <seconds>\` for longer). (Or they give
+you the code the page shows: \`${again} --code <code>\`.)`);
+        return 3;
     },
     // One site's login, the one this run talks to; --all forgets each.
     logout({ flags }, context) {
@@ -650,7 +675,7 @@ export async function resolveSpace(given, spaceRef, listMine) {
  */
 export async function main(
     argv,
-    { cwd = process.cwd(), env = process.env } = {}
+    { cwd = process.cwd(), env = process.env, open, tty } = {}
 ) {
     try {
         const parsed = parseArgs(argv);
@@ -666,8 +691,13 @@ export async function main(
                 ? parsed.flags.site
                 : undefined;
         return (
-            (await commands[parsed.command](parsed, { cwd, env, siteFlag })) ??
-            0
+            (await commands[parsed.command](parsed, {
+                cwd,
+                env,
+                siteFlag,
+                open,
+                tty,
+            })) ?? 0
         );
     } catch (error) {
         // A saved login the site no longer takes: the command that signs

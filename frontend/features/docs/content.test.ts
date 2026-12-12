@@ -3,6 +3,7 @@ import {
     aboutPage,
     allDocs,
     faqOf,
+    guideForSite,
     llmsFullText,
     llmsText,
     publishSite,
@@ -108,6 +109,20 @@ describe("a site that is not oncyber.io", () => {
         expect(text.indexOf(`--site ${PREVIEW}`)).toBeLessThan(
             text.indexOf("## Product")
         );
+    });
+
+    it("has the games guide name it where the guide names oncyber.io", () => {
+        const guide = allDocs().find((doc) => doc.slug === "build-a-game");
+        const text = guideForSite(guide?.body ?? "", PREVIEW);
+        expect(text.startsWith(`> This site is ${PREVIEW}`)).toBe(true);
+        expect(text).toContain(
+            `npx oncyber@latest new <id> --name "Its Name" --site ${PREVIEW}`
+        );
+        expect(text).toContain(`\`${PREVIEW}/games/<id>\``);
+        expect(text).not.toContain("prints its link on oncyber.io");
+        expect(text).not.toContain("`https://oncyber.io/games/<id>`");
+        // Production reads the guide as it is written.
+        expect(guideForSite(guide?.body ?? "", "")).toBe(guide?.body);
     });
 
     it("says nothing on production", () => {

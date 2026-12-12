@@ -25,7 +25,8 @@ only when you use that area.
 
 Do every step yourself: the person you work for types nothing in a
 terminal. Their one step is approving the sign-in on the page
-`npx oncyber login` gives (they click Authorize; nothing to copy back).
+`npx oncyber login` gives (they click Authorize, on any device; nothing
+to copy back).
 Some commands run long: the check and publish take 1 to 3 minutes (more on a
 slow machine with no GPU), so give them a long timeout or run them in
 the background and read `.oncyber/check.json` when they end. A page named
@@ -40,7 +41,7 @@ checks, publishes and live-edits an experience on your machine or in a
 cloud sandbox. Run every command in the experience's folder, as written:
 
 ```sh
-npx oncyber --version               # needs oncyber 0.2.0 or newer
+npx oncyber --version               # needs oncyber 0.2.1 or newer
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
@@ -71,15 +72,19 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    minute, the build and the first stages included);
    done is still the whole check exiting 0. On a machine with no GPU set
    `GAMES_CHECK_TIMEOUT_S=600`; on a small one `GAMES_CHECK_JOBS=1`.
-3. **Publish.** Sign in once. Where the command can open the person's
-   browser, `npx oncyber login` does, waits while they click Authorize,
-   and is done. Where it cannot (a cloud machine, SSH, CI, or a shell
-   with a time limit), it prints a link and returns at once: give the
-   person the link, say approving is all they do, then run
-   `npx oncyber login --code`, which finishes by itself once they have
-   approved (it waits up to 100 s each time; run it again if it says
-   "not approved yet"). With no person to approve (CI), set
-   `ONCYBER_SESSION_TOKEN` to a session token of the owner's instead.
+3. **Publish.** Sign in once: `npx oncyber login`. It prints one link,
+   opens it in the person's browser where it can, and waits for them to
+   click Authorize. Always give the person that link too and say
+   approving is all they do: it works on any device (they may be on
+   their phone, not at this machine) and for a day. One run waits 100 s
+   (`--wait <seconds>` for longer, up to an hour, when your shell allows
+   it); "not approved yet" and exit code 3 mean only that the wait ran
+   out, so run the same command again and it picks the same link back
+   up. Where no browser can be opened (a cloud machine, SSH, CI) the
+   first run prints the link and returns at once; the command it names
+   (`npx oncyber login --code`) then waits the same way. With no person
+   to approve (CI), set `ONCYBER_SESSION_TOKEN` to a session token of
+   the owner's instead.
    Then `npx oncyber publish` prints the link,
    `https://oncyber.io/games/<id>`. A new experience is a **draft**: it runs
    at its link with everything below, it shows under the owner's
@@ -342,7 +347,7 @@ the terminal, as files, with the same `oncyber` command. It is not a game:
 no check and no publish; a push is live.
 
 ```sh
-npx oncyber login                        # once (--code where no browser reaches you)
+npx oncyber login                        # once; its link works on any device, for a day
 npx oncyber world spaces                 # theirs: name, link, id
 npx oncyber world pull <space>           # -> <id>.world.json: info, artworks, kitbash
 npx oncyber world push <space>           # sends what you changed

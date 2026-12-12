@@ -248,7 +248,7 @@ export function sessionToken({
     return savedLogin(site, path)?.token ?? null;
 }
 
-function openBrowser(url) {
+export function openBrowser(url) {
     const command =
         platform() === "darwin"
             ? "open"
@@ -489,8 +489,26 @@ export async function finishCodeLogin({
     return { userId, path };
 }
 
-/** How long `login --code`, run again, waits for the person's approval. */
+/**
+ * How long one run waits for the person's approval where nobody said: under
+ * the two minutes an agent's shell commonly allows. Run again, it waits again.
+ */
 export const APPROVAL_WAIT_MS = 100 * 1000;
+
+/** The longest one run may be asked to wait (`--wait`). */
+export const APPROVAL_WAIT_MAX_MS = 60 * 60 * 1000;
+
+/**
+ * How long this run of `login` waits for the approval: `--wait <seconds>`
+ * when given, else five minutes for a person at a terminal whose browser
+ * just opened, and APPROVAL_WAIT_MS for anything else (an agent's shell).
+ */
+export function approvalWaitMs(wait, { browser = false, tty = false } = {}) {
+    const asked = Number(wait);
+    if (wait !== undefined && wait !== true && Number.isFinite(asked))
+        return Math.min(APPROVAL_WAIT_MAX_MS, Math.max(0, asked) * 1000);
+    return browser && tty ? LOGIN_WAIT_MS : APPROVAL_WAIT_MS;
+}
 
 /**
  * The sign-in started here by link, finished once the person approved it on
