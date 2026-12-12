@@ -288,6 +288,13 @@
             "page": "interface/useGameAvatar.tsx",
             "doc": "docs/games/avatar-kit.md"
         },
+        "motion": {
+            "from": "both",
+            "sdk": "motion.ts",
+            "page": "motion/useGameMotion.ts",
+            "doc": "docs/games/avatar-kit.md",
+            "note": "The game asks for a set of the lobby's clips (`set`, `nonce`); the page answers with the same `nonce` and `clips`, or null. Only a page whose `identity` said `motion: true` is asked."
+        },
         "health": {
             "from": "game",
             "sdk": "health.ts",

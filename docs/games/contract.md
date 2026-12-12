@@ -212,7 +212,7 @@ listed kind its file no longer handles.
 | From | Kind                       | Meaning                                                                                                 |
 | ---- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
 | game | `hello`                    | `{ contract, arrival, party }` from `game.json`. Repeated until `identity` arrives.                     |
-| page | `identity`                 | `{ name, pfp, avatarUrl }`. The name is at most 24 characters.                                          |
+| page | `identity`                 | `{ name, pfp, avatarUrl, motion }`. The name is at most 24 characters; `motion: true` offers the clips. |
 | game | `ready`                    | Prepared: the game can be entered.                                                                      |
 | page | `enter`                    | `{ arrival, trip }` for `enter()`. With `identity` on a direct visit; just before the reveal on a trip. |
 | game | `arrival-ready`            | The arrival frame is drawn.                                                                             |
@@ -250,7 +250,11 @@ An addition both sides may ignore does not raise the version: a new kind an
 older page drops, with an answer an older game drops. The avatar picker
 (`avatar-picker`, `avatar`; [avatar-kit.md](avatar-kit.md)) was added to
 contract 3 that way. The cost is that a game cannot tell from the version
-whether the page has the picker: a page without it stays silent.
+whether the page has the picker: a page without it stays silent. The
+lobby's animation clips (`motion`, asked for and answered under the one
+kind) were added the same way, and there the page says so first:
+`motion: true` in its `identity`, so a game never waits on a page that
+would not answer.
 
 `pnpm games:check` fails a build that greets with another version than the
 runtime's (`CONTRACT_VERSION`), and `pnpm games:test` fails when a committed

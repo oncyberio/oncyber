@@ -690,7 +690,9 @@ export default function createGame(context) {
         bearer = createBearer(HEIGHT);
         kit = createAvatarKit({
             services,
-            // Idle, walk, run and jump made in code (motion.js), not files.
+            // Avatars move with the lobby's own clips, which the page
+            // hands over (`services.motion`, wired in host.js). These made
+            // in code (motion.js) only stand in where a page hands none.
             motion: async () => createMotion(),
             // Oncyber avatars may carry compressed textures.
             load: (bytes) => {

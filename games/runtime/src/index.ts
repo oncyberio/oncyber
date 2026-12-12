@@ -38,6 +38,7 @@ import {
     type Arrival,
     type Trip,
 } from "./contract.ts";
+import type { MotionClips, MotionSet } from "./motion.ts";
 
 export type Json =
     | null
@@ -119,6 +120,12 @@ export interface HostServices {
      * Needs the "avatar" capability. Never an arbitrary URL fetch.
      */
     avatar?(ref: string, signal: AbortSignal): Promise<ArrayBuffer>;
+    /**
+     * The lobby's own animation clips for a set, handed over by the page
+     * (motion.ts: `connectMotion().clips`), or null where no page hands
+     * them. Needs the "avatar" capability. The avatar kit asks this first.
+     */
+    motion?(set: MotionSet): Promise<MotionClips | null>;
 }
 /** Largest avatar the runtime passes to game code. */
 export const AVATAR_MAX_BYTES = 32 * 1024 * 1024;
@@ -310,6 +317,10 @@ export class RuntimeSession {
                     return bytes;
                 });
             },
+            motion: (set) =>
+                capabilities.has("avatar") && options.services.motion
+                    ? options.services.motion(set).catch(() => null)
+                    : Promise.resolve(null),
             call: (capability, operation, value, signal) => {
                 if (
                     !capabilities.has(capability) ||

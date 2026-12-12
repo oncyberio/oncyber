@@ -13,8 +13,7 @@ import { createKTX2Loader } from "@oncyber/kit-models";
 
 const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
 const kit = createAvatarKit({
-    services,
-    motion, // the starter's src/motion.js: async () => createMotion()
+    services, // with services.motion: the lobby's own clips, from the page
     load: (bytes) => loadVRM(bytes, { ktx2 }),
     height: 1.75,
 });
@@ -72,21 +71,42 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
     `kit.self.motion = { speed, air, jumps: walker.state.jumpCount, vy }`.
     Sits and emotes blend in and out of the pose; never stop the mixer
     (`stopAllAction` drops the body to its T-pose for a frame).
-    A game made with `oncyber new` gets them from the starter's
-    `src/motion.js` (`games/lantern-tag/src/motion.js`), which makes
-    those clips in code: keep it and pass it as the kit's `motion`.
+-   **The clips are the lobby's own, and the page hands them over.** They
+    are Oncyber's files, made by Oncyber, and a game made with these kits
+    may play them. A game carries no copy: it asks its page (`motion`), and
+    the page answers with the very files the lobby plays, already in the
+    visitor's cache and shared by every game, so every game moves as the
+    lobby does the day the lobby's motion changes. In the host:
+
+    ```js
+    import { connectMotion } from "@oncyber/game-runtime/motion";
+
+    const lobbyMotion = connectMotion({
+        offered: () => page.identity().then((who) => who.motion),
+    });
+    // services: { identity, asset, call, avatar, motion: lobbyMotion.clips }
+    ```
+
+    The kit asks `services.motion` first. The starter's host
+    (`games/lantern-tag/src/host.js`) is wired this way, so a game made
+    with `oncyber new` has nothing to add. Don't write walk or run clips of
+    your own for an Oncyber avatar: the check fails an avatar that moves on
+    a game's clips (`AVATAR_MOTION`), unless `game.json` says why
+    (`"avatars": { "motion": "own", "motionWhy": "<a sentence>" }`).
+
+-   The kit's `motion` option is only a stand-in for a page that hands
+    nothing over (the starter's `src/motion.js` makes a plain set in code).
+    The check's page and `npm run dev` hand over the package's copy of the
+    lobby's clips, so you see the real motion while you work.
 -   What others see is the motion your pose carries, not your bones. The
     pose sends one code: idle, walk, run, in the air, wave, or one of the
     lobby's emote names (`EMOTE_ORDER` in
     `games/kits/avatar/src/motion.ts`: `HIPHOP`, `MOONWALK`, `SITTING`,
     ...). `kit.self.motion = { wave: true }` waves, and everyone sees it.
--   `kit.emote("<name>")` plays a lobby emote, and sends it, only when the
-    kit was given clips for it through its `emotes` option. The lobby's own
-    clip files are not in the package (their files have no recorded licence
-    yet), so outside the repository it plays nothing unless you pass clips
-    of your own under those names. In the repository, bundling the lobby's
-    needs an exception in `games/licenses.json`, which is a person's
-    decision, not yours.
+-   `kit.emote("<name>")` plays a lobby emote, and sends it. The clips
+    come from the page too, the first time one plays: on the site every
+    emote in `EMOTE_ORDER`, on the check's page and `npm run dev` four
+    short loops (`HIPHOP`, `MOONWALK`, `PRAYING`, `SITTING`).
 -   The kit cannot play a game's own clip files on its rig. For a game
     motion (a swing, a throw) pose the bones yourself with
     `kit.self.manual = true`. Bones posed by hand are seen by nobody else:
@@ -140,14 +160,13 @@ one copy of each (a game made with `oncyber new`: nothing to alias).
 ```js
 import { createAvatarKit, arrivalFraming, loadVRM } from "@oncyber/avatar-kit";
 import { createKTX2Loader } from "@oncyber/kit-models";
-import locomotionUrl from "@oncyber/avatar-kit/motion/locomotion.json?url";
-import emotesUrl from "@oncyber/avatar-kit/motion/emotes.json?url";
 
 const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
 const kit = createAvatarKit({
-    services, // context.services: identity.avatar and avatar(ref, signal)
-    motion: () => fetch(locomotionUrl).then((r) => r.json()),
-    emotes: () => fetch(emotesUrl).then((r) => r.json()), // fetched on first use
+    // context.services: identity.avatar, avatar(ref, signal), and
+    // motion(set): the lobby's own clips, which the page hands over
+    services,
+    motion: async () => createMotion(), // stand-ins where a page hands none
     load: (bytes) => loadVRM(bytes, { ktx2 }),
     height: 1.75,
 });
@@ -179,11 +198,12 @@ What it does:
     the lifecycle host yet gets the same contract from `pageAvatarService()`
     (`@oncyber/avatar-kit/page`): vouch the identity's avatar and each
     announced player's, nothing else is fetched.
--   **Lobby motion.** Idle, walk, run, jump and wave from the lobby's own clip
-    files (`motion/`, copied by `npm run motion`; a test fails when they
-    drift). Emotes are four short lobby loops by default. Outside the
-    repository these clip files are not in the package: the starter makes
-    its clips in code (`src/motion.js`).
+-   **Lobby motion.** Idle, walk, run, jump, the double jump, the fall and
+    wave from the lobby's own clip files, which the page hands over
+    (`services.motion`; the site's side is
+    `frontend/features/games/motion`). The kit's `motion/` folder holds a
+    copy for the check's page and `npm run dev` (copied by `npm run motion`;
+    a test fails when it drifts from the lobby's).
 -   **What others see.** A pose carries one motion code: idle, walk, run,
     in the air, wave, or a lobby emote named in `EMOTE_ORDER`
     (`games/kits/avatar/src/motion.ts`). `kit.self.motion = { wave: true }`
@@ -287,12 +307,13 @@ test avatar (answering in the form the game greeted in: a contract game
 gets the lobby's view and the party in `enter`), and asks the game for
 `inspect()`:
 
-| When                 | Must be true                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| after the arrival    | `avatarSelf` is `vrm` or `stand-in`, `avatarSelfInFrame`, `avatarArrival: "crouched"`, `avatarFacingCamera`, `avatarHandsEmpty` |
-| after `entered`      | `avatarArrival: "standing"`                                                                                                     |
-| with a second player | `avatarOthersDrawn >= 1` and `avatarOthersVrm >= 1`                                                                             |
-| after `avatar`       | with `"change": true`: `avatarSelfChanges` went up and `avatarSelf` is `vrm` (`AVATAR_CHANGE`)                                  |
+| When                 | Must be true                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| after the arrival    | `avatarSelf` is `vrm` or `stand-in`, `avatarSelfInFrame`, `avatarArrival: "crouched"`, `avatarFacingCamera`, `avatarHandsEmpty`      |
+| after `entered`      | `avatarArrival: "standing"`                                                                                                          |
+| with a second player | `avatarOthersDrawn >= 1` and `avatarOthersVrm >= 1`                                                                                  |
+| once it has loaded   | a visitor drawn as their avatar (`avatarSelf: "vrm"`) has `avatarMotion: "page"`: the lobby's clips, from the page (`AVATAR_MOTION`) |
+| after `avatar`       | with `"change": true`: `avatarSelfChanges` went up and `avatarSelf` is `vrm` (`AVATAR_CHANGE`)                                       |
 
 "Drawn" means the renderer submitted the body's meshes in the last frame,
 not that an object exists. To answer the question, call

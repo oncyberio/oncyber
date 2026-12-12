@@ -229,6 +229,8 @@ test("a contract game is answered in the one prefix and told how to enter", asyn
         "oncyber:game:enter",
     ]);
     expect(last("oncyber:game:identity").avatarUrl).toBe("/avatars/me.vrm");
+    // The page hands the lobby's clips over, and says so (motion/).
+    expect(last("oncyber:game:identity").motion).toBe(true);
     expect(last("oncyber:game:enter")).toMatchObject({
         arrival: { from: "direct", view: null },
         trip: null,

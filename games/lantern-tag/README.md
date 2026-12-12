@@ -19,5 +19,5 @@ pnpm games:publish lantern-tag      # from the repository root: build, check, re
 | `src/game.js`   | The lifecycle game: screens, walking, drawing, leaving.         |
 | `src/host.js`   | The browser host: the page bridge and every runtime helper.     |
 | `src/world.js`  | The courtyard, a lantern, the body of a visitor with no avatar. |
-| `src/motion.js` | The avatars' idle, walk, run and jump, generated in code.       |
+| `src/motion.js` | Stand-in clips made in code, for a page that hands none over.   |
 | `src/sound.js`  | Every sound, synthesised.                                       |

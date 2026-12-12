@@ -36,6 +36,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { GAME_MESSAGE_PREFIX } from "../../games/runtime/src/contract.ts";
 import { savedFreshVisitor } from "./saved-data.mjs";
+import { MOTION_OFFER, motionHarness, serveMotion } from "./motion-page.mjs";
 import { gameOut, gameSource, shown } from "./layout.mjs";
 import { launchBrowser } from "./stages.mjs";
 
@@ -148,15 +149,17 @@ let prefix = null;
 const post = (kind, data) => frame.contentWindow.postMessage({ type: (prefix ?? "${id}:") + kind, ...data }, "*");
 window.__bot = { ready: false, error: null, staged: null, prefix: null };
 ${savedFreshVisitor}
+${motionHarness}
 addEventListener("message", (event) => {
     if (event.source !== frame.contentWindow) return;
     const type = event.data && event.data.type;
     if (typeof type !== "string") return;
     savedFreshVisitor(event, frame);
+    lobbyMotion(event, frame);
     if (type.endsWith(":hello") && !prefix) window.__bot.prefix = prefix = type.slice(0, -"hello".length);
     if (!prefix || !type.startsWith(prefix)) return;
     const kind = type.slice(prefix.length);
-    if (kind === "hello") post("identity", { name: "Bot", pfp: "", avatarUrl: "" });
+    if (kind === "hello") post("identity", { name: "Bot", pfp: "", avatarUrl: "", ${MOTION_OFFER} });
     if (kind === "ready") window.__bot.ready = true;
     if (kind === "error") window.__bot.error = String(event.data.message || "error");
     if (kind === "arrival-ready" && window.__bot.staged) window.__bot.staged(true);
@@ -174,6 +177,7 @@ window.__entered = () => { post("entered"); frame.focus(); };
 function serve(id, out, query) {
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://localhost");
+        if (serveMotion(url, res)) return;
         if (url.pathname === "/") {
             res.writeHead(200, { "content-type": "text/html" });
             return res.end(harness(id, query));

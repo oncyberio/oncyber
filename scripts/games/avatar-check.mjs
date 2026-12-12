@@ -7,6 +7,9 @@
 //            contains the visitor's avatar: crouched, facing the camera,
 //            hands empty. After `entered` it stands up.
 //   others   the second player in the room is drawn, as their Oncyber avatar.
+//   motion   the visitor's Oncyber avatar moves with the lobby's own clips,
+//            which the check's page hands over as the site's does
+//            (motion-page.mjs), not with clips of the game's own.
 //   change   for a game that says `"avatars": { "change": true }`: the page
 //            says the visitor chose another avatar (`avatar`, what its
 //            picker sends), and the game wears it in place. The check's
@@ -34,9 +37,11 @@ import {
     arrivalProblems,
     changeProblems,
     enteredProblems,
+    motionProblems,
     othersProblems,
     readAvatarRule,
 } from "../../games/kits/avatar/src/facts.js";
+import { MOTION_OFFER, motionHarness, serveMotion } from "./motion-page.mjs";
 import { launchBrowser } from "./stages.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -88,14 +93,17 @@ const party = { id: "check-party-2-avatars", size: 2, members: [other] };
 // The same party as a contract game's enter() hears it, the room connected.
 const trip = { ...party, room: "check-room", self: "check-1", arrived: [other] };
 const contract = () => state.prefix === ${JSON.stringify(GAME_MESSAGE_PREFIX)};
+${motionHarness}
 addEventListener("message", (event) => {
     if (event.source !== frame.contentWindow) return;
     const type = event.data && event.data.type;
     if (typeof type !== "string") return;
+    // The lobby's own clips, as the site's page hands them over.
+    lobbyMotion(event, frame);
     if (type === "oncyber:inspect-result" && event.data.nonce === state.nonce) state.inspect = event.data.inspect;
     if (type.endsWith(":hello") && !state.prefix) {
         state.prefix = type.slice(0, -"hello".length);
-        post("identity", { name: "Check", pfp: "", avatarUrl: avatar });
+        post("identity", { name: "Check", pfp: "", avatarUrl: avatar, ${MOTION_OFFER} });
         if (!contract()) post("party", { party });
     }
     if (!state.prefix || !type.startsWith(state.prefix)) return;
@@ -147,6 +155,7 @@ export function serve(id, out) {
             res.end(body);
         };
         if (url.pathname === "/") return send("text/html", harness(id));
+        if (serveMotion(url, res)) return;
         if (url.pathname === "/__check/avatar.vrm")
             return send("model/gltf-binary", readFileSync(FIXTURE));
         const prefix = `/game-builds/${id}/`;
@@ -196,9 +205,12 @@ export async function avatarStage({
         skipped.push({ check: "others", why: rule.why });
     if (rule.arrival === "none" && rule.arrivalWhy)
         skipped.push({ check: "arrival", why: rule.arrivalWhy });
+    if (rule.motion === "own" && rule.motionWhy)
+        skipped.push({ check: "motion", why: rule.motionWhy });
     const wantOthers = rule.others === "avatar",
         wantArrival = rule.arrival === "pose",
-        wantChange = rule.change;
+        wantChange = rule.change,
+        wantMotion = rule.motion === "lobby";
     const done = (extra = {}) => ({
         status: findings.length ? "failed" : "passed",
         party: 2,
@@ -308,6 +320,19 @@ export async function avatarStage({
             await page.screenshot({
                 path: join(source, ".check/avatar-party.png"),
             });
+        }
+        if (wantMotion) {
+            // The page offered the lobby's clips with the identity: a
+            // visitor drawn as their Oncyber avatar moves with them.
+            facts.motion = await until(async () => {
+                const f = await page.evaluate(() => window.__ask());
+                return motionProblems(f).length ? null : f;
+            }, 15_000);
+            if (!facts.motion) {
+                facts.motion = await page.evaluate(() => window.__ask());
+                for (const message of motionProblems(facts.motion))
+                    findings.push({ code: "AVATAR_MOTION", message });
+            }
         }
         if (wantChange) {
             // The visitor chooses another avatar in the page's picker: the

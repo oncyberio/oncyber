@@ -16,7 +16,7 @@ the command's half.
 npx oncyber@latest new my-game --name "My Game"   # or: npm install -g oncyber
 ```
 
-This guide needs oncyber 0.2.1 or newer (`npx oncyber --version`): older
+This guide needs oncyber 0.2.2 or newer (`npx oncyber --version`): older
 versions have no `--experience`, no models kit and no models docs.
 
 A new game names this package as a dev dependency, so inside a game's
@@ -178,9 +178,10 @@ Different from the repository:
     the check and nothing on the site, which keeps a room, shared saves and
     recorded results only for a game published from one of its admins'
     accounts (`docs/games/publishing.md`, "Games of the site's own").
--   The avatar kit's lobby motion clips (`@oncyber/avatar-kit/motion/*`) are
-    not in the package: they have no recorded licence. Generate clips in
-    code, as the starter's `src/motion.js` does.
+-   A game carries no copy of the lobby's animations: Oncyber's page hands
+    them over when the game runs (`docs/games/avatar-kit.md`, "Animations").
+    The package's copy (`@oncyber/avatar-kit/motion/*`) is what the check's
+    page and `npm run dev` hand over in the site's place.
 -   `pnpm games:score` and the lobby recording of the departure check
     (`--lobby`) are repository tools.
 

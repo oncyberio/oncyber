@@ -38,6 +38,7 @@ import {
 } from "@oncyber/game-runtime/safe-area";
 import { connectVoice } from "@oncyber/game-runtime/voice";
 import { connectAvatar } from "@oncyber/game-runtime/avatar";
+import { connectMotion } from "@oncyber/game-runtime/motion";
 import { answerInspect } from "@oncyber/avatar-kit/page";
 import manifest from "../game.json";
 import scenario from "../scenario.json";
@@ -123,6 +124,24 @@ avatars.on((chosen) => {
     bridge.wear?.(chosen.url);
 });
 if (avatars.available) bridge.changeAvatar = () => avatars.ask();
+// The lobby's own walk, run, jump and emotes are Oncyber's files, shared by
+// every game: the page hands them over (docs/games/avatar-kit.md), and the
+// avatar kit asks through `services.motion`. A page that hands none, and
+// the game opened by itself, get the stand-ins the game passes the kit.
+const lobbyMotion = connectMotion({
+    offered: () => page.identity().then((who) => who.motion),
+});
+// By itself (`npm run dev`) there is no page to ask: the kit's copy of the
+// same clips, which a build leaves out (the page's are the ones played).
+const motion = async (set) =>
+    (await lobbyMotion.clips(set)) ??
+    (import.meta.env.DEV
+        ? (
+              await (set === "emotes"
+                  ? import("@oncyber/avatar-kit/motion/emotes.json")
+                  : import("@oncyber/avatar-kit/motion/locomotion.json"))
+          ).default
+        : null);
 // Every way out asks the page to start the trip back; the page then asks
 // for the last frame, which the game stages in its arrival state.
 const departure = createDeparture({
@@ -247,6 +266,7 @@ async function start() {
             asset,
             call,
             avatar,
+            motion,
         },
         sendUI() {},
         onProgress: (value, label) => loading.progress(value, label),

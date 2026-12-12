@@ -17,6 +17,7 @@
  * @property {number} avatarTalking Players showing the talking indicator.
  * @property {string} avatarEmote The visitor's current emote, or "".
  * @property {number} avatarSelfChanges Times the visitor's avatar was swapped in place for another (the page's `avatar` message).
+ * @property {"page" | "game" | "none"} avatarMotion Where the avatars' walk, run and jump clips came from: the page (the lobby's own), the game's stand-ins, or nowhere.
  */
 
 /** @type {AvatarFacts} */
@@ -32,6 +33,7 @@ export const NO_AVATARS = {
     avatarTalking: 0,
     avatarEmote: "",
     avatarSelfChanges: 0,
+    avatarMotion: "none",
 };
 
 /**
@@ -47,7 +49,12 @@ export const NO_AVATARS = {
  *
  *   "avatars": { "change": true }
  *
- * @returns {{ others: "avatar" | "other", why: string, arrival: "pose" | "none", arrivalWhy: string, change: boolean, problems: string[] }}
+ * An Oncyber avatar moves with the lobby's own clips, which the page hands
+ * over, unless the game says why it moves another way:
+ *
+ *   "avatars": { "motion": "own", "motionWhy": "<a sentence>" }
+ *
+ * @returns {{ others: "avatar" | "other", why: string, arrival: "pose" | "none", arrivalWhy: string, change: boolean, motion: "lobby" | "own", motionWhy: string, problems: string[] }}
  */
 export function readAvatarRule(manifest) {
     const block = manifest?.avatars ?? {};
@@ -62,6 +69,8 @@ export function readAvatarRule(manifest) {
         arrival: "pose",
         arrivalWhy: "",
         change: false,
+        motion: "lobby",
+        motionWhy: "",
         problems,
     };
     if (typeof block !== "object" || Array.isArray(block)) {
@@ -81,6 +90,16 @@ export function readAvatarRule(manifest) {
     if (block.change !== undefined && typeof block.change !== "boolean")
         problems.push('game.json "avatars.change" must be true or false');
     rule.change = block.change === true;
+    if (block.motion !== undefined && !["lobby", "own"].includes(block.motion))
+        problems.push('game.json "avatars.motion" must be "lobby" or "own"');
+    if (block.motion === "own") {
+        rule.motion = "own";
+        rule.motionWhy = sentence(block.motionWhy);
+        if (!rule.motionWhy)
+            problems.push(
+                'game.json "avatars.motionWhy" must say in a sentence why avatars do not move with the lobby\'s clips'
+            );
+    }
     if (block.others === "other") {
         rule.others = "other";
         rule.why = sentence(block.why);
@@ -162,6 +181,25 @@ export function enteredProblems(facts) {
                   facts?.avatarArrival ?? "not staged"
               } after entering, not standing`,
           ];
+}
+
+/**
+ * The visitor's Oncyber avatar moves with the lobby's own clips, which the
+ * page hands over. A visitor drawn as something else is not this rule's.
+ * @param {Partial<AvatarFacts> | null | undefined} facts
+ * @returns {string[]}
+ */
+export function motionProblems(facts) {
+    if (!facts || typeof facts !== "object")
+        return ["the game reported no avatar facts"];
+    if (facts.avatarSelf !== "vrm" || facts.avatarMotion === "page") return [];
+    return [
+        `the visitor's avatar moves with ${
+            facts.avatarMotion === "game"
+                ? "the game's own clips"
+                : "no clips the page handed over"
+        }, not the lobby's; give the avatar kit the page's: \`services.motion\` = \`connectMotion({ offered }).clips\` (docs/games/avatar-kit.md)`,
+    ];
 }
 
 /**

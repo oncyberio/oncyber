@@ -31,7 +31,7 @@ starter) is your own `<file>`, and `games/runtime/`, `games/kits/` and
 
 The `oncyber` command (npm package `oncyber`, Node 22.18 or newer) makes,
 checks, publishes and live-edits an experience on your machine or in a
-cloud sandbox. This page needs oncyber 0.2.1 or newer, which `@latest`
+cloud sandbox. This page needs oncyber 0.2.2 or newer, which `@latest`
 gets. Run the first command in the folder the project goes in, and every
 later one in the project's own folder, as written:
 
@@ -86,13 +86,16 @@ experience:
 
 -   the loading screen and cover, from the progress you report;
 -   the visitor's identity, avatar and avatar picker;
+-   the lobby's own walk, run, jump, wave and emotes for that avatar,
+    handed to your game when it starts and shared by every game;
 -   their party (1 to 8 people who travelled together) and its room;
 -   the dock: voice, chat, sound, full screen, the way back to the lobby;
 -   on phones, the touch stick and buttons for the actions you declare;
 -   saved data per visitor, and credits.
 
-So never build a splash or loading bar, sign-in, an avatar picker, a chat
-box, a microphone or mute button, sockets or matchmaking, or storage.
+So never build a splash or loading bar, sign-in, an avatar picker, walk
+or run clips for an avatar, a chat box, a microphone or mute button,
+sockets or matchmaking, or storage.
 You write what is inside the frame: the world (three.js, or any
 renderer), its rules, and an interface of its own.
 

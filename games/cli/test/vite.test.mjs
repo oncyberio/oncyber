@@ -165,8 +165,6 @@ test("every name an SDK package exports resolves to a file", async () => {
         );
         for (const [path, target] of Object.entries(exports)) {
             if (typeof target !== "string") continue;
-            // Clips with no recorded licence are left out of the package.
-            if (path.startsWith("./motion/")) continue;
             const imported = name + path.slice(1);
             const file = mapped(imported);
             assert.ok(file && existsSync(file), `${imported} -> ${file}`);
@@ -189,12 +187,7 @@ test("every SDK import the guide and the docs show resolves", () => {
                 ...readFileSync(page, "utf8").matchAll(
                     /from\s+["'](@oncyber\/[^"']+)["']|import\s+["'](@oncyber\/[^"']+)["']/g
                 ),
-            ]
-                .map((match) => (match[1] ?? match[2]).split("?")[0])
-                // Clips with no recorded licence are left out of the package.
-                .filter(
-                    (name) => !name.startsWith("@oncyber/avatar-kit/motion/")
-                )
+            ].map((match) => (match[1] ?? match[2]).split("?")[0])
         )
     );
     assert.ok(names.size >= 15, `only ${names.size} imports`);

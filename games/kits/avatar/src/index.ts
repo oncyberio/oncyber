@@ -47,10 +47,20 @@ export interface AvatarKitOptions {
     services: {
         identity: { avatar?: string };
         avatar?(ref: string, signal: AbortSignal): Promise<ArrayBuffer>;
+        /**
+         * The lobby's own clips, handed over by the page: the runtime's
+         * `connectMotion().clips`. Asked first; null where no page hands
+         * them over, and then `motion` and `emotes` below stand in.
+         */
+        motion?(set: "locomotion" | "emotes"): Promise<Clips | null>;
     };
-    /** The lobby's locomotion clips (the kit's motion/locomotion.json), fetched however the game loads files. */
-    motion: () => Promise<Clips | null>;
-    /** The lobby's emotes (motion/emotes.json or the game's own pick), fetched the first time one plays. */
+    /**
+     * Stand-in locomotion clips, in the lobby's format, for where no page
+     * hands over the lobby's own (a game opened by itself): the starter
+     * makes a set in code. Fetched however the game loads files.
+     */
+    motion?: () => Promise<Clips | null>;
+    /** Stand-in emotes (the game's own pick), fetched the first time one plays where the page hands none. */
     emotes?: () => Promise<Clips | null>;
     /** Bytes to an avatar. Defaults to `loadVRM`; a game with its own glTF reader passes that. */
     load?: (bytes: ArrayBuffer) => Promise<VrmLike>;
@@ -146,21 +156,37 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
 
     let motion: Promise<Clips | null> | null = null,
         emotes: Promise<Clips | null> | null = null;
-    const once = (
+    // Where each set of clips came from: the page's (the lobby's own),
+    // the game's stand-ins, or nowhere.
+    const motionFrom: Record<string, "page" | "game" | "none"> = {};
+    const once = async (
+        set: "locomotion" | "emotes",
         source: (() => Promise<Clips | null>) | undefined,
         what: string
-    ) =>
-        source
-            ? source().catch((error) => {
-                  report(error, what);
-                  return null;
-              })
-            : Promise.resolve(null);
-    const locomotion = () => (motion ??= once(options.motion, "motion"));
-    const emoteClips = () => (emotes ??= once(options.emotes, "emotes"));
+    ) => {
+        const attempt = async (
+            ask: (() => Promise<Clips | null>) | undefined
+        ) => {
+            try {
+                return (await ask?.()) ?? null;
+            } catch (error) {
+                report(error, what);
+                return null;
+            }
+        };
+        const pages = options.services.motion;
+        const lobby = await attempt(pages && (() => pages(set)));
+        const clips = lobby ?? (await attempt(source));
+        motionFrom[set] = lobby ? "page" : clips ? "game" : "none";
+        return clips;
+    };
+    const locomotion = () =>
+        (motion ??= once("locomotion", options.motion, "motion"));
+    const emoteClips = () =>
+        (emotes ??= once("emotes", options.emotes, "emotes"));
     const giveEmotes = (avatar: Avatar, name: string) => {
         if (
-            !options.emotes ||
+            (!options.emotes && !options.services.motion) ||
             avatar.hasClip(name) ||
             !EMOTE_ORDER.includes(name as any)
         )
@@ -386,6 +412,8 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                     .length,
                 avatarEmote: self.motion.emote ?? "",
                 avatarSelfChanges: changes,
+                // "page": the lobby's own clips; "game": stand-ins.
+                avatarMotion: motionFrom.locomotion ?? "none",
             };
         },
         dispose() {

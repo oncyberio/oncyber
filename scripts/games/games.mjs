@@ -41,6 +41,7 @@ import { locomotionStage } from "./locomotion-check.mjs";
 import { scanInterface } from "./interface-check.mjs";
 import { soundHarness, soundStage } from "./sound-check.mjs";
 import { runSavedDataStage, savedFreshVisitor, savedStaticFindings } from "./saved-data.mjs";
+import { MOTION_OFFER, motionHarness, serveMotion } from "./motion-page.mjs";
 import { describeProcess, processStage } from "./process.mjs";
 import { listingStage } from "./listing.mjs";
 import { networkStage, REPORT_PATH } from "./networkCheck.mjs";
@@ -179,16 +180,18 @@ const harness = (query, visit) => `<!doctype html><meta charset="utf-8"><title>c
 <script>
 const frame = document.getElementById("game");
 ${savedFreshVisitor}
+${motionHarness}
 addEventListener("message", (event) => {
     if (event.source !== frame.contentWindow) return;
     savedFreshVisitor(event, frame);
+    lobbyMotion(event, frame);
     const type = event.data && event.data.type;
     if (type === "oncyber:check-report") window.__report = event.data.report;
     // The game's messages by kind, for stages that play the page's part.
     if (typeof type === "string" && type.includes(":")) (window.__game ||= {})[type.slice(type.lastIndexOf(":") + 1)] = { data: event.data, at: performance.now() };
     if (typeof type === "string" && type.endsWith(":hello")) {
         const prefix = type.slice(0, -"hello".length);
-        frame.contentWindow.postMessage({ type: prefix + "identity", name: "Check", pfp: "", avatarUrl: "" }, "*");
+        frame.contentWindow.postMessage({ type: prefix + "identity", name: "Check", pfp: "", avatarUrl: "", ${MOTION_OFFER} }, "*");
     }
 ${resultsHarness}
 ${devicesHarness}
@@ -203,6 +206,7 @@ function serve() {
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://localhost");
         if (network.handle(req, res)) return;
+        if (serveMotion(url, res)) return;
         if (url.pathname === "/") {
             res.writeHead(200, { "content-type": "text/html" });
             return res.end(harness("", contract.visit));

@@ -21,6 +21,7 @@ import {
     changeProblems,
     arrivalProblems,
     enteredProblems,
+    motionProblems,
     othersProblems,
     readAvatarRule,
     NO_AVATARS,
@@ -221,6 +222,8 @@ test("game.json rule: avatars and the arrival pose unless the game says why not"
         arrival: "pose",
         arrivalWhy: "",
         change: false,
+        motion: "lobby",
+        motionWhy: "",
         problems: [],
     });
     // A game that lets the visitor change avatar says so.
@@ -263,6 +266,49 @@ test("game.json rule: avatars and the arrival pose unless the game says why not"
     assert.deepEqual(rule.problems, []);
     assert.equal(rule.others, "other");
     assert.equal(rule.arrival, "none");
+});
+
+test("an Oncyber avatar moves with the lobby's clips, from the page", () => {
+    assert.deepEqual(
+        motionProblems({ avatarSelf: "vrm", avatarMotion: "page" }),
+        []
+    );
+    assert.match(
+        motionProblems({ avatarSelf: "vrm", avatarMotion: "game" })[0],
+        /moves with the game's own clips, not the lobby's.*services\.motion/
+    );
+    // A build from before the page handed clips over reports nothing.
+    assert.match(
+        motionProblems({ avatarSelf: "vrm" })[0],
+        /no clips the page handed over/
+    );
+    // A visitor who is not drawn as their avatar is not this rule's.
+    assert.deepEqual(motionProblems(NO_AVATARS), []);
+    assert.deepEqual(
+        motionProblems({ avatarSelf: "stand-in", avatarMotion: "game" }),
+        []
+    );
+    assert.deepEqual(motionProblems(null), [
+        "the game reported no avatar facts",
+    ]);
+    // The rule, and the way out of it.
+    assert.equal(readAvatarRule({}).motion, "lobby");
+    const own = readAvatarRule({
+        avatars: {
+            motion: "own",
+            motionWhy: "Everyone is a paper cut-out that hops, never walks.",
+        },
+    });
+    assert.deepEqual(own.problems, []);
+    assert.equal(own.motion, "own");
+    assert.match(
+        readAvatarRule({ avatars: { motion: "own" } }).problems[0],
+        /avatars\.motionWhy/
+    );
+    assert.match(
+        readAvatarRule({ avatars: { motion: "mine" } }).problems[0],
+        /"lobby" or "own"/
+    );
 });
 
 test("a changed avatar: the game wears it in place", () => {

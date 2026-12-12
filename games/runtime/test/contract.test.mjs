@@ -300,11 +300,14 @@ test("the page client greets with its declarations and reads identity and enter"
         name: " Ada ",
         pfp: "",
         avatarUrl: "/a.vrm",
+        // The page hands the lobby's clips over (motion.ts).
+        motion: true,
     });
     assert.deepEqual(await again.identity(), {
         name: "Ada",
         pfp: "",
         avatarUrl: "/a.vrm",
+        motion: true,
     });
     f.deliver({
         type: "oncyber:game:enter",

@@ -25,6 +25,11 @@ export interface PageIdentity {
     name: string;
     pfp: string;
     avatarUrl: string;
+    /**
+     * True when this page hands over the lobby's own animation clips to a
+     * game that asks (motion.ts). A page that does not say so is not asked.
+     */
+    motion: boolean;
 }
 export interface PagePeer {
     id: string;
@@ -98,6 +103,7 @@ export function connectPage(options: PageOptions = {}) {
                 name: text(data.name, NAME_MAX) || "You",
                 pfp: text(data.pfp, 2048),
                 avatarUrl: text(data.avatarUrl, 2048),
+                motion: data.motion === true,
             };
             clearInterval(helloTimer);
             waiting.identity.splice(0).forEach((resolve) => resolve(identity!));
@@ -188,7 +194,12 @@ export function connectPage(options: PageOptions = {}) {
                 setTimeout(
                     () => {
                         if (identity) return;
-                        identity = { name: "You", pfp: "", avatarUrl: "" };
+                        identity = {
+                            name: "You",
+                            pfp: "",
+                            avatarUrl: "",
+                            motion: false,
+                        };
                         waiting.identity
                             .splice(0)
                             .forEach((done) => done(identity!));

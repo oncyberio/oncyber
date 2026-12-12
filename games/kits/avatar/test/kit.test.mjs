@@ -395,6 +395,57 @@ test("kit: no avatar service or no avatar leaves a stand-in, not a crash", async
     kit.dispose();
 });
 
+test("kit: the page's clips are played first; the game's only stand in", async () => {
+    const service = {
+        identity: { avatar: "/me.vrm" },
+        avatar: async () => bytes(),
+    };
+    // The page hands the lobby's clips over: the game's own are never asked for.
+    const sets = [];
+    let own = 0;
+    const paged = kitFor({
+        services: {
+            ...service,
+            motion: async (set) => {
+                sets.push(set);
+                return set === "emotes" ? emotes : locomotion;
+            },
+        },
+        motion: async () => (own++, { IDLE: locomotion.IDLE }),
+        emotes: undefined,
+    });
+    assert.equal(paged.kit.inspect().avatarMotion, "none");
+    assert.equal(await paged.kit.loadSelf(), true);
+    assert.equal(paged.kit.inspect().avatarMotion, "page");
+    assert.equal(own, 0);
+    assert.ok(paged.kit.self.hasClip("RUN"));
+    // Emotes come from the page too, the first time one plays.
+    paged.kit.emote("HIPHOP");
+    await idle();
+    assert.deepEqual(sets, ["locomotion", "emotes"]);
+    assert.ok(paged.kit.self.hasClip("HIPHOP"));
+    paged.kit.dispose();
+
+    // A page that hands none over (or fails): the game's stand-ins.
+    for (const motion of [
+        async () => null,
+        async () => {
+            throw new Error("MOTION_UNAVAILABLE");
+        },
+    ]) {
+        const alone = kitFor({ services: { ...service, motion } });
+        assert.equal(await alone.kit.loadSelf(), true);
+        assert.equal(alone.kit.inspect().avatarMotion, "game");
+        assert.ok(alone.kit.self.hasClip("WALK"));
+        alone.kit.dispose();
+    }
+    // Neither: the avatar still loads, with nothing to play.
+    const bare = kitFor({ motion: undefined, emotes: undefined });
+    assert.equal(await bare.kit.loadSelf(), true);
+    assert.equal(bare.kit.inspect().avatarMotion, "none");
+    bare.kit.dispose();
+});
+
 test("air: a second jump plays the lobby's double jump, a long drop falls", async () => {
     const { clipWeights, poseCode, readPoseCode, LOCOMOTION } = await import(
         "../src/motion.ts"

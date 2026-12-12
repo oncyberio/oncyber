@@ -370,6 +370,8 @@ export default function createGame(context) {
         figure = createFigure(HEIGHT);
         kit = createAvatarKit({
             services,
+            // The lobby's own clips come from the page (`services.motion`,
+            // host.js); these made in code only stand in where it has none.
             motion: async () => createMotion(),
             load: (b) => loadVRM(b, { ktx2: models.ktx2 }),
             height: HEIGHT,

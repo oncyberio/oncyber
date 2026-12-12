@@ -65,6 +65,7 @@ import { useGameLoading } from "./loading/GameLoadingCover";
 import { useGamePause } from "./contract/gamePause";
 import { useGameAudio } from "./interface/GameSound";
 import { soundStore } from "./contract/gameAudio";
+import { MOTION_OFFER, useGameMotion } from "./motion/useGameMotion";
 import { attachSavedData, signedInAccount } from "./saved/savedDataBridge";
 import { createRemoteSavedStore } from "./saved/savedDataRemote";
 import { joinedParty, rememberGameParty } from "./room/gamePartyJoin";
@@ -276,6 +277,14 @@ export default function GamePage({
         },
     });
 
+    // The lobby's own walk, run, jump and emotes: a game carries no copy,
+    // the page hands them over when it asks (docs/games/avatar-kit.md).
+    useGameMotion({
+        game: GAME,
+        fromGame,
+        post: (kind, data) => postGame.current(kind, data),
+    });
+
     // The visitor's camera and microphone, which the page owns and hands
     // the game while they share (docs/games/media.md).
     const media = useGameMedia({
@@ -352,6 +361,8 @@ export default function GamePage({
                     ...approved,
                     name: nameForGame(approved.name) || approved.name,
                     avatarUrl: wornAvatar.current ?? approved.avatarUrl,
+                    // The lobby's clips are the page's to hand over.
+                    ...MOTION_OFFER,
                 });
                 announceTrip.current(true);
                 if (!inJourney) sendEnter();

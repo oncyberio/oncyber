@@ -83,10 +83,7 @@ copy("games/kits", {
         // The avatar check loads one fixture; the other tests stay behind.
         (isTest(path) &&
             !"games/kits/avatar/test/fixtures/square.vrm".startsWith(path)) ||
-        /^games\/kits\/[^/]+\/scripts(\/|$)/.test(path) ||
-        // The lobby's motion clips have no recorded licence
-        // (games/licenses.json), so they are not redistributed.
-        /^games\/kits\/avatar\/motion\/.+/.test(path),
+        /^games\/kits\/[^/]+\/scripts(\/|$)/.test(path),
 });
 copy("games/lantern-tag");
 // The procedural figure (@oncyber/figure) and the crowd material it reads,
