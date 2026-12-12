@@ -81,7 +81,6 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         });
     const held = new HeldActions(options.input);
     let lockWanted: Element | null = null;
-    let leavingLock = false;
     let disposed = false;
     const letGo = () => {
         for (const action of held.releaseAll()) options.action(action, 0);
@@ -91,7 +90,6 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             letGo();
             // The page needs the cursor for its menu or chat.
             if (doc.pointerLockElement) {
-                leavingLock = true;
                 doc.exitPointerLock?.();
             }
             options.paused?.(reason);
@@ -112,6 +110,12 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
                     code: event.code,
                     mod: true,
                 });
+            return;
+        }
+        // Most browsers consume Escape themselves. If the key reaches
+        // the game, release capture locally and leave native dialogs alone.
+        if (event.code === "Escape") {
+            if (pressed && doc.pointerLockElement) doc.exitPointerLock?.();
             return;
         }
         if (Object.hasOwn(RESERVED_KEYS, event.code)) {
@@ -180,16 +184,13 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         clearTimeout(askTimer);
     };
     const lockChange = () => {
-        // While a request is in flight the browser may report the lock gone
-        // for a moment: that is not the visitor's Escape.
-        const mid = asking;
-        if (doc.pointerLockElement) return answered();
-        const ours = leavingLock;
-        leavingLock = false;
-        // The browser took the lock back on Escape and kept the key event:
-        // tell the page, as if Escape had been pressed.
-        if (!ours && !mid && lockWanted && !gate.paused)
-            post({ type: prefix + KEY_MESSAGES.key, code: "Escape" });
+        // A request can briefly drop a previous lock before it succeeds.
+        // Native unlock never changes pause, focus or navigation.
+        if (doc.pointerLockElement) {
+            answered();
+            // A control can take the cursor while a request is pending.
+            if (!lockWanted || gate.paused) doc.exitPointerLock?.();
+        }
     };
     // Browsers only grant the lock on a gesture, so take it back on the
     // first click after input resumes.
@@ -205,7 +206,7 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
     // One request at a time. A game that calls lockPointer from its own
     // pointerdown is asked for again by the listener below in the same
     // click, and two requests make Chrome drop the lock for a moment
-    // between them, which reads as Escape and opens the page's menu.
+    // between them.
     const request = (element: Element) => {
         if (asking) return;
         asking = true;
@@ -241,7 +242,6 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         unlockPointer() {
             lockWanted = null;
             if (doc.pointerLockElement) {
-                leavingLock = true;
                 doc.exitPointerLock?.();
             }
         },
@@ -321,7 +321,11 @@ export function relayPageKeys(
             const { code, mod } = event.data;
             if (mod === true && Object.hasOwn(PAGE_CHORDS, code))
                 win.parent.postMessage({ type, code, mod: true }, "*");
-            else if (mod !== true && Object.hasOwn(RESERVED_KEYS, code))
+            else if (
+                mod !== true &&
+                Object.hasOwn(RESERVED_KEYS, code) &&
+                RESERVED_KEYS[code] === "chat"
+            )
                 win.parent.postMessage({ type, code }, "*");
         } else if (
             event.source === win.parent &&

@@ -38,7 +38,7 @@ afterEach(() => (document.body.innerHTML = ""));
 
 test("the page reserves Escape and Enter, and M only with Cmd or Ctrl", () => {
     expect(GAME_RESERVED_KEYS).toEqual({
-        Escape: "menu",
+        Escape: "unlock",
         Enter: "chat",
         NumpadEnter: "chat",
     });
@@ -85,7 +85,7 @@ test("only reserved keys from the game become intents", () => {
     expect(receive("garden:key", { code: "Escape" })).toBe(false);
     expect(receive("oncyber:game:ready")).toBe(false);
     expect(host.receive(null, null)).toBe(false);
-    expect(intents).toEqual(["menu", "chat", "mute"]);
+    expect(intents).toEqual(["chat", "mute"]);
 });
 
 test("typing in any page text field pauses the game; leaving it resumes", async () => {
@@ -118,7 +118,7 @@ test("page keys work when the page, not the game, has focus", () => {
     const { host, intents } = setup();
     document.body.innerHTML = `<button id="b">x</button>`;
     host.watch(document);
-    expect(press(document.body, "Escape").defaultPrevented).toBe(true);
+    expect(press(document.body, "Escape").defaultPrevented).toBe(false);
     // M on its own is left alone; with Cmd or Ctrl it is the page's.
     expect(press(document.body, "KeyM").defaultPrevented).toBe(false);
     expect(
@@ -130,7 +130,7 @@ test("page keys work when the page, not the game, has focus", () => {
     press(document.body, "KeyW");
     // Enter on a button presses the button.
     press(document.getElementById("b")!, "Enter");
-    expect(intents).toEqual(["menu", "mute", "chat"]);
+    expect(intents).toEqual(["mute", "chat"]);
 });
 
 test("sound state is sent on change and again on sync", () => {

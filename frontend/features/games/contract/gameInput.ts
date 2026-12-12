@@ -1,6 +1,6 @@
 /**
  * The page's half of keys and focus for games (docs/games/keys-focus.md).
- * The page owns Escape (world menu) and Enter (chat), and, with Cmd or
+ * Escape releases pointer lock. The page owns Enter (chat) and, with Cmd or
  * Ctrl held, the shortcuts of its control panel (Cmd+M, sound). A game
  * hands those over when it has focus, and gets no input while the visitor
  * types in the page or a page menu is open. Every other key, M on its own
@@ -12,9 +12,9 @@
  */
 
 /** Keys the page owns, by `KeyboardEvent.code`. Same table as games/runtime/src/keys.ts. */
-export const GAME_RESERVED_KEYS: Readonly<Record<string, "menu" | "chat">> =
+export const GAME_RESERVED_KEYS: Readonly<Record<string, "unlock" | "chat">> =
     Object.freeze({
-        Escape: "menu",
+        Escape: "unlock",
         Enter: "chat",
         NumpadEnter: "chat",
     });
@@ -27,7 +27,7 @@ export const GAME_PAGE_CHORDS: Readonly<Record<string, "mute">> = Object.freeze(
         KeyM: "mute",
     }
 );
-export type GameKeyIntent = "menu" | "chat" | "mute";
+export type GameKeyIntent = "chat" | "mute";
 const own = (table: object, code: unknown): code is string =>
     typeof code === "string" &&
     Object.prototype.hasOwnProperty.call(table, code);
@@ -151,8 +151,10 @@ export function createGameInputHost(
             if (mod === true) {
                 if (own(GAME_PAGE_CHORDS, code))
                     options.intent(GAME_PAGE_CHORDS[code]);
-            } else if (own(GAME_RESERVED_KEYS, code))
-                options.intent(GAME_RESERVED_KEYS[code]);
+            } else if (own(GAME_RESERVED_KEYS, code)) {
+                // Older builds still forward Escape on a native unlock.
+                if (GAME_RESERVED_KEYS[code] === "chat") options.intent("chat");
+            }
             return true;
         },
         sync() {
@@ -177,10 +179,15 @@ export function createGameInputHost(
                 if (!intent) return;
                 if (isTypingTarget(event.target)) {
                     // Escape leaves the field; every other key is text.
-                    if (intent !== "menu") return;
+                    if (intent !== "unlock") return;
                     event.preventDefault();
                     (event.target as HTMLElement).blur?.();
                     if (!holds.size) options.focusGame();
+                    return;
+                }
+                if (intent === "unlock") {
+                    if (document.pointerLockElement)
+                        document.exitPointerLock?.();
                     return;
                 }
                 // Enter on a focused button presses that button.

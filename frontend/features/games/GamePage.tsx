@@ -200,7 +200,7 @@ export default function GamePage({
     });
     const fromGame = (event: MessageEvent) => fromFrame(event, frame.current);
     // Progress and the first frame (gameLoading.ts): a cover until the game
-    // has drawn. The page's menu pauses a solo game under it (gamePause.ts).
+    // has drawn. Dock panels pause a solo game under them (gamePause.ts).
     const loading = useGameLoading(GAME, frame);
     useGamePause(GAME, frame, (message) => send.current(message));
     // Match results: validated, recorded and shown by the page.
@@ -863,11 +863,9 @@ export default function GamePage({
             {!error && (
                 <GameInputLayer
                     game={GAME}
-                    title={gameName}
                     frame={frame}
                     send={send.current}
                     fromGame={fromGame}
-                    onLeave={leave.current}
                     onChat={() => {
                         setChatOpen(true);
                         chatInput.current?.focus();

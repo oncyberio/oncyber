@@ -49,9 +49,7 @@ export function useGameCredits({
     useEffect(() => {
         if (!open) return;
         closeButton.current?.focus();
-        // Escape is the page's key (GameInputLayer): while the panel is
-        // open it closes the panel and must not also open the world menu,
-        // so it is taken first and goes no further.
+        // Close this panel before another surface consumes Escape.
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== "Escape") return;
             event.preventDefault();

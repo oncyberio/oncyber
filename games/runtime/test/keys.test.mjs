@@ -156,8 +156,8 @@ test("declared keys become actions; reserved keys go to the page", () => {
         ["up", 1],
         ["up", 0],
     ]);
-    for (const code of ["Escape", "Enter"])
-        assert.equal(f.key("keydown", code).prevented, true);
+    assert.equal(f.key("keydown", "Escape").prevented, false);
+    assert.equal(f.key("keydown", "Enter").prevented, true);
     // M on its own is nobody's here (this game did not bind it); with Cmd
     // or Ctrl it is the page's control panel.
     assert.equal(f.key("keydown", "KeyM").prevented, false);
@@ -167,7 +167,6 @@ test("declared keys become actions; reserved keys go to the page", () => {
     f.key("keydown", "Escape", { repeat: true });
     f.key("keyup", "Escape");
     assert.deepEqual(f.posted, [
-        { type: "ace:key", code: "Escape" },
         { type: "ace:key", code: "Enter" },
         { type: "ace:key", code: "KeyM", mod: true },
     ]);
@@ -189,8 +188,8 @@ test("a game on the one contract speaks its prefix, not its id", () => {
         resumed: () => log.push("resumed"),
         window: f.window,
     });
-    f.key("keydown", "Escape");
-    assert.deepEqual(f.posted, [{ type: "oncyber:game:key", code: "Escape" }]);
+    f.key("keydown", "Enter");
+    assert.deepEqual(f.posted, [{ type: "oncyber:game:key", code: "Enter" }]);
     // The id's form is another game's: ignored.
     f.page({ type: "ace:input", paused: true, reason: "menu" });
     assert.deepEqual(log, []);
@@ -247,7 +246,7 @@ test("a page pause releases held actions, blocks input, and resumes once", () =>
     assert.deepEqual(log.slice(8), ["up=0"]);
 });
 
-test("pointer lock is given up on pause, taken back on the next click, and Escape under lock opens the menu", async () => {
+test("pointer lock is given up on pause, taken back on the next click, and Escape only releases capture", async () => {
     const f = fakeFrame();
     let requests = 0;
     const canvas = {
@@ -281,13 +280,16 @@ test("pointer lock is given up on pause, taken back on the next click, and Escap
     // The browser drops the lock on Escape without a key event.
     f.document.pointerLockElement = null;
     f.document.fire("pointerlockchange");
-    assert.deepEqual(f.posted, [{ type: "ace:key", code: "Escape" }]);
+    assert.deepEqual(f.posted, []);
     keys.lockPointer(canvas);
     await answered();
+    f.key("keydown", "Escape");
+    assert.equal(f.document.pointerLockElement, null);
+    assert.equal(keys.paused, false);
     keys.unlockPointer();
     f.window.fire("pointerdown");
     assert.equal(requests, 3);
-    assert.equal(f.posted.length, 1);
+    assert.deepEqual(f.posted, []);
 });
 
 test("a game that locks the pointer from its own pointerdown asks once, and a lock dropped mid-request is not Escape", async () => {
@@ -320,7 +322,7 @@ test("a game that locks the pointer from its own pointerdown asks once, and a lo
     // Granted and settled: now a lock that goes is the visitor's Escape.
     f.document.pointerLockElement = null;
     f.document.fire("pointerlockchange");
-    assert.deepEqual(f.posted, [{ type: "ace:key", code: "Escape" }]);
+    assert.deepEqual(f.posted, []);
     // A refused request leaves the next click free to ask again.
     f.window.fire("pointerdown");
     assert.equal(requests, 2);
@@ -412,7 +414,12 @@ test("a nested interface frame's keys reach the page through the relay", () => {
         source: frame.contentWindow,
         data: { type: "garden:input", paused: true },
     });
-    assert.deepEqual(f.posted, [{ type: "garden:key", code: "Escape" }]);
+    assert.deepEqual(f.posted, []);
+    f.window.fire("message", {
+        source: frame.contentWindow,
+        data: { type: "garden:key", code: "Enter", extra: 1 },
+    });
+    assert.deepEqual(f.posted, [{ type: "garden:key", code: "Enter" }]);
     f.page({ type: "garden:input", paused: true, reason: "chat" });
     f.page({ type: "garden:identity", name: "x" });
     assert.deepEqual(sent, [

@@ -63,7 +63,7 @@ Three things can hold a game, and they end in one place, the game's
 | Reason   | Comes from                                                                                         |
 | -------- | -------------------------------------------------------------------------------------------------- |
 | `hidden` | The game's own document (`visibilitychange`), through `bindPausing`                                |
-| `menu`   | The page's `pause` / `resume` messages (its Escape menu), through `bindPausing`                    |
+| `menu`   | The page's `pause` / `resume` messages (open panels), through `bindPausing`                        |
 | `input`  | The page's input pause while the visitor types ([keys-focus.md](keys-focus.md)); the game's choice |
 
 The page's input pause always stops the game's input. Whether it also
@@ -185,7 +185,7 @@ The tab's visibility is not a message: the game's own document gets
     ([contract.md](contract.md), [avatar-kit.md](avatar-kit.md)).
 -   Anything the page opens over a game holds a pause while it is open:
     `useEffect(() => (open ? holdGamePause() : undefined), [open])`
-    (`gamePause.ts`). The page's own menu (Escape, `GameInputLayer`) does;
+    (`gamePause.ts`). The avatar picker and dock panels do;
     `GamePage` sends the `pause` and `resume` through its one sender, in
     the form the game speaks.
 -   When a game is chosen in the lobby, `prepareGameDestination` loads its

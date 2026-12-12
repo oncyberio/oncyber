@@ -5,7 +5,7 @@ The rule, for anyone (person or coding agent) writing a game:
 > **A game takes input only as the actions it declares in `game.json`. It
 > never listens for keys itself, and never binds a key the page reserves.**
 
-The page around a game has a world menu, chat and a sound switch. If a game
+The page around a game has chat and a sound switch. If a game
 reads the keyboard itself, typing "wasd" in chat walks the player and Enter
 starts a match. So the page owns two keys, and tells the game when the
 visitor's attention is elsewhere. It takes no more than that: every other
@@ -15,7 +15,7 @@ key is the game's.
 
 | Key (`KeyboardEvent.code`) | The page does                     |
 | -------------------------- | --------------------------------- |
-| `Escape`                   | Opens and closes the world menu   |
+| `Escape`                   | Releases pointer lock             |
 | `Enter`, `NumpadEnter`     | Focuses chat                      |
 | Cmd or Ctrl + `KeyM`       | Turns the game's sound off and on |
 
@@ -78,9 +78,11 @@ Space or J to confirm, Backspace to go back, P for a pause of your own.
 
 4. Take the pointer lock with `keys.lockPointer(element)`. The binder gives
    the lock up when input pauses and takes it back on the visitor's next
-   click after it resumes. When the browser drops the lock on Escape (it
-   keeps that key event to itself), the binder tells the page, so the world
-   menu opens.
+   click after it resumes. Escape releases capture and play continues.
+   When entering a cursor-driven activity, call `keys.unlockPointer()`.
+   This also cancels automatic recapture, even if the browser has already
+   released the pointer. Use `keys.lockPointer(element)` on a fresh canvas
+   gesture when the visitor returns to the world.
 
 ## Don't
 
@@ -99,8 +101,7 @@ Space or J to confirm, Backspace to go back, P for a pause of your own.
 `GamePage`):
 
 -   Pauses the game while any text field of the page has focus (and, inside
-    the lobby, any text field of the lobby), and while the world menu is
-    open. Other page surfaces call `host.hold("reason")` and
+    the lobby, any text field of the lobby). Page surfaces call `host.hold("reason")` and
     `host.release("reason")`.
 -   Handles the reserved keys the same way whether the game or the page has
     focus. Enter opens the page's chat (`GameChat`) and focuses its field,
@@ -135,8 +136,8 @@ stages and writes the result under `keys` in `check.json`:
     `node scripts/games/keysCheck.mjs scan <id>`.
 -   **Browser.** Opens the build beside the page's real key handling and a
     chat field. It plays, holds a movement key while pressing Enter, types
-    every bound letter into chat, opens the menu with Escape while the game
-    keeps the keyboard focus, presses Ctrl+M, and resumes. The game must take no
+    every bound letter into chat and verifies Escape leaves play active.
+    It checks an explicit panel hold separately, then tests Ctrl+M. The game must take no
     action and `probe().position` must not change while paused
     (`KEYS_LEAK`, `KEYS_MOVED_WHILE_TYPING`, `KEYS_MOVED_IN_MENU`), and must
     move again after.

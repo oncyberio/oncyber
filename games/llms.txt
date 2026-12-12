@@ -153,7 +153,7 @@ them true as you change it (the full table: `docs/games/contract.md`).
 | -------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | The lifecycle        | The host owns the clock: no `requestAnimationFrame` or timers for gameplay, count `update(seconds)`           | `docs/games/contract.md`            |
 | One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`)                                  | `docs/games/contract.md`            |
-| Declared input       | Actions in `game.json` → `runtime.input`; no key, touch or gamepad listeners. Escape and Enter are the page's | `docs/games/keys-focus.md`          |
+| Declared input       | `game.json` → `runtime.input`. Use the SDK. Escape only unlocks the cursor. Enter focuses chat. Use `keys.unlockPointer()` for in-game tools. | `docs/games/keys-focus.md`          |
 | Devices              | `game.json` → `devices` lists only what passes: `desktop`, `phone`, `gamepad`                                 | `docs/games/devices.md`             |
 | Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                        | `docs/games/loading-and-pausing.md` |
 | Sound                | All sound through the SDK's one output; the page owns volume and mute                                         | `docs/games/sound.md`               |

@@ -4,7 +4,7 @@
 //            pointer-lock requests, and bindings on keys the page reserves.
 //   browser  Opens the build beside a page that runs the site's own key
 //            handling (frontend/features/games/contract/gameInput.ts), plays, then
-//            types in the page's chat field and opens its menu, and asserts
+//            types in the page's chat field and tests a page hold, and asserts
 //            the game took no input and the player did not move.
 //
 // Used by games.mjs; `node scripts/games/keysCheck.mjs scan <id>` runs the
@@ -148,24 +148,21 @@ const kindOf = (type) => typeof type !== "string" ? ""
     : type.startsWith(CONTRACT) ? type.slice(CONTRACT.length)
     : type.startsWith(LEGACY) ? type.slice(LEGACY.length) : "";
 const send = (message) => frame.contentWindow.postMessage({ ...message, type: prefix + kindOf(message.type) }, "*");
-const keys = (window.__keys = { ready: false, error: null, intents: [], sent: [], menu: false, state: null, states: 0 });
+const keys = (window.__keys = { ready: false, error: null, intents: [], sent: [], state: null, states: 0 });
 const host = (window.__host = createGameInputHost({
     game,
     send: (message) => { keys.sent.push(message); send(message); },
     focusGame: () => frame.focus(),
     intent(intent) {
         keys.intents.push(intent);
-        if (intent === "menu") {
-            keys.menu = !keys.menu;
-            if (keys.menu) host.hold("menu"); else host.release("menu");
-        } else if (intent === "mute") {
+        if (intent === "mute") {
             // As the page does (GameInputLayer, GameSound): the sound
             // channel carries the setting (docs/games/sound.md); the muted
             // message is what a build from before it hears.
             host.setMuted(!host.muted);
             send({ type: game + ":audio", muted: host.muted });
         }
-        else if (!keys.menu) focusGameChat(document);
+        else focusGameChat(document);
     },
 }));
 host.watch(document);
@@ -482,19 +479,21 @@ export async function keysBrowserCheck({
             );
         await focusGame();
 
-        // 5. Escape in the game opens the page's menu. The game keeps the
-        //    keyboard focus here, so only the pause stops its input.
+        // 5. Escape leaves the visitor in play. Check an explicit panel
+        // hold separately, with focus still inside the game.
+        const intents = (await read()).intents.length;
         await hold("Escape", 40);
-        pageState = await until(async () => {
-            const s = await read();
-            return s.menu ? s : null;
-        }, 2000);
-        if (!pageState)
-            bad(
-                "KEYS_ESCAPE_NOT_PAGE",
-                "Escape in the game did not open the page's menu"
-            );
-        else {
+        const escaped = await probe();
+        const unlocked = await read();
+        if (
+            escaped.locked ||
+            escaped.paused ||
+            unlocked.paused ||
+            unlocked.intents.length !== intents
+        )
+            bad("KEYS_ESCAPE", "Escape must only release pointer lock");
+        await page.evaluate(() => window.__host.hold("menu"));
+        {
             await page.waitForTimeout(150);
             const before = await probe();
             await hold(moveKey, 500);
@@ -509,12 +508,12 @@ export async function keysBrowserCheck({
             if (!before.paused || before.reason !== "menu")
                 bad(
                     "KEYS_NOT_PAUSED",
-                    "the game was not told input paused while the page menu is open"
+                    "the game was not told input paused while the page panel is open"
                 );
             if (after.delivered !== before.delivered)
                 bad(
                     "KEYS_LEAK",
-                    "the game took input while the page menu was open"
+                    "the game took input while the page panel was open"
                 );
             if (
                 before.probe?.position &&
@@ -522,18 +521,19 @@ export async function keysBrowserCheck({
             )
                 bad(
                     "KEYS_MOVED_IN_MENU",
-                    "the player moved while the page menu was open"
+                    "the player moved while the page panel was open"
                 );
-            await hold("Escape", 40);
+            await page.evaluate(() => window.__host.release("menu"));
             if (
                 !(await until(
-                    async () => !(await read()).menu && !(await probe()).paused,
+                    async () =>
+                        !(await read()).paused && !(await probe()).paused,
                     2000
                 ))
             )
                 bad(
                     "KEYS_NOT_RESUMED",
-                    "closing the page menu did not resume the game"
+                    "closing the page panel did not resume the game"
                 );
         }
 

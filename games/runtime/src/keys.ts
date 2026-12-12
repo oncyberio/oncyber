@@ -15,12 +15,11 @@ export type KeyBindings = Record<string, KeyBinding>;
 
 /**
  * Keys the page owns, by `KeyboardEvent.code`. A game never binds these.
- * Pressed while the game has focus, they are handed to the page, which
- * opens the world menu or focuses chat. Every other key is the game's.
+ * Enter focuses chat. Escape is reserved for releasing pointer lock.
  */
-export const RESERVED_KEYS: Readonly<Record<string, "menu" | "chat">> =
+export const RESERVED_KEYS: Readonly<Record<string, "unlock" | "chat">> =
     Object.freeze({
-        Escape: "menu",
+        Escape: "unlock",
         Enter: "chat",
         NumpadEnter: "chat",
     });
@@ -45,7 +44,7 @@ export function isPageChord(event: {
         Object.hasOwn(PAGE_CHORDS, event.code)
     );
 }
-export type PageKeyIntent = "menu" | "chat" | "mute";
+export type PageKeyIntent = "chat" | "mute";
 
 /** Messages of this area, after the prefix (`oncyber:game:`, or `<game>:` in older builds). */
 export const KEY_MESSAGES = Object.freeze({
