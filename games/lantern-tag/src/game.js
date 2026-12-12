@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { createKTX2Loader } from "@oncyber/kit-models";
 import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
 import {
+    CAMERA,
     GAMEPAD,
     applyCameraPose,
     arrival,
@@ -600,7 +601,12 @@ export default function createGame(context) {
             forward = way.forward;
             running = true;
         } else if (walking) {
-            turnLook(follow, bridge.touchTurn?.(seconds) ?? 0);
+            const keys = (input.turnLeft ?? 0) - (input.turnRight ?? 0);
+            turnLook(
+                follow,
+                keys * CAMERA.keyTurnRate * seconds +
+                    (bridge.touchTurn?.(seconds) ?? 0)
+            );
             if (deltas.lookX || deltas.lookY)
                 dragLook(follow, deltas.lookX * 100, deltas.lookY * 100);
             if (input.lookX || input.lookY)

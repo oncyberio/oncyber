@@ -97,13 +97,15 @@
                 "touch": "stick-down",
                 "gamepad": ["left-stick-down", "dpad-down"]
             },
+            "turnLeft": { "keyboard": ["ArrowLeft"] },
+            "turnRight": { "keyboard": ["ArrowRight"] },
             "left": {
-                "keyboard": ["KeyA", "ArrowLeft"],
+                "keyboard": ["KeyA"],
                 "touch": "stick-left",
                 "gamepad": ["left-stick-left", "dpad-left"]
             },
             "right": {
-                "keyboard": ["KeyD", "ArrowRight"],
+                "keyboard": ["KeyD"],
                 "touch": "stick-right",
                 "gamepad": ["left-stick-right", "dpad-right"]
             },

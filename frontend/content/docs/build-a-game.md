@@ -100,6 +100,12 @@ Every detail of these steps (the sign-in with no browser or no person,
     pause solo play. Pass `onWear` to `createAvatarKit` to redraw the
     newly posed avatar immediately, without a simulation tick. A dirty
     flag alone waits for the menu to close. See `docs/games/avatar-kit.md`.
+-   Match the lobby on desktop. Bind Left and Right arrows to `turnLeft`
+    and `turnRight`. Turn the camera by `(input.turnLeft - input.turnRight)
+    -   CAMERA.keyTurnRate \* seconds` before walking. A and D strafe.
+        Up and Down arrows share forward and back with W and S. The avatar
+        kit grounds the ready and relaxed idles relative to the avatar root.
+        Place the root at the walking surface.
 -   For phones, declare the four `stick-*` directions and `button:Jump`,
     `button:Run` in `runtime.input`. Keep the starter's `bindDeviceControls`
     and `bridge.touchTurn` for the lobby thumbpad and camera steering.

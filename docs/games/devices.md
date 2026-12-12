@@ -69,6 +69,25 @@ Do not add listeners for `touchstart`, `touchmove`, `touchend`, pointer
 events filtered by `pointerType`, or call `navigator.getGamepads()`. The
 check lists every source line that does (`DEVICE_CODE`).
 
+## Lobby controls on a keyboard
+
+Use separate actions for A and D (strafe) and the Left and Right arrows
+(turn). Up and Down share forward and back with W and S. The starters
+declare `turnLeft` and `turnRight` in `runtime.input`. Older games that
+also bind the horizontal arrows to `left` and `right` need to move those
+keys to the turn actions. Apply the turn before calculating movement.
+
+```js
+const keys = (input.turnLeft ?? 0) - (input.turnRight ?? 0);
+turnLook(
+    follow,
+    keys * CAMERA.keyTurnRate * seconds + (bridge.touchTurn?.(seconds) ?? 0)
+);
+```
+
+The standalone locomotion kit's `readKeys` already returns this angle as
+`turn`. Apply keyboard steering once.
+
 ## Lobby controls on a phone
 
 The runtime and lobby share the thumbpad geometry, tilt and turn curve.

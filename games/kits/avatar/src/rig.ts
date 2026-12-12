@@ -185,6 +185,7 @@ interface Clip {
 interface Rig {
     vrm: VrmLike;
     holder: THREE.Group;
+    floor: ReturnType<typeof idleFloor>;
     scale: number;
     vrm0: boolean;
     bones: Record<string, THREE.Object3D | null>;
@@ -240,6 +241,39 @@ const euler = new THREE.Euler();
 const box = new THREE.Box3();
 const v = new THREE.Vector3();
 const w = new THREE.Vector3();
+
+// Ankle and toe heights vary between models. Measure displacement from
+// the fitted T-pose in holder space, never from world zero or the last
+// rendered frame. Keep the player's root and network position untouched.
+function idleFloor(vrm: VrmLike, holder: THREE.Group) {
+    const base = holder.position.y;
+    const inverse = new THREE.Matrix4().copy(holder.matrixWorld).invert();
+    const anchors: { bone: THREE.Object3D; y: number }[] = [];
+    for (const name of ["leftFoot", "rightFoot", "leftToes", "rightToes"]) {
+        const bone =
+            vrm.humanoid.getRawBoneNode?.(name) ??
+            vrm.humanoid.getNormalizedBoneNode(name);
+        if (!bone) continue;
+        const y = bone.getWorldPosition(v).applyMatrix4(inverse).y;
+        anchors.push({ bone, y });
+    }
+    return (weight: number) => {
+        holder.position.y = base;
+        if (!weight || !anchors.length) return;
+        holder.updateWorldMatrix(true, false);
+        inverse.copy(holder.matrixWorld).invert();
+        let gap = Infinity;
+        for (const { bone, y } of anchors) {
+            const current = bone.getWorldPosition(v).applyMatrix4(inverse).y;
+            gap = Math.min(gap, current - y);
+        }
+        // A custom idle can deliberately raise both feet. Limit the
+        // adjustment to retargeting drift on a standing pose.
+        const offset = gap * holder.scale.y;
+        if (Number.isFinite(offset) && Math.abs(offset) < 0.12)
+            holder.position.y -= weight * offset;
+    };
+}
 
 export function createAvatar(
     options: {
@@ -406,7 +440,7 @@ export function createAvatar(
                 bones[name] = vrm.humanoid.getNormalizedBoneNode(name);
             const hips = bones.hips!;
             const raw = vrm.humanoid.getRawBoneNode?.("hips") ?? hips;
-            const hipsLocal = vrm.scene.worldToLocal(raw.getWorldPosition(v));
+            const hipsY = vrm.scene.worldToLocal(raw.getWorldPosition(v)).y;
             // Leg lengths in the rig's own units, measured on the real bones.
             const worldScale = vrm.scene.getWorldScale(w).y || 1;
             const joint = (name: string) =>
@@ -421,6 +455,7 @@ export function createAvatar(
             rig = {
                 vrm,
                 holder,
+                floor: idleFloor(vrm, holder),
                 scale,
                 bones,
                 vrm0: vrm.meta?.metaVersion === "0",
@@ -428,7 +463,7 @@ export function createAvatar(
                 ref: {
                     x: hips.position.x,
                     z: hips.position.z,
-                    height: Math.abs(hipsLocal.y) || hips.position.y || 1,
+                    height: Math.abs(hipsY) || hips.position.y || 1,
                 },
                 upperLeg: length("leftUpperLeg", "leftLowerLeg"),
                 lowerLeg: length("leftLowerLeg", "leftFoot"),
@@ -504,14 +539,18 @@ export function createAvatar(
             const double = !!motion.air && (motion.jumps ?? 0) >= 2;
             // Older hosts may supply only JUMP. Turn its holder once, then
             // restore it on landing or when the authored clip takes over.
-            if (double && !flip) turnBase ??= r.holder.position.y;
+            if (double && !flip && turnBase === null) {
+                r.floor(0);
+                turnBase = r.holder.position.y;
+            }
             if (turnBase !== null) {
                 const active = double && !flip;
                 turn(r.holder, active ? motion : {}, seconds, turnBase);
                 if (!active) turnBase = null;
             }
             const speed = motion.speed ?? 0;
-            let top = 0;
+            let top = 0,
+                idleWeight = 0;
             for (const [name, clip] of r.clips) {
                 const target = want[name] ?? 0;
                 if (!target && !clip.weight) continue;
@@ -523,6 +562,7 @@ export function createAvatar(
                     ? target
                     : approach(clip.weight, target, timed ? 14 : 9, seconds);
                 if (clip.weight < 0.0001 && !target) clip.weight = 0;
+                if (name.startsWith("IDLE")) idleWeight += clip.weight;
                 const action = clip.action;
                 action.enabled = clip.weight > 0;
                 action.setEffectiveWeight(clip.weight);
@@ -551,9 +591,16 @@ export function createAvatar(
             if (!r.clips.size) r.bones.hips?.position.copy(r.hipsRest);
             if (crouch > 0) applyCrouch(r, crouch);
             r.vrm.update(seconds);
+            if (turnBase === null)
+                r.floor(
+                    motion.air || crouch
+                        ? 0
+                        : THREE.MathUtils.smoothstep(idleWeight, 0.65, 1)
+                );
         },
         rest() {
             if (!rig) return;
+            rig.floor(0);
             for (const bone of Object.values(rig.bones))
                 bone?.quaternion.identity();
             rig.bones.hips?.position.copy(rig.hipsRest);

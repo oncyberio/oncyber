@@ -717,3 +717,32 @@ test("a legacy set still uses its original idle, gait and jump", async () => {
     assert.equal(avatar.playing, "JUMP");
     avatar.dispose();
 });
+
+test("ready, both long idles and their blends keep the shoes on the fitted floor", async () => {
+    for (const [phase, relaxed] of [
+        [0, "IDLE"],
+        [0.62, "IDLE_ONCYBER"],
+    ]) {
+        const avatar = createAvatar({ height: 1.75, phase });
+        avatar.root.position.set(4, 8.75, 3);
+        avatar.root.rotation.y = 1.4;
+        avatar.addClips(locomotion);
+        avatar.attach(await loadVRM(bytes()));
+        const origin = avatar.root.position.clone();
+        const base = avatar.holder.position.y;
+        const bounds = new THREE.Box3();
+        for (let step = 0; step < 120; step++) {
+            avatar.drive(0.1);
+            avatar.root.updateMatrixWorld(true);
+            const gap =
+                bounds.setFromObject(avatar.vrm.scene, true).min.y - origin.y;
+            assert.ok(Math.abs(gap) < 0.009, `${avatar.playing} gap ${gap}`);
+            assert.deepEqual(avatar.root.position, origin);
+        }
+        assert.equal(avatar.playing, relaxed);
+        avatar.motion = { air: true, jumps: 1, vy: 4 };
+        avatar.drive(1 / 60);
+        assert.equal(avatar.holder.position.y, base);
+        avatar.dispose();
+    }
+});

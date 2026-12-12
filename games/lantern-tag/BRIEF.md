@@ -44,7 +44,7 @@ courtyard where the visitor stands. game.json says "arrival" is walkable.
 
 ## Devices
 
-Desktop, phone and gamepad. Walk: W A S D or the arrows, the touch stick,
+Desktop, phone and gamepad. Use Left and Right to turn. Walk with W A S D, Up and Down, the touch stick,
 the left stick or the d-pad. Start, pick and confirm ("interact"): E or J,
 the Go button, X. Jump: Space, the Jump button, A. Run: Shift, the Run
 button, the right trigger or a left stick press. Back out of the menu:

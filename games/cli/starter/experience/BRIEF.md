@@ -31,7 +31,7 @@ game.json says "arrival" is walkable.
 
 ## Devices
 
-Desktop, phone and gamepad. Walk: W A S D or the arrows, the touch stick,
+Desktop, phone and gamepad. Use Left and Right to turn. Walk with W A S D, Up and Down, the touch stick,
 the left stick. Jump: Space, the Jump button, A. Run: Shift, the Run
 button, the right trigger. Look: drag, or the right stick. Interact (E, Go,
 X) only steps past the title card. A second jump before landing flips.

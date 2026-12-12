@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { createModelLoader } from "@oncyber/kit-models";
 import { createAvatarKit, loadVRM, poseCode } from "@oncyber/avatar-kit";
 import {
+    CAMERA,
     GAMEPAD,
     applyCameraPose,
     arrival,
@@ -306,7 +307,12 @@ export default function createGame(context) {
             forward = 0,
             running = false;
         if (walking) {
-            turnLook(follow, bridge.touchTurn?.(seconds) ?? 0);
+            const keys = (input.turnLeft ?? 0) - (input.turnRight ?? 0);
+            turnLook(
+                follow,
+                keys * CAMERA.keyTurnRate * seconds +
+                    (bridge.touchTurn?.(seconds) ?? 0)
+            );
             if (deltas.lookX || deltas.lookY)
                 dragLook(follow, deltas.lookX * 100, deltas.lookY * 100);
             if (input.lookX || input.lookY)
