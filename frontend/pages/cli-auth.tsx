@@ -180,7 +180,7 @@ export default function CliAuth() {
             <Screen
                 eyebrow="oncyber login"
                 title="Approved. You can close this tab."
-                lead="Your terminal or coding agent signs in by itself now; nothing to paste. Only if it asks you for a code, give it this one: it works once, in the next five minutes."
+                lead="Your terminal or coding agent signs in by itself now; nothing to paste. Only if it asks you for a code, give it this one: it works once, until this time tomorrow, and only in the terminal that made this link."
             >
                 <Command data-cli-code>{code}</Command>
                 <Actions>

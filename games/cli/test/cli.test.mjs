@@ -272,7 +272,7 @@ test("login <code> finishes a sign-in like login --code <code>", async () => {
         assert.equal(wrong.code, 1);
         assert.equal(
             wrong.error,
-            "the site did not take that code: it is mistyped, already used, or older than five minutes. Open the same link again for a fresh code (the link is good for a day), or start over: `npx oncyber login --code` prints a new link"
+            "the site did not take that code: it is mistyped, already used, or more than a day old. Open the same link again for a fresh code (the link is good for a day), or start over: `npx oncyber login --code` prints a new link"
         );
     } finally {
         await standin.close();

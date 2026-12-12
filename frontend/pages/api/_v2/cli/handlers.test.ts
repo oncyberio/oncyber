@@ -45,7 +45,7 @@ jest.mock("@utils/firebaseAdmin", () => ({
 }));
 
 import jwt from "jsonwebtoken";
-import { authorize, CODE_TTL_MS } from "./authorize";
+import { authorize, APPROVAL_TTL_MS, CODE_TTL_MS } from "./authorize";
 import { exchange } from "./exchange";
 import { claim } from "./claim";
 
@@ -88,17 +88,31 @@ describe("signing a terminal in", () => {
         await expect(trade({ code, verifier })).rejects.toThrow(/already-used/);
     });
 
-    test("a code does not last", async () => {
-        const verifier = secret();
-        const { code } = await mint("acc-1", {
-            challenge: challengeOf(verifier),
-        });
+    const aged = (code: string, age: number) => {
         const path = `cliAuthCodes/${code}`;
         mockDocs.set(path, {
             ...mockDocs.get(path),
-            createdAt: Date.now() - CODE_TTL_MS - 1,
+            createdAt: Date.now() - age,
         });
-        await expect(trade({ code, verifier })).rejects.toThrow(/expired/);
+    };
+
+    test("a code from a redirect does not last", async () => {
+        const { code } = await mint("acc-1");
+        aged(code, CODE_TTL_MS + 1);
+        await expect(trade({ code })).rejects.toThrow(/expired/);
+    });
+
+    test("a code made for one terminal waits a day for it, no longer", async () => {
+        const verifier = secret();
+        const challenge = challengeOf(verifier);
+        const { code } = await mint("acc-1", { challenge });
+        aged(code, 6 * 60 * 60 * 1000);
+        expect((await trade({ code, verifier })).userId).toBe("acc-1");
+        const late = await mint("acc-1", { challenge });
+        aged(late.code, APPROVAL_TTL_MS + 1);
+        await expect(trade({ code: late.code, verifier })).rejects.toThrow(
+            /expired/
+        );
     });
 });
 
@@ -117,6 +131,29 @@ describe("a sign-in by link, finished without the code", () => {
             user: "acc-1",
         });
         expect(await ask(verifier)).toEqual({ pending: true });
+    });
+
+    test("an approval given while the terminal was not asking is still there hours later", async () => {
+        const verifier = secret();
+        await mint("acc-1", { challenge: challengeOf(verifier) });
+        const [path] = [...mockDocs.keys()];
+        mockDocs.set(path, {
+            ...mockDocs.get(path),
+            createdAt: Date.now() - 6 * 60 * 60 * 1000,
+        });
+        expect(await ask(verifier)).toMatchObject({
+            pending: false,
+            userId: "acc-1",
+        });
+        // A day on, it is gone.
+        const other = secret();
+        await mint("acc-1", { challenge: challengeOf(other) });
+        const [late] = [...mockDocs.keys()].filter((key) => key !== path);
+        mockDocs.set(late, {
+            ...mockDocs.get(late),
+            createdAt: Date.now() - APPROVAL_TTL_MS - 1,
+        });
+        expect(await ask(other)).toEqual({ pending: true });
     });
 
     test("a link approved by a second account is refused, and never claimed", async () => {

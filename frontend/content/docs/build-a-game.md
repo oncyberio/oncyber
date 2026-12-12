@@ -80,7 +80,7 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    (`--wait <seconds>` for longer, up to an hour, when your shell allows
    it); "not approved yet" and exit code 3 mean only that the wait ran
    out, so run the same command again and it picks the same link back
-   up. Where no browser can be opened (a cloud machine, SSH, CI) the
+   up, with an approval given in between (it waits a day too). Where no browser can be opened (a cloud machine, SSH, CI) the
    first run prints the link and returns at once; the command it names
    (`npx oncyber login --code`) then waits the same way. With no person
    to approve (CI), set `ONCYBER_SESSION_TOKEN` to a session token of

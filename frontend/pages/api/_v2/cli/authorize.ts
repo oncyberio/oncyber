@@ -33,6 +33,20 @@ import { CHALLENGE } from "@features/cli-auth/request";
 
 const CODE_TTL_MS = 5 * 60 * 1000;
 
+/**
+ * An approval made for one terminal (a code with a challenge) waits as
+ * long as the link that asked for it. The person may click Authorize on
+ * their phone while the terminal is not asking: an agent's run ended, a
+ * laptop slept. It is worth nothing without the terminal's secret, so
+ * waiting costs nothing; five minutes lost the approval and had the
+ * person click twice.
+ */
+const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** How long a stored code can still be taken. */
+const codeLife = (data: { challenge?: string }) =>
+    data?.challenge ? APPROVAL_TTL_MS : CODE_TTL_MS;
+
 export const authorize = proc({
     auth: true,
     cors: true,
@@ -77,4 +91,4 @@ export const authorize = proc({
  */
 export default NoApi;
 
-export { CODE_TTL_MS };
+export { CODE_TTL_MS, APPROVAL_TTL_MS, codeLife };

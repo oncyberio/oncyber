@@ -389,7 +389,7 @@ export const challengeOf = (verifier) =>
 
 /**
  * How long a printed link can wait for its person: an agent may hand it
- * over and hear back hours later. The code itself lasts five minutes.
+ * over and hear back hours later. The approval waits as long on the site.
  */
 export const PENDING_LOGIN_MS = 24 * 60 * 60 * 1000;
 
@@ -478,7 +478,7 @@ export async function finishCodeLogin({
         if (!/invalid|already.used|expired/i.test(String(error?.message)))
             throw error;
         throw new Error(
-            `the site did not take that code: it is mistyped, already used, or older than five minutes. Open the same link again for a fresh code (the link is good for a day), or start over: \`${again} --code\` prints a new link`
+            `the site did not take that code: it is mistyped, already used, or more than a day old. Open the same link again for a fresh code (the link is good for a day), or start over: \`${again} --code\` prints a new link`
         );
     }
     const { token, userId } = answer ?? {};

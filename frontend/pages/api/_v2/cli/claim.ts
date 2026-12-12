@@ -3,7 +3,7 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { proc, NoApi } from "@utils/rpc/server";
 import { db } from "@utils/firebaseAdmin";
-import { CODE_TTL_MS } from "./authorize";
+import { codeLife } from "./authorize";
 
 /**
  * A sign-in by link, finished without carrying the code back. A terminal
@@ -14,6 +14,8 @@ import { CODE_TTL_MS } from "./authorize";
  * session. Nobody else can: the secret never left the terminal.
  *
  * `pending` while the person has not approved yet; the terminal asks again.
+ * The approval waits a day for it (`APPROVAL_TTL_MS`), so the terminal need
+ * not be asking at the moment of the click.
  */
 export const claim = proc({
     auth: false,
@@ -37,7 +39,7 @@ export const claim = proc({
         const now = Date.now();
         const fresh = found.docs.filter((doc) => {
             const data = doc.data();
-            return !data.used && now - data.createdAt <= CODE_TTL_MS;
+            return !data.used && now - data.createdAt <= codeLife(data);
         });
         // Approved from two accounts: someone else saw the link and got
         // there first. Signing the terminal into either could put the

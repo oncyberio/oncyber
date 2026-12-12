@@ -102,7 +102,9 @@ verifier that never left this machine (`pages/api/_v2/cli/authorize.ts`,
 `claim.ts`). One run waits 100 seconds (300 for a person at a terminal,
 `--wait <seconds>` for longer) and exits 3 when the wait runs out; run
 again, it picks the same link back up from
-`~/.oncyber/pending-login.json`. The token is saved to
+`~/.oncyber/pending-login.json`. An approval made for a link waits a day
+on the site too (`APPROVAL_TTL_MS`), so the command need not be running
+when the person clicks. The token is saved to
 `~/.oncyber/credentials.json` with mode 600, one per site, and is only
 ever sent to the site it is for.
 

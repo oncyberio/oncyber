@@ -3,7 +3,7 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { proc, NoApi } from "@utils/rpc/server";
 import { db } from "@utils/firebaseAdmin";
-import { CODE_TTL_MS } from "./authorize";
+import { codeLife } from "./authorize";
 
 /**
  * The CLI side of the exchange in authorize.ts's flow. Deliberately
@@ -42,7 +42,7 @@ export const exchange = proc({
                 throw new Error("Invalid or already-used code");
             }
 
-            if (Date.now() - data.createdAt > CODE_TTL_MS) {
+            if (Date.now() - data.createdAt > codeLife(data)) {
                 throw new Error("Code expired — run the login command again");
             }
 
