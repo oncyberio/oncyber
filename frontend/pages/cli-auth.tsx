@@ -4,8 +4,7 @@ import { useRouter } from "next/router";
 import styled from "styled-components";
 import { UserContext } from "@components/context/UserContext";
 import { AuthServerSidePropsLite } from "@utils/authServerSideProps";
-import ProviderButtons from "@components/modals/SignupProvider/ProviderButtons";
-import { ProviderButtonsWrapper } from "@components/modals/SignupProvider/ProviderButtonsWrapper";
+import ConnectWallet from "@ui/components/ConnectWallet";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
 import Icon from "@features/landing-carousel/components/Icon";
 import { experienceControl } from "@features/content-host/experienceChrome";
@@ -192,20 +191,18 @@ export default function CliAuth() {
             </Screen>
         );
     } else if (!signedIn) {
+        // The site's own sign-in sheet, as it is everywhere else, standing
+        // on the page with no dialog around it.
         screen = (
-            <Screen
-                eyebrow="oncyber login"
-                title="Sign in to connect your terminal."
-                lead="Use the account you build with. Next you'll see what the terminal can do before you allow it."
-            >
-                <Panel className="providers">
-                    <ProviderButtonsWrapper
-                        onConnect={async () => router.reload()}
-                    >
-                        <ProviderButtons isDarkTheme hideHeader />
-                    </ProviderButtonsWrapper>
-                </Panel>
-            </Screen>
+            <SignInCard data-cli-sign-in>
+                <ConnectWallet
+                    customModalWrapper
+                    toggle={() => {}}
+                    header="Sign in to connect your terminal"
+                    lead="Use the account you build with. Next you'll see what the terminal can do before you allow it."
+                    callbackAfterAuth={() => router.reload()}
+                />
+            </SignInCard>
         );
     } else {
         screen = (
@@ -452,22 +449,21 @@ const Page = styled.div`
         font-size: 14px;
         line-height: 1.55;
     }
-    .providers {
-        margin: 28px auto 0;
-        padding: 24px;
-        text-align: left;
-    }
-    /* The buttons keep the gap they have under a dialog's header; here
-       the panel's padding is the edge. */
-    .providers .provider-buttons_main > :first-child {
-        margin-top: 0;
-    }
     @media (max-width: 480px) {
         .access li {
             grid-template-columns: 1fr;
             gap: 4px;
         }
     }
+`;
+
+/** The sign-in sheet's paper, as the dialog draws it over any page. */
+const SignInCard = styled.div`
+    width: min(100%, 440px);
+    margin: clamp(24px, 6vh, 64px) auto 0;
+    border-radius: ${base.radius.panel}px;
+    background: ${base.color.paper};
+    color: ${base.color.paperInk};
 `;
 
 const Panel = styled.div`
