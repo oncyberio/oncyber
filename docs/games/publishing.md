@@ -104,7 +104,9 @@ verifier that never left this machine (`pages/api/_v2/cli/authorize.ts`,
 again, it picks the same link back up from
 `~/.oncyber/pending-login.json`. An approval made for a link waits a day
 on the site too (`APPROVAL_TTL_MS`), so the command need not be running
-when the person clicks. The token is saved to
+when the person clicks. On a machine whose saved login the site still
+takes, `oncyber login` says "Already signed in" and starts nothing;
+`oncyber logout` first, to sign in as someone else. The token is saved to
 `~/.oncyber/credentials.json` with mode 600, one per site, and is only
 ever sent to the site it is for.
 

@@ -31,10 +31,11 @@ starter) is your own `<file>`, and `games/runtime/`, `games/kits/` and
 
 The `oncyber` command (npm package `oncyber`, Node 22.18 or newer) makes,
 checks, publishes and live-edits an experience on your machine or in a
-cloud sandbox. Run every command in the experience's folder, as written:
+cloud sandbox. This page needs oncyber 0.2.1 or newer, which `@latest`
+gets. Run the first command in the folder the project goes in, and every
+later one in the project's own folder, as written:
 
 ```sh
-npx oncyber --version               # needs oncyber 0.2.1 or newer
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
@@ -62,7 +63,8 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    person to click Authorize. Always give them that link: it works on
    any device and for a day. "Not approved yet" and exit code 3 mean
    only that the wait ran out: run the same command again, it picks up
-   the same link and an approval given in between. Then
+   the same link and an approval given in between. On a machine that is
+   already signed in it says so and asks nothing. Then
    `npx oncyber publish` prints the link, `https://oncyber.io/games/<id>`.
    A new experience is a **draft**: it runs at its link and shows under
    the owner's "My games"; nobody else is shown it.

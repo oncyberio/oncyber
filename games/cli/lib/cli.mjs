@@ -12,6 +12,7 @@ import {
     usageHint,
 } from "./args.mjs";
 import {
+    savedLogin,
     chosenSite,
     credentialsPath,
     finishCodeLogin,
@@ -83,6 +84,14 @@ const siteFlagText = (context) => {
 };
 
 /** How to sign in to the site this run talks to. */
+/** An id as a title: "sky-hoop" is "Sky Hoop". */
+const titleOf = (id) =>
+    String(id)
+        .split("-")
+        .filter(Boolean)
+        .map((word) => word[0].toUpperCase() + word.slice(1))
+        .join(" ");
+
 const loginCommand = (context) => `npx oncyber login${siteFlagText(context)}`;
 
 const site = (context) => {
@@ -141,7 +150,8 @@ const commands = {
         const { files } = createStarter({
             target,
             id,
-            name: typeof flags.name === "string" ? flags.name : id,
+            // With no name given, the id as a title: "sky-hoop" is Sky Hoop.
+            name: typeof flags.name === "string" ? flags.name : titleOf(id),
             site,
             experience: flags.experience === true,
         });
@@ -260,6 +270,32 @@ The game's package.json names the site these talk to ("oncyber": { "site":
                 await finishCodeLogin({ site, code, rpc: anonymous, again })
             );
             return;
+        }
+        // Already signed in, and the site still takes it: nothing for the
+        // person to approve. An agent told to "sign in once" runs this on
+        // a machine that already is.
+        const saved = savedLogin(site);
+        if (saved) {
+            const still = await createSite({
+                baseUrl: site,
+                token: saved.token,
+            })
+                .rpc("gamePublish", "mine")
+                .then(
+                    () => true,
+                    () => false
+                );
+            if (still) {
+                console.log(
+                    `Already signed in to ${site} as ${
+                        saved.userId
+                    }: nothing to approve. For another account, \`${again.replace(
+                        " login",
+                        " logout"
+                    )}\` first.`
+                );
+                return;
+            }
         }
         // A site from before signing in by link answers `claim` this way.
         // (site.mjs words an unknown method as "does not take games").

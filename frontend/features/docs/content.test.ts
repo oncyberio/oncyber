@@ -104,7 +104,13 @@ describe("a site that is not oncyber.io", () => {
 
     it("is named to the agent, so it publishes there", () => {
         const text = llmsText(ORIGIN, [], PREVIEW);
-        expect(text).toContain(`npx oncyber@latest new <id> --site ${PREVIEW}`);
+        // One form of the command everywhere it is shown: name and site.
+        const shown = text.match(/npx oncyber@latest new <id>[^`]*/g) ?? [];
+        expect(shown.length).toBeGreaterThan(1);
+        for (const command of shown)
+            expect(command).toBe(
+                `npx oncyber@latest new <id> --name "Its Name" --site ${PREVIEW}`
+            );
         expect(text).toContain(`"oncyber": { "site": "${PREVIEW}" }`);
         expect(text.indexOf(`--site ${PREVIEW}`)).toBeLessThan(
             text.indexOf("## Product")

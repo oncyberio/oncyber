@@ -266,6 +266,10 @@ test("login <code> finishes a sign-in like login --code <code>", async () => {
             new RegExp(`^Signed in to ${standin.url} as account-1\\.`)
         );
         assert.deepEqual(savedSites(), [standin.url]);
+        // Signed in now, so another sign-in starts after a logout.
+        const already = await run(["login", "--code"], { cwd: game });
+        assert.match(already.text, /^Already signed in to .* as account-1/);
+        await run(["logout"], { cwd: game });
         // A code the site does not know: what to do, not the site's raw words.
         await run(["login", "--code"], { cwd: game });
         const wrong = await run(["login", "--code", "nope"], { cwd: game });
@@ -609,6 +613,17 @@ test("plain login opens the one link, good on any device, and finishes when it i
         assert.match(done.text, /Waiting for the approval, 100 s at most/);
         assert.match(done.text, /Signed in to .* as acc-7/);
         assert.ok(savedSites().includes(site));
+        // Run again on a machine that is signed in: no link, no browser,
+        // nothing for the person to approve.
+        const again = await run(["login", "--site", site], {
+            env: withBrowser,
+            open: (url) => opened.push(url),
+        });
+        assert.equal(again.code, 0, again.error);
+        assert.match(again.text, /Already signed in to .* as acc-7/);
+        assert.match(again.text, /npx oncyber logout --site /);
+        assert.equal(opened.length, 1);
+        assert.equal(state.calls.at(-1), "mine");
     } finally {
         server.close();
     }

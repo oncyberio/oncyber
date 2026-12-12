@@ -147,7 +147,7 @@ export function siteNote(site: string) {
     return [
         `This site is ${site}, not oncyber.io, and the \`oncyber\` command`,
         "talks to oncyber.io unless told otherwise. Publish here, not there:",
-        `make a new project with \`npx oncyber@latest new <id> --site ${site}\``,
+        `make a new project with \`npx oncyber@latest new <id> --name "Its Name" --site ${site}\``,
         "(that writes the site into its `package.json`, so the commands run",
         "from its folder need no flag). For a project that already exists,",
         `put \`"oncyber": { "site": "${site}" }\` in its \`package.json\`, or`,
@@ -214,8 +214,10 @@ export function llmsText(
         'approved yet", run it again: it waits on the same link. A three.js',
         "project they already",
         'made: follow the guide\'s "Bring an experience you already made". From',
-        "an empty folder: `npx oncyber@latest new <id>` (add `--experience`",
-        "for a place, not a game), `cd <id> && npm install`, `npm install",
+        `an empty folder: \`npx oncyber@latest new <id> --name "Its Name"${
+            site ? ` --site ${site}` : ""
+        }\``,
+        "(add `--experience` for a place, not a game), `cd <id> && npm install`, `npm install",
         "--save-dev playwright`, `npx oncyber check` (1 to 3 minutes: give it",
         "a long timeout), `npx oncyber login`, `npx oncyber publish` (prints",
         "the link visitors open).",
