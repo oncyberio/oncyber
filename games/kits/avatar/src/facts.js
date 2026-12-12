@@ -15,6 +15,8 @@
  * @property {boolean} avatarFacingCamera
  * @property {boolean} avatarHandsEmpty
  * @property {number} avatarTalking Players showing the talking indicator.
+ * @property {string} [avatarPlaying] The dominant clip on the local body.
+ * @property {string[]} [avatarClips] Locomotion clips available on the local body.
  * @property {string} avatarEmote The visitor's current emote, or "".
  * @property {number} avatarSelfChanges Times the visitor's avatar was swapped in place for another (the page's `avatar` message).
  * @property {"page" | "game" | "none"} avatarMotion Where the avatars' walk, run and jump clips came from: the page (the lobby's own), the game's stand-ins, or nowhere.

@@ -25,9 +25,9 @@ page.on("revealed", () => kit.arrival.enter()); // the page's `entered`: stand u
 kit.update(seconds, camera); // every frame
 ```
 
--   Others see you move because the host sends your pose to the page each
-    frame: `page.pose(kit.pose(position, heading))` (in the starter,
-    `bridge.pose` in `src/host.js`); `page.on("peers")` brings theirs.
+-   The host sends `page.pose(kit.pose(position, heading))` through
+    `bridge.pose` in the starter. The experience sends positions at 10 Hz
+    and motion changes immediately. `page.on("peers")` brings the others.
 -   `oncyber dev` and the check have no account, so they draw stand-ins,
     not real avatars. Real ones show on the published game's page
     (`<site>/games/<id>`, or a live draft there).
@@ -67,10 +67,36 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
 ### Animations
 
 -   The kit plays idle, walk, run, jump, the double jump, the fall and
-    wave on any Oncyber avatar. Feed it what the walker knows:
-    `kit.self.motion = { speed, air, jumps: walker.state.jumpCount, vy }`.
-    Sits and emotes blend in and out of the pose; never stop the mixer
+    wave on any Oncyber avatar. Import `avatarMotion` from
+    `@oncyber/kit-locomotion` and assign
+    `kit.self.motion = avatarMotion(walker.shown, walker.speed())` before
+    `kit.update` and `kit.pose`. With custom physics supply
+    `{ speed, air, jumps, vy }`, counting launches since the last landing.
+    A single airborne flag cannot identify a second launch.
+    Sits and emotes blend in and out of the pose. Keep the mixer running
     (`stopAllAction` drops the body to its T-pose for a frame).
+-   The full set starts in the lobby's ready idle, `IDLE_CC0`. After 4–6
+    seconds of grounded rest the avatar eases into `IDLE` or
+    `IDLE_ONCYBER` over 0.85 seconds. A walk, jump, crouch or emote
+    resets the wait. Each avatar has its own phase. Rigs with finger bones
+    also play the hand poses. Pass speed in lobby metres per second for
+    blended `WALK`, `RUN` and `SPRINT` and the corresponding launch and
+    landing clips. The kit plays a roll on a moving double-jump landing
+    with a measured descent faster than 7 m/s. Older sets retain their
+    original idle, walk, run and jump.
+-   `kit.inspect().avatarClips` lists available locomotion clips and
+    `avatarPlaying` reports the dominant clip. Check these on the worn VRM.
+    `avatarMotion: "page"` identifies the source alone. Refresh the SDK
+    and check the host's set if a variant is missing.
+-   The host maps the lobby's `JUMP_DOUBLE` to `DOUBLE_JUMP`. On the
+    second launch the kit plays it once, then falls if still airborne.
+    The room pose uses `a: 3` for jump, `a: 5` for double jump and `a: 6`
+    for fall. Send `kit.pose` at each change, including while the local
+    body is hidden in first person. Use `kit.setPeers` for other players.
+    A stand-in or older rig missing the clip gets a procedural turn.
+    For your own stand-in create `const turn = createJumpTurn(height)`
+    once per body and call `turn(model, kit.self.motion, seconds)` each
+    frame on a feet-anchored model inside the player's heading group.
 -   **The clips are the lobby's own, and the page hands them over.** They
     are Oncyber's files, made by Oncyber, and a game made with these kits
     may play them. A game carries no copy: it asks its page (`motion`), and

@@ -62,7 +62,7 @@ within a second, and the game swaps to it.
 The page says what arrived and how it went in two parts, both the
 developer's own and seen by nobody else:
 
--   **A chip** on the Credits row (bottom right beside Credits; on a phone,
+-   **A chip** at the bottom right (on a phone,
     under the header at the left) always says which draft runs: "Live:
     waiting for a draft", "Draft 4 arriving", "Draft 4 is live (86 ms)" or
     "Draft 4 was rolled back: the last good one runs".

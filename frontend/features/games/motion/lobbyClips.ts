@@ -30,12 +30,25 @@ export const LOBBY_MOTION_FILES = {
 /** The avatar kit's name for each locomotion clip, and the lobby's. */
 export const KIT_LOCOMOTION = {
     IDLE: "IDLE",
+    IDLE_CC0: "IDLE_CC0",
+    IDLE_ONCYBER: "IDLE_ONCYBER",
     WALK: "WALK",
     RUN: "RUN",
+    SPRINT: "SPRINT",
     JUMP: "JUMP_IDLE",
     // The second jump, in the air, as the lobby does it.
     DOUBLE_JUMP: "JUMP_DOUBLE",
     FALL: "FALLING",
+    JUMP_WALKING: "JUMP_WALKING",
+    JUMP_RUNNING: "JUMP_RUNNING",
+    JUMP_SPRINTING: "JUMP_SPRINTING",
+    DROP_IDLE: "DROP_IDLE",
+    DROP_WALKING: "DROP_WALKING",
+    DROP_RUNNING: "DROP_RUNNING",
+    DROP_SPRINTING: "DROP_SPRINTING",
+    DROP_WALKING_ROLL: "DROP_WALKING_ROLL",
+    DROP_RUNNING_ROLL: "DROP_RUNNING_ROLL",
+    DROP_SPRINTING_ROLL: "DROP_SPRINTING_ROLL",
 } as const;
 
 export interface LobbyClip {

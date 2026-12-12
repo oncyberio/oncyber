@@ -15,6 +15,8 @@
 //            picker sends), and the game wears it in place. The check's
 //            page also answers a game's `avatar-picker` request with that
 //            avatar, as if the visitor had picked it at once.
+//   walk     in a walkable world, test the declared camera switch and the
+//            jump poses the game actually sends other players.
 //
 // A game opts out of either in game.json, with a reason (see readAvatarRule).
 // The harness answers in the form the game greeted in (docs/games/contract.md):
@@ -33,6 +35,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GAME_MESSAGE_PREFIX } from "../../games/runtime/src/contract.ts";
+import { LOCOMOTION } from "../../games/kits/avatar/src/motion.ts";
 import {
     arrivalProblems,
     changeProblems,
@@ -116,7 +119,14 @@ addEventListener("message", (event) => {
         state.pickerAsked++;
         post("avatar", chosen);
     }
-    if (kind === "pose" && [event.data.x, event.data.y, event.data.z, event.data.h].every(Number.isFinite)) state.pose = event.data;
+    if (kind === "pose" && [event.data.x, event.data.y, event.data.z, event.data.h].every(Number.isFinite)) {
+        state.pose = event.data;
+        // Keep transitions even when a slow browser skips several poses
+        // between driver polls. Only record during the two key presses.
+        const trial = state.jump;
+        if (trial && trial.length < 32 && trial.at(-1) !== event.data.a)
+            trial.push(event.data.a);
+    }
 });
 // The party's room: this visitor's id, and the other player ten times a
 // second, standing beside wherever the game says the visitor is.
@@ -182,6 +192,168 @@ export function serve(id, out) {
     );
 }
 
+// A match may bind these keys to unrelated actions. A world with custom
+// locomotion can explicitly request the same jump check as the lobby.
+export function walkingKeys(manifest) {
+    if (manifest.format !== "world" || manifest.arrival?.walkable !== true)
+        return {};
+    const keyboard = (action) => {
+        const keys = manifest.runtime?.input?.[action]?.keyboard;
+        return Array.isArray(keys) ? keys[0] : keys;
+    };
+    const keys = {};
+    if (keyboard("camera")) keys.camera = keyboard("camera");
+    if (
+        keyboard("jump") &&
+        (manifest.avatars?.doubleJump === true ||
+            (manifest.locomotion === "lobby" &&
+                manifest.avatars?.motion !== "own"))
+    )
+        keys.jump = keyboard("jump");
+    return keys;
+}
+
+// 3 = jump, 6 = falling fast. 5 must follow the second press, before
+// landing. A game that sends 5 for the first jump should fail too.
+export function sentDoubleJump(poses, second) {
+    const first = poses.indexOf(3);
+    const flip = poses.indexOf(5);
+    return (
+        first >= 0 &&
+        first < second &&
+        flip >= second &&
+        poses.slice(first, flip).every((a) => a === 3 || a === 6)
+    );
+}
+
+// Compare the kit's actual rig to this check page's pack. Old pages and
+// stand-ins may have fewer clips. Older kits do not report the two fields.
+export function idleProblems(manifest, { entered, motion }, offered) {
+    if (
+        manifest.format !== "world" ||
+        manifest.arrival?.walkable !== true ||
+        manifest.locomotion !== "lobby" ||
+        manifest.avatars?.motion === "own"
+    )
+        return [];
+    const standing = (f) =>
+        f?.avatarArrival === "standing" &&
+        f.avatarSelf === "vrm" &&
+        f.avatarMotion === "page" &&
+        !f.avatarEmote &&
+        !f.seated &&
+        !f.crouched &&
+        (f.poseCode ?? 0) === 0 &&
+        typeof f.avatarPlaying === "string" &&
+        Array.isArray(f.avatarClips);
+    const first = standing(entered) ? entered : null;
+    const latest = standing(motion) ? motion : first;
+    if (!latest) return [];
+    if (!offered) {
+        const file = join(root, "games/kits/avatar/motion/locomotion.json");
+        if (!existsSync(file)) return [];
+        offered = Object.keys(JSON.parse(readFileSync(file, "utf8")));
+    }
+    const missing = LOCOMOTION.filter(
+        (name) =>
+            name !== "WAVING" &&
+            offered.includes(name) &&
+            !latest.avatarClips.includes(name)
+    );
+    const problems = [];
+    if (missing.length)
+        problems.push(
+            `the standing avatar is missing lobby clips: ${missing.join(", ")}`
+        );
+    // The first frame after the crouch uses the ready idle. By the time
+    // peers load, several seconds may have passed and the rig can relax.
+    const idle = ["IDLE_CC0", "IDLE", "IDLE_ONCYBER"].filter((name) =>
+        offered.includes(name)
+    );
+    if (first && idle[0] === "IDLE_CC0" && first.avatarPlaying !== idle[0])
+        problems.push(
+            `the first standing idle should be IDLE_CC0, got ${
+                first.avatarPlaying || "no clip"
+            }`
+        );
+    else if (idle.length && !idle.includes(latest.avatarPlaying))
+        problems.push(
+            `expected a standing idle, got ${latest.avatarPlaying || "no clip"}`
+        );
+    return problems;
+}
+
+async function checkWalking(page, keys, until, facts, findings) {
+    await page.focus("#game");
+    if (keys.camera) {
+        const view = () =>
+            page.evaluate(async () => (await window.__ask())?.walkingCamera);
+        const before = await view();
+        const after = before === "follow" ? "first-person" : "follow";
+        const views = [before];
+        for (const wanted of [after, before]) {
+            await page.keyboard.press(keys.camera);
+            const actual = await until(
+                async () => ((await view()) === wanted ? wanted : null),
+                8000
+            );
+            views.push(actual);
+            if (!actual) break;
+        }
+        facts.camera = { key: keys.camera, views };
+        if (
+            !["follow", "first-person"].includes(before) ||
+            views[1] !== after ||
+            views[2] !== before
+        )
+            findings.push({
+                code: "AVATAR_CAMERA",
+                message: `${keys.camera} must switch inspect().walkingCamera between "follow" and "first-person" and back`,
+            });
+    }
+    if (keys.jump) {
+        await page.evaluate(() => {
+            window.__avatars.jump = [];
+        });
+        // Wait for a real launch, then let the game consume the key-up
+        // before the second press. No fixed delay tied to the GPU speed.
+        await page.keyboard.down(keys.jump);
+        await page
+            .waitForFunction(() => window.__avatars.jump.includes(3), null, {
+                timeout: 8000,
+            })
+            .catch((error) => {
+                if (error.name !== "TimeoutError") throw error;
+            });
+        await page.keyboard.up(keys.jump);
+        const second = await page.evaluate(
+            () =>
+                new Promise((done) =>
+                    requestAnimationFrame(() =>
+                        requestAnimationFrame(() =>
+                            done(window.__avatars.jump.length)
+                        )
+                    )
+                )
+        );
+        await page.keyboard.press(keys.jump);
+        const trial = () => page.evaluate(() => window.__avatars.jump);
+        const poses =
+            (await until(async () => {
+                const codes = await trial();
+                return codes.includes(5) || codes.includes(0, second)
+                    ? codes
+                    : null;
+            }, 8000)) || (await trial());
+        facts.jump = { key: keys.jump, poses, second };
+        if (!sentDoubleJump(poses, second))
+            findings.push({
+                code: "AVATAR_DOUBLE_JUMP",
+                message: `two presses of ${keys.jump} must send JUMP (a=3), then DOUBLE_JUMP (a=5) before landing; got [${poses}]. Pass the walker's jumpCount to avatar motion and send pose changes immediately`,
+            });
+    }
+}
+
 /**
  * Runs the stage for one game. `findings` block the check; `skipped` lists
  * what the game opted out of, with its reason.
@@ -211,6 +383,7 @@ export async function avatarStage({
         wantArrival = rule.arrival === "pose",
         wantChange = rule.change,
         wantMotion = rule.motion === "lobby";
+    const keys = walkingKeys(manifest);
     const done = (extra = {}) => ({
         status: findings.length ? "failed" : "passed",
         party: 2,
@@ -218,7 +391,14 @@ export async function avatarStage({
         skipped,
         ...extra,
     });
-    if (findings.length || (!wantOthers && !wantArrival && !wantChange))
+    if (
+        findings.length ||
+        (!wantOthers &&
+            !wantArrival &&
+            !wantChange &&
+            !keys.jump &&
+            !keys.camera)
+    )
         return done();
 
     const server = await serve(id, out);
@@ -333,6 +513,9 @@ export async function avatarStage({
                 for (const message of motionProblems(facts.motion))
                     findings.push({ code: "AVATAR_MOTION", message });
             }
+            if (wantArrival)
+                for (const message of idleProblems(manifest, facts))
+                    findings.push({ code: "AVATAR_IDLE", message });
         }
         if (wantChange) {
             // The visitor chooses another avatar in the page's picker: the
@@ -353,6 +536,8 @@ export async function avatarStage({
                 path: join(source, ".check/avatar-changed.png"),
             });
         }
+        if (keys.jump || keys.camera)
+            await checkWalking(page, keys, until, facts, findings);
     } finally {
         await browser.close();
         server.close();

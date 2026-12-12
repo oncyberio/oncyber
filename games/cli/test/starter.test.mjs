@@ -276,6 +276,10 @@ test("--experience writes a place: format world, one shared party, no rounds", (
     const manifest = JSON.parse(readFileSync(at("game.json"), "utf8"));
     assert.equal(manifest.name, "Sun Deck");
     assert.equal(manifest.format, "world");
+    assert.deepEqual(manifest.runtime.input.camera.keyboard, ["KeyQ"]);
+    assert.equal(manifest.runtime.input.camera.gamepad, "right-stick-press");
+    assert.equal(manifest.locomotion, "lobby");
+    assert.deepEqual(manifest.runtime.input.jump.keyboard, ["Space"]);
     assert.ok(manifest.party.shared);
     assert.ok(!("results" in manifest) && !("saved" in manifest));
     assert.ok(manifest.runtime.assets.includes("models/sculpture.glb"));

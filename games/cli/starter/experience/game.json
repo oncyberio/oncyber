@@ -94,6 +94,10 @@
                 "touch": "button:Go",
                 "gamepad": "button-x"
             },
+            "camera": {
+                "keyboard": ["KeyQ"],
+                "gamepad": "right-stick-press"
+            },
             "jump": {
                 "keyboard": ["Space"],
                 "touch": "button:Jump",

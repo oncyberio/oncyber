@@ -1,6 +1,11 @@
 import * as THREE from "three";
 import { crouchPose } from "./arrival.ts";
-import { clipRate, clipWeights, type Motion } from "./motion.ts";
+import {
+    clipRate,
+    clipWeights,
+    createMotionPlayer,
+    type Motion,
+} from "./motion.ts";
 import { drawProbe } from "./probe.js";
 
 /** What the kit needs from a loaded avatar; @pixiv/three-vrm's VRM fits, and so does a game's own reader. */
@@ -44,6 +49,20 @@ const SOURCE_BONES: Record<string, string> = {
     mixamorigRightFoot: "rightFoot",
     mixamorigRightToeBase: "rightToes",
 };
+// The lobby's ready and relaxed poses include thirty finger tracks.
+for (const side of ["Left", "Right"]) {
+    for (const finger of ["Thumb", "Index", "Middle", "Ring", "Pinky"]) {
+        const segments =
+            finger === "Thumb"
+                ? ["Metacarpal", "Proximal", "Distal"]
+                : ["Proximal", "Intermediate", "Distal"];
+        const target = finger === "Pinky" ? "Little" : finger;
+        segments.forEach((joint, i) => {
+            SOURCE_BONES[`mixamorig${side}Hand${finger}${i + 1}`] =
+                side.toLowerCase() + target + joint;
+        });
+    }
+}
 export const HUMAN_BONES = Object.values(SOURCE_BONES);
 
 export interface ClipData {
@@ -101,6 +120,31 @@ export function retargetClip(
         }
     }
     return new THREE.AnimationClip(data.name, data.duration, tracks);
+}
+
+/**
+ * One somersault for a stand-in or an older rig without the lobby clip.
+ * Pass a feet-anchored, +z facing model (not the group used for movement).
+ * Keep its midpoint in place. The walker owns elevation and landing.
+ */
+export function createJumpTurn(height: number) {
+    let elapsed = 0;
+    return (
+        body: THREE.Object3D,
+        motion: Motion,
+        seconds: number,
+        baseY = 0
+    ) => {
+        const turning = motion.air && (motion.jumps ?? 0) >= 2;
+        elapsed = turning ? elapsed + Math.max(0, seconds) : 0;
+        // The lobby's JUMP_DOUBLE lasts 19 frames at 30 Hz.
+        const t = Math.min(1, (elapsed * 30) / 19);
+        const angle = t === 1 ? 0 : 2 * Math.PI * t * t * (3 - 2 * t);
+        const pivot = height / 2 - baseY;
+        body.rotation.x = angle;
+        body.position.y = baseY + (1 - Math.cos(angle)) * pivot;
+        body.position.z = -Math.sin(angle) * pivot;
+    };
 }
 
 /** A plain figure for while an avatar loads, or when a player has none. */
@@ -198,7 +242,12 @@ const v = new THREE.Vector3();
 const w = new THREE.Vector3();
 
 export function createAvatar(
-    options: { height?: number; standIn?: boolean; color?: number } = {}
+    options: {
+        height?: number;
+        standIn?: boolean;
+        color?: number;
+        phase?: number;
+    } = {}
 ): Avatar {
     const height = options.height ?? 1.75;
     const root = new THREE.Group();
@@ -214,12 +263,16 @@ export function createAvatar(
         watch(standIn);
     }
     let rig: Rig | null = null;
+    const turn = createJumpTurn(height);
+    let turnBase: number | null = null;
     // Every set of clips this avatar was given: a body attached later, or
     // in place of another, plays the same ones.
     const given: Array<Record<string, ClipData>> = [];
+    const phase = options.phase ?? 0;
+    let play = createMotionPlayer(phase);
+    const duration = (name: string) =>
+        rig?.clips.get(name)?.action.getClip().duration ?? 0;
     let emote = "",
-        wasAir = false,
-        wasDouble = false,
         bob = 0,
         playing = "";
 
@@ -231,8 +284,19 @@ export function createAvatar(
             const action = r.mixer.clipAction(
                 retargetClip(clip, r.vrm, r.ref, r.sourceHeight)
             );
+            if (
+                name.startsWith("JUMP") ||
+                name === "DOUBLE_JUMP" ||
+                name.startsWith("DROP_")
+            ) {
+                action.setLoop(THREE.LoopOnce, 1);
+                action.clampWhenFinished = true;
+            }
             action.play();
-            const weight = name === "IDLE" && r.clips.size === 0 ? 1 : 0;
+            const initial = data.IDLE_CC0 ? "IDLE_CC0" : "IDLE";
+            const weight = name === initial && !playing ? 1 : 0;
+            if (name.startsWith("IDLE")) action.time = phase * clip.duration;
+            action.enabled = weight > 0;
             action.setEffectiveWeight(weight);
             r.clips.set(name, { action, weight });
         }
@@ -290,8 +354,8 @@ export function createAvatar(
         else disposeMeshes(rig.vrm.scene);
         rig = null;
         emote = "";
-        wasAir = false;
-        wasDouble = false;
+        play = createMotionPlayer(phase);
+        turnBase = null;
         playing = "";
     };
 
@@ -385,11 +449,15 @@ export function createAvatar(
                 // The stand-in bobs when it moves and sinks when it crouches.
                 if (!standIn) return;
                 bob += seconds * (4 + (motion.speed ?? 0) * 2);
-                standIn.position.y =
+                turn(
+                    standIn,
+                    motion,
+                    seconds,
                     ((motion.speed ?? 0) > 0.3
                         ? Math.abs(Math.sin(bob)) * 0.05
                         : 0) -
-                    crouch * 0.42 * height * 0.5;
+                        crouch * 0.42 * height * 0.5
+                );
                 standIn.scale.y = 1 - crouch * 0.25;
                 playing = Object.entries(clipWeights(motion)).sort(
                     (a, b) => b[1] - a[1]
@@ -398,27 +466,53 @@ export function createAvatar(
             }
             if (avatar.manual) return;
             const r = rig;
-            const want = clipWeights(
-                motion,
-                Boolean(motion.emote && r.clips.has(motion.emote))
-            );
-            // A body given only the plain jump uses it for the whole air.
-            for (const name of ["DOUBLE_JUMP", "FALL"])
-                if (want[name] && !r.clips.has(name)) {
-                    want.JUMP = (want.JUMP ?? 0) + want[name];
-                    delete want[name];
+            const {
+                weights: want,
+                restart,
+                direct,
+                gaitPhase,
+            } = play(motion, seconds, duration, playing, crouch);
+            if (restart) {
+                const action = r.clips.get(restart)?.action;
+                if (action) {
+                    action.reset().play();
+                    if (restart.startsWith("IDLE"))
+                        action.time = phase * action.getClip().duration;
                 }
+            }
+            const flip = r.clips.has("DOUBLE_JUMP");
+            const double = !!motion.air && (motion.jumps ?? 0) >= 2;
+            // Older hosts may supply only JUMP. Turn its holder once, then
+            // restore it on landing or when the authored clip takes over.
+            if (double && !flip) turnBase ??= r.holder.position.y;
+            if (turnBase !== null) {
+                const active = double && !flip;
+                turn(r.holder, active ? motion : {}, seconds, turnBase);
+                if (!active) turnBase = null;
+            }
             const speed = motion.speed ?? 0;
             let top = 0;
             for (const [name, clip] of r.clips) {
-                clip.weight = approach(
-                    clip.weight,
-                    want[name] ?? 0,
-                    name === "JUMP" || name === "DOUBLE_JUMP" ? 14 : 9,
-                    seconds
-                );
-                clip.action.setEffectiveWeight(clip.weight);
-                clip.action.timeScale = clipRate(name, speed);
+                const target = want[name] ?? 0;
+                if (!target && !clip.weight) continue;
+                const timed =
+                    name.startsWith("JUMP") ||
+                    name.startsWith("DROP_") ||
+                    name === "DOUBLE_JUMP";
+                clip.weight = direct
+                    ? target
+                    : approach(clip.weight, target, timed ? 14 : 9, seconds);
+                if (clip.weight < 0.0001 && !target) clip.weight = 0;
+                const action = clip.action;
+                action.enabled = clip.weight > 0;
+                action.setEffectiveWeight(clip.weight);
+                if (
+                    gaitPhase !== null &&
+                    (name === "WALK" || name === "RUN" || name === "SPRINT")
+                ) {
+                    action.timeScale = 0;
+                    action.time = gaitPhase * action.getClip().duration;
+                } else action.timeScale = clipRate(name, speed);
                 if (clip.weight > top) {
                     top = clip.weight;
                     playing = name;
@@ -430,15 +524,6 @@ export function createAvatar(
             if (nextEmote && nextEmote !== emote)
                 r.clips.get(nextEmote)!.action.time = 0;
             emote = nextEmote;
-            const air = Boolean(motion.air);
-            if (air && !wasAir && r.clips.has("JUMP"))
-                r.clips.get("JUMP")!.action.time = 0.35;
-            wasAir = air;
-            // The second jump flips from its start, every time.
-            const double = air && (motion.jumps ?? 0) >= 2;
-            if (double && !wasDouble && r.clips.has("DOUBLE_JUMP"))
-                r.clips.get("DOUBLE_JUMP")!.action.time = 0;
-            wasDouble = double;
             if (r.clips.size) r.mixer.update(seconds);
             else
                 for (const bone of Object.values(r.bones))

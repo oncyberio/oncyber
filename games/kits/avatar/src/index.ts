@@ -8,7 +8,7 @@
 import * as THREE from "three";
 import { createArrival, faces, type Arrival } from "./arrival.ts";
 import type { AvatarFacts } from "./facts.js";
-import { poseCode, readPoseCode, EMOTE_ORDER } from "./motion.ts";
+import { poseCode, readPoseCode, EMOTE_ORDER, LOCOMOTION } from "./motion.ts";
 import {
     PEER_DELAY,
     pushSample,
@@ -32,6 +32,7 @@ export * from "./peers.ts";
 export { drawProbe } from "./probe.js";
 export {
     createAvatar,
+    createJumpTurn,
     retargetClip,
     type Avatar,
     type VrmLike,
@@ -124,10 +125,10 @@ export interface AvatarKit {
 
 const point = new THREE.Vector3();
 const TAG_COLORS = [0xff5f7e, 0x2f7bff, 0xffc23d, 0x3fbf5a, 0xa07bff, 0xff8a4a];
-const colorFor = (id: string) => {
+const hash = (id: string) => {
     let h = 0;
     for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    return TAG_COLORS[h % TAG_COLORS.length];
+    return h;
 };
 
 export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
@@ -141,7 +142,11 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
     const report =
         options.onError ??
         ((error, who) => console.warn(`[avatar kit] ${who}`, error));
-    const self = createAvatar({ height, standIn: options.standIn });
+    const self = createAvatar({
+        height,
+        standIn: options.standIn,
+        phase: (hash(options.services.identity.avatar ?? "") % 1024) / 1024,
+    });
     const group = new THREE.Group();
     group.name = "other-players";
     const others = new Map<string, OtherPlayer>();
@@ -267,8 +272,12 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
         next();
     };
 
-    const addOther = (id: string): OtherPlayer => {
-        const avatar = createAvatar({ height, color: colorFor(id) });
+    const addOther = (id: string, vrm: string): OtherPlayer => {
+        const avatar = createAvatar({
+            height,
+            color: TAG_COLORS[hash(id) % TAG_COLORS.length],
+            phase: (hash(vrm || id) % 1024) / 1024,
+        });
         const tag = createNameTag("…", { canvas: options.canvas });
         tag.object.position.y = height + 0.22;
         avatar.root.add(tag.object);
@@ -316,7 +325,8 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                 const peer = readPeer(raw);
                 if (!peer || alive.has(peer.id)) continue;
                 alive.add(peer.id);
-                const player = others.get(peer.id) ?? addOther(peer.id);
+                const player =
+                    others.get(peer.id) ?? addOther(peer.id, peer.vrm);
                 if (peer.name !== player.name) {
                     player.name = peer.name;
                     player.tag.setName(peer.name);
@@ -411,6 +421,8 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                 avatarTalking: [...others.values()].filter((p) => p.talking)
                     .length,
                 avatarEmote: self.motion.emote ?? "",
+                avatarPlaying: self.playing,
+                avatarClips: LOCOMOTION.filter((name) => self.hasClip(name)),
                 avatarSelfChanges: changes,
                 // "page": the lobby's own clips; "game": stand-ins.
                 avatarMotion: motionFrom.locomotion ?? "none",

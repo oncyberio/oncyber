@@ -102,7 +102,7 @@ any ([publishing.md](publishing.md#games-of-the-sites-own)).
     one of the release's files ([releases.md](releases.md)): the page reads
     it from wherever the game's frame loads, so a hosted release shows its
     own credits and licence texts.
--   The **Credits** button on the game's page
+-   **More → Credits** in the page dock for published third-party assets
     (`frontend/features/games/interface/GameCredits.tsx`). The page owns it, so a game
     cannot hide or change its credits.
 -   The games section of `THIRD_PARTY_NOTICES.md`.

@@ -18,6 +18,9 @@ If the visitor walks, use the locomotion kit so it feels like the lobby
 ```js
 import {
     arrival,
+    applyCameraPose,
+    avatarMotion,
+    playerView,
     createJumpInput,
     createWalker,
     dragLook,
@@ -38,12 +41,14 @@ const walker = createWalker(
 );
 const follow = arrived.camera; // the lobby's third-person camera, in your space
 const jump = createJumpInput();
+let firstPerson = false;
 
 // In update(context, seconds): the actions game.json declares (up, down,
-// left, right, run, jump, lookX, lookY), never key listeners of your own.
+// left, right, run, jump, camera, lookX, lookY). Use the runtime bindings.
 const { input, pressed, deltas } = context;
 if (deltas.lookX || deltas.lookY)
     dragLook(follow, deltas.lookX * 100, deltas.lookY * 100);
+if (pressed.camera) firstPerson = !firstPerson;
 if (pressed.jump) jump.queue();
 const strafe = input.right - input.left;
 const forward = input.down - input.up; // -1 walks ahead
@@ -55,6 +60,10 @@ const pose = walker.advance(seconds, {
     running: input.run > 0,
     jump: jump.read(seconds),
 });
+kit.self.motion = avatarMotion(pose, walker.speed());
+kit.self.root.visible = !firstPerson;
+applyCameraPose(camera, playerView(follow, pose, { firstPerson, width }));
+kit.update(seconds, camera);
 ```
 
 -   Don't write a walk controller or copy the speeds. The starter's
@@ -63,10 +72,33 @@ const pose = walker.advance(seconds, {
 -   Place the avatar and aim the camera from the same `pose` (also
     `walker.shown`), never `walker.state`: that one moves in whole steps
     and the avatar shakes against the view on a 120 Hz screen.
--   Stop the walker when input is paused (`walker.place({})`), or typing in
-    chat slides the visitor.
+-   On input pause, clear queued presses with `jump.clear()` and stop
+    ground movement. Calling `walker.place({})` in midair resets the jump
+    count and vertical velocity.
 -   A game about another way of moving (skating, driving, a fixed court)
     leaves `locomotion` out.
+
+### Switchable walking camera
+
+The experience starter opens in third person. Declare a `camera` action in
+`runtime.input` with `"keyboard": ["KeyQ"]` and `"gamepad": "right-stick-press"`.
+Wire the same toggle to `connectGameMenu` and a local touch button until
+the host accepts the action. Return `walkingCamera` as `"follow"` or
+`"first-person"` from `inspect()`. Preserve the walking choice during rides,
+cutscenes and live swaps. Stage the lobby handoff in follow view.
+
+`playerView(follow, feet, { firstPerson, width, groundY, eyeHeight })` returns
+a camera pose. Pass CSS pixel width. On uneven terrain pass the ground's
+world height as `groundY` and include it in `feet.y` along with jump height.
+Follow stays at ground height through the jump. First person moves with
+the feet and places the eye 1.62 lobby metres up by default. Both views
+share the same aim. Hide only the local body, including any stand-in.
+Keep the mixer and room poses running in both views.
+
+`avatarMotion(pose, walker.speed())` uses the drawn pose's `floor`, `jumpCount`
+and `vy`. Send `kit.pose` when motion changes and at the usual position cadence.
+The first launch sends `a: 3`, the second sends `a: 5` and a long fall sends
+`a: 6`. Test two distinct presses before touching down in both views.
 
 ## What to do
 

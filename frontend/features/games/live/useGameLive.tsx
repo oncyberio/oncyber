@@ -4,7 +4,6 @@ import GameLiveService from "@api/gameLive/_api";
 import { GAME_MESSAGE_PREFIX, readGameMessage } from "../contract/gameContract";
 import { gameChrome } from "../interface/gameChrome";
 import { GameChip, GameGlass } from "../interface/gameControls";
-import { CREDITS_CHIP } from "../interface/GameCredits";
 import { LIVE_PULL_MS, liveEditingAllowed, liveWhere } from "./gameLive";
 import {
     liveNotice,
@@ -22,7 +21,7 @@ import {
  * loads again (a reload, a crash) is handed the newest draft when it greets
  * the page.
  *
- * A chip on the Credits row always says which draft runs. As a draft lands
+ * A chip in the page's band always says which draft runs. As a draft lands
  * a card opens beside it with what changed (the pusher's note and the
  * files) and how the swap went, then folds away; pressing the chip opens
  * it again. The page also tells the site, so the command that pushed the
@@ -265,32 +264,26 @@ export function useGameLive(options: {
 
 const GAP = 8;
 
-/**
- * The chip: on the Credits chip's row, the page's own band, so it never
- * sits on the game. At the bottom right beside Credits, or, on a phone,
- * under the header at the left with Credits at the right.
- */
+// The dock spans the bottom on phones. Put the draft under the header there.
+const LIVE_CHIP = { right: 12, bottom: 10, phoneTop: 72 };
 const LiveChip = styled(GameChip)`
     position: fixed;
-    right: ${CREDITS_CHIP.right + CREDITS_CHIP.width + GAP}px;
-    bottom: ${CREDITS_CHIP.bottom}px;
+    right: ${LIVE_CHIP.right}px;
+    bottom: ${LIVE_CHIP.bottom}px;
     z-index: 30;
     display: flex;
     align-items: center;
     gap: 6px;
-    max-width: min(
-        340px,
-        calc(100vw - ${CREDITS_CHIP.right * 2 + CREDITS_CHIP.width + GAP}px)
-    );
+    max-width: min(340px, calc(100vw - ${LIVE_CHIP.right * 2}px));
     [data-live-title] {
         overflow: hidden;
         text-overflow: ellipsis;
     }
     @media (max-width: 680px) {
-        top: calc(env(safe-area-inset-top) + ${CREDITS_CHIP.phoneTop}px);
+        top: calc(env(safe-area-inset-top) + ${LIVE_CHIP.phoneTop}px);
         right: auto;
         bottom: auto;
-        left: ${CREDITS_CHIP.right}px;
+        left: ${LIVE_CHIP.right}px;
     }
 `;
 
@@ -303,13 +296,13 @@ const LiveChip = styled(GameChip)`
  */
 const LiveCard = styled(GameGlass)`
     position: fixed;
-    right: ${CREDITS_CHIP.right}px;
-    bottom: ${CREDITS_CHIP.bottom + 28 + GAP}px;
+    right: ${LIVE_CHIP.right}px;
+    bottom: ${LIVE_CHIP.bottom + 28 + GAP}px;
     z-index: 30;
     box-sizing: border-box;
     display: grid;
     gap: 4px;
-    max-width: min(380px, calc(100vw - ${CREDITS_CHIP.right * 2}px));
+    max-width: min(380px, calc(100vw - ${LIVE_CHIP.right * 2}px));
     padding: 10px 14px 12px;
     border-radius: ${gameChrome.radius.panel}px;
     font: ${gameChrome.font.note};
@@ -318,11 +311,11 @@ const LiveCard = styled(GameGlass)`
     pointer-events: none;
     @media (max-width: 680px) {
         top: calc(
-            env(safe-area-inset-top) + ${CREDITS_CHIP.phoneTop + 28 + GAP}px
+            env(safe-area-inset-top) + ${LIVE_CHIP.phoneTop + 28 + GAP}px
         );
-        right: ${CREDITS_CHIP.right}px;
+        right: ${LIVE_CHIP.right}px;
         bottom: auto;
-        left: ${CREDITS_CHIP.right}px;
+        left: ${LIVE_CHIP.right}px;
         max-width: none;
     }
 `;

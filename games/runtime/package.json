@@ -36,7 +36,8 @@
         "./live": "./src/live.ts",
         "./media": "./src/media.ts",
         "./bot": "./src/bot.ts",
-        "./arrival": "./src/arrival.ts"
+        "./arrival": "./src/arrival.ts",
+        "./game-menu": "./src/gameMenu.ts"
     },
     "scripts": {
         "test": "node --experimental-strip-types --test test/*.test.mjs"

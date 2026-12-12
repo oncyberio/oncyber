@@ -21,7 +21,8 @@ import {
 import { accountIdentity } from "../frame/accountIdentity";
 import { GameRoom, type GamePose, type GameRoomState } from "./room/gameRoom";
 import type { GameEntry } from "./catalog";
-import GameCredits from "./interface/GameCredits";
+import { useGameCredits } from "./interface/GameCredits";
+import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
 import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
     committedFrame,
@@ -62,7 +63,7 @@ import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { useGameResults } from "./results/useGameResults";
 import { useGameLoading } from "./loading/GameLoadingCover";
-import { useGamePause } from "./contract/gamePause";
+import { gamePauseHeld, useGamePause } from "./contract/gamePause";
 import { useGameAudio } from "./interface/GameSound";
 import { soundStore } from "./contract/gameAudio";
 import { MOTION_OFFER, useGameMotion } from "./motion/useGameMotion";
@@ -128,6 +129,7 @@ export default function GamePage({
     const frame = useRef<HTMLIFrameElement>(null);
     const documentGeneration = useRef(0);
     const accountId = signedInAccount(profile.current);
+    const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
     const [ready, setReady] = useState(false);
     const [error, setError] = useState("");
     const [identity, setIdentity] = useState<GameIdentity | null>(null);
@@ -376,7 +378,8 @@ export default function GamePage({
             focusFrame = requestAnimationFrame(() => {
                 focusFrame = 0;
                 if (disposed || failed || entryLifetime.signal.aborted) return;
-                frame.current?.focus();
+                // A page panel may already have taken focus after ready.
+                if (!gamePauseHeld()) frame.current?.focus();
                 sendEnter();
                 post("entered");
             });
@@ -480,9 +483,22 @@ export default function GamePage({
                     }
                     walkable = declared.walkable;
                 }
+                if (greeted && dialect.current !== message.dialect)
+                    setMenuItems([]);
                 greeted = true;
                 dialect.current = message.dialect;
                 deliverIdentity();
+            } else if (
+                type === "menu" &&
+                greeted &&
+                !failed &&
+                dialect.current === "contract" &&
+                message.dialect === "contract"
+            ) {
+                const items = readGameMenu(event.data.items);
+                if (!items) return;
+                setMenuItems(items);
+                post("menu-ready", { ids: items.map(({ id }) => id) });
             } else if (type === "ready" && !prepared && !failed) {
                 prepared = true;
                 clearTimeout(watchdog);
@@ -659,7 +675,18 @@ export default function GamePage({
     const backToGame = () => frame.current?.focus();
     // On a phone the chat is a dock button already (ExperienceShell).
     const phone = useMediaQuery(nativePhoneControlsQuery);
+    const credits = useGameCredits({
+        game: ready && !error ? GAME : undefined,
+        title: game.title,
+        base: frameBase(GAME, gameFrame),
+        onClose: backToGame,
+    });
     const dockPanels = useGameDockPanels({
+        menu: {
+            items: menuItems,
+            select: (id) => postGame.current("menu-action", { id }),
+        },
+        onCredits: credits.show,
         chat:
             ready && !error && roomLabel && !phone
                 ? { shown: chatShown, setShown: setChatShown }
@@ -832,14 +859,7 @@ export default function GamePage({
                     </ExperienceShell>
                 </PhoneDock>
             )}
-            {ready && !error && (
-                <GameCredits
-                    game={GAME}
-                    title={game.title}
-                    base={frameBase(GAME, gameFrame)}
-                    onClose={() => frame.current?.focus()}
-                />
-            )}
+            {ready && !error && credits.panel}
             {!error && (
                 <GameInputLayer
                     game={GAME}

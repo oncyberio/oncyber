@@ -20,7 +20,12 @@ import {
 import { readLobbyGroupCohort } from "@utils/lobbyGroupContext";
 import GamePage from "./GamePage";
 import { GAMES } from "./catalog";
+import { loadGameCredits, parseGameCredits } from "./interface/gameCredits";
 
+jest.mock("./interface/gameCredits", () => ({
+    ...jest.requireActual("./interface/gameCredits"),
+    loadGameCredits: jest.fn(async () => null),
+}));
 jest.mock("next/router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@components/context/UserContext", () => ({
     UserContext: require("react").createContext({}),
@@ -52,8 +57,14 @@ jest.mock("@features/content-host/ExperienceShell", () => ({
         <div data-shell="" data-dock-away={dockAway ? "" : undefined} />
     ),
 }));
+let mockDock: Parameters<
+    typeof import("./interface/useGameDockPanels").useGameDockPanels
+>[0];
 jest.mock("./interface/useGameDockPanels", () => ({
-    useGameDockPanels: () => ({ panel: null, actions: [], node: null }),
+    useGameDockPanels: (options: typeof mockDock) => {
+        mockDock = options;
+        return { panel: null, actions: [], node: null };
+    },
 }));
 jest.mock("@features/worlds/WorldStars", () => ({
     WorldStars: ({ phase }: { phase: string }) => (
@@ -627,4 +638,83 @@ test("the game uses the shared content sandbox and keeps gamepad input", async (
     expect(frame.hasAttribute("credentialless")).toBe(true);
     expect(frame.getAttribute("allow")).toContain("microphone 'none'");
     expect(frame.getAttribute("allow")).toContain("gamepad *");
+});
+
+test("only the greeted sandbox can register More rows and receive actions", async () => {
+    await mount();
+    const items = [
+        { id: "map", label: " Map " },
+        { id: "camera", label: "Camera" },
+    ];
+    const data = { type: "oncyber:game:menu", items };
+    const ack = "oncyber:game:menu-ready";
+    await fromGame(data);
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({ ...data, type: "ace:menu" });
+    await act(async () => {
+        for (const source of [
+            { source: window, origin: "null" },
+            { source: frameWindow(), origin: "https://example.com" },
+        ])
+            window.dispatchEvent(
+                new MessageEvent("message", { data, ...source })
+            );
+    });
+    expect(mockDock.menu.items).toEqual([]);
+    expect(last(ack)).toBeUndefined();
+
+    await fromGame(data);
+    expect(last(ack)).toEqual({ type: ack, ids: ["map", "camera"] });
+    await fromGame({ ...data, items: [items[0], items[0]] });
+    expect(types().filter((type) => type === ack)).toHaveLength(1);
+    expect(mockDock.menu.items).toEqual([
+        { id: "map", label: "Map" },
+        items[1],
+    ]);
+    mockDock.menu.select("map");
+    expect(sent.at(-1)).toEqual({
+        type: "oncyber:game:menu-action",
+        id: "map",
+    });
+
+    await fromGame({ ...data, items: [] });
+    expect(last(ack)).toEqual({ type: ack, ids: [] });
+    expect(mockDock.menu.items).toEqual([]);
+    expect(types()).not.toContain("ace:menu-ready");
+});
+
+test("More opens the page's credits without reserving a floating chip", async () => {
+    jest.mocked(loadGameCredits).mockResolvedValueOnce(
+        parseGameCredits("ace", {
+            version: 1,
+            credits: [
+                {
+                    title: "Forest",
+                    author: "Ada",
+                    kind: "texture",
+                    source: "https://example.org/forest",
+                    licenseName: "CC BY",
+                },
+            ],
+        })
+    );
+    await mount();
+    expect(mockDock.onCredits).toBeUndefined();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({ type: "oncyber:game:ready" });
+    expect(host.querySelector('[data-game-overlay="credits"]')).toBeNull();
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => mockDock.onCredits());
+    const dialog = host.querySelector('[role="dialog"]');
+    expect(dialog.textContent).toContain("Forest by Ada");
+    expect(dialog.textContent).toContain("CC BY");
+    expect(dialog.querySelector("a").href).toBe("https://example.org/forest");
+    expect(document.activeElement).toBe(dialog.querySelector("button"));
+    expect(types()).toContain("oncyber:game:pause");
+    await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(host.querySelector("iframe"));
+    expect(types()).toContain("oncyber:game:resume");
 });

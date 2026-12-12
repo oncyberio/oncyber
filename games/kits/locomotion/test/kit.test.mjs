@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CAMERA, MOTION } from "../src/constants.ts";
-import { createWalker, distanceFromRest } from "../src/motion.ts";
+import { avatarMotion, createWalker, distanceFromRest } from "../src/motion.ts";
 import {
     createJumpInput,
     keyCode,
@@ -14,6 +14,7 @@ import {
     createFollowCamera,
     dragLook,
     lobbyFov,
+    playerView,
     turnLook,
     updateCamera,
     wheelLook,
@@ -443,4 +444,45 @@ test("shown is the pose advance returned, and the probe tells a camera on it fro
         if (had === undefined) delete scope.location;
         else scope.location = had;
     }
+});
+
+test("the shown pose drives the avatar even between physics steps", () => {
+    const walker = createWalker();
+    const launch = { ...idle, jump: true };
+    const drive = (input) =>
+        avatarMotion(walker.advance(1 / 120, input), walker.speed());
+    const first = drive(launch);
+    assert.equal(first.air, true);
+    assert.equal(first.jumps, 1);
+    assert.equal(walker.state.jumpCount, 0);
+    drive(launch);
+    drive(idle);
+    drive(idle);
+    const second = drive(launch);
+    assert.equal(second.jumps, 2);
+    assert.ok(second.vy > 0);
+    assert.equal(walker.state.jumpCount, 1);
+    drive(launch);
+    for (let i = 0; i < 120; i++) drive(idle);
+    assert.deepEqual(drive(idle), { speed: 0, air: false, jumps: 0, vy: 0 });
+});
+
+test("switching view keeps look and FOV, only the eye view rises with a jump", () => {
+    const follow = createFollowCamera({ yaw: 1.3, scale: 2, phone: true });
+    const feet = { x: 2, y: 5, z: -9 };
+    const options = { groundY: 4, width: 380 };
+    const chase = playerView(follow, feet, options);
+    assert.deepEqual(chase, cameraPose(follow, { ...feet, y: 4 }, 380));
+    const eye = playerView(follow, feet, { ...options, firstPerson: true });
+    assert.deepEqual(eye.position, { x: 2, y: 5 + 1.62 * 2, z: -9 });
+    assert.equal(chase.fov, eye.fov);
+    assert.equal(chase.near, eye.near);
+    for (const key of ["x", "y", "z"])
+        assert.ok(
+            near(
+                eye.target[key] - eye.position[key],
+                chase.target[key] - chase.position[key]
+            )
+        );
+    assert.deepEqual(playerView(follow, feet, options), chase);
 });

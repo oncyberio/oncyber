@@ -4,6 +4,7 @@ import {
     EMOTE_ORDER,
     clipRate,
     clipWeights,
+    createMotionPlayer,
     poseCode,
     readPoseCode,
 } from "../src/motion.ts";
@@ -428,4 +429,25 @@ test("answerInspect: only with ?check, only to the parent", () => {
     assert.deepEqual(sent, [
         { type: INSPECT_RESULT, nonce: 7, inspect: { a: 1 } },
     ]);
+});
+
+test("idle fades use the lobby timings and a fast double-jump landing rolls", () => {
+    const play = createMotionPlayer(0);
+    const duration = (name) => (name === "IDLE_RELAXED" ? 0 : 1);
+    play({}, 3.99, duration, "IDLE_CC0");
+    play({}, 0.01, duration, "IDLE_CC0");
+    const fade = play({}, 0.415, duration, "IDLE_CC0");
+    assert.ok(Math.abs(fade.weights.IDLE - 0.5) < 1e-6);
+    assert.ok(Math.abs(fade.weights.IDLE_CC0 - 0.5) < 1e-6);
+    play({ speed: 1.6 }, 0.2, duration, "IDLE");
+    const stop = play({}, 0.11, duration, "WALK");
+    assert.deepEqual(stop.weights, { WALK: 0.5, IDLE_CC0: 0.5 });
+    play(
+        { air: true, jumps: 2, vy: -7.5, speed: 4.5 },
+        0.01,
+        duration,
+        "DOUBLE_JUMP"
+    );
+    const landed = play({ speed: 4.5 }, 0.01, duration, "FALL");
+    assert.equal(landed.restart, "DROP_SPRINTING_ROLL");
 });

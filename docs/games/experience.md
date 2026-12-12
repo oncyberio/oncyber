@@ -43,3 +43,31 @@ created. What makes it an experience is in `game.json`:
 -   **Your models**: put `.glb` files in `public/models/` and see `docs/games/models.md`. The starter loads one that way.
 -   `bot.json` walks around and `scenario.json` checks the arrival: keep
     both true to what the place does (the starter's are examples).
+
+## Walking in both views
+
+The starter arrives in third person. Press Q, click the right stick, or
+choose **Switch camera** from the page's More menu. Standalone and older
+hosts keep a local **View** button until the host accepts the menu item.
+The camera switches without moving the visitor. Keep the local avatar
+visible on lobby arrival and departure, and preserve the visitor's walking
+choice across temporary ride views. A dedicated first-person scene can
+start in that view after arrival and offer the same switch back to follow.
+
+For an existing world, copy the `camera` binding from `game.json` and the
+`connectGameMenu` registration from the experience starter's `src/host.js`.
+Use [playerView and avatarMotion](locomotion.md#switchable-walking-camera)
+in the walking update. Keep [lobby clips](avatar-kit.md#animations) wired
+through `services.motion`. The game owns its camera, so an existing build
+needs these changes and a republish.
+
+Try two separate presses of Space, Jump or A before landing. In follow
+view both the visitor and a friend should see a single flip. Changing
+views should preserve heading and the airborne state. For the check,
+report `walkingCamera` as `"follow"` or `"first-person"` in `inspect()`,
+and send the room pose on both launches even if the visitor stands still.
+
+The avatar check exercises the declared `camera.keyboard` binding in
+walkable worlds. It also tests `jump.keyboard` when `locomotion` is
+`"lobby"` and `avatars.motion` is not `"own"`. With custom locomotion,
+set `avatars.doubleJump` to `true` to run the same two-press test.

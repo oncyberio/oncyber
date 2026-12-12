@@ -224,6 +224,40 @@ listed kind its file no longer handles.
 | game | `pose`, `net`              | The visitor's pose, a packet for the room.                                                              |
 | both | `exit`, `error`, `dispose` | Back to the lobby, failed to load, the visit is over.                                                   |
 
+### Game actions in More
+
+Register secondary actions once per visit, after the page answers `hello`.
+Keep a keyboard or touch fallback until the page confirms all actions.
+Standalone and older pages leave it in place.
+
+```ts
+import { connectGameMenu } from "@oncyber/game-runtime/game-menu";
+
+const menu = connectGameMenu({
+    items: [{ id: "map", label: "Park map" }],
+    onReady() {
+        localMapButton.hidden = true;
+    },
+    onAction(id) {
+        if (id === "map") openMap();
+    },
+});
+// Call menu.dispose() on teardown.
+```
+
+-   The game sends `menu` with `{ items: [{ id, label }] }`. Each valid
+    list replaces the previous list. An empty list clears it.
+-   Use up to five unique IDs (a lowercase letter followed by up to 31
+    lowercase letters, digits or hyphens). Labels are plain text, trimmed
+    to 1–32 characters. Markup, control characters and invalid lists are
+    rejected. The host decides how the actions appear.
+-   The page answers `menu-ready` with `{ ids }` in registration order.
+    Selecting an item dismisses More and sends `menu-action` with `{ id }`.
+    The helper accepts only the registered IDs from the expected parent
+    window and origin. Handlers run in the game frame.
+-   The page owns navigation, sound, fullscreen, avatar selection and
+    attribution. Keep those controls out of the game's list.
+
 ## Versions
 
 `hello` carries the contract a build was made for (`CONTRACT_VERSION`), and

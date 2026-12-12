@@ -9,6 +9,8 @@
 // under docs/games/.
 import * as THREE from "three";
 import * as VRM from "@pixiv/three-vrm";
+import { pixelRatioFor } from "@oncyber/kit-look";
+import { phoneView } from "@oncyber/kit-locomotion";
 import { GAME_MESSAGE_PREFIX } from "@oncyber/game-runtime";
 import { connectGameAudio } from "@oncyber/game-runtime/audio-browser";
 import { exposeInspect } from "@oncyber/game-runtime/bot";
@@ -21,6 +23,7 @@ import {
 import { createDeparture } from "@oncyber/game-runtime/departure";
 import { deviceAct } from "@oncyber/game-runtime/device-check";
 import { bindDeviceControls } from "@oncyber/game-runtime/device-controls";
+import { connectGameMenu } from "@oncyber/game-runtime/game-menu";
 import { reportHealth } from "@oncyber/game-runtime/health";
 import { bindSessionKeys } from "@oncyber/game-runtime/keys-browser";
 import { createLoading, redrawOnResize } from "@oncyber/game-runtime/loading";
@@ -249,11 +252,17 @@ async function start() {
         // These visits of the check are about rules, not pixels: draw
         // small (the machine that runs them may have no GPU). The bot's
         // run is small too unless it is being recorded.
-        pixelRatio:
-            ["party", "results", "locomotion"].includes(check) ||
-            (check === "process" && !params.has("video"))
+        get pixelRatio() {
+            return ["party", "results", "locomotion"].includes(check) ||
+                (check === "process" && !params.has("video"))
                 ? 0.3
-                : Math.min(window.devicePixelRatio || 1, 2),
+                : pixelRatioFor({
+                      width: this.width,
+                      height: this.height,
+                      devicePixelRatio: window.devicePixelRatio,
+                      phone: phoneView(),
+                  });
+        },
     };
     // Live drafts: the page hands one over, the session swaps it in and
     // says how that went (docs/games/live.md). With no page, none come.
@@ -388,6 +397,18 @@ async function start() {
         height: window.innerHeight,
     });
     page.ready();
+    // Keep the local button until More accepts the action. Older hosts and
+    // standalone builds still have a touch control. Live swaps keep the menu.
+    const menu = connectGameMenu({
+        items: [{ id: "camera", label: "Switch camera" }],
+        onAction(id) {
+            if (id === "camera") bridge.camera?.();
+        },
+        onReady(ids) {
+            bridge.config.cameraMenu = ids.includes("camera");
+            bridge.menuReady?.();
+        },
+    });
     const visit = page.embedded ? await page.enterData() : standInEnter();
     await health.stage("enter", () =>
         session.enter({
@@ -452,6 +473,7 @@ async function start() {
         stopRedraw();
         stopHud();
         safeArea.dispose();
+        menu.dispose();
         keys.dispose();
         controls.dispose();
         live.abort();

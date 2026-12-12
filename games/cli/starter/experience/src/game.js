@@ -3,12 +3,13 @@
 // hour run down. There are no rounds and no results ("format": "world").
 import * as THREE from "three";
 import { createModelLoader } from "@oncyber/kit-models";
-import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
+import { createAvatarKit, loadVRM, poseCode } from "@oncyber/avatar-kit";
 import {
     GAMEPAD,
     applyCameraPose,
     arrival,
-    cameraPose,
+    avatarMotion,
+    playerView,
     createFollowCamera,
     phoneView,
     createJumpInput,
@@ -91,6 +92,8 @@ export default function createGame(context) {
         clock: 0,
         epoch: Date.now(),
         poseAt: 0,
+        lastPose: -1,
+        firstPerson: false,
         night: false,
     };
     const leaving = { active: false, t: 0, done: null, marked: false };
@@ -103,6 +106,7 @@ export default function createGame(context) {
             lobby: () =>
                 services.call("travel", "lobby", null, signal).catch(() => {}),
             avatar: () => bridge.changeAvatar?.(),
+            camera: switchCamera,
         },
     });
 
@@ -148,7 +152,12 @@ export default function createGame(context) {
     function resize() {
         const w = Math.max(1, Math.round(graphics.width));
         const h = Math.max(1, Math.round(graphics.height));
-        if (w === size.w && h === size.h) return false;
+        if (
+            w === size.w &&
+            h === size.h &&
+            renderer.getPixelRatio() === graphics.pixelRatio
+        )
+            return false;
         size.w = w;
         size.h = h;
         renderer.setPixelRatio(graphics.pixelRatio);
@@ -157,13 +166,27 @@ export default function createGame(context) {
         camera.updateProjectionMatrix();
         return true;
     }
+    function switchCamera() {
+        if (
+            !booted ||
+            leaving.active ||
+            state.screen !== "arrival" ||
+            kit.arrival.crouch > 0
+        )
+            return;
+        state.firstPerson = !state.firstPerson;
+        placeCamera();
+    }
     function placeCamera() {
         // The pose being drawn, as the avatar is: aimed at `walker.state`
         // (whole steps) the avatar shakes against the view at 120 Hz.
-        const feet = walker.shown;
+        player.visible = !state.firstPerson;
         applyCameraPose(
             camera,
-            cameraPose(follow, { x: feet.x, y: 0, z: feet.z }, size.w || 1280)
+            playerView(follow, walker.shown, {
+                width: size.w || 1280,
+                firstPerson: state.firstPerson,
+            })
         );
     }
     function placePlayer(pose) {
@@ -244,6 +267,7 @@ export default function createGame(context) {
         if (leaving.active) return Promise.resolve(departureShot());
         setScreen("arrival");
         document.body.classList.add("leaving");
+        state.firstPerson = false;
         walker.place({ y: 0 });
         jump.clear();
         if (kit.arrival.phase !== "standing") kit.arrival.stage(null);
@@ -257,7 +281,7 @@ export default function createGame(context) {
         placePlayer(walker.state);
         placeCamera();
         kit.update(0.3, camera);
-        figure.crouch(0);
+        figure.update(0, kit.self.motion, 0);
         leaving.active = true;
         leaving.t = 0;
         return new Promise((resolve) => {
@@ -290,6 +314,7 @@ export default function createGame(context) {
                     -input.lookX * GAMEPAD.lookYawRate * seconds,
                     input.lookY * GAMEPAD.lookPitchRate * seconds
                 );
+            if (pressed.camera) switchCamera();
             if (pressed.jump) jump.queue();
             strafe = input.right - input.left;
             forward = input.down - input.up;
@@ -311,16 +336,7 @@ export default function createGame(context) {
                 walker.state.z - from.z
             );
         placePlayer(pose);
-        const pace = walker.speed();
-        kit.self.motion = pose.floor
-            ? { speed: pace }
-            : {
-                  air: true,
-                  speed: pace,
-                  // The second jump flips and a long drop falls, as in the lobby.
-                  jumps: walker.state.jumpCount,
-                  vy: walker.state.vy,
-              };
+        kit.self.motion = avatarMotion(pose, walker.speed());
 
         const sun = golden();
         if (sun.night !== state.night) {
@@ -333,10 +349,16 @@ export default function createGame(context) {
         placeCamera();
         kit.update(seconds, camera);
         figure.root.visible = kit.self.kind !== "vrm";
-        figure.crouch(kit.arrival.crouch);
+        figure.update(kit.arrival.crouch, kit.self.motion, seconds);
 
         const at = performance.now();
-        if (bridge.pose && at - state.poseAt > 100) {
+        // Send launches immediately, even between normal position samples.
+        const action = poseCode(kit.self.motion);
+        if (
+            bridge.pose &&
+            (action !== state.lastPose || at - state.poseAt > 100)
+        ) {
+            state.lastPose = action;
             state.poseAt = at;
             bridge.pose(
                 kit.pose({ x: pose.x, y: pose.y, z: pose.z }, pose.rotation)
@@ -402,8 +424,7 @@ export default function createGame(context) {
     function enter(continuity) {
         trip = continuity.trip ?? null;
         state.came = continuity.arrival?.from === "lobby" ? "lobby" : "direct";
-        ui.lobby(config.embedded);
-        ui.avatar(!!bridge.changeAvatar);
+        updateMenu();
         if (state.came === "lobby") goArrival(continuity.arrival.view);
         else {
             goArrival(null);
@@ -429,6 +450,15 @@ export default function createGame(context) {
 
     bridge.peers = (players) => kit?.setPeers(players);
     bridge.wear = (ref) => kit?.wear(ref);
+    bridge.camera = switchCamera;
+    function updateMenu() {
+        // A host that accepted our action already has the lobby and avatar
+        // picker in its dock. Keep fallbacks only for the earlier pages.
+        ui.camera(!config.cameraMenu);
+        ui.avatar(!config.cameraMenu && !!bridge.changeAvatar);
+        ui.lobby(!config.cameraMenu && config.embedded);
+    }
+    bridge.menuReady = updateMenu;
     bridge.entered = () => kit?.arrival.enter();
     bridge.stageDeparture = stageDeparture;
     bridge.redraw = () => {
@@ -446,6 +476,7 @@ export default function createGame(context) {
         return {
             screen: state.screen,
             at: { x, z, rotation },
+            firstPerson: state.firstPerson,
             yaw: follow.yaw,
         };
     }
@@ -455,6 +486,7 @@ export default function createGame(context) {
         if (state.screen === "title" && saved.screen !== "title")
             goArrival(null);
         if (state.screen !== "arrival") return;
+        state.firstPerson = saved.firstPerson === true;
         walker.place({ x: at.x, z: at.z, rotation: at.rotation });
         follow = createFollowCamera({
             yaw: Number.isFinite(saved.yaw) ? saved.yaw : follow.yaw,
@@ -466,7 +498,10 @@ export default function createGame(context) {
     }
     function inputPaused(paused) {
         state.inputPaused = paused;
-        if (paused) walker.place({});
+        if (paused) {
+            jump.clear();
+            if (walker.state.floor) walker.place({});
+        }
     }
 
     function inspect() {
@@ -479,6 +514,9 @@ export default function createGame(context) {
         return {
             booted,
             screen: state.screen,
+            walkingCamera: state.firstPerson ? "first-person" : "follow",
+            jumps: walker.shown.jumpCount,
+            poseCode: poseCode(kit?.self.motion ?? {}),
             position: [round2(feet.x), round2(feet.z)],
             arrival:
                 state.screen === "arrival" && kit
@@ -511,11 +549,12 @@ export default function createGame(context) {
             avatarSelf:
                 facts.avatarSelf === "none" ? "stand-in" : facts.avatarSelf,
             avatarSelfInFrame:
-                facts.avatarSelf === "none"
+                player.visible &&
+                (facts.avatarSelf === "none"
                     ? Math.abs(middle.x) <= 1 &&
                       Math.abs(middle.y) <= 1 &&
                       middle.z < 1
-                    : facts.avatarSelfInFrame,
+                    : facts.avatarSelfInFrame),
         };
     }
 
@@ -531,6 +570,9 @@ export default function createGame(context) {
         renderer.dispose();
         for (const key of [
             "peers",
+            "camera",
+            "menuReady",
+            "wear",
             "entered",
             "stageDeparture",
             "redraw",

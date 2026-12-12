@@ -5,6 +5,7 @@
 //
 //   npx oncyber look src/world.js createWorld --span 30
 import * as THREE from "three";
+import { createJumpTurn } from "@oncyber/avatar-kit";
 
 /** Half the roof's side, in metres. The parapet stands on this line. */
 export const ROOF = 11;
@@ -266,9 +267,11 @@ export function createFigure(height) {
     );
     brim.position.y = height * 0.95;
     root.add(body, head, brim);
+    const turn = createJumpTurn(height);
     return {
         root,
-        crouch(amount) {
+        update(amount, motion, seconds) {
+            turn(root, motion, seconds);
             root.scale.y = 1 - 0.35 * amount;
         },
         dispose() {

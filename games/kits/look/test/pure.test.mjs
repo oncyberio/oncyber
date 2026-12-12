@@ -8,6 +8,7 @@ import {
     lightLevels,
     lookSettings,
     pixelRatioFor,
+    avatarShadowFrame,
 } from "../src/index.ts";
 
 test("draws at the screen's density, up to 2 (1.75 on a phone)", () => {
@@ -66,4 +67,15 @@ test("settings: defaults, changes, and parts turned off", () => {
     assert.equal(s.ink.color, INK.color);
     assert.equal(s.bloom, null);
     assert.equal(s.smaa, false);
+});
+
+test("local shadow has room for a tumbling rig and a bounded per-device budget", () => {
+    const frame = avatarShadowFrame({ height: 1.75 });
+    assert.equal(frame.resolution, 1024);
+    assert.ok(frame.extent > 1.75 * Math.SQRT1_2);
+    assert.ok((frame.extent * 2) / frame.resolution < 0.003);
+    assert.ok(frame.far - frame.lightDistance > 15);
+    assert.equal(avatarShadowFrame({ compact: true }).resolution, 512);
+    assert.equal(avatarShadowFrame({ maxTextureSize: 256 }).resolution, 256);
+    assert.equal(avatarShadowFrame({ height: 3.5 }).extent, frame.extent * 2);
 });

@@ -37,6 +37,22 @@ export interface WalkerState {
     time: number;
 }
 
+/**
+ * Drive the avatar kit from the pose being drawn. A boolean "air" alone
+ * loses the second launch and fall, both locally and in the room pose.
+ */
+export function avatarMotion(
+    pose: Pick<WalkerState, "floor" | "jumpCount" | "vy">,
+    speed: number
+) {
+    return {
+        speed,
+        air: !pose.floor,
+        jumps: pose.floor ? 0 : pose.jumpCount,
+        vy: pose.floor ? 0 : pose.vy,
+    };
+}
+
 export const STEP = MOTION.step;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const angle = (v: number) => Math.atan2(Math.sin(v), Math.cos(v));

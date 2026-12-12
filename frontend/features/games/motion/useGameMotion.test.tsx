@@ -3,6 +3,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { loadDefaultMotion } from "../../lobby/optionalMotionPack";
 import { KIT_LOCOMOTION, LOBBY_MOTION_FILES, MOTION_SETS } from "./lobbyClips";
 import { loadLobbyMotion, MOTION_KIND, useGameMotion } from "./useGameMotion";
 
@@ -52,6 +53,21 @@ test("locomotion is the lobby's own files, under the names the kit plays", async
         track.values.forEach((value, index) =>
             expect(value).toBeCloseTo(kit[name].tracks[3].values[index], 4)
         );
+    }
+});
+
+test("games receive the entire default lobby motion library, including ready and relaxed idles", async () => {
+    // Compare to the lobby loader independently of the kit's mapping. A pack
+    // update must not leave games running yesterday's subset.
+    const originals = await loadDefaultMotion(async (url) =>
+        (await fetchFile(url)).arrayBuffer()
+    );
+    expect(Object.values(KIT_LOCOMOTION).sort()).toEqual(
+        Object.keys(originals).sort()
+    );
+    const clips = await loadLobbyMotion("locomotion", fetchFile);
+    for (const [name, source] of Object.entries(KIT_LOCOMOTION)) {
+        expect(clips[name].tracks).toEqual(originals[source].tracks);
     }
 });
 

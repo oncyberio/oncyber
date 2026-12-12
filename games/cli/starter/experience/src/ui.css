@@ -164,6 +164,15 @@ body:is([data-screen="boot"], [data-screen="title"]) .oncyber-controls {
         bottom: auto;
     }
 }
+@media (pointer: coarse) and (max-width: 600px) {
+    #buttons {
+        top: calc(var(--top) + 80px);
+    }
+    #buttons button {
+        min-height: 44px;
+        padding-inline: 12px;
+    }
+}
 @media (prefers-reduced-motion: reduce) {
     #ui * {
         transition: none !important;

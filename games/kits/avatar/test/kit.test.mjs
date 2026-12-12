@@ -7,6 +7,7 @@ import {
     createAvatarKit,
     createAvatar,
     createNameTag,
+    retargetClip,
     loadVRM,
 } from "../src/index.ts";
 
@@ -67,7 +68,7 @@ test("an Oncyber avatar loads, is scaled to the game's height and plays lobby cl
         assert.ok(avatar.hasClip(name), name);
     const arm = avatar.vrm.humanoid.getNormalizedBoneNode("leftUpperArm");
     settle(avatar);
-    assert.equal(avatar.playing, "IDLE");
+    assert.equal(avatar.playing, "IDLE_CC0");
     assert.ok(
         arm.quaternion.angleTo(new THREE.Quaternion()) > 0.5,
         "idle lowers the arms from the T-pose"
@@ -77,14 +78,17 @@ test("an Oncyber avatar loads, is scaled to the game's height and plays lobby cl
         idleHips > 0.6 && idleHips < 1.2,
         `hips stay at hip height (${idleHips})`
     );
-    avatar.motion = { speed: 4.5 };
+    avatar.motion = { speed: 3.2 };
     settle(avatar);
     assert.equal(avatar.playing, "RUN");
+    avatar.motion = { speed: 4.5 };
+    settle(avatar);
+    assert.equal(avatar.playing, "SPRINT");
     avatar.motion = { emote: "HIPHOP" };
     settle(avatar);
     assert.equal(
         avatar.playing,
-        "IDLE",
+        "IDLE_CC0",
         "an emote that isn't loaded leaves the avatar standing"
     );
     avatar.addClips(emotes);
@@ -474,4 +478,167 @@ test("air: a second jump plays the lobby's double jump, a long drop falls", asyn
         )
     );
     for (const name of LOCOMOTION) assert.ok(shipped[name], name);
+});
+
+test("the lobby flip plays once per launch on the local and remote VRM", async () => {
+    const { kit, frame } = kitFor();
+    await kit.loadSelf();
+    const send = (motion) => {
+        kit.self.motion = motion;
+        const pose = kit.pose({ x: 0, y: motion.air ? 1 : 0, z: 0 }, 0);
+        kit.setPeers([{ id: "other", vrm: "/other.vrm", ...pose }]);
+        return pose.a;
+    };
+    send({});
+    await idle();
+    const peer = kit.others.get("other").avatar;
+    assert.equal(peer.kind, "vrm");
+    for (let cycle = 0; cycle < 2; cycle++) {
+        assert.equal(send({ air: true, jumps: 1, vy: 5 }), 3);
+        for (let i = 0; i < 7; i++) frame();
+        assert.equal(kit.self.playing, "JUMP");
+        assert.equal(send({ air: true, jumps: 2, vy: 5 }), 5);
+        // The remote player is drawn a little behind the actual launch.
+        const flipped = new Set();
+        for (let i = 0; i < 22; i++) {
+            frame();
+            for (const avatar of [kit.self, peer])
+                if (
+                    avatar.playing === "DOUBLE_JUMP" &&
+                    footY(avatar) > hipsY(avatar)
+                )
+                    flipped.add(avatar);
+        }
+        assert.equal(flipped.size, 2, "both sets of feet rise above the hips");
+        for (let i = 0; i < 12; i++) frame();
+        for (const avatar of [kit.self, peer])
+            assert.equal(avatar.playing, "FALL");
+        assert.equal(send({}), 0);
+        for (let i = 0; i < 12; i++) frame();
+    }
+    kit.dispose();
+});
+
+test("stand-ins and rigs with only a plain jump turn once around their center", async () => {
+    const avatar = createAvatar();
+    for (const vrm of [false, true]) {
+        if (vrm) {
+            avatar.attach(await loadVRM(bytes()));
+            avatar.addClips({ IDLE: locomotion.IDLE, JUMP: locomotion.JUMP });
+        }
+        const body = avatar.holder ?? avatar.root.getObjectByName("stand-in");
+        const base = body.position.y;
+        avatar.motion = { air: true, jumps: 2 };
+        settle(avatar, 0, 10);
+        assert.ok(Math.abs(body.rotation.x - Math.PI) < 0.3);
+        assert.ok(Math.abs(body.position.y + base - avatar.height) < 0.03);
+        settle(avatar, 0, 18);
+        assert.equal(body.rotation.x, 0);
+        assert.equal(body.position.y, base);
+        avatar.motion = {};
+        settle(avatar, 0, 1);
+    }
+    avatar.dispose();
+});
+
+test("the ready idle carries the lobby hand poses onto rigs with fingers", () => {
+    const bones = new Map();
+    const humanoid = {
+        getNormalizedBoneNode(name) {
+            if (!name) return null;
+            const node = new THREE.Bone();
+            bones.set(name, node);
+            return node;
+        },
+    };
+    const clip = retargetClip(
+        locomotion.IDLE_CC0,
+        { humanoid },
+        { x: 0, z: 0, height: 1 },
+        97
+    );
+    assert.equal(clip.tracks.length, locomotion.IDLE_CC0.tracks.length);
+    for (const name of [
+        "leftThumbMetacarpal",
+        "rightIndexIntermediate",
+        "leftLittleDistal",
+    ])
+        assert.ok(
+            clip.tracks.some(
+                (track) => track.name === bones.get(name).uuid + ".quaternion"
+            )
+        );
+});
+
+test("the ready idle relaxes after confirmed rest and returns after moving", async () => {
+    for (const [phase, target] of [
+        [0, "IDLE"],
+        [0.75, "IDLE_ONCYBER"],
+    ]) {
+        const avatar = createAvatar({ phase });
+        avatar.attach(await loadVRM(bytes()));
+        avatar.addClips(locomotion);
+        settle(avatar, 1, 195);
+        assert.equal(
+            avatar.playing,
+            "IDLE_CC0",
+            "the arrival crouch does not count as rest"
+        );
+        // A new rest after an action draws from the next deterministic stance.
+        avatar.dispose();
+        const standing = createAvatar({ phase });
+        standing.attach(await loadVRM(bytes()));
+        standing.addClips(locomotion);
+        settle(standing, 0, Math.round((4 + phase * 2) * 30));
+        assert.equal(standing.playing, "IDLE_CC0");
+        settle(standing, 0, 28);
+        assert.equal(standing.playing, target);
+        standing.motion = { speed: 1.6 };
+        settle(standing, 0, 6);
+        assert.equal(standing.playing, "WALK");
+        standing.motion = {};
+        settle(standing, 0, 8);
+        assert.equal(standing.playing, "IDLE_CC0");
+        standing.dispose();
+    }
+});
+
+test("the worn VRM plays the launch and landing selected for its gait", async () => {
+    const { kit, frame } = kitFor();
+    await kit.loadSelf();
+    for (const [speed, band] of [
+        [0, "IDLE"],
+        [1.6, "WALKING"],
+        [3.2, "RUNNING"],
+        [4.5, "SPRINTING"],
+    ]) {
+        kit.self.motion = { speed, air: true, jumps: 1, vy: 5 };
+        for (let i = 0; i < 5; i++) frame();
+        assert.equal(
+            kit.inspect().avatarPlaying,
+            speed ? "JUMP_" + band : "JUMP"
+        );
+        kit.self.motion = { speed };
+        for (let i = 0; i < 4; i++) frame();
+        assert.equal(kit.inspect().avatarPlaying, "DROP_" + band);
+        for (let i = 0; i < 22; i++) frame();
+    }
+    assert.ok(kit.inspect().avatarClips.includes("IDLE_CC0"));
+    kit.dispose();
+});
+
+test("a legacy set still uses its original idle, gait and jump", async () => {
+    const avatar = createAvatar();
+    avatar.attach(await loadVRM(bytes()));
+    const { IDLE, WALK, RUN, JUMP } = locomotion;
+    avatar.addClips({ IDLE, WALK, RUN, JUMP });
+    settle(avatar, 0, 210);
+    assert.equal(avatar.playing, "IDLE");
+    avatar.motion = { speed: 4.5 };
+    settle(avatar);
+    assert.equal(avatar.playing, "RUN");
+    avatar.motion = { speed: 4.5, air: true, jumps: 1 };
+    settle(avatar, 0, 5);
+    assert.equal(avatar.playing, "JUMP");
+    avatar.dispose();
 });

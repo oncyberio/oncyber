@@ -37,6 +37,7 @@ const MARKUP = `
         <b class="time" id="sign-time">0:00</b>
     </div>
     <div id="buttons" data-hud="buttons">
+        <button class="quiet" id="camera" hidden>View</button>
         <button class="quiet" id="avatar" hidden>Avatar</button>
         <button class="quiet" id="lobby">Lobby</button>
     </div>
@@ -66,6 +67,7 @@ export function createUi({ signal, name = "", actions = {} }) {
         ["#title-go", "enter"],
         ["#lobby", "lobby"],
         ["#avatar", "avatar"],
+        ["#camera", "camera"],
     ])
         $(sel).addEventListener("click", () => actions[action]?.(), { signal });
 
@@ -100,6 +102,9 @@ export function createUi({ signal, name = "", actions = {} }) {
                         : "Golden hour";
                 pop($("#sign"));
             }
+        },
+        camera(on) {
+            $("#camera").hidden = !on;
         },
         avatar(on) {
             $("#avatar").hidden = !on;

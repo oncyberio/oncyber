@@ -12,6 +12,7 @@ export {
 export {
     STEP,
     advanceVelocity,
+    avatarMotion,
     createWalker,
     distanceFromRest,
     stepWalker,
@@ -37,6 +38,7 @@ export {
     dragLook,
     lobbyFov,
     phoneView,
+    playerView,
     turnLook,
     updateCamera,
     wheelLook,

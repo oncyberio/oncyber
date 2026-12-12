@@ -68,3 +68,50 @@ test("More has no chat row where the game has no chat", () => {
     act(() => dock.actions[1].onClick());
     expect(container.textContent).not.toContain("Hide chat");
 });
+
+test("the game's group leaves page rows intact and sends the choice after resume", () => {
+    const select = jest.fn(() => expect(gamePauseHeld()).toBe(false));
+    const closed = jest.fn();
+    const credits = jest.fn();
+    function Game() {
+        dock = useGameDockPanels({
+            onClosed: closed,
+            onCredits: credits,
+            menu: { items: [{ id: "map", label: "Park map" }], select },
+        });
+        return dock.node;
+    }
+    act(() => root.render(<Game />));
+    expect(container.textContent).toBe("");
+    act(() => dock.actions[1].onClick());
+    const map = container.querySelector<HTMLButtonElement>(
+        '[role="group"] button'
+    );
+    const page = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Credits"]'
+    );
+    expect(map.textContent).toBe("Park map");
+    expect(page).not.toBeNull();
+    expect(document.activeElement.getAttribute("aria-label")).toBe("Copy link");
+    act(() => {
+        document.activeElement.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "End", bubbles: true })
+        );
+    });
+    expect(document.activeElement).toBe(map);
+    act(() => map.click());
+    expect(select).toHaveBeenCalledWith("map");
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(dock.panel).toBeNull();
+
+    act(() => dock.actions[1].onClick());
+    act(() =>
+        container
+            .querySelector<HTMLButtonElement>('button[aria-label="Credits"]')
+            .click()
+    );
+    expect(dock.panel).toBeNull();
+    expect(credits).toHaveBeenCalledTimes(1);
+    expect(select).toHaveBeenCalledTimes(1);
+});

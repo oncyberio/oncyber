@@ -12,6 +12,8 @@ import {
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
 import { holdGamePause } from "../contract/gamePause";
+import { moveMenuFocus } from "./gameControls";
+import type { GameMenuItem } from "../contract/gameMenu";
 import { gamePickId } from "./staffPickCards";
 
 export type GameDockPanel = "search" | "more" | null;
@@ -23,6 +25,8 @@ export type GameDockPanel = "search" | "more" | null;
  */
 export function useGameDockPanels({
     chat,
+    menu,
+    onCredits,
     onClosed,
     gameId,
 }: {
@@ -30,6 +34,9 @@ export function useGameDockPanels({
     gameId?: string;
     /** Show or hide the chat from More; left out where there is none. */
     chat?: { shown: boolean; setShown(shown: boolean): void };
+    /** The game's own rows only. All other controls stay with the page. */
+    menu?: { items: GameMenuItem[]; select(id: string): void };
+    onCredits?(): void;
     /** Gives the game its focus back after a panel closes. */
     onClosed?(): void;
 }) {
@@ -41,6 +48,7 @@ export function useGameDockPanels({
     const searchButton = useRef<HTMLButtonElement>(null);
     const moreButton = useRef<HTMLButtonElement>(null);
     const searchPanel = useRef<HTMLDivElement>(null);
+    const selection = useRef<string | null>(null);
     const morePanel = useRef<HTMLElement>(null);
     const [fullscreen, setFullscreen] = useState(false);
     const canFullscreen =
@@ -50,6 +58,13 @@ export function useGameDockPanels({
     const staffPick = useStaffPick(panel === "more" ? gameId : undefined);
 
     useEffect(() => (panel ? holdGamePause() : undefined), [panel]);
+    // Send the action after the page releases More's pause and returns focus.
+    useEffect(() => {
+        if (panel || !selection.current) return;
+        const id = selection.current;
+        selection.current = null;
+        if (menu?.items.some((item) => item.id === id)) menu.select(id);
+    }, [menu, panel]);
     useEffect(() => {
         const sync = () => setFullscreen(!!document.fullscreenElement);
         document.addEventListener("fullscreenchange", sync);
@@ -71,6 +86,9 @@ export function useGameDockPanels({
     }, [panel]);
     useEffect(() => {
         if (panel !== "more") return;
+        morePanel.current
+            ?.querySelector<HTMLButtonElement>(".more-actions button:enabled")
+            ?.focus({ preventScroll: true });
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
@@ -156,7 +174,7 @@ export function useGameDockPanels({
                             <ExperienceIcon name="x" size={16} />
                         </button>
                     </div>
-                    <div className="more-panel-body">
+                    <div className="more-panel-body" onKeyDown={moveMenuFocus}>
                         <div className="more-actions">
                             {canFullscreen && (
                                 <DockMoreAction
@@ -194,6 +212,16 @@ export function useGameDockPanels({
                                         .catch(() => undefined);
                                 }}
                             />
+                            {onCredits && (
+                                <DockMoreAction
+                                    icon="book-open"
+                                    label="Credits"
+                                    onClick={() => {
+                                        setPanel(null);
+                                        onCredits();
+                                    }}
+                                />
+                            )}
                         </div>
                         {staffPick.curator && (
                             <div className="more-actions">
@@ -223,6 +251,26 @@ export function useGameDockPanels({
                                         close("more");
                                     }}
                                 />
+                            </div>
+                        )}
+                        {!!menu?.items.length && (
+                            <div
+                                className="more-actions"
+                                role="group"
+                                aria-label="In this game"
+                            >
+                                <h3>In this game</h3>
+                                {menu.items.map(({ id, label }) => (
+                                    <DockMoreAction
+                                        key={id}
+                                        icon="chevron-right"
+                                        label={label}
+                                        onClick={() => {
+                                            selection.current = id;
+                                            close("more");
+                                        }}
+                                    />
+                                ))}
                             </div>
                         )}
                     </div>
@@ -303,4 +351,9 @@ const SearchPosition = styled.div`
 const GameMorePanel = styled(DockMorePanel)`
     z-index: 7;
     pointer-events: auto;
+    .more-actions > button > span {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        unicode-bidi: isolate;
+    }
 `;

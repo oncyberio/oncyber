@@ -31,6 +31,13 @@ helper for each thing; its section "An experience, not a game" is this
 starter), then `npx oncyber docs models` (your own .glb files),
 `npx oncyber docs interface` and `npx oncyber docs good-game`.
 
+## Exploring
+
+Walk with WASD or the left stick and drag or use the right stick to look.
+Press Space, Jump or A twice before landing to flip. Press Q, click the
+right stick or choose **Switch camera** in More for a first-person view.
+Standalone builds offer a **View** button. Switch back to watch your avatar.
+
 ## How it works
 
 -   Everyone at its link is in one place (`"format": "world"` with
@@ -60,7 +67,7 @@ starter), then `npx oncyber docs models` (your own .glb files),
 | `src/ui.js`     | The interface: the title card and the sign on the roof.              |
 | `src/game.js`   | The lifecycle: arrival, walking, avatars, the sun, leaving.          |
 | `src/host.js`   | The browser host: the page bridge and every runtime helper.          |
-| `src/motion.js` | The avatars' idle, walk, run and jump, generated in code.            |
+| `src/motion.js` | Fallback clips for hosts without the lobby's animations.             |
 | `src/sound.js`  | Every sound, synthesised.                                            |
 | `public/models` | Your model files, made light at build.                               |
 | `scenario.json` | The lifecycle scenario the check plays.                              |

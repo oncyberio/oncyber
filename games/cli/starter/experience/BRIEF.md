@@ -34,7 +34,9 @@ game.json says "arrival" is walkable.
 Desktop, phone and gamepad. Walk: W A S D or the arrows, the touch stick,
 the left stick. Jump: Space, the Jump button, A. Run: Shift, the Run
 button, the right trigger. Look: drag, or the right stick. Interact (E, Go,
-X) only steps past the title card.
+X) only steps past the title card. A second jump before landing flips.
+Arrive in third person and switch views with Q, right stick press or
+Switch camera in More. Use View on hosts without menu support.
 
 ## Interface
 
@@ -49,7 +51,8 @@ when the light changes phase (golden hour, last light, next golden hour).
 The avatar kit draws everyone as their avatars, with name tags and the
 arrival pose; the Avatar button asks the page for its picker. A visitor
 with no avatar is a pale figure in a red hat, made in code. The avatars'
-idle, walk, run and jump come from src/motion.js. The locomotion kit does
+idle, walk, run, jump and flip come from the lobby. src/motion.js supplies
+stand-in clips when the host has none. The locomotion kit does
 the walking, the camera and the arrival framing. The models kit loads the
 sculpture (public/models/sculpture.glb, made by a script for this place).
 The UI kit's motion helpers move the sign; its shelf gives Cinzel.

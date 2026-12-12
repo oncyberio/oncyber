@@ -204,3 +204,37 @@ export function cameraPose(
         near: CAMERA.near * camera.scale,
     };
 }
+
+/** A switchable walking view. Both modes share look input, yaw and FOV.
+ * Pass the drawn feet (ground + jump) and the ground height below them.
+ * Follow stays on the ground through jumps. Hide only the local body in
+ * first person, and keep driving the avatar and sending its room pose. */
+export function playerView(
+    camera: FollowCamera,
+    feet: Point,
+    {
+        firstPerson = false,
+        width = 1280,
+        groundY = 0,
+        eyeHeight = 1.62 * camera.scale,
+    }: {
+        firstPerson?: boolean;
+        width?: number;
+        groundY?: number;
+        eyeHeight?: number;
+    } = {}
+): CameraPose {
+    const pose = cameraPose(
+        camera,
+        { x: feet.x, y: groundY, z: feet.z },
+        width
+    );
+    if (firstPerson) {
+        const eye = { x: feet.x, y: feet.y + eyeHeight, z: feet.z };
+        pose.target.x += eye.x - pose.position.x;
+        pose.target.y += eye.y - pose.position.y;
+        pose.target.z += eye.z - pose.position.z;
+        pose.position = eye;
+    }
+    return pose;
+}

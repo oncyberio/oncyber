@@ -369,6 +369,24 @@
             "sdk": "media.ts",
             "page": "media/useGameMedia.tsx",
             "doc": "docs/games/media.md"
+        },
+        "menu": {
+            "from": "game",
+            "sdk": "gameMenu.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
+        },
+        "menu-ready": {
+            "from": "page",
+            "sdk": "gameMenu.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
+        },
+        "menu-action": {
+            "from": "page",
+            "sdk": "gameMenu.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
         }
     }
 }

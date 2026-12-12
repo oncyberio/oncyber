@@ -2,7 +2,7 @@
 
 The Oncyber page floats its own interface over a game's frame: the header
 (back, the game's name, the Oncyber mark, sign-in), the dock (avatar,
-sound, Search worlds, More), the Credits button, the party chat the lobby
+sound, Search worlds, More), the party chat the lobby
 keeps on screen, and on phones the notch and home bar. A game can't see any of it.
 The page measures those overlays and tells the game how far in from each
 edge they reach.

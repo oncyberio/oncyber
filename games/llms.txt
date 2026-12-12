@@ -77,6 +77,27 @@ Every detail of these steps (the sign-in with no browser or no person,
 `--site`, `look`, `games`, `link`, `unpublish`): `docs/games/start.md`,
 `docs/games/publishing.md`.
 
+## Walking experiences
+
+-   Start in third person. Use `playerView` and bind Q to switch the
+    view. A seat may start in first person. Preserve the walking choice
+    when dismounting. See `docs/games/experience.md`.
+-   Request lobby motion through `services.motion` and drive the local
+    and remote rigs with the avatar kit. The page supplies the complete
+    default movement library, including `IDLE_CC0`, `IDLE_ONCYBER`,
+    `IDLE`, `SPRINT`, `DOUBLE_JUMP`, landings and falls. Emotes load
+    separately. Use `avatarMotion` with the actual jump count. A custom
+    movement controller supporting a second jump declares
+    `avatars.doubleJump: true`. Verify `avatarMotion` is `page`, check
+    `avatarClips` and observe `avatarPlaying`. See `docs/games/avatar-kit.md`.
+-   Use `graphics.pixelRatio` once, without another automatic scale.
+    For a close player shadow, use `avatarShadowFrame` from
+    `@oncyber/kit-look` to fit a separate projection to the local avatar. Keep distant objects on a shared map.
+-   Offer up to five secondary actions in More with `connectGameMenu`
+    from `@oncyber/game-runtime/game-menu`. Keep a local fallback until
+    `onReady`. Leave the dock controls and credits to the page.
+    See `docs/games/contract.md` for a working example.
+
 ## What Oncyber does, so you never build it
 
 Your experience runs in a sandboxed frame inside Oncyber's page, the same

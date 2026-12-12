@@ -32,6 +32,26 @@ export function pixelRatioFor({
     return Math.max(0.5, Math.min(screen, budget));
 }
 
+/** Orthographic bounds for one player's sun map, in metres. Centre the
+ * camera halfway up the rig and render only that player's meshes.
+ * The far plane reaches the ground even at a low sun angle. */
+export function avatarShadowFrame({
+    height = 1.75,
+    compact = false,
+    maxTextureSize = 1024,
+} = {}) {
+    const body = Number.isFinite(height) && height > 0 ? height : 1.75;
+    const extent = 0.79 * body;
+    return {
+        resolution: Math.min(compact ? 512 : 1024, maxTextureSize),
+        extent,
+        centerY: body * 0.5,
+        lightDistance: 2.3 * body,
+        near: 0.05 * body,
+        far: 12 * body,
+    };
+}
+
 /** sRGB hex to linear RGB, the space three.js lights in. */
 export function linearRGB(hex: number): [number, number, number] {
     const c = (v: number) => {

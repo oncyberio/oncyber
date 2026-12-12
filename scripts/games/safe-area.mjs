@@ -25,7 +25,7 @@ export const SAFE_AREA_VIEWPORTS = [
  * The stand-in page. The overlays copy the placement and box of the real
  * game page's chrome, measured on GamePage.tsx at each size: the header
  * (back, the game's name, the Oncyber mark, sign-in), the dock (avatar,
- * sound, Search worlds, More) and the Credits button, plus the party chat
+ * sound, Search worlds, More), plus the party chat
  * the lobby keeps on screen over a game a party travelled to. Keep them in
  * step with the real page: its screenshot is how the game will look there.
  */
@@ -45,7 +45,6 @@ iframe{border:0;width:100%;height:100%;display:block}
 #signin{position:absolute;right:0;top:24px;height:40px;padding:0 16px;display:flex;align-items:center;border-radius:12px;background:#1f55ff}
 #dock{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);width:184px;height:40px;display:flex;justify-content:space-between}
 #dock span{${round}}
-#credits{position:absolute;right:12px;bottom:10px;width:60px;height:28px;border:0;border-radius:999px;font:500 11px/1 system-ui,sans-serif;color:rgba(255,255,255,0.7);background:rgba(10,12,18,0.45)}
 #party-chat{position:absolute;z-index:21;left:24px;bottom:max(20px,calc(env(safe-area-inset-bottom) + 8px));width:340px;max-width:calc(100% - 32px);font:14px system-ui,sans-serif}
 #party-chat button{display:flex;align-items:center;gap:8px;padding:8px 11px;background:#17191ee8;border:1px solid #ffffff15;border-radius:11px;font-size:12px;margin:5px 0;color:inherit}
 @media (max-width:550px){
@@ -54,7 +53,6 @@ iframe{border:0;width:100%;height:100%;display:block}
 #mark{letter-spacing:0;font-size:0}#mark::before{content:"oo";font-size:22px;font-weight:800}
 #dock{left:16px;right:16px;width:auto;transform:none;height:50px}
 #dock span{width:50px;height:50px}
-#credits{top:72px;bottom:auto}
 #party-chat{display:none}
 }
 </style>
@@ -63,7 +61,6 @@ iframe{border:0;width:100%;height:100%;display:block}
 <header id="header" data-game-overlay="header" data-game-overlay-edge="top"><div id="place" data-game-overlay="place" data-game-overlay-edge="top"><i>&larr;</i><span>${name}</span></div><span id="mark">ONCYBER</span><span id="signin">Sign in &rarr;</span></header>
 <div id="dock" data-game-overlay="dock" data-game-overlay-edge="bottom"><span>&#9786;</span><span>&#9834;</span><span>&#9906;</span><span>&middot;&middot;&middot;</span></div>
 <div id="party-chat" data-game-overlay="party-chat"><button>Your parties</button></div>
-<button id="credits" data-game-overlay="credits">Credits</button>
 </main>
 <script>
 const frame = document.getElementById("game");
@@ -217,8 +214,8 @@ export async function checkSafeArea({ browser, origin, id, title, shots }) {
                 await page.screenshot({
                     path: join(shots, `safe-area-${size.name}.png`),
                 });
-                // How the game looks on Oncyber: inside the page's header,
-                // dock and Credits, as a visitor sees it.
+                // How the game looks on Oncyber: inside the page's header
+                // and dock, as a visitor sees it.
                 if (size.name === "desktop" || size.name === "phone")
                     await page.screenshot({
                         path: join(

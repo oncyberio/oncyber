@@ -1,7 +1,7 @@
 # The lobby's animation clips
 
-`locomotion.json` (idle, walk, run, jump, the double jump, the fall, the
-wave) and `emotes.json` (four short loops) are copies of the clips Oncyber's
+`locomotion.json` (all three idles, walk, run, sprint, jumps, fall,
+landings, rolls and wave) and `emotes.json` (four short loops) are copies of the clips Oncyber's
 lobby plays. They are Oncyber's own animations, made by Oncyber, and games
 made with Oncyber's kits may play them.
 
