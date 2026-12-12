@@ -269,7 +269,7 @@ export function createAvatar(
     // in place of another, plays the same ones.
     const given: Array<Record<string, ClipData>> = [];
     const phase = options.phase ?? 0;
-    let play = createMotionPlayer(phase);
+    const play = createMotionPlayer(phase);
     const duration = (name: string) =>
         rig?.clips.get(name)?.action.getClip().duration ?? 0;
     let emote = "",
@@ -342,8 +342,8 @@ export function createAvatar(
         }
     };
 
-    // Takes the worn avatar off: out of the scene, its clips stopped, its
-    // meshes freed. What plays next starts from its beginning.
+    // The mixer belongs to the model. Motion clocks belong to the player
+    // and keep their place through a swap, including while paused.
     const release = () => {
         if (!rig) return;
         rig.mixer.stopAllAction();
@@ -353,10 +353,7 @@ export function createAvatar(
         if (rig.vrm.dispose) rig.vrm.dispose();
         else disposeMeshes(rig.vrm.scene);
         rig = null;
-        emote = "";
-        play = createMotionPlayer(phase);
         turnBase = null;
-        playing = "";
     };
 
     const avatar: Avatar = {
@@ -377,19 +374,33 @@ export function createAvatar(
             return playing;
         },
         attach(vrm) {
+            const pose = [];
+            if (rig) {
+                for (const [name, { action, weight }] of rig.clips)
+                    if (weight > 0)
+                        pose.push({
+                            name,
+                            weight,
+                            time: action.time,
+                            paused: action.paused,
+                        });
+            }
+            if (!pose.length) playing = "";
             release();
             const holder = new THREE.Group();
             holder.name = "vrm";
             holder.add(vrm.scene);
-            root.add(holder);
-            if (vrm.proxyRoot) root.add(vrm.proxyRoot);
-            root.updateMatrixWorld(true);
+            // Measure in model space before parenting. The visitor may be on
+            // a tower or a ride when choosing a replacement.
+            holder.updateMatrixWorld(true);
             box.setFromObject(vrm.scene);
             const size = box.max.y - box.min.y;
             const scale = Math.max(0.3, Math.min(3, height / (size || height)));
             holder.scale.setScalar(scale);
             holder.position.y = -box.min.y * scale;
-            root.updateMatrixWorld(true);
+            root.add(holder);
+            if (vrm.proxyRoot) root.add(vrm.proxyRoot);
+            root.updateWorldMatrix(true, true);
             const bones: Rig["bones"] = {};
             for (const name of HUMAN_BONES)
                 bones[name] = vrm.humanoid.getNormalizedBoneNode(name);
@@ -426,6 +437,15 @@ export function createAvatar(
                 sourceHeight: 1,
             };
             for (const data of given) addTo(rig, data);
+            for (const sample of pose) {
+                const clip = rig.clips.get(sample.name);
+                if (!clip) continue;
+                clip.weight = sample.weight;
+                clip.action.time = sample.time;
+                clip.action.paused = sample.paused;
+                clip.action.enabled = true;
+                clip.action.setEffectiveWeight(sample.weight);
+            }
             if (standIn) {
                 root.remove(standIn);
                 disposeMeshes(standIn);

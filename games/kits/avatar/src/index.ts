@@ -76,6 +76,9 @@ export interface AvatarKitOptions {
     signal?: AbortSignal;
     canvas?: CanvasFactory;
     now?: () => number;
+    /** Draw the freshly posed visitor after a picker change. The page can
+     * still be holding the game paused, so render without ticking the game. */
+    onWear?: () => void;
     onError?: (error: unknown, who: string) => void;
 }
 
@@ -229,7 +232,7 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                 locomotion(),
             ]);
             const vrm = await load(bytes);
-            if (disposed || turn !== wearing) {
+            if (disposed || lifetime.signal.aborted || turn !== wearing) {
                 vrm.dispose?.();
                 return false;
             }
@@ -311,11 +314,30 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             return putOn(ref);
         },
         async wear(ref) {
-            if (typeof ref !== "string" || !ref) return false;
-            if (worn.get(self) === ref) return true;
-            const done = await putOn(ref);
-            if (done) changes++;
-            return done;
+            if (
+                disposed ||
+                lifetime.signal.aborted ||
+                typeof ref !== "string" ||
+                !ref
+            )
+                return false;
+            if (worn.get(self) === ref) {
+                // Clicking the current body again cancels a pending choice.
+                wearing++;
+                return true;
+            }
+            if (!(await putOn(ref)) || disposed || lifetime.signal.aborted)
+                return false;
+            changes++;
+            // The picker holds solo sessions suspended. Sample the replacement
+            // at the existing pose and render once without advancing any clock.
+            self.drive(0, arrival.crouch);
+            try {
+                options.onWear?.();
+            } catch (error) {
+                report(error, "onWear");
+            }
+            return true;
         },
         setPeers(list) {
             if (disposed) return;

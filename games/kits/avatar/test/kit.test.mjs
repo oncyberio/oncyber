@@ -309,6 +309,81 @@ test("kit: wear() swaps the visitor's avatar in place, clips and all", async () 
     kit.dispose();
 });
 
+test("picker previews a posed replacement while no frames or movement advance", async () => {
+    const previews = [];
+    const { kit, frame, scene } = kitFor({
+        onWear() {
+            scene.updateMatrixWorld(true);
+            const avatar = kit.self;
+            previews.push({
+                vrm: avatar.vrm,
+                clip: avatar.playing,
+                hips: hipsY(avatar),
+                arm: avatar.vrm.humanoid
+                    .getNormalizedBoneNode("leftUpperArm")
+                    .quaternion.clone(),
+                changes: kit.inspect().avatarSelfChanges,
+            });
+        },
+    });
+    await kit.loadSelf();
+    const avatar = kit.self;
+    avatar.root.position.y = 18;
+    avatar.motion = { speed: 1.6 };
+    for (let i = 0; i < 20; i++) frame();
+    const arm = avatar.vrm.humanoid
+        .getNormalizedBoneNode("leftUpperArm")
+        .quaternion.clone();
+    const hips = hipsY(avatar);
+    const previous = avatar.vrm;
+    assert.equal(previews.length, 0, "initial loading is not a picker change");
+    // No frame() or kit.update() while the host keeps the menu open.
+    assert.equal(await kit.wear("/new.vrm"), true);
+    assert.equal(previews.length, 1);
+    assert.ok(previews[0].vrm !== previous && previews[0].vrm === avatar.vrm);
+    assert.equal(previews[0].clip, "WALK");
+    assert.equal(previews[0].changes, 1);
+    assert.ok(
+        Math.abs(previews[0].hips - hips) < 1e-5,
+        "same place on the roof"
+    );
+    assert.ok(
+        previews[0].arm.angleTo(arm) < 0.001,
+        "same pose without a T-pose frame"
+    );
+
+    // A slower request must not overwrite the visitor choosing their old
+    // avatar again, or redraw a failed or superseded choice.
+    const pending = kit.wear("/pending.vrm");
+    assert.equal(await kit.wear("/new.vrm"), true);
+    assert.equal(await pending, false);
+    assert.equal(await kit.wear("/broken.vrm"), false);
+    assert.equal(previews.length, 1);
+    assert.equal(await kit.wear("/another.vrm"), true);
+    assert.equal(previews.length, 2);
+    kit.dispose();
+    assert.equal(await kit.wear("/late.vrm"), false);
+    assert.equal(previews.length, 2);
+});
+
+test("picker previews the first VRM from a stand-in without a T-pose", async () => {
+    let angle = 0;
+    const { kit, frame } = kitFor({
+        services: { identity: {}, avatar: async () => bytes() },
+        onWear() {
+            angle = kit.self.vrm.humanoid
+                .getNormalizedBoneNode("leftUpperArm")
+                .quaternion.angleTo(new THREE.Quaternion());
+        },
+    });
+    await kit.loadSelf();
+    frame();
+    assert.equal(kit.self.kind, "stand-in");
+    await kit.wear("/first.vrm");
+    assert.ok(angle > 0.5);
+    kit.dispose();
+});
+
 test("kit: another player who changes avatar is redrawn as the new one", async () => {
     const { kit, frame, asked } = kitFor();
     const peer = (vrm) => [

@@ -392,6 +392,12 @@ export default function createGame(context) {
         figure = createFigure(HEIGHT);
         kit = createAvatarKit({
             services,
+            // Preview each choice while the picker still holds the clock.
+            onWear() {
+                if (!booted || leaving.active) return;
+                figure.root.visible = false;
+                render();
+            },
             // The lobby's own clips come from the page (`services.motion`,
             // host.js); these made in code only stand in where it has none.
             motion: async () => createMotion(),

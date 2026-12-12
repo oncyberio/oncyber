@@ -90,6 +90,10 @@ Every detail of these steps (the sign-in with no browser or no person,
     movement controller supporting a second jump declares
     `avatars.doubleJump: true`. Verify `avatarMotion` is `page`, check
     `avatarClips` and observe `avatarPlaying`. See `docs/games/avatar-kit.md`.
+-   Apply each page avatar choice with `kit.wear(ref)`. The picker can
+    pause solo play. Pass `onWear` to `createAvatarKit` to redraw the
+    newly posed avatar immediately, without a simulation tick. A dirty
+    flag alone waits for the menu to close. See `docs/games/avatar-kit.md`.
 -   Use `graphics.pixelRatio` once, without another automatic scale.
     For a close player shadow, use `avatarShadowFrame` from
     `@oncyber/kit-look` to fit a separate projection to the local avatar. Keep distant objects on a shared map.

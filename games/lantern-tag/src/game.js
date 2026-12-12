@@ -690,6 +690,12 @@ export default function createGame(context) {
         bearer = createBearer(HEIGHT);
         kit = createAvatarKit({
             services,
+            // Preview each choice while the picker still holds the clock.
+            onWear() {
+                if (!booted || leaving.active) return;
+                bearer.root.visible = false;
+                render();
+            },
             // Avatars move with the lobby's own clips, which the page
             // hands over (`services.motion`, wired in host.js). These made
             // in code (motion.js) only stand in where a page hands none.
