@@ -110,7 +110,7 @@ ever sent to the site it is for.
 
 Where no browser can be opened (a cloud sandbox, SSH), the first run
 prints the link and exits, as `oncyber login --code` does. The page also
-shows a short code: `oncyber login --code <code>` exchanges it together
+keeps a short code behind "It asks for a code": `oncyber login --code <code>` exchanges it together
 with the verifier (`exchange.ts`), so the code is useless anywhere else
 and may pass through a chat. A site from before sign-in by link has no
 `claim`: there `oncyber login` opens `/cli-auth` with a callback to a port

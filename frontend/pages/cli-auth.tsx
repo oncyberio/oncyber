@@ -45,8 +45,9 @@ const ACCESS = [
  * the site, in its own look.
  *
  * A terminal the browser cannot reach (a coding agent in the cloud) opens
- * it with `?challenge=` instead, and the page shows the code to carry over
- * by hand (features/cli-auth/request.ts).
+ * it with `?challenge=` instead: the terminal picks the approval up by
+ * itself, and the page keeps the code to carry over by hand behind "It
+ * asks for a code" (features/cli-auth/request.ts).
  *
  * Drawn like /about: the quiet dark canvas, the centred identity, a mono
  * eyebrow over one large line, panels with soft corners and the shared
@@ -58,6 +59,7 @@ export default function CliAuth() {
     const [authorizing, setAuthorizing] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [code, setCode] = useState("");
+    const [codeShown, setCodeShown] = useState(false);
     const [copied, setCopied] = useState(false);
     const [cancelled, setCancelled] = useState(false);
 
@@ -180,14 +182,34 @@ export default function CliAuth() {
             <Screen
                 eyebrow="oncyber login"
                 title="Approved. You can close this tab."
-                lead="Your terminal or coding agent signs in by itself now; nothing to paste. Only if it asks you for a code, give it this one: it works once, until this time tomorrow, and only in the terminal that made this link."
+                lead={
+                    codeShown
+                        ? "Give it this code: it works once, until this time tomorrow, and only in the terminal that made this link."
+                        : "Your terminal or coding agent signs in by itself now. There is nothing to paste or bring back."
+                }
             >
-                <Command data-cli-code>{code}</Command>
-                <Actions>
-                    <button className="action white" onClick={copyCode}>
-                        {copied ? "Copied" : "Copy code"}
-                    </button>
-                </Actions>
+                {/* The code stays out of sight: shown first, people
+                    carried it back when nothing asked for it. */}
+                {codeShown ? (
+                    <>
+                        <Command data-cli-code>{code}</Command>
+                        <Actions>
+                            <button className="action white" onClick={copyCode}>
+                                {copied ? "Copied" : "Copy code"}
+                            </button>
+                        </Actions>
+                    </>
+                ) : (
+                    <Actions>
+                        <button
+                            className="action"
+                            data-cli-show-code
+                            onClick={() => setCodeShown(true)}
+                        >
+                            It asks for a code
+                        </button>
+                    </Actions>
+                )}
             </Screen>
         );
     } else if (!signedIn) {
