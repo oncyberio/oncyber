@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -402,7 +403,7 @@ test("mode pinata, or any upload the command does not know, fails with nothing s
 });
 
 test("a file the site would not take is named before anything is sent", async () => {
-    const { pathProblem } = await import("../lib/publish.mjs");
+    const { pathProblem, pathsProblem } = await import("../lib/publish.mjs");
     for (const path of [
         "index.html",
         "assets/index-ClP-_tdX.js",
@@ -429,12 +430,34 @@ test("a file the site would not take is named before anything is sent", async ()
         publishGame({ project, site: site() }),
         /dist\/assets\/my file\.txt has a name the site does not take/
     );
-    const cased = await game("case-game", { "assets/Readme.txt": "a" });
-    writeFileSync(join(cased.out, "assets/README.txt"), "b");
-    await assert.rejects(
-        publishGame({ project: cased, site: site() }),
-        /only by case/
+    // Two names that differ only by case, from the list alone: a disk
+    // that ignores case (a Mac's) cannot hold both to build the case from.
+    assert.deepEqual(
+        pathsProblem(
+            ["index.html", "assets/Readme.txt", "assets/README.txt"],
+            "release.json"
+        ),
+        {
+            path: "assets/README.txt",
+            problem: "differs from assets/Readme.txt only by case",
+        }
     );
+    assert.match(
+        pathsProblem(["index.html", "release.json"], "release.json").problem,
+        /kept for the release's file list/
+    );
+    assert.equal(pathsProblem(["index.html", "a/b.js"], "release.json"), null);
+    // And through a publish, on a disk that keeps both names.
+    const cased = await game("case-game", { "assets/Readme.txt": "a" });
+    const assets = join(cased.out, "assets");
+    const keepsCase = !existsSync(join(assets, "README.txt"));
+    if (keepsCase) {
+        writeFileSync(join(assets, "README.txt"), "b");
+        await assert.rejects(
+            publishGame({ project: cased, site: site() }),
+            /only by case/
+        );
+    }
     assert.equal(standin.state.requests.length, before);
 });
 

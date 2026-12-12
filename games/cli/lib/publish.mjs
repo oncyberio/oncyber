@@ -30,6 +30,32 @@ const storage = () => load("scripts/games/releases/storage.mjs");
 const listing = () => load("scripts/games/listing.mjs");
 
 /**
+ * The first file of a build the site would not take, with why: a name it
+ * refuses, the name kept for the release's own file list, or two names
+ * that differ only by case (one file on a disk that ignores case, so the
+ * site keeps one of them). Null when every path is fine.
+ *
+ * @param {string[]} paths
+ * @param {string} reserved the release manifest's file name
+ * @returns {{ path: string, problem: string } | null}
+ */
+export function pathsProblem(paths, reserved) {
+    const folded = new Map();
+    for (const path of paths) {
+        const problem =
+            pathProblem(path) ??
+            (path === reserved
+                ? "is a name kept for the release's file list"
+                : folded.has(path.toLowerCase())
+                ? `differs from ${folded.get(path.toLowerCase())} only by case`
+                : null);
+        if (problem) return { path, problem };
+        folded.set(path.toLowerCase(), path);
+    }
+    return null;
+}
+
+/**
  * What `begin` is sent for a build: every file of the release with its
  * size and SHA-256, the release id they give, and the listing entry.
  *
@@ -52,21 +78,14 @@ export async function describeRelease({ id, out, manifest }) {
             .digest("hex"),
     }));
     const bytes = files.reduce((sum, file) => sum + file.bytes, 0);
-    const folded = new Map();
-    for (const { path } of files) {
-        const problem =
-            pathProblem(path) ??
-            (path === RELEASE_MANIFEST
-                ? "is a name kept for the release's file list"
-                : folded.has(path.toLowerCase())
-                ? `differs from ${folded.get(path.toLowerCase())} only by case`
-                : null);
-        if (problem)
-            throw new Error(
-                `dist/${path} ${problem}. Rename it and build again`
-            );
-        folded.set(path.toLowerCase(), path);
-    }
+    const refused = pathsProblem(
+        files.map((file) => file.path),
+        RELEASE_MANIFEST
+    );
+    if (refused)
+        throw new Error(
+            `dist/${refused.path} ${refused.problem}. Rename it and build again`
+        );
     if (Buffer.byteLength(JSON.stringify(manifest)) > MAX_MANIFEST_BYTES)
         throw new Error("game.json is larger than 64 KiB");
     if (files.length > MAX_FILES)
