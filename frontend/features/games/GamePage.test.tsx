@@ -45,9 +45,12 @@ jest.mock("@utils/lobbyGroupContext", () => ({
 jest.mock("./social/useGameSocial", () => ({ useGameSocial: () => ({}) }));
 // The space's shell and loading stars (features/content-host,
 // features/worlds) are drawn over the game; their tests are their own.
+// The shell is reduced to whether its dock stands aside.
 jest.mock("@features/content-host/ExperienceShell", () => ({
     __esModule: true,
-    default: () => null,
+    default: ({ dockAway }: { dockAway?: boolean }) => (
+        <div data-shell="" data-dock-away={dockAway ? "" : undefined} />
+    ),
 }));
 jest.mock("./interface/useGameDockPanels", () => ({
     useGameDockPanels: () => ({ panel: null, actions: [], node: null }),
@@ -68,10 +71,17 @@ const mockPicker = {
 jest.mock("@features/avatar-picker/usePageAvatarPicker", () => ({
     usePageAvatarPicker: (onChosen: (avatar: any) => void) => {
         mockPicker.choose = onChosen;
+        const [open, setOpen] = jest.requireActual("react").useState(false) as [
+            boolean,
+            (open: boolean) => void
+        ];
         return {
-            isOpen: false,
-            open: () => void mockPicker.opened++,
-            close: () => {},
+            isOpen: open,
+            open: () => {
+                mockPicker.opened++;
+                setOpen(true);
+            },
+            close: () => setOpen(false),
             picker: null,
         };
     },
@@ -261,6 +271,10 @@ test("a game asks for the page's avatar picker and is told what was chosen", asy
     expect(mockPicker.opened).toBe(0);
     await fromGame({ type: "garden:avatar-picker" });
     expect(mockPicker.opened).toBe(1);
+    // The picker owns the bottom of the screen: the dock stands aside.
+    expect(document.querySelector("[data-shell][data-dock-away]")).not.toBe(
+        null
+    );
 
     // The visitor chooses: the game hears it in the form it speaks, and
     // the room's seat wears it for everyone else.

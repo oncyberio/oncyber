@@ -788,6 +788,9 @@ export default function GamePage({
             {!departure.leaving && (
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>
                     <ExperienceShell
+                        // The avatar picker owns the bottom of the screen
+                        // while it is open, as over a space.
+                        dockAway={avatarPicker.isOpen}
                         title={gameName}
                         onExit={() => leave.current()}
                         onBack={() => leave.current()}

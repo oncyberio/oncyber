@@ -66,5 +66,10 @@ export function useGameAvatar(options: {
             latest.current.frame.current?.focus();
         };
     }, [picker.isOpen]);
-    return { node: picker.picker, open: () => open.current() };
+    return {
+        node: picker.picker,
+        open: () => open.current(),
+        /** The picker owns the bottom of the screen while it is open. */
+        isOpen: picker.isOpen,
+    };
 }
