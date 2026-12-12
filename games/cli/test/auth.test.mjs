@@ -211,6 +211,8 @@ test("login --code: a link with a challenge, then the code with the secret only 
     assert.match(challenge, /^[A-Za-z0-9_-]{43}$/);
     // The secret itself never leaves this machine.
     assert.ok(!link.href.includes(JSON.parse(readFileSync(pending)).verifier));
+    // A terminal with a browser of the person's: the page needs no code first.
+    assert.equal(link.searchParams.get("paste"), null);
 
     let sent = null;
     const rpc = async (service, method, input) => {
@@ -396,4 +398,18 @@ test("a site is named back the way a person types it", () => {
     assert.equal(siteName(BETA_SITE), "beta");
     assert.equal(siteName("http://localhost:13000"), "local");
     assert.equal(siteName("https://example.test"), "https://example.test");
+});
+
+test("no browser of the person's here (a cloud agent): the link asks the page for the code first", async () => {
+    const { noBrowserHere, pendingLoginPath, startCodeLogin, waitingLogin } =
+        await import("../lib/auth.mjs");
+    const pending = pendingLoginPath(home);
+    const site = "https://example.test";
+    const link = new URL(startCodeLogin({ site, path: pending, paste: true }));
+    assert.equal(link.searchParams.get("paste"), "1");
+    // Run again, the same link, paste and all.
+    assert.equal(waitingLogin(site, pending).link, link.href);
+    assert.equal(noBrowserHere({ CLAUDE_CODE_REMOTE: "true" }, "darwin"), true);
+    assert.equal(noBrowserHere({ CODESPACES: "true" }, "linux"), true);
+    assert.equal(noBrowserHere({}, "darwin"), false);
 });

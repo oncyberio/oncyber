@@ -188,3 +188,13 @@ describe("in-app docs", () => {
         expect(page?.body).toContain("pnpm games:check");
     });
 });
+
+test("llms.txt leads with publishing and says no clone is needed for it", () => {
+    const text = llmsText("https://oncyber.io");
+    const lines = text.split("\n");
+    expect(lines[2]).toMatch(/^> .*publish a game/);
+    expect(text).toContain("never to\npublish a game");
+    expect(text.indexOf("publish to Oncyber")).toBeLessThan(
+        text.indexOf("Run Oncyber locally")
+    );
+});

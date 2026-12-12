@@ -11,7 +11,7 @@
  */
 export type CliAuthRequest =
     | { kind: "callback"; callback: string; state: string }
-    | { kind: "code"; challenge: string }
+    | { kind: "code"; challenge: string; paste: boolean }
     | { kind: "result"; ok: boolean }
     | { kind: "invalid" };
 
@@ -54,7 +54,9 @@ export function readCliAuthRequest(
         return isLoopbackCallback(callback)
             ? { kind: "callback", callback, state: one(query.state) }
             : { kind: "invalid" };
+    // `paste=1`: the terminal has no browser of the person's (a coding
+    // agent in the cloud), so the code to paste back comes first.
     return CHALLENGE.test(challenge)
-        ? { kind: "code", challenge }
+        ? { kind: "code", challenge, paste: one(query.paste) === "1" }
         : { kind: "invalid" };
 }

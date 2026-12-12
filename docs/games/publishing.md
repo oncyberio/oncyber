@@ -110,9 +110,12 @@ takes, `oncyber login` says "Already signed in" and starts nothing;
 `~/.oncyber/credentials.json` with mode 600, one per site, and is only
 ever sent to the site it is for.
 
-Where no browser can be opened (a cloud sandbox, SSH), the first run
-prints the link and exits, as `oncyber login --code` does. The page also
-keeps a short code behind "It asks for a code": `oncyber login --code <code>` exchanges it together
+Where no browser of the person's can be opened (a coding agent in the
+cloud, a cloud editor, SSH), the first run prints the link and exits, as
+`oncyber login --code` does. That link carries `paste=1`, and the page
+then shows a short code first, to paste back to the agent (a browser in
+the cloud is not signed in as the person); elsewhere the page keeps it
+behind "It asks for a code". `oncyber login --code <code>` exchanges it together
 with the verifier (`exchange.ts`), so the code is useless anywhere else
 and may pass through a chat. A site from before sign-in by link has no
 `claim`: there `oncyber login` opens `/cli-auth` with a callback to a port

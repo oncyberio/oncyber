@@ -16,8 +16,9 @@ order: 5.5
 
 Do every step yourself: the person you work for types nothing in a
 terminal. Their one step is approving the sign-in on the page
-`npx oncyber login` gives (they click Authorize, on any device; nothing
-to copy back).
+`npx oncyber login` gives (they click Authorize, on any device). An
+agent in the cloud also asks them to paste back the code that page
+shows.
 
 A page named `docs/games/<name>.md` here is `npx oncyber docs <name>` in a
 terminal (`npx oncyber@latest docs <name>` works in any folder, before a
@@ -31,7 +32,7 @@ starter) is your own `<file>`, and `games/runtime/`, `games/kits/` and
 
 The `oncyber` command (npm package `oncyber`, Node 22.18 or newer) makes,
 checks, publishes and live-edits an experience on your machine or in a
-cloud sandbox. This page needs oncyber 0.2.2 or newer, which `@latest`
+cloud sandbox. This page needs oncyber 0.2.3 or newer, which `@latest`
 gets. Run the first command in the folder the project goes in, and every
 later one in the project's own folder, as written:
 
@@ -61,7 +62,11 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    `.check/` (`games/<id>/.check/` in the repository).
 3. **Publish.** `npx oncyber login` prints one link and waits for the
    person to click Authorize. Always give them that link: it works on
-   any device and for a day. "Not approved yet" and exit code 3 mean
+   any device and for a day. In the cloud (no browser of the person's
+   on your machine; a browser opened there is not signed in as them)
+   it prints the link and stops: ask the person to paste back the code
+   the page shows after Authorize, and run
+   `npx oncyber login --code <code>`. "Not approved yet" and exit code 3 mean
    only that the wait ran out: run the same command again, it picks up
    the same link and an approval given in between. On a machine that is
    already signed in it says so and asks nothing. Then

@@ -396,10 +396,16 @@ export const PENDING_LOGIN_MS = 24 * 60 * 60 * 1000;
 export const pendingLoginPath = (home = homedir()) =>
     join(home, ".oncyber", "pending-login.json");
 
-/** The link to open for a sign-in by code. */
-export function codeLoginLink(site, challenge) {
+/**
+ * The link to open for a sign-in by code. `paste`: this terminal has no
+ * browser of the person's (a coding agent in the cloud, SSH), so the page
+ * shows the code to paste back first; the person's browser is signed in,
+ * a browser opened from the cloud is not.
+ */
+export function codeLoginLink(site, challenge, { paste = false } = {}) {
     const link = new URL("/cli-auth", site);
     link.searchParams.set("challenge", challenge);
+    if (paste) link.searchParams.set("paste", "1");
     return link.toString();
 }
 
@@ -408,16 +414,22 @@ export function startCodeLogin({
     site,
     path = pendingLoginPath(),
     now = Date.now(),
+    paste = false,
 }) {
     const verifier = randomBytes(32).toString("base64url");
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(
         path,
-        JSON.stringify({ verifier, baseUrl: site, startedAt: now }) + "\n",
+        JSON.stringify({
+            verifier,
+            baseUrl: site,
+            startedAt: now,
+            ...(paste ? { paste: true } : {}),
+        }) + "\n",
         { mode: 0o600 }
     );
     chmodSync(path, 0o600);
-    return codeLoginLink(site, challengeOf(verifier));
+    return codeLoginLink(site, challengeOf(verifier), { paste });
 }
 
 /**
@@ -562,11 +574,24 @@ export function waitingLogin(
         const found = pendingCodeLogin(saved, site, now);
         return found.error
             ? null
-            : { link: codeLoginLink(site, challengeOf(found.verifier)) };
+            : {
+                  link: codeLoginLink(site, challengeOf(found.verifier), {
+                      paste: saved.paste === true,
+                  }),
+              };
     } catch {
         return null;
     }
 }
+
+/** Set in cloud coding agents and cloud editors. */
+export const CLOUD_MARKERS = [
+    "CLAUDE_CODE_REMOTE",
+    "CODESPACES",
+    "GITPOD_WORKSPACE_ID",
+    "REPL_ID",
+    "CLOUD_SHELL",
+];
 
 /**
  * No browser here to open: a cloud machine, a container, SSH or CI. Plain
@@ -574,5 +599,8 @@ export function waitingLogin(
  */
 export function noBrowserHere(env = process.env, os = platform()) {
     if (env.SSH_CONNECTION || env.SSH_TTY || env.CI) return true;
+    // Coding agents and editors that run in the cloud: a browser there,
+    // if any, is not signed in as the person.
+    if (CLOUD_MARKERS.some((name) => env[name])) return true;
     return os === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY;
 }

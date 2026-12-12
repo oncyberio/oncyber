@@ -56,6 +56,7 @@ export default function CopyPromptButton({
     agents = AGENT_ICONS,
     className,
     prompt = agentPrompt,
+    label = "Copy for AI",
 }: {
     /** What is copied; the page's address is passed in. */
     prompt?: (origin: string) => string;
@@ -63,6 +64,8 @@ export default function CopyPromptButton({
     agents?: readonly AgentIcon[];
     /** Added to `copy-prompt`, for the page's own button style. */
     className?: string;
+    /** What the button says, so a page with two prompts tells them apart. */
+    label?: string;
 } = {}) {
     const [copied, setCopied] = useState(false);
     const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -86,19 +89,25 @@ export default function CopyPromptButton({
             onClick={copy}
             title="Copy a prompt for your AI coding agent"
         >
-            <span className="agents" aria-hidden="true">
-                {agents.map((name) => (
-                    <img
-                        key={name}
-                        src={`/docs/agents/${name}.svg`}
-                        data-white={WHITE_MARKS.includes(name) ? "" : undefined}
-                        alt=""
-                        width={18}
-                        height={18}
-                    />
-                ))}
+            {agents.length > 0 && (
+                <span className="agents" aria-hidden="true">
+                    {agents.map((name) => (
+                        <img
+                            key={name}
+                            src={`/docs/agents/${name}.svg`}
+                            data-white={
+                                WHITE_MARKS.includes(name) ? "" : undefined
+                            }
+                            alt=""
+                            width={18}
+                            height={18}
+                        />
+                    ))}
+                </span>
+            )}
+            <span aria-live="polite" data-label={label}>
+                {copied ? "Copied" : label}
             </span>
-            <span aria-live="polite">{copied ? "Copied" : "Copy for AI"}</span>
         </button>
     );
 }

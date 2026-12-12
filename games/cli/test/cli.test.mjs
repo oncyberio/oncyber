@@ -137,9 +137,19 @@ test("login --code prints the command that finishes it, flag included", async ()
     const game = gameFolder("https://example.test");
     const started = await run(["login", "--code"], { cwd: game });
     assert.equal(started.code, 0);
-    assert.match(started.text, /https:\/\/example\.test\/cli-auth\?challenge=/);
-    assert.match(started.text, /run `npx oncyber login --code` again/);
-    assert.match(started.text, /`npx oncyber login --code <code>` takes it/);
+    assert.match(
+        started.text,
+        /https:\/\/example\.test\/cli-auth\?challenge=[\w-]+&paste=1/
+    );
+    // The code pasted back comes first; the approval alone still works.
+    assert.match(
+        started.text,
+        /The page then shows a code[^]*npx oncyber login --code <code>/
+    );
+    assert.match(
+        started.text,
+        /`npx oncyber login --code` picks the approval up by itself/
+    );
     const flagged = await run(["login", "--code", "--site", "local"], {
         cwd: game,
     });

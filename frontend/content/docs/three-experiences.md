@@ -24,7 +24,7 @@ brings the people.
 
 ## Publish one
 
-You need Node 22.18 or newer, and oncyber 0.2.2 or newer
+You need Node 22.18 or newer, and oncyber 0.2.3 or newer
 (`npx oncyber --version`). In an empty folder:
 
 ```sh

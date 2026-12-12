@@ -183,11 +183,12 @@ export function llmsText(
     site = ""
 ) {
     const docs = allDocs();
-    const home = docs.find((doc) => !doc.slug);
     return [
         "# Oncyber",
         "",
-        `> ${home?.description || ""}`,
+        "> Make and visit 3D spaces and games on the web. To publish a game or",
+        "> a 3D experience, use the `oncyber` command: no copy of this",
+        "> project's code is needed.",
         "",
         "Oncyber is an open-source home for 3D spaces on the web: galleries,",
         "worlds people build in the browser, and a shared lobby where everyone",
@@ -210,8 +211,11 @@ export function llmsText(
         "nothing. Their one step is approving the sign-in: they click",
         "Authorize on the link `npx oncyber login` prints (it also opens it",
         "where it can). Give them that link every time: it works on any",
-        'device, their phone too, and for a day. If the command says "not',
-        'approved yet", run it again: it waits on the same link. A three.js',
+        "device, their phone too, and for a day. Working in the cloud (no",
+        "browser of theirs on your machine)? Ask them to paste back the code",
+        "the page shows after Authorize, then run `npx oncyber login --code",
+        '<code>`. If the command says "not approved yet", run it again: it',
+        "waits on the same link. A three.js",
         "project they already",
         'made: follow the guide\'s "Bring an experience you already made". From',
         `an empty folder: \`npx oncyber@latest new <id> --name "Its Name"${
@@ -227,6 +231,10 @@ export function llmsText(
         '"Change a space you already have": `npx oncyber world spaces`, then',
         "`world pull`/`push` for its content and `world script` for code that",
         "runs on it.",
+        "",
+        "Clone the Oncyber repository only to change Oncyber itself (the",
+        '"Run Oncyber locally" and "Contribute" pages below), never to',
+        "publish a game.",
         "",
         "## Product",
         "",

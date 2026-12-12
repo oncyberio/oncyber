@@ -29,6 +29,13 @@ describe("what a terminal sign-in link asks for", () => {
         expect(readCliAuthRequest({ challenge })).toEqual({
             kind: "code",
             challenge,
+            paste: false,
+        });
+        // An agent in the cloud: the code to paste back comes first.
+        expect(readCliAuthRequest({ challenge, paste: "1" })).toEqual({
+            kind: "code",
+            challenge,
+            paste: true,
         });
         for (const bad of ["", "short", challenge + "a", "!".repeat(43)])
             expect(readCliAuthRequest({ challenge: bad })).toEqual({

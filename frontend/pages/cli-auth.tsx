@@ -65,6 +65,7 @@ export default function CliAuth() {
 
     const signedIn = Boolean(authenticated && user?.id && token);
     const request = readCliAuthRequest(router.query);
+    const pasteFirst = request.kind === "code" && request.paste;
     const name =
         typeof userData?.username === "string" && userData.username.trim()
             ? userData.username
@@ -181,16 +182,24 @@ export default function CliAuth() {
         screen = (
             <Screen
                 eyebrow="oncyber login"
-                title="Approved. You can close this tab."
+                title={
+                    pasteFirst
+                        ? "Approved. One last step."
+                        : "Approved. You can close this tab."
+                }
                 lead={
-                    codeShown
+                    pasteFirst
+                        ? "Paste this code into your coding agent. It works once, until this time tomorrow, and only for the agent that made this link."
+                        : codeShown
                         ? "Give it this code: it works once, until this time tomorrow, and only in the terminal that made this link."
                         : "Your terminal or coding agent signs in by itself now. There is nothing to paste or bring back."
                 }
             >
-                {/* The code stays out of sight: shown first, people
-                    carried it back when nothing asked for it. */}
-                {codeShown ? (
+                {/* The code stays out of sight for a terminal on the
+                    person's own machine: shown first, people carried it
+                    back when nothing asked for it. An agent in the cloud
+                    asks for it, so there it comes first. */}
+                {pasteFirst || codeShown ? (
                     <>
                         <Command data-cli-code>{code}</Command>
                         <Actions>

@@ -313,18 +313,22 @@ The game's package.json names the site these talk to ("oncyber": { "site":
         const seconds = Math.round(waitMs / 1000);
         let waiting = waitingLogin(site);
         if (!waiting) {
-            const link = startCodeLogin({ site });
+            const link = startCodeLogin({ site, paste: !browser });
             if (!browser) {
-                console.log(`Open this link, sign in and approve (it waits a day):
+                // No browser of the person's here (a coding agent in the
+                // cloud, SSH): the code they paste back comes first.
+                console.log(`Open this link, sign in and click Authorize (it works on any device, for a day):
 
   ${link}
 
-Then run \`${rerun}\` again: it finishes by itself once the link is
-approved (it waits up to ${seconds} s each time; \`--wait <seconds>\` for longer).
+The page then shows a code. Bring it back here:
 
-An agent: give the link to your person, and say that approving is all they
-do. Then run that command. If they hand you the code the page shows instead,
-\`${again} --code <code>\` takes it.`);
+  ${again} --code <code>
+
+An agent: give your person this link and ask them to paste back the code
+the page shows, then run that command with it. If they only say they
+approved, \`${rerun}\` picks the approval up by itself (it waits up to
+${seconds} s each time; \`--wait <seconds>\` for longer).`);
                 return;
             }
             try {
@@ -374,13 +378,23 @@ do. Then run that command. If they hand you the code the page shows instead,
             if (!older(error)) throw error;
         }
         if (done) return void signedIn(done);
-        console.log(`Not approved yet. The link, again (it waits a day, on any device):
+        console.log(
+            browser
+                ? `Not approved yet. The link, again (it waits a day, on any device):
 
   ${waiting.link}
 
 Once the person has approved it, run \`${rerun}\` again; it waits
 up to ${seconds} s each time (\`--wait <seconds>\` for longer). (Or they give
-you the code the page shows: \`${again} --code <code>\`.)`);
+you the code the page shows: \`${again} --code <code>\`.)`
+                : `Not approved yet. The link, again (it waits a day, on any device):
+
+  ${waiting.link}
+
+Ask the person for the code the page shows after Authorize, then
+\`${again} --code <code>\`. Or, once they have approved, run
+\`${rerun}\` again; it waits up to ${seconds} s each time.`
+        );
         return 3;
     },
     // One site's login, the one this run talks to; --all forgets each.

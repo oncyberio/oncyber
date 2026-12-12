@@ -91,7 +91,12 @@ const PLACES = [
  * canvas, panels with soft corners, mono section labels, the shared action
  * buttons, and the hand-shaped marks from the lobby dock as its pictures.
  */
+/** What each prompt button says, so the two are told apart. */
+const PUBLISH_LABEL = "Publish your game with AI";
+const CONTRIBUTE_LABEL = "Contribute with AI";
+
 export default function About({ lead, faq }: Props) {
+    const gamesOn = gamesPreviewEnabled();
     useEffect(() => {
         amplitude_logAnalyticsEvent("visit_about");
     }, []);
@@ -129,10 +134,15 @@ export default function About({ lead, faq }: Props) {
                     <h1>A place on the web to make and visit 3D spaces.</h1>
                     <p className="lead">{lead}</p>
                     <div className="actions">
+                        {/* The first button is the one most visitors
+                            want: their game on Oncyber, which needs no
+                            copy of this repository. Changing Oncyber
+                            itself is the smaller line under it. */}
                         <CopyPromptButton
                             agents={["claude", "codex", "cursor"]}
                             className="action white"
-                            prompt={contributePrompt}
+                            prompt={gamesOn ? publishPrompt : contributePrompt}
+                            label={gamesOn ? PUBLISH_LABEL : CONTRIBUTE_LABEL}
                         />
                         <Link href="/" className="action">
                             Explore worlds
@@ -141,15 +151,25 @@ export default function About({ lead, faq }: Props) {
                             Jump In
                         </Link>
                     </div>
-                    <a
-                        className="source"
-                        href={GITHUB_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                    >
-                        Open source on GitHub
-                        <span aria-hidden="true"> ↗</span>
-                    </a>
+                    <p className="sources">
+                        <a
+                            className="source"
+                            href={GITHUB_URL}
+                            target="_blank"
+                            rel="noreferrer"
+                        >
+                            Open source on GitHub
+                            <span aria-hidden="true"> ↗</span>
+                        </a>
+                        {gamesOn && (
+                            <CopyPromptButton
+                                agents={[]}
+                                className="source"
+                                prompt={contributePrompt}
+                                label={CONTRIBUTE_LABEL}
+                            />
+                        )}
+                    </p>
                 </section>
 
                 <section aria-labelledby="about-features">
@@ -170,7 +190,7 @@ export default function About({ lead, faq }: Props) {
                     </ul>
                 </section>
 
-                {gamesPreviewEnabled() && (
+                {gamesOn && (
                     <section aria-labelledby="about-bring">
                         <h2 id="about-bring" className="label">
                             Bring your own
@@ -189,6 +209,7 @@ export default function About({ lead, faq }: Props) {
                                 agents={["claude", "codex", "cursor"]}
                                 className="action"
                                 prompt={publishPrompt}
+                                label={PUBLISH_LABEL}
                             />
                         </div>
                     </section>
@@ -375,9 +396,18 @@ const Page = styled.div`
         ${whiteAction}
     }
     /* Under the actions, where the code is. */
+    .sources {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px 24px;
+        margin: 20px 0 0;
+    }
     .source {
         display: inline-block;
-        margin-top: 20px;
+        padding: 0;
+        border: 0;
+        background: none;
         font: 400 12px/16px var(--oc-mono);
         letter-spacing: 0.02em;
         color: var(--oc-muted);
@@ -412,12 +442,17 @@ const Page = styled.div`
     }
     /* The label keeps the width of its longer wording, so the row stays
        still when it changes to Copied. */
+    /* The contributor prompt is a line of text, like the GitHub link. */
+    .copy-prompt.source {
+        padding: 0;
+        gap: 0;
+    }
     .copy-prompt > span:last-child {
         display: inline-grid;
         text-align: left;
     }
     .copy-prompt > span:last-child::after {
-        content: "Copy for AI";
+        content: attr(data-label);
         height: 0;
         overflow: hidden;
         visibility: hidden;

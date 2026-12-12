@@ -11,7 +11,7 @@ checks, publishes and live-edits an experience on your machine or in a
 cloud sandbox. Run every command in the experience's folder, as written:
 
 ```sh
-npx oncyber --version               # needs oncyber 0.2.2 or newer
+npx oncyber --version               # needs oncyber 0.2.3 or newer
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
@@ -50,9 +50,12 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    (`--wait <seconds>` for longer, up to an hour, when your shell allows
    it); "not approved yet" and exit code 3 mean only that the wait ran
    out, so run the same command again and it picks the same link back
-   up, with an approval given in between (it waits a day too). Where no browser can be opened (a cloud machine, SSH, CI) the
-   first run prints the link and returns at once; the command it names
-   (`npx oncyber login --code`) then waits the same way. With no person
+   up, with an approval given in between (it waits a day too). Where no browser of the person's can be opened (a
+   coding agent in the cloud, SSH, CI; a browser there is not signed in
+   as them) the first run prints the link and returns at once. Ask the
+   person to paste back the code the page shows after Authorize, and
+   run `npx oncyber login --code <code>`: it finishes at once. If they
+   only say they approved, `npx oncyber login --code` picks it up. With no person
    to approve (CI), set `ONCYBER_SESSION_TOKEN` to a session token of
    the owner's instead.
    Then `npx oncyber publish` prints the link,
