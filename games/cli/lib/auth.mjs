@@ -21,11 +21,11 @@ export const DEFAULT_BASE_URL = "https://oncyber.io";
 
 /**
  * Sites known by name, for `--site <name>` or ONCYBER_BASE_URL=<name>.
- * Games are published to oncyber.io; `beta` is the games preview, for
+ * Games are published to oncyber.io; `beta` is the `dev` branch preview, for
  * trying the SDK ahead of it.
  */
 export const NAMED_SITES = {
-    beta: "https://oncyber-git-games-dev-oncyber.vercel.app",
+    beta: "https://oncyber-git-dev-oncyber.vercel.app",
     oncyber: DEFAULT_BASE_URL,
     local: "http://localhost:13000",
 };
