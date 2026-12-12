@@ -6,7 +6,9 @@ import JsonLd from "@components/JsonLd";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
 import CopyPromptButton, {
     contributePrompt,
+    publishPrompt,
 } from "@features/docs/CopyPromptButton";
+import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import Icon from "@features/landing-carousel/components/Icon";
 import { experienceControl } from "@features/content-host/experienceChrome";
 import Markdown from "@features/docs/markdown";
@@ -167,6 +169,30 @@ export default function About({ lead, faq }: Props) {
                         ))}
                     </ul>
                 </section>
+
+                {gamesPreviewEnabled() && (
+                    <section aria-labelledby="about-bring">
+                        <h2 id="about-bring" className="label">
+                            Bring your own
+                        </h2>
+                        <div className="bring">
+                            <p>
+                                Made a 3D experience with an AI agent? Paste
+                                this into it. It moves your work onto Oncyber,
+                                asks what to keep, and publishes it: visitors
+                                arrive as their own avatars, with their friends,
+                                voice and chat. The same prompt lets your agent
+                                change a space you already have here, and add a
+                                game on top of it.
+                            </p>
+                            <CopyPromptButton
+                                agents={["claude", "codex", "cursor"]}
+                                className="action"
+                                prompt={publishPrompt}
+                            />
+                        </div>
+                    </section>
+                )}
 
                 <section aria-labelledby="about-questions">
                     <h2 id="about-questions" className="label">
@@ -380,6 +406,10 @@ const Page = styled.div`
     .copy-prompt img[data-white] {
         filter: invert(1);
     }
+    /* On the outline button the marks stay white, as drawn. */
+    .copy-prompt:not(.white) img[data-white] {
+        filter: none;
+    }
     /* The label keeps the width of its longer wording, so the row stays
        still when it changes to Copied. */
     .copy-prompt > span:last-child {
@@ -391,6 +421,19 @@ const Page = styled.div`
         height: 0;
         overflow: hidden;
         visibility: hidden;
+    }
+
+    /* Bring your own: a sentence and the prompt beside it. */
+    .bring {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 16px 24px;
+    }
+    .bring p {
+        flex: 1 1 320px;
+        margin: 0;
+        color: var(--oc-muted);
     }
 
     /* Section labels in the quiet mono voice. */

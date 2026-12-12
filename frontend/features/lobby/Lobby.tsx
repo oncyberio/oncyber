@@ -59,6 +59,7 @@ import EmotePanel from "./EmotePanel";
 import LobbyGroupsModal from "./LobbyGroupsModal";
 import LobbyGroupNotices from "./LobbyGroupNotices";
 import LobbyVoiceRequests from "./LobbyVoiceRequests";
+import { useLobbySocialHandoff } from "@features/games/social/lobbySocialHandoff";
 import LobbySummonNotice from "./LobbySummonNotice";
 import useLobbyGroupJourney from "./useLobbyGroupJourney";
 import { conversationStyles } from "./conversationStyles";
@@ -394,6 +395,8 @@ export default function Lobby({
             scale: (loadedAvatar || avatar)?.scale,
         },
     });
+    // A game the visitor travels into continues this chat and voice.
+    useLobbySocialHandoff(journey.frameRef, social);
     const stopFlash = useCallback(
         (nonce?: string) => {
             if (nonce && flashRef.current?.nonce !== nonce) return;
@@ -1656,6 +1659,9 @@ export default function Lobby({
                                 active={exploreOpen}
                                 cards={cards}
                                 groupName={selectedGroup?.name}
+                                partyTrips={groups.flatMap((group) =>
+                                    group.travel ? [group.travel.id] : []
+                                )}
                                 onClose={closeExplore}
                                 onSelect={openPortal}
                             />
@@ -1934,6 +1940,7 @@ export default function Lobby({
                             : "closed"
                         : undefined
                 }
+                data-game-overlay="party-chat"
                 data-search={exploreOpen || undefined}
                 data-entered={away || undefined}
                 data-people={peopleOpen || undefined}
@@ -2083,6 +2090,11 @@ const LobbySurface = styled.div`
     z-index: 4;
     &[data-travelling] {
         z-index: 20;
+    }
+    /* A dock icon drawn from a file (the phone's chat and close buttons)
+       is dark ink; light it like the rest of the dock, as spaces do. */
+    .dock-button img.experience-icon {
+        filter: invert(1);
     }
     &[data-entered],
     &[data-revealing],
@@ -2543,7 +2555,7 @@ const LobbySurface = styled.div`
             display: none;
         }
         .chat-composer {
-            height: 40px;
+            height: ${lobby.chat.phoneComposerHeight}px;
         }
         .chat-input-bar input {
             font-size: 16px;

@@ -1,0 +1,174 @@
+# Publishing a three.js experience on Oncyber
+
+> For a coding agent asked to make a game, or any interactive 3D
+> experience (a social place, a show, a toy), and publish it on Oncyber.
+> On Oncyber all of them are "games": the same SDK, the same `oncyber`
+> command, the same page. This file is short on purpose: the commands
+> from an empty folder to a link, what Oncyber already does for you, what
+> every game must do, and one line for each area with the page that has
+> the rest. Open a page only when you use its area.
+
+Do every step yourself: the person you work for types nothing in a
+terminal. Their one step is approving the sign-in on the page
+`npx oncyber login` gives (they click Authorize, on any device; nothing
+to copy back).
+
+A page named `docs/games/<name>.md` here is `npx oncyber docs <name>` in a
+terminal (`npx oncyber@latest docs <name>` works in any folder, before a
+project exists; `npx oncyber docs --list` names them all), and
+https://github.com/oncyberio/oncyber/blob/main/docs/games/<name>.md on the
+web. In a project made with `oncyber new`, `games/lantern-tag/<file>` (the
+starter) is your own `<file>`, and `games/runtime/`, `games/kits/` and
+`docs/games/` are under `node_modules/oncyber/sdk/`.
+
+## From an empty folder to a link
+
+The `oncyber` command (npm package `oncyber`, Node 22.18 or newer) makes,
+checks, publishes and live-edits an experience on your machine or in a
+cloud sandbox. This page needs oncyber 0.2.1 or newer, which `@latest`
+gets. Run the first command in the folder the project goes in, and every
+later one in the project's own folder, as written:
+
+```sh
+npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
+cd <id> && npm install
+npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
+npx oncyber dev &                   # optional, to look at it yourself: it keeps running, so start it in the background
+npx oncyber check                   # builds, then checks it in a real browser; done is exit 0
+npx oncyber login                   # once: the person clicks Authorize (see 3. below)
+npx oncyber publish                 # build, check, upload: prints its link on oncyber.io
+npx oncyber live --once --note "what changed"   # into your open page, no reload (a development or preview site only)
+```
+
+1. **Start from the starter.** `new` writes a small, complete game that
+   passes the check as written (`--experience` writes a place with no
+   rounds instead). Rewrite `BRIEF.md` first, then change the code where
+   the source says `STARTER:`. Keep `src/host.js`: it connects the game
+   to the page. The id is 3 to 32 lowercase letters, digits or dashes,
+   starting with a letter.
+2. **Check.** `npx oncyber check` takes 1 to 3 minutes (more with no
+   GPU: set `GAMES_CHECK_TIMEOUT_S=600`), so give it a long timeout or
+   run it in the background and read `.oncyber/check.json`. Each finding
+   says what to change and names its page.
+   `npx oncyber check --only <stage>` reruns one stage; done is still
+   the whole check exiting 0. Look at the screenshots it leaves in
+   `.check/` (`games/<id>/.check/` in the repository).
+3. **Publish.** `npx oncyber login` prints one link and waits for the
+   person to click Authorize. Always give them that link: it works on
+   any device and for a day. "Not approved yet" and exit code 3 mean
+   only that the wait ran out: run the same command again, it picks up
+   the same link and an approval given in between. On a machine that is
+   already signed in it says so and asks nothing. Then
+   `npx oncyber publish` prints the link, `https://oncyber.io/games/<id>`.
+   A new experience is a **draft**: it runs at its link and shows under
+   the owner's "My games"; nobody else is shown it.
+4. **Change it live** on a development or preview site:
+   `npx oncyber live --once --note "<what changed>"` swaps the new code
+   into the open page. On oncyber.io, publish again.
+5. **After people play**, `npx oncyber health` says how it runs on
+   visitors' machines.
+
+Every detail of these steps (the sign-in with no browser or no person,
+`--site`, `look`, `games`, `link`, `unpublish`): `docs/games/start.md`,
+`docs/games/publishing.md`.
+
+## What Oncyber does, so you never build it
+
+Your experience runs in a sandboxed frame inside Oncyber's page, the same
+page every space and the lobby have. The page already gives every
+experience:
+
+-   the loading screen and cover, from the progress you report;
+-   the visitor's identity, avatar and avatar picker;
+-   their party (1 to 8 people who travelled together) and its room;
+-   the dock: voice, chat, sound, full screen, the way back to the lobby;
+-   on phones, the touch stick and buttons for the actions you declare;
+-   saved data per visitor, and credits.
+
+So never build a splash or loading bar, sign-in, an avatar picker, a chat
+box, a microphone or mute button, sockets or matchmaking, or storage.
+You write what is inside the frame: the world (three.js, or any
+renderer), its rules, and an interface of its own.
+
+The frame has no cookies, storage, popups or code built at runtime, and
+reaches only the network hosts `game.json` declares: ship everything you
+load inside the build. The build makes models light by itself (textures
+to KTX2, meshes compressed, a line printed for each); loose images, video
+and sound ship as they are, so keep them small (`docs/games/models.md`).
+
+## Pick your path
+
+-   **A new game** (rounds, a score, a winner): the steps above.
+-   **A new place** (a hangout, a gallery, a show, a toy): the same with
+    `npx oncyber new <id> --experience`. Page: `docs/games/experience.md`.
+-   **Bring an experience you already made** (a three.js scene, a Vite or
+    plain HTML project): don't rewrite it, move it into a starter and
+    keep what makes it theirs. Read `docs/games/bring.md` first: what to
+    ask the person once, and where each part of their project goes.
+-   **Change a space you already have** (a gallery or world made in
+    Oncyber's studio): not a game, no check, a push is live.
+    `npx oncyber world spaces`, then `world pull` / `world push` for its
+    content and `world script pull` / `check` / `push` for code that runs
+    on it. Read `docs/games/spaces.md` first, nothing else.
+
+## Required of every game
+
+The starter already does each of these and the check enforces them. Keep
+them true as you change it (the full table: `docs/games/contract.md`).
+
+| What                 | In one line                                                                                                   | Page                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| The lifecycle        | The host owns the clock: no `requestAnimationFrame` or timers for gameplay, count `update(seconds)`           | `docs/games/contract.md`            |
+| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`)                                  | `docs/games/contract.md`            |
+| Declared input       | Actions in `game.json` → `runtime.input`; no key, touch or gamepad listeners. Escape and Enter are the page's | `docs/games/keys-focus.md`          |
+| Devices              | `game.json` → `devices` lists only what passes: `desktop`, `phone`, `gamepad`                                 | `docs/games/devices.md`             |
+| Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                        | `docs/games/loading-and-pausing.md` |
+| Sound                | All sound through the SDK's one output; the page owns volume and mute                                         | `docs/games/sound.md`               |
+| Screen space         | Keep the HUD inside `--oncyber-safe-*`                                                                        | `docs/games/safe-area.md`           |
+| Chat and voice       | Never build your own                                                                                          | `docs/games/voice-chat.md`          |
+| A party statement    | `game.json` → `party`: what 1 to 8 people are offered, and late, dropped and extra players                    | `docs/games/party.md`               |
+| A bot                | `scenario.json` and `bot.json` play it with nobody at the keyboard, reading `inspect()`                       | `docs/games/good-game.md`           |
+| Credits              | Every bundled file is in `game.json` → `credits`, yours or someone else's                                     | `docs/games/credits.md`             |
+
+## Areas: open the page when you use one
+
+Each is opt-in. The starter already uses most of them: read its source
+before the page.
+
+| Area                    | What you get                                                                                  | Import                            | Page                                              |
+| ----------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------- |
+| Arriving and leaving    | Land standing in the world from the lobby's last view; leave through one matched exit         | `@oncyber/game-runtime/departure` | `docs/games/departure.md`                         |
+| Avatars and animations  | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                   | `@oncyber/avatar-kit`             | `docs/games/avatar-kit.md`                        |
+| Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
+| Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
+| Physics                 | Things that fall, roll and stack, the same in every browser; never an engine of your own      | `@oncyber/kit-physics`            | `docs/games/physics.md`                           |
+| Voice and chat          | They already work with no code; optionally place voices in space and show who talks           | `@oncyber/game-runtime/voice`     | `docs/games/voice-chat.md`                        |
+| Camera and microphone   | A visitor's face, camera or microphone, asked through the page (not yet for a published game) | `@oncyber/game-runtime/media`     | `docs/games/media.md`                             |
+| Live editing            | Keep state across a live swap                                                                 | `@oncyber/game-runtime/live`      | `docs/games/live.md`                              |
+| Results                 | One result per finished match; the page shows the card and passes it to the party             | `@oncyber/game-runtime/results`   | `docs/games/results.md`                           |
+| Saved data              | A few values kept per visitor                                                                 | `@oncyber/game-runtime/saved`     | `docs/games/saved-data.md`                        |
+| The toon look           | Oncyber's toon shading, ink lines and bloom                                                   | `@oncyber/kit-look/three`         | `docs/games/look.md`                              |
+| An interface of its own | Title, HUD and menus drawn from the game's world, with motion helpers and typefaces           | `@oncyber/game-ui/juice`          | `docs/games/interface.md`, `docs/games/ui-kit.md` |
+| The world in code       | One function for each thing; `npx oncyber look` draws it from six sides with its numbers      |                                   | `docs/games/shapes.md`                            |
+| Your own model files    | `.glb` files in `public/models/`, made light at build, loaded through the host                | `@oncyber/kit-models`             | `docs/games/models.md`                            |
+| How heavy it is         | Bytes and time to a first frame, with budgets                                                 |                                   | `docs/games/scene-profile.md`                     |
+| A worked example        | A painterly flight through a valley, with the code of its parts                               |                                   | `docs/games/painterly-flight.md`                  |
+
+Every message kind between a game and the page is one list:
+`games/runtime/messages.json`.
+
+## Make it good, not only correct
+
+The checks prove a game works. They do not look at it. Give the world a
+look of its own and something to see on arrival, give the interface the
+same care (a game that still looks like the starter is not finished), and
+give a round a reason to be played twice. Open the check's screenshots
+and fix what looks wrong. Every rule and finding code:
+`docs/games/good-game.md`.
+
+## Done
+
+`npx oncyber check` exits 0, `npx oncyber publish` has printed the game's
+link, and you have told your person what nobody has looked at or
+played yet. Working on the starter inside the Oncyber repository instead:
+`docs/games.md`, "Working on the starter in this repository".

@@ -642,9 +642,10 @@ export const conversationStyles = css`
         .chat-log {
             max-height: 32vh;
         }
-        /* As tall as the dock's buttons beside it (Rayan, 2026-12-04). */
+        /* A little taller than the dock's buttons beside it, for a thumb
+           (Rayan, 2026-12-11). */
         .chat-composer {
-            height: ${lobby.control.dockTouchSize}px;
+            height: ${lobby.chat.phoneComposerHeight}px;
             gap: 4px;
             padding: 0 4px;
         }

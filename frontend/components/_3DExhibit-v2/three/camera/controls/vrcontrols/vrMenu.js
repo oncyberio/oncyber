@@ -15,6 +15,8 @@ import { actionTokens } from '@styles/tokens/action'
 
 import { baseTokens } from '@styles/tokens/base'
 
+import { lobbyTokens } from '@styles/tokens/lobby'
+
 import { VR_MENU } from './vrMenuMachine'
 
 /**
@@ -245,7 +247,7 @@ export class VRMenu {
 
         ctx.beginPath()
         ctx.arc(c, c, 112, 0, Math.PI * 2)
-        ctx.fillStyle = 'rgba(16, 16, 15, 0.9)'
+        ctx.fillStyle = lobbyTokens.vr.chip
         ctx.fill()
         ctx.lineWidth = hovered ? 8 : 4
         ctx.strokeStyle = hovered ? color.white : color.line.selected
@@ -283,7 +285,7 @@ export class VRMenu {
         ctx.clearRect(0, 0, width, height)
 
         roundRect(ctx, 4, 4, width - 8, height - 8, 48)
-        ctx.fillStyle = 'rgba(16, 16, 15, 0.94)'
+        ctx.fillStyle = lobbyTokens.vr.panel
         ctx.fill()
         ctx.lineWidth = 3
         ctx.strokeStyle = color.line.strong
@@ -309,7 +311,7 @@ export class VRMenu {
                 ctx.fill()
             }
             else {
-                ctx.fillStyle = hovered ? actionTokens.outline.hoverFill : 'rgba(0, 0, 0, 0)'
+                ctx.fillStyle = hovered ? actionTokens.outline.hoverFill : lobbyTokens.vr.clear
                 ctx.fill()
                 ctx.lineWidth = 3
                 ctx.strokeStyle = hovered ? actionTokens.outline.hoverBorder : actionTokens.outline.border

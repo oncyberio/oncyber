@@ -41,6 +41,17 @@ export function contributePrompt(origin: string) {
     ].join("\n");
 }
 
+/**
+ * The prompt for someone who wants their 3D game or experience on Oncyber
+ * (or a space they have here changed): one line, with room to say more
+ * after it. Everything else is in /llms.txt, which the agent reads first:
+ * it finds the project in its folder, confirms it is the one meant, and
+ * does every step itself.
+ */
+export function publishPrompt(origin: string) {
+    return `Read ${origin}/llms.txt and help me publish my 3D game on Oncyber.\n\n`;
+}
+
 export default function CopyPromptButton({
     agents = AGENT_ICONS,
     className,

@@ -1,3 +1,4 @@
+import { visitorName } from "@utils/guestIdentity";
 import { tripMark } from "@utils/tripTimingMarks";
 import {
     markWorldTravelReady,
@@ -15,6 +16,7 @@ import {
     lobbyDestinationPrepared,
     lobbyDestinationProgress,
 } from "@utils/lobbyDestinationBridge";
+import { worldDocument } from "@features/worlds/worldDocument";
 import audioListener from "@3gl/globals/audioListener";
 import { loadSceneAssets } from "@utils/loadSceneAssets";
 import { finishSpaceEntrance } from "@utils/spaceEntrance";
@@ -117,7 +119,14 @@ import {
 } from "@components/context/VrmContext";
 
 import { overrideInitialCoords } from "@3utils/spaceutils";
+import { worldAvatarSize } from "@3utils/avatarHeight";
 import { observeSceneSize } from "@utils/artworks/observeSceneSize";
+
+/** Load progress, to whichever page is showing this world's cover. */
+function loadProgress(value: number) {
+    lobbyDestinationProgress(value);
+    worldDocument()?.progress(value);
+}
 
 export interface Scene3DProps {
     // Props from top page
@@ -388,7 +397,7 @@ export function Scene3D_Child({
             stage = "starting";
 
             setSceneLoaded(false);
-            lobbyDestinationProgress(0.1);
+            loadProgress(0.1);
 
             SET_DEFAULT_AVATAR_PICTURE(initExhibit); //! SHOULD REFACTOR
 
@@ -566,8 +575,10 @@ export function Scene3D_Child({
                                     userData: {
                                         ...userData,
                                         ...options,
-                                        username:
-                                            userData?.username || userId || "",
+                                        username: visitorName(
+                                            userData?.username,
+                                            userId
+                                        ),
 
                                         avatar: avatarImg,
 
@@ -578,10 +589,10 @@ export function Scene3D_Child({
                                     roomParameters: inputs.destination,
                                     exhibit: initExhibit,
                                     vrmMetadata: vrm,
-                                    initialScale:
-                                        initExhibit?.params?.avatarSize ||
-                                        inputs.destination?.avatarSize ||
-                                        null,
+                                    initialScale: worldAvatarSize({
+                                        exhibit: initExhibit,
+                                        roomParameters: inputs.destination,
+                                    }),
                                 });
                             if (process.env.NODE_ENV === "development") {
                                 CANVAS?.setAttribute(
@@ -606,7 +617,7 @@ export function Scene3D_Child({
 
                         checkpoint();
 
-                        lobbyDestinationProgress(0.3);
+                        loadProgress(0.3);
                         markLoad("scene-assets-start");
                         // Record completed resources even if the avatar fails, so
                         // the session can dispose the unattached space safely.
@@ -664,14 +675,14 @@ export function Scene3D_Child({
                 cinematic = { export: spline.export };
             }
 
-            lobbyDestinationProgress(0.75);
+            loadProgress(0.75);
             await yieldLobbyLoadingWork({ signal, force: true });
             attachedSpace = true;
             await world.current.setState(APP_STATES.SPACE, {
                 userData: {
                     ...userData,
 
-                    username: userData?.username || userId || "",
+                    username: visitorName(userData?.username, userId),
 
                     avatar: avatarImg,
 
@@ -706,6 +717,13 @@ export function Scene3D_Child({
                 checkpoint();
 
                 markLoad("idle-ready");
+                if (process.env.NEXT_PUBLIC_LOAD_STAGES === "1")
+                    void Promise.all([
+                        import("@3renderer"),
+                        import("@3utils/gpuLoadMarks"),
+                    ]).then(([renderer, marks]) =>
+                        marks.markGpuGrowth(renderer.default)
+                    );
                 load.end("idle-ready", {
                     modelTier: space?.modelSource?.quality ?? null,
                     roomPrefetched,

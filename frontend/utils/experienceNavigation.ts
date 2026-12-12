@@ -1,4 +1,8 @@
-import { beginWorldTravel, finishWorldTravel } from "./nativeWorldTravel";
+import {
+    beginWorldTravel,
+    finishWorldTravel,
+    takeWorldTravelFrame,
+} from "./nativeWorldTravel";
 import { requestLobbyDestinationBack } from "./lobbyDestinationBridge";
 import type {
     LobbyDestinationEntryOptions,
@@ -10,6 +14,7 @@ import {
     pendingLobbyReturn,
 } from "./lobbyReturnTransition";
 import { warmLobbyRoute } from "@features/lobby/lobbyRouteWarmup";
+import { worldDocument } from "@features/worlds/worldDocument";
 
 type Entry = { href: string; key?: string };
 const pathOf = (href: string) => href.split(/[?#]/)[0];
@@ -213,6 +218,17 @@ export function goToExperience(
     navigate: (href: string) => Promise<boolean>
 ) {
     if (pathOf(href) === window.location.pathname) return;
+    // A framed world cannot leave its frame: the page around it travels.
+    // The world still plays its exit, and hands the page the pose it left
+    // in and its last frame: the page holds that frame while the next
+    // world loads, and the next world arrives in that pose, so the trip
+    // looks the same as it does unframed (features/worlds).
+    const framed = worldDocument();
+    if (framed)
+        return departBeforeNavigation(async (view) => {
+            const frame = await travelFrameBitmap(view);
+            framed.travel(href, view || undefined, frame);
+        });
     departBeforeNavigation(async (view) => {
         // Unsupported/non-native sources keep their ordinary navigation behavior.
         if (!view) return navigate(href);
@@ -228,10 +244,25 @@ export function goToExperience(
     });
 }
 
+/** The departure's last frame, as something a message can carry. */
+async function travelFrameBitmap(
+    view: LobbyTravelView | void
+): Promise<ImageBitmap | undefined> {
+    const canvas = takeWorldTravelFrame(view);
+    if (!canvas || typeof createImageBitmap !== "function") return undefined;
+    try {
+        return await createImageBitmap(canvas);
+    } catch {
+        return undefined;
+    }
+}
+
 /** Return to the 3D lobby even when this world was opened from the 2D grid. */
 export function goToLobby(fallback: () => void) {
     // An entered destination already has a retained lobby and owns its return.
     if (requestLobbyDestinationBack()) return;
+    const framed = worldDocument();
+    if (framed) return framed.travel("/?lobby=1");
     if (pendingLobbyReturn()) return;
     const navigate = openLobby;
     if (!navigate) {

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../landing-carousel/components/Icon";
+import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import type { LobbyMessage, LobbyPlayer } from "./LobbyConnection";
 import LobbyDockIcon from "./LobbyDockIcon";
 import type {
@@ -109,8 +110,11 @@ export default function LobbyChat({
     disabledReason = "",
     groupConversations,
     notices,
+    directRequest,
 }: {
     social: ConversationSocial;
+    /** Open a DM with this person (or character) when `nonce` changes. */
+    directRequest?: { id: string; nonce: number };
     groupConversations?: GroupConversations;
     notices?: React.ReactNode;
     /** The shared view's public conversation is scoped by its transport. */
@@ -124,6 +128,7 @@ export default function LobbyChat({
     buttonRef: React.RefObject<HTMLButtonElement>;
     hidden: boolean;
 }) {
+    useKeyboardLift();
     const [pickerOpen, setPickerOpen] = useState(false);
     const { phase, switching, switchView, cancel } = useChatViewTransition();
     const [recipient, setRecipient] = useState<Contact | null>(null);
@@ -567,6 +572,22 @@ export default function LobbyChat({
         switching,
         hidden,
     ]);
+    const handledDirectRequest = useRef<number>();
+    useEffect(() => {
+        if (
+            !directRequest ||
+            handledDirectRequest.current === directRequest.nonce ||
+            switching ||
+            hidden
+        )
+            return;
+        const person = social.players.find(
+            (item) => item.id === directRequest.id
+        );
+        if (!person) return;
+        handledDirectRequest.current = directRequest.nonce;
+        choose({ id: person.id, name: person.name, avatar: person.avatar });
+    }, [directRequest?.nonce, social.players, switching, hidden]);
     const showSearch = () => {
         if (switching) return;
         focusPicker.current = false;

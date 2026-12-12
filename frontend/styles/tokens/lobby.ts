@@ -29,6 +29,13 @@ export const lobbyTokens = {
         shadow: "0 6px 18px #00000030",
         textShadow: "0 1px 2px #00000080",
     },
+    /** Panels drawn into the scene itself for a headset (the VR menu):
+     * near solid, since nothing behind them can be tinted or blurred. */
+    vr: {
+        panel: "rgba(16, 16, 15, 0.94)",
+        chip: "rgba(16, 16, 15, 0.9)",
+        clear: "rgba(0, 0, 0, 0)",
+    },
     /** The top bar over the lobby and spaces. */
     header: {
         /** A phone's left and right gutter, slim so the row spreads wide
@@ -42,6 +49,9 @@ export const lobbyTokens = {
         /** A phone on its side: narrower, so the joystick fits above it
          * (Rayan, 2026-12-04). */
         phoneLandscapeWidth: 200,
+        /** The message bar on a phone: a little taller than the dock's
+         * buttons, an easy target for a thumb (Rayan, 2026-12-11). */
+        phoneComposerHeight: 50,
         /** Soft lift for lines over the world; not an outline. */
         textShadow: "0 1px 2px #00000073",
         /** Faint dark wash behind the lines above the input. */

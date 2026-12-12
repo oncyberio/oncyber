@@ -1,0 +1,45 @@
+# An experience, not a game
+
+A place to be together (a hangout, a gallery, a show, a toy) is published
+like a game and gets the same page: avatars, parties, voice, chat, the dock.
+Start it with `npx oncyber new <id> --experience`, which passes the check as
+created. What makes it an experience is in `game.json`:
+
+```json
+"format": "world",
+"party": {
+    "sizes": [1, 8],
+    "formats": [
+        { "id": "together", "label": "Hang out together", "sizes": [2, 3, 4, 5, 6, 7, 8] },
+        { "id": "hangout", "label": "Hang out", "sizes": [1, 2, 3, 4, 5, 6, 7, 8] }
+    ],
+    "solo": "hangout",
+    "shared": "The roof is one place for everyone who comes up.",
+    "late": "A member who arrives later steps onto the same roof.",
+    "dropped": "Their avatar goes; everyone else carries on.",
+    "extra": "Everyone is on the roof together; nobody waits for a seat."
+}
+```
+
+-   No `results`, no `saved` and no `play`: there is no round to finish.
+    The check skips results and the live party match, and still runs the
+    rest (arrival, walking, avatars, devices, leaving).
+-   **Who sees whom.** With `"format": "world"` and `party.shared`, everyone
+    at its link is in one room: each visitor sees the others as their
+    avatars, moving where they walk, whether they came with a party or
+    alone. You write no networking for it: send your visitor's pose
+    (`bridge.pose` in the starter) and draw the `peers` the page sends
+    (`kit.setPeers`). Between visitors who are not one party only poses
+    travel: the `net` relay and the party's match channel exist only in a
+    party's room.
+-   **How friends get there.** A published experience has no card in the
+    lobby yet, so it is reached by its link (and from the homepage, if
+    Oncyber's staff pick it). Send your friends the link: everyone who
+    opens it is in the one room above.
+-   **What everyone should see the same** (the sun, a light show, a song on
+    a loop) comes from the wall clock: `Date.now()` modulo the cycle. Clocks
+    agree to within a second or so, and nothing is sent. Gameplay timing
+    still counts `update(seconds)`.
+-   **Your models**: put `.glb` files in `public/models/` and see `docs/games/models.md`. The starter loads one that way.
+-   `bot.json` walks around and `scenario.json` checks the arrival: keep
+    both true to what the place does (the starter's are examples).

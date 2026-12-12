@@ -982,6 +982,14 @@ function LandingContent(props: LandingPageProps) {
                             <a href="/about">
                                 <span>About Oncyber</span>
                             </a>
+                            {/* An agent asked to publish here reads the
+                                HTML: the way in for it. */}
+                            <a href="/llms.txt">
+                                <span>
+                                    For AI agents: publish a 3D experience or
+                                    change a space on Oncyber (llms.txt)
+                                </span>
+                            </a>
                             {[
                                 ...props.initialFeed.cards,
                                 ...(props.notFound?.sections ?? []),

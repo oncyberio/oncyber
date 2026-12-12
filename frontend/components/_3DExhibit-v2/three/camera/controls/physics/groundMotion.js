@@ -41,16 +41,22 @@ export const SPACE_WALK_CEILING = 2.4;
  * 1/1.2); scale both so a diagonal travels at the straight pace. */
 export const DIAGONAL_SCALE = 1 / Math.hypot(1, 1 / 1.2);
 
+/** On a phone's stick the walk is one gait, never a walk with some jog in
+ * it: the ceiling sits just above the walk's pace (Rayan, 2026-12-11: it
+ * read as neither walking nor running). */
+export const PHONE_WALK_CEILING = 3.1;
+
 /** `?walkmax=` overrides the walk ceiling (1.6 to 4 m/s) for tuning. */
-export function walkCeilingFrom(search) {
+export function walkCeilingFrom(search, phone = false) {
+    const fallback = phone ? PHONE_WALK_CEILING : SPACE_WALK_CEILING;
     try {
         const raw = new URLSearchParams(search || "").get("walkmax");
         const value = raw == null || raw === "" ? NaN : Number(raw);
         return Number.isFinite(value)
             ? Math.min(4, Math.max(1.6, value))
-            : SPACE_WALK_CEILING;
+            : fallback;
     } catch {
-        return SPACE_WALK_CEILING;
+        return fallback;
     }
 }
 
