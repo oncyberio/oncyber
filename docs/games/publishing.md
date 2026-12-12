@@ -49,7 +49,9 @@ a publish.
 
 The first of these that is set:
 
-1. `--site <name or URL>` on the command: `beta`, `oncyber`, `local`
+1. `--site <name or URL>` on the command: `beta` (the preview of the
+   `dev` branch, https://oncyber-git-dev-oncyber.vercel.app, for trying
+   the SDK before it reaches oncyber.io), `oncyber`, `local`
    (`http://localhost:13000`, a development server) or a URL.
 2. `ONCYBER_BASE_URL` in the environment.
 3. The game's own `package.json`: `"oncyber": { "site": "oncyber" }`. The
