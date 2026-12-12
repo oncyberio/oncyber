@@ -4,6 +4,46 @@ How a game keeps anything between visits. Written for whoever is building
 the game, person or coding agent. The game runs in a sandboxed frame with no
 storage of its own, so the page keeps its values and the game asks for them.
 
+## The short version
+
+The frame has no storage: the page keeps what a game saves. Declare each
+key in `game.json` → `saved` with a scope, a `stateVersion`, a size limit
+and a `sample`, then read and write it in the host with `connectSavedData`
+(`@oncyber/game-runtime/saved`). The starter keeps one key, the visitor's
+best round:
+
+```json
+"saved": {
+    "best": { "scope": "visitor", "stateVersion": 1, "maxBytes": 64, "sample": { "caught": 12 } }
+}
+```
+
+```js
+// src/host.js, before page.hello()
+const saved = connectSavedData({ namespace: "<id>", declared: manifest.saved });
+// ...and in the host's call(), so the game can ask by name:
+if (capability === "saved" && operation === "get") {
+    const read = await saved.get(value?.key); // never throws
+    return { value: read.value, outcome: read.outcome };
+}
+if (capability === "saved" && operation === "set")
+    return (await saved.set(value?.key, value?.value)).ok;
+
+// src/game.js, with "saved" in runtime.capabilities
+const answer = await services.call("saved", "get", { key: "best" }, signal);
+```
+
+-   Read a key before you write it, and treat what comes back as input: a
+    save can be missing, from an older version, or `unavailable`. Never
+    write over a value that only failed to load.
+-   A published game keeps each visitor's own values and nothing shared:
+    `visitor` keys only, 8 at most, 16 KiB each. Signed in, they follow the
+    account to every device; a guest's stay in that browser. The check
+    fails any other key (`SAVED_NOT_KEPT`).
+-   The page learns a game's keys when it is published. A new key works
+    after the next `npx oncyber publish`, not in a live draft.
+-   Never save sound settings or results.
+
 ## The rule
 
 **Declare every key. Saved values are plain JSON with a version.**

@@ -16,6 +16,36 @@ change the code and run `npx oncyber publish` again.
     there too, and `/games/<id>?dev=<port>` frames the game's own Vite
     dev server, so Vite's hot reload runs inside the real page.
 
+## The short version
+
+Run the factory through `LiveSession` (`@oncyber/game-runtime/live`) and
+call `connectLive(session)` in the host, as the starter does. Live drafts
+work on a development server or a preview site (`--site local`, or the
+preview's URL), never on oncyber.io: there, publish again. On such a site,
+once the game is published there, open `<site>/games/<id>` signed in
+as its owner and run `npx oncyber live --once --note "<what changed>"`: each
+saved version is swapped into that page without reloading, and the page
+shows the note and the changed files to whoever is watching.
+
+A swap makes a new instance of the game and hands it the old one's state:
+`suspend()` saves it, `restore(saved, how)` takes it. `how.handed` is true
+when another version saved the state (a swap, or a rollback) and false
+after a pause, when everything is still in memory. On a handed state, put
+the visitor back where they were, in the screen and the round they were
+in: a draft must never send them to the start again. `kept(key, make)`
+holds what every version reuses (the renderer, loaded models).
+
+```js
+function restore(saved, how) {
+    if (!how.handed) return; // a pause: nothing was lost
+    if (saved.screen === "play") startRound(saved.round); // not the title
+    walker.moveTo(saved.at);
+}
+```
+
+In this repository: `pnpm games:live <id> --push --site <url>`.
+Page: `docs/games/live.md`.
+
 ## On a deployed site: drafts
 
 ```sh

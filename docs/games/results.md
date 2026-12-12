@@ -18,6 +18,27 @@ the party, and the game hears `result-status` `unrecorded` with reason
 ([publishing.md](publishing.md), "Not yet"). Report results anyway: the
 check holds the game to them.
 
+## The short version
+
+A game with matches (`"format": "match"`) reports exactly one result per
+finished match and none for a match left early.
+
+```js
+import { createResults } from "@oncyber/game-runtime/results";
+
+const results = createResults((result) => page.post("result", { result }));
+results.begin(); // a match starts
+results.report({ format: "solo", teams, winner: 0 }); // once, when it ends
+results.abandon(); // left unfinished
+```
+
+A result needs at least two sides. A solo score game reports the visitor
+against a named CPU side. Only results a whole party agrees on count for the
+leaderboard. For a game you publish, results are not recorded yet: the
+page shows the result card and passes it to the party, and the game hears
+`result-status` `unrecorded` (`docs/games/publishing.md`, "Not yet").
+Page: `docs/games/results.md`.
+
 ## Report from a game
 
 ```js

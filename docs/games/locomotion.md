@@ -9,6 +9,65 @@ changes the pace, the camera or the keys for no reason feels like a different
 product. A game about skating, flying, driving or a fixed court is the
 exception, and says so.
 
+## The short version
+
+If the visitor walks, use the locomotion kit so it feels like the lobby
+(W A S D, Shift to run, Space to jump, drag to look). Declare
+`"locomotion": "lobby"`.
+
+```js
+import {
+    arrival,
+    createJumpInput,
+    createWalker,
+    dragLook,
+    phoneView,
+    updateCamera,
+} from "@oncyber/kit-locomotion";
+
+const phone = phoneView(); // the lobby's camera is 30% closer on a phone
+const arrived = arrival(view, {
+    at: spawn,
+    facing: 0,
+    avatarHeight: 1.75,
+    phone,
+});
+const walker = createWalker(
+    { ...spawn, rotation: arrived.avatarRotation },
+    { scale: arrived.scale, constrain: keepInsideWalls }
+);
+const follow = arrived.camera; // the lobby's third-person camera, in your space
+const jump = createJumpInput();
+
+// In update(context, seconds): the actions game.json declares (up, down,
+// left, right, run, jump, lookX, lookY), never key listeners of your own.
+const { input, pressed, deltas } = context;
+if (deltas.lookX || deltas.lookY)
+    dragLook(follow, deltas.lookX * 100, deltas.lookY * 100);
+if (pressed.jump) jump.queue();
+const strafe = input.right - input.left;
+const forward = input.down - input.up; // -1 walks ahead
+updateCamera(follow, seconds, Math.abs(strafe) + Math.abs(forward) > 0.05);
+const pose = walker.advance(seconds, {
+    strafe,
+    forward,
+    yaw: follow.yaw,
+    running: input.run > 0,
+    jump: jump.read(seconds),
+});
+```
+
+-   Don't write a walk controller or copy the speeds. The starter's
+    `src/game.js` (`games/lantern-tag/src/game.js`) does all of this,
+    with the touch stick and gamepad look; copy it from there.
+-   Place the avatar and aim the camera from the same `pose` (also
+    `walker.shown`), never `walker.state`: that one moves in whole steps
+    and the avatar shakes against the view on a 120 Hz screen.
+-   Stop the walker when input is paused (`walker.place({})`), or typing in
+    chat slides the visitor.
+-   A game about another way of moving (skating, driving, a fixed court)
+    leaves `locomotion` out.
+
 ## What to do
 
 Use the locomotion kit, `games/kits/locomotion` (TypeScript source, no

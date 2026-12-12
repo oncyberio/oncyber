@@ -9,6 +9,70 @@ Overview of games: [../games.md](../games.md).
 Outside the repository, `pnpm games:new <id>` is `npx oncyber new <id>` and
 `pnpm games:check <id>` is `npx oncyber check`, run in the game's folder.
 
+## Required of every game, in short
+
+| What                 | How                                                                                                                                                                                                                                                                                                                                             | Page                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| The lifecycle        | The game module's default export returns `prepare`, `enter`, `update`, `suspend`, `restore`, `dispose`, `inspect`. The host owns the clock: no `requestAnimationFrame` or timers for gameplay; count `update(seconds)`.                                                                                                                         | `docs/games/contract.md`            |
+| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`). Every message is `oncyber:game:<kind>`.                                                                                                                                                                                                                           | `docs/games/contract.md`            |
+| Declared input       | Every action is in `game.json` → `runtime.input` with its keyboard, touch and gamepad binding. Read `context.input`, `context.pressed`, `context.deltas`. No raw key, touch or gamepad listeners.                                                                                                                                               | `docs/games/keys-focus.md`          |
+| The page's keys      | Escape, Enter and NumpadEnter belong to the page; M is yours (the page takes it only with Cmd or Ctrl). Typing in chat must not move the player.                                                                                                                                                                                                | `docs/games/keys-focus.md`          |
+| Devices              | `game.json` → `devices` lists what works: `desktop`, `phone`, `gamepad`. The site offers the game only on those. Claim a device only when it passes.                                                                                                                                                                                            | `docs/games/devices.md`             |
+| Loading and pausing  | Report progress; the page shows the loading. Never make a loading screen, splash, spinner or progress bar of your own unless your human explicitly asks for one. Signal the first frame before `ready`, redraw on resize. One pause path: a solo game suspends, a match between people never does.                                              | `docs/games/loading-and-pausing.md` |
+| Sound                | All sound goes through the SDK's one output (`connectGameAudio`). The page owns volume, mute and the first gesture. No private mute.                                                                                                                                                                                                            | `docs/games/sound.md`               |
+| Screen space         | Keep the HUD inside the page's safe areas (`--oncyber-safe-*`).                                                                                                                                                                                                                                                                                 | `docs/games/safe-area.md`           |
+| Chat and voice       | Never build your own. No `getUserMedia`, no `RTCPeerConnection`, no chat box.                                                                                                                                                                                                                                                                   | `docs/games/voice-chat.md`          |
+| A party statement    | `game.json` → `party` says what a party of 1 to 8 is offered and what late, dropped and extra players get. A solo option at every size. A solo-only game states that; it still needs the statement.                                                                                                                                             | `docs/games/party.md`               |
+| A bot                | `scenario.json` and `bot.json` play the game with nobody at the keyboard, reading `inspect()`.                                                                                                                                                                                                                                                  | `docs/games/good-game.md` rule 5    |
+| Credits              | Every bundled file is in `game.json` → `credits`: someone else's with its author and licence, one you made yourself (drawn, recorded, generated by your own code) as `{ "origin": "own", "files": [...] }`. A model from an AI generator trained on others' work is not own-made: credit where it came from. Things drawn in code need nothing. | `docs/games/credits.md`             |
+
+Every message kind, who sends it and the file on each side that handles it
+is one list: `games/runtime/messages.json`. A game never posts a kind that
+is not in it; the SDK's helpers send them for you.
+
+### The host, in order
+
+The host is the small file that connects the lifecycle to the page. The
+order matters and the checks depend on it:
+
+1. `createPartyLink()` first, if the game uses parties, then
+   `const page = connectPage()`.
+2. Everything else that talks to the page, before `hello`:
+   `watchSafeArea()`, `connectVoice()`, `connectGameAudio()`,
+   `connectAvatar()`, `createDeparture()`, `connectSavedData()` and any
+   other `connect*` the game uses.
+3. `page.hello()`, then `await page.identity()`.
+4. `session.prepare()`, draw one frame, then `page.ready()`.
+5. `session.enter({ ...poses, ...(await page.enterData()) })`.
+6. Draw two frames of the arrival, then `page.arrivalReady()`. Hold the
+   visitor still until the page reveals the game: the page's message is
+   `entered`, which `connectPage()` hands you as the `revealed` event
+   (`page.on("revealed", ...)`, or `page.revealed` once it has come).
+7. Pass later changes on: `page.on("party", (trip) => session.party(trip))`.
+
+A visit opened with `?check=<stage>` is the check driving the game. Play
+`scenario.json` (`runCheck`) on the plain check visit only; skip it for the
+`avatars`, `party`, `results`, `locomotion`, `saved` and `process` visits.
+See the starter's `src/host.js` (`games/lantern-tag/src/host.js`).
+
+### What the game may ask its host, in short
+
+The game module (`src/game.js`) never talks to the page. It asks its host
+through `context.services`, and `game.json` → `runtime.capabilities` lists
+what it may ask for; the runtime refuses anything else with
+`CAPABILITY_NOT_GRANTED` before the host hears it.
+
+-   `assets`, `avatar` and `audio` are the runtime's names: files listed in
+    `runtime.assets` (`services.asset(path)`), the visitor's avatar
+    (`services.avatar(url)`), and "this game makes sound".
+-   Every other name is the game's own. A call such as
+    `services.call("travel", "lobby", null, signal)` reaches the
+    `call(capability, operation, value)` in `src/host.js`, which answers it
+    with the runtime helper for it. The starter has `travel`, `results` and
+    `saved`.
+-   To add one: list the name, answer it in the host's `call`, pass plain
+    JSON both ways.
+
 ## Rules for a coding agent
 
 1. **Implement the lifecycle.** The game module's default export is a

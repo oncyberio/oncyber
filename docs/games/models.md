@@ -5,6 +5,61 @@ made somewhere else, such as a scan, a generated model or a scene exported
 from a modelling tool, is a model file the game carries. This page says how
 to carry one, how it is loaded, and what the build does to it.
 
+## What the build makes light, and what it does not
+
+Every build (so `oncyber check` and `oncyber publish` too) makes each
+`.glb` light on your machine, before anything is uploaded: textures become
+KTX2 and meshes are compressed, and a line is printed for each model.
+Nothing is compressed on Oncyber's side after a publish, so what the check
+measured is what visitors get.
+
+Loose files are shipped as they are: a picture, a sound, a video. Keep
+them small yourself; the check names each heavy one with the way to make
+it light (`SCENE_HEAVY_FILE`, [scene-profile.md](scene-profile.md)). A
+texture is lightest on its model, where the build makes it KTX2.
+
+## The short version
+
+A thing made elsewhere (a scan, a generated model, an exported scene) is a
+`.glb` in `public/` and is loaded through the host, never fetched by the
+game:
+
+1. Put it in `public/models/<name>.glb`. List `"models/<name>.glb"` in
+   `game.json` → `runtime.assets` and add `"assets"` to
+   `runtime.capabilities`.
+2. Credit it: `{ "origin": "own", "files": ["models/<name>.glb"] }` in
+   `credits` if you made it yourself, else its author and licence. A model
+   from an AI generator trained on other people's work is not own-made:
+   credit where it came from (`docs/games/credits.md`).
+3. Load it with the models kit, once the renderer exists:
+
+```js
+import { createModelLoader } from "@oncyber/kit-models";
+
+const models = createModelLoader(renderer); // in prepare()
+const bytes = await services.asset("models/fountain.glb", signal);
+const { scene: fountain } = await models.parse(bytes);
+world.add(fountain);
+models.dispose(); // in dispose()
+```
+
+-   **The build makes it light.** `oncyber build` (so `check` and
+    `publish` too) rewrites every `.glb` in the build in place: colour
+    textures become KTX2 ETC1S, data maps (normal, roughness, occlusion)
+    KTX2 UASTC, sizes padded to a multiple of 4; meshes are quantized and
+    compressed with meshopt. Node names and attributes are kept. It
+    prints a line per model (`models: models/fountain.glb 139 KB -> 24 KB
+(1 texture to KTX2, meshes compressed)`). Only the models kit (or a
+    GLTFLoader with the same KTX2 loader and meshopt decoder) can read
+    the result.
+-   Export `.glb`, uncompressed: a `.gltf` is kept as it is with a
+    warning, and a Draco model fails the build (the frame cannot run a
+    Draco decoder). Textures over 4096 on a side get a warning.
+-   The starter's `src/host.js` already answers `services.asset()` from
+    the build; the runtime refuses a path not in `runtime.assets`.
+-   `npx oncyber look public/models/<name>.glb` shows it before you
+    place it.
+
 ## Carry it
 
 1. Put the file in the game's `public/` folder: `public/models/statue.glb`.

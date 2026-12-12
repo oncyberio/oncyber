@@ -1,6 +1,8 @@
 // The agent's guide to building a game (games/llms.txt) must stay true:
 // every path it names exists, every import it shows resolves, every doc
 // page of an SDK area is linked, and the copy the site serves is the file.
+// The guide is an index: the detail is in the pages it points to
+// (docs/games/*.md), so their imports and commands are held to the same.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -16,6 +18,10 @@ import {
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const read = (path) => readFileSync(join(repo, path), "utf8");
 const guide = read(GUIDE_SOURCE);
+/** The pages the guide sends an agent to, each with its text. */
+const pages = readdirSync(join(repo, "docs/games"))
+    .filter((page) => page.endsWith(".md"))
+    .map((page) => [`docs/games/${page}`, read(`docs/games/${page}`)]);
 
 test("every path the guide names exists", () => {
     const paths = [
@@ -44,7 +50,33 @@ test("every path the guide names exists", () => {
     assert.ok(paths.some(written), "the guide no longer names .check/");
 });
 
-test("every import the guide shows resolves in the SDK", () => {
+test("every path a page the guide points to names exists", () => {
+    // Made on a machine, never committed: a check's output, a build, a
+    // person's settings.
+    const made = (path) =>
+        /^games\/lantern-tag\/\.[a-z]+\//.test(path) ||
+        path.startsWith("frontend/public/game-builds/") ||
+        path === "frontend/.env.local";
+    let checked = 0;
+    for (const [page, text] of pages)
+        for (const [, named] of text.matchAll(
+            /`((?:docs|games|frontend|scripts)\/[^`\s]+)`/g
+        )) {
+            const path = named
+                .replace(/<id>/g, "lantern-tag")
+                .replace(/[:#].*$/, "");
+            if (/[<*]/.test(path) || made(path)) continue;
+            checked++;
+            assert.ok(
+                existsSync(join(repo, path)),
+                `${page} names ${named}, which does not exist`
+            );
+        }
+    assert.ok(checked > 150);
+});
+
+/** Every `@oncyber/...` import a text shows, checked against the SDK. */
+function importsResolve(text, where, least = 0) {
     // The names a game's Vite config maps differently from their file.
     const renamed = {
         "keys-browser": "keysBrowser",
@@ -52,11 +84,11 @@ test("every import the guide shows resolves in the SDK", () => {
         "device-check": "deviceCheck",
     };
     const imports = new Set(
-        [...guide.matchAll(/@oncyber\/[a-z-]+(?:\/[a-zA-Z0-9.-]+)*/g)].map(
+        [...text.matchAll(/@oncyber\/[a-z-]+(?:\/[a-zA-Z0-9.-]+)*/g)].map(
             (match) => match[0].replace(/\.$/, "")
         )
     );
-    assert.ok(imports.size >= 8);
+    assert.ok(imports.size >= least);
     // A kit's own names (`exports` in its package.json), then its files.
     const kit = (folder, sub) => {
         const { exports = {} } = JSON.parse(read(`${folder}/package.json`));
@@ -85,8 +117,19 @@ test("every import the guide shows resolves in the SDK", () => {
                 : pkg === "game-ui"
                 ? kit("games/kits/ui", sub)
                 : null;
-        assert.ok(file && existsSync(join(repo, file)), `${name}: ${file}`);
+        assert.ok(
+            file && existsSync(join(repo, file)),
+            `${where} shows ${name}: ${file}`
+        );
     }
+}
+
+test("every import the guide shows resolves in the SDK", () => {
+    importsResolve(guide, GUIDE_SOURCE, 8);
+});
+
+test("every import a page the guide points to shows resolves in the SDK", () => {
+    for (const [page, text] of pages) importsResolve(text, page);
 });
 
 test("the guide links every page about an SDK area", () => {
@@ -111,8 +154,14 @@ test("the guide names every command it relies on", () => {
         assert.ok(scripts[name], `pnpm ${name} is not a script`);
 });
 
-test("every oncyber command the guide shows is one the command has", async () => {
+test("every oncyber command the guide and its pages show is one the command has", async () => {
     const { COMMANDS } = await import("../../../games/cli/lib/args.mjs");
+    const commands = (text) =>
+        new Set(
+            [...text.matchAll(/npx oncyber(?:@latest)? ([a-z]+)\b/g)].map(
+                (match) => match[1]
+            )
+        );
     const shown = new Set(
         [...guide.matchAll(/(?:^|[`\s;])oncyber ([a-z]+)\b/gm)].map(
             (match) => match[1]
@@ -124,6 +173,12 @@ test("every oncyber command the guide shows is one the command has", async () =>
             Object.hasOwn(COMMANDS, command),
             `oncyber ${command} is not a command (games/cli/lib/args.mjs)`
         );
+    for (const [page, text] of pages)
+        for (const command of commands(text))
+            assert.ok(
+                Object.hasOwn(COMMANDS, command),
+                `${page}: oncyber ${command} is not a command`
+            );
     // The import a game's vite.config.js is told to use.
     const exported = JSON.parse(read("games/cli/package.json")).exports;
     for (const [, name] of guide.matchAll(/`oncyber\/([a-z-]+)`/g))

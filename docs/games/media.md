@@ -23,6 +23,28 @@ Three things can be asked for:
 -   `camera`: the picture, as frames.
 -   `microphone`: the sound, as samples.
 
+## The short version
+
+The frame can't open either; the page owns them. Declare `page.media`
+(`"face"`, `"camera"`, `"microphone"`) in `game.json`, then ask from a
+button and read what the page hands over. For a face, ask for `face`: the
+page tracks it and the game gets expression weights and head pose, never
+the picture.
+
+```js
+import { connectMedia } from "@oncyber/game-runtime/media";
+
+const media = connectMedia();
+media.onFace((face, at) => {}); // { shapes: { jawOpen, ... }, matrix } or null
+media.onCameraFrame((frame, at) => {}); // ImageBitmap, closed after the call
+media.onMicrophone((samples, rate, at) => {}); // mono Float32Array
+button.onclick = () => media.ask({ face: true });
+```
+
+-   Not yet for a game you publish: the page keeps `page.media` only for a
+    game of the site's own, so for yours `media.ask()` answers
+    `unavailable`. Design the game to work without it.
+
 ## Declare it
 
 In `game.json`, under `page`:

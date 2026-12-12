@@ -4,6 +4,39 @@ For coding agents building or changing a game. The page side and the
 lifecycle are in [../games.md](../games.md); this is what a game does about
 the other people in its party.
 
+## The short version
+
+People travel in groups of one to eight. The page puts a party in a room of
+its own and tells the game who is there in one message, the trip:
+`continuity.trip` in `enter()`, then `party(trip)` when it changes.
+
+```js
+import { createPartyLink } from "@oncyber/game-runtime/partyLink";
+
+const link = createPartyLink();
+link.on("arrived", ({ member, late }) => {});
+link.on("dropped", ({ member }) => {}); // their seat is held 20 seconds
+link.on("host", ({ self }) => {}); // one member simulates; it can change
+```
+
+-   `link.roster` lists members with a stable `id`; key scores and seats by
+    it. Members play each other over the match channel through the link.
+-   Don't open your own sockets or WebRTC. The slower `net` relay (about
+    five packets a second) is for turn state only.
+-   The match channel and `net` exist only in a party's room. Visitors who
+    are not one party (everyone at a shared experience's link) share only
+    their poses (`page.pose`, and the `peers` the page sends).
+-   A published game has no lobby card yet, so visitors reach it by its
+    link (and from the homepage, if Oncyber's staff pick it). Someone who
+    opens the link plays alone, unless the game is one shared place
+    (`"format": "world"` with `party.shared`, `docs/games/experience.md`), where everyone at the link is in one room.
+-   Decide and write down what a late, dropped and extra player gets.
+-   A game that is one shared place for everyone declares `"shared"` with a
+    sentence saying why.
+-   There is no helper yet for handing a running match to a new host or for
+    late joins; the starter's `src/match.js` (`games/lantern-tag/src/match.js`)
+    is a worked example.
+
 ## The rule
 
 A game states, in `game.json`, what it offers a party of **1, 2, 3, 4 and

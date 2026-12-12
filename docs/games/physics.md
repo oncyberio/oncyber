@@ -19,6 +19,48 @@ should not write its own.
 | A game, in a party | The same kit, and the party's room steps the world on the server (`@oncyber/kit-physics/link`)             |
 | A world script     | `body` on a thing: the site steps it, nothing to install ([world-scripts.md](../world-scripts.md#physics)) |
 
+## The short version
+
+Things that fall, roll, stack and get knocked over: use the physics kit,
+never an engine of your own. It is tumble (`tumble.js`, WebAssembly,
+deterministic: the same steps give the same bits in every browser and on
+the server). Pin the build Oncyber pins:
+`npm install --save-exact tumble.js@0.0.0-canary-20261123-89d3af2b`.
+
+```js
+import * as tumble from "tumble.js";
+import wasm from "tumble.js/tumble.wasm?url";
+import { createPhysicsWorld, createBodySync } from "@oncyber/kit-physics";
+
+await tumble.init({ wasm }); // in prepare()
+const physics = createPhysicsWorld(tumble);
+physics.add({
+    shape: "box",
+    size: [40, 1, 40],
+    motion: "static",
+    position: [0, -0.5, 0],
+});
+const ball = physics.add({
+    id: "ball",
+    shape: "sphere",
+    radius: 0.3,
+    position: [0, 4, 0],
+});
+const sync = createBodySync(physics);
+sync.link(ball, ballMesh); // or sync.instances(handles, instancedMesh)
+physics.advance(seconds); // in update(seconds), then:
+sync.update();
+```
+
+-   Step only in `update(seconds)` through `advance`: fixed 60 Hz steps.
+-   Many bodies of one shape: one `InstancedMesh` (`sync.instances`), not a
+    mesh each.
+-   In a party the room can step the world on the server, the authority
+    for everyone: the host sends the scene and players push
+    (`connectServerPhysics` from `@oncyber/kit-physics/link`);
+    `followServer` keeps the frame's copy on the room's state.
+-   `physics.dispose()` in `dispose()`.
+
 ## The version
 
 tumble is young and publishes nightly builds; its `latest` tag is a

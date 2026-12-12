@@ -593,3 +593,37 @@ get slow: [games/scene-profile.md](games/scene-profile.md).
 -   A slug for one of the catalogued games: the route is built ("A game
     at `/<slug>`" above) and no game has been given a name. Lobby cards and
     party links use `/games/<id>` whether or not a game has one.
+
+## Working on the starter in this repository
+
+The repository keeps the SDK, the kits, the checks and one game: the
+starter, `games/lantern-tag/`. It is a template and a worked example, not
+a game the site serves: the catalog has no entry for it and no build is
+committed. Oncyber's own games are published like yours, from a repository
+of their own. Work on the starter, or on the SDK through it, with `pnpm`:
+
+```sh
+npm --prefix games/lantern-tag install
+npm --prefix games/lantern-tag run dev   # the starter alone, on its own port
+pnpm games:look lantern-tag src/world.js createLantern   # one thing alone, as `oncyber look`
+pnpm games:publish lantern-tag           # build, check, write frontend/public/game-builds/lantern-tag/
+pnpm games:check lantern-tag             # the checks again, on that build
+pnpm games:score lantern-tag             # each stage, pass or fail
+```
+
+-   The starter aliases the SDK and the kits in its `vite.config.js`. A
+    game made with `oncyber new` gets them from the package instead.
+-   A game's address is `/games/<id>`, and also `/<slug>` once it has one
+    (3 to 40 lowercase letters and digits, words joined by single dashes):
+    claim it with `oncyber link <id> <slug>`. Use relative URLs
+    (`base: "./"`): a release is loaded from an address of its own.
+-   A build made here is not committed (`.gitignore`). It can still fall
+    behind its source: the `build.json` beside it records what it was built
+    from, and `pnpm games:test` fails when the runtime, a kit the game
+    uses or the game's own files changed after a build that is on your
+    disk (`scripts/games/build-record.mjs`). Run
+    `pnpm games:publish lantern-tag` again.
+-   The repository's tooling can still hold games in `games/<id>/`
+    (`pnpm games:new <id>`, the catalog, a committed pointer to a hosted
+    release): the site serves what the catalog lists, and today it lists
+    none.

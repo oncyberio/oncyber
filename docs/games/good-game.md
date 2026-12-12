@@ -16,6 +16,23 @@ commands on this page are the `oncyber` command's: `pnpm games:new <id>` is
 run in the game's folder. Paths under `games/<id>/` are the game's own
 folder.
 
+## Make it good, not only correct
+
+The checks prove a game works. They do not look at it. Before calling a game
+done:
+
+-   Give the world a look of its own: lighting, colour, something to see on
+    arrival. Flat primitives on a plain floor pass every check and impress
+    nobody. Shape each thing until its sheet (`npx oncyber look`) reads as
+    what it is from every side, at the size a visitor meets it.
+-   Give the interface the same care: its own colours, type, icon and
+    motion. A game that still looks like the starter is not finished.
+-   Give a round a reason to be played twice: rising pace, a risk, a score
+    worth beating.
+-   Look at the check's screenshots in `.check/` in the game's folder
+    (`games/<id>/.check/` in this repository) and fix what looks wrong. A stage can pass with the avatar drawn wrongly.
+-   Say in your report what no person has looked at or played.
+
 ## Before you build
 
 1. `pnpm games:new <id>` creates `games/<id>/` from Lantern Tag (the

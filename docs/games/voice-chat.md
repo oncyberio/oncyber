@@ -5,6 +5,20 @@ game owns both. A visitor's lobby chat and microphone keep running when they
 travel into a game, in the game's room or their party's room, and the game
 does nothing to make that happen.
 
+## The short version
+
+They already work: the visitor's lobby chat and microphone carry on in the
+game with no code. Optionally place voices in space and show who is talking:
+
+```js
+import { connectVoice } from "@oncyber/game-runtime/voice";
+import { GAME_MESSAGE_PREFIX } from "@oncyber/game-runtime/contract";
+
+const voice = connectVoice(GAME_MESSAGE_PREFIX.slice(0, -1));
+voice.setPoses(listener, players); // where voices come from
+voice.onTalking((ids, self) => {}); // who is talking
+```
+
 ## What a game must not do
 
 -   No chat box, message list or text input for talking to other players.

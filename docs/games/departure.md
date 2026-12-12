@@ -5,6 +5,23 @@ third-person view and the game opens on it. Leaving is the mirror. The game
 hands the page the view of its last frame, the page waits for it, and the
 lobby opens on that view, where the visitor left it.
 
+## The short version: arriving and leaving
+
+A visitor from the lobby should land standing in the game's world, able to
+walk, with "start" as a choice. `enter(continuity)` carries how they came:
+`continuity.arrival` is `{ from: "lobby", view }` or
+`{ from: "direct", view: null }`. `view` is the lobby's last camera relative
+to the avatar's feet; open on the same picture.
+
+-   Declare `"arrival": { "walkable": true }`.
+-   Never hard-code the camera. The locomotion kit's
+    `arrival(view, { at, facing, avatarHeight })` returns it in your space.
+-   A title screen is for direct visits only.
+-   Leaving is the mirror: declare `"departure": "matched"` and send every
+    exit through `createDeparture(...).leave()`
+    (`@oncyber/game-runtime/departure`). The last frame is the avatar alone
+    on black.
+
 ## The rule
 
 **Exit always returns to the lobby, from the walkable arrival state, never

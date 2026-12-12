@@ -13,6 +13,70 @@ like a wick, the round's total counts itself up. A game made from the
 starter is a different game, so it needs a different interface, not
 Lantern Tag's with new words.
 
+## The short version
+
+The page around the game is Oncyber's and plain on purpose. Everything
+inside the frame is the game's: its title, menus, HUD and round-over screen
+look and move like this game and no other. A visitor should know which game
+they are in from one button.
+
+-   **Draw it from the game's world.** A palette from the world's colours,
+    one icon that is a thing in the world, one typeface with character.
+    Not the starter's look, not another game's, not Oncyber's plain one.
+-   **Everything answers.** A button goes down under the finger, a number
+    that changes pops, something won flies to its counter, a card lands on
+    a spring. Nothing just appears.
+-   **Values drive the art.** The game says what is true (a count, the
+    share of time left, a state); the interface draws it as a bar, a ring,
+    a colour. Bind a value once and write it every frame; never build HTML
+    in the game loop.
+-   **Move like the world.** Two or three motions from the game's fiction,
+    used everywhere: a lantern sways, a racing panel skews, a slime
+    wobbles. The helpers stop for a visitor who asked for less motion.
+-   **Draw every state**: pressed, in focus, chosen, running out, won.
+
+```js
+// src/host.js: one of the kit's eight open display faces. Credit it.
+import "@oncyber/game-ui/type/fredoka.css";
+
+// src/ui.js: the interface, a module of its own
+import { bindNumber, burst, fly, meter } from "@oncyber/game-ui/juice";
+
+const showCount = bindNumber(countEl, {
+    onRise: () => burst(iconEl, { shape: "spark" }), // pops, then sparks
+});
+const setTime = meter(clockEl); // writes --value, 0 to 1, for CSS to draw
+
+showCount(round.score); // every frame: writes only when it changes
+setTime(round.left / round.total);
+await fly(caughtAt, iconEl); // what was won flies to its counter
+```
+
+| To do this                              | `@oncyber/game-ui/juice`                               |
+| --------------------------------------- | ------------------------------------------------------ |
+| A value changed; no, or danger          | `pop(el)`, `shake(el)`                                 |
+| A card or rows arrive; something leaves | `enter(el)`, `stagger(list)`, `await leave(el)`        |
+| A number, a bar or ring, a named state  | `bindNumber(el)`, `meter(el)`, `setState(el, "low")`   |
+| A total counts itself up                | `roll(el, total, { onStep })`                          |
+| A reward here; a won thing flies there  | `burst(el)`, `await fly(from, to)`                     |
+| The same springs in CSS                 | `installSprings(root)`: `--juice-pop`, `--juice-enter` |
+
+-   Keep the interface in a module of its own that the live entry imports
+    (the starter's `src/ui.js` and `src/ui.css`): `oncyber live` then
+    restyles it in the open page. The game calls it with values; it never
+    reaches into the game. Import the typeface from the host module.
+-   Menus are driven by the actions `game.json` declares, not by key
+    listeners of their own. Every piece is marked `data-hud` and stays in
+    the safe areas. The loading is the page's: no splash in the game's
+    look.
+-   A typeface is someone's work: paste the face's
+    `games/kits/ui/type/fredoka/credit.json` into `credits` and copy its
+    `OFL.txt` to the game's `public/licenses/`. The check's finding for an
+    uncredited face says exactly this.
+-   `@oncyber/game-ui/oncyber-ui.css` is Oncyber's own plain look. It is
+    for a tool or a first sketch; a game's screens built from it get
+    `UI_PLAIN` (`docs/games/ui-kit.md`).
+
 ## Rules for a coding agent
 
 1. **Draw it from the game's world.** Take the palette from the world's own

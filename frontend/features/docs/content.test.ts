@@ -171,7 +171,9 @@ describe("in-app docs", () => {
         );
         const guide = allDocs().find((doc) => doc.slug === "build-a-game");
         expect(guide?.body).toContain("## Required of every game");
-        expect(guide?.body).toContain("## Optional: fitting in with Oncyber");
+        expect(guide?.body).toContain(
+            "## Areas: open the page when you use one"
+        );
     });
 
     it("serves the game rules with their checks", () => {

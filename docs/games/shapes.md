@@ -30,6 +30,60 @@ the thing looks like a lantern is in the picture, and only there. Look
 after each change to a shape, before the whole game is built and checked:
 the check takes a minute and a half and shows the game, not the crate.
 
+## The short version
+
+A game's things are three.js code: one function for each thing, which
+builds it and returns it. That is the whole pipeline for most things: no
+modelling tool, nothing to download, and a change is one edit (a model
+file of your own works too: `docs/games/models.md`). What code does not give is
+a view of what it made. So look, each time a shape changes:
+
+```sh
+npx oncyber look src/world.js createLantern     # the starter's lantern, alone
+npx oncyber look src/world.js createLantern --args '{ "level": 1 }' --paper dark
+npx oncyber look src/world.js createWorld --span 30   # the yard, not the fields round it
+npx oncyber look public/models/statue.glb       # a model file, as it is
+```
+
+In about two seconds it writes `.oncyber/look/<name>.png`: one sheet of six
+views (three-quarter, front, right, three-quarter from behind, back, top)
+with a 1.75 m visitor beside the thing, a grid on the ground, and its
+origin and its front marked. It prints what it measured:
+
+```
+  size       0.59 m wide, 2.52 m tall, 0.68 m deep
+  stands     on the ground (its lowest point is at y = 0)
+  origin     under its middle
+  triangles  74 in 4 meshes, 1 sprite, 5 draw calls (under 0.1% of the 100,000 a phone's frame carries)
+  faults     none measured
+```
+
+-   **Open the picture, every time.** The lines are what can be measured.
+    Whether it looks like a lantern is only in the picture.
+-   **One function for each thing.** It returns a `Group` or a `Mesh`, or
+    an object that keeps it under `root`, and every argument has a
+    default. Metres, y up, standing on y = 0 with its origin under its
+    middle, its front to +z. It builds and nothing else: the game places
+    what it returns. The starter's `createLantern` and `createBearer` in
+    `games/lantern-tag/src/world.js` are two.
+-   **`faults` are what will draw wrong**: the back of one-sided faces
+    (the game draws nothing there, a hole: close the shape, or give that
+    material `side: THREE.DoubleSide`), positions that are not numbers, a
+    file it asked for that did not come (a texture's path), an error it
+    logged (a shader that did not compile), more triangles than a phone's
+    whole frame.
+-   **`notes` are facts to weigh**, right in one thing and a mistake in
+    another: a part that touches no other part, metal with no environment
+    to show, forty meshes that could be one `InstancedMesh`.
+-   **`heaviest`** names the geometry that costs most, with the segment
+    numbers that set it: a pole needs 8 sides, not the default 32.
+-   **When it cannot draw, it says why and exits 1**, with the place in
+    your source: the line of a syntax error or of an import that does not
+    resolve, the error your function threw, the exports a file has.
+-   A model file is right for a thing made somewhere else (an avatar, a
+    scan). `look` says what the file does not: its size in metres, which
+    way it faces, where its origin is, its triangles, textures and bytes.
+
 ## One function for each thing
 
 ```js

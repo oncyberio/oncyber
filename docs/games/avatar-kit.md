@@ -3,6 +3,97 @@
 Rules for anyone, human or coding agent, building a game in `games/<id>/`.
 The lifecycle and the page bridge: [../games.md](../games.md).
 
+## The short version
+
+Draw the visitor and other players as the avatars they arrived with.
+
+```js
+import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
+import { createKTX2Loader } from "@oncyber/kit-models";
+
+const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
+const kit = createAvatarKit({
+    services,
+    motion, // the starter's src/motion.js: async () => createMotion()
+    load: (bytes) => loadVRM(bytes, { ktx2 }),
+    height: 1.75,
+});
+scene.add(kit.self.root, kit.group); // the visitor, and everyone else
+await kit.loadSelf();
+page.on("peers", (players) => kit.setPeers(players));
+kit.arrival.stage(continuity.arrival.view); // crouched, hands empty
+page.on("revealed", () => kit.arrival.enter()); // the page's `entered`: stand up
+kit.update(seconds, camera); // every frame
+```
+
+-   Others see you move because the host sends your pose to the page each
+    frame: `page.pose(kit.pose(position, heading))` (in the starter,
+    `bridge.pose` in `src/host.js`); `page.on("peers")` brings theirs.
+-   `oncyber dev` and the check have no account, so they draw stand-ins,
+    not real avatars. Real ones show on the published game's page
+    (`<site>/games/<id>`, or a live draft there).
+-   Avatars load only through `services.avatar()`, so only ones the page
+    vouches for. Declare the avatar host in `network`
+    (`cyber.mypinata.cloud`).
+-   A visitor with no avatar still appears. The kit's stand-in body is too
+    dark for the departure check; draw your own simple figure for that case.
+-   Name tags and talking indicators over other players come with the kit.
+    They hide behind walls and scenery. A tag of your own keeps the depth
+    test on (a DOM label tests line of sight first): a name seen through a
+    wall gives away who is in the next room (`TAGS_THROUGH_WALLS`). A DOM
+    label also hides when its player is off screen or behind the camera;
+    if its CSS sets `display`, add `[hidden] { display: none }` or the
+    `hidden` attribute does nothing and the label sticks to the screen edge.
+-   To opt out: `"avatars": { "others": "other", "why": "<one sentence>" }`.
+
+Changing avatar: never draw your own picker and never save an avatar. Ask
+the page for its picker and wear what the visitor chose.
+
+```js
+import { connectAvatar } from "@oncyber/game-runtime/avatar";
+
+const avatars = connectAvatar();
+button.hidden = !avatars.available; // no page, no picker
+button.onclick = () => avatars.ask(); // the page shows its picker
+avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
+```
+
+-   Let `services.avatar()` serve `avatar.url` before you wear it (the host
+    vouches for it, as for the visitor's first avatar).
+-   Say so in `game.json`: `"avatars": { "change": true }`. The check then
+    hands the game another avatar and fails if it is not worn
+    (`AVATAR_CHANGE`).
+-   Worked example: the Avatar button in `games/lantern-tag/src/host.js`.
+
+### Animations
+
+-   The kit plays idle, walk, run, jump, the double jump, the fall and
+    wave on any Oncyber avatar. Feed it what the walker knows:
+    `kit.self.motion = { speed, air, jumps: walker.state.jumpCount, vy }`.
+    Sits and emotes blend in and out of the pose; never stop the mixer
+    (`stopAllAction` drops the body to its T-pose for a frame).
+    A game made with `oncyber new` gets them from the starter's
+    `src/motion.js` (`games/lantern-tag/src/motion.js`), which makes
+    those clips in code: keep it and pass it as the kit's `motion`.
+-   What others see is the motion your pose carries, not your bones. The
+    pose sends one code: idle, walk, run, in the air, wave, or one of the
+    lobby's emote names (`EMOTE_ORDER` in
+    `games/kits/avatar/src/motion.ts`: `HIPHOP`, `MOONWALK`, `SITTING`,
+    ...). `kit.self.motion = { wave: true }` waves, and everyone sees it.
+-   `kit.emote("<name>")` plays a lobby emote, and sends it, only when the
+    kit was given clips for it through its `emotes` option. The lobby's own
+    clip files are not in the package (their files have no recorded licence
+    yet), so outside the repository it plays nothing unless you pass clips
+    of your own under those names. In the repository, bundling the lobby's
+    needs an exception in `games/licenses.json`, which is a person's
+    decision, not yours.
+-   The kit cannot play a game's own clip files on its rig. For a game
+    motion (a swing, a throw) pose the bones yourself with
+    `kit.self.manual = true`. Bones posed by hand are seen by nobody else:
+    others still see the motion code your pose sends.
+-   Clips must write every bone every frame, or the arrival crouch leaves
+    the avatar sunk in the floor.
+
 ## The rule
 
 1. **Other people appear as their Oncyber avatar** unless the game says why
