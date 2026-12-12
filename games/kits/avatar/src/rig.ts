@@ -463,7 +463,9 @@ export function createAvatar(
                 ref: {
                     x: hips.position.x,
                     z: hips.position.z,
-                    height: Math.abs(hipsY) || hips.position.y || 1,
+                    // Some VRMs designate their ground-level root as hips
+                    // and put the pelvis above it. Zero is a valid origin.
+                    height: Math.abs(hipsY) || hips.position.y,
                 },
                 upperLeg: length("leftUpperLeg", "leftLowerLeg"),
                 lowerLeg: length("leftLowerLeg", "leftFoot"),

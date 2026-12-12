@@ -718,6 +718,36 @@ test("a legacy set still uses its original idle, gait and jump", async () => {
     avatar.dispose();
 });
 
+test("a ground-level hips node keeps its zero origin through the long idle", () => {
+    const scene = new THREE.Group();
+    const hips = new THREE.Bone();
+    const pelvis = new THREE.Bone();
+    const foot = new THREE.Bone();
+    pelvis.position.y = 1;
+    foot.position.y = -1;
+    scene.add(hips);
+    hips.add(pelvis);
+    pelvis.add(foot);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.75, 0.3));
+    body.position.y = 0.875;
+    hips.add(body);
+    const bones = { hips, leftFoot: foot };
+    const avatar = createAvatar();
+    avatar.attach({
+        scene,
+        humanoid: { getNormalizedBoneNode: (name) => bones[name] ?? null },
+        update() {},
+    });
+    avatar.addClips(locomotion);
+    settle(avatar);
+    assert.equal(hips.position.y, 0);
+    settle(avatar, 0, 240);
+    assert.equal(avatar.playing, "IDLE");
+    assert.equal(hips.position.y, 0);
+    assert.ok(Math.abs(foot.getWorldPosition(new THREE.Vector3()).y) < 0.001);
+    avatar.dispose();
+});
+
 test("ready, both long idles and their blends keep the shoes on the fitted floor", async () => {
     for (const [phase, relaxed] of [
         [0, "IDLE"],
