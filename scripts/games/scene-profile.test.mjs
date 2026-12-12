@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+    heavyFiles,
     FIELD,
     SCENE_BUDGETS,
     describeScene,
@@ -53,6 +54,51 @@ test("a light build is within its budgets and says so", () => {
     assert.match(lines[0], /1\.0 MiB in 2 files before the first frame/);
     assert.match(lines[1], /a frame draws 40,000 triangles/);
     assert.equal(lines.at(-1), "scene: within its budgets");
+});
+
+test("a heavy picture, sound or video the build ships as it is gets named with its fix", () => {
+    const files = [
+        ...small,
+        { path: "models/statue.glb", bytes: 9 * MIB }, // made light at build
+        { path: "textures/sky.PNG", bytes: 6 * MIB },
+        { path: "sounds/theme.wav", bytes: 4 * MIB },
+        { path: "sounds/step.ogg", bytes: 40_000 },
+        { path: "icon.png", bytes: 30_000 },
+        { path: "models/old.gltf", bytes: MIB },
+    ];
+    assert.deepEqual(
+        heavyFiles(files).map((file) => [file.path, file.kind]),
+        [
+            ["textures/sky.PNG", "picture"],
+            ["sounds/theme.wav", "uncompressed sound"],
+            ["models/old.gltf", "model the build did not compress"],
+        ]
+    );
+    const profile = sceneProfile({
+        drawn: drawn(40_000),
+        before: small,
+        firstFrameMs: 1200,
+        files,
+    });
+    assert.deepEqual(codes(profile), [
+        "SCENE_HEAVY_FILE",
+        "SCENE_HEAVY_FILE",
+        "SCENE_HEAVY_FILE",
+    ]);
+    assert.match(
+        profile.warnings[0].message,
+        /textures\/sky\.PNG is 6\.0 MiB, a picture the build ships as it is: .*KTX2/
+    );
+    assert.match(profile.warnings[1].message, /\.ogg or \.mp3/);
+    // No list of files (an older caller): nothing is said.
+    assert.deepEqual(
+        sceneProfile({
+            drawn: drawn(40_000),
+            before: small,
+            firstFrameMs: 1200,
+        }).heavy,
+        []
+    );
 });
 
 test("what arrives before the first frame is held to the first-frame budget", () => {

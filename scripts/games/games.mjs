@@ -46,7 +46,7 @@ import { listingStage } from "./listing.mjs";
 import { networkStage, REPORT_PATH } from "./networkCheck.mjs";
 import { checkHealth, healthHarness } from "./health-stage.mjs";
 import { checkCredits } from "./credits.mjs";
-import { SCENE_PROBE, describeScene, readScene, sceneProfile, servedLog } from "./scene-profile.mjs";
+import { buildFiles, SCENE_PROBE, describeScene, readScene, sceneProfile, servedLog } from "./scene-profile.mjs";
 import { hostedReleaseStage } from "./releases/stage.mjs";
 import { publishRelease, releaseTarget } from "./releases/publish.mjs";
 import { RELEASE_REPORTS } from "./releases/storage.mjs";
@@ -477,7 +477,7 @@ async function check() {
     }
     // The scene profile (docs/games/scene-profile.md): what arrives before the first frame and what a frame draws, with a warning for each number over its budget.
     const firstFrameMs = firstFrame?.at ?? (drawn?.firstDrawAt != null && firstFrame ? Math.round(drawn.timeOrigin + drawn.firstDrawAt - firstFrame.origin) : null);
-    const scene = sceneProfile({ drawn, phone: devices?.report?.profiles?.phone?.drawn ?? null, before: firstFrameMs == null ? null : served.before(firstFrame.origin + firstFrameMs), firstFrameMs, budgetMs: manifest.loading?.firstFrameBudgetMs });
+    const scene = sceneProfile({ drawn, phone: devices?.report?.profiles?.phone?.drawn ?? null, before: firstFrameMs == null ? null : served.before(firstFrame.origin + firstFrameMs), firstFrameMs, budgetMs: manifest.loading?.firstFrameBudgetMs, files: buildFiles(out) });
     if (devices?.report?.profiles?.phone) delete devices.report.profiles.phone.drawn;
     const entry = enterFindings({ id, contract: greeted, visit: contract.visit, report });
     scan.findings.push(...entry.findings);

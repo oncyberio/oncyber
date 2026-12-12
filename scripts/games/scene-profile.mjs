@@ -11,6 +11,8 @@
 // times say little about a phone. The budgets are where Oncyber's own
 // field numbers change: FIELD below is 30 days of visits to worlds,
 // measured in November 2026 (the queries are in the docs page).
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { SCENE_PROBE } from "./scene-probe.mjs";
 
 export { SCENE_PROBE };
@@ -83,6 +85,84 @@ export function servedLog(now = Date.now) {
 }
 
 /**
+ * What the build compresses and what it does not. A model's textures and
+ * meshes are made light at build (games/cli/lib/models.mjs); a loose
+ * picture, sound or video ships as it is, so a heavy one is named with
+ * the way to make it light. `over` is the size a file of that kind is
+ * named from, in bytes.
+ */
+export const LOOSE_FILES = [
+    {
+        kind: "picture",
+        extensions: [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"],
+        over: 512 * 1024,
+        fix: "a texture belongs on its model (a .glb's textures become KTX2 at build); a picture shown as it is wants the size it is shown at, as JPEG or WebP",
+    },
+    {
+        kind: "uncompressed sound",
+        extensions: [".wav", ".aif", ".aiff", ".flac"],
+        over: 256 * 1024,
+        fix: "save it as .ogg or .mp3 (about a tenth of the bytes)",
+    },
+    {
+        kind: "sound",
+        extensions: [".mp3", ".ogg", ".m4a", ".aac", ".opus"],
+        over: 2 * 1024 * 1024,
+        fix: "a lower bitrate (96 kbit/s is plenty for music under a game), mono for a voice or an effect, or a shorter loop",
+    },
+    {
+        kind: "video",
+        extensions: [".mp4", ".webm", ".mov"],
+        over: 4 * 1024 * 1024,
+        fix: "a smaller frame and a lower bitrate, and load it after the first frame",
+    },
+    {
+        kind: "model the build did not compress",
+        extensions: [".gltf", ".obj", ".fbx"],
+        over: 256 * 1024,
+        fix: "export it as an uncompressed .glb: the build then makes its textures KTX2 and compresses its meshes",
+    },
+];
+
+/** Every file under a build's folder, with its size. */
+export function buildFiles(dir) {
+    const files = [];
+    const walk = (folder, prefix) => {
+        let entries = [];
+        try {
+            entries = readdirSync(folder, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const entry of entries) {
+            const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+            if (entry.isDirectory()) walk(join(folder, entry.name), path);
+            else if (entry.isFile())
+                files.push({
+                    path,
+                    bytes: statSync(join(folder, entry.name)).size,
+                });
+        }
+    };
+    walk(dir, "");
+    return files;
+}
+
+/** The loose files worth making lighter, heaviest first. */
+export function heavyFiles(files = []) {
+    const heavy = [];
+    for (const file of files) {
+        const name = file.path.toLowerCase();
+        const sort = LOOSE_FILES.find((one) =>
+            one.extensions.some((extension) => name.endsWith(extension))
+        );
+        if (sort && file.bytes > sort.over)
+            heavy.push({ ...file, kind: sort.kind, fix: sort.fix });
+    }
+    return heavy.sort((a, b) => b.bytes - a.bytes);
+}
+
+/**
  * How many times a frame draws the scene: the passes that draw at least
  * half of what the largest one does. A mirror, water or a shadow map each
  * add one; a full-screen effect (two triangles) does not.
@@ -103,6 +183,8 @@ export function sceneDraws(passes) {
  *                                          files sent before the first frame
  * @param {number | null} input.firstFrameMs first frame here, from the page's start
  * @param {number} [input.budgetMs]         the game's own first-frame budget
+ * @param {{ path: string, bytes: number }[] | null} [input.files]
+ *                                          every file of the build
  */
 export function sceneProfile({
     drawn,
@@ -110,6 +192,7 @@ export function sceneProfile({
     before,
     firstFrameMs,
     budgetMs = SCENE_BUDGETS.firstFrameMs,
+    files = null,
 }) {
     const notes = [];
     let start = null;
@@ -172,14 +255,33 @@ export function sceneProfile({
                 ) / 100,
         };
     }
-    const profile = { version: 1, start, frame, phoneCanvas, notes };
+    const heavy = files ? heavyFiles(files) : [];
+    const profile = { version: 1, start, frame, phoneCanvas, heavy, notes };
     return { ...profile, warnings: sceneWarnings(profile) };
 }
 
 /** What is over its budget, each with what to change. */
-export function sceneWarnings({ start, frame, phoneCanvas }) {
+export function sceneWarnings({ start, frame, phoneCanvas, heavy = [] }) {
     const warnings = [];
     const warn = (code, message) => warnings.push({ code, message });
+    // The build made the models light; these it ships as they are.
+    for (const file of heavy.slice(0, 5))
+        warn(
+            "SCENE_HEAVY_FILE",
+            `${file.path} is ${mib(file.bytes)}, a ${
+                file.kind
+            } the build ships as it is: ${file.fix}.`
+        );
+    if (heavy.length > 5)
+        warn(
+            "SCENE_HEAVY_FILE",
+            `${
+                heavy.length - 5
+            } more files are heavy and shipped as they are: ${heavy
+                .slice(5, 10)
+                .map((file) => `${file.path} (${mib(file.bytes)})`)
+                .join(", ")}.`
+        );
     if (start && start.estimatedMs > start.budgetMs)
         warn(
             "SCENE_FIRST_FRAME_WAIT",

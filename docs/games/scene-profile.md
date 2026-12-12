@@ -60,6 +60,15 @@ counted as calls with no triangles, and the profile says how many.
 | `SCENE_TRIANGLES`        | A heavy frame draws over 700,000 (the text changes over 1.5M) | Simpler models, fewer triangles for far things                            |
 | `SCENE_DRAWN_AGAIN`      | A frame draws the scene more than once                        | Leave the mirror, water or shadow pass out on a phone, or draw less in it |
 | `SCENE_PIXELS_PHONE`     | The phone's canvas is over 2 pixels per point                 | Use the graphics settings' `pixelRatio` from the SDK, which stops at 2    |
+| `SCENE_HEAVY_FILE`       | A picture, sound, video or `.gltf` in the build is heavy      | What the warning says for that file: the build ships it as it is          |
+
+The build makes a `.glb` light by itself (its textures become KTX2, its
+meshes are compressed: [models.md](models.md)). It does not touch loose
+files, so the check names each heavy one with the way to make it light: a
+picture over 512 KiB (put a texture on its model, or save a picture at
+the size it is shown, as JPEG or WebP), an uncompressed sound over 256 KiB
+(`.ogg` or `.mp3`), a compressed sound over 2 MiB, a video over 4 MiB, and
+a `.gltf`, `.obj` or `.fbx` over 256 KiB (export a `.glb`).
 
 A game that sets `loading.firstFrameBudgetMs` in `game.json` is held to
 that budget for the wait as well. The warning names the three largest
