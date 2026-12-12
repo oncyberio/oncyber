@@ -245,8 +245,18 @@ const w = new THREE.Vector3();
 // Ankle and toe heights vary between models. Measure displacement from
 // the fitted T-pose in holder space, never from world zero or the last
 // rendered frame. Keep the player's root and network position untouched.
-function idleFloor(vrm: VrmLike, holder: THREE.Group) {
+function idleFloor(vrm: VrmLike, holder: THREE.Group, hips: THREE.Object3D) {
     const base = holder.position.y;
+    // A static export can include a skeleton that drives no visible
+    // geometry. Keep the fitted floor in that case. Rigid parts parented
+    // to the skeleton still follow their bones without a skin.
+    if (
+        !vrm.scene.getObjectByProperty("isSkinnedMesh", true) &&
+        !hips.getObjectByProperty("isMesh", true)
+    )
+        return (_weight: number) => {
+            holder.position.y = base;
+        };
     const inverse = new THREE.Matrix4().copy(holder.matrixWorld).invert();
     const anchors: { bone: THREE.Object3D; y: number }[] = [];
     for (const name of ["leftFoot", "rightFoot", "leftToes", "rightToes"]) {
@@ -455,7 +465,7 @@ export function createAvatar(
             rig = {
                 vrm,
                 holder,
-                floor: idleFloor(vrm, holder),
+                floor: idleFloor(vrm, holder, raw),
                 scale,
                 bones,
                 vrm0: vrm.meta?.metaVersion === "0",

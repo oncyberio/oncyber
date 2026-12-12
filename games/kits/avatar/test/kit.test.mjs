@@ -718,6 +718,31 @@ test("a legacy set still uses its original idle, gait and jump", async () => {
     avatar.dispose();
 });
 
+test("unbound animation bones cannot lift a static export off its fitted floor", () => {
+    const scene = new THREE.Group();
+    const hips = new THREE.Bone();
+    const foot = new THREE.Bone();
+    hips.position.y = 1;
+    foot.position.y = -1;
+    hips.add(foot);
+    scene.add(hips, new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.75, 0.3)));
+    const bones = { hips, leftFoot: foot };
+    const avatar = createAvatar();
+    avatar.attach({
+        scene,
+        humanoid: { getNormalizedBoneNode: (name) => bones[name] ?? null },
+        update() {},
+    });
+    avatar.addClips(locomotion);
+    const base = avatar.holder.position.y;
+    settle(avatar);
+    assert.notEqual(hips.position.y, 1);
+    assert.equal(avatar.holder.position.y, base);
+    settle(avatar, 0, 240);
+    assert.equal(avatar.holder.position.y, base);
+    avatar.dispose();
+});
+
 test("a ground-level hips node keeps its zero origin through the long idle", () => {
     const scene = new THREE.Group();
     const hips = new THREE.Bone();
