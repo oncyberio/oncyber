@@ -172,13 +172,23 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             });
         }
     };
+    // A request for the lock that the browser has not answered yet.
+    let asking = false;
+    let askTimer: ReturnType<typeof setTimeout> | undefined;
+    const answered = () => {
+        asking = false;
+        clearTimeout(askTimer);
+    };
     const lockChange = () => {
-        if (doc.pointerLockElement) return;
+        // While a request is in flight the browser may report the lock gone
+        // for a moment: that is not the visitor's Escape.
+        const mid = asking;
+        if (doc.pointerLockElement) return answered();
         const ours = leavingLock;
         leavingLock = false;
         // The browser took the lock back on Escape and kept the key event:
         // tell the page, as if Escape had been pressed.
-        if (!ours && lockWanted && !gate.paused)
+        if (!ours && !mid && lockWanted && !gate.paused)
             post({ type: prefix + KEY_MESSAGES.key, code: "Escape" });
     };
     // Browsers only grant the lock on a gesture, so take it back on the
@@ -192,13 +202,23 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         )
             request(lockWanted);
     };
+    // One request at a time. A game that calls lockPointer from its own
+    // pointerdown is asked for again by the listener below in the same
+    // click, and two requests make Chrome drop the lock for a moment
+    // between them, which reads as Escape and opens the page's menu.
     const request = (element: Element) => {
+        if (asking) return;
+        asking = true;
         try {
             const result = (element as any).requestPointerLock?.();
-            if (result && typeof result.catch === "function")
-                result.catch(() => {});
+            if (result && typeof result.then === "function")
+                result.then(answered, answered);
+            // No promise (an older browser): the lock change or error
+            // answers, and so does a second with neither.
+            else askTimer = setTimeout(answered, 1000);
         } catch {
             /* not allowed right now; the next click asks again */
+            answered();
         }
     };
     win.addEventListener("keydown", key);
@@ -207,6 +227,7 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
     win.addEventListener("message", message);
     win.addEventListener("pointerdown", pointerDown);
     doc.addEventListener("pointerlockchange", lockChange);
+    doc.addEventListener("pointerlockerror", answered);
     return {
         get paused() {
             return gate.paused;
@@ -234,6 +255,8 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             win.removeEventListener("message", message);
             win.removeEventListener("pointerdown", pointerDown);
             doc.removeEventListener("pointerlockchange", lockChange);
+            doc.removeEventListener("pointerlockerror", answered);
+            answered();
         },
     };
 }

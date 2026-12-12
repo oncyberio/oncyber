@@ -247,7 +247,7 @@ test("a page pause releases held actions, blocks input, and resumes once", () =>
     assert.deepEqual(log.slice(8), ["up=0"]);
 });
 
-test("pointer lock is given up on pause, taken back on the next click, and Escape under lock opens the menu", () => {
+test("pointer lock is given up on pause, taken back on the next click, and Escape under lock opens the menu", async () => {
     const f = fakeFrame();
     let requests = 0;
     const canvas = {
@@ -257,6 +257,8 @@ test("pointer lock is given up on pause, taken back on the next click, and Escap
             return Promise.resolve();
         },
     };
+    // The browser answers a request a moment later, never within the click.
+    const answered = () => new Promise((done) => setTimeout(done, 0));
     const keys = bindPageKeys({
         game: "ace",
         input,
@@ -265,6 +267,7 @@ test("pointer lock is given up on pause, taken back on the next click, and Escap
     });
     keys.lockPointer(canvas);
     assert.equal(requests, 1);
+    await answered();
     f.page({ type: "ace:input", paused: true, reason: "menu" });
     assert.equal(f.document.exits, 1);
     assert.deepEqual(f.posted, []);
@@ -274,15 +277,57 @@ test("pointer lock is given up on pause, taken back on the next click, and Escap
     assert.equal(requests, 1);
     f.window.fire("pointerdown");
     assert.equal(requests, 2);
+    await answered();
     // The browser drops the lock on Escape without a key event.
     f.document.pointerLockElement = null;
     f.document.fire("pointerlockchange");
     assert.deepEqual(f.posted, [{ type: "ace:key", code: "Escape" }]);
     keys.lockPointer(canvas);
+    await answered();
     keys.unlockPointer();
     f.window.fire("pointerdown");
     assert.equal(requests, 3);
     assert.equal(f.posted.length, 1);
+});
+
+test("a game that locks the pointer from its own pointerdown asks once, and a lock dropped mid-request is not Escape", async () => {
+    const f = fakeFrame();
+    let requests = 0;
+    let answer;
+    const canvas = {
+        requestPointerLock() {
+            requests++;
+            return new Promise((done) => (answer = done));
+        },
+    };
+    const keys = bindPageKeys({
+        game: "ace",
+        input,
+        window: f.window,
+        action() {},
+    });
+    // The game's own listener runs first, then the binder's, in one click.
+    keys.lockPointer(canvas);
+    f.window.fire("pointerdown");
+    assert.equal(requests, 1);
+    // Chrome can report the lock gone for a moment before it is granted.
+    f.document.fire("pointerlockchange");
+    assert.deepEqual(f.posted, []);
+    f.document.pointerLockElement = canvas;
+    f.document.fire("pointerlockchange");
+    answer();
+    await new Promise((done) => setTimeout(done, 0));
+    // Granted and settled: now a lock that goes is the visitor's Escape.
+    f.document.pointerLockElement = null;
+    f.document.fire("pointerlockchange");
+    assert.deepEqual(f.posted, [{ type: "ace:key", code: "Escape" }]);
+    // A refused request leaves the next click free to ask again.
+    f.window.fire("pointerdown");
+    assert.equal(requests, 2);
+    f.document.fire("pointerlockerror");
+    f.window.fire("pointerdown");
+    assert.equal(requests, 3);
+    keys.dispose();
 });
 
 test("a session takes no input while paused and tells the game", async () => {

@@ -218,9 +218,19 @@ test(
                     active: document.activeElement.id,
                 })),
             });
+            // What the page shows once it has settled: a fixed wait is
+            // sometimes shorter than the browser takes to move the lock.
+            const settled = async (want, wait = 5000) => {
+                const until = Date.now() + wait;
+                let s = await state();
+                while (!want(s) && Date.now() < until) {
+                    await page.waitForTimeout(50);
+                    s = await state();
+                }
+                return s;
+            };
             await page.mouse.click(320, 100);
-            await page.waitForTimeout(300);
-            if (!(await state()).locked) {
+            if (!(await settled((s) => s.locked, 1500)).locked) {
                 // The browser the workflow installs grants it: in CI a
                 // refusal is a failure, not a test that quietly stops.
                 assert.ok(!inCi(), "this browser grants no pointer lock");
@@ -228,8 +238,9 @@ test(
             }
             // Enter: chat takes focus, the game lets go of the cursor.
             await page.keyboard.press("Enter");
-            await page.waitForTimeout(300);
-            let s = await state();
+            let s = await settled(
+                (s) => !s.locked && s.paused && s.page.active === "chat"
+            );
             assert.deepEqual(
                 [s.locked, s.paused, s.page.active],
                 [false, true, "chat"]
@@ -237,13 +248,11 @@ test(
             // The lock was the game's to give: the page's menu did not open.
             assert.equal(s.page.menu, false);
             await page.keyboard.press("Escape");
-            await page.waitForTimeout(300);
-            s = await state();
+            s = await settled((s) => !s.paused);
             assert.deepEqual([s.locked, s.paused], [false, false]);
             // Back on the visitor's next click, with no call from the game.
             await page.mouse.click(320, 100);
-            await page.waitForTimeout(300);
-            assert.equal((await state()).locked, true);
+            assert.equal((await settled((s) => s.locked)).locked, true);
             await page.close();
         });
     }
