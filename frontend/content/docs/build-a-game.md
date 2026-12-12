@@ -60,6 +60,12 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    `npx oncyber check --only <stage>` reruns one stage; done is still
    the whole check exiting 0. Look at the screenshots it leaves in
    `.check/` (`games/<id>/.check/` in the repository).
+   Before publishing, also open the production build on a direct visit
+   and refresh it. Time the first drawn frame and the first response to
+   input separately. Delay full-size textures and the avatar. Check that
+   the visitor can start playing and the final assets appear in place
+   when the downloads resume. Keep the SDK's `connectPage` handshake so
+   the game can still greet the page after a guest fallback.
 3. **Publish.** `npx oncyber login` prints one link and waits for the
    person to click Authorize. Always give them that link: it works on
    any device and for a day. In the cloud (no browser of the person's
