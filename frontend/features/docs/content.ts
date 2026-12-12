@@ -123,7 +123,45 @@ export interface FeaturedSpace {
     description?: string;
 }
 
-export function llmsText(origin: string, featured: FeaturedSpace[] = []) {
+/**
+ * The site an agent's commands must name when this deployment is not
+ * oncyber.io (a preview, a development server, someone's own copy): the
+ * `oncyber` command publishes to oncyber.io unless told otherwise. Empty
+ * on production.
+ */
+export function publishSite(
+    origin: string,
+    env: Record<string, string | undefined> = {
+        NEXT_PUBLIC_VERCEL_ENV: process.env.NEXT_PUBLIC_VERCEL_ENV,
+    }
+) {
+    return env.NEXT_PUBLIC_VERCEL_ENV === "production" ? "" : origin;
+}
+
+/**
+ * What an agent is told on a site that is not oncyber.io: every command
+ * that talks to a site names this one. Nothing when `site` is empty.
+ */
+export function siteNote(site: string) {
+    if (!site) return [];
+    return [
+        `This site is ${site}, not oncyber.io, and the \`oncyber\` command`,
+        "talks to oncyber.io unless told otherwise. Publish here, not there:",
+        `make a new project with \`npx oncyber@latest new <id> --site ${site}\``,
+        "(that writes the site into its `package.json`, so the commands run",
+        "from its folder need no flag). For a project that already exists,",
+        `put \`"oncyber": { "site": "${site}" }\` in its \`package.json\`, or`,
+        `add \`--site ${site}\` to \`login\`, \`publish\`, \`live\` and every`,
+        "`world` command. The sign-in is this site's own.",
+        "",
+    ];
+}
+
+export function llmsText(
+    origin: string,
+    featured: FeaturedSpace[] = [],
+    site = ""
+) {
     const docs = allDocs();
     const home = docs.find((doc) => !doc.slug);
     return [
@@ -144,6 +182,7 @@ export function llmsText(origin: string, featured: FeaturedSpace[] = []) {
         "will publish it, and go on unless the person says otherwise. If it",
         "holds none, ask what they want to make, or make what they described.",
         "",
+        ...siteNote(site),
         "Asked to publish something on Oncyber, or to make a game or any",
         `interactive 3D experience for it? Read ${origin}/games/llms.txt first`,
         "and do every step yourself with the `oncyber` command (npm package",

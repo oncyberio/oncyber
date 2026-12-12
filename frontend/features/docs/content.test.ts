@@ -1,5 +1,13 @@
 /** @jest-environment node */
-import { aboutPage, allDocs, faqOf, llmsFullText, llmsText } from "./content";
+import {
+    aboutPage,
+    allDocs,
+    faqOf,
+    llmsFullText,
+    llmsText,
+    publishSite,
+    siteNote,
+} from "./content";
 
 const ORIGIN = "https://www.oncyber.com";
 
@@ -87,6 +95,36 @@ describe("llmsText", () => {
 
     it("leaves the section out when no space could be read", () => {
         expect(llmsText(ORIGIN)).not.toContain("## Featured spaces");
+    });
+});
+
+describe("a site that is not oncyber.io", () => {
+    const PREVIEW = "https://oncyber-git-dev-oncyber.vercel.app";
+
+    it("is named to the agent, so it publishes there", () => {
+        const text = llmsText(ORIGIN, [], PREVIEW);
+        expect(text).toContain(`npx oncyber@latest new <id> --site ${PREVIEW}`);
+        expect(text).toContain(`"oncyber": { "site": "${PREVIEW}" }`);
+        expect(text.indexOf(`--site ${PREVIEW}`)).toBeLessThan(
+            text.indexOf("## Product")
+        );
+    });
+
+    it("says nothing on production", () => {
+        expect(siteNote("")).toEqual([]);
+        expect(llmsText(ORIGIN)).not.toContain("--site");
+        expect(
+            publishSite(ORIGIN, { NEXT_PUBLIC_VERCEL_ENV: "production" })
+        ).toBe("");
+    });
+
+    it("is the deployment's own address anywhere else", () => {
+        expect(
+            publishSite(PREVIEW, { NEXT_PUBLIC_VERCEL_ENV: "preview" })
+        ).toBe(PREVIEW);
+        expect(publishSite("http://localhost:13000", {})).toBe(
+            "http://localhost:13000"
+        );
     });
 });
 
