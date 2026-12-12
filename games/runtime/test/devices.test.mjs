@@ -375,3 +375,89 @@ test("a gamepad sends nothing while the page has paused input, and a button stil
             else delete globalThis[key];
     }
 });
+
+test("a phone steers with the lobby pad and gives the other finger the camera", async (t) => {
+    const { bindDeviceControls } = await import("../src/deviceControls.ts");
+    const { TOUCH, touchFollowTurn } = await import(
+        "../../../frontend/features/lobby/touchPad.ts"
+    );
+    const nodes = new Map();
+    class Control extends EventTarget {
+        style = {};
+        setAttribute(name, value) {
+            nodes.set(name, this);
+        }
+        removeAttribute() {}
+        append() {}
+        remove() {}
+        setPointerCapture() {}
+        getBoundingClientRect() {
+            return {
+                left: 120,
+                top: 300,
+                width: TOUCH.diameter,
+                height: TOUCH.diameter,
+            };
+        }
+    }
+    const globals = {
+        window: new EventTarget(),
+        document: {
+            head: { prepend() {} },
+            body: new Control(),
+            createElement: () => new Control(),
+        },
+        cancelAnimationFrame() {},
+    };
+    for (const [key, value] of Object.entries(globals)) {
+        const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
+        Object.defineProperty(globalThis, key, { value, configurable: true });
+        t.after(() => {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else delete globalThis[key];
+        });
+    }
+    const held = {};
+    const sink = {
+        action(name, value) {
+            held[name] = value;
+        },
+        inputPaused: false,
+    };
+    const controls = bindDeviceControls(sink, {
+        moveX: { touch: "stick-x" },
+        up: { touch: "stick-up" },
+        jump: { touch: "button:Jump" },
+    });
+    controls.showTouch();
+    const pad = nodes.get("data-oncyber-stick");
+    const fire = (el, type, id, dx = 0, dy = 0) =>
+        el.dispatchEvent(
+            Object.assign(new Event(type), {
+                pointerId: id,
+                clientX: 120 + TOUCH.diameter / 2 + dx,
+                clientY: 300 + TOUCH.diameter / 2 + dy,
+            })
+        );
+    fire(pad, "pointerdown", 1, 15);
+    assert.equal(held.moveX, 0.5);
+    assert.equal(controls.touchTurn(0.05), touchFollowTurn(0.5, 0, 0.05));
+    assert.equal(controls.touchTurn(0.05, true), 0);
+    fire(nodes.get("data-oncyber-action"), "pointerdown", 2);
+    assert.equal(held.jump, 1);
+    fire(pad, "pointerup", 2);
+    assert.equal(held.moveX, 0.5);
+    fire(pad, "pointermove", 1, 30, -30);
+    assert.equal(held.up, 0.707); // Action values round to three decimals.
+    sink.inputPaused = true;
+    assert.equal(controls.touchTurn(0.05), 0);
+    sink.inputPaused = false;
+    window.dispatchEvent(new Event("blur"));
+    assert.deepEqual(held, { moveX: 0, up: 0, jump: 0 });
+    assert.equal(controls.touchTurn(0.05), 0);
+    fire(pad, "pointerdown", 3, -30);
+    assert.equal(held.moveX, -1);
+    fire(pad, "lostpointercapture", 3);
+    assert.equal(held.moveX, 0);
+    controls.dispose();
+});

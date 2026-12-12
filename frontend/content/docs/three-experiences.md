@@ -15,8 +15,9 @@ brings the people.
 -   **Visitors arrive as themselves.** They walk in from the lobby with the
     same identity, avatar and friends, and keep chatting and talking while
     they're in your world.
--   **One way to move.** The same keys to walk, run, jump and look around as
-    the lobby, and the same dock and menu to head back out.
+-   **One way to move.** The lobby and both starters share a thumbpad
+    on phones. Steer as you walk or drag the view with a second finger.
+    Desktop visitors keep the same movement keys.
 -   **Safe by default.** Your world runs in a sandbox. It never touches a
     visitor's account or wallet; Oncyber's page owns all of that.
 -   **Light by default.** Your models are compressed when you publish

@@ -1,3 +1,5 @@
+import * as lobbyTouch from "../../../../frontend/features/lobby/touchPad.ts";
+import { stickVector, touchFollowTurn } from "../src/input.ts";
 // Fails when the lobby's feel and the kit's drift apart. The lobby's code is
 // the source: fix the kit's constants (or the lobby) until this passes.
 import assert from "node:assert/strict";
@@ -265,14 +267,10 @@ test("camera constants match createLobbyScene.tsx", () => {
         ),
         [CAMERA.dragThreshold]
     );
-    assert.deepEqual(
-        numbers(
-            scene,
-            /event\.clientX - rect\.left - rect\.width \/ 2\) \/ (\d+),/,
-            "the touch stick radius"
-        ),
-        [TOUCH.stickRadius]
-    );
+    assert.equal(TOUCH, lobbyTouch.TOUCH);
+    assert.equal(stickVector, lobbyTouch.stickVector);
+    assert.equal(touchFollowTurn, lobbyTouch.touchFollowTurn);
+    assert.match(scene, /stickVector\(/);
     assert.match(
         controls,
         /\(Math\.PI \/ 2\) \*/,

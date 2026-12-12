@@ -1,4 +1,9 @@
 import {
+    TOUCH,
+    stickVector,
+    touchFollowTurn,
+} from "../../../frontend/features/lobby/touchPad.ts";
+import {
     gamepadMap,
     readGamepad,
     stickValues,
@@ -24,32 +29,37 @@ import {
  * what is still held when input resumes counts as pressed again.
  */
 
-/** Full stick deflection, in CSS pixels from where the touch began. */
-const STICK_REACH = 46;
-
+// Reserve room for chat and the dock. Short screens put the pad just
+// above the reserved area to leave the middle free for dragging the view.
 const STYLE = `
 :where(.oncyber-controls){position:fixed;inset:0;z-index:2147483000;pointer-events:none;
-  font:700 15px/1 system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  --oncyber-controls-bottom:max(${TOUCH.bottom}px,env(safe-area-inset-bottom),calc(var(--oncyber-safe-bottom,0px) + 8px));
+  font:600 14px/1 system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@media(max-height:600px){
+  :where(.oncyber-controls){--oncyber-controls-bottom:max(22px,env(safe-area-inset-bottom),calc(var(--oncyber-safe-bottom,0px) + 8px))}
+}
 :where(.oncyber-controls *){box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent}
-:where(.oncyber-controls [data-oncyber-stick]){position:absolute;pointer-events:auto;width:148px;height:148px;
-  left:max(16px,env(safe-area-inset-left),calc(var(--oncyber-safe-left,0px) + 8px));
-  bottom:max(20px,env(safe-area-inset-bottom),calc(var(--oncyber-safe-bottom,0px) + 8px));display:grid;place-items:center}
-:where(.oncyber-controls [data-oncyber-stick-base]){width:120px;height:120px;border-radius:50%;display:grid;place-items:center;
-  border:3px solid rgba(255,255,255,.7);background:rgba(20,22,30,.3)}
-:where(.oncyber-controls [data-oncyber-stick-knob]){width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.92);
-  box-shadow:0 2px 8px rgba(0,0,0,.35);will-change:transform}
+:where(.oncyber-controls [data-oncyber-stick]){position:absolute;pointer-events:auto;width:${TOUCH.diameter}px;height:${TOUCH.diameter}px;
+  left:max(${TOUCH.left}px,env(safe-area-inset-left),calc(var(--oncyber-safe-left,0px) + 8px));
+  bottom:var(--oncyber-controls-bottom);display:grid;place-items:center}
+:where(.oncyber-controls [data-oncyber-stick-base]){width:100%;height:100%;border-radius:50%;display:grid;place-items:center;
+  border:1px solid ${TOUCH.border};background:${TOUCH.background}}
+:where(.oncyber-controls [data-oncyber-stick-knob]){width:${TOUCH.thumb}px;height:${TOUCH.thumb}px;border-radius:50%;background:${TOUCH.knob};
+  pointer-events:none;will-change:transform}
 :where(.oncyber-controls [data-oncyber-buttons]){position:absolute;
-  right:max(16px,env(safe-area-inset-right),calc(var(--oncyber-safe-right,0px) + 8px));
-  bottom:max(20px,env(safe-area-inset-bottom),calc(var(--oncyber-safe-bottom,0px) + 8px));display:flex;flex-flow:row-reverse wrap-reverse;align-items:flex-end;
-  justify-content:flex-start;gap:10px;max-width:min(240px,calc(100vw - 196px))}
-:where(.oncyber-controls [data-oncyber-action]){pointer-events:auto;appearance:none;margin:0;padding:0;width:64px;height:64px;
-  border-radius:50%;border:3px solid rgba(255,255,255,.7);background:rgba(20,22,30,.45);color:#fff;font:inherit;
-  font-size:14px;overflow:hidden}
-:where(.oncyber-controls [data-oncyber-action]:first-child){width:84px;height:84px;font-size:17px}
+  right:max(22px,env(safe-area-inset-right),calc(var(--oncyber-safe-right,0px) + 8px));
+  bottom:var(--oncyber-controls-bottom);display:flex;flex-flow:row-reverse wrap-reverse;align-items:center;
+  justify-content:flex-start;gap:10px;max-width:min(240px,calc(100vw - 154px - var(--oncyber-safe-left,0px) - var(--oncyber-safe-right,0px)))}
+:where(.oncyber-controls [data-oncyber-action]){pointer-events:auto;appearance:none;margin:0;padding:3px;width:56px;height:56px;
+  border-radius:50%;border:1px solid ${TOUCH.border};background:${TOUCH.background};color:#fff;font:inherit;
+  font-size:13px;overflow-wrap:anywhere;overflow:hidden}
+:where(.oncyber-controls [data-oncyber-action]:first-child){width:72px;height:72px;font-size:15px}
 :where(.oncyber-controls [data-oncyber-action][data-oncyber-down]){background:rgba(255,255,255,.85);color:#14161e;transform:scale(.94)}
 `;
 
 export interface DeviceControls {
+    /** Lobby yaw in radians. Manual camera drags take priority over the pad. */
+    touchTurn(seconds: number, dragging?: boolean): number;
     dispose(): void;
     /** Builds the touch controls now, without waiting for a first touch. */
     showTouch(): void;
@@ -109,6 +119,8 @@ export function bindDeviceControls(
 
     // ---------------------------------------------------------------- touch
     let container: HTMLElement | undefined, style: HTMLStyleElement | undefined;
+    let tilt = { strafe: 0, forward: 0 };
+    const resetTouch: Array<() => void> = [];
     const cleanups: Array<() => void> = [];
     const on = (
         target: EventTarget,
@@ -149,42 +161,34 @@ export function bindDeviceControls(
             base.append(knob);
             zone.append(base);
             container.append(zone);
-            let pointer: number | null = null,
-                originX = 0,
-                originY = 0;
+            let pointer: number | null = null;
             const move = (event: PointerEvent) => {
-                let dx = event.clientX - originX,
-                    dy = event.clientY - originY;
-                const length = Math.hypot(dx, dy);
-                if (length > STICK_REACH) {
-                    dx *= STICK_REACH / length;
-                    dy *= STICK_REACH / length;
-                }
-                knob.style.transform = `translate(${dx}px,${dy}px)`;
-                send(
-                    "touch",
-                    stickValues(
-                        layout.stick,
-                        dx / STICK_REACH,
-                        -dy / STICK_REACH
-                    )
+                const box = base.getBoundingClientRect();
+                tilt = stickVector(
+                    event.clientX - box.left - box.width / 2,
+                    event.clientY - box.top - box.height / 2
                 );
+                const { strafe, forward } = tilt;
+                knob.style.transform = `translate(${strafe * TOUCH.travel}px,${
+                    forward * TOUCH.travel
+                }px)`;
+                // Lobby Y points down, manifest stick Y points up.
+                send("touch", stickValues(layout.stick, strafe, -forward));
             };
-            const end = (event: PointerEvent) => {
-                if (event.pointerId !== pointer) return;
+            const reset = () => {
                 pointer = null;
+                tilt = { strafe: 0, forward: 0 };
                 knob.style.transform = "";
                 zone.removeAttribute("data-oncyber-down");
                 send("touch", stickValues(layout.stick, 0, 0));
             };
+            resetTouch.push(reset);
+            const end = (event: PointerEvent) => {
+                if (event.pointerId === pointer) reset();
+            };
             on(zone, "pointerdown", (event: PointerEvent) => {
-                if (pointer !== null) return;
+                if (pointer !== null || !active()) return;
                 pointer = event.pointerId;
-                // The stick starts from the middle of its base, so a press
-                // off-centre already leans that way.
-                const box = base.getBoundingClientRect();
-                originX = box.left + box.width / 2;
-                originY = box.top + box.height / 2;
                 zone.setAttribute("data-oncyber-down", "");
                 try {
                     zone.setPointerCapture(event.pointerId);
@@ -215,7 +219,13 @@ export function bindDeviceControls(
                 button.setAttribute("aria-label", label);
                 button.textContent = label;
                 const held = new Set<number>();
+                resetTouch.push(() => {
+                    held.clear();
+                    button.removeAttribute("data-oncyber-down");
+                    send("touch", { [action]: 0 });
+                });
                 on(button, "pointerdown", (event: PointerEvent) => {
+                    if (!active()) return;
                     held.add(event.pointerId);
                     button.setAttribute("data-oncyber-down", "");
                     try {
@@ -293,6 +303,7 @@ export function bindDeviceControls(
     if (padsAllowed) frame = requestAnimationFrame(poll);
 
     const blur = () => {
+        for (const reset of resetTouch) reset();
         sent.touch = {};
         sent.gamepad = {};
     };
@@ -302,13 +313,19 @@ export function bindDeviceControls(
         log,
         layout,
         pads: pads.map((pad) => pad.action),
-        reach: STICK_REACH,
+        reach: TOUCH.stickRadius,
         showTouch,
     };
     (window as any).__oncyberDevices = debug;
     return {
         showTouch,
+        touchTurn(seconds, dragging = false) {
+            return !dragging && active() && alive
+                ? touchFollowTurn(tilt.strafe, tilt.forward, seconds)
+                : 0;
+        },
         dispose() {
+            blur();
             alive = false;
             cancelAnimationFrame(frame);
             window.removeEventListener("pointerdown", firstTouch, {

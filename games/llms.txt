@@ -94,6 +94,11 @@ Every detail of these steps (the sign-in with no browser or no person,
     pause solo play. Pass `onWear` to `createAvatarKit` to redraw the
     newly posed avatar immediately, without a simulation tick. A dirty
     flag alone waits for the menu to close. See `docs/games/avatar-kit.md`.
+-   For phones, declare the four `stick-*` directions and `button:Jump`,
+    `button:Run` in `runtime.input`. Keep the starter's `bindDeviceControls`
+    and `bridge.touchTurn` for the lobby thumbpad and camera steering.
+    Dragging the view takes priority. Never draw a second stick or reset
+    the SDK buttons with global CSS. See `docs/games/devices.md`.
 -   Use `graphics.pixelRatio` once, without another automatic scale.
     For a close player shadow, use `avatarShadowFrame` from
     `@oncyber/kit-look` to fit a separate projection to the local avatar. Keep distant objects on a shared map.
@@ -114,7 +119,7 @@ experience:
     handed to your game when it starts and shared by every game;
 -   their party (1 to 8 people who travelled together) and its room;
 -   the dock: voice, chat, sound, full screen, the way back to the lobby;
--   on phones, the touch stick and buttons for the actions you declare;
+-   on phones, the lobby thumbpad and buttons for the actions you declare;
 -   saved data per visitor, and credits.
 
 So never build a splash or loading bar, sign-in, an avatar picker, walk

@@ -31,6 +31,7 @@ export {
     readGamepad,
     readKeys,
     stickVector,
+    touchFollowTurn,
 } from "./input.ts";
 export {
     cameraPose,

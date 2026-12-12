@@ -3,7 +3,7 @@
 // (test/lobby-parity.test.mjs) reads the lobby's files and fails when a
 // value here no longer matches, so change the lobby first, then this file.
 //
-// This file imports nothing, so any tool can read it.
+// Touch geometry and steering are shared directly with the lobby.
 
 /** Movement. Source: multiplayer/protocol/movement.js. Metres and seconds
  * for an avatar of `referenceHeight`. */
@@ -89,9 +89,7 @@ export const KEYS = {
     jump: ["Space"],
 } as const;
 
-/** Touch. Source: createLobbyScene.tsx. The stick reaches full tilt this
- * many CSS pixels from its centre; a drag on the view looks around. */
-export const TOUCH = { stickRadius: 30 } as const;
+export { TOUCH } from "../../../../frontend/features/lobby/touchPad.ts";
 
 /** Gamepad (standard mapping). The lobby reads no gamepad yet, so these are
  * the kit's own and nothing checks them against the lobby. */

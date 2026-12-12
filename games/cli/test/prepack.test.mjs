@@ -36,8 +36,11 @@ test("the package can be made: every file the check tool loads comes along", (t)
         "catalog.generated.ts",
     ])
         assert.ok(existsSync(join(page, file)), file);
-    // Besides the figure (@oncyber/figure) and the one lobby file it reads,
-    // nothing else of the site is in the package.
+    // Ship the shared phone controls along with the figure's material.
+    assert.deepEqual(readdirSync(join(out, "frontend/features/lobby")).sort(), [
+        "touchPad.ts",
+        "webgpu",
+    ]);
     assert.deepEqual(readdirSync(join(out, "frontend/features")).sort(), [
         "games",
         "lobby",

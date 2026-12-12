@@ -306,6 +306,7 @@ export default function createGame(context) {
             forward = 0,
             running = false;
         if (walking) {
+            turnLook(follow, bridge.touchTurn?.(seconds) ?? 0);
             if (deltas.lookX || deltas.lookY)
                 dragLook(follow, deltas.lookX * 100, deltas.lookY * 100);
             if (input.lookX || input.lookY)

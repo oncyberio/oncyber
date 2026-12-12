@@ -14,6 +14,7 @@ import {
     readGamepad,
     readKeys,
     stickVector,
+    touchFollowTurn,
 } from "./input.ts";
 import { KEYS } from "./constants.ts";
 import type { MoveInput } from "./motion.ts";
@@ -129,7 +130,7 @@ export function bindControls(options: ControlsOptions): Controls {
         event.preventDefault();
     };
     const onStickDown = (event: PointerEvent) => {
-        if (!enabled() || !stick) return;
+        if (!enabled() || !stick || stickId !== null) return;
         stickId = event.pointerId;
         stick.setPointerCapture(event.pointerId);
         onStickMove(event);
@@ -159,11 +160,12 @@ export function bindControls(options: ControlsOptions): Controls {
     stick?.addEventListener("pointermove", onStickMove);
     stick?.addEventListener("pointerup", onStickUp);
     stick?.addEventListener("pointercancel", onStickUp);
+    stick?.addEventListener("lostpointercapture", onStickUp);
 
     return {
         read(seconds) {
             if (!enabled()) {
-                if (keys.size || drag) clear();
+                clear();
                 updateCamera(camera, seconds);
                 return {
                     strafe: 0,
@@ -185,7 +187,14 @@ export function bindControls(options: ControlsOptions): Controls {
             padJump = pad.jump;
             const strafe = keyboard.strafe + touch.strafe + pad.strafe;
             const forward = keyboard.forward + touch.forward + pad.forward;
-            turnLook(camera, keyboard.turn + pad.lookYaw, pad.lookPitch);
+            const steering = drag
+                ? 0
+                : touchFollowTurn(touch.strafe, touch.forward, seconds);
+            turnLook(
+                camera,
+                keyboard.turn + pad.lookYaw + steering,
+                pad.lookPitch
+            );
             updateCamera(
                 camera,
                 seconds,
@@ -220,6 +229,7 @@ export function bindControls(options: ControlsOptions): Controls {
             stick?.removeEventListener("pointermove", onStickMove);
             stick?.removeEventListener("pointerup", onStickUp);
             stick?.removeEventListener("pointercancel", onStickUp);
+            stick?.removeEventListener("lostpointercapture", onStickUp);
         },
     };
 }

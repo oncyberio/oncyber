@@ -11,6 +11,7 @@ import {
 } from "./content";
 
 const ORIGIN = "https://www.oncyber.com";
+const PREVIEW = "https://oncyber-git-dev-oncyber.vercel.app";
 
 describe("faqOf", () => {
     it("reads each question with its answer as plain text", () => {
@@ -94,14 +95,20 @@ describe("llmsText", () => {
         expect(text).toContain(`[About](${ORIGIN}/about)`);
     });
 
+    it("directs game makers to the lobby phone controls on both sites", () => {
+        for (const site of ["", PREVIEW]) {
+            const text = llmsText(ORIGIN, [], site);
+            expect(text).toContain("lobby thumbpad");
+            expect(text).toContain("bridge.touchTurn");
+        }
+    });
+
     it("leaves the section out when no space could be read", () => {
         expect(llmsText(ORIGIN)).not.toContain("## Featured spaces");
     });
 });
 
 describe("a site that is not oncyber.io", () => {
-    const PREVIEW = "https://oncyber-git-dev-oncyber.vercel.app";
-
     it("is named to the agent, so it publishes there", () => {
         const text = llmsText(ORIGIN, [], PREVIEW);
         // One form of the command everywhere it is shown: name and site.

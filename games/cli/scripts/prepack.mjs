@@ -90,6 +90,7 @@ copy("games/lantern-tag");
 // where its relative import expects it.
 copy("frontend/features/procedural-avatar/figure", { skip: isTest });
 copy("frontend/features/lobby/webgpu/crowdMaterial.ts");
+copy("frontend/features/lobby/touchPad.ts");
 copy("scripts/games", {
     skip: (path) => isTest(path) || path.startsWith("scripts/games/fixtures"),
 });

@@ -83,6 +83,36 @@ Every detail of these steps (the sign-in with no browser or no person,
 `--site`, `look`, `games`, `link`, `unpublish`): `docs/games/start.md`,
 `docs/games/publishing.md`.
 
+## Walking experiences
+
+-   Start in third person. Use `playerView` and bind Q to switch the
+    view. A seat may start in first person. Preserve the walking choice
+    when dismounting. See `docs/games/experience.md`.
+-   Request lobby motion through `services.motion` and drive the local
+    and remote rigs with the avatar kit. The page supplies the complete
+    default movement library, including `IDLE_CC0`, `IDLE_ONCYBER`,
+    `IDLE`, `SPRINT`, `DOUBLE_JUMP`, landings and falls. Emotes load
+    separately. Use `avatarMotion` with the actual jump count. A custom
+    movement controller supporting a second jump declares
+    `avatars.doubleJump: true`. Verify `avatarMotion` is `page`, check
+    `avatarClips` and observe `avatarPlaying`. See `docs/games/avatar-kit.md`.
+-   Apply each page avatar choice with `kit.wear(ref)`. The picker can
+    pause solo play. Pass `onWear` to `createAvatarKit` to redraw the
+    newly posed avatar immediately, without a simulation tick. A dirty
+    flag alone waits for the menu to close. See `docs/games/avatar-kit.md`.
+-   For phones, declare the four `stick-*` directions and `button:Jump`,
+    `button:Run` in `runtime.input`. Keep the starter's `bindDeviceControls`
+    and `bridge.touchTurn` for the lobby thumbpad and camera steering.
+    Dragging the view takes priority. Never draw a second stick or reset
+    the SDK buttons with global CSS. See `docs/games/devices.md`.
+-   Use `graphics.pixelRatio` once, without another automatic scale.
+    For a close player shadow, use `avatarShadowFrame` from
+    `@oncyber/kit-look` to fit a separate projection to the local avatar. Keep distant objects on a shared map.
+-   Offer up to five secondary actions in More with `connectGameMenu`
+    from `@oncyber/game-runtime/game-menu`. Keep a local fallback until
+    `onReady`. Leave the dock controls and credits to the page.
+    See `docs/games/contract.md` for a working example.
+
 ## What Oncyber does, so you never build it
 
 Your experience runs in a sandboxed frame inside Oncyber's page, the same
@@ -95,7 +125,7 @@ experience:
     handed to your game when it starts and shared by every game;
 -   their party (1 to 8 people who travelled together) and its room;
 -   the dock: voice, chat, sound, full screen, the way back to the lobby;
--   on phones, the touch stick and buttons for the actions you declare;
+-   on phones, the lobby thumbpad and buttons for the actions you declare;
 -   saved data per visitor, and credits.
 
 So never build a splash or loading bar, sign-in, an avatar picker, walk
@@ -130,19 +160,19 @@ and sound ship as they are, so keep them small (`docs/games/models.md`).
 The starter already does each of these and the check enforces them. Keep
 them true as you change it (the full table: `docs/games/contract.md`).
 
-| What                 | In one line                                                                                                   | Page                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| The lifecycle        | The host owns the clock: no `requestAnimationFrame` or timers for gameplay, count `update(seconds)`           | `docs/games/contract.md`            |
-| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`)                                  | `docs/games/contract.md`            |
-| Declared input       | Actions in `game.json` → `runtime.input`; no key, touch or gamepad listeners. Escape and Enter are the page's | `docs/games/keys-focus.md`          |
-| Devices              | `game.json` → `devices` lists only what passes: `desktop`, `phone`, `gamepad`                                 | `docs/games/devices.md`             |
-| Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                        | `docs/games/loading-and-pausing.md` |
-| Sound                | All sound through the SDK's one output; the page owns volume and mute                                         | `docs/games/sound.md`               |
-| Screen space         | Keep the HUD inside `--oncyber-safe-*`                                                                        | `docs/games/safe-area.md`           |
-| Chat and voice       | Never build your own                                                                                          | `docs/games/voice-chat.md`          |
-| A party statement    | `game.json` → `party`: what 1 to 8 people are offered, and late, dropped and extra players                    | `docs/games/party.md`               |
-| A bot                | `scenario.json` and `bot.json` play it with nobody at the keyboard, reading `inspect()`                       | `docs/games/good-game.md`           |
-| Credits              | Every bundled file is in `game.json` → `credits`, yours or someone else's                                     | `docs/games/credits.md`             |
+| What                 | In one line                                                                                                                                   | Page                                |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| The lifecycle        | The host owns the clock: no `requestAnimationFrame` or timers for gameplay, count `update(seconds)`                                           | `docs/games/contract.md`            |
+| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`)                                                                  | `docs/games/contract.md`            |
+| Declared input       | `game.json` → `runtime.input`. Use the SDK. Escape only unlocks the cursor. Enter focuses chat. Use `keys.unlockPointer()` for in-game tools. | `docs/games/keys-focus.md`          |
+| Devices              | `game.json` → `devices` lists only what passes: `desktop`, `phone`, `gamepad`                                                                 | `docs/games/devices.md`             |
+| Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                                                        | `docs/games/loading-and-pausing.md` |
+| Sound                | All sound through the SDK's one output; the page owns volume and mute                                                                         | `docs/games/sound.md`               |
+| Screen space         | Keep the HUD inside `--oncyber-safe-*`                                                                                                        | `docs/games/safe-area.md`           |
+| Chat and voice       | Never build your own                                                                                                                          | `docs/games/voice-chat.md`          |
+| A party statement    | `game.json` → `party`: what 1 to 8 people are offered, and late, dropped and extra players                                                    | `docs/games/party.md`               |
+| A bot                | `scenario.json` and `bot.json` play it with nobody at the keyboard, reading `inspect()`                                                       | `docs/games/good-game.md`           |
+| Credits              | Every bundled file is in `game.json` → `credits`, yours or someone else's                                                                     | `docs/games/credits.md`             |
 
 ## Areas: open the page when you use one
 

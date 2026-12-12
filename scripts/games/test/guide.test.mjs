@@ -77,12 +77,6 @@ test("every path a page the guide points to names exists", () => {
 
 /** Every `@oncyber/...` import a text shows, checked against the SDK. */
 function importsResolve(text, where, least = 0) {
-    // The names a game's Vite config maps differently from their file.
-    const renamed = {
-        "keys-browser": "keysBrowser",
-        "device-controls": "deviceControls",
-        "device-check": "deviceCheck",
-    };
     const imports = new Set(
         [...text.matchAll(/@oncyber\/[a-z-]+(?:\/[a-zA-Z0-9.-]+)*/g)].map(
             (match) => match[0].replace(/\.$/, "")
@@ -101,9 +95,7 @@ function importsResolve(text, where, least = 0) {
         const [, pkg, sub] = /^@oncyber\/([a-z-]+)(?:\/(.+))?$/.exec(name);
         const file =
             pkg === "game-runtime"
-                ? !sub
-                    ? "games/runtime/src/index.ts"
-                    : `games/runtime/src/${renamed[sub] ?? sub}.ts`
+                ? kit("games/runtime", sub)
                 : pkg === "avatar-kit"
                 ? "games/kits/avatar"
                 : pkg === "kit-locomotion"

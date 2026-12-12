@@ -169,6 +169,8 @@ does (`games/lantern-tag/src/game.js`):
 const jump = createJumpInput();
 function update(context, seconds) {
     const { input, pressed, deltas } = context;
+    // Both starters wire this to bindDeviceControls (see devices.md).
+    turnLook(camera, bridge.touchTurn(seconds));
     if (deltas.lookX || deltas.lookY)
         dragLook(camera, deltas.lookX * 100, deltas.lookY * 100); // CSS pixels
     if (pressed.jump) jump.queue();

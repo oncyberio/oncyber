@@ -346,6 +346,7 @@ async function start() {
     // hundreds of pixels. No binding of the runtime's draws a drag.
     const live = new AbortController();
     let drag = null;
+    bridge.touchTurn = (seconds) => controls.touchTurn(seconds, drag !== null);
     const look = (action, pixels) => {
         try {
             session.delta(action, Math.max(-1, Math.min(1, pixels / 100)));
@@ -369,10 +370,18 @@ async function start() {
         },
         { signal: live.signal }
     );
+    // Releasing the stick or Jump must not interrupt another finger's drag.
     for (const type of ["pointerup", "pointercancel"])
-        window.addEventListener(type, () => (drag = null), {
-            signal: live.signal,
-        });
+        window.addEventListener(
+            type,
+            (event) => {
+                if (event.pointerId === drag?.id) drag = null;
+            },
+            { signal: live.signal }
+        );
+    window.addEventListener("blur", () => (drag = null), {
+        signal: live.signal,
+    });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault(), {
         signal: live.signal,
     });

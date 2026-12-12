@@ -1,7 +1,7 @@
 // The lobby's actions as pure functions: which keys, how a touch stick and
 // a gamepad turn into the same strafe / forward / run / jump. No DOM here;
 // controls.ts binds these to a page.
-import { CAMERA, GAMEPAD, KEYS, MOTION, TOUCH } from "./constants.ts";
+import { CAMERA, GAMEPAD, KEYS, MOTION } from "./constants.ts";
 
 const any = (keys: ReadonlySet<string>, codes: readonly string[]) =>
     codes.some((code) => keys.has(code));
@@ -76,21 +76,10 @@ export function createJumpInput() {
     };
 }
 
-/** A touch stick: pixels from its centre to { strafe, forward }, at most length 1. */
-export function stickVector(
-    dx: number,
-    dy: number,
-    radius: number = TOUCH.stickRadius
-) {
-    let strafe = dx / radius,
-        forward = dy / radius;
-    const length = Math.hypot(strafe, forward);
-    if (length > 1) {
-        strafe /= length;
-        forward /= length;
-    }
-    return { strafe, forward };
-}
+export {
+    stickVector,
+    touchFollowTurn,
+} from "../../../../frontend/features/lobby/touchPad.ts";
 
 export interface PadLike {
     axes: readonly number[];

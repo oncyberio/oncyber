@@ -69,11 +69,37 @@ Do not add listeners for `touchstart`, `touchmove`, `touchend`, pointer
 events filtered by `pointerType`, or call `navigator.getGamepads()`. The
 check lists every source line that does (`DEVICE_CODE`).
 
+## Lobby controls on a phone
+
+The runtime and lobby share the thumbpad geometry, tilt and turn curve.
+Use `stick-up`, `stick-down`, `stick-left`, `stick-right` for walking,
+and declare actions such as `button:Jump` and `button:Run`. The SDK places
+the controls above chat and respects the safe area when the phone rotates.
+
+Both starters already steer from the thumbpad. In an existing custom host,
+keep one `bindDeviceControls` call and make the turn available through
+the same bridge as the camera. Track only the pointer dragging the view.
+Releasing a second finger on a button should leave that drag active.
+
+```js
+// Host, alongside the existing view drag
+bridge.touchTurn = (seconds) => controls.touchTurn(seconds, drag !== null);
+
+// Game, while walking, before updateCamera
+turnLook(follow, bridge.touchTurn(seconds));
+```
+
+The result is a yaw increment in radians. Only the touch stick steers
+this way. A manual drag suspends steering, as in the lobby. Keep keyboard
+strafing and gamepad look independent. Skip the turn when a ride or
+a fixed camera owns the view. The standalone locomotion kit's
+`bindControls` already applies this turn internally.
+
 ## Style and show
 
-The controls appear on touch screens only, as plain elements you may
-restyle or hide from CSS. Every runtime rule has zero specificity, so any
-rule of yours wins.
+Keep the lobby appearance for movement controls. Scope button resets to
+your own interface, such as `#ui button`. Runtime rules have zero
+specificity, so a global button reset can erase the controls.
 
 ```css
 .oncyber-controls {
@@ -81,12 +107,6 @@ rule of yours wins.
 } /* hide in menus */
 body.playing .oncyber-controls {
     display: block;
-}
-.oncyber-controls [data-oncyber-action="jump"] {
-    background: gold;
-}
-.oncyber-controls [data-oncyber-stick-base] {
-    border-color: white;
 }
 ```
 
