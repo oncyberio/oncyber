@@ -137,8 +137,12 @@ export interface WalkerOptions {
 }
 
 export interface Walker {
-    /** The simulated state, at whole steps. Checks read this. */
+    /** The simulated state, at whole steps. Checks read this. Never draw
+     * from it or aim a camera at it: it moves a whole step at a time. */
     readonly state: WalkerState;
+    /** The pose to draw this frame: what `advance` last returned. Place the
+     * avatar and aim the camera here, both, so they move together. */
+    readonly shown: WalkerState;
     scale: number;
     /** Run the frame's seconds in fixed steps; returns the pose to draw. */
     advance(seconds: number, input: MoveInput): WalkerState;
@@ -151,6 +155,9 @@ export interface Walker {
     speed(): number;
     /** World velocity in game units per second. */
     velocity(yaw: number): { x: number; z: number };
+    /** For a check: stand part-way through a step, as every frame is on a
+     * screen that is not 60 Hz, so `shown` and `state` differ while walking. */
+    offbeat(fraction?: number): void;
 }
 
 /** A walker the game advances once per frame. The host owns the clock. */
@@ -160,6 +167,7 @@ export function createWalker(
 ): Walker {
     let state = walkerState(start);
     let accumulator = 0;
+    let shown = state;
     let rest = { x: state.x, z: state.z, time: state.time };
     const walker: Walker = {
         get rest() {
@@ -167,6 +175,12 @@ export function createWalker(
         },
         get state() {
             return state;
+        },
+        get shown() {
+            return shown;
+        },
+        offbeat(fraction = 0.5) {
+            accumulator = STEP * clamp(finite(fraction), 0, 0.99);
         },
         scale: options.scale && options.scale > 0 ? options.scale : 1,
         advance(seconds, input) {
@@ -182,12 +196,7 @@ export function createWalker(
                     rest = { x: state.x, z: state.z, time: state.time };
             }
             // Draw the part of a step that has not been simulated yet.
-            const shown = stepWalker(
-                { ...state },
-                input,
-                accumulator,
-                walker.scale
-            );
+            shown = stepWalker({ ...state }, input, accumulator, walker.scale);
             options.constrain?.(shown);
             return shown;
         },
@@ -198,6 +207,7 @@ export function createWalker(
             state.time = time;
             rest = { x: state.x, z: state.z, time };
             accumulator = 0;
+            shown = state;
         },
         speed: () => Math.hypot(state.vx, state.vz),
         velocity: (yaw) => ({

@@ -162,14 +162,25 @@ export interface CameraPose {
     near: number;
 }
 
+let aimed: ((feet: { x: number; z: number }) => void) | null = null;
+
+/** For the check's probe: hear where each frame's camera is aimed. */
+export function watchAim(listener: typeof aimed) {
+    aimed = listener;
+}
+
 /** Where the camera is for an avatar whose feet are at `feet` (the ground
- * under it: the lobby's camera does not bob with a jump). `width` is the
- * view's width in CSS pixels. */
+ * under it: the lobby's camera does not bob with a jump). Pass the pose
+ * being drawn (`walker.shown`, what `advance` returned), never
+ * `walker.state`: that one moves a whole step at a time, and the avatar
+ * shakes against a camera aimed at it. `width` is the view's width in CSS
+ * pixels. */
 export function cameraPose(
     camera: FollowCamera,
     feet: { x: number; y?: number; z: number },
     width = 1280
 ): CameraPose {
+    aimed?.(feet);
     const target = {
         x: feet.x + camera.look.x,
         y: (feet.y || 0) + camera.look.y,

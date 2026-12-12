@@ -119,6 +119,12 @@ is read back from the camera it placed.
     pane of glass, a net) the game remembers the last position itself and
     sweeps from it; `advance` also calls it on the pose it draws, which is a
     copy, not `walker.state`.
+-   Draw the avatar and aim the camera from one pose: what `advance`
+    returned, also kept as `walker.shown`. `walker.state` is the simulation
+    at whole steps of 1/60 s, for checks and rules; a camera aimed at it
+    moves a step at a time while the avatar moves every frame, and on a
+    120 Hz screen the avatar shakes against the view. The check's
+    locomotion stage fails a camera aimed at `walker.state`.
 -   `walker.speed()` is in lobby metres per second; `GAIT.walk` (1.6) and
     `GAIT.run` (4.5) are the speeds the lobby's clips are authored at.
 -   A game with its own touch stick calls `controls.setStick(strafe, forward)`.

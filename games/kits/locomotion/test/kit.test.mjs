@@ -397,3 +397,50 @@ test("applyCameraPose sets a three.js-shaped camera", () => {
     applyCameraPose(camera, pose);
     assert.equal(calls.length, 5, "no projection update when nothing changed");
 });
+
+test("shown is the pose advance returned, and the probe tells a camera on it from one on whole steps", async () => {
+    const { exposeLocomotionProbe } = await import("../src/probe.ts");
+    const { cameraPose, createFollowCamera, watchAim } = await import(
+        "../src/camera.ts"
+    );
+    const scope = globalThis;
+    const had = scope.location;
+    scope.location = { search: "?check" };
+    try {
+        const walker = createWalker();
+        exposeLocomotionProbe(() => walker);
+        const probe = scope.__oncyberLocomotion;
+        const follow = createFollowCamera();
+        const ahead = { strafe: 0, forward: -1, yaw: 0, running: false };
+        // At rest the two are one place, and nothing is counted.
+        assert.equal(walker.shown, walker.state);
+        cameraPose(follow, walker.state);
+        assert.deepEqual(probe.read().aim, { shown: 0, state: 0, other: 0 });
+        // A 60 Hz screen lands on a step every frame: start between two.
+        probe.offbeat();
+        for (let n = 0; n < 60; n++) {
+            const pose = walker.advance(1 / 60, ahead);
+            assert.equal(walker.shown, pose);
+            cameraPose(follow, pose);
+        }
+        assert.ok(Math.abs(walker.shown.z - walker.state.z) > 1e-3);
+        assert.deepEqual(probe.read().aim, { shown: 60, state: 0, other: 0 });
+        for (let n = 0; n < 30; n++) {
+            walker.advance(1 / 60, ahead);
+            cameraPose(follow, walker.state);
+        }
+        assert.equal(probe.read().aim.state, 30);
+        // A camera of the game's own, somewhere else, is not judged.
+        walker.advance(1 / 60, ahead);
+        cameraPose(follow, { x: 40, z: 40 });
+        assert.equal(probe.read().aim.other, 1);
+        // Placed, the walker is at rest on a step again.
+        walker.place({ x: 1 });
+        assert.equal(walker.shown, walker.state);
+    } finally {
+        watchAim(null);
+        delete scope.__oncyberLocomotion;
+        if (had === undefined) delete scope.location;
+        else scope.location = had;
+    }
+});

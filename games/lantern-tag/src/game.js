@@ -423,7 +423,9 @@ export default function createGame(context) {
     }
 
     function placeCamera() {
-        const feet = walker.state;
+        // The pose being drawn, as the avatar is: aimed at `walker.state`
+        // (whole steps) the avatar shakes against the view at 120 Hz.
+        const feet = walker.shown;
         // The camera follows the ground under the visitor, not a jump.
         applyCameraPose(
             camera,

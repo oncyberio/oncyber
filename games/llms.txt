@@ -590,6 +590,9 @@ const pose = walker.advance(seconds, {
 -   Don't write a walk controller or copy the speeds. The starter's
     `src/game.js` (`games/lantern-tag/src/game.js`) does all of this,
     with the touch stick and gamepad look; copy it from there.
+-   Place the avatar and aim the camera from the same `pose` (also
+    `walker.shown`), never `walker.state`: that one moves in whole steps
+    and the avatar shakes against the view on a 120 Hz screen.
 -   Stop the walker when input is paused (`walker.place({})`), or typing in
     chat slides the visitor.
 -   A game about another way of moving (skating, driving, a fixed court)

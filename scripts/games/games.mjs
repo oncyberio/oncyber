@@ -342,7 +342,7 @@ async function check() {
         if ((report || only) && wants("locomotion") && manifest.locomotion === "lobby") {
             const walk = await browser.newPage({ viewport: { width: 1280, height: 720 } });
             await walk.goto(`http://127.0.0.1:${server.address().port}/locomotion`);
-            locomotion = await stage("locomotion", () => locomotionStage(walk, manifest), (result) => ({ status: result.status, detail: result.error ? String(result.error).slice(0, 140) : "" }));
+            locomotion = await stage("locomotion", () => locomotionStage(walk, manifest), (result) => ({ status: result.status, detail: result.error ? String(result.error).slice(0, 140) : result.camera ? `camera on the drawn pose ${result.camera.onDrawnPose} frames, on whole steps ${result.camera.onWholeSteps}` : "" }));
             await walk.close();
         }
         // Chat and voice: the page's, carried from the lobby (docs/games/voice-chat.md).
@@ -567,7 +567,7 @@ async function check() {
     console.log(`  ${describeProcess(result.process)}`);
     for (const warning of [...warnings, ...result.warnings]) console.log(`  warning ${warning.code}: ${warning.message}`);
     for (const line of devices?.lines ?? []) console.log(line);
-    if (locomotion) console.log(`  locomotion: ${locomotion.status}` + (locomotion.metres != null ? ` · walked ${locomotion.metres} m in ${locomotion.seconds} s (the lobby: ${locomotion.lobbyMetres} m)` : ""));
+    if (locomotion) console.log(`  locomotion: ${locomotion.status}` + (locomotion.metres != null ? ` · walked ${locomotion.metres} m in ${locomotion.seconds} s (the lobby: ${locomotion.lobbyMetres} m)` : "") + (locomotion.camera ? ` · camera on the drawn pose ${locomotion.camera.onDrawnPose} frames, on whole steps ${locomotion.camera.onWholeSteps}` : ""));
     for (const warning of rights.warnings) console.log(`  warning ${warning.code}: ${warning.message}`);
     if (errors.length) console.log(`  ${errors.length} console error(s), first: ${errors[0]}`);
     for (const skip of avatars.skipped) console.log(`  avatars: ${skip.check} not checked: ${skip.why}`);

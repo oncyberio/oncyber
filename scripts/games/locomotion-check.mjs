@@ -4,8 +4,12 @@
 // and exposes its walker (exposeLocomotionProbe in games/kits/locomotion).
 // This stage holds forward for two seconds of the game's own clock and
 // asserts the ground covered matches the lobby's, computed from the lobby's
-// own movement code, within 5 %. Games about another way of moving leave
-// the key out (or say "own") and the stage is skipped.
+// own movement code, within 5 %. During the same walk it reads where the
+// game aimed its camera: at the pose it drew, or at the walker's whole-step
+// state, which makes the avatar shake against the view on any screen that
+// is not 60 Hz (the check's own browser is, so the stage starts the walk
+// part-way through a step). Games about another way of moving leave the
+// key out (or say "own") and the stage is skipped.
 import { createRequire } from "node:module";
 
 const lobby = createRequire(import.meta.url)(
@@ -35,7 +39,7 @@ export function lobbyDistance(seconds, running = false) {
  * forward was held: where it is, its clock, and where and when it last stood
  * still (`rest`), in the game's units; `scale` is game units per lobby
  * metre. `since` is the walker's clock when the key went down. */
-export function judgeWalk(sample, since, wallSeconds) {
+export function judgeWalk(sample, since, wallSeconds, before = null) {
     const seconds = sample.time - sample.rest.time;
     const metres =
         Math.hypot(sample.x - sample.rest.x, sample.z - sample.rest.z) /
@@ -67,6 +71,22 @@ export function judgeWalk(sample, since, wallSeconds) {
                 TOLERANCE * 100
             } %)`,
         };
+    // Where the camera was aimed during the walk (a kit from before this
+    // was measured reports nothing, and nothing is judged).
+    if (sample.aim && before?.aim) {
+        const frames = (key) => sample.aim[key] - before.aim[key];
+        result.camera = {
+            onDrawnPose: frames("shown"),
+            onWholeSteps: frames("state"),
+            elsewhere: frames("other"),
+        };
+        if (result.camera.onWholeSteps > 2)
+            return {
+                status: "failed",
+                ...result,
+                error: `the camera was aimed at walker.state on ${result.camera.onWholeSteps} frames of the walk while the avatar was drawn at the pose advance() returned: the avatar shakes against the view on a 120 Hz screen. Aim it at the drawn pose: cameraPose(follow, walker.shown, width)`,
+            };
+    }
     return { status: "passed", ...result };
 }
 
@@ -134,6 +154,9 @@ export async function locomotionStage(page, manifest) {
             await page.waitForTimeout(100);
             before = (await read()) ?? before;
         }
+        // The check's browser draws at 60 Hz, a whole step a frame: start
+        // part-way through one, as a 120 Hz screen is on every other frame.
+        await frame.evaluate(() => globalThis.__oncyberLocomotion.offbeat?.());
         const started = Date.now();
         await page.keyboard.down("KeyW");
         let after = before;
@@ -149,7 +172,12 @@ export async function locomotionStage(page, manifest) {
         } finally {
             await page.keyboard.up("KeyW");
         }
-        return judgeWalk(after, before.time, (Date.now() - started) / 1000);
+        return judgeWalk(
+            after,
+            before.time,
+            (Date.now() - started) / 1000,
+            before
+        );
     } catch (error) {
         return {
             status: "failed",
