@@ -24,6 +24,18 @@ describe("onFirstGesture", () => {
         expect(onGesture).toHaveBeenCalledTimes(1);
     });
 
+    it("ignores Escape, which doesn't unlock audio", () => {
+        const target = new EventTarget();
+        const onGesture = jest.fn();
+        onFirstGesture(target, onGesture);
+        const escape = new Event("keydown");
+        Object.assign(escape, { key: "Escape" });
+        target.dispatchEvent(escape);
+        expect(onGesture).not.toHaveBeenCalled();
+        target.dispatchEvent(new Event("touchend"));
+        expect(onGesture).toHaveBeenCalledTimes(1);
+    });
+
     it("stops listening when cleaned up", () => {
         const target = new EventTarget();
         const onGesture = jest.fn();
