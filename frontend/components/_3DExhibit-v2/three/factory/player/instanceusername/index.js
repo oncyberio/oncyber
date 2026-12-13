@@ -18,7 +18,7 @@ import Renderer from '@3renderer'
 
 import { APP_STATES, CANVAS, CURRENT_STATE, EDIT_MODE, IS_TOUCH, IS_VR, LOD_VRM_VISIBILITY } from '@3constants'
 
-import { claimClicks } from '../../../events/clickClaims.js'
+import { claimClicks, NAME_TAG_PICKED } from '../../../events/clickClaims.js'
 
 import { Vector3 } from 'three'
 
@@ -99,17 +99,6 @@ export default class InstanceUserName extends Object3D {
 	 */
 	onClick( click ){
 
-		const result = this.pickFromClick( click )
-
-		if( typeof window !== 'undefined' ) window.__nameTagPick = { result: result, count: this.tags.count, at: Date.now(), n: click?.normalized, reason: this.reason }
-
-		return result
-	}
-
-	pickFromClick( click ){
-
-		this.reason = 'start'
-
 		if( EDIT_MODE || IS_VR || click == null || click.isVR || click.multitouch ) return false
 
 		if( !this.visible || this.tags.count === 0 ) return false
@@ -124,8 +113,6 @@ export default class InstanceUserName extends Object3D {
 		const height = CANVAS?.clientHeight || 0
 
 		if( camera == null || !width || !height || click.normalized == null ) return false
-
-		this.reason = 'picking ' + width + 'x' + height + ' persp ' + !!camera.isPerspectiveCamera
 
 		const x = ( click.normalized.x + 1 ) / 2 * width
 
@@ -154,11 +141,10 @@ export default class InstanceUserName extends Object3D {
 
 		if( player == null ) return false
 
-		Emitter.emit( Events.CUSTOM, {
+		// The page's UI opens the person sidebar ( PanelProvider ).
+		window.dispatchEvent( new CustomEvent( NAME_TAG_PICKED, {
 
-			type: Events.NAME_TAG_PICKED,
-
-			value: {
+			detail: {
 
 				sessionId: player.sessionId || '',
 
@@ -175,7 +161,7 @@ export default class InstanceUserName extends Object3D {
 					avatar: player.nameTagPhoto || player.userData?.avatar || '',
 				},
 			}
-		})
+		}))
 
 		return true
 	}

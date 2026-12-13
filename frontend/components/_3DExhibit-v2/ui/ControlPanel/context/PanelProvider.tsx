@@ -11,7 +11,6 @@ import { useOnClickOutside } from "@components/hooks/useClickOutside";
 import useModal from "@components/modals/useModal";
 import { useMultiplayer } from "@components/_3DExhibit-v2/context/MultiplayerProvider";
 import { useWorld } from "@components/_3DExhibit-v2/hooks/useWorld";
-import Events from "@components/_3DExhibit-v2/three/events/events";
 import {
     IS_MOBILE,
     IS_FIRST_PERSON,
@@ -476,9 +475,8 @@ export default function PanelProvider({
     // A click or tap on a name tag over a player opens that person in the
     // person sidebar; your own opens yours (a guest's, with Sign in).
     useEffect(() => {
-        const api = world.current;
-        if (!api?.setEventListener) return;
-        api.setEventListener(Events.NAME_TAG_PICKED, (picked) => {
+        const onPicked = (event: Event) => {
+            const picked = (event as CustomEvent).detail;
             if (!picked) return;
             setSelectedUser({
                 sessionId: picked.sessionId,
@@ -487,9 +485,12 @@ export default function PanelProvider({
                 userData: picked.userData || {},
             } as any);
             setCurrentTab("profile-explore");
-        });
-        return () => api.setEventListener(Events.NAME_TAG_PICKED, null);
-    }, [world.current, isPlaying, setCurrentTab]);
+        };
+        // See NAME_TAG_PICKED in three/events/clickClaims.js.
+        window.addEventListener("oncyber:name-tag-picked", onPicked);
+        return () =>
+            window.removeEventListener("oncyber:name-tag-picked", onPicked);
+    }, [setCurrentTab]);
 
     useEffect(() => {
         _onConnect.current = onConnect;

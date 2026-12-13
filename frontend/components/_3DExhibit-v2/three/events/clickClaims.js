@@ -5,6 +5,12 @@
  * behind it ). A claim runs once per click, never per frame.
  */
 
+/**
+ * Window event for a click or tap on a name tag; detail: { sessionId,
+ * userId, self, userData }. A window event, so the UI needs no engine import.
+ */
+export const NAME_TAG_PICKED = 'oncyber:name-tag-picked'
+
 const claims = new Set()
 
 /**
