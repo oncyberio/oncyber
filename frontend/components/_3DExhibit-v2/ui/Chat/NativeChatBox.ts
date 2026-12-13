@@ -21,7 +21,7 @@ export const NativeChatBox = styled.div<{ $hidden: boolean }>`
     color: ${lobbyTokens.color.controlInk};
     pointer-events: auto;
     /* The lobby's party chat is open in this spot. */
-    :root[data-party-chat-open] & {
+    html[data-party-chat-open] & {
         visibility: hidden;
     }
     ${({ $hidden }) =>
@@ -69,9 +69,6 @@ export const NativeChatBox = styled.div<{ $hidden: boolean }>`
         .chat-composer {
             margin-left: 104px;
             width: calc(100% - 104px);
-        }
-        .chat-switcher:disabled {
-            display: none;
         }
     }
     .native-chat-notice {

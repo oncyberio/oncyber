@@ -225,6 +225,20 @@ export function createGameInputHost(
 
 /** Focuses the page's chat field, if it has one. */
 export function focusGameChat(document: Document): boolean {
+    // Enter forwarded by the game frame bypasses the lobby's key listener.
+    // Relay it to the same window as Enter from a framed world.
+    if (document.documentElement.hasAttribute("data-party-chat-open")) {
+        const view = document.defaultView;
+        if (!view) return false;
+        return !view.dispatchEvent(
+            new view.KeyboardEvent("keydown", {
+                key: "Enter",
+                code: "Enter",
+                bubbles: true,
+                cancelable: true,
+            })
+        );
+    }
     const field = document.querySelector<HTMLElement>(
         `[${GAME_CHAT_ATTRIBUTE}]`
     );

@@ -43,6 +43,8 @@ export type { VoiceState };
 export type GameRoomState = {
     status: "connecting" | "connected" | "error";
     players: number;
+    /** Stable until a member joins, leaves or changes profile. */
+    contacts: { id: string; name: string; avatar: string }[];
     voiceState: VoiceState;
     voiceError: string;
 };
@@ -117,6 +119,7 @@ export class GameRoom implements SocialRoom {
     state: GameRoomState = {
         status: "connecting",
         players: 0,
+        contacts: [],
         voiceState: "off",
         voiceError: "",
     };
@@ -191,6 +194,15 @@ export class GameRoom implements SocialRoom {
                 )
                     this.relayHandler(message.from, message.data);
             });
+            room.onMessage("chat-peer", (message: any) => {
+                if (room !== this.room) return;
+                this.social?.receiveDirect(
+                    message?.from,
+                    message?.to,
+                    message?.data,
+                    message?.server_ts
+                );
+            });
             room.onLeave((code) => {
                 if (this.room === room) this.lost(code !== REPLACED);
             });
@@ -218,11 +230,13 @@ export class GameRoom implements SocialRoom {
         this.voice?.close();
         this.voice = null;
         this.last.clear();
-        if (!rejoin) {
-            this.update({ status: "error", voiceState: "off" });
-            return;
-        }
-        this.update({ status: "connecting", voiceState: "off" });
+        this.update({
+            players: 0,
+            contacts: [],
+            status: rejoin ? "connecting" : "error",
+            voiceState: "off",
+        });
+        if (!rejoin) return;
         const delay =
             RECONNECT_DELAYS[
                 Math.min(this.attempts, RECONNECT_DELAYS.length - 1)
@@ -333,8 +347,26 @@ export class GameRoom implements SocialRoom {
                 this.last.delete(id);
                 this.distances.delete(id);
             }
-        if (peers.length + 1 !== this.state.players)
-            this.update({ players: peers.length + 1 });
+        // Reuse the existing room sample, before the game limits it to
+        // nearby avatars. Movement alone must not re-render the chat.
+        const { contacts } = this.state;
+        if (
+            peers.length + 1 !== this.state.players ||
+            peers.some(
+                (peer, i) =>
+                    peer.id !== contacts[i]?.id ||
+                    peer.name !== contacts[i].name ||
+                    peer.pfp !== contacts[i].avatar
+            )
+        )
+            this.update({
+                players: peers.length + 1,
+                contacts: peers.map(({ id, name, pfp }) => ({
+                    id,
+                    name,
+                    avatar: pfp,
+                })),
+            });
         this.voice?.updateVolumes();
         return nearest(peers, this.peerLimit, this.distances);
     }
@@ -344,6 +376,22 @@ export class GameRoom implements SocialRoom {
         try {
             this.room?.send("chat-channel", packet);
             return !!this.room;
+        } catch {
+            return false;
+        }
+    }
+    sendDirect(to: string, packet: object) {
+        const room = this.room;
+        if (
+            !room ||
+            !to ||
+            to === room.sessionId ||
+            !(room.state as any)?.players?.get?.(to)
+        )
+            return false;
+        try {
+            room.send("chat-peer", { to, data: packet });
+            return true;
         } catch {
             return false;
         }

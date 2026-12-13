@@ -102,6 +102,8 @@ export default function LobbyChat({
     open,
     onOpenChange,
     inputRef,
+    inputAttributes,
+    returnFocusRef,
     buttonRef,
     hidden,
     roomLabel = "Global",
@@ -125,6 +127,10 @@ export default function LobbyChat({
     open: boolean;
     onOpenChange: (open: boolean) => void;
     inputRef: React.RefObject<HTMLInputElement>;
+    /** Hosts can mark the field for their keyboard routing. */
+    inputAttributes?: Record<`data-${string}`, string>;
+    /** Where Escape returns control when chat sits over another document. */
+    returnFocusRef?: React.RefObject<HTMLElement>;
     buttonRef: React.RefObject<HTMLButtonElement>;
     hidden: boolean;
 }) {
@@ -616,7 +622,7 @@ export default function LobbyChat({
         focusInput.current = false;
         focusPicker.current = false;
         onOpenChange(false);
-        buttonRef.current?.focus();
+        (returnFocusRef || buttonRef).current?.focus();
     };
     const showPeople = (focusContacts = false) => {
         if (!canChooseConversation) return;
@@ -1240,6 +1246,8 @@ export default function LobbyChat({
                     )}
                     <input
                         ref={inputRef}
+                        {...inputAttributes}
+                        autoComplete="off"
                         enterKeyHint={pickerOpen ? "search" : "send"}
                         readOnly={switching}
                         aria-label={

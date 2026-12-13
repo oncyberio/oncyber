@@ -16,6 +16,8 @@ export interface GameChatMessage {
     id: string;
     /** Room id of the sender; empty for messages carried from the lobby. */
     from: string;
+    /** Only for private lines. Derived from the room event, never the body. */
+    recipientId?: string;
     name: string;
     text: string;
     sentAt: number;
@@ -268,6 +270,8 @@ export interface SocialRoom {
     readonly sessionId: string;
     /** Send on the room's chat channel; false when it could not be sent. */
     sendChat(packet: object): boolean;
+    /** A private send must never fall back to the broadcast channel. */
+    sendDirect(to: string, packet: object): boolean;
     /** A room member's display name, or empty. */
     peerName(id: string): string;
     voiceState(): SocialVoiceState;
@@ -298,6 +302,7 @@ export class GameSocial {
         connected: false,
     };
     private room: SocialRoom | null = null;
+    private chatSession = "";
     private poses: VoicePoses | null = null;
     private tracker = new TalkingTracker();
     private listeners = new Set<(state: GameSocialState) => void>();
@@ -374,12 +379,24 @@ export class GameSocial {
         this.room?.setVoiceGain(null);
         this.room = room;
         room?.setVoiceGain(this.poses ? (id) => this.gain(id) : null);
-        this.update({ connected: !!room?.sessionId });
+        this.syncChatSession();
         if (!room && this.tracker.clear()) {
             this.update({ talking: [] });
             this.toGame("talking", { ids: [], self: false });
         }
         void this.restoreVoice();
+    }
+
+    // A rejoin can change the session without replacing the room object.
+    // Keep public history, but never carry private conversations across ids.
+    private syncChatSession() {
+        const id = this.room?.sessionId || "";
+        if (id === this.chatSession) return;
+        this.chatSession = id;
+        this.update({
+            connected: !!id,
+            messages: this.state.messages.filter((line) => !line.recipientId),
+        });
     }
 
     /** The visitor can see and hear the game now. */
@@ -426,8 +443,25 @@ export class GameSocial {
      */
     receive(from: string, data: unknown, sentAt?: number): boolean {
         if (!isPagePacket(data)) return false;
+        this.append(from, data, sentAt);
+        return true;
+    }
+
+    /** Only called by the page's targeted chat-peer listener. */
+    receiveDirect(from: string, to: string, data: unknown, sentAt?: number) {
+        if (!to || to !== this.room?.sessionId || from === to) return;
+        this.append(from, data, sentAt, to);
+    }
+
+    private append(
+        from: string,
+        data: unknown,
+        sentAt?: number,
+        recipientId?: string
+    ) {
         const body = readChatText(data);
-        if (!body || typeof from !== "string" || !from) return true;
+        if (!body || typeof from !== "string" || !from) return;
+        this.syncChatSession();
         const self = !!this.room && from === this.room.sessionId;
         const at = finite(sentAt) ? sentAt : this.now();
         this.update({
@@ -436,6 +470,7 @@ export class GameSocial {
                 {
                     id: `${from}-${at}-${this.sequence++}`,
                     from,
+                    recipientId,
                     name: self
                         ? this.selfName
                         : text(this.room?.peerName(from), NAME_MAX) ||
@@ -447,11 +482,10 @@ export class GameSocial {
                 },
             ].slice(-CHAT_HISTORY_MAX),
         });
-        return true;
     }
 
-    /** Send a chat message to the room. The room echoes it back to `receive`. */
-    send(value: string): boolean {
+    /** Public messages echo from the room. Only the addressee receives a DM. */
+    send(value: string, recipientId?: string): boolean {
         const body = text(value, CHAT_TEXT_MAX);
         const now = this.now();
         if (
@@ -460,7 +494,16 @@ export class GameSocial {
             now - this.sentAt < CHAT_INTERVAL_MS
         )
             return false;
-        if (!this.room.sendChat(chatPacket(body, now))) return false;
+        const packet = chatPacket(body, now);
+        if (recipientId !== undefined) {
+            if (
+                !recipientId ||
+                recipientId === this.room.sessionId ||
+                !this.room.sendDirect(recipientId, packet)
+            )
+                return false;
+            this.append(this.room.sessionId, packet, now, recipientId);
+        } else if (!this.room.sendChat(packet)) return false;
         this.sentAt = now;
         return true;
     }
@@ -486,9 +529,8 @@ export class GameSocial {
     /** Call a few times a second: updates who is talking and tells the game. */
     tick() {
         const room = this.room;
-        const connected = !!room?.sessionId;
-        if (connected !== this.state.connected) {
-            this.update({ connected });
+        if ((room?.sessionId || "") !== this.chatSession) {
+            this.syncChatSession();
             void this.restoreVoice();
         }
         const talking = this.tracker.sample(

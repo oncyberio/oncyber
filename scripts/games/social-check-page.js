@@ -47,6 +47,17 @@ function joinRoom(label) {
             receive(message);
             return true;
         },
+        sendDirect(to, data) {
+            if (to === selfId || !room.names.has(to)) return false;
+            channel.postMessage({
+                kind: "chat-peer",
+                from: selfId,
+                to,
+                data,
+                server_ts: Date.now(),
+            });
+            return true;
+        },
         peerName: (id) => room.names.get(id) || "",
         voiceState: () => room.voice,
         // Stands in for getUserMedia and publishing the microphone.
@@ -83,6 +94,13 @@ function joinRoom(label) {
                 });
         } else if (message.kind === "level")
             room.heard.set(message.from, message.level);
+        else if (message.kind === "chat-peer" && message.to === selfId)
+            visitor.social.receiveDirect(
+                message.from,
+                message.to,
+                message.data,
+                message.server_ts
+            );
         else if (message.kind === "chat-channel") {
             // As GameRoom does: the page's layer first, the game only after.
             if (
@@ -213,12 +231,15 @@ const visitor = {
             ready: visitor.ready,
             gameError: visitor.gameError,
             messages:
-                social?.state.messages.map(({ name, text, carried, self }) => ({
-                    name,
-                    text,
-                    carried,
-                    self,
-                })) ?? [],
+                social?.state.messages.map(
+                    ({ name, text, carried, self, recipientId }) => ({
+                        recipientId,
+                        name,
+                        text,
+                        carried,
+                        self,
+                    })
+                ) ?? [],
             talking: social?.state.talking ?? [],
             voice: room?.voice ?? "none",
             micRequests: room?.micRequests ?? 0,

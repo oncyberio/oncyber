@@ -80,10 +80,18 @@ two messages work directly:
 | Piece                                              | Where                                                                                                      |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | The social layer: chat log, voice restore, talkers | `frontend/features/games/social/gameSocial.ts` (no imports)                                                |
-| Its React hook and the chat panel                  | `social/useGameSocial.ts`, `social/GameChat.tsx`                                                           |
+| The game room adapter                              | `social/useGameSocial.ts`                                                                                  |
+| The shared chat surface                            | `content-host/ExperienceShell.tsx`, `lobby/LobbyConversationSurface.tsx` and `lobby/LobbyChat.tsx`         |
 | The room: chat channel, voice mesh, volumes        | `room/gameRoom.ts`; `frontend/features/frame/roomVoice.ts` and `voiceLevels.ts`, shared with framed worlds |
 | The lobby's half of the handoff                    | `social/lobbySocialHandoff.ts`, called from `Lobby.tsx`                                                    |
 | The game's helper                                  | `games/runtime/src/voice.ts`                                                                               |
+
+The game page uses the same conversation selector and input as the lobby.
+Enter opens chat. When other visitors are present, click the globe or press
+Tab in the input to switch between Global and a direct message. Global reaches
+the current room. Direct messages use `chat-peer` and stay in the current
+session. If a recipient leaves, their draft stays private. Only public history
+travels from the lobby. Neither kind of message goes into the game frame.
 
 On the way in, the game page asks the lobby page around it for the visitor's
 recent room chat and their voice state (`oncyber:game-social-request`, same

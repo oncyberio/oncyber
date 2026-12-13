@@ -50,6 +50,7 @@ import {
     type GameRoomMember,
 } from "./contract/gameContract";
 import { useGameSocial } from "./social/useGameSocial";
+import { CHAT_TEXT_MAX } from "./social/gameSocial";
 import ExperienceShell from "@features/content-host/ExperienceShell";
 import { phoneDockStyles } from "@features/content-host/phoneDock";
 import { nativePhoneControlsQuery } from "@features/content-host/experienceChrome";
@@ -233,6 +234,7 @@ export default function GamePage({
         fromGame,
         selfName: identity?.name,
         room,
+        roomState,
     });
     // Sound (docs/games/sound.md): the page's one setting, the first
     // gesture, and the game lowered while someone else in the room talks.
@@ -246,7 +248,6 @@ export default function GamePage({
     const [chatOpen, setChatOpen] = useState(false);
     // More can put the chat away, as in a space.
     const [chatShown, setChatShown] = useState(true);
-    const [draft, setDraft] = useState("");
     const chatInput = useRef<HTMLInputElement>(null);
     // The page's sound setting, for the dock's button.
     const [muted, setMuted] = useState(false);
@@ -707,7 +708,6 @@ export default function GamePage({
         onClosed: backToGame,
         gameId: game.id,
     });
-    const messages = social.state?.messages ?? [];
     const talking = social.state?.talking ?? [];
     // The dock, as a space has it (features/content-host/ExperienceShell):
     // the page's own buttons over every game.
@@ -757,34 +757,29 @@ export default function GamePage({
         // Search worlds and More, as a space has them.
         ...dockPanels.actions,
     ];
+    const chatHidden =
+        (!chatShown && !phone) || !!dockPanels.panel || avatarPicker.isOpen;
+    useEffect(() => {
+        if (chatHidden) setChatOpen(false);
+    }, [chatHidden]);
     const chat =
-        ready && !error && roomLabel && (chatShown || phone)
+        ready && !error && roomLabel
             ? {
-                  open: chatOpen,
-                  onToggle: () => setChatOpen((open) => !open),
-                  messages: messages.map((message) => ({
-                      id: message.id,
-                      name: message.self ? "You" : message.name,
-                      text: message.text,
-                      own: message.self,
-                  })),
-                  value: draft,
-                  onChange: setDraft,
-                  onSend: () => {
-                      if (social.sendChat(draft)) setDraft("");
-                  },
-                  disabled: !social.state?.connected,
-                  notice: talking.length
-                      ? `${talking
-                            .map(social.nameOf)
-                            .slice(0, 2)
-                            .join(", ")} talking`
-                      : undefined,
+                  social: social.conversation,
+                  open: chatOpen && !chatHidden,
+                  onOpenChange: setChatOpen,
+                  hidden: chatHidden,
+                  spaceLabel: party ? "party" : "game",
+                  maxMessageLength: CHAT_TEXT_MAX,
+                  notices: talking.length > 0 && (
+                      <div className="native-chat-notice" role="status">
+                          {talking.map(social.nameOf).slice(0, 2).join(", ")}{" "}
+                          talking
+                      </div>
+                  ),
                   inputRef: chatInput,
                   inputAttributes: { [GAME_CHAT_ATTRIBUTE]: "" },
-                  onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
-                      if (event.key === "Escape") backToGame();
-                  },
+                  returnFocusRef: frame,
               }
             : undefined;
 
@@ -880,8 +875,17 @@ export default function GamePage({
                     send={send.current}
                     fromGame={fromGame}
                     onChat={() => {
+                        if (
+                            !chat ||
+                            dockPanels.panel ||
+                            avatarPicker.isOpen ||
+                            document.documentElement.hasAttribute(
+                                "data-party-chat-open"
+                            )
+                        )
+                            return;
+                        setChatShown(true);
                         setChatOpen(true);
-                        chatInput.current?.focus();
                     }}
                 />
             )}
@@ -924,8 +928,7 @@ const PhoneDock = styled.div`
     display: contents;
     ${phoneDockStyles}
     /* Search owns the bottom of the screen, as in a space. */
-    &[data-dock-panel="search"] .experience-dock,
-    &[data-dock-panel="search"] .experience-chat {
+    &[data-dock-panel="search"] .experience-dock {
         visibility: hidden;
         pointer-events: none;
     }

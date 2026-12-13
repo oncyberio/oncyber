@@ -147,6 +147,25 @@ test("sound state is sent on change and again on sync", () => {
     ]);
 });
 
+test("Enter from a game with party chat open reaches only the lobby", () => {
+    document.body.innerHTML = '<input id="party"><iframe></iframe>';
+    const child = document.querySelector("iframe").contentDocument;
+    child.body.innerHTML = "<input data-game-chat>";
+    child.documentElement.setAttribute("data-party-chat-open", "");
+    const party = document.getElementById("party");
+    child.defaultView.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            party.focus();
+        }
+    });
+    expect(focusGameChat(child)).toBe(true);
+    expect(document.activeElement).toBe(party);
+    child.documentElement.removeAttribute("data-party-chat-open");
+    expect(focusGameChat(child)).toBe(true);
+    expect(child.activeElement).toBe(child.querySelector("input"));
+});
+
 test("what counts as typing", () => {
     const el = (html: string) => {
         document.body.innerHTML = html;

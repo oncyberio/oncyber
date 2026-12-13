@@ -175,7 +175,7 @@ them true as you change it (the full table: `docs/games/contract.md`).
 | Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                        | `docs/games/loading-and-pausing.md` |
 | Sound                | All sound through the SDK's one output; the page owns volume and mute                                         | `docs/games/sound.md`               |
 | Screen space         | Keep the HUD inside `--oncyber-safe-*`                                                                        | `docs/games/safe-area.md`           |
-| Chat and voice       | Never build your own                                                                                          | `docs/games/voice-chat.md`          |
+| Chat and voice       | The host provides lobby chat (Global and direct messages) and voice. Leave Enter to the SDK.                  | `docs/games/voice-chat.md`          |
 | A party statement    | `game.json` → `party`: what 1 to 8 people are offered, and late, dropped and extra players                    | `docs/games/party.md`               |
 | A bot                | `scenario.json` and `bot.json` play it with nobody at the keyboard, reading `inspect()`                       | `docs/games/good-game.md`           |
 | Credits              | Every bundled file is in `game.json` → `credits`, yours or someone else's                                     | `docs/games/credits.md`             |

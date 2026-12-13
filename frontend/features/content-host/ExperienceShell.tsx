@@ -2,7 +2,8 @@ import ImmersiveViewportStyle from "./ImmersiveViewportStyle";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
-import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
+import LobbyChat from "@features/lobby/LobbyChat";
+import LobbyConversationSurface from "@features/lobby/LobbyConversationSurface";
 import styled from "styled-components";
 import dynamic from "next/dynamic";
 import Icon from "@features/landing-carousel/components/Icon";
@@ -18,16 +19,13 @@ import { goToLobby, goToPreviousExperience } from "@utils/experienceNavigation";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
 import { isTypingTarget } from "@features/games/contract/gameInput";
-import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import {
     aboveDockBottom,
     experienceControl,
     experienceDockControl,
     experienceDockLabel,
-    keyboardLift,
-    nativeChatBottom,
+    nativeCompactControlsQuery,
     nativePhoneControlsQuery,
-    phoneDockButtonSize,
     phoneHeaderLeft,
     phoneHeaderRight,
 } from "./experienceChrome";
@@ -78,28 +76,11 @@ export interface ExperienceShellNotice {
     actionLabel?: string;
 }
 
-export interface ExperienceShellChat {
-    open: boolean;
-    onToggle(): void;
-    messages: {
-        id: string;
-        name: string;
-        text: string;
-        avatar?: string;
-        own?: boolean;
-    }[];
-    value: string;
-    onChange(value: string): void;
-    onSend(): void;
-    disabled?: boolean;
-    notice?: string;
-    onFocus?(): void;
-    onBlur?(): void;
-    onKeyDown?(event: React.KeyboardEvent<HTMLInputElement>): void;
-    inputRef?: React.RefObject<HTMLInputElement>;
-    /** Extra attributes for the message field (a game's page marks it). */
-    inputAttributes?: Record<string, string>;
-}
+/** A world supplies its room connection. The lobby owns the conversation UI. */
+export type ExperienceShellChat = Omit<
+    React.ComponentProps<typeof LobbyChat>,
+    "buttonRef"
+>;
 
 export interface ExperienceShellProps {
     title: string;
@@ -214,16 +195,10 @@ export default function ExperienceShell({
     // the composer takes the dock's row beside the mic and close buttons.
     const phone = useMediaQuery(nativePhoneControlsQuery);
     const foldChat = phone && !!chat && !framedWorld;
-    const [phoneChatChosen, setPhoneChatChosen] = useState(false);
-    const phoneChatOpen = foldChat && phoneChatChosen;
+    const phoneChatOpen = foldChat && chat.open && !chat.hidden;
     const chatId = useId();
     const chatButton = useRef<HTMLButtonElement>(null);
-    const shellRef = useRef<HTMLDivElement>(null);
-    const closePhoneChat = () => {
-        if (!phoneChatOpen) return;
-        setPhoneChatChosen(false);
-        chatButton.current?.focus();
-    };
+    const switcher = useRef<HTMLButtonElement>(null);
     if (foldChat)
         actions = withPhoneChat(actions, {
             open: phoneChatOpen,
@@ -232,13 +207,8 @@ export default function ExperienceShell({
             onClick: () => {
                 document.exitPointerLock?.();
                 // Commit before focusing so iOS opens its keyboard in this tap.
-                flushSync(() => setPhoneChatChosen(!phoneChatOpen));
-                if (!phoneChatOpen)
-                    shellRef.current
-                        ?.querySelector<HTMLInputElement>(
-                            ".experience-chat-input input"
-                        )
-                        ?.focus();
+                flushSync(() => chat.onOpenChange(!phoneChatOpen));
+                if (!phoneChatOpen) chat.inputRef.current?.focus();
             },
         });
     // The dock's shortcuts: Cmd or Ctrl with an action's key. Never a key
@@ -277,11 +247,7 @@ export default function ExperienceShell({
     useWorldDock(framedWorld ? actions : null, connection);
     return (
         <Shell
-            ref={shellRef}
             data-experience-chrome
-            data-phone-chat={
-                foldChat ? (phoneChatOpen ? "open" : "closed") : undefined
-            }
             data-phone-chat-open={phoneChatOpen || undefined}
             aria-label="Oncyber world controls"
             data-pointer-locked={locked || undefined}
@@ -368,13 +334,23 @@ export default function ExperienceShell({
                 />
             )}
             {chat && (
-                <ExperienceChat
-                    chat={chat}
+                <LobbyConversationSurface
                     id={chatId}
-                    // Folded into the dock, the lines always show.
-                    showLines={foldChat}
-                    onClose={foldChat ? closePhoneChat : undefined}
-                />
+                    className="experience-chat"
+                    data-phone-chat={
+                        foldChat
+                            ? phoneChatOpen
+                                ? "open"
+                                : "closed"
+                            : undefined
+                    }
+                    data-hidden={chat.hidden || undefined}
+                    data-game-overlay="chat"
+                    data-game-overlay-edge="bottom"
+                    data-game-overlay-box=".chat-composer"
+                >
+                    <LobbyChat {...chat} buttonRef={switcher} />
+                </LobbyConversationSurface>
             )}
             {notice?.message && (
                 <div className="experience-notice">
@@ -509,171 +485,6 @@ export function withPhoneChat(
             chat.open && !["voice", "chat"].includes(action.id)
                 ? { ...action, concealed: true }
                 : action
-    );
-}
-
-function ExperienceChat({
-    chat,
-    id,
-    showLines = false,
-    onClose,
-}: {
-    chat: ExperienceShellChat;
-    id?: string;
-    showLines?: boolean;
-    onClose?(): void;
-}) {
-    useKeyboardLift();
-    const logRef = useRef<HTMLDivElement>(null);
-    const atBottom = useRef(true);
-    const seen = useRef(new Set(chat.messages.map((message) => message.id)));
-    const [unread, setUnread] = useState(false);
-    const logId = useId();
-    useEffect(() => {
-        const newRemote = chat.messages.some(
-            (message) => !seen.current.has(message.id) && !message.own
-        );
-        seen.current = new Set(chat.messages.map((message) => message.id));
-        if ((chat.open || showLines) && atBottom.current) {
-            const log = logRef.current;
-            if (log) log.scrollTop = log.scrollHeight;
-            setUnread(false);
-        } else if (newRemote) setUnread(true);
-    }, [chat.messages, chat.open, showLines]);
-    return (
-        <section
-            id={id}
-            className="experience-chat"
-            aria-label="World chat"
-            // Over a game, its band along the bottom is kept clear
-            // (features/games/contract/safeArea.ts): the composer, not the
-            // log that opens above it.
-            data-game-overlay="chat"
-            data-game-overlay-edge="bottom"
-        >
-            {(chat.open || (showLines && chat.messages.length > 0)) && (
-                <div
-                    ref={logRef}
-                    data-lines={showLines || undefined}
-                    id={logId}
-                    className="experience-chat-log"
-                    role="log"
-                    aria-label="Chat messages"
-                    aria-live="polite"
-                    onScroll={() => {
-                        const log = logRef.current;
-                        atBottom.current =
-                            !log ||
-                            log.scrollHeight -
-                                log.scrollTop -
-                                log.clientHeight <
-                                24;
-                        if (atBottom.current) setUnread(false);
-                    }}
-                >
-                    {chat.messages.map((message) => (
-                        <div
-                            className="experience-chat-message"
-                            key={message.id}
-                        >
-                            <span
-                                className="experience-chat-avatar"
-                                aria-hidden="true"
-                            >
-                                {message.avatar ? (
-                                    <img src={message.avatar} alt="" />
-                                ) : (
-                                    message.name.slice(0, 1).toUpperCase()
-                                )}
-                            </span>
-                            <p>
-                                <strong>{message.name}</strong>
-                                <span className="experience-chat-separator">
-                                    {" "}
-                                    ·{" "}
-                                </span>
-                                {message.text}
-                            </p>
-                        </div>
-                    ))}
-                </div>
-            )}
-            <form
-                className="experience-chat-composer"
-                data-game-overlay-box
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    if (!chat.disabled && chat.value.trim()) chat.onSend();
-                }}
-            >
-                <div className="experience-chat-input">
-                    <ExperienceIcon name="message-square" size={16} />
-                    <input
-                        ref={chat.inputRef}
-                        {...chat.inputAttributes}
-                        aria-label="Message everyone"
-                        placeholder="Message everyone"
-                        autoComplete="off"
-                        maxLength={280}
-                        value={chat.value}
-                        disabled={chat.disabled}
-                        onChange={(event) => chat.onChange(event.target.value)}
-                        onFocus={chat.onFocus}
-                        onBlur={chat.onBlur}
-                        onKeyDown={(event) => {
-                            event.stopPropagation();
-                            chat.onKeyDown?.(event);
-                            if (
-                                !event.defaultPrevented &&
-                                event.key === "Escape"
-                            ) {
-                                if (onClose) onClose();
-                                else if (chat.open) chat.onToggle();
-                                event.currentTarget.blur();
-                            }
-                        }}
-                    />
-                    {chat.value.trim() && (
-                        <button
-                            type="submit"
-                            className="experience-chat-send"
-                            aria-label="Send message"
-                            disabled={chat.disabled}
-                        >
-                            <ExperienceIcon name="send" size={16} />
-                        </button>
-                    )}
-                </div>
-                <button
-                    type="button"
-                    className="experience-chat-toggle"
-                    aria-label={
-                        chat.open ? "Hide chat history" : "Show chat history"
-                    }
-                    aria-controls={logId}
-                    aria-expanded={chat.open}
-                    onClick={chat.onToggle}
-                >
-                    <Icon name="chevron" size={16} />
-                    {unread && (
-                        <>
-                            <i
-                                className="experience-unread"
-                                aria-hidden="true"
-                            />
-                            <span className="experience-sr-only">
-                                Unread messages
-                            </span>
-                        </>
-                    )}
-                </button>
-            </form>
-            {chat.notice && (
-                <p className="experience-chat-notice" role="status">
-                    {chat.notice}
-                </p>
-            )}
-        </section>
     );
 }
 
@@ -962,153 +773,18 @@ const Shell = styled.div`
     .experience-badge-dot[data-offline] {
         background: #ff6161;
     }
-    .experience-chat {
-        position: absolute;
-        bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
-        left: 24px;
-        width: 280px;
-        max-width: calc(100% - 32px);
-        pointer-events: auto;
-        ${keyboardLift}
+    /* The parent lobby puts its party conversation in this same spot. */
+    html[data-party-chat-open] & .experience-chat {
+        display: none;
     }
-    .experience-chat-log {
-        overflow: auto;
-        max-height: 36vh;
-        scrollbar-width: thin;
-        padding: 6px 0;
-        margin-bottom: 6px;
-        overflow-anchor: none;
-    }
-    .experience-chat-message {
-        display: flex;
-        align-items: flex-start;
-        gap: 6px;
-        padding: 3px 4px;
-        font-size: 12px;
-        line-height: 18px;
-        text-shadow: ${lobby.chat.textShadow};
-    }
-    .experience-chat-message p {
-        margin: 0;
-        overflow-wrap: anywhere;
-        white-space: pre-wrap;
-    }
-    .experience-chat-message strong {
-        color: #c2cef0;
-        font-weight: 500;
-    }
-    .experience-chat-separator {
-        color: ${lobby.color.meta};
-    }
-    .experience-chat-avatar {
-        width: 18px;
-        height: 18px;
-        flex: 0 0 18px;
-        display: grid;
-        place-items: center;
-        overflow: hidden;
-        border-radius: 50%;
-        background: #ffffff12;
-        color: #969aa3;
-        font-size: 10px;
-    }
-    .experience-chat-avatar img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-    }
-    .experience-chat-composer {
-        display: flex;
-        height: 40px;
-        gap: 8px;
-    }
-    /* The lobby's chat bar (conversationStyles .chat-composer). */
-    .experience-chat-input {
-        box-sizing: border-box;
-        display: flex;
-        flex: 1;
-        min-width: 0;
-        align-items: center;
-        padding: 0 10px;
-        color: ${lobby.color.controlInk};
-        background: ${lobby.control.background};
-        border: 1px solid ${lobby.control.border};
-        border-radius: ${base.radius.control}px;
-        -webkit-backdrop-filter: blur(${lobby.glass.blur}px);
-        backdrop-filter: blur(${lobby.glass.blur}px);
-        box-shadow: ${lobby.glass.shadow};
-        transition: border-color ${base.motion.standard}ms ease,
-            background ${base.motion.standard}ms ease;
-    }
-    .experience-chat-input:hover,
-    .experience-chat-input:focus-within {
-        border-color: ${lobby.control.hoverBorder};
-    }
-    .experience-chat-input:focus-within {
-        background: ${lobby.control.hover};
-    }
-    .experience-chat-input > img {
-        opacity: 0.65;
-    }
-    .experience-chat-input input {
-        width: 100%;
-        min-width: 0;
-        height: 100%;
-        margin-left: 8px;
-        padding: 0;
-        border: 0;
-        color: #fff;
-        background: transparent;
-        outline: none;
-        font-size: 13px;
-    }
-    .experience-chat-input input::placeholder {
-        color: ${lobby.color.meta};
-    }
-    .experience-chat-send {
-        display: grid;
-        place-items: center;
-        flex-shrink: 0;
-        width: 28px;
-        height: 28px;
-        background: transparent;
-        border: 0;
-        border-radius: 8px;
-        cursor: pointer;
-    }
-    .experience-chat-toggle {
-        ${experienceControl} position: relative;
-    }
-    .experience-chat-toggle[aria-expanded="false"] svg {
-        transform: rotate(180deg);
-    }
-    .experience-unread {
-        position: absolute;
-        top: -3px;
-        right: -3px;
-        width: 8px;
-        height: 8px;
-        background: var(--oc-accent-create);
-        border: 2px solid #14161b;
-        border-radius: 50%;
-    }
-    .experience-sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        clip-path: inset(50%);
-        overflow: hidden;
-    }
-    .experience-chat-notice {
-        font-size: 11px;
-        padding: 6px 10px;
-        border-radius: 8px;
-        background: #14161be6;
-        margin: 6px 0 0;
-    }
-    @media (max-width: 960px) {
-        .experience-chat {
-            bottom: max(80px, calc(env(safe-area-inset-bottom) + 68px));
+    /* Keep the composer on the lobby baseline, even when the parent
+       replaces it with party chat. The compact dock sits to its right. */
+    @media ${nativeCompactControlsQuery} {
+        .experience-chat ~ .experience-dock,
+        .experience-chat ~ #game-more-options {
+            left: auto;
+            right: max(24px, env(safe-area-inset-right));
+            transform: none;
         }
     }
     @media (max-width: 680px) {
@@ -1136,60 +812,6 @@ const Shell = styled.div`
         }
         .experience-dock {
             gap: 6px;
-        }
-        .experience-chat {
-            left: 16px;
-        }
-        .experience-chat-composer {
-            height: ${lobby.chat.phoneComposerHeight}px;
-        }
-        .experience-chat-input input {
-            font-size: 16px;
-        }
-    }
-    /* Phones: the chat folded into the dock (withPhoneChat). The bar is
-       as tall as the lobby's. */
-    @media ${nativePhoneControlsQuery} {
-        &[data-phone-chat] .experience-chat-composer {
-            height: ${lobby.chat.phoneComposerHeight}px;
-        }
-        &[data-phone-chat] .experience-chat-toggle {
-            display: none;
-        }
-        &[data-phone-chat="closed"] .experience-chat {
-            left: max(16px, env(safe-area-inset-left));
-            bottom: calc(
-                ${nativeChatBottom} + ${lobby.control.dockTouchSize}px + 12px
-            );
-            pointer-events: none;
-        }
-        &[data-phone-chat="closed"] .experience-chat-composer,
-        &[data-phone-chat="closed"] .experience-chat-notice {
-            display: none;
-        }
-        &[data-phone-chat="closed"] .experience-chat-log {
-            max-height: 22vh;
-            margin-bottom: 0;
-            overflow: hidden;
-            mask-image: linear-gradient(to bottom, transparent, #000 28px);
-        }
-        &[data-phone-chat="open"] .experience-chat {
-            left: calc(
-                max(16px, env(safe-area-inset-left)) + 2 *
-                    ${lobby.control.dockTouchSize}px + 16px
-            );
-            right: max(16px, env(safe-area-inset-right));
-            bottom: ${nativeChatBottom};
-            width: auto;
-            max-width: none;
-        }
-        &[data-phone-chat="open"] .experience-chat-log {
-            max-height: 32vh;
-        }
-    }
-    @media (max-width: 680px) and (orientation: portrait) {
-        &[data-phone-chat="closed"] .experience-chat {
-            bottom: calc(${nativeChatBottom} + ${phoneDockButtonSize} + 12px);
         }
     }
 `;

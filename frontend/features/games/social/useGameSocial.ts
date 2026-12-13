@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type MutableRefObject,
+} from "react";
 import {
     isLobbyDestination,
     waitForLobbyDestinationEntry,
@@ -10,7 +16,8 @@ import {
     SOCIAL_REQUEST,
     type GameSocialState,
 } from "./gameSocial";
-import type { GameRoom } from "../room/gameRoom";
+import type { ConversationSocial } from "@features/lobby/LobbyChat";
+import type { GameRoom, GameRoomState } from "../room/gameRoom";
 import { readGameMessage } from "../contract/gameContract";
 
 const TICK_MS = 100;
@@ -28,6 +35,7 @@ export function useGameSocial(options: {
     fromGame(event: MessageEvent): boolean;
     selfName: string | undefined;
     room: GameRoom | null;
+    roomState: GameRoomState | null;
 }) {
     const { game, send, room } = options;
     const fromGame = useRef(options.fromGame);
@@ -99,9 +107,33 @@ export function useGameSocial(options: {
         };
     }, [room]);
 
+    const sessionId = room?.sessionId || "";
+    const contacts = options.roomState?.contacts;
+    const conversation = useMemo<ConversationSocial>(
+        () => ({
+            sessionId,
+            status: state.connected ? "connected" : "connecting",
+            players: contacts || [],
+            messages: state.messages.map(
+                ({ id, from, self, name, text, sentAt, recipientId }) => ({
+                    id,
+                    // The public lobby handoff has no room ids. Do not let an
+                    // empty sender match our own id while the room is connecting.
+                    sessionId: self ? sessionId : from || "lobby",
+                    name,
+                    text,
+                    sentAt,
+                    recipientId,
+                })
+            ),
+            sendMessage: (text, to) => social.current.send(text, to),
+        }),
+        [sessionId, contacts, state.messages, state.connected]
+    );
+
     return {
         state,
-        sendChat: (text: string) => social.current.send(text),
+        conversation,
         /** A room member's name, for "… is talking". */
         nameOf: (id: string) =>
             room && id === room.sessionId
@@ -109,5 +141,3 @@ export function useGameSocial(options: {
                 : room?.peerName(id) || "Someone",
     };
 }
-
-export type GameSocialView = ReturnType<typeof useGameSocial>;

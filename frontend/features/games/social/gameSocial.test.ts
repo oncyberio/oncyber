@@ -19,6 +19,7 @@ function fakeRoom(sessionId = "me") {
     const room = {
         sessionId,
         sent: [] as any[],
+        sendDirect: jest.fn((to: string, _packet: object) => to === "ada"),
         voice: "off" as SocialVoiceState,
         levels: [] as Array<[string, number]>,
         gain: null as ((id: string) => number | null) | null,
@@ -150,6 +151,37 @@ describe("chat", () => {
             text: "hello",
             self: true,
         });
+    });
+
+    it("keeps DMs out of the broadcast, the game frame and the next session", () => {
+        const { layer, now, toGame } = social();
+        const room = fakeRoom();
+        layer.attach(room);
+        expect(layer.send("draft", "")).toBe(false);
+        expect(layer.send("draft", "me")).toBe(false);
+        expect(layer.send("draft", "gone")).toBe(false);
+        expect(layer.state.messages).toHaveLength(0);
+        expect(layer.send("just you", "ada")).toBe(true);
+        expect(room.sendDirect).toHaveBeenCalledWith(
+            "ada",
+            chatPacket("just you", now.t)
+        );
+        expect(layer.send("public")).toBe(false);
+        expect(room.sent).toEqual([]);
+        layer.receiveDirect("ada", "other", chatPacket("not ours", 1));
+        layer.receiveDirect("ada", "me", chatPacket("reply", 2));
+        layer.receive("ada", { ...chatPacket("public", 3), recipientId: "me" });
+        expect(
+            layer.state.messages.map((m) => [m.text, m.self, m.recipientId])
+        ).toEqual([
+            ["just you", true, "ada"],
+            ["reply", false, "me"],
+            ["public", false, undefined],
+        ]);
+        expect(toGame).not.toHaveBeenCalled();
+        room.sessionId = "changed";
+        layer.tick();
+        expect(layer.state.messages.map((m) => m.text)).toEqual(["public"]);
     });
 
     it("keeps chat and room commands from the game, in both directions", () => {

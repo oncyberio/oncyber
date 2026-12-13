@@ -5,7 +5,7 @@
 // in a browser around the real game build in the site's sandbox. It proves:
 //
 //   - chat sent before the trip is still on screen after it;
-//   - a message sent in the game arrives;
+//   - public and direct messages sent in the game arrive;
 //   - voice state survives the trip (who was talking still is, who was
 //     listening still listens) and "who is talking" reaches the game frame;
 //   - the game takes no part: it is posted no chat, and a relay packet from
@@ -250,6 +250,36 @@ export async function checkSocial({
         );
         facts.chatDelivered = true;
 
+        // Direct messages echo locally and go only to the other visitor.
+        const DIRECT = "check: a private message in the game";
+        const to = (await report(ben)).id;
+        if (
+            !(await ada.evaluate(
+                ([text, id]) => window.visitor.social.send(text, id),
+                [DIRECT, to]
+            ))
+        )
+            throw new Error("DM_NOT_SENT: the room refused direct chat");
+        for (const [page, self] of [
+            [ada, true],
+            [ben, false],
+        ]) {
+            await until(
+                "DM_NOT_DELIVERED: direct chat was lost or appeared in Global",
+                async () => {
+                    const matches = (await report(page)).messages.filter(
+                        (m) => m.text === DIRECT
+                    );
+                    return (
+                        matches.length === 1 &&
+                        matches[0].self === self &&
+                        matches[0].recipientId === to
+                    );
+                }
+            );
+        }
+        facts.chatDirect = true;
+
         // Voice state survives the trip, with nobody touching a button.
         const voices = await until(
             "VOICE_NOT_RESTORED: voice did not come back after the trip",
@@ -357,7 +387,7 @@ export async function checkSocial({
                 throw new Error(
                     "RELAY_GUARD: the game spoke in a visitor's name"
                 );
-            if ([BEFORE, AFTER].some((text) => r.posted.includes(text)))
+            if ([BEFORE, AFTER, DIRECT].some((text) => r.posted.includes(text)))
                 throw new Error(
                     `CHAT_LEAKED: ${who}'s game frame was posted chat`
                 );

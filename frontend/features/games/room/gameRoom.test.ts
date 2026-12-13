@@ -111,6 +111,36 @@ describe("the page's chat and voice", () => {
         expect(game.peerName("nobody")).toBe("");
     });
 
+    it("offers room members to the switcher without tracking their movement", () => {
+        const ada = { username: "Ada", positionX: 1, avatar: "/ada.png" };
+        const { game, room, onChange } = connected({ me: {}, ada });
+        game.samplePeers();
+        expect(game.state.contacts).toEqual([
+            { id: "ada", name: "Ada", avatar: "/ada.png" },
+        ]);
+        ada.positionX++;
+        game.samplePeers();
+        expect(onChange).toHaveBeenCalledTimes(1);
+        room.state.players.delete("ada");
+        room.state.players.set("ben", { username: "Ben" });
+        game.samplePeers();
+        expect(game.state.contacts.map((person) => person.id)).toEqual(["ben"]);
+    });
+
+    it("only sends a direct message to the selected current peer", () => {
+        const { game, room } = connected({ me: {}, ada: {} });
+        const data = { type: "MESSAGE", text: "hello" };
+        expect(game.sendDirect("ada", data)).toBe(true);
+        expect(room.send).toHaveBeenCalledWith("chat-peer", {
+            to: "ada",
+            data,
+        });
+        room.state.players.delete("ada");
+        expect(game.sendDirect("ada", data)).toBe(false);
+        expect(game.sendDirect("me", data)).toBe(false);
+        expect(room.send).toHaveBeenCalledTimes(1);
+    });
+
     it("plays a voice where the game placed it, else by room pose", () => {
         const { game, room } = connected({
             ada: { positionX: 32, positionY: 0, positionZ: 0 },

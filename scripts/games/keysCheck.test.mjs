@@ -213,7 +213,8 @@ test(
             const state = async () => ({
                 ...(await page.evaluate(() => window.__probe())),
                 page: await page.evaluate(() => ({
-                    menu: window.__keys.menu,
+                    intents: window.__keys.intents,
+                    reason: window.__host.reason,
                     paused: window.__host.paused,
                     active: document.activeElement.id,
                 })),
@@ -246,10 +247,13 @@ test(
                 [false, true, "chat"]
             );
             // The lock was the game's to give: the page's menu did not open.
-            assert.equal(s.page.menu, false);
+            assert.deepEqual(s.page.intents, ["chat"]);
+            assert.equal(s.page.reason, "typing");
             await page.keyboard.press("Escape");
             s = await settled((s) => !s.paused);
             assert.deepEqual([s.locked, s.paused], [false, false]);
+            assert.equal(s.page.active, "game");
+            assert.deepEqual(s.page.intents, ["chat"]);
             // Back on the visitor's next click, with no call from the game.
             await page.mouse.click(320, 100);
             assert.equal((await settled((s) => s.locked)).locked, true);
