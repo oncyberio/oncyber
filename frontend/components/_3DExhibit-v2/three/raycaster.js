@@ -62,14 +62,16 @@ const SKIN_BOUNDS_MS = 250
 /**
  * A skinned mesh tests a ray against a bounding sphere cached from the pose
  * it first had, so a part that has since moved out of it can't be hit.
- * Measures the current pose again, at most every SKIN_BOUNDS_MS per model.
+ * Measures the current pose again: on every tap or click, and at most every
+ * SKIN_BOUNDS_MS per model while the pointer only hovers.
  * @param {any} item
+ * @param {boolean} [now] measure even if it was measured just before
  */
-function refreshSkinnedBounds(item) {
+function refreshSkinnedBounds(item, now = false) {
     if (item.mixer == null) return
-    const now = performance.now()
-    if (now - (item._skinBoundsAt || 0) < SKIN_BOUNDS_MS) return
-    item._skinBoundsAt = now
+    const at = performance.now()
+    if (!now && at - (item._skinBoundsAt || 0) < SKIN_BOUNDS_MS) return
+    item._skinBoundsAt = at
     item.scene.traverse((child) => {
         if (!child.isSkinnedMesh) return
         child.computeBoundingSphere()
@@ -552,7 +554,7 @@ class Raycast {
             if (!item?.isModelSpaceArtwork) return undefined
             if (EDIT_MODE && !isBigModel(item)) return undefined
             if (!item.scene) return null
-            refreshSkinnedBounds(item)
+            refreshSkinnedBounds(item, this.hasClicked)
             return this.raycaster.intersectObject(item.scene, true)[0] || null
         })
 
