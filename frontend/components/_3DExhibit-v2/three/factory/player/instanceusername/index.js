@@ -99,6 +99,17 @@ export default class InstanceUserName extends Object3D {
 	 */
 	onClick( click ){
 
+		const result = this.pickFromClick( click )
+
+		if( typeof window !== 'undefined' ) window.__nameTagPick = { result: result, count: this.tags.count, at: Date.now(), n: click?.normalized, reason: this.reason }
+
+		return result
+	}
+
+	pickFromClick( click ){
+
+		this.reason = 'start'
+
 		if( EDIT_MODE || IS_VR || click == null || click.isVR || click.multitouch ) return false
 
 		if( !this.visible || this.tags.count === 0 ) return false
@@ -113,6 +124,8 @@ export default class InstanceUserName extends Object3D {
 		const height = CANVAS?.clientHeight || 0
 
 		if( camera == null || !width || !height || click.normalized == null ) return false
+
+		this.reason = 'picking ' + width + 'x' + height + ' persp ' + !!camera.isPerspectiveCamera
 
 		const x = ( click.normalized.x + 1 ) / 2 * width
 
