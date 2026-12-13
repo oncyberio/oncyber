@@ -32,6 +32,10 @@ import {
     type LobbyFlash,
 } from "../../../multiplayer/protocol/lobby-flash.js";
 const FlashPicker = dynamic(() => import("./FlashPicker"), { ssr: false });
+const ConnectWallet = dynamic(() => import("@ui/components/ConnectWallet"), {
+    ssr: false,
+});
+import { nameTagProfile, type NameTagProfile } from "./nameTagProfile";
 import { brandTokens } from "@styles/brand/tokens";
 import { lobbyTokens as lobby } from "@styles/tokens";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
@@ -133,6 +137,19 @@ export default function Lobby({
     useEffect(() => {
         if (profileId) setLobbyInfoOpen(true);
     }, [profileId]);
+    // A click or tap on a name tag: that person, or you, in the sidebar.
+    const [pickedProfile, setPickedProfile] = useState<NameTagProfile | null>(
+        null
+    );
+    const [signInOpen, setSignInOpen] = useState(false);
+    const pickContext = useRef<Parameters<typeof nameTagProfile>[1]>({
+        self: {},
+        players: [],
+    });
+    const pickNameTag = useCallback((id: string) => {
+        const next = nameTagProfile(id, pickContext.current);
+        if (next) setPickedProfile(next);
+    }, []);
     const journeyView = lobbyJourneyView(journey);
     const { entered, returning, preparingReturn } = journeyView;
     // Walking through a portal is no trip: no travel overlay and no
@@ -762,6 +779,14 @@ export default function Lobby({
         () => social.players.filter((player) => !player.isLocal),
         [social.players]
     );
+    pickContext.current = {
+        self: {
+            username:
+                authenticated && !isAnonymous ? userData?.username : undefined,
+            avatar: profilePhoto,
+        },
+        players: participants,
+    };
     const sceneReady = useCallback(() => {
         setReady(true);
         onReady();
@@ -1188,6 +1213,7 @@ export default function Lobby({
                         crowdEnabled={true}
                         proceduralMotion={true}
                         participants={participants}
+                        onPickNameTag={pickNameTag}
                         initializePose={social.initializePose}
                         advanceMovement={social.advanceMovement}
                         sampleParticipants={social.sampleParticipants}
@@ -1287,9 +1313,9 @@ export default function Lobby({
                     onBack={onExit}
                     backLabel="Back to exploring"
                 />
-                {lobbyInfoOpen && (
+                {(lobbyInfoOpen || pickedProfile) && (
                     <SpaceInfoSidebar
-                        key={profileId || "lobby"}
+                        key={pickedProfile?.id || profileId || "lobby"}
                         id="lobby-info"
                         fallback={{
                             title: "Lobby",
@@ -1307,11 +1333,33 @@ export default function Lobby({
                                 ? `${population} here now`
                                 : undefined
                         }
-                        initialProfile={profile || undefined}
+                        initialProfile={pickedProfile || profile || undefined}
+                        profileActions={
+                            pickedProfile?.guest === "self" ? (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setPickedProfile(null);
+                                        setSignInOpen(true);
+                                    }}
+                                >
+                                    Sign in
+                                </button>
+                            ) : undefined
+                        }
                         onClose={() => {
+                            setPickedProfile(null);
                             setLobbyInfoOpen(false);
                             if (profile) onProfileClose?.();
                         }}
+                    />
+                )}
+                {signInOpen && (
+                    <ConnectWallet
+                        open
+                        toggle={() => setSignInOpen(false)}
+                        noShowClose={false}
+                        fullScreenMobile={false}
                     />
                 )}
                 <div

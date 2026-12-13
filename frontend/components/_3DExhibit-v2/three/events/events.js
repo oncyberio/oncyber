@@ -162,6 +162,9 @@ var eventList = {
 
     PLAYER_JOINED: "player_joined",
 
+    /** A click or tap on a name tag: { sessionId, self }. */
+    NAME_TAG_PICKED: "name_tag_picked",
+
     SEND_PACKET: "send_packet",
 
     MULTIPLAYER_INIT: "multiplayer_init",

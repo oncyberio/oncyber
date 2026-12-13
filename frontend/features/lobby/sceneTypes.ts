@@ -158,6 +158,8 @@ export interface LobbySceneProps {
     /** Keep accepted profiles across source-roster departures until the destination handoff. */
     groupFormation?: LobbyGroupFormation;
 
+    /** A click or tap on a name tag: the participant's id, or "self". */
+    onPickNameTag?: (id: string) => void;
     /** Opt-in development feedback; absent in normal lobby sessions. */
     onSelectAvatar?: (avatar: { id: string; avatarUrl?: string }) => void;
     selectedAvatarId?: string;

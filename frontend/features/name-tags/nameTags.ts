@@ -33,12 +33,15 @@ import { lobbyTokens } from "@styles/tokens/lobby";
 import { coverageToSdf } from "./sdf";
 import {
     Glyph,
+    TagOnScreen,
     TagText,
+    chipSize,
     drawnDepth,
     emMetres,
     fitName,
     layoutTag,
     needsShaping,
+    pickTag,
     tagName,
 } from "./layout";
 
@@ -86,6 +89,7 @@ function hexColor(hex: string) {
 type Photo = { index: number; url: string; lastUsed: number };
 
 type Shown = {
+    id: string;
     name: string;
     /** The glyph atlas generation `text` was laid out in. */
     generation: number;
@@ -97,6 +101,11 @@ type Shown = {
     opacity: number;
     pinned: boolean;
     depth: number;
+    /** Metres per em and the depth it was drawn at, from the last end(). */
+    em: number;
+    drawn: number;
+    /** Distance from the camera: close tags fade out (closeFade). */
+    range: number;
 };
 
 export type NameTagOptions = {
@@ -592,7 +601,6 @@ export function createNameTags(
             pinned = false,
             opacity = 1
         ) {
-            void id;
             if (shown.length >= capacity || opacity <= 0.004) return;
             const startGeneration = generation;
             let text = textFor(tagName(name));
@@ -607,6 +615,7 @@ export function createNameTags(
                 ? photoFor(photoUrl, performance.now())
                 : null;
             shown.push({
+                id,
                 name: tagName(name),
                 generation,
                 text,
@@ -617,6 +626,9 @@ export function createNameTags(
                 opacity,
                 pinned,
                 depth: 0,
+                em: 0,
+                drawn: 0,
+                range: 0,
             });
         },
         /**
@@ -659,10 +671,11 @@ export function createNameTags(
                     tag.y - eye[13],
                     tag.z - eye[14]
                 );
-                const em = emMetres(
-                    drawnDepth(tag.depth, range, DEPTH_BIAS),
-                    pixelsPerUnit
-                );
+                const drawn = drawnDepth(tag.depth, range, DEPTH_BIAS);
+                const em = emMetres(drawn, pixelsPerUnit);
+                tag.em = em;
+                tag.drawn = drawn;
+                tag.range = range;
                 const photo = tag.photo
                     ? {
                           u:
@@ -701,6 +714,73 @@ export function createNameTags(
                 photoTexture.needsUpdate = true;
             }
             return skipped;
+        },
+        /**
+         * The id of the tag drawn under `x`, `y` (CSS pixels from the
+         * canvas's top left), or null. Reads the tags of the last end(), so
+         * it costs nothing until someone clicks: call it on pointer up.
+         * `visible` can veto a tag, e.g. one hidden behind a wall.
+         */
+        pick(
+            camera: THREE.Camera,
+            x: number,
+            y: number,
+            width: number,
+            height: number,
+            slop = 0,
+            visible?: (tag: {
+                id: string;
+                x: number;
+                y: number;
+                z: number;
+            }) => boolean
+        ) {
+            if (!width || !height) return null;
+            const view = camera.matrixWorldInverse.elements;
+            const projection = camera.projectionMatrix.elements;
+            const perspective = (camera as THREE.PerspectiveCamera)
+                .isPerspectiveCamera;
+            const pixelsPerUnit = (height / 2) * projection[5];
+            const onScreen: TagOnScreen[] = [];
+            for (const tag of shown) {
+                // Faded out (too close) or never drawn this frame.
+                if (!(tag.em > 0) || tag.depth <= 0) continue;
+                if (!tag.pinned && tag.opacity < 0.3) continue;
+                if (tag.range < (closeNear + closeFar) / 2) continue;
+                // View space, then the projection's x and y scale.
+                const vx =
+                    view[0] * tag.x +
+                    view[4] * tag.y +
+                    view[8] * tag.z +
+                    view[12];
+                const vy =
+                    view[1] * tag.x +
+                    view[5] * tag.y +
+                    view[9] * tag.z +
+                    view[13];
+                const w = perspective ? tag.depth : 1;
+                const sx = (1 + (projection[0] * vx) / w) * (width / 2);
+                const sy = (1 - (projection[5] * vy) / w) * (height / 2);
+                const pxPerEm =
+                    (tag.em * pixelsPerUnit) / (perspective ? tag.drawn : 1);
+                const size = chipSize(tag.text.width, !!tag.photo);
+                onScreen.push({
+                    id: tag.id,
+                    x: sx,
+                    y: sy,
+                    width: size.width * pxPerEm,
+                    height: size.height * pxPerEm,
+                    depth: tag.depth,
+                });
+            }
+            // Nearest first, so the veto runs on as few tags as possible.
+            onScreen.sort((a, b) => a.depth - b.depth);
+            for (const candidate of onScreen) {
+                if (pickTag([candidate], x, y, slop) == null) continue;
+                const tag = shown.find((item) => item.id === candidate.id);
+                if (!tag || !visible || visible(tag)) return candidate.id;
+            }
+            return null;
         },
         dispose() {
             disposed = true;

@@ -17,7 +17,14 @@ import { isUrlResizable } from "@utils/urlUtils";
 type View =
     | { kind: "guestbook" }
     | { kind: "location" }
-    | { kind: "profile"; id: string; name: string; avatar?: string };
+    | {
+          kind: "profile";
+          id: string;
+          name: string;
+          avatar?: string;
+          /** A visitor without an account; see ProfileView. */
+          guest?: "self" | "visitor";
+      };
 
 const Guestbook = dynamic(
     () => import("@components/_3DExhibit-v2/ui/Menu/shared/Guestbook/Content"),
@@ -33,7 +40,12 @@ type Props = {
     /** Extra line under the deployer, e.g. "12 here". */
     presence?: string;
     /** Open straight onto a profile (wallet or username). */
-    initialProfile?: { id: string; name: string; avatar?: string };
+    initialProfile?: {
+        id: string;
+        name: string;
+        avatar?: string;
+        guest?: "self" | "visitor";
+    };
     /** Buttons under the opening profile, e.g. Teleport inside a space. */
     profileActions?: React.ReactNode;
     onClose(): void;
@@ -229,6 +241,7 @@ export default function SpaceInfoSidebar({
                             profileId={view.id}
                             fallbackName={view.name}
                             fallbackAvatar={view.avatar}
+                            guest={view.guest}
                             actions={
                                 stack.length === 1 && initialProfile
                                     ? profileActions
@@ -801,6 +814,12 @@ const Surface = styled.dialog`
         white-space: nowrap;
     }
     /* Actions on a person (Teleport): the shared outline action. */
+    .profile-guest {
+        margin: 16px 0 0;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--oc-secondary);
+    }
     .profile-actions {
         display: flex;
         flex-wrap: wrap;
