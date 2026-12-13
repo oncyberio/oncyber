@@ -56,6 +56,27 @@ function isBigModel(spaceItem) {
 
 
 
+/** How often an animated model's skinned bounds are measured again, in ms. */
+const SKIN_BOUNDS_MS = 250
+
+/**
+ * A skinned mesh tests a ray against a bounding sphere cached from the pose
+ * it first had, so a part that has since moved out of it can't be hit.
+ * Measures the current pose again, at most every SKIN_BOUNDS_MS per model.
+ * @param {any} item
+ */
+function refreshSkinnedBounds(item) {
+    if (item.mixer == null) return
+    const now = performance.now()
+    if (now - (item._skinBoundsAt || 0) < SKIN_BOUNDS_MS) return
+    item._skinBoundsAt = now
+    item.scene.traverse((child) => {
+        if (!child.isSkinnedMesh) return
+        child.computeBoundingSphere()
+        if (child.boundingBox) child.computeBoundingBox()
+    })
+}
+
 const tempMatrix = new Matrix4()
 
 const tmpVec3 = new Vector3()
@@ -530,7 +551,9 @@ class Raycast {
         const picked = pickUserHit(items, (item) => {
             if (!item?.isModelSpaceArtwork) return undefined
             if (EDIT_MODE && !isBigModel(item)) return undefined
-            return item.scene ? this.raycaster.intersectObject(item.scene, true)[0] || null : null
+            if (!item.scene) return null
+            refreshSkinnedBounds(item)
+            return this.raycaster.intersectObject(item.scene, true)[0] || null
         })
 
 		// we've got a space item

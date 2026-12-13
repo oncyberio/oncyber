@@ -31,7 +31,9 @@ export function onFirstGesture(
         for (const type of GESTURE_EVENTS)
             target.removeEventListener(type, handle, true);
     };
-    function handle() {
+    function handle(event: Event) {
+        // Escape is not a user activation: the browser keeps audio locked.
+        if ((event as KeyboardEvent).key === "Escape") return;
         if (done || !accept()) return;
         stop();
         onGesture();
