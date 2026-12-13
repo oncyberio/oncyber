@@ -1,0 +1,497 @@
+import { useEffect, useRef, useState } from "react";
+import styled from "styled-components";
+import { ExperienceIcon } from "@features/content-host/ExperienceShell";
+import type { ConversationSocial } from "@features/lobby/LobbyChat";
+import type { LobbyMessage } from "@features/lobby/LobbyConnection";
+import { SPEECH_SHOW_MS } from "@features/lobby/speechBubbles";
+import { lobbyTokens as lobby } from "@styles/tokens";
+import { GameControl, GameGlass } from "../interface/gameControls";
+import { gameChrome } from "../interface/gameChrome";
+import { readGameMessage } from "../contract/gameContract";
+import { soundStore } from "../contract/gameAudio";
+import {
+    PARK,
+    parkLine,
+    parkWorker,
+    observation,
+    type ParkTurn,
+} from "./parkCast";
+import { addressesWorker, type Worker } from "./address";
+import { listenOnce, recognizer, sayLine } from "./speech";
+import { WorkerSpeech, phrases, type Answer } from "./WorkerSpeech";
+
+type Phase = "idle" | "listening" | "thinking" | "speaking";
+type Host = {
+    active: boolean;
+    blocked: boolean;
+    fromGame(event: MessageEvent): boolean;
+    post(kind: string, data: object): void;
+    account?: string;
+    name?: string;
+    avatar?: string;
+    speaking(value: boolean): void;
+    roomMic: boolean;
+    conversation: ConversationSocial;
+    showChat(): void;
+    chatOpen: boolean;
+};
+
+type Turn = ParkTurn & { person: Worker; id: string; sentAt: number };
+
+/** The frame offers a person, never a transcript. Only a local send or
+ * a mic tap on the page can begin a turn. A DM stays in this visit. */
+export function useWorkerTalk(props: Host) {
+    const host = useRef(props);
+    host.current = props;
+    const [worker, setWorker] = useState<Worker>();
+    const [phase, setPhase] = useState<Phase>("idle");
+    const [notice, setNotice] = useState("");
+    const [answer, setAnswer] = useState<Answer>();
+    const [recipient, setRecipient] = useState<string>();
+    const [request, setRequest] = useState<{ id: string; nonce: number }>();
+    const [history, setHistory] = useState<Turn[]>([]);
+    const current = useRef<Worker>();
+    const mode = useRef<Phase>("idle");
+    const generation = useRef(0);
+    const sequence = useRef(0);
+    const box = useRef<HTMLDivElement | null>(null);
+    const position = useRef({ x: 0.5, y: 0.25, scale: 140 });
+    const focused = useRef(false);
+    const [facing, setFacing] = useState(false);
+    const activity = useRef("");
+    const cancel = useRef<() => void>();
+    const hide = useRef<ReturnType<typeof setTimeout>>();
+    const [recording, setRecording] = useState(false);
+    const Engine = props.active && recognizer();
+
+    function place() {
+        const el = box.current;
+        if (!el) return;
+        const { x, y } = position.current;
+        el.style.setProperty("--anchor-x", x * window.innerWidth + "px");
+        el.style.setProperty("--anchor-y", y * window.innerHeight - 12 + "px");
+    }
+    function acting(next: Phase, beat = false) {
+        const cast = current.current?.cast;
+        if (!cast) return;
+        if (next === mode.current && !beat) return;
+        host.current.post("character-cue", { cast, phase: next, beat });
+        if (next === mode.current) return;
+        mode.current = next;
+        host.current.speaking(
+            next === "speaking" || next === "thinking" || next === "listening"
+        );
+        setPhase(next);
+    }
+    function stop() {
+        ++generation.current;
+        cancel.current?.();
+        cancel.current = undefined;
+        clearTimeout(hide.current);
+        setRecording(false);
+        setNotice("");
+        setAnswer(undefined);
+        acting("idle");
+    }
+    function leave() {
+        stop();
+        current.current = undefined;
+        setWorker(undefined);
+        setRequest(undefined);
+    }
+    function open(person: Worker) {
+        if (host.current.blocked || document.hidden) return;
+        document.exitPointerLock?.();
+        host.current.showChat();
+        setRequest({ id: person.id, nonce: ++sequence.current });
+    }
+    function type() {
+        if (!current.current || !focused.current) return;
+        open(current.current);
+    }
+    useEffect(() => {
+        if (!props.active) return;
+        const receive = (event: MessageEvent) => {
+            if (
+                !host.current.fromGame(event) ||
+                readGameMessage(event.data?.type, PARK)?.kind !==
+                    "character-near"
+            )
+                return;
+            const {
+                cast,
+                x,
+                y,
+                open,
+                facing,
+                activity: cue,
+                pixelsPerMetre,
+            } = event.data;
+            const person = parkWorker(cast);
+            if (
+                !person ||
+                !Number.isFinite(x) ||
+                !Number.isFinite(y) ||
+                x < 0 ||
+                x > 1 ||
+                y < 0 ||
+                y > 1
+            ) {
+                if (current.current) leave();
+                return;
+            }
+            if (current.current !== person) {
+                if (current.current) leave();
+                current.current = person;
+                setWorker(person);
+            }
+            const attentive = facing !== false;
+            if (focused.current !== attentive) {
+                focused.current = attentive;
+                setFacing(attentive);
+            }
+            activity.current =
+                typeof cue === "string" && observation(cue) ? cue : "";
+            position.current = {
+                x,
+                y,
+                scale: Number.isFinite(pixelsPerMetre) ? pixelsPerMetre : 140,
+            };
+            place();
+            if (open === true) type();
+        };
+        const background = () => {
+            if (document.hidden) stop();
+        };
+        const sound = () => {
+            const setting = soundStore().get();
+            if (
+                (setting.muted || !setting.volume) &&
+                mode.current === "speaking"
+            ) {
+                cancel.current?.();
+                acting("idle");
+            }
+        };
+        const unsubscribe = soundStore().subscribe(sound);
+        window.addEventListener("message", receive);
+        window.addEventListener("resize", place);
+        document.addEventListener("visibilitychange", background);
+        return () => {
+            unsubscribe();
+            window.removeEventListener("message", receive);
+            window.removeEventListener("resize", place);
+            document.removeEventListener("visibilitychange", background);
+            leave();
+            setHistory([]);
+            setRecipient(undefined);
+        };
+    }, [props.active, props.account]);
+
+    const chatting = !!worker && props.chatOpen && recipient === worker.id;
+    useEffect(() => {
+        if (!worker) return;
+        if (props.blocked || (props.roomMic && recording)) {
+            stop();
+            return;
+        }
+        if (
+            !recording &&
+            (mode.current === "idle" || mode.current === "listening")
+        )
+            acting(chatting ? "listening" : "idle");
+    }, [props.blocked, props.roomMic, recording, worker, chatting, phase]);
+
+    function append(person: Worker, from: ParkTurn["from"], text: string) {
+        const turn = {
+            person,
+            from,
+            text,
+            sentAt: Date.now(),
+            id: person.id + ":" + ++sequence.current,
+        };
+        setHistory((rows) => [...rows.slice(-119), turn]);
+    }
+    function startTurn(raw: string, voice = false) {
+        const person = current.current;
+        const text = raw.trim().slice(0, 500);
+        if (
+            !person ||
+            !text ||
+            host.current.blocked ||
+            document.hidden ||
+            mode.current === "thinking"
+        )
+            return false;
+        stop();
+        const id = generation.current;
+        const turns: ParkTurn[] = history
+            .filter((t) => t.person === person)
+            .slice(-8)
+            .map(({ from, text }) => ({ from, text }));
+        turns.push({ from: "visitor", text });
+        append(person, "visitor", text);
+        acting("thinking");
+        void reply(person, turns, id, voice, activity.current);
+        return true;
+    }
+    async function reply(
+        person: Worker,
+        turns: ParkTurn[],
+        id: number,
+        voice: boolean,
+        seen: string
+    ) {
+        const abort = new AbortController();
+        cancel.current = () => abort.abort();
+        let line = parkLine(person, turns, seen);
+        let lang = /^Moin, ich/.test(line) ? "de" : "en";
+        if (host.current.account) {
+            try {
+                const api = (await import("@api/townsfolk/_api")).default;
+                if (id !== generation.current) return;
+                const reply = await api
+                    .opts({ timeout: 16500, signal: abort.signal })
+                    .say({ cast: person.cast, turns, activity: seen });
+                if (reply?.text && !reply.written) {
+                    line = reply.text;
+                    lang = voice ? navigator.language : "en";
+                }
+            } catch {
+                /* A visitor can still talk to this worker offline. */
+            }
+        }
+        if (id !== generation.current) return;
+        const start = setTimeout(() => {
+            if (id !== generation.current) return;
+            append(person, "townsperson", line);
+            setAnswer({ person, text: line, at: Date.now() });
+            acting("speaking", true);
+            const setting = soundStore().get();
+            cancel.current = sayLine(
+                line,
+                lang,
+                person.pitch,
+                person.rate,
+                setting.muted ? 0 : setting.volume,
+                () => acting("speaking", true),
+                () => {
+                    if (id === generation.current) acting("idle");
+                }
+            );
+            hide.current = setTimeout(
+                () => setAnswer(undefined),
+                phrases(line).length * SPEECH_SHOW_MS
+            );
+        }, 260);
+        cancel.current = () => clearTimeout(start);
+    }
+
+    function listen() {
+        if (!Engine || !current.current || mode.current === "thinking") return;
+        if (recording) {
+            stop();
+            return;
+        }
+        if (!focused.current) return;
+        if (host.current.roomMic) {
+            type();
+            setNotice("Mute your room mic first, or type here.");
+            return;
+        }
+        stop();
+        setRecording(true);
+        acting("listening");
+        const id = generation.current;
+        cancel.current = listenOnce(
+            Engine,
+            (text, final) => {
+                if (id !== generation.current) return;
+                if (final) {
+                    const person = current.current;
+                    if (startTurn(text, true)) open(person);
+                } else setNotice(text);
+            },
+            (message) => {
+                if (id !== generation.current) return;
+                setRecording(false);
+                setNotice(message);
+                type();
+            }
+        );
+    }
+
+    const base = props.conversation;
+    // Empty recipient ids mean "global" to LobbyChat. Keep local messages
+    // private during the initial connection and a transient reconnect.
+    const self = base?.sessionId || "local:park";
+    const messages: LobbyMessage[] = history.map(
+        ({ from, text, person, sentAt, id }) => {
+            const own = from === "visitor";
+            return {
+                id,
+                text,
+                sentAt,
+                name: own ? props.name || "You" : person.name,
+                avatar: own ? props.avatar : person.avatar,
+                sessionId: own ? self : person.id,
+                recipientId: own ? person.id : self,
+            };
+        }
+    );
+    const social: ConversationSocial = !props.active
+        ? base
+        : {
+              ...base,
+              sessionId: self,
+              players: worker
+                  ? [
+                        ...base.players,
+                        {
+                            id: worker.id,
+                            name: worker.name,
+                            avatar: worker.avatar,
+                        },
+                    ]
+                  : base.players,
+              messages: messages.length
+                  ? [...base.messages, ...messages].sort(
+                        (a, b) => a.sentAt - b.sentAt
+                    )
+                  : base.messages,
+              sendMessage(text, to) {
+                  if (to?.startsWith("townsfolk:luna-"))
+                      return to === current.current?.id && startTurn(text);
+                  // A direct salutation in global chat opens a private thread.
+                  // No matching of other players' speech or ambient group chat.
+                  const person = current.current;
+                  if (
+                      !to &&
+                      person &&
+                      focused.current &&
+                      addressesWorker(text, person, base.players)
+                  ) {
+                      if (!startTurn(text)) return false;
+                      open(person);
+                      return true;
+                  }
+                  return base.sendMessage(text, to);
+              },
+          };
+    const busy = phase === "thinking";
+    const hint =
+        notice ||
+        (recording ? "Listening…" : busy ? worker?.name + " is thinking…" : "");
+    const available = props.active && worker && !props.blocked;
+    return {
+        social,
+        directRequest: request,
+        onDirectChange: setRecipient,
+        notice:
+            available && hint ? (
+                <div role="status" className="native-chat-notice">
+                    {hint}
+                </div>
+            ) : null,
+        node: available && (
+            <>
+                {answer && <WorkerSpeech anchor={position} answer={answer} />}
+                {(!answer || recording) &&
+                    (facing || recording || chatting) && (
+                        <Anchor
+                            ref={(node) => {
+                                box.current = node;
+                                place();
+                            }}
+                            data-worker={worker.cast}
+                        >
+                            <Card>
+                                <Talk
+                                    onClick={type}
+                                    disabled={busy}
+                                    aria-label={"Talk to " + worker.name}
+                                >
+                                    {!chatting && !recording && <kbd>T</kbd>}
+                                    {recording
+                                        ? "Listening…"
+                                        : busy
+                                        ? worker.name + "…"
+                                        : worker.name}
+                                </Talk>
+                                {Engine && !busy && (
+                                    <Round
+                                        aria-label={
+                                            recording
+                                                ? "Stop listening"
+                                                : "Speak to " + worker.name
+                                        }
+                                        title={
+                                            recording
+                                                ? "Stop listening"
+                                                : "Speak to " + worker.name
+                                        }
+                                        onClick={listen}
+                                        aria-pressed={recording}
+                                    >
+                                        <ExperienceIcon
+                                            name={recording ? "square" : "mic"}
+                                            size={17}
+                                        />
+                                    </Round>
+                                )}
+                            </Card>
+                        </Anchor>
+                    )}
+            </>
+        ),
+    };
+}
+
+const Anchor = styled.div`
+    position: fixed;
+    z-index: 2;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+`;
+const Card = styled(GameGlass)`
+    position: absolute;
+    transform: translate(
+        clamp(12px, calc(var(--anchor-x) - 50%), calc(100vw - 100% - 12px)),
+        clamp(10px, calc(var(--anchor-y) - 100%), calc(100dvh - 100% - 12px))
+    );
+    pointer-events: auto;
+    box-sizing: border-box;
+    border-radius: ${gameChrome.radius.pill}px;
+    width: max-content;
+    padding: 4px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+`;
+const Talk = styled(GameControl)`
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    kbd {
+        font: inherit;
+        font-size: ${gameChrome.size.sm}px;
+        border: 1px solid ${gameChrome.color.lineStrong};
+        border-radius: 6px;
+        padding: 1px 5px;
+    }
+    @media (pointer: coarse) {
+        kbd {
+            display: none;
+        }
+    }
+`;
+const Round = styled(GameControl)`
+    padding: 0;
+    width: ${lobby.control.size}px;
+    flex-shrink: 0;
+    @media (max-width: 680px) {
+        width: ${lobby.control.touchSize}px;
+    }
+`;

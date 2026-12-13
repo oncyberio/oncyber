@@ -74,8 +74,6 @@ export async function invokeRemoteRpcMethod(
     // may make with it are made by the page (features/worlds/accountRelay).
     const relayed = relayedWorldRpc(route, method);
     if (relayed) return relayed(params, ctx);
-    //
-    console.log("rpc", route, method, params[0], ctx);
 
     let payload: any = {
         type: "method",

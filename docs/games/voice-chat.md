@@ -135,3 +135,36 @@ finding `STAGE_SOCIAL`.
     (and hides this panel while it is open) rather than being this chat.
 -   A visit that doesn't start in the lobby has no history to carry.
 -   Left and right panning from the listener's heading.
+
+### Talking with a character
+
+A page with a registered cast can offer a private conversation. The current
+cast belongs to Luna Luna 1987. Unregistered games keep their usual controls.
+Use `connectTownsfolk({redraw})` from `@oncyber/game-runtime/townsfolk`.
+Call `offer(cast, x, y)` while the worker is in view and in reach, using a
+point above the head in fractions of the viewport from the upper left.
+Call `offer()` when out of reach or entering another activity, `open()`
+for a bound talk action and `dispose()` on exit. This sends `character-near`.
+A request to open only offers typing. Only the visitor on the page can
+enable dictation. The page sends `character-cue`, which updates `phase`
+(idle, listening, thinking or speaking) and `beat` (word accents).
+
+The page owns the cast, visitor input, replies, speech and sound setting.
+It sends no audio, text, credential or model instructions to the frame or
+the multiplayer room. A visitor can type without a microphone. The page
+uses written lines for guests and when the dialogue service is unavailable.
+
+In Luna Luna the visitor can press **T**, tap a nearby name, or address the
+worker by name at the start of their own message. This opens a local DM in
+the usual lobby chat. A salutation is never inferred from incoming messages.
+If a visitor has the same name, use the dedicated talk action instead.
+Replies use the lobby's speech bubbles and the worker's portrait. Only the
+mic on the worker's prompt enables one-shot browser dictation. Room voice
+and ambient sound are never transcribed by the game.
+
+The optional fourth argument of `offer` accepts `facing`, `pixelsPerMetre`
+and `activity`. A glance can keep a thread in range without starting a new
+one. The host resolves activity codes against its own observations, such as
+a recent ride. It discards unknown codes. A change of character cancels
+the outgoing voice and any outstanding reply. Calling `offer()` ends an
+interaction. The private history stays readable for this visit.

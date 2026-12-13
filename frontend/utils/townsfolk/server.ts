@@ -8,6 +8,8 @@
 import { db } from "@utils/firebaseAdmin";
 import { personaBrief, type Persona } from "@features/cafeTerrace/townsfolk";
 
+import { parkBrief, parkWorker } from "@features/games/townsfolk/parkCast";
+
 export const TOWNSFOLK_FEATURE = "townsfolk";
 const DEFAULT_MODEL = "anthropic/claude-haiku-4.5";
 const DEFAULT_DAILY_LIMIT = 60;
@@ -55,7 +57,11 @@ export async function reserveLine(
 }
 
 /** The conversation as the model reads it: the last few turns, trimmed. */
-export function townsfolkMessages(persona: Persona, turns: Turn[]) {
+export function townsfolkMessages(
+    persona: Persona,
+    turns: Turn[],
+    activity?: string
+) {
     const recent = turns
         .filter((turn) => turn.text?.trim())
         .slice(-10)
@@ -63,7 +69,15 @@ export function townsfolkMessages(persona: Persona, turns: Turn[]) {
             role: turn.from === "visitor" ? "user" : "assistant",
             content: turn.text.trim().slice(0, 400),
         }));
-    return [{ role: "system", content: personaBrief(persona) }, ...recent];
+    return [
+        {
+            role: "system",
+            content: parkWorker(persona.cast)
+                ? parkBrief(persona, activity)
+                : personaBrief(persona),
+        },
+        ...recent,
+    ];
 }
 
 /** One spoken line, cleaned: no quotes round it, no stage directions. */
@@ -81,7 +95,8 @@ export async function askTownsperson(
     persona: Persona,
     turns: Turn[],
     fetcher: typeof fetch = fetch,
-    env: Env = process.env
+    env: Env = process.env,
+    activity?: string
 ) {
     const model = townsfolkModel(env);
     const stop = new AbortController();
@@ -100,7 +115,7 @@ export async function askTownsperson(
                 temperature: 0.8,
                 max_tokens: 160,
                 usage: { include: true },
-                messages: townsfolkMessages(persona, turns),
+                messages: townsfolkMessages(persona, turns, activity),
             }),
         });
         const body = await response.json().catch((): any => null);

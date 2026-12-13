@@ -45,3 +45,38 @@ test("everyone in the cast has a voice, and lines take time to say", () => {
     expect(speakingSeconds("one two three four five six")).toBeCloseTo(2.4);
     expect(speakingSeconds("")).toBe(1.2);
 });
+
+import { parkLine, parkWorker } from "@features/games/townsfolk/parkCast";
+
+test("the gate and five other attendants have a Hamburg setting and separate voices", async () => {
+    const staff = ["gate", "orchard", "mirror", "chairs", "music", "boats"].map(
+        (id) => parkWorker("luna-" + id)
+    );
+    expect(new Set(staff.map((p) => p.name)).size).toBe(6);
+    expect(parkWorker("constructor")).toBeUndefined();
+    const turns = [
+        { from: "visitor" as const, text: "Where is the big wheel?" },
+    ];
+    const mock = jest.fn(async (_url: string, options: RequestInit) => {
+        const { messages } = JSON.parse(String(options.body));
+        expect(messages[0].content).toContain("Hamburg");
+        expect(messages[0].content).toContain("1987");
+        expect(messages[0].content).toContain("Lotte");
+        expect(messages[0].content).not.toContain("Arles");
+        expect(messages[1].content).toBe(turns[0].text);
+        return {
+            ok: true,
+            json: async () => ({
+                choices: [{ message: { content: "By the yellow walls!" } }],
+            }),
+        };
+    });
+    const answer = await askTownsperson(staff[0], turns, mock as any, {
+        OPENROUTER_API_KEY: "test",
+    });
+    expect(answer.text).toBe("By the yellow walls!");
+    expect(parkLine(staff[1], turns)).toContain("gondola");
+    expect(
+        parkLine(staff[5], [{ from: "visitor", text: "How do I paddle?" }])
+    ).toContain("current");
+});

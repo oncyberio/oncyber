@@ -49,6 +49,8 @@ import {
     type GameDialect,
     type GameRoomMember,
 } from "./contract/gameContract";
+import { useWorkerTalk } from "./townsfolk/WorkerTalk";
+import { PARK } from "./townsfolk/parkCast";
 import { useGameSocial } from "./social/useGameSocial";
 import { CHAT_TEXT_MAX } from "./social/gameSocial";
 import ExperienceShell from "@features/content-host/ExperienceShell";
@@ -238,11 +240,14 @@ export default function GamePage({
     });
     // Sound (docs/games/sound.md): the page's one setting, the first
     // gesture, and the game lowered while someone else in the room talks.
+    const [workerSpeaking, setWorkerSpeaking] = useState(false);
     useGameAudio({
         game: GAME,
         fromGame,
         send: (message) => send.current(message),
-        speaking: !!social.state?.talking?.some((id) => id !== room?.sessionId),
+        speaking:
+            workerSpeaking ||
+            !!social.state?.talking?.some((id) => id !== room?.sessionId),
     });
     // Enter is the page's key for chat (docs/games/keys-focus.md).
     const [chatOpen, setChatOpen] = useState(false);
@@ -775,21 +780,43 @@ export default function GamePage({
     useEffect(() => {
         if (chatHidden) setChatOpen(false);
     }, [chatHidden]);
+    const staff = useWorkerTalk({
+        active: GAME === PARK && ready && !error && !departure.leaving,
+        account: accountId || undefined,
+        name: identity?.name,
+        avatar: identity?.pfp,
+        blocked: !!dockPanels.panel || avatarPicker.isOpen || !!credits.panel,
+        fromGame,
+        post: postGame.current,
+        roomMic: voiceLive,
+        speaking: setWorkerSpeaking,
+        conversation: social.conversation,
+        chatOpen: chatOpen && !chatHidden,
+        showChat: () => setChatShown(true),
+    });
     const chat =
-        ready && !error && roomLabel
+        ready && !error && (roomLabel || GAME === PARK)
             ? {
-                  social: social.conversation,
+                  social: staff.social,
+                  directRequest: staff.directRequest,
+                  onDirectChange:
+                      GAME === PARK ? staff.onDirectChange : undefined,
                   open: chatOpen && !chatHidden,
                   onOpenChange: setChatOpen,
                   hidden: chatHidden,
                   spaceLabel: party ? "party" : "game",
                   maxMessageLength: CHAT_TEXT_MAX,
-                  notices: talking.length > 0 && (
-                      <div className="native-chat-notice" role="status">
-                          {talking.map(social.nameOf).slice(0, 2).join(", ")}{" "}
-                          talking
-                      </div>
-                  ),
+                  notices:
+                      staff.notice ||
+                      (talking.length > 0 && (
+                          <div className="native-chat-notice" role="status">
+                              {talking
+                                  .map(social.nameOf)
+                                  .slice(0, 2)
+                                  .join(", ")}{" "}
+                              talking
+                          </div>
+                      )),
                   inputRef: chatInput,
                   inputAttributes: { [GAME_CHAT_ATTRIBUTE]: "" },
                   returnFocusRef: frame,
@@ -832,6 +859,7 @@ export default function GamePage({
                     gated={false}
                 />
             )}
+            {staff.node}
             {departure.offer}
             {!departure.leaving && (
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>

@@ -3,6 +3,18 @@
     "contract": 3,
     "prefix": "oncyber:game:",
     "kinds": {
+        "character-near": {
+            "from": "game",
+            "sdk": "townsfolk.ts",
+            "page": "townsfolk/WorkerTalk.tsx",
+            "doc": "docs/games/voice-chat.md"
+        },
+        "character-cue": {
+            "from": "page",
+            "sdk": "townsfolk.ts",
+            "page": "townsfolk/WorkerTalk.tsx",
+            "doc": "docs/games/voice-chat.md"
+        },
         "hello": {
             "from": "game",
             "sdk": "page.ts",

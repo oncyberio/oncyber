@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { proc } from "@utils/rpc/server";
+import { parkWorker, parkLine } from "@features/games/townsfolk/parkCast";
 import { PERSONAS, writtenLine } from "@features/cafeTerrace/townsfolk";
 import {
     askTownsperson,
@@ -16,6 +17,7 @@ export const say = proc({
     auth: true,
     schema: z.object({
         cast: z.string().max(40),
+        activity: z.string().max(16).optional(),
         turns: z
             .array(
                 z.object({
@@ -26,18 +28,29 @@ export const say = proc({
             .min(1)
             .max(20),
     }),
-    async handler({ cast, turns }) {
-        const persona = PERSONAS[cast];
+    async handler({ cast, turns, activity }) {
+        const attendant = parkWorker(cast);
+        const persona =
+            attendant ??
+            (Object.hasOwn(PERSONAS, cast) ? PERSONAS[cast] : undefined);
         if (!persona) return { text: "", written: true };
         const written = () => ({
-            text: writtenLine(persona, turns.length),
+            text: attendant
+                ? parkLine(attendant, turns, activity)
+                : writtenLine(persona, turns.length),
             written: true,
         });
         if (!process.env.OPENROUTER_API_KEY) return written();
         if (!(await reserveLine(this.userId).catch(() => false)))
             return written();
         try {
-            const { text, usage } = await askTownsperson(persona, turns);
+            const { text, usage } = await askTownsperson(
+                persona,
+                turns,
+                fetch,
+                process.env,
+                activity
+            );
             await recordLine(this.userId, usage, !!text);
             return text ? { text, written: false } : written();
         } catch (error) {

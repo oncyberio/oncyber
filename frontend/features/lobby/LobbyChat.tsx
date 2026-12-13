@@ -113,10 +113,13 @@ export default function LobbyChat({
     groupConversations,
     notices,
     directRequest,
+    onDirectChange,
 }: {
     social: ConversationSocial;
     /** Open a DM with this person (or character) when `nonce` changes. */
     directRequest?: { id: string; nonce: number };
+    /** A local character can pay attention while its own DM is open. */
+    onDirectChange?: (id?: string) => void;
     groupConversations?: GroupConversations;
     notices?: React.ReactNode;
     /** The shared view's public conversation is scoped by its transport. */
@@ -167,6 +170,11 @@ export default function LobbyChat({
     const sendGeneration = useRef(0);
     const pendingSendGroup = useRef<string | null>(null);
     const current = recipient?.id || GLOBAL;
+    useEffect(() => {
+        onDirectChange?.(
+            open && !pickerOpen && !hidden ? recipient?.id : undefined
+        );
+    }, [onDirectChange, open, pickerOpen, hidden, recipient?.id]);
     const selectedGroup = groupConversations?.groups.find(
         (group) => group.id === recipient?.groupId
     );

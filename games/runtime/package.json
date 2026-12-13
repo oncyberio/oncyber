@@ -37,6 +37,7 @@
         "./media": "./src/media.ts",
         "./bot": "./src/bot.ts",
         "./arrival": "./src/arrival.ts",
+        "./townsfolk": "./src/townsfolk.ts",
         "./game-menu": "./src/gameMenu.ts"
     },
     "scripts": {

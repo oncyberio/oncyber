@@ -192,6 +192,7 @@ before the page.
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
 | Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
 | Physics                 | Things that fall, roll and stack, the same in every browser; never an engine of your own      | `@oncyber/kit-physics`            | `docs/games/physics.md`                           |
+| Talking to a character  | Offer a nearby approved character to the page and animate the acting cues it sends back       | `@oncyber/game-runtime/townsfolk` | `docs/games/voice-chat.md`                        |
 | Voice and chat          | They already work with no code; optionally place voices in space and show who talks           | `@oncyber/game-runtime/voice`     | `docs/games/voice-chat.md`                        |
 | Camera and microphone   | A visitor's face, camera or microphone, asked through the page (not yet for a published game) | `@oncyber/game-runtime/media`     | `docs/games/media.md`                             |
 | Live editing            | Keep state across a live swap                                                                 | `@oncyber/game-runtime/live`      | `docs/games/live.md`                              |
