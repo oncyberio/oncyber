@@ -20,7 +20,7 @@ export function nameTagProfile(
         players,
     }: {
         /** This visitor: their username when signed in, and tag picture. */
-        self: { username?: string; avatar?: string };
+        self: { username?: string; avatar?: string; name?: string };
         players: readonly { id: string; name?: string; avatar?: string }[];
     }
 ): NameTagProfile | null {
@@ -30,7 +30,7 @@ export function nameTagProfile(
             return { id: username, name: `@${username}`, avatar: self.avatar };
         return {
             id: "guest:self",
-            name: "Guest",
+            name: self.name?.trim() || "Guest",
             avatar: self.avatar || undefined,
             guest: "self",
         };

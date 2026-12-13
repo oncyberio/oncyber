@@ -784,6 +784,10 @@ export default function Lobby({
             username:
                 authenticated && !isAnonymous ? userData?.username : undefined,
             avatar: profilePhoto,
+            name: lobbyDisplayName(
+                authenticated && !isAnonymous ? user?.id : undefined,
+                authenticated && !isAnonymous ? userData?.username : undefined
+            ),
         },
         players: participants,
     };
