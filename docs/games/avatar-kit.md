@@ -16,7 +16,7 @@ const kit = createAvatarKit({
     services, // with services.motion: the lobby's own clips, from the page
     load: (bytes) => loadVRM(bytes, { ktx2 }),
     height: 1.75,
-    // The avatar picker can hold the simulation paused until it closes.
+    // Draw with the current camera. Keep music and simulation running.
     onWear: () => renderer.render(scene, camera),
 });
 scene.add(kit.self.root, kit.group); // the visitor, and everyone else
@@ -296,13 +296,14 @@ avatars.on((avatar) => {
 });
 ```
 
-The page sends each choice while its picker is still open. During a solo
-pause the runtime does not tick. Give `createAvatarKit` an `onWear()`
-callback that hides any custom stand-in and renders the scene once with
-the current camera. The kit calls it after posing each successfully
-changed body, including when the game is suspended. Keep the game clock
-and audio paused. Initial loading, repeat choices, failed requests and
-superseded selections skip the callback.
+The picker sends each choice while it is open. It holds input with reason
+`avatar`. The SDK's `bindSessionKeys` releases held actions and keeps the
+clock and audio running. Keep the camera on its current path. Use
+`createAvatarKit`'s `onWear()` to hide any custom stand-in and draw the
+newly fitted body without resetting the visitor, camera or animation.
+If another menu has suspended the game, redraw once without advancing
+time. Initial loading, repeat choices, failed requests and superseded
+selections skip the callback.
 
 `kit.wear(url)` keeps the body where it stands, doing what it was doing,
 with the clips it had; the avatar worn until then stays on until the new

@@ -378,7 +378,19 @@ test("a session takes no input while paused and tells the game", async () => {
         party: [],
     });
     const f = fakeFrame();
-    bindSessionKeys(session, { game: "garden", input, window: f.window });
+    const clock = [];
+    bindSessionKeys(session, {
+        game: "garden",
+        input,
+        window: f.window,
+        paused: (reason) => clock.push(reason),
+        resumed: () => clock.push("resume"),
+    });
+    f.page({ type: "garden:input", paused: true, reason: "avatar" });
+    assert.equal(session.inspect().hostInputPaused, true);
+    assert.equal(session.phase, "entered");
+    f.page({ type: "garden:input", paused: false });
+    assert.deepEqual(clock, []);
     f.key("keydown", "KeyW");
     assert.equal(session.inspect().hostInputPaused, false);
     f.page({ type: "garden:input", paused: true, reason: "typing" });
@@ -390,7 +402,10 @@ test("a session takes no input while paused and tells the game", async () => {
     f.page({ type: "garden:input", paused: false });
     f.key("keydown", "KeyW");
     f.key("keydown", "ArrowUp");
+    assert.deepEqual(clock, ["typing", "resume"]);
     assert.deepEqual(calls, [
+        [true, "avatar"],
+        [false, ""],
         [true, "typing"],
         [false, ""],
     ]);

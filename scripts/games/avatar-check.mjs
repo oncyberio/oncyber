@@ -283,6 +283,23 @@ export function idleProblems(manifest, { entered, motion }, offered) {
     return problems;
 }
 
+// The page holds the controls while fitting. Neither the sound output
+// nor the default camera should be interrupted by an avatar change.
+export function pickerProblems(before, after) {
+    const issues = [];
+    if (after?.audioSuspended && before?.audioSuspended === false)
+        issues.push("the avatar picker suspended the soundtrack");
+    if (before?.hostPhase === "entered" && after?.hostPhase === "suspended")
+        issues.push("the avatar picker stopped the game clock");
+    if (
+        before?.walkingCamera &&
+        after?.walkingCamera &&
+        before.walkingCamera !== after.walkingCamera
+    )
+        issues.push("changing avatar switched the walking camera");
+    return issues;
+}
+
 async function checkWalking(page, keys, until, facts, findings) {
     await page.focus("#game");
     if (keys.camera) {
@@ -521,7 +538,10 @@ export async function avatarStage({
             // The visitor chooses another avatar in the page's picker: the
             // game wears it in place, without starting again.
             const before = await page.evaluate(() => window.__ask());
-            await page.evaluate(() => window.__choose());
+            await page.evaluate(() => {
+                window.__send("input", { paused: true, reason: "avatar" });
+                window.__choose();
+            });
             facts.change = await until(async () => {
                 const f = await page.evaluate(() => window.__ask());
                 return changeProblems(before, f).length ? null : f;
@@ -531,10 +551,15 @@ export async function avatarStage({
                 for (const message of changeProblems(before, facts.change))
                     findings.push({ code: "AVATAR_CHANGE", message });
             }
+            for (const message of pickerProblems(before, facts.change))
+                findings.push({ code: "AVATAR_CHANGE", message });
             await page.waitForTimeout(300);
             await page.screenshot({
                 path: join(source, ".check/avatar-changed.png"),
             });
+            await page.evaluate(() =>
+                window.__send("input", { paused: false, reason: "" })
+            );
         }
         if (keys.jump || keys.camera)
             await checkWalking(page, keys, until, facts, findings);

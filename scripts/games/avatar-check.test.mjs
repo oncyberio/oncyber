@@ -7,6 +7,7 @@ import { browserForTests } from "./test/browser.mjs";
 import {
     avatarStage,
     idleProblems,
+    pickerProblems,
     sentDoubleJump,
     walkingKeys,
 } from "./avatar-check.mjs";
@@ -184,3 +185,21 @@ test(
         assert.deepEqual(report.facts.jump.poses, [3, 5]);
     }
 );
+
+test("the picker leaves the soundtrack, clock and walking view alone", () => {
+    const before = {
+        audioSuspended: false,
+        hostPhase: "entered",
+        walkingCamera: "follow",
+    };
+    assert.deepEqual(
+        pickerProblems(before, { ...before, hostInputPaused: true }),
+        []
+    );
+    for (const patch of [
+        { audioSuspended: true },
+        { hostPhase: "suspended" },
+        { walkingCamera: "first-person" },
+    ])
+        assert.equal(pickerProblems(before, { ...before, ...patch }).length, 1);
+});

@@ -870,6 +870,7 @@ export default function GamePage({
             {ready && !error && credits.panel}
             {!error && (
                 <GameInputLayer
+                    choosingAvatar={avatarPicker.isOpen}
                     game={GAME}
                     frame={frame}
                     send={send.current}

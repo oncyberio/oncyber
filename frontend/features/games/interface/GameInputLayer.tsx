@@ -14,7 +14,9 @@ export default function GameInputLayer({
     send,
     fromGame,
     onChat,
+    choosingAvatar,
 }: {
+    choosingAvatar?: boolean;
     game: string;
     frame: RefObject<HTMLIFrameElement>;
     send: (message: object) => void;
@@ -38,6 +40,12 @@ export default function GameInputLayer({
             }),
         [game]
     );
+    useEffect(() => {
+        if (!choosingAvatar) return;
+        host.hold("avatar");
+        return () => host.release("avatar");
+    }, [host, choosingAvatar]);
+
     intent.current = (next) => {
         if (next === "mute") {
             const sound = soundStore();

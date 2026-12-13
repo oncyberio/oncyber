@@ -77,6 +77,7 @@ jest.mock("./health/gameHealth", () => ({ useGameHealth: () => {} }));
 // ends: opened by the game's request, and the visitor choosing.
 const mockPicker = {
     opened: 0,
+    close: () => {},
     choose: (_avatar: { id: string; name?: string; url: string }) => {},
 };
 jest.mock("@features/avatar-picker/usePageAvatarPicker", () => ({
@@ -86,6 +87,7 @@ jest.mock("@features/avatar-picker/usePageAvatarPicker", () => ({
             boolean,
             (open: boolean) => void
         ];
+        mockPicker.close = () => setOpen(false);
         return {
             isOpen: open,
             open: () => {
@@ -98,10 +100,6 @@ jest.mock("@features/avatar-picker/usePageAvatarPicker", () => ({
     },
 }));
 const mockSetAvatar = jest.fn();
-jest.mock("./interface/GameInputLayer", () => ({
-    __esModule: true,
-    default: () => null,
-}));
 jest.mock("./contract/safeArea", () => ({
     bridgeGameSafeArea: () => () => undefined,
     CONTROLS_PLACEMENT: {},
@@ -317,6 +315,13 @@ test("a contract game hears its new avatar in the one prefix", async () => {
             url: "https://cdn.example/w.vrm",
         })
     );
+    expect(types()).not.toContain("oncyber:game:pause");
+    expect(last("oncyber:game:input")).toMatchObject({
+        paused: true,
+        reason: "avatar",
+    });
+    await act(async () => mockPicker.close());
+    expect(last("oncyber:game:input")).toMatchObject({ paused: false });
     expect(last("oncyber:game:avatar")).toMatchObject({
         avatarUrl: "https://cdn.example/w.vrm",
         avatarName: "Avatar",

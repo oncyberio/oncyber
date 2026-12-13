@@ -280,6 +280,9 @@ export function bindSessionKeys(
     options: Omit<PageKeysOptions, "action" | "probe"> &
         Partial<Pick<PageKeysOptions, "probe">>
 ): PageKeys {
+    // The picker holds controls but keeps the world and sound running.
+    // Only release a clock pause if this binding actually asked for one.
+    let clockHold = false;
     return bindPageKeys({
         probe: () => session.inspect(),
         ...options,
@@ -288,11 +291,13 @@ export function bindSessionKeys(
         },
         paused(reason) {
             session.setInputPaused(true, reason);
-            options.paused?.(reason);
+            clockHold = reason !== "avatar";
+            if (clockHold) options.paused?.(reason);
         },
         resumed() {
             session.setInputPaused(false);
-            options.resumed?.();
+            if (clockHold) options.resumed?.();
+            clockHold = false;
         },
     });
 }

@@ -801,3 +801,37 @@ test("ready, both long idles and their blends keep the shoes on the fitted floor
         avatar.dispose();
     }
 });
+
+test("an older model cannot replace a more recent choice while fitting", async () => {
+    const pending = Promise.withResolvers();
+    const decoding = Promise.withResolvers();
+    const { kit } = kitFor({
+        services: {
+            identity: { avatar: "" },
+            avatar: async (ref) => ref,
+        },
+        load: async (ref) => {
+            if (ref === "/slow.vrm") {
+                decoding.resolve();
+                await pending.promise;
+            }
+            const vrm = await loadVRM(bytes());
+            vrm.scene.name = ref;
+            return vrm;
+        },
+    });
+    const choose = (vrm) =>
+        kit.setPeers([
+            { id: "p2", name: "Player", vrm, x: 1, y: 0, z: 0, h: 0, a: 0 },
+        ]);
+    choose("/slow.vrm");
+    await decoding.promise;
+    choose("/last.vrm");
+    const body = kit.others.get("p2").avatar;
+    await idle();
+    assert.equal(body.vrm?.scene.name, "/last.vrm");
+    pending.resolve();
+    await idle();
+    assert.equal(body.vrm?.scene.name, "/last.vrm");
+    kit.dispose();
+});

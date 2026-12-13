@@ -204,16 +204,26 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
         });
     };
 
-    const fetchAvatar = async (avatar: Avatar, ref: string) => {
+    // A superseded request may finish after the new body is already live.
+    // Check before decoding and again before replacing the actor.
+    const fetchAvatar = async (player: OtherPlayer, ref: string) => {
+        const { avatar } = player;
+        const stale = () =>
+            disposed ||
+            lifetime.signal.aborted ||
+            others.get(player.id) !== player ||
+            player.vrm !== ref ||
+            worn.get(avatar) === ref;
         if (!options.services.avatar) throw new Error("AVATAR_SERVICE_MISSING");
         const [bytes, clips] = await Promise.all([
             options.services.avatar(ref, lifetime.signal),
             locomotion(),
         ]);
+        if (stale()) return;
         const vrm = await load(bytes);
-        if (disposed) {
+        if (stale()) {
             vrm.dispose?.();
-            throw new Error("KIT_DISPOSED");
+            return;
         }
         avatar.attach(vrm);
         avatar.addClips(clips);
@@ -231,6 +241,8 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                 options.services.avatar(ref, lifetime.signal),
                 locomotion(),
             ]);
+            if (disposed || lifetime.signal.aborted || turn !== wearing)
+                return false;
             const vrm = await load(bytes);
             if (disposed || lifetime.signal.aborted || turn !== wearing) {
                 vrm.dispose?.();
@@ -261,7 +273,7 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             )
                 return next();
             loading++;
-            fetchAvatar(player.avatar, ref)
+            fetchAvatar(player, ref)
                 .catch((error) => report(error, `player ${player.id}`))
                 .finally(() => {
                     loading--;
@@ -329,8 +341,8 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             if (!(await putOn(ref)) || disposed || lifetime.signal.aborted)
                 return false;
             changes++;
-            // The picker holds solo sessions suspended. Sample the replacement
-            // at the existing pose and render once without advancing any clock.
+            // Sample the replacement at the existing pose before it is drawn.
+            // The normal tick owns the camera and the simulation clock.
             self.drive(0, arrival.crouch);
             try {
                 options.onWear?.();

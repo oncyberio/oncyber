@@ -697,7 +697,7 @@ export default function createGame(context) {
         bearer = createBearer(HEIGHT);
         kit = createAvatarKit({
             services,
-            // Preview each choice while the picker still holds the clock.
+            // Preview the fitted body without moving the camera.
             onWear() {
                 if (!booted || leaving.active) return;
                 bearer.root.visible = false;

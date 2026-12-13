@@ -6,7 +6,6 @@ import {
 } from "@features/avatar-picker/pageAvatar";
 import { usePageAvatarPicker } from "@features/avatar-picker/usePageAvatarPicker";
 import { readGameMessage } from "../contract/gameContract";
-import { holdGamePause } from "../contract/gamePause";
 
 /**
  * Changing avatar from inside a game (docs/games/avatar-kit.md). The picker
@@ -56,16 +55,8 @@ export function useGameAvatar(options: {
         window.addEventListener("message", receive);
         return () => window.removeEventListener("message", receive);
     }, [game]);
-    // A panel over the game holds the page's pause (gamePause.ts); when it
-    // closes, the keys go back to the game.
-    useEffect(() => {
-        if (!picker.isOpen) return;
-        const resume = holdGamePause();
-        return () => {
-            resume();
-            latest.current.frame.current?.focus();
-        };
-    }, [picker.isOpen]);
+    // GameInputLayer holds the controls while open. Keep the world,
+    // soundtrack and camera live throughout the fitting.
     return {
         node: picker.picker,
         open: () => open.current(),

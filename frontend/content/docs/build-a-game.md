@@ -102,10 +102,10 @@ Every detail of these steps (the sign-in with no browser or no person,
     movement controller supporting a second jump declares
     `avatars.doubleJump: true`. Verify `avatarMotion` is `page`, check
     `avatarClips` and observe `avatarPlaying`. See `docs/games/avatar-kit.md`.
--   Apply each page avatar choice with `kit.wear(ref)`. The picker can
-    pause solo play. Pass `onWear` to `createAvatarKit` to redraw the
-    newly posed avatar immediately, without a simulation tick. A dirty
-    flag alone waits for the menu to close. See `docs/games/avatar-kit.md`.
+-   Apply page avatar choices with `kit.wear(ref)`. The picker holds input
+    through `bindSessionKeys` with reason `avatar`. Keep sound, the game clock
+    and the current camera running. Use `onWear` for an immediate redraw
+    without moving the visitor or resetting the camera. See `docs/games/avatar-kit.md`.
 -   Match the lobby on desktop. Bind Left and Right arrows to `turnLeft`
     and `turnRight`. Before walking, turn the camera by
     `(input.turnLeft - input.turnRight) * CAMERA.keyTurnRate * seconds`. A and D strafe.

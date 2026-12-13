@@ -9,7 +9,7 @@ import { readGameMessage } from "./gameContract";
  *
  *     useEffect(() => (open ? holdGamePause() : undefined), [open]);
  *
- * The avatar picker and dock panels each hold the pause while open.
+ * Dock panels hold the pause. The avatar picker only holds game input.
  * `useGamePause` (mounted by GamePage) tells the game: `pause` with the
  * first hold, `resume` when the last one is released, both with
  * `{ reason: "menu" }`. A solo game pauses; a multiplayer match keeps
