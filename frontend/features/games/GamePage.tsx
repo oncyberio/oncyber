@@ -539,20 +539,33 @@ export default function GamePage({
             },
             inJourney ? 250 : 0
         );
-        const watchdog = watchGameStartup(frame.current, !inJourney, () => {
-            if (disposed || prepared || failed) return;
-            if (inJourney) {
-                fail(
-                    `${gameName} is taking too long to load. Return to the lobby and try again.`,
-                    `${GAME}-load-timeout`
+        const watchdog = watchGameStartup(
+            frame.current,
+            !inJourney,
+            (obstacle) => {
+                if (disposed || prepared || failed) return;
+                const message =
+                    obstacle === "checkpoint"
+                        ? `A browser security check stopped ${gameName} from opening. Try again or return to the lobby.`
+                        : obstacle === "unavailable"
+                        ? `This version of ${gameName} is unavailable. Try again to load the latest version.`
+                        : "";
+                if (inJourney) {
+                    fail(
+                        message ||
+                            `${gameName} is taking too long to load. Return to the lobby and try again.`,
+                        `${GAME}-load-${obstacle ?? "timeout"}`
+                    );
+                    return;
+                }
+                // A direct visit has no lobby trip to cancel. Accept a late
+                // ready from this frame until the visitor chooses to retry.
+                setStalled(true);
+                setError(
+                    message || `${gameName} is taking longer than expected.`
                 );
-                return;
             }
-            // A direct visit has no lobby trip to cancel. Accept a late
-            // ready from this frame until the visitor chooses to retry.
-            setStalled(true);
-            setError(`${gameName} is taking longer than expected.`);
-        });
+        );
         return () => {
             disposeGame();
             clearTimeout(fallback);

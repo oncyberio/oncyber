@@ -208,11 +208,16 @@ const types = () => sent.map((message) => message.type);
 const last = (type: string) =>
     sent.filter((message) => message.type === type).at(-1);
 
-async function mount(id = "ace") {
+async function mount(
+    id = "ace",
+    frame?: React.ComponentProps<typeof GamePage>["frame"]
+) {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    await act(async () => root.render(<GamePage game={GAMES[id]} />));
+    await act(async () =>
+        root.render(<GamePage game={GAMES[id]} frame={frame} />)
+    );
     sent = [];
     jest.spyOn(frameWindow(), "postMessage").mockImplementation(
         ((message: any) => void sent.push(message)) as any
@@ -743,6 +748,39 @@ test("a late direct ready clears the retry prompt and enters exactly once", asyn
             types().filter((t) => t === "oncyber:game:entered")
         ).toHaveLength(1);
     } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("a confirmed security check gives a direct visitor a way back immediately", async () => {
+    jest.useFakeTimers();
+    const original = global.fetch;
+    const release = "0123456789abcdef";
+    try {
+        global.fetch = jest.fn().mockResolvedValue({
+            status: 429,
+            headers: new Headers({ "x-vercel-mitigated": "challenge" }),
+        });
+        await mount("ace", {
+            source: "hosted",
+            src: `/api/games/releases/ace/${release}/index.html`,
+            release,
+        });
+        const frame = host.querySelector("iframe");
+        await act(async () => {
+            frame.dispatchEvent(new Event("load"));
+            jest.advanceTimersByTime(2400);
+        });
+        expect(host.textContent).toContain("browser security check");
+        expect(host.textContent).toContain("Try again");
+        expect(host.textContent).toContain("Back to lobby");
+        expect(frame.getAttribute("sandbox")).toBe(
+            "allow-scripts allow-pointer-lock"
+        );
+        expect(frame.hasAttribute("credentialless")).toBe(true);
+        expect(host.querySelector('[data-machine="world-stars"]')).toBeNull();
+    } finally {
+        global.fetch = original;
         jest.useRealTimers();
     }
 });
