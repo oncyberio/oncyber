@@ -118,6 +118,7 @@ import {
 
 import { overrideInitialCoords } from "@3utils/spaceutils";
 import { observeSceneSize } from "@utils/artworks/observeSceneSize";
+import { onFirstGesture } from "@utils/media/firstGesture";
 
 export interface Scene3DProps {
     // Props from top page
@@ -380,9 +381,16 @@ export function Scene3D_Child({
             });
         };
         holdLobbyDestinationAudio(audioListener);
-        const interact = () => {
-            if (!isLobbyDestinationPreparing())
-                world.current?.setUserInteracted();
+        // Sound and video start on the first gesture once the world is
+        // ready; a tap on the 3D view counts (see onFirstGesture).
+        let stopGestureWatch: (() => void) | null = null;
+        const watchFirstGesture = () => {
+            stopGestureWatch?.();
+            stopGestureWatch = onFirstGesture(
+                window,
+                () => world.current?.setUserInteracted(),
+                () => !isLobbyDestinationPreparing()
+            );
         };
         async function initNewSpace() {
             stage = "starting";
@@ -872,14 +880,14 @@ export function Scene3D_Child({
                 checkpoint();
                 canvasContainer.current.replaceChildren(CANVAS);
                 resizeTimer = setTimeout(resize, 0);
-                window.addEventListener("click", interact, { once: true });
+                watchFirstGesture();
                 setWorldState(LoadingEndState);
                 window.top?.postMessage("cyber-scene-loaded", "*");
                 await effect();
             },
             async () => {
                 clearTimeout(resizeTimer);
-                window.removeEventListener("click", interact);
+                stopGestureWatch?.();
                 window.removeEventListener("resize", resize);
                 const safely = async (release) => {
                     try {
@@ -961,7 +969,7 @@ export function Scene3D_Child({
         });
         return () => {
             clearTimeout(resizeTimer);
-            window.removeEventListener("click", interact);
+            stopGestureWatch?.();
             window.removeEventListener("resize", resize);
             mounted = false;
             load.cancel();
