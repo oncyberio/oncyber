@@ -134,3 +134,11 @@ describe("static file caching", () => {
         expect(cacheControl(path)).toBeUndefined();
     });
 });
+
+test("sandboxed games can fetch the public Regulars without credentials", async () => {
+    const headers = await loadConfig({}).headers();
+    expect(headers).toContainEqual({
+        source: "/models/regulars/:path*",
+        headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+    });
+});

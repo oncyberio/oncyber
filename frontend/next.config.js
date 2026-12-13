@@ -402,6 +402,13 @@ const nextConfig = {
         for (const source of STATIC_IMMUTABLE_SOURCES)
             headers.push({ source, headers: STATIC_IMMUTABLE });
 
+        // Games fetch these public avatars from opaque-origin frames.
+        // Leave profile and upload routes under their own access policies.
+        headers.push({
+            source: "/models/regulars/:path*",
+            headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+        });
+
         return headers;
     },
     async redirects() {
