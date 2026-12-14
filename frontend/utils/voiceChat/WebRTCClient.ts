@@ -92,6 +92,12 @@ export class WebRTCClient {
     ready: Promise<unknown>;
 
     private _rtcConfig: RTCConfiguration = RTC_CONFIG;
+    private _turnBase?: string;
+    // Per presence, so recycling a failed PC cannot reset its retry budget.
+    private _micAttempts = new WeakMap<
+        PeerState,
+        { since: number; tries: number }
+    >();
 
     private _peers: Record<string, PeerState> = Object.create(null);
     private _generation = 0;
@@ -153,6 +159,7 @@ export class WebRTCClient {
         this.state = "connected";
         this.userId = opts.userId;
         this.transport = opts.transport;
+        this._turnBase = opts.turnBaseUrl;
         const generation = ++this._generation;
         const transport = opts.transport;
         const current = () =>
@@ -252,7 +259,7 @@ export class WebRTCClient {
                         await this._onOffer(from, payload.offer);
                         break;
                     case "answer":
-                        await this._onAnswer(from, payload.answer);
+                        await this._onAnswer(from, payload.answer, payload.map);
                         break;
                     case "candidate":
                         await this._onCandidate(from, payload.candidate);
@@ -572,6 +579,92 @@ export class WebRTCClient {
         }
     }
 
+    /**
+     * Room voice calls this only while a live mic is enabled. No polling of
+     * SDP or audio stats. A dropped initial offer can leave ICE in "new"
+     * indefinitely, so the browser's "failed" handler alone is insufficient.
+     */
+    async checkMicrophone(reenabled = false, now = Date.now()) {
+        const generation = this._generation;
+        const stalled: PeerState[] = [];
+        let failed = false;
+        for (const peer of Object.values(this._peers)) {
+            const pc = peer.pc;
+            if (
+                !pc ||
+                !this._shouldSendMicTo(peer.user.uid) ||
+                !peer.micSender?.track?.enabled
+            )
+                continue;
+            if (
+                (pc.iceConnectionState === "connected" ||
+                    pc.iceConnectionState === "completed") &&
+                pc.signalingState === "stable" &&
+                pc.connectionState !== "failed"
+            ) {
+                this._micAttempts.delete(peer);
+                continue;
+            }
+            const attempt = this._micAttempts.get(peer) ?? {
+                since: now,
+                tries: 0,
+            };
+            this._micAttempts.set(peer, attempt);
+            // Give one end time to repair the pair before the other retries.
+            const wait = 5000 + (this._isPolite(peer.user.uid) ? 2000 : 0);
+            if (reenabled && now - attempt.since >= 1000) attempt.tries = 0;
+            else if (now - attempt.since < wait * (1 + attempt.tries)) continue;
+            if (attempt.tries >= 2) {
+                failed = true;
+                continue;
+            }
+            attempt.since = now;
+            attempt.tries++;
+            stalled.push(peer);
+        }
+        if (!stalled.length) return failed ? "failed" : "ok";
+        // An initial credential request can time out during world loading.
+        // Cache hits reuse the region's unexpired relay configuration.
+        const turn = await getTurnIceServers(5000, this._turnBase);
+        if (generation !== this._generation) return "ok";
+        if (turn.length)
+            this._rtcConfig = {
+                ...RTC_CONFIG,
+                iceServers: [...RTC_CONFIG.iceServers, ...turn],
+            };
+        for (const peer of stalled) {
+            const pc = peer.pc;
+            const uid = peer.user.uid;
+            if (
+                !pc ||
+                !this._isCurrentPeer(peer, pc) ||
+                !this._shouldSendMicTo(uid) ||
+                !peer.micSender?.track?.enabled
+            )
+                continue;
+            if (pc.signalingState !== "stable") {
+                // An ICE restart cannot replace an unanswered offer.
+                this._recoverPeer(uid);
+            } else if (
+                (pc.iceConnectionState !== "connected" &&
+                    pc.iceConnectionState !== "completed") ||
+                pc.connectionState === "failed"
+            ) {
+                try {
+                    if (turn.length)
+                        pc.setConfiguration({
+                            ...this._rtcConfig,
+                            iceTransportPolicy: "relay",
+                        });
+                    pc.restartIce();
+                } catch {
+                    this._recoverPeer(uid);
+                }
+            }
+        }
+        return "retrying";
+    }
+
     private _applyRemoteMap(peer: PeerState, map: Record<string, string>) {
         if (!map || typeof map !== "object" || Array.isArray(map)) return;
         peer.remoteStreams = Object.create(null);
@@ -674,11 +767,12 @@ export class WebRTCClient {
             this._sendSignal(from, {
                 kind: "answer",
                 answer: pc.localDescription,
+                map: { ...this._streamMap },
             });
 
             if (created) {
-                // Our streams go out in a follow-up offer that carries the
-                // stream map — tracks riding an answer would be unlabeled.
+                // Keep the follow-up offer for older clients that read
+                // stream labels only from offers.
                 this._syncUserStream(pc, from);
             }
         } catch (err) {
@@ -689,7 +783,7 @@ export class WebRTCClient {
         }
     };
 
-    private _onAnswer = async (from, data) => {
+    private _onAnswer = async (from, data, map?: Record<string, string>) => {
         const peer = this._peers[from];
         const pc = peer?.pc;
         if (!pc) return;
@@ -703,6 +797,9 @@ export class WebRTCClient {
                 return;
             }
 
+            // A replacement PC may receive a track in this answer before
+            // the other side has any reason to send a fresh offer.
+            if (map) this._applyRemoteMap(peer, map);
             const munged = {
                 type: data.type,
                 sdp: this._safeMunge(pc, from, data.sdp),

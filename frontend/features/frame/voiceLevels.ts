@@ -5,12 +5,13 @@ type Meter = {
     track: MediaStreamTrack | undefined;
     source: MediaStreamAudioSourceNode;
     analyser: AnalyserNode;
+    output?: GainNode;
 };
 
 /**
  * How loud each voice stream is, on the 0..1 scale spaces use (0.5 is
- * -50 dB; see utils/voiceChat/levels.ts). Analysis only: nothing here is
- * connected to the speakers. Without Web Audio every level reads 0.
+ * -50 dB; see utils/voiceChat/levels.ts). Analysis by default. The room
+ * may route a remote stream through the unlocked context if play() fails.
  */
 export class VoiceLevels {
     private context: AudioContext | null = null;
@@ -26,16 +27,14 @@ export class VoiceLevels {
         if (current) {
             try {
                 current.source.disconnect();
+                current.output?.disconnect();
             } catch {}
             this.meters.delete(id);
         }
         if (!stream || !track) return;
         try {
-            const Context: typeof AudioContext =
-                globalThis.AudioContext ||
-                (globalThis as any).webkitAudioContext;
-            if (!Context) return;
-            this.context ||= new Context();
+            this.prepare();
+            if (!this.context) return;
             const analyser = this.context.createAnalyser();
             analyser.fftSize = 1024;
             const source = this.context.createMediaStreamSource(stream);
@@ -46,8 +45,43 @@ export class VoiceLevels {
         }
     }
 
+    private prepare() {
+        if (this.context) return;
+        try {
+            const Context: typeof AudioContext =
+                globalThis.AudioContext ||
+                (globalThis as any).webkitAudioContext;
+            if (!Context) return;
+            this.context ||= new Context();
+        } catch {
+            // Metering is optional.
+        }
+    }
+
+    /** Only for incoming audio elements the browser refused to start. */
+    playRemote(id: string, volume: number) {
+        const meter = this.meters.get(id);
+        if (!meter || this.context?.state !== "running") return false;
+        if (!meter.output) {
+            const output = this.context.createGain();
+            output.gain.value = volume;
+            meter.source.connect(output);
+            output.connect(this.context.destination);
+            meter.output = output;
+        }
+        return true;
+    }
+
+    remoteVolume(id: string, volume: number) {
+        const output = this.meters.get(id)?.output;
+        if (!output) return false;
+        output.gain.value = volume;
+        return true;
+    }
+
     /** A browser may hold the context until the visitor's first gesture. */
-    resume() {
+    resume(gesture = false) {
+        if (gesture) this.prepare();
         if (this.context?.state === "suspended")
             void this.context.resume().catch(() => {});
     }
@@ -84,6 +118,7 @@ export class VoiceLevels {
         this.meters.forEach((meter) => {
             try {
                 meter.source.disconnect();
+                meter.output?.disconnect();
             } catch {}
         });
         this.meters.clear();

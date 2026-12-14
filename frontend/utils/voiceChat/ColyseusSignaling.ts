@@ -4,6 +4,8 @@ export interface SignalPayload {
     kind: "offer" | "answer" | "candidate";
     offer?: { offer: RTCSessionDescriptionInit; map: Record<string, string> };
     answer?: RTCSessionDescriptionInit;
+    /** An existing track can arrive in a recovery answer. */
+    map?: Record<string, string>;
     candidate?: RTCIceCandidateInit;
 }
 

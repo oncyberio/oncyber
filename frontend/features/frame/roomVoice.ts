@@ -5,6 +5,11 @@ import type { WebRTCClient } from "@utils/voiceChat/WebRTCClient";
 import { VoiceLevels } from "./voiceLevels";
 import { TalkingMeter } from "./gameTalking";
 
+const PLAYBACK = "Tap or press a key to hear nearby visitors.";
+const RETRYING = "Reconnecting voice…";
+const FAILED = "Voice couldn’t connect. Mute and unmute to retry.";
+const DEVICE = "Microphone disconnected. Tap the mic to reconnect.";
+
 export type VoiceState = "off" | "connecting" | "live" | "muted";
 
 /**
@@ -25,6 +30,9 @@ export class RoomVoice {
     private microphone: MediaStream | null = null;
     private audio = new Map<string, HTMLAudioElement>();
     private listening: Promise<void> | null = null;
+    private reconnect: ReturnType<typeof setInterval> | undefined;
+    private checking = false;
+    private blocked = new Set<HTMLAudioElement>();
 
     constructor(
         private room: Room,
@@ -46,13 +54,16 @@ export class RoomVoice {
     /** Applies the volume rule to everyone heard now. */
     updateVolumes() {
         this.audio.forEach((audio, id) => {
-            audio.volume = this.options.volume(id);
+            const volume = this.options.volume(id);
+            if (!this.levels.remoteVolume(id, volume)) audio.volume = volume;
         });
     }
 
     private removeAudio(id: string) {
         const audio = this.audio.get(id);
         if (!audio) return;
+        this.blocked.delete(audio);
+        this.playbackListeners();
         audio.pause();
         audio.srcObject = null;
         this.audio.delete(id);
@@ -79,20 +90,20 @@ export class RoomVoice {
             if (this.closed || channel !== "mic") return;
             this.removeAudio(user.uid);
             const audio = new Audio();
-            audio.autoplay = true;
+            // Explicit play() below owns playback and the blocked path.
+            audio.autoplay = false;
             audio.srcObject = stream;
             this.audio.set(user.uid, audio);
             this.levels.set(user.uid, stream);
             this.talking.watch(user.uid, stream);
             this.updateVolumes();
             this.options.onPublished?.(user.uid, true);
-            void audio.play().catch(() => {
-                this.update({
-                    error: "Tap the microphone to enable audio playback.",
-                });
-            });
+            this.play(user.uid, audio);
         });
-        voice.on("user-unpublished", (user) => this.removeAudio(user.uid));
+        voice.on("user-unpublished", (user, stream) => {
+            if (this.audio.get(user.uid)?.srcObject === stream)
+                this.removeAudio(user.uid);
+        });
         voice.on("user-left", (user) => this.removeAudio(user.uid));
         this.signaling = new ColyseusSignaling(this.room);
         await voice.init({
@@ -103,14 +114,107 @@ export class RoomVoice {
         voice.setRole("host");
     };
 
+    private play(id: string, audio: HTMLAudioElement) {
+        void audio
+            .play()
+            .then(() => {
+                if (this.closed || this.audio.get(id) !== audio) return;
+                this.blocked.delete(audio);
+                this.playbackListeners();
+            })
+            .catch(() => {
+                if (this.closed || this.audio.get(id) !== audio) return;
+                // The user may have enabled voice before negotiation finished.
+                // The context was unlocked by that tap. Never route the local
+                // capture back to the listener or play through both paths.
+                if (
+                    audio.paused &&
+                    id !== this.room.sessionId &&
+                    this.levels.playRemote(id, this.options.volume(id))
+                ) {
+                    audio.muted = true;
+                    this.blocked.delete(audio);
+                    this.playbackListeners();
+                    return;
+                }
+                this.blocked.add(audio);
+                this.playbackListeners();
+                this.update({ error: PLAYBACK });
+            });
+    }
+
+    // A listener should not need to grant mic access to unlock playback.
+    private resumePlayback = () => {
+        this.levels.resume(true);
+        for (const [id, audio] of this.audio) {
+            if (audio.muted) continue;
+            if (this.blocked.has(audio) || audio.paused) this.play(id, audio);
+        }
+    };
+
+    private playbackListeners() {
+        for (const event of ["pointerdown", "keydown", "touchend"]) {
+            if (!this.closed && this.blocked.size)
+                window.addEventListener(event, this.resumePlayback, true);
+            else window.removeEventListener(event, this.resumePlayback, true);
+        }
+        if (!this.blocked.size && this.error === PLAYBACK)
+            this.update({ error: "" });
+    }
+
+    private stopChecking() {
+        clearInterval(this.reconnect);
+        this.reconnect = undefined;
+    }
+
+    private async check(reenabled = false) {
+        if (
+            this.checking ||
+            this.closed ||
+            this.state !== "live" ||
+            !this.voice
+        )
+            return;
+        this.checking = true;
+        try {
+            const result = await this.voice.checkMicrophone(reenabled);
+            if (this.closed || this.state !== "live") return;
+            if (result === "failed") this.update({ error: FAILED });
+            else if (result === "retrying") this.update({ error: RETRYING });
+            else if (this.error === RETRYING || this.error === FAILED)
+                this.update({ error: "" });
+        } finally {
+            this.checking = false;
+        }
+    }
+
+    private lostInput = () => {
+        if (
+            this.closed ||
+            this.microphone?.getAudioTracks()[0]?.readyState !== "ended"
+        )
+            return;
+        this.stopChecking();
+        this.levels.set(this.room.sessionId, null);
+        this.update({ state: "muted", error: DEVICE });
+    };
+
     /** Microphone on, or muted when it is on. */
     toggle = async () => {
-        if (this.closed) return;
-        if (this.state === "live") {
+        if (this.closed || this.state === "connecting") return;
+        this.resumePlayback();
+        if (
+            this.state === "live" &&
+            this.microphone?.getAudioTracks()[0]?.readyState === "live"
+        ) {
+            this.stopChecking();
             this.microphone
                 ?.getTracks()
                 .forEach((track) => (track.enabled = false));
-            this.update({ state: "muted" });
+            this.update({
+                state: "muted",
+                error: this.blocked.size ? PLAYBACK : "",
+            });
             return;
         }
         this.update({ state: "connecting", error: "" });
@@ -121,7 +225,13 @@ export class RoomVoice {
                 );
             await this.listen();
             if (this.closed || !this.voice) return;
-            if (!this.microphone) {
+            const reenabled = !!this.microphone;
+            const previous = this.microphone?.getAudioTracks()[0];
+            if (
+                !previous ||
+                previous.readyState === "ended" ||
+                previous.muted
+            ) {
                 const stream = await navigator.mediaDevices.getUserMedia({
                     audio: {
                         echoCancellation: true,
@@ -134,16 +244,33 @@ export class RoomVoice {
                     stream.getTracks().forEach((track) => track.stop());
                     return;
                 }
-                this.microphone = stream;
-                this.levels.set(this.room.sessionId, stream);
-                this.voice.publish(stream, "mic");
+                const track = stream.getAudioTracks()[0];
+                if (!track || track.readyState === "ended") {
+                    stream.getTracks().forEach((t) => t.stop());
+                    throw new Error("No live input");
+                }
+                if (this.microphone) {
+                    // Preserve the negotiated sender and the remote audio element.
+                    await this.voice.replaceLocalTrack(this.microphone, track);
+                    if (this.closed) return;
+                } else {
+                    this.microphone = stream;
+                    this.voice.publish(stream, "mic");
+                }
+                track.addEventListener("ended", this.lostInput, { once: true });
+                this.levels.set(this.room.sessionId, this.microphone);
             }
             this.microphone
                 .getTracks()
                 .forEach((track) => (track.enabled = true));
-            this.audio.forEach((audio) => void audio.play().catch(() => {}));
             this.levels.resume();
-            this.update({ state: "live", error: "" });
+            this.update({
+                state: "live",
+                error: this.blocked.size ? PLAYBACK : "",
+            });
+            this.stopChecking();
+            void this.check(reenabled);
+            this.reconnect = setInterval(() => void this.check(), 1000);
         } catch (error) {
             if (this.closed) return;
             this.update({
@@ -169,6 +296,9 @@ export class RoomVoice {
     /** The room is gone, or the page is leaving it. */
     close() {
         this.closed = true;
+        this.stopChecking();
+        this.blocked.clear();
+        this.playbackListeners();
         this.microphone?.getTracks().forEach((track) => track.stop());
         this.microphone = null;
         Array.from(this.audio.keys()).forEach((id) => this.removeAudio(id));
