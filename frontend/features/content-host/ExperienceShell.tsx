@@ -427,13 +427,13 @@ export default function ExperienceShell({
                                         {action.label.slice(0, 1)}
                                     </span>
                                 )}
+                                {action.micStatus && (
+                                    <span
+                                        aria-hidden="true"
+                                        data-mic-status={action.micStatus}
+                                    />
+                                )}
                             </button>
-                            {action.micStatus && (
-                                <span
-                                    aria-hidden="true"
-                                    data-mic-status={action.micStatus}
-                                />
-                            )}
                             {action.badge != null && (
                                 <span
                                     className="experience-badge"
@@ -749,7 +749,10 @@ const Shell = styled.div`
         opacity: 0;
         visibility: hidden;
     }
-    .experience-dock-item > [data-mic-status] {
+    [data-experience-action="voice"] > button {
+        position: relative;
+    }
+    .experience-dock-item > button > [data-mic-status] {
         position: absolute;
         right: 0;
         bottom: 0;
@@ -761,10 +764,10 @@ const Shell = styled.div`
         background: ${lobbyTokens.color.micOff};
         pointer-events: none;
     }
-    .experience-dock-item > [data-mic-status="live"] {
+    .experience-dock-item > button > [data-mic-status="live"] {
         background: ${lobbyTokens.color.micOn};
     }
-    .experience-dock-item > [data-mic-status="pending"] {
+    .experience-dock-item > button > [data-mic-status="pending"] {
         background: ${lobbyTokens.color.micPending};
     }
     /* The lobby's count: a live dot and the number, under the button's

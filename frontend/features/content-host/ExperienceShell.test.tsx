@@ -137,7 +137,7 @@ test("the microphone dot tracks voice without replacing its accessible button", 
                 },
             ],
         });
-        const dot = container.querySelector("[data-mic-status]");
+        const dot = button("Microphone").querySelector("[data-mic-status]");
         expect(dot?.getAttribute("data-mic-status")).toBe(micStatus);
         expect(dot?.getAttribute("aria-hidden")).toBe("true");
         expect(button("Microphone").getAttribute("aria-pressed")).toBe(
