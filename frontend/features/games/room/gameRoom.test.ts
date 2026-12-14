@@ -1,3 +1,4 @@
+import * as seats from "@utils/arena/join";
 import {
     GameRoom,
     MAX_PAGE_PEERS,
@@ -217,5 +218,85 @@ describe("nearest", () => {
     it("never goes past the page's most", () => {
         const many = Array.from({ length: 260 }, (_, i) => ({ id: `p${i}` }));
         expect(nearest(many, 1000, new Map())).toHaveLength(MAX_PAGE_PEERS);
+    });
+});
+
+describe("voice after a room socket interruption", () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+    });
+
+    function interrupted(rejoin = true) {
+        const { game, room } = connected({});
+        const track = { readyState: "live", enabled: false, stop: jest.fn() };
+        const voice = { holdInput: jest.fn(() => track), close: jest.fn() };
+        Object.assign(room, { id: "original" });
+        Object.assign(game, { voice });
+        (game as any).lost(rejoin);
+        return { game, voice, track };
+    }
+
+    it.each(["original", "different"])(
+        "checks the actual seat's room ID before restoring in %s",
+        async (id) => {
+            const { game, track } = interrupted();
+            const next = {
+                ...fakeRoom({}),
+                id,
+                onMessage: jest.fn(),
+                onLeave: jest.fn(),
+                leave: jest.fn(),
+            };
+            const voice = {
+                restoreInput: jest.fn(),
+                listen: jest.fn().mockResolvedValue(undefined),
+                close: jest.fn(),
+            };
+            jest.spyOn(seats, "requestSeat").mockResolvedValue({
+                reservation: {},
+            });
+            jest.spyOn(seats, "takeSeat").mockResolvedValue(next as any);
+            jest.spyOn(game as any, "voiceIn").mockReturnValue(voice);
+            await game.connect();
+            if (id === "original") {
+                expect(voice.restoreInput).toHaveBeenCalledWith(track);
+                expect(track.stop).not.toHaveBeenCalled();
+            } else {
+                expect(voice.restoreInput).not.toHaveBeenCalled();
+                expect(track.stop).toHaveBeenCalledTimes(1);
+                expect(game.state.voiceState).toBe("off");
+            }
+            await game.close();
+        }
+    );
+
+    it("disables the held input and permits cancel during the retry", async () => {
+        const { game, voice, track } = interrupted();
+        expect(voice.close).toHaveBeenCalled();
+        expect(game.state.voiceState).toBe("connecting");
+        await game.toggleVoice();
+        expect(track.stop).toHaveBeenCalledTimes(1);
+        expect(game.state.voiceState).toBe("off");
+        await game.close();
+        expect(jest.getTimerCount()).toBe(0);
+    });
+    it("drops the held input after 15s, on exit, and never keeps it on a replaced seat", async () => {
+        const { game, track } = interrupted();
+        jest.spyOn(game, "connect").mockResolvedValue();
+        jest.advanceTimersByTime(15001);
+        expect(track.stop).toHaveBeenCalledTimes(1);
+        expect(game.state.voiceState).toBe("off");
+        await game.close();
+        const exiting = interrupted();
+        await exiting.game.close();
+        expect(exiting.track.stop).toHaveBeenCalledTimes(1);
+        const replaced = interrupted(false);
+        expect(replaced.voice.holdInput).not.toHaveBeenCalled();
+        expect(replaced.game.state.voiceState).toBe("off");
+        await replaced.game.close();
     });
 });

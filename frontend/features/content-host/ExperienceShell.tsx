@@ -15,6 +15,7 @@ import ExperienceControlIcon, {
     experienceControlIconAsset,
 } from "@ui/components/ExperienceControlIcon";
 import { brandFoundation } from "@styles/brand";
+import { baseTokens, lobbyTokens } from "@styles/tokens";
 import { goToLobby, goToPreviousExperience } from "@utils/experienceNavigation";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
@@ -53,6 +54,7 @@ export interface ExperienceShellAction {
     /** Keep the dock item mounted while it animates out of view. */
     concealed?: boolean;
     badge?: number | string;
+    micStatus?: "live" | "off" | "pending";
     /**
      * A key (`KeyboardEvent.code`) that, with Cmd or Ctrl held, presses this
      * action. Only ever with the modifier: a key on its own is the world's.
@@ -426,6 +428,12 @@ export default function ExperienceShell({
                                     </span>
                                 )}
                             </button>
+                            {action.micStatus && (
+                                <span
+                                    aria-hidden="true"
+                                    data-mic-status={action.micStatus}
+                                />
+                            )}
                             {action.badge != null && (
                                 <span
                                     className="experience-badge"
@@ -740,6 +748,24 @@ const Shell = styled.div`
         animation: none;
         opacity: 0;
         visibility: hidden;
+    }
+    .experience-dock-item > [data-mic-status] {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        box-sizing: content-box;
+        border: 2px solid ${baseTokens.color.paperInk};
+        background: ${lobbyTokens.color.micOff};
+        pointer-events: none;
+    }
+    .experience-dock-item > [data-mic-status="live"] {
+        background: ${lobbyTokens.color.micOn};
+    }
+    .experience-dock-item > [data-mic-status="pending"] {
+        background: ${lobbyTokens.color.micPending};
     }
     /* The lobby's count: a live dot and the number, under the button's
        corner. */

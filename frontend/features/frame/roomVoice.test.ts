@@ -108,3 +108,28 @@ test("blocked playback can resume on a gesture without requesting the listener's
     window.dispatchEvent(new Event("keydown"));
     expect(audio.play).toHaveBeenCalledTimes(2);
 });
+
+test("only a live input can transfer, disabled, to a matching room", async () => {
+    const { room, capture } = setup();
+    const source = input(),
+        held = input();
+    const clone = jest.fn(() => held.track);
+    Object.assign(source.track, { clone });
+    capture.mockResolvedValue(source.stream);
+    expect(room.holdInput()).toBeNull();
+    await room.toggle();
+    await room.toggle();
+    expect(room.holdInput()).toBeNull();
+    await room.toggle();
+    source.track.muted = true;
+    expect(room.holdInput()).toBeNull();
+    source.track.muted = false;
+    expect(room.holdInput()).toBe(held.track);
+    expect(held.track.enabled).toBe(false);
+    expect(clone).toHaveBeenCalledTimes(1);
+    room.close();
+    expect(source.track.stop).toHaveBeenCalled();
+    expect(held.track.stop).not.toHaveBeenCalled();
+    room.restoreInput(held.track as any);
+    expect(held.track.stop).toHaveBeenCalled();
+});

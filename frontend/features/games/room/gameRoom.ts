@@ -112,6 +112,12 @@ export class GameRoom implements SocialRoom {
     /** Voice in the room the page is in now (./roomVoice). */
     private voice: RoomVoice | null = null;
     private room: Room | null = null;
+    private held: {
+        track: MediaStreamTrack;
+        roomId: string;
+        expires: number;
+        timer: ReturnType<typeof setTimeout>;
+    } | null = null;
     private relayHandler: GameRelayHandler | null = null;
     private relayAt = 0;
     private closed = false;
@@ -221,14 +227,31 @@ export class GameRoom implements SocialRoom {
             room.onLeave((code) => {
                 if (this.room === room) this.lost(reconnectAfterLeave(code));
             });
+            if (this.held && this.held.roomId !== room.id)
+                this.cancelResume();
             this.voice = this.voiceIn(room);
             this.attempts = 0;
             this.onRoom?.(room);
             this.sendPose();
             this.update({ status: "connected" });
-            void this.listen().catch((error) =>
-                console.warn("[game room] voice:", error)
-            );
+            void this.listen()
+                .then(() => {
+                    if (this.closed || this.room !== room || !this.held) return;
+                    if (
+                        Date.now() >= this.held.expires ||
+                        this.held.track.readyState !== "live" ||
+                        this.held.track.muted
+                    )
+                        return this.cancelResume();
+                    const { track, timer } = this.held;
+                    this.held = null;
+                    clearTimeout(timer);
+                    this.voice.restoreInput(track);
+                })
+                .catch((error) => {
+                    if (this.room === room) this.cancelResume();
+                    console.warn("[game room] voice:", error);
+                });
         } catch (error) {
             console.warn("[game room] room:", error);
             // A first join that fails stays failed; a rejoin keeps trying.
@@ -237,9 +260,28 @@ export class GameRoom implements SocialRoom {
         }
     }
 
+    private cancelResume() {
+        if (!this.held) return;
+        clearTimeout(this.held.timer);
+        this.held.track.stop();
+        this.held = null;
+        if (!this.closed) this.update({ voiceState: "off", voiceError: "" });
+    }
+
     /** The connection dropped: tear down voice and join again shortly. */
     private lost(rejoin: boolean) {
         if (this.closed) return;
+        if (!rejoin) this.cancelResume();
+        else if (!this.held && this.room?.id) {
+            const track = this.voice?.holdInput();
+            if (track)
+                this.held = {
+                    track,
+                    roomId: this.room.id,
+                    expires: Date.now() + 15_000,
+                    timer: setTimeout(() => this.cancelResume(), 15_000),
+                };
+        }
         this.room = null;
         this.onRoom?.(null);
         this.voice?.close();
@@ -251,7 +293,8 @@ export class GameRoom implements SocialRoom {
             players: 0,
             contacts: [],
             status: rejoin ? "connecting" : "error",
-            voiceState: "off",
+            voiceState: this.held ? "connecting" : "off",
+            voiceError: this.held ? "Reconnecting voice…" : "",
         });
         if (!rejoin) return;
         const delay =
@@ -449,10 +492,14 @@ export class GameRoom implements SocialRoom {
     /** Join the voice mesh without a microphone, so you hear people nearby. */
     listen = () => this.voice?.listen() ?? Promise.resolve();
     /** Microphone on, or muted when it is on. */
-    toggleVoice = async () => this.voice?.toggle();
+    toggleVoice = async () => {
+        if (this.held) return this.cancelResume();
+        return this.voice?.toggle();
+    };
 
     async close() {
         this.closed = true;
+        this.cancelResume();
         if (this.retry) clearTimeout(this.retry);
         this.voice?.close();
         this.voice = null;

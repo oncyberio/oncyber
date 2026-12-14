@@ -64,6 +64,7 @@ export class RoomVoice {
         if (!audio) return;
         this.blocked.delete(audio);
         this.playbackListeners();
+        audio.onpause = null;
         audio.pause();
         audio.srcObject = null;
         this.audio.delete(id);
@@ -94,6 +95,19 @@ export class RoomVoice {
             audio.autoplay = false;
             audio.srcObject = stream;
             this.audio.set(user.uid, audio);
+            // Browser interruptions may pause an established call without
+            // changing the ICE state. Resume only a still-current remote stream.
+            audio.onpause = () => {
+                if (
+                    !this.closed &&
+                    !audio.muted &&
+                    audio.paused &&
+                    stream.active &&
+                    this.audio.get(user.uid) === audio &&
+                    !this.blocked.has(audio)
+                )
+                    this.play(user.uid, audio);
+            };
             this.levels.set(user.uid, stream);
             this.talking.watch(user.uid, stream);
             this.updateVolumes();
@@ -260,17 +274,7 @@ export class RoomVoice {
                 track.addEventListener("ended", this.lostInput, { once: true });
                 this.levels.set(this.room.sessionId, this.microphone);
             }
-            this.microphone
-                .getTracks()
-                .forEach((track) => (track.enabled = true));
-            this.levels.resume();
-            this.update({
-                state: "live",
-                error: this.blocked.size ? PLAYBACK : "",
-            });
-            this.stopChecking();
-            void this.check(reenabled);
-            this.reconnect = setInterval(() => void this.check(), 1000);
+            this.enableInput(reenabled);
         } catch (error) {
             if (this.closed) return;
             this.update({
@@ -282,6 +286,64 @@ export class RoomVoice {
             });
         }
     };
+
+    private enableInput(reenabled: boolean) {
+        this.microphone
+            .getAudioTracks()
+            .forEach((track) => (track.enabled = true));
+        this.levels.resume();
+        this.update({
+            state: "live",
+            error: this.blocked.size ? PLAYBACK : "",
+        });
+        this.stopChecking();
+        void this.check(reenabled);
+        this.reconnect = setInterval(() => void this.check(), 1000);
+    }
+
+    /** Keep only a disabled copy of a live input while the socket rejoins. */
+    holdInput() {
+        const input = this.microphone?.getAudioTracks()[0];
+        if (
+            this.closed ||
+            this.state !== "live" ||
+            !input?.enabled ||
+            input.muted ||
+            input.readyState !== "live"
+        )
+            return null;
+        try {
+            const held = input.clone();
+            held.enabled = false;
+            return held;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Called after listen(), for the very same room. No new permission or device. */
+    restoreInput(track: MediaStreamTrack) {
+        if (
+            this.closed ||
+            !this.voice ||
+            this.state !== "off" ||
+            track.readyState !== "live" ||
+            track.muted
+        ) {
+            track.stop();
+            return;
+        }
+        try {
+            this.microphone = new MediaStream([track]);
+            this.voice.publish(this.microphone, "mic");
+            track.addEventListener("ended", this.lostInput, { once: true });
+            this.levels.set(this.room.sessionId, this.microphone);
+            this.enableInput(false);
+        } catch {
+            track.stop();
+            this.update({ state: "muted", error: DEVICE });
+        }
+    }
 
     /** Whose microphones are on, the visitor's own aside. */
     published() {

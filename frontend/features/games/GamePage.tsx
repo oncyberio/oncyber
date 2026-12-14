@@ -728,6 +728,14 @@ export default function GamePage({
 
     const voiceLive = roomState?.voiceState === "live";
     const connected = roomState?.status === "connected";
+    const voiceConnecting = roomState?.voiceState === "connecting";
+    const canCancel = voiceConnecting && !!roomState?.voiceError;
+    const micStatus =
+        voiceConnecting || (voiceLive && !!roomState?.voiceError)
+            ? ("pending" as const)
+            : voiceLive
+            ? ("live" as const)
+            : ("off" as const);
     const backToGame = () => frame.current?.focus();
     // On a phone the chat is a dock button already (ExperienceShell).
     const phone = useMediaQuery(nativePhoneControlsQuery);
@@ -770,9 +778,12 @@ export default function GamePage({
             ? [
                   {
                       id: "voice",
-                      label: voiceLive
+                      micStatus,
+                      label: canCancel
+                          ? "Cancel microphone reconnect"
+                          : voiceLive
                           ? "Mute microphone"
-                          : roomState?.voiceState === "connecting"
+                          : voiceConnecting
                           ? "Connecting voice…"
                           : "Enable microphone",
                       icon: voiceLive ? "mic" : "mic-off",
@@ -780,8 +791,7 @@ export default function GamePage({
                       shortcut: "KeyM",
                       disabled:
                           !room ||
-                          !connected ||
-                          roomState?.voiceState === "connecting",
+                          (!canCancel && (!connected || voiceConnecting)),
                       onClick: () => {
                           void room?.toggleVoice();
                           backToGame();

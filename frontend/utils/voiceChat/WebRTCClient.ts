@@ -588,6 +588,7 @@ export class WebRTCClient {
         const generation = this._generation;
         const stalled: PeerState[] = [];
         let failed = false;
+        let recovering = false;
         for (const peer of Object.values(this._peers)) {
             const pc = peer.pc;
             if (
@@ -600,7 +601,9 @@ export class WebRTCClient {
                 (pc.iceConnectionState === "connected" ||
                     pc.iceConnectionState === "completed") &&
                 pc.signalingState === "stable" &&
-                pc.connectionState !== "failed"
+                pc.connectionState !== "failed" &&
+                pc.connectionState !== "disconnected" &&
+                pc.connectionState !== "closed"
             ) {
                 this._micAttempts.delete(peer);
                 continue;
@@ -610,6 +613,13 @@ export class WebRTCClient {
                 tries: 0,
             };
             this._micAttempts.set(peer, attempt);
+            if (
+                attempt.tries ||
+                now - attempt.since >= 1500 ||
+                pc.connectionState === "disconnected" ||
+                pc.iceConnectionState === "disconnected"
+            )
+                recovering = true;
             // Give one end time to repair the pair before the other retries.
             const wait = 5000 + (this._isPolite(peer.user.uid) ? 2000 : 0);
             if (reenabled && now - attempt.since >= 1000) attempt.tries = 0;
@@ -622,7 +632,8 @@ export class WebRTCClient {
             attempt.tries++;
             stalled.push(peer);
         }
-        if (!stalled.length) return failed ? "failed" : "ok";
+        if (!stalled.length)
+            return failed ? "failed" : recovering ? "retrying" : "ok";
         // An initial credential request can time out during world loading.
         // Cache hits reuse the region's unexpired relay configuration.
         const turn = await getTurnIceServers(5000, this._turnBase);
@@ -642,13 +653,17 @@ export class WebRTCClient {
                 !peer.micSender?.track?.enabled
             )
                 continue;
-            if (pc.signalingState !== "stable") {
+            if (
+                pc.signalingState !== "stable" ||
+                pc.connectionState === "closed"
+            ) {
                 // An ICE restart cannot replace an unanswered offer.
                 this._recoverPeer(uid);
             } else if (
                 (pc.iceConnectionState !== "connected" &&
                     pc.iceConnectionState !== "completed") ||
-                pc.connectionState === "failed"
+                pc.connectionState === "failed" ||
+                pc.connectionState === "disconnected"
             ) {
                 try {
                     if (turn.length)

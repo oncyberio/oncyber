@@ -167,6 +167,24 @@ describe("WebRTCClient", () => {
         expect(count()).toBe(4);
     });
 
+    test("a dropped transport on an established mic stays pending until recovered", async () => {
+        await connect(client, "z", ["a"]);
+        client.publish(micStream().stream as any, "mic");
+        await flush();
+        const pc = (client as any)._peers.a.pc;
+        pc.signalingState = "stable";
+        pc.iceConnectionState = "connected";
+        pc.connectionState = "connected";
+        expect(await client.checkMicrophone(false, 1)).toBe("ok");
+        pc.connectionState = "disconnected";
+        expect(await client.checkMicrophone(false, 100)).toBe("retrying");
+        expect(await client.checkMicrophone(false, 5100)).toBe("retrying");
+        expect(pc.restartIce).toHaveBeenCalledTimes(1);
+        expect(await client.checkMicrophone(false, 6200)).toBe("retrying");
+        pc.connectionState = "connected";
+        expect(await client.checkMicrophone(false, 6300)).toBe("ok");
+    });
+
     test("a mic sent on a recovery answer is identified before the track arrives", async () => {
         const t = await connect(client, "z", ["a"]);
         const mic = micStream();

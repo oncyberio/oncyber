@@ -124,6 +124,28 @@ test("exposes only supplied runtime actions and preserves disabled/active state"
     expect(exit).toHaveBeenCalledTimes(1);
 });
 
+test("the microphone dot tracks voice without replacing its accessible button", () => {
+    for (const micStatus of ["off", "pending", "live"] as const) {
+        render({
+            actions: [
+                {
+                    id: "voice",
+                    label: "Microphone",
+                    micStatus,
+                    active: micStatus === "live",
+                    onClick() {},
+                },
+            ],
+        });
+        const dot = container.querySelector("[data-mic-status]");
+        expect(dot?.getAttribute("data-mic-status")).toBe(micStatus);
+        expect(dot?.getAttribute("aria-hidden")).toBe("true");
+        expect(button("Microphone").getAttribute("aria-pressed")).toBe(
+            String(micStatus === "live")
+        );
+    }
+});
+
 test("the connection line sits under the title, in the lobby's words", () => {
     const title = () => container.querySelector(".experience-title");
     render();
