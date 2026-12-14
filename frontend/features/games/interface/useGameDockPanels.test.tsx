@@ -48,10 +48,10 @@ test("the dock gains Search worlds and More, as in a space", () => {
     expect(
         container.querySelector('[data-testid="search"][data-active]')
     ).not.toBeNull();
-    // A panel over the game pauses it, as the page's menu does.
-    expect(gamePauseHeld()).toBe(true);
+    expect(gamePauseHeld()).toBe(false);
     act(() => dock.actions[1].onClick());
     expect(dock.panel).toBe("more");
+    expect(gamePauseHeld()).toBe(false);
     expect(dock.actions[1].label).toBe("Close More");
     expect(container.textContent).toContain("Copy link");
     const hide = container.querySelector<HTMLButtonElement>(
@@ -69,7 +69,7 @@ test("More has no chat row where the game has no chat", () => {
     expect(container.textContent).not.toContain("Hide chat");
 });
 
-test("the game's group leaves page rows intact and sends the choice after resume", () => {
+test("the game's group leaves page rows intact and sends the choice after closing", () => {
     const select = jest.fn(() => expect(gamePauseHeld()).toBe(false));
     const closed = jest.fn();
     const credits = jest.fn();
@@ -114,4 +114,44 @@ test("the game's group leaves page rows intact and sends the choice after resume
     expect(dock.panel).toBeNull();
     expect(credits).toHaveBeenCalledTimes(1);
     expect(select).toHaveBeenCalledTimes(1);
+});
+
+test("Users list follows the room while More stays open and the world keeps running", () => {
+    const self = { id: "me", name: "Rayan", avatar: "" };
+    const peer = {
+        id: "friend",
+        name: "Ada",
+        avatar: "https://example.org/a.png",
+    };
+    function Room({ alone = false }) {
+        dock = useGameDockPanels({
+            users: {
+                self,
+                status: "connected",
+                contacts: alone ? [] : [peer],
+                talking: alone ? [] : [peer.id],
+            },
+        });
+        return dock.node;
+    }
+    act(() => root.render(<Room />));
+    act(() => dock.actions[1].onClick());
+    const users = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Users list"]'
+    );
+    expect(users.getAttribute("aria-expanded")).toBe("false");
+    act(() => users.click());
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+    expect(
+        container.querySelector('[aria-label="Speaking"]').closest("li")
+            .textContent
+    ).toContain("Ada");
+    expect(gamePauseHeld()).toBe(false);
+    act(() => root.render(<Room alone />));
+    expect(container.querySelectorAll("li")).toHaveLength(1);
+    expect(container.querySelector("li").textContent).toContain("Rayan");
+    expect(container.querySelector('[aria-label="Speaking"]')).toBeNull();
+    act(() => users.click());
+    expect(container.querySelector("ul")).toBeNull();
+    expect(dock.panel).toBe("more");
 });

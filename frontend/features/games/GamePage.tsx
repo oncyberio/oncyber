@@ -21,7 +21,7 @@ import {
 import { accountIdentity } from "../frame/accountIdentity";
 import { GameRoom, type GamePose, type GameRoomState } from "./room/gameRoom";
 import type { GameEntry } from "./catalog";
-import { useGameCredits } from "./interface/GameCredits";
+import { useGameCredits } from "./interface/GameCreditsPanel";
 import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
 import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
@@ -387,7 +387,11 @@ export default function GamePage({
                 focusFrame = 0;
                 if (disposed || failed || entryLifetime.signal.aborted) return;
                 // A page panel may already have taken focus after ready.
-                if (!gamePauseHeld()) frame.current?.focus();
+                if (
+                    !gamePauseHeld() &&
+                    document.activeElement === document.body
+                )
+                    frame.current?.focus();
                 sendEnter();
                 post("entered");
             });
@@ -714,6 +718,18 @@ export default function GamePage({
         onClose: backToGame,
     });
     const dockPanels = useGameDockPanels({
+        users: roomLabel
+            ? {
+                  status: roomState?.status ?? "connecting",
+                  self: {
+                      id: room?.sessionId ?? "",
+                      name: identity?.name || "Guest",
+                      avatar: identity?.pfp || "",
+                  },
+                  contacts: roomState?.contacts ?? [],
+                  talking: social.state?.talking ?? [],
+              }
+            : undefined,
         menu: {
             items: menuItems,
             select: (id) => postGame.current("menu-action", { id }),
@@ -912,6 +928,9 @@ export default function GamePage({
             {!error && (
                 <GameInputLayer
                     choosingAvatar={avatarPicker.isOpen}
+                    panelOpen={
+                        !!dockPanels.panel || !!credits.panel || media.prompting
+                    }
                     game={GAME}
                     frame={frame}
                     send={send.current}

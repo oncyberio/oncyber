@@ -3,13 +3,8 @@ import { fromFrame } from "../../frame/frameOrigin";
 import { readGameMessage } from "./gameContract";
 
 /**
- * Page menus pause the game under them. Anything the page opens over a
- * game (a menu, a dialog, a panel that takes the keyboard) holds a pause
- * while it is open:
- *
- *     useEffect(() => (open ? holdGamePause() : undefined), [open]);
- *
- * Dock panels hold the pause. The avatar picker only holds game input.
+ * Explicit game pauses only. Dock panels, credits, media prompts and the
+ * avatar picker hold input through GameInputLayer while the world runs.
  * `useGamePause` (mounted by GamePage) tells the game: `pause` with the
  * first hold, `resume` when the last one is released, both with
  * `{ reason: "menu" }`. A solo game pauses; a multiplayer match keeps

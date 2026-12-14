@@ -723,13 +723,18 @@ test("More opens the page's credits without reserving a floating chip", async ()
     expect(dialog.textContent).toContain("CC BY");
     expect(dialog.querySelector("a").href).toBe("https://example.org/forest");
     expect(document.activeElement).toBe(dialog.querySelector("button"));
-    expect(types()).toContain("oncyber:game:pause");
+    expect(types()).not.toContain("oncyber:game:pause");
+    expect(last("oncyber:game:input")).toMatchObject({
+        paused: true,
+        reason: "menu",
+    });
     await act(async () => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(host.querySelector("iframe"));
-    expect(types()).toContain("oncyber:game:resume");
+    expect(types()).not.toContain("oncyber:game:resume");
+    expect(last("oncyber:game:input")).toMatchObject({ paused: false });
 });
 
 test("a late direct ready clears the retry prompt and enters exactly once", async () => {

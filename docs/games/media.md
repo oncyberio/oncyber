@@ -95,8 +95,8 @@ button.onclick = () => media.ask({ face: { fps: 30 } });
 
 -   On the first ask of a visit, a panel over the game: "<Game> would like
     to use your camera", with Allow and Not now. For `face` alone it adds
-    that the picture stays on the page. The game is paused under
-    it. Later asks in the same visit go straight to the browser.
+    that the picture stays on the page. The panel holds game input while open.
+    Later asks in the same visit go straight to the browser.
 -   While anything is shared, a bar at the top says so, with Stop.
 -   It stops when the game asks, when the visitor stops, when the frame
     loads another document, and when the visitor leaves the page.

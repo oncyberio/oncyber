@@ -11,7 +11,7 @@ import {
 } from "@features/content-host/DockMorePanel";
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
-import { holdGamePause } from "../contract/gamePause";
+import { GameUsers, type GameRoster } from "./GameUsers";
 import { moveMenuFocus } from "./gameControls";
 import type { GameMenuItem } from "../contract/gameMenu";
 import { gamePickId } from "./staffPickCards";
@@ -21,9 +21,10 @@ export type GameDockPanel = "search" | "more" | null;
 /**
  * Search worlds and More on a game's dock, as a space has them
  * (NativeExperienceChrome): the same search panel, and a More menu with
- * what fits a game. Either one holds the game's pause while it is open.
+ * what fits a game. GameInputLayer holds controls while either is open.
  */
 export function useGameDockPanels({
+    users,
     chat,
     menu,
     onCredits,
@@ -32,6 +33,7 @@ export function useGameDockPanels({
 }: {
     /** The game, for a curator's "Add to staff picks" (the landing's feed). */
     gameId?: string;
+    users?: GameRoster;
     /** Show or hide the chat from More; left out where there is none. */
     chat?: { shown: boolean; setShown(shown: boolean): void };
     /** The game's own rows only. All other controls stay with the page. */
@@ -57,8 +59,7 @@ export function useGameDockPanels({
 
     const staffPick = useStaffPick(panel === "more" ? gameId : undefined);
 
-    useEffect(() => (panel ? holdGamePause() : undefined), [panel]);
-    // Send the action after the page releases More's pause and returns focus.
+    // Send the action after More closes and returns focus.
     useEffect(() => {
         if (panel || !selection.current) return;
         const id = selection.current;
@@ -176,6 +177,7 @@ export function useGameDockPanels({
                     </div>
                     <div className="more-panel-body" onKeyDown={moveMenuFocus}>
                         <div className="more-actions">
+                            {users && <GameUsers {...users} />}
                             {canFullscreen && (
                                 <DockMoreAction
                                     icon={fullscreen ? "minimize" : "maximize"}

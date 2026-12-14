@@ -4,7 +4,6 @@ import {
     loadGameCredits,
     type GameCredits as Credits,
 } from "./gameCredits";
-import { holdGamePause } from "../contract/gamePause";
 import { gameChrome } from "./gameChrome";
 import { ActionButton, GameDialog, GameLink, GameScrim } from "./gameControls";
 
@@ -57,12 +56,7 @@ export function useGameCredits({
             close();
         };
         window.addEventListener("keydown", onKey, true);
-        // A panel over the game holds the page's pause (gamePause.ts).
-        const resume = holdGamePause();
-        return () => {
-            window.removeEventListener("keydown", onKey, true);
-            resume();
-        };
+        return () => window.removeEventListener("keydown", onKey, true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 

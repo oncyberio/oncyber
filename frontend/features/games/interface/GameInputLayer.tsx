@@ -15,8 +15,10 @@ export default function GameInputLayer({
     fromGame,
     onChat,
     choosingAvatar,
+    panelOpen,
 }: {
     choosingAvatar?: boolean;
+    panelOpen?: boolean;
     game: string;
     frame: RefObject<HTMLIFrameElement>;
     send: (message: object) => void;
@@ -45,6 +47,12 @@ export default function GameInputLayer({
         host.hold("avatar");
         return () => host.release("avatar");
     }, [host, choosingAvatar]);
+
+    useEffect(() => {
+        if (!panelOpen) return;
+        host.hold("menu");
+        return () => host.release("menu");
+    }, [host, panelOpen]);
 
     intent.current = (next) => {
         if (next === "mute") {

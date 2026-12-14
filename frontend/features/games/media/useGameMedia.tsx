@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { GameEntry } from "../catalog";
 import { GAME_MESSAGE_PREFIX, readGameMessage } from "../contract/gameContract";
-import { holdGamePause } from "../contract/gamePause";
 import { CONTROLS_PLACEMENT } from "../contract/safeArea";
 import { GameControl, GameGlass } from "../interface/gameControls";
 import { gameChrome } from "../interface/gameChrome";
@@ -344,12 +343,10 @@ export function useGameMedia(options: {
         return () => frame.removeEventListener("load", loaded);
     });
 
-    // The panel holds the game's pause, as every panel over a game does.
+    // Return focus when the media prompt closes.
     useEffect(() => {
         if (!asking) return;
-        const resume = holdGamePause();
         return () => {
-            resume();
             latest.current.frame.current?.focus();
         };
     }, [asking]);
@@ -442,6 +439,7 @@ export function useGameMedia(options: {
         </GameGlass>
     ) : null;
     return {
+        prompting: !!asking,
         node: (
             <>
                 {panel}

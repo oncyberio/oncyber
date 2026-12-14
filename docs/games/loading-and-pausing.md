@@ -40,7 +40,7 @@ start while the host is busy and keeps trying to reach the host.
    paused game does not get one, and the visitor sees black (this is what
    showed on the handoff from the lobby).
 4. **A solo game pauses. A multiplayer match does not.** When the tab is
-   hidden or the page opens a menu over the game (and, for a game that
+   hidden or the page explicitly pauses the game (and, for a game that
    says so, while the visitor types in the page: see "One pause" below):
 
     - solo (alone, or against the computer): stop the clock and hold the
@@ -70,7 +70,7 @@ Three things can hold a game, and they end in one place, the game's
 | Reason   | Comes from                                                                                         |
 | -------- | -------------------------------------------------------------------------------------------------- |
 | `hidden` | The game's own document (`visibilitychange`), through `bindPausing`                                |
-| `menu`   | The page's `pause` / `resume` messages (open panels), through `bindPausing`                        |
+| `menu`   | The page's `pause` / `resume` messages (explicit pause), through `bindPausing`                        |
 | `input`  | The page's input pause while the visitor types ([keys-focus.md](keys-focus.md)); the game's choice |
 
 The page's input pause always stops the game's input. Whether it also
@@ -173,7 +173,7 @@ All are `oncyber:game:<kind>`, like the rest of the page bridge
 | game | `progress`         | `{ value, label }`      | 0..1 while preparing; never decreases; ten a second at most                  |
 | game | `first-frame`      | `{ ms, width, height }` | Once. A frame is drawn at this size; `ms` since the frame's document started |
 | game | `frame`            | `{ width, height }`     | Redrawn at a new size after a resize                                         |
-| page | `pause` / `resume` | `{ reason: "menu" }`    | The page opened or closed something over the game                            |
+| page | `pause` / `resume` | `{ reason: "menu" }`    | An explicit pause was requested or released                            |
 
 The tab's visibility is not a message: the game's own document gets
 `visibilitychange`.
@@ -190,11 +190,10 @@ The tab's visibility is not a message: the game's own document gets
     page still sends `enter` with the lobby's view, waits for
     `arrival-ready` and reveals the game on `entered`
     ([contract.md](contract.md), [avatar-kit.md](avatar-kit.md)).
--   Anything the page opens over a game holds a pause while it is open:
-    `useEffect(() => (open ? holdGamePause() : undefined), [open])`
-    (`gamePause.ts`). The avatar picker and dock panels do;
-    `GamePage` sends the `pause` and `resume` through its one sender, in
-    the form the game speaks.
+-   More, Search, Credits, the avatar picker and media prompts hold input
+    through `GameInputLayer`. Shared worlds should keep simulating and
+    rendering during input holds. Only an explicit `holdGamePause()` in
+    `gamePause.ts` sends the separate `pause` and `resume` messages.
 -   When a game is chosen in the lobby, `prepareGameDestination` loads its
     frame hidden (same sandbox, a guest identity, 320 x 180, no audio) and
     removes it at its first frame. It answers the game in the form it
