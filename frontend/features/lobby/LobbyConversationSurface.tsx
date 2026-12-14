@@ -2,6 +2,7 @@ import styled from "styled-components";
 import { lobbyTokens as lobby } from "@styles/tokens";
 import { conversationStyles } from "./conversationStyles";
 import {
+    keyboardLift,
     nativeChatBottom,
     nativePhoneControlsQuery,
     phoneDockButtonSize,
@@ -19,6 +20,7 @@ const LobbyConversationSurface = styled.div`
     color: #fff;
     font-family: var(--oc-font);
     font-size: 14px;
+    ${keyboardLift}
     &[data-hidden] {
         display: none;
     }
@@ -84,7 +86,7 @@ const LobbyConversationSurface = styled.div`
         max-width: calc(100% - 32px);
         bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
         .chat-composer {
-            height: 44px;
+            height: ${lobby.chat.phoneComposerHeight}px;
         }
         .chat-input-bar input {
             font-size: 16px;

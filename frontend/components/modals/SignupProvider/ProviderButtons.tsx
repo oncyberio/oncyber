@@ -52,6 +52,8 @@ const ProviderButtons: FunctionComponent<
         isDarkTheme?: boolean;
         hideHeader?: boolean;
         header?: React.ReactNode;
+        /** The line under the header of the sheet; the usual one when left out. */
+        lead?: React.ReactNode;
         hideLogo?: boolean;
         modalLayout?: boolean;
     }
@@ -74,6 +76,7 @@ const ProviderButtons: FunctionComponent<
     isDarkTheme,
     hideHeader,
     header,
+    lead,
     hideLogo,
     modalLayout,
     isEmailInputShowing,
@@ -170,7 +173,8 @@ const ProviderButtons: FunctionComponent<
                                     ? emailStepCopy.sent(email)
                                     : isEmailInputShowing
                                     ? emailStepCopy.hint
-                                    : t(
+                                    : lead ??
+                                      t(
                                           "Sign in to explore, create and share your worlds."
                                       )}
                             </p>

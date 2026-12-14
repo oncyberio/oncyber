@@ -1,8 +1,15 @@
 import { passwordRefusalMessage } from "@components/_3DExhibit-v2/utils/gating";
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
-import { lobbyTokens as lobby } from "@styles/tokens";
+import { phoneDockStyles } from "./phoneDock";
 import React, { useEffect, useRef, useState } from "react";
+import { useVrm } from "@components/context/VrmContext";
+import { worldDocument } from "@features/worlds/worldDocument";
+import {
+    AVATAR_KIND,
+    AVATAR_PICKER_KIND,
+    readAvatarMessage,
+} from "@features/avatar-picker/pageAvatar";
 import { flushSync } from "react-dom";
 import { useRouter } from "next/router";
 import dynamic from "next/dynamic";
@@ -35,6 +42,12 @@ import {
 import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
 import type { LobbyDestination } from "@features/lobby/sceneTypes";
 import NativeVisitorPanel, { nativePanelTitles } from "./NativeVisitorPanel";
+import {
+    offersAiSidebar,
+    setWorldScripts,
+    useWorldScripts,
+    WORLD_SCRIPTS_ENABLED,
+} from "@features/world-scripts/store";
 import ExperienceShell, {
     ExperienceIcon,
     ExperienceShellAction,
@@ -102,6 +115,7 @@ export default function NativeExperienceChrome({
         setActiveProfileTab,
     } = usePanel();
     // One value says which panel is open, so opening one closes the others.
+    const worldScripts = useWorldScripts();
     const emotesOpen = spacePanel === "emotes";
     // Over-world layers (a world script's HUD) step aside while a panel is
     // open: they sit above this interface and would show through its glass.
@@ -159,6 +173,13 @@ export default function NativeExperienceChrome({
         if (!phoneChatOpen) return;
         dispatchSpacePanel({ type: "close" });
     }, [phoneChatOpen]);
+    // The AI sidebar takes the side a panel would: opened here, from the
+    // studio, or by the page around a framed world.
+    useEffect(() => {
+        if (!worldScripts.panelOpen) return;
+        closePhoneChat();
+        dispatchSpacePanel({ type: "close" });
+    }, [worldScripts.panelOpen]);
     const openSearch = () => {
         closePhoneChat();
         document.exitPointerLock?.();
@@ -284,9 +305,29 @@ export default function NativeExperienceChrome({
     const micOn =
         voice?.voiceState?.type === "enabled" &&
         !voice.voiceState.state.isMuted;
+    // The avatar the visitor chose in the page's picker: worn here.
+    const { wearVrm, activeVrm } = useVrm();
+    useEffect(
+        () =>
+            worldDocument()?.listen((kind, data) => {
+                if (kind !== AVATAR_KIND) return;
+                const avatar = readAvatarMessage(data, window.location.origin);
+                if (avatar) wearVrm(avatar);
+            }),
+        []
+    );
     const toggleTab = (panel: Exclude<SpacePanel, "">) => {
         closePhoneChat();
         document.exitPointerLock?.();
+        // In the site's frame the avatar picker is the page's: it holds
+        // the account whose avatars are listed and where the choice is
+        // saved. The page tells this space what was chosen (below).
+        const framed = panel === "avatars" ? worldDocument() : null;
+        if (framed)
+            return framed.send(AVATAR_PICKER_KIND, {
+                // What this space has on now, so the picker opens on it.
+                avatarId: activeVrm?.id,
+            });
         dispatchSpacePanel({ type: "toggle", panel });
     };
     useEffect(() => {
@@ -325,31 +366,6 @@ export default function NativeExperienceChrome({
             document.removeEventListener("pointerdown", dismiss);
         };
     }, [emotesOpen, moreOpen]);
-    useEffect(() => {
-        if (!multiplayer) return;
-        const key = (event: KeyboardEvent) => {
-            const target = event.target as HTMLElement;
-            if (
-                event.defaultPrevented ||
-                event.repeat ||
-                event.isComposing ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.altKey ||
-                target?.closest?.(
-                    "input, textarea, select, button, [contenteditable='true']"
-                )
-            )
-                return;
-            if (
-                event.key.toLowerCase() === "m" &&
-                voice?.voiceState?.type === "enabled"
-            )
-                void voice.toggleMuted();
-        };
-        window.addEventListener("keydown", key);
-        return () => window.removeEventListener("keydown", key);
-    }, [multiplayer, voice]);
     const actions: ExperienceShellAction[] = [
         {
             id: "voice",
@@ -364,6 +380,8 @@ export default function NativeExperienceChrome({
                 : "Enable microphone",
             icon: multiplayer && micOn ? "mic" : "mic-off",
             active: multiplayer && micOn,
+            // Cmd or Ctrl with M; M on its own is the world's.
+            shortcut: "KeyM",
             disabled: !multiplayer || !voice || voice.loading,
             onClick: () => {
                 if (!multiplayer || !voice) return;
@@ -464,6 +482,26 @@ export default function NativeExperienceChrome({
             buttonRef: searchButton,
             onClick: () => (searchOpen ? closeSearch() : openSearch()),
         },
+        // The owner's and editors' AI sidebar (docs/world-scripts.md).
+        ...(WORLD_SCRIPTS_ENABLED && offersAiSidebar(worldScripts)
+            ? [
+                  {
+                      id: "ai",
+                      label: worldScripts.panelOpen
+                          ? "Close AI"
+                          : "Build with AI",
+                      icon: "multi-star",
+                      active: worldScripts.panelOpen,
+                      expanded: worldScripts.panelOpen,
+                      onClick: () => {
+                          document.exitPointerLock?.();
+                          setWorldScripts({
+                              panelOpen: !worldScripts.panelOpen,
+                          });
+                      },
+                  },
+              ]
+            : []),
         {
             id: "more",
             label: phoneControls && moreOpen ? "Close More" : "More",
@@ -609,7 +647,6 @@ export default function NativeExperienceChrome({
                             phoneControls ? moreButton : peopleButton
                         }
                         onClose={() => setPeopleOpen(false)}
-                        onModerate={() => toggleTab("users")}
                     />
                 )}
                 {voiceDebug && (
@@ -791,15 +828,32 @@ export default function NativeExperienceChrome({
                                                 }
                                             />
                                         )}
-                                    {room.isMod && (
-                                        <MoreAction
-                                            icon="mic"
-                                            label="Requests to speak"
-                                            onClick={() =>
-                                                toggleTab("voiceRequests")
-                                            }
-                                        />
-                                    )}
+                                </div>
+                            )}
+                            {/* Everything only the space's admins can do
+                                lives here, so the Back of each panel it
+                                opens returns to where it was opened. */}
+                            {multiplayer && room.isMod && (
+                                <div
+                                    className="more-actions"
+                                    role="group"
+                                    aria-labelledby="native-more-admin"
+                                >
+                                    <h3 id="native-more-admin">
+                                        Admin controls
+                                    </h3>
+                                    <MoreAction
+                                        icon="users"
+                                        label="Moderate people"
+                                        onClick={() => toggleTab("users")}
+                                    />
+                                    <MoreAction
+                                        icon="mic"
+                                        label="Requests to speak"
+                                        onClick={() =>
+                                            toggleTab("voiceRequests")
+                                        }
+                                    />
                                 </div>
                             )}
                             <div className="more-actions">
@@ -826,105 +880,13 @@ const NativeChromeFrame = styled.div`
         right: max(24px, env(safe-area-inset-right));
         transform: none;
     }
+    ${phoneDockStyles}
     @media (max-width: 680px) {
-        .experience-dock {
-            left: 50%;
-            right: auto;
-            width: max-content;
-            max-width: calc(100vw - 32px);
-            transform: translateX(-50%);
-            display: flex;
-            justify-content: center;
-            gap: 8px;
-            pointer-events: none;
-            transition: left 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
-                transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
-        }
-        .experience-dock-item {
-            flex: 0 0 ${lobby.control.dockTouchSize}px;
-            pointer-events: auto;
-            transition: opacity 160ms ease, transform 200ms ease, visibility 0s;
-        }
-        .experience-dock-item[aria-hidden="true"] {
-            opacity: 0;
-            visibility: hidden;
-            pointer-events: none;
-            transform: translateX(12px) scale(0.94);
-            transition: opacity 120ms ease, transform 200ms ease,
-                visibility 0s 120ms;
-        }
-        .experience-dock-item > button {
-            width: ${lobby.control.dockTouchSize}px;
-            height: ${lobby.control.dockTouchSize}px;
-        }
-        &[data-phone-chat-open] .experience-dock {
-            left: max(16px, env(safe-area-inset-left));
-            transform: none;
-            justify-content: flex-start;
-        }
-        .experience-badge {
-            right: 2px;
-            bottom: -6px;
-        }
-        .experience-tooltip {
-            display: none;
-        }
         &[data-compact-controls] #native-more-options,
         &[data-compact-controls] [data-native-utility-panel] {
             left: 50%;
             right: auto;
             transform: translateX(-50%);
-        }
-    }
-    /* A phone held upright: the dock spans the screen between its gutters
-       and its buttons grow to share it. With the chat open the dock steps
-       aside at its own size, as before. */
-    @media (max-width: 680px) and (orientation: portrait) {
-        &:not([data-phone-chat-open]) .experience-dock {
-            width: calc(
-                100vw - 32px - env(safe-area-inset-left) -
-                    env(safe-area-inset-right)
-            );
-            max-width: none;
-            gap: ${lobby.control.dockPhoneGap}px;
-        }
-        &:not([data-phone-chat-open]) .experience-dock-item {
-            flex: 1 1 0;
-            min-width: 0;
-            display: flex;
-            justify-content: center;
-        }
-        &:not([data-phone-chat-open]) .experience-dock-item > button {
-            width: 100%;
-            height: auto;
-            max-width: ${lobby.control.dockPhoneMax}px;
-            aspect-ratio: 1;
-        }
-        &:not([data-phone-chat-open])
-            .experience-dock-item
-            > button
-            .experience-icon {
-            /* The icon sets its box inline; the mask size is a percentage. */
-            width: ${lobby.control.dockPhoneIcon}px !important;
-            height: ${lobby.control.dockPhoneIcon}px !important;
-        }
-    }
-    @media (max-width: 360px) {
-        .experience-dock {
-            gap: 4px;
-        }
-        &:not([data-phone-chat-open]) .experience-dock {
-            gap: 8px;
-        }
-        &[data-phone-chat-open] .experience-dock {
-            gap: 8px;
-        }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .experience-dock,
-        .experience-dock-item,
-        .experience-dock-item[aria-hidden="true"] {
-            transition: none;
         }
     }
     @media (min-width: 681px) {

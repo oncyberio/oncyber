@@ -122,6 +122,11 @@ test("?walkmax= tunes the walk ceiling within the walk-to-run range", () => {
     expect(walkCeilingFrom("?walkmax=3.6")).toBe(3.6);
     expect(walkCeilingFrom("?walkmax=9")).toBe(4);
     expect(walkCeilingFrom("?walkmax=1")).toBe(1.6);
+    // a phone's walk is one gait: its pace sits under the ceiling
+    const { PHONE_WALK_CEILING, WALK_GAIT } = require("./groundMotion");
+    expect(walkCeilingFrom("", true)).toBe(PHONE_WALK_CEILING);
+    expect(PHONE_WALK_CEILING).toBeGreaterThan(WALK_GAIT);
+    expect(walkCeilingFrom("?walkmax=2", true)).toBe(2);
 });
 
 test("a short avatar walks instead of jogging at the space's speed", () => {
