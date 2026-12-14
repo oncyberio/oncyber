@@ -40,7 +40,8 @@
         }
         h1 {
             margin: 0;
-            font: italic bold clamp(28px, 7vh, 68px) / 1.2 Georgia, serif;
+            font: italic bold clamp(28px, min(4vw, 7vh), 58px) / 1.2 Georgia,
+                serif;
         }
         svg {
             height: 39vh;
@@ -48,15 +49,27 @@
             overflow: visible;
         }
         button.oui-button {
-            font-size: var(--oui-text-title);
             gap: 12px;
-            padding: 14px 24px;
+            padding: 8px 18px 8px 9px;
+            background: var(--oui-glass-fallback);
+            color: var(--oui-ink);
+            border-color: var(--oui-line-strong);
+            box-shadow: var(--oui-glass-shadow);
+        }
+        [data-price] {
+            border-left: 1px solid var(--oui-line-strong);
+            padding-left: 12px;
+            font-variant-numeric: tabular-nums;
         }
         kbd {
             font: inherit;
-            border: 1px solid;
-            padding: 2px 6px;
-            border-radius: 6px;
+            display: grid;
+            place-items: center;
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            color: var(--oui-white-ink);
+            background: var(--oui-white-fill);
         }
         output {
             height: 24px;
@@ -109,8 +122,12 @@
             />
             <path d="M82 164q5-16 27-12-7 16-27 12" fill="#b6dc8b" />
         </svg>
-        <button class="oui-button oui-button--white">
-            <kbd>E</kbd> Open a bottle <strong></strong>
+        <button
+            id="open-bottle"
+            class="oui-button oui-button--pill"
+            aria-keyshortcuts="E"
+        >
+            <kbd></kbd> Open a bottle <strong data-price></strong>
         </button>
         <output aria-live="polite"></output>
     </main>

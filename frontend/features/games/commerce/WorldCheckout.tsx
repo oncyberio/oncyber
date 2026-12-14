@@ -4,7 +4,12 @@ import { isTrustedContentHostWindow } from "@features/content-host/security";
 import { fromFrame } from "../../frame/frameOrigin";
 import { gamePauseHeld, holdGamePause } from "../contract/gamePause";
 import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
-import { checkout, type Checkout, type CheckoutView } from "./checkout";
+import {
+    checkout,
+    isPurchaseMessage,
+    type Checkout,
+    type CheckoutView,
+} from "./checkout";
 import { CheckoutPanel, TabButton } from "./CheckoutPanel";
 import {
     priceLabel,
@@ -70,6 +75,7 @@ export function WorldCheckout({
             // An opaque game can't prove which key was pressed. Require a
             // recent gesture in the foreground and explicit per-visit consent.
             if (
+                !isPurchaseMessage(event.data) ||
                 gamePauseHeld() ||
                 document.activeElement !== game ||
                 !navigator.userActivation?.isActive ||
@@ -136,7 +142,10 @@ export function WorldCheckout({
             onClick={() => visit.current.manage()}
         >
             {view.progress ||
-                priceLabel(view.funds?.remaining ?? 0) + " left · Manage"}
+                (view.funds?.unexpectedApproval
+                    ? "Purchases blocked · Manage"
+                    : priceLabel(view.funds?.remaining ?? 0) +
+                      " left · Manage")}
         </TabButton>
     );
 }

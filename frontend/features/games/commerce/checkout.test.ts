@@ -1,4 +1,4 @@
-import { checkout, type CheckoutView } from "./checkout";
+import { checkout, isPurchaseMessage, type CheckoutView } from "./checkout";
 import { setImmediate as nextTurn } from "timers/promises";
 import { randomUUID } from "crypto";
 
@@ -16,6 +16,7 @@ function visit() {
     const read = async () => ({ balance, remaining });
     const wallet = {
         address: "alice",
+        spender: "this-visit",
         external: false,
         read: jest.fn(read),
         fund: jest.fn(async () => {
@@ -160,5 +161,53 @@ test("an unconfirmed transfer never grants a bottle or retries", async () => {
     jest.advanceTimersByTime(1000);
     expect(ask()).toHaveBeenCalledWith("unavailable");
     expect(wallet.charge).toHaveBeenCalledTimes(1);
+    session.dispose();
+});
+
+test("a purchase cannot carry a signing request, payout override or wallet permission", () => {
+    const item = {
+        type: "oncyber:game:purchase",
+        request: randomUUID(),
+        product: "lemonade",
+        cents: 2,
+    };
+    expect(isPurchaseMessage(item)).toBe(true);
+    for (const field of [
+        "method",
+        "params",
+        "to",
+        "data",
+        "value",
+        "chainId",
+        "token",
+        "spender",
+        "recipient",
+        "limit",
+        "signature",
+    ]) {
+        expect(isPurchaseMessage({ ...item, [field]: "ignored" })).toBe(false);
+    }
+    expect(isPurchaseMessage({ ...item, type: "personal_sign" })).toBe(false);
+    expect(isPurchaseMessage({ ...item, cents: "2" })).toBe(false);
+});
+
+test("an oversized approval blocks the first order and refresh cannot reopen spending", async () => {
+    const { session, wallet, ask, view } = visit();
+    const reply = ask();
+    await session.connect(true);
+    const unsafe = { balance: 100, remaining: 0, unexpectedApproval: true };
+    wallet.allow.mockResolvedValueOnce(unsafe);
+    wallet.read.mockResolvedValue(unsafe);
+    await session.approve(10);
+    await session.refresh();
+    await session.resume();
+    await session.approve(25);
+    expect(wallet.allow).toHaveBeenCalledTimes(1);
+    expect(wallet.charge).not.toHaveBeenCalled();
+    expect(view().funds.unexpectedApproval).toBe(true);
+    await session.revoke();
+    expect(wallet.allow).toHaveBeenLastCalledWith(0);
+    session.close();
+    expect(reply).toHaveBeenCalledWith("cancelled");
     session.dispose();
 });

@@ -24,8 +24,11 @@ faucet and RPC require access to `https://rpc.moderato.tempo.xyz`.
 2. Choose **Fund a test wallet** for a disposable wallet, or connect an
    injected wallet, switch to the testnet and choose **Add test funds**.
    Refresh after a manual deposit. Use test funds only.
-3. Choose **Allow 10¢ and buy for 2¢**. The first bottle leaves 8¢.
-   Four more presses buy four more bottles. The next press asks again.
+3. Choose **Allow 10¢ and buy for 2¢**. For an external wallet, check
+   the amount (0.10 AlphaUSD) and spender address against **Payment details**.
+   Decline any message signature, unlimited approval or different spender.
+   The first bottle leaves 8¢. Four more presses buy four more bottles.
+   The next press asks again.
 4. Use **Manage** to check the balance or remove the allowance. Try leaving
    the world, reloading or switching accounts. Each starts a fresh visit.
 
@@ -62,7 +65,9 @@ import { connectCommerce } from "@oncyber/game-runtime/commerce";
 import manifest from "../game.json";
 
 const store = connectCommerce(manifest.commerce);
-const prompt = `Open a bottle · ${store.price("lemonade")}`;
+// Inside the existing bottle action, alongside its E key and label.
+openBottleButton.querySelector("[data-price]").textContent =
+    store.price("lemonade");
 
 async function requestDrink() {
     if (store.pending) return;
@@ -74,7 +79,9 @@ async function requestDrink() {
 // On departure, call store.dispose().
 ```
 
-Call `requestDrink` once from a fresh interaction while at the counter.
+Keep the key hint, item label and price inside the same game control.
+Call `requestDrink` once from that control’s existing action, including tap
+and keyboard through `bindPageKeys`. Avoid a second button or key listener.
 Ignore key repeats. Keep the drink animation and inventory change behind
 `bought`. Each success carries one order id. The SDK returns `busy`,
 `cancelled`, `failed` or `unavailable` on other paths. Never automatically
@@ -97,9 +104,23 @@ the declared amount and includes a hash of the order id. The page requires
 a successful receipt with the expected token, sender, recipient and amount.
 Removing the allowance sets it to zero on chain.
 
-The token contract enforces the cap. The host enforces the world and
-recipient binding. A game with an allowance can request automatic purchases
-up to the limit. Browser activation cannot prove which key was pressed.
+Only Oncyber constructs transactions. The game cannot supply a signing
+method, transaction data, token, spender, recipient override or limit.
+The page rejects purchase requests with any extra fields. The owner's
+only checkout transaction is an exact AlphaUSD approval for the visit's
+spending key, or a zero approval to revoke. The developer's payout
+address never receives a spending permission. Purchases use the spending
+key, and do not prompt the owner for a transaction or a message signature.
+
+The token contract enforces the approval. The host also tracks the limit
+chosen at checkout and reduces it on each purchase. If the on-chain amount
+exceeds that remaining limit, checkout blocks purchases and offers revocation.
+A refresh can never enlarge the limit. An installed browser extension is
+outside the control of the frame sandbox. Reject unexpected wallet prompts.
+
+The host enforces the world and recipient binding. A game with an allowance
+can request automatic purchases up to the limit. Browser activation cannot
+prove which key was pressed.
 The page discards the private key on departure. An unused external-wallet
 approval can remain visible on chain until revoked. Transactions already
 submitted can settle after a disconnect. This prototype has no durable

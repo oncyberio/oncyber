@@ -1,13 +1,17 @@
 import { connectPage } from "@oncyber/game-runtime/page";
+import { bindPageKeys } from "@oncyber/game-runtime/keys-browser";
+import { GAME_MESSAGE_PREFIX } from "@oncyber/game-runtime/contract";
 import { connectCommerce } from "@oncyber/game-runtime/commerce";
 
 const page = connectPage({ arrival: { walkable: false } });
 page.hello();
 const manifest = await fetch("./game.json").then((res) => res.json());
 const store = connectCommerce(manifest.commerce);
-const button = document.querySelector("button");
+const button = document.querySelector<HTMLButtonElement>("#open-bottle");
 const note = document.querySelector("output");
-document.querySelector("strong").textContent = store.price("lemonade");
+button.querySelector("kbd").textContent =
+    manifest.input.openBottle.keyboard[0].slice(3);
+button.querySelector("[data-price]").textContent = store.price("lemonade");
 let bottles = 0;
 async function openBottle() {
     if (store.pending) return;
@@ -29,9 +33,18 @@ async function openBottle() {
     }
 }
 button.addEventListener("click", openBottle);
-window.addEventListener("keydown", (event) => {
-    if (event.code === "KeyE" && !event.repeat) void openBottle();
+// The existing action owns both keyboard and tap. Checkout has no hotkey.
+const keys = bindPageKeys({
+    game: "lemonade-test",
+    prefix: GAME_MESSAGE_PREFIX,
+    input: manifest.input,
+    action(name, value) {
+        if (name === "openBottle" && value) button.click();
+    },
 });
-window.addEventListener("pagehide", store.dispose);
+window.addEventListener("pagehide", () => {
+    keys.dispose();
+    store.dispose();
+});
 await page.identity();
 page.ready();

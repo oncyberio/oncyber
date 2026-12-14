@@ -24,6 +24,8 @@ for (const name of [
     "pageOrigin",
     "contract",
     "roster",
+    "keys",
+    "keysBrowser",
     "commerce",
     "storefront",
     "counter",
@@ -32,6 +34,7 @@ for (const name of [
         name === "counter" ? fixture : new URL("games/runtime/src/", root);
     const source = await readFile(new URL(name + ".ts", src), "utf8");
     const js = stripTypeScriptTypes(source)
+        .replace('"@oncyber/game-runtime/keys-browser"', '"./keysBrowser.js"')
         .replace(/"@oncyber\/game-runtime\/(\w+)"/g, '"./$1.js"')
         .replaceAll('.ts"', '.js"');
     await writeFile(new URL(name + ".js", out), js);

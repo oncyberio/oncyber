@@ -1,12 +1,5 @@
 /** Loaded only after a visitor chooses a wallet in the host's sidebar. */
-import {
-    BigNumber,
-    Contract,
-    providers,
-    utils,
-    Wallet,
-    type Signer,
-} from "ethers";
+import { BigNumber, Contract, providers, utils, Wallet } from "ethers";
 import {
     MAX_CENTS,
     type Storefront,
@@ -46,9 +39,11 @@ export function confirmsPayment(
 export interface Funds {
     balance: number;
     remaining: number;
+    unexpectedApproval?: boolean;
 }
 export interface WorldWallet {
     address: string;
+    spender: string;
     external: boolean;
     read(): Promise<Funds>;
     fund(): Promise<Funds>;
@@ -117,6 +112,9 @@ export async function openWorldWallet(
         : Wallet.createRandom().connect(rpc);
     const address = await owner.getAddress();
     const spender = Wallet.createRandom().connect(rpc);
+    // Only a checkout approval can raise this ceiling. A balance refresh or
+    // an allowance edited in an extension must never increase the budget.
+    let ceiling = 0;
     let disposed = false;
     let uncertain = false;
     const assertLive = () => {
@@ -146,9 +144,14 @@ export async function openWorldWallet(
             token.allowance(address, spender.address),
         ]);
         assertLive();
+        // Compare base units before converting to JS numbers. This also
+        // handles unlimited approvals and fractions of a cent safely.
+        const unexpectedApproval = allowed.gt(ceiling * UNITS);
+        ceiling = unexpectedApproval ? 0 : allowed.div(UNITS).toNumber();
         return {
             balance: balance.div(UNITS).toNumber(),
-            remaining: allowed.div(UNITS).toNumber(),
+            remaining: ceiling,
+            unexpectedApproval,
         };
     }
     async function faucet(to: string) {
@@ -167,9 +170,27 @@ export async function openWorldWallet(
     }
     // Legacy EVM transactions also work on Moderato. Pin chain and gas
     // price explicitly: ethers v5 assumes an ETH-denominated priority fee.
-    async function send(signer: Signer, data: string) {
+    // The owner's only operation is an exact approval (or zero to revoke)
+    // for this page's key. A purchase can never select the owner as signer.
+    async function send(
+        action: { approve: number } | { product: string; request: string }
+    ) {
+        assertLive();
+        const signer = "approve" in action ? owner : spender;
+        const data =
+            "approve" in action
+                ? abi.encodeFunctionData("approve", [
+                      spender.address,
+                      action.approve * UNITS,
+                  ])
+                : abi.encodeFunctionData("transferFromWithMemo", [
+                      address,
+                      recipient,
+                      shop.products[action.product].cents * UNITS,
+                      utils.id(action.request),
+                  ]);
         const from = await signer.getAddress();
-        const tx = { to: TOKEN, data, chainId: CHAIN, type: 0 };
+        const tx = { to: TOKEN, data, chainId: CHAIN, type: 0, value: 0 };
         const [gasPrice, estimate, nonce] = await Promise.all([
             rpc.getGasPrice(),
             rpc.estimateGas({ ...tx, from }),
@@ -218,6 +239,7 @@ export async function openWorldWallet(
     signal.addEventListener("abort", dispose, { once: true });
     return {
         address,
+        spender: spender.address,
         external,
         read,
         dispose,
@@ -230,7 +252,12 @@ export async function openWorldWallet(
                 throw new RangeError();
             if (cents) {
                 const funds = await read();
-                if (uncertain || funds.balance < cents || funds.remaining)
+                if (
+                    uncertain ||
+                    funds.balance < cents ||
+                    funds.remaining ||
+                    funds.unexpectedApproval
+                )
                     throw new CheckoutError(
                         "Check the balance and remove any previous allowance first."
                     );
@@ -238,15 +265,10 @@ export async function openWorldWallet(
                 if ((await token.balanceOf(spender.address)).isZero())
                     await faucet(spender.address);
             }
-            await send(
-                owner,
-                token.interface.encodeFunctionData("approve", [
-                    spender.address,
-                    cents * UNITS,
-                ])
-            );
+            await send({ approve: cents });
+            ceiling = cents;
             const funds = await read();
-            if (funds.remaining !== cents)
+            if (!funds.unexpectedApproval && funds.remaining !== cents)
                 throw new CheckoutError("Check your wallet approval.");
             return funds;
         },
@@ -256,13 +278,12 @@ export async function openWorldWallet(
                     "Review the last payment before continuing."
                 );
             const { cents } = shop.products[id];
-            const data = token.interface.encodeFunctionData(
-                "transferFromWithMemo",
-                [address, recipient, cents * UNITS, utils.id(request)]
-            );
+            if (cents > ceiling)
+                throw new CheckoutError("Insufficient world allowance.");
             // Never retry an ambiguous broadcast or let another order race it.
             uncertain = true;
-            const receipt = await send(spender, data);
+            ceiling -= cents;
+            const receipt = await send({ product: id, request });
             if (!confirmsPayment(receipt.logs, address, recipient, cents))
                 throw new CheckoutError("No matching transfer found.");
             uncertain = false;

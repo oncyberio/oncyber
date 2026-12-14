@@ -1,4 +1,5 @@
 import type { Storefront } from "../../../../games/runtime/src/storefront";
+import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
 import type { WorldWallet, Funds } from "./tempo";
 
 export class CheckoutError extends Error {}
@@ -12,11 +13,27 @@ export interface Order {
 export interface CheckoutView {
     open: boolean;
     product?: string;
-    wallet?: { address: string; external: boolean };
+    wallet?: Pick<WorldWallet, "address" | "external" | "spender">;
     funds?: Funds;
     progress?: string;
     error?: string;
     stopped?: boolean;
+}
+
+// A frame can quote one item. Reject mixed requests instead of forwarding
+// any wallet options, transaction bytes or approval amounts to checkout.
+export function isPurchaseMessage(data: Record<string, unknown>) {
+    return (
+        data?.type === GAME_MESSAGE_PREFIX + "purchase" &&
+        Object.keys(data).length === 4 &&
+        Object.hasOwn(data, "type") &&
+        Object.hasOwn(data, "request") &&
+        Object.hasOwn(data, "product") &&
+        Object.hasOwn(data, "cents") &&
+        typeof data.request === "string" &&
+        typeof data.product === "string" &&
+        Number.isSafeInteger(data.cents)
+    );
 }
 
 const empty = (): CheckoutView => ({ open: false });
@@ -96,7 +113,11 @@ export function checkout(
         if (!current || !wallet || !active() || lifetime.signal.aborted)
             return finish("cancelled");
         const { cents } = shop.products[current.product];
-        if (view.funds.remaining < cents || view.funds.balance < cents)
+        if (
+            view.funds.unexpectedApproval ||
+            view.funds.remaining < cents ||
+            view.funds.balance < cents
+        )
             return show({ open: true });
         show({ progress: "Paying…" });
         clearTimeout(deadline);
@@ -145,7 +166,12 @@ export function checkout(
         },
         close() {
             if (!view.progress) {
-                if (view.stopped && !view.funds?.remaining) changed();
+                if (
+                    view.stopped &&
+                    !view.funds?.remaining &&
+                    !view.funds?.unexpectedApproval
+                )
+                    changed();
                 else finish("cancelled");
             }
         },
@@ -162,8 +188,8 @@ export function checkout(
                     );
                     if (signal.aborted) return connected.dispose();
                     wallet = connected;
-                    const { address } = wallet;
-                    show({ wallet: { address, external } });
+                    const { address, spender } = wallet;
+                    show({ wallet: { address, external, spender } });
                     show({
                         funds: await (external ? wallet.read() : wallet.fund()),
                     });
@@ -181,7 +207,12 @@ export function checkout(
             );
         },
         approve(cents: number) {
-            if (!order || !wallet || cents < shop.products[order.product].cents)
+            if (
+                !order ||
+                !wallet ||
+                view.funds?.unexpectedApproval ||
+                cents < shop.products[order.product].cents
+            )
                 return;
             const current = order;
             return run("Setting allowance…", async () => {
@@ -204,7 +235,7 @@ export function checkout(
         revoke() {
             return run("Removing allowance…", async () => {
                 show({ funds: await wallet.allow(0) });
-                if (view.stopped) changed();
+                if (view.stopped && !view.funds.unexpectedApproval) changed();
             });
         },
         dispose() {
