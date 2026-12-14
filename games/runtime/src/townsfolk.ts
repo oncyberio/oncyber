@@ -5,6 +5,8 @@ export type Attitude = "idle" | "listening" | "thinking" | "speaking";
 
 /** Discrete, non-identifying observations, never an instruction or text. */
 export type CharacterFocus = {
+    /** The game already renders this person's name at the offered point. */
+    inWorldTag?: boolean;
     facing?: boolean;
     activity?: string;
     pixelsPerMetre?: number;
@@ -22,7 +24,8 @@ export function connectTownsfolk(
         last = -Infinity;
     let phase: Attitude = "idle",
         beat = 0;
-    let closed = false;
+    let closed = false,
+        bubbleVisible = false;
     let focus: CharacterFocus = {};
     function cue(event: MessageEvent) {
         const d = event.data;
@@ -38,6 +41,7 @@ export function connectTownsfolk(
         if (!["idle", "listening", "thinking", "speaking"].includes(d.phase))
             return;
         phase = d.phase;
+        bubbleVisible = d.bubble === true;
         if (phase === "speaking" && d.beat === true) beat++;
         options.redraw?.();
     }
@@ -55,7 +59,8 @@ export function connectTownsfolk(
             id === cast &&
             !open &&
             (!id ||
-                (observed.facing === focus.facing &&
+                (observed.inWorldTag === focus.inWorldTag &&
+                    observed.facing === focus.facing &&
                     observed.activity === focus.activity &&
                     (now - last < 40 ||
                         (now - last < 1000 &&
@@ -66,8 +71,10 @@ export function connectTownsfolk(
         if (id !== cast) {
             phase = "idle";
             beat = 0;
+            bubbleVisible = false;
         }
         focus = {
+            inWorldTag: observed.inWorldTag,
             facing: observed.facing,
             activity: observed.activity,
             pixelsPerMetre: observed.pixelsPerMetre,
@@ -92,6 +99,9 @@ export function connectTownsfolk(
         offer,
         get phase() {
             return phase;
+        },
+        get bubbleVisible() {
+            return bubbleVisible;
         },
         get beat() {
             return beat;

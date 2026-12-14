@@ -686,7 +686,7 @@ export default function GamePage({
             if (playsInRoom) postGame.current("peers", { players });
             // In a party's room, the roster is who has arrived.
             if (party) {
-                roomFacts.current.arrived = players;
+                roomFacts.current.arrived = gameRoom.arrived;
                 announceTrip.current();
             }
         }, PEER_INTERVAL);

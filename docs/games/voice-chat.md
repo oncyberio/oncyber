@@ -149,6 +149,12 @@ A request to open only offers typing. Only the visitor on the page can
 enable dictation. The page sends `character-cue`, which updates `phase`
 (idle, listening, thinking or speaking) and `beat` (word accents).
 
+If the game draws its own name pill, pass `{inWorldTag: true}` as the
+fourth argument. Offer its center. The page keeps the tap and mic targets
+there. Hide the pill while `bubbleVisible` is true so the reply can take its
+place, including when sound is off. The local conversation and draft stay
+with the visitor across room reconnects and clear on account changes.
+
 The page owns the cast, visitor input, replies, speech and sound setting.
 It sends no audio, text, credential or model instructions to the frame or
 the multiplayer room. A visitor can type without a microphone. The page

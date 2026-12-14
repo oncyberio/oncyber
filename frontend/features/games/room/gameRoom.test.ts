@@ -1,4 +1,9 @@
-import { GameRoom, MAX_PAGE_PEERS, nearest } from "./gameRoom";
+import {
+    GameRoom,
+    MAX_PAGE_PEERS,
+    nearest,
+    reconnectAfterLeave,
+} from "./gameRoom";
 
 function fakeRoom(players: Record<string, object>) {
     return {
@@ -19,6 +24,12 @@ function connected(players: Record<string, object>) {
     (game as any).room = room;
     return { game, room, onChange };
 }
+
+it("does not take back another tab's seat but reconnects after network loss", () => {
+    expect(reconnectAfterLeave(1005)).toBe(false);
+    expect(reconnectAfterLeave(4001)).toBe(false);
+    expect(reconnectAfterLeave(1006)).toBe(true);
+});
 
 it("sends the game's pose as the native move message", () => {
     const { game, room } = connected({});
@@ -75,6 +86,30 @@ it("samples everyone else, marking only changed poses fresh", () => {
     expect(game.samplePeers()[0].fresh).toBe(true);
 });
 
+it("keeps loading guests in the party and chat without displaying a phantom at the origin", () => {
+    const guest = {
+        username: "Guest",
+        animation: -1,
+        positionX: 0,
+        positionY: 0,
+        positionZ: 0,
+    };
+    const { game, room } = connected({ guest });
+    (game as any).sendPose();
+    expect(room.send).not.toHaveBeenCalled();
+    expect(game.samplePeers()).toEqual([]);
+    expect(game.arrived[0].id).toBe("guest");
+    expect(game.state.contacts[0].name).toBe("Guest");
+    guest.animation = 0;
+    expect(game.samplePeers()).toEqual([
+        expect.objectContaining({ id: "guest", fresh: true, x: 0, z: 0 }),
+    ]);
+    game.setPose({ x: 0, y: 0, z: 0, h: 0, a: 0 });
+    expect(room.send).toHaveBeenCalledTimes(1);
+    (game as any).sendPose();
+    expect(room.send).toHaveBeenCalledTimes(2);
+});
+
 it("clamps out-of-range animation codes from the room", () => {
     const { game } = connected({
         x: {
@@ -82,7 +117,7 @@ it("clamps out-of-range animation codes from the room", () => {
             positionY: 0,
             positionZ: 0,
             rotation: 0,
-            animation: -1,
+            animation: -3,
         },
     });
     expect(game.samplePeers()[0].a).toBe(0);

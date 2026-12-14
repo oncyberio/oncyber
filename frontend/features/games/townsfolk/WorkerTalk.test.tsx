@@ -65,6 +65,8 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
     jest.useFakeTimers();
     try {
         act(() => root.render(<Page />));
+        const visit = staff.social.visit;
+        expect(visit).toBeDefined();
         near("luna-gate", false);
         await send("Hey Lotte!");
         near("luna-gate");
@@ -92,6 +94,14 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
         expect(staff.social.messages.every((m) => !!m.recipientId)).toBe(true);
         expect(staff.social.messages[1].recipientId).toBe(
             staff.social.sessionId
+        );
+        room.sessionId = "rejoined";
+        act(() => root.render(<Page />));
+        expect(staff.social.visit).toBe(visit);
+        expect(staff.social.messages[1].recipientId).toBe("rejoined");
+        expect(post).toHaveBeenCalledWith(
+            "character-cue",
+            expect.objectContaining({ bubble: true })
         );
         expect(JSON.stringify(post.mock.calls)).not.toMatch(/keeper|see me/);
         mockSay.mockImplementationOnce(

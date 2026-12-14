@@ -162,6 +162,9 @@ jest.mock("./room/gameRoom", () => ({
         onRelay() {}
         relay() {}
         setPose() {}
+        get arrived() {
+            return mockPeers;
+        }
         samplePeers() {
             return mockPeers;
         }

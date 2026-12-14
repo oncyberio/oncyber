@@ -26,9 +26,11 @@ export interface GroupConversations {
     sendMessage: (groupId: string, text: string) => Promise<boolean>;
 }
 export type ConversationSocial = {
+    /** An account-scoped visit that can outlive a room connection. */
+    visit?: object;
     sessionId: string;
     status: "connecting" | "connected" | "offline";
-    players: Array<Contact & { isLocal?: boolean }>;
+    players: Array<Contact & { isLocal?: boolean; localOnly?: boolean }>;
     messages: LobbyMessage[];
     sendMessage: (message: string, recipientId?: string) => boolean;
 };
@@ -149,7 +151,8 @@ export default function LobbyChat({
     const [pageVisible, setPageVisible] = useState(true);
     const [unread, setUnread] = useState<Set<string>>(new Set());
     const seen = useRef(new Set<string>());
-    const previousSession = useRef(social.sessionId);
+    const session = social.visit ?? social.sessionId;
+    const previousSession = useRef(session);
     const [activity, setActivity] = useState<Record<string, number>>({});
     const logRef = useRef<HTMLDivElement>(null);
     const focusInput = useRef(false);
@@ -418,8 +421,8 @@ export default function LobbyChat({
     }, [allMessages, social.sessionId]);
     // A new room/session must not inherit a private draft or selected session ID.
     useEffect(() => {
-        if (previousSession.current === social.sessionId) return;
-        previousSession.current = social.sessionId;
+        if (previousSession.current === session) return;
+        previousSession.current = session;
         cancel();
         focusInput.current = false;
         focusPicker.current = false;
@@ -437,7 +440,7 @@ export default function LobbyChat({
         seen.current.clear();
         setPickerOpen(false);
         onOpenChange(false);
-    }, [social.sessionId]);
+    }, [session]);
 
     useEffect(() => {
         const next = new Set(
@@ -775,7 +778,7 @@ export default function LobbyChat({
             setAtBottom(true);
         } else
             setSendError(
-                social.status !== "connected"
+                social.status !== "connected" && !liveRecipient?.localOnly
                     ? "Reconnect to send a message."
                     : "Wait a moment before sending again."
             );
@@ -1369,7 +1372,8 @@ export default function LobbyChat({
                             aria-label="Send message"
                             disabled={
                                 sending ||
-                                social.status !== "connected" ||
+                                (social.status !== "connected" &&
+                                    !liveRecipient?.localOnly) ||
                                 unavailable ||
                                 !!disabledReason
                             }

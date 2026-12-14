@@ -23,6 +23,7 @@ test("nearby cast, movement deduplication, trusted acting cues and leaving", () 
                     cast,
                     phase: "speaking",
                     beat: true,
+                    bubble: true,
                 },
             })
         );
@@ -39,7 +40,9 @@ test("nearby cast, movement deduplication, trusted acting cues and leaving", () 
     cue("gate");
     assert.equal(link.phase, "speaking");
     assert.equal(link.beat, 1);
+    assert.equal(link.bubbleVisible, true);
     link.offer("boats", 0.5, 0.2);
+    assert.equal(link.bubbleVisible, false);
     assert.equal(link.phase, "idle");
     link.dispose();
     cue("boats");
@@ -60,9 +63,14 @@ test("a glance can't open a conversation, regaining focus is immediate", () => {
     link.offer("gate", 0.5, 0.5, { facing: false });
     link.open();
     assert.equal(sent.length, 1);
-    link.offer("gate", 0.5, 0.5, { facing: true, activity: "dance" });
+    link.offer("gate", 0.5, 0.5, {
+        facing: true,
+        activity: "dance",
+        inWorldTag: true,
+    });
     link.open();
     assert.equal(sent.at(-1).open, true);
     assert.equal(sent.at(-1).activity, "dance");
+    assert.equal(sent.at(-1).inWorldTag, true);
     link.dispose();
 });

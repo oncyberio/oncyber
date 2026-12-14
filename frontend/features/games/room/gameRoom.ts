@@ -93,6 +93,12 @@ export const MAX_PAGE_PEERS = 200;
 const RECONNECT_DELAYS = [500, 1000, 2000, 4000, 8000];
 // The room closed this session because the same page joined again.
 const REPLACED = 4001;
+// As in LobbyConnection, the legacy cyber room drops the older tab
+// without a status when another tab takes the seat. A network loss
+// (1006) still retries, including when the game was between frames.
+export function reconnectAfterLeave(code?: number) {
+    return code !== REPLACED && code !== 1005;
+}
 
 /**
  * One shared native `cyber` room per game. The crowd lobby room can't host
@@ -113,7 +119,12 @@ export class GameRoom implements SocialRoom {
     private retry: ReturnType<typeof setTimeout> | null = null;
     /** Told each time the room connects (and null when it is lost). */
     onRoom: ((room: Room | null) => void) | null = null;
-    private pose: GamePose = { x: 0, y: 0, z: 0, h: 0, a: 0 };
+    // A seat is available before the game has placed its visitor.
+    private pose: GamePose | null = null;
+    private arrivals: GamePeer[] = [];
+    get arrived() {
+        return this.arrivals;
+    }
     private last = new Map<string, string>();
     private distances = new Map<string, number>();
     state: GameRoomState = {
@@ -161,11 +172,11 @@ export class GameRoom implements SocialRoom {
                     token: this.identity.token || "",
                     matchKey: this.identity.matchKey,
                     position: {
-                        x: String(this.pose.x),
-                        y: String(this.pose.y),
-                        z: String(this.pose.z),
+                        x: String(this.pose?.x ?? 0),
+                        y: String(this.pose?.y ?? 0),
+                        z: String(this.pose?.z ?? 0),
                     },
-                    rotationY: String(this.pose.h),
+                    rotationY: String(this.pose?.h ?? 0),
                 },
                 { unavailable: "The game room is unavailable." }
             );
@@ -204,7 +215,7 @@ export class GameRoom implements SocialRoom {
                 );
             });
             room.onLeave((code) => {
-                if (this.room === room) this.lost(code !== REPLACED);
+                if (this.room === room) this.lost(reconnectAfterLeave(code));
             });
             this.voice = this.voiceIn(room);
             this.attempts = 0;
@@ -230,6 +241,8 @@ export class GameRoom implements SocialRoom {
         this.voice?.close();
         this.voice = null;
         this.last.clear();
+        this.arrivals = [];
+        this.distances.clear();
         this.update({
             players: 0,
             contacts: [],
@@ -293,6 +306,7 @@ export class GameRoom implements SocialRoom {
     }
 
     private sendPose() {
+        if (!this.pose) return;
         const { x, y, z, h, a } = this.pose;
         try {
             this.room?.send("move", [x, y, z, h, a, true]);
@@ -305,9 +319,13 @@ export class GameRoom implements SocialRoom {
     samplePeers(): GamePeer[] {
         const room = this.room;
         const players = (room?.state as any)?.players;
-        if (!room || !players?.forEach) return [];
+        if (!room || !players?.forEach) {
+            this.arrivals = [];
+            return this.arrivals;
+        }
         const peers: GamePeer[] = [];
         const seen = new Set<string>();
+        let unplaced = false;
         players.forEach((player: any, id: string) => {
             if (id === room.sessionId) return;
             const pose = {
@@ -320,18 +338,23 @@ export class GameRoom implements SocialRoom {
                     Math.min(31, Math.round(finite(player.animation)))
                 ),
             };
+            // CyberPlayerState starts at -1. Only a move establishes a
+            // renderable pose, even when it happens to be the origin.
+            const placed = player.animation !== -1;
             const key = `${pose.x},${pose.y},${pose.z},${pose.h},${pose.a}`;
-            seen.add(id);
-            const fresh = this.last.get(id) !== key;
-            this.last.set(id, key);
-            this.distances.set(
-                id,
-                Math.hypot(
-                    pose.x - this.pose.x,
-                    pose.y - this.pose.y,
-                    pose.z - this.pose.z
-                )
-            );
+            const fresh = placed && this.last.get(id) !== key;
+            if (placed) {
+                seen.add(id);
+                this.last.set(id, key);
+                this.distances.set(
+                    id,
+                    Math.hypot(
+                        pose.x - (this.pose?.x ?? 0),
+                        pose.y - (this.pose?.y ?? 0),
+                        pose.z - (this.pose?.z ?? 0)
+                    )
+                );
+            } else unplaced = true;
             peers.push({
                 id,
                 ...pose,
@@ -368,7 +391,13 @@ export class GameRoom implements SocialRoom {
                 })),
             });
         this.voice?.updateVolumes();
-        return nearest(peers, this.peerLimit, this.distances);
+        // Keep party membership independent of a game's first frame.
+        this.arrivals = peers;
+        return nearest(
+            unplaced ? peers.filter((p) => seen.has(p.id)) : peers,
+            this.peerLimit,
+            this.distances
+        );
     }
 
     // What the page's chat and voice layer needs (SocialRoom).

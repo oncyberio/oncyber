@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import type { ConversationSocial } from "@features/lobby/LobbyChat";
@@ -43,6 +43,11 @@ type Turn = ParkTurn & { person: Worker; id: string; sentAt: number };
 export function useWorkerTalk(props: Host) {
     const host = useRef(props);
     host.current = props;
+    // Rejoining the same park can replace the transport id several times.
+    // Only leaving this visit or changing accounts should reset the composer.
+    const visit = useMemo(() => ({}), [props.active, props.account]);
+    const [inWorld, setInWorld] = useState(false);
+    const bubble = useRef(false);
     const [worker, setWorker] = useState<Worker>();
     const [phase, setPhase] = useState<Phase>("idle");
     const [notice, setNotice] = useState("");
@@ -67,15 +72,28 @@ export function useWorkerTalk(props: Host) {
     function place() {
         const el = box.current;
         if (!el) return;
-        const { x, y } = position.current;
+        const { x, y, scale } = position.current;
+        // The label itself lives in the game's glyph batch. Only move the
+        // accessible hit target here. No React updates on camera motion.
+        el.style.setProperty(
+            "--tag-em",
+            Math.min(17, Math.max(9, scale * 0.081)) + "px"
+        );
         el.style.setProperty("--anchor-x", x * window.innerWidth + "px");
-        el.style.setProperty("--anchor-y", y * window.innerHeight - 12 + "px");
+        el.style.setProperty("--anchor-y", y * window.innerHeight + "px");
     }
-    function acting(next: Phase, beat = false) {
+    function acting(next: Phase, beat = false, visible = bubble.current) {
         const cast = current.current?.cast;
         if (!cast) return;
-        if (next === mode.current && !beat) return;
-        host.current.post("character-cue", { cast, phase: next, beat });
+        if (next === mode.current && !beat && visible === bubble.current)
+            return;
+        bubble.current = visible;
+        host.current.post("character-cue", {
+            cast,
+            phase: next,
+            beat,
+            bubble: visible,
+        });
         if (next === mode.current) return;
         mode.current = next;
         host.current.speaking(
@@ -91,7 +109,7 @@ export function useWorkerTalk(props: Host) {
         setRecording(false);
         setNotice("");
         setAnswer(undefined);
-        acting("idle");
+        acting("idle", false, false);
     }
     function leave() {
         stop();
@@ -126,6 +144,7 @@ export function useWorkerTalk(props: Host) {
                 facing,
                 activity: cue,
                 pixelsPerMetre,
+                inWorldTag,
             } = event.data;
             const person = parkWorker(cast);
             if (
@@ -143,6 +162,7 @@ export function useWorkerTalk(props: Host) {
             if (current.current !== person) {
                 if (current.current) leave();
                 current.current = person;
+                setInWorld(inWorldTag === true);
                 setWorker(person);
             }
             const attentive = facing !== false;
@@ -266,7 +286,7 @@ export function useWorkerTalk(props: Host) {
             if (id !== generation.current) return;
             append(person, "townsperson", line);
             setAnswer({ person, text: line, at: Date.now() });
-            acting("speaking", true);
+            acting("speaking", true, true);
             const setting = soundStore().get();
             cancel.current = sayLine(
                 line,
@@ -279,10 +299,10 @@ export function useWorkerTalk(props: Host) {
                     if (id === generation.current) acting("idle");
                 }
             );
-            hide.current = setTimeout(
-                () => setAnswer(undefined),
-                phrases(line).length * SPEECH_SHOW_MS
-            );
+            hide.current = setTimeout(() => {
+                setAnswer(undefined);
+                acting(mode.current, false, false);
+            }, phrases(line).length * SPEECH_SHOW_MS);
         }, 260);
         cancel.current = () => clearTimeout(start);
     }
@@ -343,12 +363,14 @@ export function useWorkerTalk(props: Host) {
         ? base
         : {
               ...base,
+              visit,
               sessionId: self,
               players: worker
                   ? [
                         ...base.players,
                         {
                             id: worker.id,
+                            localOnly: true,
                             name: worker.name,
                             avatar: worker.avatar,
                         },
@@ -383,6 +405,18 @@ export function useWorkerTalk(props: Host) {
         notice ||
         (recording ? "Listening…" : busy ? worker?.name + " is thinking…" : "");
     const available = props.active && worker && !props.blocked;
+    const microphone = Engine && !busy && (
+        <Round
+            aria-label={
+                recording ? "Stop listening" : "Speak to " + worker?.name
+            }
+            title={recording ? "Stop listening" : "Speak to " + worker?.name}
+            onClick={listen}
+            aria-pressed={recording}
+        >
+            <ExperienceIcon name={recording ? "square" : "mic"} size={17} />
+        </Round>
+    );
     return {
         social,
         directRequest: request,
@@ -405,41 +439,39 @@ export function useWorkerTalk(props: Host) {
                             }}
                             data-worker={worker.cast}
                         >
-                            <Card>
-                                <Talk
-                                    onClick={type}
-                                    disabled={busy}
-                                    aria-label={"Talk to " + worker.name}
-                                >
-                                    {!chatting && !recording && <kbd>T</kbd>}
-                                    {recording
-                                        ? "Listening…"
-                                        : busy
-                                        ? worker.name + "…"
-                                        : worker.name}
-                                </Talk>
-                                {Engine && !busy && (
-                                    <Round
-                                        aria-label={
-                                            recording
-                                                ? "Stop listening"
-                                                : "Speak to " + worker.name
-                                        }
+                            {inWorld ? (
+                                <Hotspot>
+                                    <button
+                                        type="button"
+                                        aria-keyshortcuts="T"
+                                        aria-label={"Talk to " + worker.name}
                                         title={
-                                            recording
-                                                ? "Stop listening"
-                                                : "Speak to " + worker.name
+                                            "Talk to " + worker.name + " (T)"
                                         }
-                                        onClick={listen}
-                                        aria-pressed={recording}
+                                        onClick={type}
+                                        disabled={!facing || busy}
+                                    />
+                                    {(facing || recording) && microphone}
+                                </Hotspot>
+                            ) : (
+                                <Card>
+                                    <Talk
+                                        onClick={type}
+                                        disabled={busy}
+                                        aria-label={"Talk to " + worker.name}
                                     >
-                                        <ExperienceIcon
-                                            name={recording ? "square" : "mic"}
-                                            size={17}
-                                        />
-                                    </Round>
-                                )}
-                            </Card>
+                                        {!chatting && !recording && (
+                                            <kbd>T</kbd>
+                                        )}
+                                        {recording
+                                            ? "Listening…"
+                                            : busy
+                                            ? worker.name + "…"
+                                            : worker.name}
+                                    </Talk>
+                                    {microphone}
+                                </Card>
+                            )}
                         </Anchor>
                     )}
             </>
@@ -458,7 +490,11 @@ const Card = styled(GameGlass)`
     position: absolute;
     transform: translate(
         clamp(12px, calc(var(--anchor-x) - 50%), calc(100vw - 100% - 12px)),
-        clamp(10px, calc(var(--anchor-y) - 100%), calc(100dvh - 100% - 12px))
+        clamp(
+            10px,
+            calc(var(--anchor-y) - 100% - 12px),
+            calc(100dvh - 100% - 12px)
+        )
     );
     pointer-events: auto;
     box-sizing: border-box;
@@ -493,5 +529,53 @@ const Round = styled(GameControl)`
     flex-shrink: 0;
     @media (max-width: 680px) {
         width: ${lobby.control.touchSize}px;
+    }
+`;
+
+// The avatar name doubles as the talk button. Keep a continuous hover
+// area to the mic and expose it directly on touch and while listening.
+const Hotspot = styled.div`
+    position: absolute;
+    transform: translate(
+        calc(var(--anchor-x) - 50%),
+        calc(var(--anchor-y) - 50%)
+    );
+    pointer-events: auto;
+    font-size: var(--tag-em);
+    > button:first-child {
+        display: block;
+        cursor: pointer;
+        border: 0;
+        border-radius: ${gameChrome.radius.pill}px;
+        background: none;
+        width: max(54px, 5.5em);
+        height: max(32px, 2em);
+        font: inherit;
+        &:focus-visible {
+            outline: 2px solid ${gameChrome.color.lineStrong};
+        }
+    }
+    > ${Round} {
+        position: absolute;
+        left: 100%;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 32px;
+        height: 32px;
+        min-height: 0;
+    }
+    @media (hover: hover) and (pointer: fine) {
+        &:not(:hover):not(:focus-within) > ${Round}[aria-pressed="false"] {
+            visibility: hidden;
+        }
+    }
+    @media (pointer: coarse) {
+        > button:first-child {
+            height: 44px;
+        }
+        > ${Round} {
+            width: 44px;
+            height: 44px;
+        }
     }
 `;

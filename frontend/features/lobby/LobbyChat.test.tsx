@@ -1393,6 +1393,30 @@ test("saved direct conversations stay accessible after the live roster empties",
     expect(input().getAttribute("aria-label")).toBe("Message the lobby");
 });
 
+test("a private draft and focus survive a roster change and reconnect in the same visit", () => {
+    social.visit = {};
+    render();
+    directRequest = { id: "bob", nonce: 1 };
+    render();
+    type("Just between us");
+    const editor = input();
+    for (const id of ["", "new-seat"]) {
+        social.sessionId = id;
+        social.players = social.players.filter((p: any) => p.id === "bob");
+        render();
+        expect(input()).toBe(editor);
+        expect(input().value).toBe("Just between us");
+        expect(selector().getAttribute("aria-label")).toContain("Bob");
+    }
+    submit();
+    expect(social.sendMessage).toHaveBeenCalledWith("Just between us", "bob");
+    type("Another line");
+    social.visit = {};
+    render();
+    expect(input().value).toBe("");
+    expect(input().getAttribute("aria-label")).toBe("Message the lobby");
+});
+
 test("a direct request opens that person's conversation, once per nonce", () => {
     render();
     directRequest = { id: "bob", nonce: 1 };
