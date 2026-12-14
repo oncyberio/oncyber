@@ -17,7 +17,7 @@ import {
     headingToward,
     readArrivalView,
 } from "../src/arrival.ts";
-import { pushSample, readPeer, samplePose } from "../src/peers.ts";
+import { PEER_DELAY, pushSample, readPeer, samplePose } from "../src/peers.ts";
 import {
     changeProblems,
     arrivalProblems,
@@ -450,4 +450,46 @@ test("idle fades use the lobby timings and a fast double-jump landing rolls", ()
     );
     const landed = play({ speed: 4.5 }, 0.01, duration, "FALL");
     assert.equal(landed.restart, "DROP_SPRINTING_ROLL");
+});
+
+test("social-room strides stay continuous at 5 Hz and settle on the last packet", () => {
+    const samples = [];
+    const pose = (x, a = 2) => ({ x, y: 0, z: 0, h: 0, a });
+    let x = 0;
+    for (let i = 0; i < 120; i++) {
+        const now = i / 60;
+        if (i % 12 === 0) pushSample(samples, pose(3 * now), now, true);
+        const next = samplePose(samples, now - PEER_DELAY).x;
+        if (i > 24)
+            assert.ok(Math.abs(next - x - 0.05) < 0.004, String(next - x));
+        x = next;
+    }
+    const predicted = samplePose(samples, 2.05);
+    assert.ok(predicted.x < 5.77);
+    assert.equal(samplePose(samples, 3).x, 5.4);
+    pushSample(samples, pose(5.6, 0), 2);
+    assert.equal(samplePose(samples, 2.05).x, 5.6);
+    pushSample(samples, pose(6, 1), 9);
+    assert.equal(samplePose(samples, 9 - PEER_DELAY).x, 5.6);
+    pushSample(samples, pose(-256, 23), 9.1);
+    assert.equal(samplePose(samples, 9).x, -256);
+});
+test("uneven arrivals do not rewind strides or extrapolate seats and jumps", () => {
+    const samples = [];
+    for (const [t, x] of [
+        [0, 0],
+        [0.2, 0.5],
+        [0.43, 1],
+        [0.6, 1.5],
+        [0.8, 2],
+    ]) {
+        const before = samplePose(samples, t - PEER_DELAY);
+        pushSample(samples, { x, y: 1, z: 0, h: 0, a: 1 }, t);
+        if (before)
+            assert.equal(samplePose(samples, t - PEER_DELAY).x, before.x);
+    }
+    for (const a of [0, 3, 4, 5, 6, 8, 23, 26]) {
+        const poses = [0, 0.1].map((t) => ({ t, x: t, y: t, z: t, h: t, a }));
+        assert.equal(samplePose(poses, 0.16).x, 0.1);
+    }
 });

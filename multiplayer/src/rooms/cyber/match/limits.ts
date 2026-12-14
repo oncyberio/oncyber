@@ -17,3 +17,9 @@ export const MATCH_AWAY_MS = 20_000;
 
 /** Party rooms are the only rooms with a roster and a match channel. */
 export const isPartyRoom = (label: unknown) => typeof label === "string" && /^oncyber-[a-z0-9][a-z0-9-]{0,62}-party-[A-Za-z0-9_-]{16,80}$/.test(label);
+
+/** Bound the cost of all-to-all patches. Regular spaces keep their existing cadence. */
+export function roomPatchHz(label: unknown, occupants: number) {
+    if (occupants < 2 || occupants > MATCH_PLAYER_SEATS || typeof label !== "string") return 5;
+    return isPartyRoom(label) || /^oncyber-[a-z0-9][a-z0-9-]{0,62}-social-v1$/.test(label) ? 15 : 5;
+}

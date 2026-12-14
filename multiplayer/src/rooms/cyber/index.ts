@@ -13,7 +13,7 @@ import { ChatEventHandlers } from "./events/ChatEventsHandler";
 
 import { MatchChannel } from "./events/MatchChannelHandler";
 
-import { MATCH_ROSTER_MAX, isPartyRoom } from "./match/limits";
+import { MATCH_ROSTER_MAX, isPartyRoom, roomPatchHz } from "./match/limits";
 
 import { PlayersCount } from "../../shared/events/PlayersCount";
 
@@ -49,6 +49,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
     onCreate(options: any) {
         let lastServerTime = 0;
+        let patchHz = ROOM_CONFIG.tickRate;
 
         this.setSimulationInterval(() => {
             // serverTime is not read by the client; refresh it ~1Hz instead of
@@ -56,6 +57,13 @@ export class CyberRoom extends Room<CyberState, Metadata> {
             const now = Date.now();
             if (now - lastServerTime >= 1000) {
                 this.state.serverTime = now;
+                // Recheck on the existing clock so joins, leaves and reconnects
+                // cannot create multiple timers. Only small game rooms speed up.
+                const next = roomPatchHz(options?.label, this.clients.length);
+                if (next !== patchHz) {
+                    patchHz = next;
+                    this.setPatchRate(1000 / patchHz);
+                }
                 lastServerTime = now;
             }
         });
@@ -69,8 +77,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
             ...(options?.lobbyGroupCohort !== undefined ? { lobbyGroupCohort: readLobbyGroupCohort(options.lobbyGroupCohort) } : {}),
         });
 
-        // 10fps
-        this.setPatchRate(1000 / ROOM_CONFIG.tickRate);
+        this.setPatchRate(1000 / patchHz);
 
         const cyberState = new CyberState();
 

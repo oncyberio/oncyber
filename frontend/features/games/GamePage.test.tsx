@@ -128,6 +128,7 @@ jest.mock("./room/gameMatch", () => ({
 }));
 // The party's room: connects at once as "room-me" with whoever `mockPeers` holds.
 let mockPeers: any[] = [];
+let mockPatch: (() => void) | null = null;
 // Its roster and match channel, as the page's match bridge sees the room.
 const mockMatchRoom = {
     handlers: {} as Record<string, (message: any) => void>,
@@ -155,6 +156,9 @@ jest.mock("./room/gameRoom", () => ({
                 players: mockPeers.length + 1,
             });
             (this as any).onRoom?.(mockMatchRoom);
+        }
+        set onPatch(listener: (() => void) | null) {
+            mockPatch = listener;
         }
         setAvatar(url: string) {
             mockSetAvatar(url);
@@ -791,4 +795,16 @@ test("a confirmed security check gives a direct visitor a way back immediately",
         global.fetch = original;
         jest.useRealTimers();
     }
+});
+
+test("a movement patch reaches a shared world before the next heartbeat", async () => {
+    await mount("garden");
+    await fromGame({ type: "garden:hello" });
+    await wait();
+    await fromGame({ type: "garden:ready" });
+    await wait();
+    mockPeers = [{ id: "walker", x: 2, y: 0, z: 0, a: 1, h: 0, fresh: true }];
+    expect(mockPatch).toBeInstanceOf(Function);
+    mockPatch!();
+    expect(last("garden:peers").players).toEqual(mockPeers);
 });

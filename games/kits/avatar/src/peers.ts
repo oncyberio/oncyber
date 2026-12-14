@@ -1,10 +1,12 @@
 /**
- * Other players, from the page's `peers` message (ten times a second) to a
+ * Other players, from the page's `peers` message to a
  * smooth pose every frame. Pure data: no renderer.
  */
 
 export interface PeerSample {
     t: number;
+    /** A synthetic playback point, never a velocity measurement. */
+    anchor?: true;
     x: number;
     y: number;
     z: number;
@@ -78,8 +80,27 @@ export function pushSample(
         last.a === pose.a
     )
         return;
+    if (last) {
+        const gap = t - last.t;
+        // Portals, rejoining and room-local coordinates are discontinuous.
+        // Never interpolate across the park or between different scenes.
+        if (
+            gap <= 0 ||
+            Math.hypot(pose.x - last.x, pose.y - last.y, pose.z - last.z) > 6
+        ) {
+            samples.length = 0;
+        } else if (
+            gap > 1 ||
+            (gap > PEER_DELAY && (last.a === 1 || last.a === 2))
+        ) {
+            // Reconcile from where playback actually got to. This avoids
+            // rewinding after prediction, and eases out of a long idle.
+            const { x, y, z, h, a } = samplePose(samples, t - PEER_DELAY)!;
+            samples.push({ t: t - PEER_DELAY, x, y, z, h, a, anchor: true });
+        }
+    }
     samples.push({ t, ...pose });
-    if (samples.length > keep) samples.shift();
+    if (samples.length > keep) samples.splice(0, samples.length - keep);
 }
 
 const turn = (from: number, to: number, k: number) =>
@@ -98,7 +119,36 @@ export function samplePose(
     while (i > 0 && samples[i].t > t) i--;
     const a = samples[i],
         b = samples[i + 1];
-    if (!b || t <= a.t)
+    if (!b && i > 0 && (a.a === 1 || a.a === 2)) {
+        const prev =
+            samples[i - 1].anchor && i > 1 ? samples[i - 2] : samples[i - 1];
+        const span = a.t - prev.t;
+        const age = Math.max(0, t - a.t);
+        // A social room can take 200ms between patches. Bridge the tail
+        // of a stride only, never extrapolate a turn, jump, stop or seat.
+        if (
+            !prev.anchor &&
+            prev.a === a.a &&
+            span > 0.02 &&
+            span <= 0.32 &&
+            age < 0.48
+        ) {
+            const dx = a.x - prev.x,
+                dz = a.z - prev.z;
+            const speed = Math.hypot(dx, dz) / span;
+            const lead = Math.min(age, 0.08, 0.36 / Math.max(0.01, speed));
+            const k = (lead / span) * Math.min(1, (0.48 - age) / 0.16);
+            return {
+                x: a.x + dx * k,
+                y: a.y,
+                z: a.z + dz * k,
+                h: a.h,
+                a: a.a,
+                speed: age <= 0.08 ? speed : 0,
+            };
+        }
+    }
+    if (!b || t < a.t)
         return { x: a.x, y: a.y, z: a.z, h: a.h, a: a.a, speed: 0 };
     const span = Math.max(1e-3, b.t - a.t);
     const k = Math.min(1, (t - a.t) / span);
@@ -111,4 +161,5 @@ export function samplePose(
         speed: Math.hypot(b.x - a.x, b.z - a.z) / span,
     };
 }
-export const PEER_DELAY = 0.26;
+// The remainder of a slow room tick is covered by bounded prediction.
+export const PEER_DELAY = 0.145;

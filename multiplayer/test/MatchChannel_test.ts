@@ -4,7 +4,7 @@ import { Server } from "colyseus";
 
 import { CyberRoom } from "../src/rooms/cyber";
 import { setWorldAccessLookup } from "../src/identity/worldAccess";
-import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, MATCH_ROSTER_MAX, isPartyRoom } from "../src/rooms/cyber/match/limits";
+import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, MATCH_ROSTER_MAX, isPartyRoom, roomPatchHz } from "../src/rooms/cyber/match/limits";
 import { assetUrl } from "../src/rooms/cyber/events/MatchChannelHandler";
 import { redactJoinBody } from "../src/express";
 import { PacketBudget, PartyRoster, seatId } from "../src/rooms/cyber/match/roster";
@@ -42,6 +42,13 @@ function collect(room: any, type: string): any[] {
 const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 describe("party roster rules", () => {
+    it("reserves faster movement for small active game rooms", () => {
+        for (const label of [PARTY, "oncyber-luna-luna-1987-social-v1"]) {
+            assert.deepStrictEqual([0, 1, 2, 8, 9, 30].map(n => roomPatchHz(label, n)), [5, 5, 15, 15, 5, 5]);
+        }
+        for (const label of ["space1", "x-oncyber-garden-social-v1", undefined]) assert.strictEqual(roomPatchHz(label, 3), 5);
+    });
+
     it("names party rooms and nothing else", () => {
         assert.ok(isPartyRoom(PARTY));
         assert.ok(isPartyRoom("oncyber-garden-party-AbCdEf0123456789_-xy"));
@@ -346,6 +353,30 @@ describe("party room: roster and match channel", () => {
         const me = rosters.at(-1).members[0];
         assert.strictEqual(me.pfp, "");
         assert.strictEqual(me.avatarUrl, "https://example.com/a.vrm");
+    });
+
+    it("delivers movement to a second visitor and slows down when alone", async () => {
+        const label = "oncyber-luna-luna-1987-social-v1";
+        const room = await colyseus.createRoom("cyber", { label });
+        const a = await colyseus.connectTo(room, joinOpts("a", label));
+        const b = await colyseus.connectTo(room, joinOpts("b", label));
+        collect(a, "rtc-join");
+        await tick(1200);
+        assert.strictEqual(room.patchRate, 1000 / 15);
+        const received = new Set<number>();
+        b.onStateChange((state: any) => {
+            const x = state.players.get(a.sessionId)?.positionX;
+            if (x > 0) received.add(x);
+        });
+        for (let i = 1; i <= 20; ++i) {
+            a.send("move", [i, 0, 0, 0, 1, true]);
+            await tick(50);
+        }
+        await tick(120);
+        assert.ok(received.size >= 10 && received.has(20), JSON.stringify([...received]));
+        await b.leave();
+        await tick(1200);
+        assert.strictEqual(room.patchRate, 200);
     });
 
     it("ordinary rooms have no roster and ignore match packets", async () => {

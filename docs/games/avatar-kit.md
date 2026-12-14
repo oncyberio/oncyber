@@ -30,6 +30,10 @@ kit.update(seconds, camera); // every frame
 -   The host sends `page.pose(kit.pose(position, heading))` through
     `bridge.pose` in the starter. The experience sends positions at 10 Hz
     and motion changes immediately. `page.on("peers")` brings the others.
+    The page forwards room patches immediately and keeps a quiet-room
+    heartbeat for voice and membership. The kit buffers 145 ms and can
+    carry a walking or running stride up to 80 ms (at most 36 cm) across
+    a late packet. Jumps, seats and emotes use the reported positions.
 -   `oncyber dev` and the check have no account, so they draw stand-ins,
     not real avatars. Real ones show on the published game's page
     (`<site>/games/<id>`, or a live draft there).

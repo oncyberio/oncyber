@@ -695,7 +695,11 @@ export default function GamePage({
             if (pose) gameRoom.setPose(pose);
         };
         window.addEventListener("message", receive);
-        const timer = setInterval(() => {
+        // Deliver motion on the patch that carries it. Keep a heartbeat
+        // for voice and roster changes even when the room is standing still.
+        let lastSample = -Infinity;
+        const publishPeers = () => {
+            lastSample = performance.now();
             const players = gameRoom.samplePeers();
             if (playsInRoom) postGame.current("peers", { players });
             // In a party's room, the roster is who has arrived.
@@ -703,8 +707,14 @@ export default function GamePage({
                 roomFacts.current.arrived = gameRoom.arrived;
                 announceTrip.current();
             }
+        };
+        if (playsInRoom) gameRoom.onPatch = publishPeers;
+        const timer = setInterval(() => {
+            if (performance.now() - lastSample >= PEER_INTERVAL - 5)
+                publishPeers();
         }, PEER_INTERVAL);
         return () => {
+            gameRoom.onPatch = null;
             clearInterval(timer);
             window.removeEventListener("message", receive);
             postGame.current("peers", { players: [] });
