@@ -20,12 +20,16 @@ Sign in using the [local account](../../local-dev/README.md), then open
 fixture uses the real game page, message bridge and wallet code. The
 faucet and RPC require access to `https://rpc.moderato.tempo.xyz`.
 
-1. Press **E** or tap **Open a bottle**. Closing the sidebar cancels the order.
+1. Press **E** or tap **Open a bottle**. The price stays at 2¢ as you
+   choose a spending limit for this visit. Tap a preset or use the arrow keys
+   with the limit focused. Pick 2¢ for a single purchase. Closing checkout
+   cancels the order.
 2. Choose **Fund a test wallet** for a disposable wallet, or connect an
-   injected wallet, switch to the testnet and choose **Add test funds**.
-   Refresh after a manual deposit. Use test funds only.
-3. Choose **Allow 10¢ and buy for 2¢**. For an external wallet, check
-   the amount (0.10 AlphaUSD) and spender address against **Payment details**.
+   injected wallet, switch to the testnet and use the **+** beside the balance
+   to add test funds. Refresh after a manual deposit. Use test funds only.
+3. Select 10¢ and choose **Allow 10¢ and buy for 2¢**. For an external wallet,
+   check the amount (0.10 AlphaUSD) and the spender address in **Payment details**
+   before approving.
    Decline any message signature, unlimited approval or different spender.
    The first bottle leaves 8¢. Four more presses buy four more bottles.
    The next press asks again.
@@ -88,6 +92,11 @@ Ignore key repeats. Keep the drink animation and inventory change behind
 retry a timeout. A standalone game receives no paid receipts.
 
 ## Boundaries of the pilot
+
+Checkout shows a monochrome version of the game's catalog thumbnail or
+Oncyber's standard world cover when the catalog has no thumbnail. The
+lemonade demo supplies a bottle as its thumbnail. Games cannot pass an
+image URL with a purchase.
 
 The game sends `purchase` with a random request id, product id and expected
 price. The page checks the sending window, opaque origin, host ancestors,

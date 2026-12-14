@@ -14,7 +14,7 @@ export default function Lemonade() {
                 commerce: manifest.commerce,
                 tagline: "Open a bottle",
                 description: "A lemonade counter for testing game purchases.",
-                thumbnail: "",
+                thumbnail: "/game-media/lemonade.webp",
                 players: { min: 1, max: 1 },
                 partySizes: [],
                 devices: ["desktop", "phone"],

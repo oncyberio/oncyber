@@ -23,11 +23,13 @@ const SignIn = dynamic(() => import("@ui/components/ConnectWallet"), {
 export function WorldCheckout({
     frame,
     title,
+    cover,
     shop,
     signedIn,
 }: {
     frame: RefObject<HTMLIFrameElement>;
     title: string;
+    cover: string;
     shop: Storefront;
     signedIn: boolean;
 }) {
@@ -122,6 +124,7 @@ export function WorldCheckout({
             <CheckoutPanel
                 view={view}
                 title={title}
+                cover={cover}
                 shop={shop}
                 visit={visit.current}
                 signIn={

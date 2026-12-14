@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { nodeEnv } from "@env";
 import { WorldCheckout } from "./commerce/WorldCheckout";
+import { fallbackCover } from "@features/landing-carousel/coverSources";
 import { fromFrame } from "../frame/frameOrigin";
 import {
     CONTENT_PERMISSIONS,
@@ -766,6 +767,7 @@ export default function GamePage({
                         ])}
                         frame={frame}
                         title={gameName}
+                        cover={game.thumbnail || fallbackCover(`game-${GAME}`)}
                         shop={game.commerce}
                         signedIn={isSignedIn && !!accountId}
                     />
