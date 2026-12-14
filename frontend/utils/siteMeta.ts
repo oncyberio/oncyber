@@ -43,9 +43,9 @@ export const CANONICAL_ROUTES = new Map([
 export const PAGE_META: Record<string, { title: string; description: string }> =
     {
         "/about": {
-            title: "About oncyber: 3D spaces you make and visit in the browser",
+            title: "About oncyber: 3D worlds you make and visit in the browser",
             description:
-                "Oncyber is a place on the web to make and visit 3D spaces: virtual art galleries, worlds built in the browser and a shared lobby. What it is and how it works.",
+                "Oncyber is a place on the web to make and visit 3D worlds: virtual art galleries, worlds built in the browser and a shared lobby. What it is and how it works.",
         },
         "/studio": {
             title: "Studio · oncyber",

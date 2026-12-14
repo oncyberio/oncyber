@@ -47,7 +47,7 @@ describe("the about page", () => {
         }
         // Answers keep their links for the page itself.
         expect(
-            page.faq.find((entry) => /make a space/.test(entry.question))
+            page.faq.find((entry) => /make a 3D world/.test(entry.question))
                 .markdown
         ).toContain("[Studio](/studio)");
     });
