@@ -22,9 +22,13 @@ export type Turn = { from: "visitor" | "townsperson"; text: string };
 const dayKey = (now = new Date()) =>
     now.toISOString().slice(0, 10).replace(/-/g, "");
 
-function dailyLimit(env: Env = process.env) {
-    const value = Number(env.TOWNSFOLK_DAILY_LIMIT);
-    return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DAILY_LIMIT;
+export function dailyLimit(env: Env = process.env) {
+    const setting = env.TOWNSFOLK_DAILY_LIMIT?.trim();
+    if (!setting) return DEFAULT_DAILY_LIMIT;
+    const value = Number(setting);
+    return Number.isSafeInteger(value) && value >= 0
+        ? value
+        : DEFAULT_DAILY_LIMIT;
 }
 
 export const townsfolkModel = (env: Env = process.env) =>
@@ -62,9 +66,10 @@ export function townsfolkMessages(
     turns: Turn[],
     activity?: string
 ) {
+    const attendant = parkWorker(persona.cast);
     const recent = turns
         .filter((turn) => turn.text?.trim())
-        .slice(-10)
+        .slice(attendant ? -15 : -10)
         .map((turn) => ({
             role: turn.from === "visitor" ? "user" : "assistant",
             content: turn.text.trim().slice(0, 400),
@@ -72,7 +77,7 @@ export function townsfolkMessages(
     return [
         {
             role: "system",
-            content: parkWorker(persona.cast)
+            content: attendant
                 ? parkBrief(persona, activity)
                 : personaBrief(persona),
         },

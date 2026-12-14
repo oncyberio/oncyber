@@ -17,6 +17,7 @@ import {
     type ParkTurn,
 } from "./parkCast";
 import { addressesWorker, type Worker } from "./address";
+import { localReply } from "./localReply";
 import { listenOnce, recognizer, sayLine } from "./speech";
 import { WorkerSpeech, phrases, type Answer } from "./WorkerSpeech";
 
@@ -247,7 +248,7 @@ export function useWorkerTalk(props: Host) {
         const id = generation.current;
         const turns: ParkTurn[] = history
             .filter((t) => t.person === person)
-            .slice(-8)
+            .slice(-14)
             .map(({ from, text }) => ({ from, text }));
         turns.push({ from: "visitor", text });
         append(person, "visitor", text);
@@ -264,8 +265,7 @@ export function useWorkerTalk(props: Host) {
     ) {
         const abort = new AbortController();
         cancel.current = () => abort.abort();
-        let line = parkLine(person, turns, seen);
-        let lang = /^Moin, ich/.test(line) ? "de" : "en";
+        let line: string | undefined;
         if (host.current.account) {
             try {
                 const api = (await import("@api/townsfolk/_api")).default;
@@ -275,21 +275,28 @@ export function useWorkerTalk(props: Host) {
                     .say({ cast: person.cast, turns, activity: seen });
                 if (reply?.text && !reply.written) {
                     line = reply.text;
-                    lang = voice ? navigator.language : "en";
                 }
             } catch {
                 /* A visitor can still talk to this worker offline. */
             }
         }
         if (id !== generation.current) return;
+        if (!line) line = await localReply(person, turns, seen, abort.signal);
+        if (id !== generation.current) return;
+        const text = line || parkLine(person, turns, seen);
+        const lang = /^Moin, ich/.test(text)
+            ? "de"
+            : voice
+            ? navigator.language
+            : "en";
         const start = setTimeout(() => {
             if (id !== generation.current) return;
-            append(person, "townsperson", line);
-            setAnswer({ person, text: line, at: Date.now() });
+            append(person, "townsperson", text);
+            setAnswer({ person, text, at: Date.now() });
             acting("speaking", true, true);
             const setting = soundStore().get();
             cancel.current = sayLine(
-                line,
+                text,
                 lang,
                 person.pitch,
                 person.rate,
@@ -302,7 +309,7 @@ export function useWorkerTalk(props: Host) {
             hide.current = setTimeout(() => {
                 setAnswer(undefined);
                 acting(mode.current, false, false);
-            }, phrases(line).length * SPEECH_SHOW_MS);
+            }, phrases(text).length * SPEECH_SHOW_MS);
         }, 260);
         cancel.current = () => clearTimeout(start);
     }

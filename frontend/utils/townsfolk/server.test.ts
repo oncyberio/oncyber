@@ -80,3 +80,10 @@ test("the gate and five other attendants have a Hamburg setting and separate voi
         parkLine(staff[5], [{ from: "visitor", text: "How do I paddle?" }])
     ).toContain("current");
 });
+
+import { dailyLimit } from "./server";
+test("blank deployment placeholders use the daily allowance, explicit zero stays off", () => {
+    expect(dailyLimit({ TOWNSFOLK_DAILY_LIMIT: "  " })).toBe(60);
+    expect(dailyLimit({ TOWNSFOLK_DAILY_LIMIT: "0" })).toBe(0);
+    expect(dailyLimit({ TOWNSFOLK_DAILY_LIMIT: "12" })).toBe(12);
+});

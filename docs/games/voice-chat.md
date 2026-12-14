@@ -157,8 +157,11 @@ with the visitor across room reconnects and clear on account changes.
 
 The page owns the cast, visitor input, replies, speech and sound setting.
 It sends no audio, text, credential or model instructions to the frame or
-the multiplayer room. A visitor can type without a microphone. The page
-uses written lines for guests and when the dialogue service is unavailable.
+the multiplayer room. A visitor can type without a microphone. Signed-in
+visitors can use the hosted dialogue service. For guests or when that
+service is unavailable, the page can use an already available on-device
+language model. It never requests a model download. If neither can answer,
+attendants use local written replies that follow the recent conversation.
 
 In Luna Luna the visitor can press **T**, tap a nearby name, or address the
 worker by name at the start of their own message. This opens a local DM in
