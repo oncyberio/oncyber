@@ -33,6 +33,21 @@ export const gameTokens = {
         /** Hairline between parts of one pill. */
         rule: "#ffffff29",
     },
+    /** The night sky and violet selection treatment from the game lobby. */
+    checkout: {
+        sky: "#080914",
+        panel: "#10111f",
+        tile: "#1d1f31",
+        hover: "#292c45",
+        muted: "#a8abc4",
+        secondary: "#d1d2e4",
+        highlight: "#c1bbff",
+        horizon: "#e29bce",
+        glow: "#7964ff",
+        rim: "#6553c6",
+        action: "linear-gradient(105deg, #4c5ad2, #7446d9)",
+        selected: "linear-gradient(150deg, #565eda, #713fcd)",
+    },
     glass: {
         tint: "rgba(40, 36, 32, 0.36)",
         blur: "blur(16px) saturate(1.5)",
