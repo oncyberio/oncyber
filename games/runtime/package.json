@@ -10,6 +10,7 @@
         "./check": "./src/check.ts",
         "./contract": "./src/contract.ts",
         "./manifest": "./src/manifest.ts",
+        "./release-assets": "./src/releaseAssets.ts",
         "./page": "./src/page.ts",
         "./voice": "./src/voice.ts",
         "./keys": "./src/keys.ts",

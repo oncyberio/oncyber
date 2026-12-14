@@ -60,6 +60,9 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    the visitor can start playing and the final assets appear in place
    when the downloads resume. Keep the SDK's `connectPage` handshake so
    the game can still greet the page after a guest fallback.
+   For public release files, `releaseAsset(url, signal)` from
+   `@oncyber/game-runtime/release-assets` can reuse the page’s HTTP cache.
+   Fall back to the original loader on `null` (see `docs/games/contract.md`).
 3. **Publish.** `npx oncyber login` prints one link and waits for the
    person to click Authorize. Always give them that link: it works on
    any device and for a day. In the cloud (no browser of the person's

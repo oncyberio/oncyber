@@ -65,6 +65,7 @@ import { useGameDeparture } from "./room/useGameDeparture";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { useGameResults } from "./results/useGameResults";
+import { releaseAssetResponder } from "./loading/releaseAssets";
 import { watchGameStartup } from "./loading/watchGameStartup";
 import { useGameLoading } from "./loading/GameLoadingCover";
 import { gamePauseHeld, useGamePause } from "./contract/gamePause";
@@ -340,6 +341,11 @@ export default function GamePage({
         let announcedEntry = false;
         let focusFrame = 0;
         const entryLifetime = new AbortController();
+        const asset = releaseAssetResponder(
+            GAME,
+            gameFrame,
+            entryLifetime.signal
+        );
         const post = postGame.current;
         const announceParty = (next: GameParty | null) => {
             partyRef.current = next;
@@ -470,6 +476,10 @@ export default function GamePage({
             if (!fromGame(event)) return;
             const message = readGameMessage(event.data?.type, GAME);
             const type = message?.kind;
+            if (type === "release-asset") {
+                void asset(event.data.path, event.ports?.[0]);
+                return;
+            }
             if (type === "hello" || type === "first-frame") watchdog.activity();
             else if (type === "progress") watchdog.activity(event.data.value);
             if (type === "arrival-ready") {

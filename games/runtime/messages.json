@@ -15,6 +15,12 @@
             "page": "townsfolk/WorkerTalk.tsx",
             "doc": "docs/games/voice-chat.md"
         },
+        "release-asset": {
+            "from": "game",
+            "sdk": "releaseAssets.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
+        },
         "hello": {
             "from": "game",
             "sdk": "page.ts",

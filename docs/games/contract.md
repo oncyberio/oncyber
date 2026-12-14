@@ -224,6 +224,19 @@ listed kind its file no longer handles.
 | game | `pose`, `net`              | The visitor's pose, a packet for the room.                                                              |
 | both | `exit`, `error`, `dispose` | Back to the lobby, failed to load, the visit is over.                                                   |
 
+### Public release assets
+
+The optional `release-asset` request lets opaque game frames reuse the page’s
+HTTP cache on refresh. Call `releaseAsset(url, signal)` from
+`@oncyber/game-runtime/release-assets` and fall back to the original loader
+on `null`. This works only for public immutable files up to 8 MiB under
+`assets/` or `helpers/` in the current hosted release. The SDK sends the
+relative path and a fresh message port. The page acknowledges with `true`
+then transfers an ArrayBuffer, or sends `null` on refusal or failure.
+It omits credentials, blocks redirects and never accepts arbitrary URLs.
+A new release has its own cache keys. Drafts and external avatars use
+their normal loaders.
+
 ### Game actions in More
 
 Register secondary actions once per visit, after the page answers `hello`.
