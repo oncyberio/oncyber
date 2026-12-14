@@ -1,4 +1,4 @@
-import type { GetServerSideProps } from "next";
+import type { GetServerSidePropsContext } from "next";
 import GamePage from "@features/games/GamePage";
 import { nodeEnv } from "@env";
 import { BasicServerSideProps } from "@utils/serverside/BasicServerSideProps";
@@ -27,9 +27,9 @@ export default function Lemonade() {
     );
 }
 
-export const getServerSideProps: GetServerSideProps = async (context) => {
-    if (process.env.NODE_ENV !== "development" || !nodeEnv.GAME_COMMERCE)
-        return { notFound: true };
+export async function getServerSideProps(context: GetServerSidePropsContext) {
+    if (process.env.NODE_ENV !== "development") return { notFound: true };
+    if (!nodeEnv.GAME_COMMERCE) return { notFound: true };
     const visitor = await BasicServerSideProps()(context);
     return {
         props: {
@@ -37,4 +37,4 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
             lobbyWorld: true,
         },
     };
-};
+}
