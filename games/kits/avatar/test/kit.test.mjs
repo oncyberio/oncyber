@@ -227,7 +227,11 @@ test("kit: the visitor and another player are drawn as their avatars", async () 
     const p2 = kit.others.get("p2");
     assert.equal(p2.tag.name, "Player 2");
     assert.ok(Math.abs(p2.avatar.root.position.x - 1.5) < 1e-6);
-    assert.equal(kit.others.get("p3").avatar.playing, "WALK");
+    const p3 = kit.others.get("p3");
+    assert.equal(p3.avatar.playing, "WALK");
+    assert.equal(p3.avatar.root.getObjectByName("stand-in")?.visible, true);
+    assert.equal(p3.tag.name, "Player 3");
+    assert.equal(p3.tag.object.visible, true);
     // Someone leaves.
     kit.setPeers([
         {

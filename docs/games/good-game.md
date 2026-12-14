@@ -67,6 +67,9 @@ warns (`CONTRACT_LEGACY_PREFIX`). A new game speaks the contract.
 -   A game with no matches (a world you only walk) sets `"format": "world"`
     in `game.json`; a game with matches sets `"format": "match"`. The first
     rule applies to both.
+-   In a [shared world](experience.md), visitors who arrive separately
+    should see each other move even if an avatar download fails. Leave
+    the avatar kit's stand-in and name tag visible while the model loads.
 
 How the visitor came is in `enter()`'s data: `continuity.arrival` is
 `{ from: "lobby", view }` or `{ from: "direct", view: null }`

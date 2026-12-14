@@ -85,6 +85,11 @@ Every detail of these steps (the sign-in with no browser or no person,
 
 ## Walking experiences
 
+-   For a shared world, set `"format": "world"` and describe what visitors
+    share in `party.shared`. Send poses with `bridge.pose` and pass incoming
+    peers to `kit.setPeers` even when visiting alone. Keep each remote
+    stand-in and name tag visible until the avatar loads. Before publishing,
+    test with two independent visitors and block one avatar download.
 -   Start in third person. Use `playerView` and bind Q to switch the
     view. A seat may start in first person. Preserve the walking choice
     when dismounting. See `docs/games/experience.md`.
