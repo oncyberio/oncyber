@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { brandFoundation } from "@styles/brand";
-import { baseTokens as base, gameTokens as game } from "@styles/tokens";
+import { baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton, GameControl } from "../interface/gameControls";
 import {
@@ -9,8 +9,6 @@ import {
     type Storefront,
 } from "../../../../games/runtime/src/storefront";
 import type { Checkout, CheckoutView } from "./checkout";
-
-const colors = game.checkout;
 
 function Shield() {
     return (
@@ -91,10 +89,6 @@ export function CheckoutPanel({
                     alt="Oncyber"
                 />
                 <h2>{item ? "Checkout" : "World allowance"}</h2>
-                <div className="network">
-                    <span>Tempo testnet</span>
-                    No real money
-                </div>
                 <button
                     className="icon"
                     aria-label="Close"
@@ -105,27 +99,30 @@ export function CheckoutPanel({
                 </button>
             </header>
             <div className="body">
-                <Stage data-preview={!wallet || !item || undefined}>
-                    <div className="sky" aria-hidden="true" />
-                    <div className="title-frame">
-                        <p>
-                            <bdi>{title}</bdi>
-                        </p>
+                <section className="purchase">
+                    <div>
+                        <h3>
+                            <bdi>{item?.name ?? title}</bdi>
+                        </h3>
                         {item && (
-                            <h3>
-                                <bdi>{item.name}</bdi>
-                            </h3>
+                            <p>
+                                <Icon name="globe" size={14} />
+                                <bdi>{title}</bdi>
+                            </p>
                         )}
                     </div>
-                    <div className="amount">
+                    <span className="amount">
                         {item
                             ? price
                             : priceLabel(funds?.remaining ?? 0) + " left"}
-                    </div>
-                </Stage>
+                    </span>
+                </section>
                 {choosing && (
                     <section>
-                        <h4>Spending limit for this visit</h4>
+                        <div className="row limit">
+                            <h4>Spending limit</h4>
+                            <span>This visit</span>
+                        </div>
                         <div
                             className="choices"
                             role="group"
@@ -144,7 +141,25 @@ export function CheckoutPanel({
                         </div>
                         <div className="row remainder">
                             <span>Left after this purchase</span>
-                            <strong>{priceLabel(after)}</strong>
+                            <strong aria-live="polite">
+                                <svg
+                                    aria-hidden="true"
+                                    width="48"
+                                    height="10"
+                                    viewBox="0 0 48 10"
+                                    stroke="currentColor"
+                                    strokeWidth="10"
+                                    strokeDasharray="2 3"
+                                >
+                                    <path d="M0 5h48" opacity=".22" />
+                                    <line
+                                        y1="5"
+                                        y2="5"
+                                        x2={(50 * after) / limit}
+                                    />
+                                </svg>
+                                {priceLabel(after)}
+                            </strong>
                         </div>
                     </section>
                 )}
@@ -152,7 +167,7 @@ export function CheckoutPanel({
                     <section className="wallet">
                         <div className="row">
                             <span className="wallet-icon">
-                                <Icon name="wallet" size={21} />
+                                <Icon name="wallet" size={19} />
                             </span>
                             <div>
                                 <h4>
@@ -228,9 +243,9 @@ export function CheckoutPanel({
                         <p>
                             {choosing
                                 ? after
-                                    ? "This world can charge up to " +
+                                    ? "Automatic charges are capped at " +
                                       priceLabel(limit) +
-                                      " total, including this purchase. Revoke anytime in Manage."
+                                      ", including this purchase. Revoke anytime in Manage."
                                     : "You’ll be asked again before the next purchase."
                                 : wallet?.external
                                 ? "Remove any unused approval here before leaving to clear it on chain."
@@ -262,13 +277,13 @@ export function CheckoutPanel({
                 {view.error && <p role="alert">{view.error}</p>}
                 {progress && <p role="status">{progress}</p>}
                 {signIn ? (
-                    <ActionButton className="primary" onClick={signIn}>
+                    <ActionButton $variant="white" onClick={signIn}>
                         Sign in to Oncyber
                     </ActionButton>
                 ) : !wallet ? (
                     <>
                         <ActionButton
-                            className="primary"
+                            $variant="white"
                             disabled={!!progress}
                             onClick={() => visit.connect(false)}
                         >
@@ -292,7 +307,7 @@ export function CheckoutPanel({
                         )}
                         {low ? (
                             <ActionButton
-                                className="primary"
+                                $variant="white"
                                 disabled={!!progress}
                                 onClick={visit.fund}
                             >
@@ -300,7 +315,7 @@ export function CheckoutPanel({
                             </ActionButton>
                         ) : (
                             <ActionButton
-                                className="primary"
+                                $variant="white"
                                 disabled={!!progress || !funds}
                                 onClick={
                                     covered
@@ -340,6 +355,11 @@ export function CheckoutPanel({
                         Done
                     </ActionButton>
                 )}
+                <small className="network">
+                    <span>Tempo testnet</span>
+                    <span aria-hidden="true">·</span>
+                    No real money
+                </small>
             </footer>
         </Panel>
     );
@@ -355,33 +375,27 @@ export const TabButton = styled(GameControl)`
 
 const Panel = styled.dialog`
     ${brandFoundation}
-    --oc-panel: ${colors.panel};
-    --oc-canvas: ${colors.sky};
-    --oc-surface: ${colors.tile};
-    --oc-hover: ${colors.hover};
-    --oc-secondary: ${colors.secondary};
-    --oc-muted: ${colors.muted};
-    --oc-ink: ${game.color.ink};
-    --oc-accent: ${colors.highlight};
-    --oc-font: ${game.font.sans};
-    font-weight: 500;
+    --oc-ink: ${base.color.white};
+    --oc-secondary: color-mix(in srgb, var(--oc-ink) 68%, var(--oc-canvas));
+    --oc-muted: color-mix(in srgb, var(--oc-ink) 56%, var(--oc-canvas));
+    --gutter: 26px;
     &,
     * {
         box-sizing: border-box;
     }
     position: fixed;
     inset: 16px 16px 16px auto;
-    width: 404px;
+    width: 396px;
     height: calc(100dvh - 32px);
     max-width: 100%;
     max-height: none;
     margin: 0;
     padding: 0;
-    background: var(--oc-panel);
+    background: var(--oc-canvas);
     color: var(--oc-ink);
     border: 1px solid var(--oc-line-strong);
     border-radius: ${base.radius.panel}px;
-    box-shadow: 0 12px 48px ${colors.sky}88;
+    box-shadow: var(--oc-shadow);
     overflow: hidden;
     font-variant-numeric: tabular-nums;
     &[open] {
@@ -389,10 +403,16 @@ const Panel = styled.dialog`
         grid-template-rows: auto minmax(0, 1fr) auto;
     }
     &::backdrop {
-        background: ${colors.sky}80;
+        background: color-mix(in srgb, ${base.color.black} 40%, transparent);
+    }
+    ::selection {
+        background: var(--oc-ink);
+        color: var(--oc-canvas);
     }
     header,
     .row,
+    .purchase,
+    .purchase p,
     .choices,
     .scope,
     summary,
@@ -402,8 +422,7 @@ const Panel = styled.dialog`
         gap: 10px;
     }
     header {
-        background: var(--oc-canvas);
-        padding: 16px 20px 8px 24px;
+        padding: 18px var(--gutter) 6px;
     }
     h2,
     h3,
@@ -416,33 +435,21 @@ const Panel = styled.dialog`
     h3,
     h4,
     strong,
-    b {
-        font-weight: ${base.font.weight.bold};
+    b,
+    .amount {
+        font-weight: ${base.font.weight.medium};
     }
     h2 {
-        font-weight: ${game.font.weight.banner};
         font-size: 16px;
-        letter-spacing: -0.035em;
-    }
-    .network {
-        margin-left: auto;
-        flex-direction: column;
-        align-items: flex-end;
-        font-size: ${base.font.size.xs}px;
-        color: var(--oc-muted);
-        gap: 0;
-        line-height: 1.4;
-    }
-    .network span {
-        font-weight: ${base.font.weight.bold};
-        font-size: ${base.font.size.sm}px;
-        color: var(--oc-secondary);
+        letter-spacing: -0.03em;
     }
     h4 {
         font-size: 14px;
+        letter-spacing: -0.01em;
     }
     p,
     .remainder,
+    .limit span,
     summary {
         color: var(--oc-secondary);
         font-size: 13px;
@@ -451,7 +458,10 @@ const Panel = styled.dialog`
         font-size: 12px;
         color: var(--oc-muted);
     }
-    .row strong {
+    .row strong,
+    .limit span,
+    header button,
+    .amount {
         margin-left: auto;
         white-space: nowrap;
     }
@@ -464,8 +474,8 @@ const Panel = styled.dialog`
     }
     button:focus-visible,
     summary:focus-visible {
-        outline: 2px solid var(--oc-accent);
-        outline-offset: -2px;
+        outline: ${base.focus.width}px solid var(--oc-ink);
+        outline-offset: ${base.focus.offset}px;
     }
     .icon,
     .choices button,
@@ -479,17 +489,25 @@ const Panel = styled.dialog`
         color: var(--oc-secondary);
         border: 0;
         border-radius: var(--oc-radius-inset);
-        min-height: 38px;
+        min-height: 40px;
+        transition: background var(--oc-fast), color var(--oc-fast),
+            border-color var(--oc-fast);
         &:hover:not(:disabled) {
             color: var(--oc-ink);
-            background: var(--oc-hover);
+            background: var(--oc-surface);
+        }
+        &:disabled {
+            opacity: 0.6;
         }
     }
     .icon {
-        width: 38px;
-        border-radius: var(--oc-radius-control);
-        border: 1px solid var(--oc-line-strong);
-        background: var(--oc-surface);
+        width: 40px;
+        border-radius: 50%;
+        margin-right: -10px;
+        &:focus-visible {
+            outline: 1px solid var(--oc-muted);
+            outline-offset: -3px;
+        }
     }
     .body {
         min-height: 0;
@@ -497,16 +515,39 @@ const Panel = styled.dialog`
         overscroll-behavior: contain;
         scrollbar-width: thin;
         scrollbar-color: var(--oc-line-strong) transparent;
-        padding: 0 24px 18px;
+        padding: 0 var(--gutter);
         display: flex;
         flex-direction: column;
-        gap: 20px;
+        gap: 24px;
     }
     .body > * {
         flex: none;
     }
+    .purchase {
+        padding: 26px 0 28px;
+        border-bottom: 1px solid var(--oc-line-strong);
+        align-items: baseline;
+        gap: 18px;
+    }
+    .purchase > div {
+        min-width: 0;
+    }
+    h3,
+    .amount {
+        font-size: 27px;
+        letter-spacing: -0.03em;
+        word-spacing: 0.05em;
+        line-height: 1.2;
+    }
+    .purchase p {
+        margin-top: 7px;
+        gap: 6px;
+    }
+    .purchase svg {
+        flex: none;
+    }
     .choices {
-        margin: 12px 0;
+        margin: 14px 0;
         gap: 8px;
     }
     .choices button {
@@ -515,83 +556,80 @@ const Panel = styled.dialog`
         padding: 0 2px;
         min-width: 0;
         height: 46px;
-        background: var(--oc-surface);
         border-radius: var(--oc-radius-control);
         border: 1px solid var(--oc-line-strong);
-        font-weight: ${base.font.weight.bold};
-        font-size: 15px;
+        font-weight: ${base.font.weight.medium};
     }
-    .choices button[aria-pressed="true"],
-    .choices button[aria-pressed="true"]:hover:not(:disabled) {
-        background: ${colors.selected};
+    .choices button[aria-pressed="true"] {
         color: var(--oc-ink);
-        outline: 1px solid currentColor;
-        outline-offset: 2px;
-        border-color: ${base.color.line.hover};
-        box-shadow: 0 3px 15px ${colors.glow}36;
+        border-color: currentColor;
+        background: var(--oc-surface);
     }
     .choices button[aria-pressed="true"]::before,
     .choices button[aria-pressed="true"]::after {
         content: "";
         position: absolute;
         width: 3px;
-        height: 12px;
-        border-radius: 4px;
+        height: 10px;
+        border-radius: 3px;
         background: currentColor;
-        box-shadow: 0 0 0 2px var(--oc-panel);
+        box-shadow: 0 0 0 2px var(--oc-canvas);
     }
     .choices button::before {
-        left: -4px;
+        left: -2px;
     }
     .choices button::after {
-        right: -4px;
-    }
-    .choices button:focus-visible {
-        box-shadow: inset 0 0 0 2px var(--oc-accent);
-    }
-    .remainder {
-        margin-top: 10px;
+        right: -2px;
     }
     .row strong {
         color: var(--oc-ink);
         font-size: 15px;
     }
+    .remainder strong {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 14px;
+    }
     .wallet {
-        border: 1px solid var(--oc-line);
-        background: var(--oc-surface);
-        padding: 14px 16px 4px;
+        padding: 16px 16px 4px;
         border-radius: ${base.radius.card}px;
+        background: var(--oc-panel);
+        border: 1px solid var(--oc-line);
     }
     .wallet-icon {
         display: grid;
         place-items: center;
         width: 36px;
         height: 36px;
-        color: ${colors.highlight};
-        background: ${colors.glow}24;
-        border-radius: var(--oc-radius-control);
+        background: var(--oc-surface);
+        border-radius: 50%;
     }
     .wallet .actions {
-        border-top: 1px solid var(--oc-line-strong);
-        margin-top: 10px;
+        margin-top: 12px;
+        border-top: 1px solid var(--oc-line);
         justify-content: space-between;
     }
     .actions button {
-        padding: 0;
+        padding: 0 6px;
+        margin-inline: -6px;
         font-size: 13px;
     }
     section > button {
         width: 100%;
         margin-top: 8px;
     }
+    section > button,
+    footer button {
+        filter: grayscale(1);
+    }
     .scope {
         align-items: flex-start;
-        gap: 12px;
+        gap: 10px;
     }
     .scope svg {
         flex: none;
         margin-top: 1px;
-        color: ${colors.highlight};
     }
     .scope p {
         margin-top: 4px;
@@ -602,7 +640,13 @@ const Panel = styled.dialog`
     summary {
         justify-content: space-between;
         list-style: none;
-        padding: 6px 0;
+        padding: 14px 0;
+        &:focus-visible {
+            outline-offset: -2px;
+        }
+    }
+    summary:hover {
+        color: var(--oc-ink);
     }
     summary::-webkit-details-marker {
         display: none;
@@ -620,51 +664,35 @@ const Panel = styled.dialog`
         overflow-wrap: anywhere;
     }
     details p {
-        margin-top: 12px;
+        margin: 12px 0;
     }
     footer {
-        padding: 16px 24px max(20px, env(safe-area-inset-bottom));
+        padding: 18px 0 max(18px, env(safe-area-inset-bottom));
+        margin-inline: var(--gutter);
         border-top: 1px solid var(--oc-line-strong);
         display: grid;
-        gap: 10px;
+        gap: 12px;
         text-align: center;
     }
     footer p {
         text-wrap: balance;
     }
+    footer button {
+        min-height: 48px;
+        justify-content: center;
+        font-size: 14px;
+    }
     footer b,
     footer code {
         white-space: nowrap;
-    }
-    footer button {
-        min-height: 46px;
-        justify-content: center;
-        font-weight: ${base.font.weight.bold};
-        font-size: 14px;
-        border-color: var(--oc-line-strong);
-    }
-    footer .primary,
-    footer .primary:hover:not(:disabled) {
-        background: ${colors.action};
-        border-color: ${base.color.line.hover};
         color: var(--oc-ink);
-        box-shadow: inset 0 1px 0 ${base.color.line.strong},
-            0 5px 22px ${colors.glow}2e;
     }
-    footer .primary:hover:not(:disabled) {
-        filter: brightness(1.08);
-    }
-    footer .primary:active:not(:disabled) {
-        filter: brightness(0.94);
-    }
-    @media (forced-colors: active) {
-        .choices button[aria-pressed="true"] {
-            outline: 3px solid Highlight;
-        }
-    }
-    footer b,
     [role="alert"] {
         color: var(--oc-ink);
+    }
+    .network {
+        justify-content: center;
+        gap: 6px;
     }
     @media (max-width: 540px) {
         & {
@@ -673,34 +701,41 @@ const Panel = styled.dialog`
             width: 100%;
             border-radius: 0;
             border: 0;
+            --gutter: 22px;
         }
         header {
             padding-top: max(12px, env(safe-area-inset-top));
         }
-        .choices button,
-        .actions button {
+        .actions button,
+        .icon {
             min-height: 44px;
         }
     }
-    @media (max-width: 360px) {
-        header {
-            padding-inline: 16px;
-            gap: 6px;
+    @media (max-height: 760px) {
+        .body {
+            gap: 18px;
         }
-        h2 {
-            font-size: 14px;
+        .purchase {
+            padding-block: 16px 22px;
+        }
+        footer {
+            padding-top: 14px;
+            gap: 10px;
+        }
+    }
+    @media (max-width: 360px) {
+        & {
+            --gutter: 18px;
+        }
+        h3,
+        .amount {
+            font-size: 23px;
+        }
+        .choices {
+            gap: 6px;
         }
         .choices button {
             font-size: 13px;
-        }
-    }
-    @media (max-height: 820px) {
-        .body {
-            gap: 14px;
-            padding-bottom: 12px;
-        }
-        footer {
-            padding-top: 12px;
         }
     }
     @media (prefers-reduced-motion: no-preference) {
@@ -711,189 +746,6 @@ const Panel = styled.dialog`
             from {
                 transform: translateX(100%);
             }
-        }
-    }
-`;
-
-// A self-contained backdrop for the price. Artwork and CSS from the game
-// never enter this dialog. A long item or world name expands the stage.
-const Stage = styled.section`
-    position: relative;
-    isolation: isolate;
-    text-align: center;
-    margin: 0 -24px;
-    padding: 16px 32px 24px;
-    background: radial-gradient(
-            ellipse 88% 52% at 70% 91%,
-            ${colors.glow}55,
-            transparent
-        ),
-        linear-gradient(var(--oc-canvas) 3%, ${colors.tile} 92%);
-    overflow: hidden;
-    .sky {
-        position: absolute;
-        inset: 0;
-        z-index: -1;
-        overflow: hidden;
-        background: radial-gradient(
-                ellipse 65% 41% at 28% 83%,
-                ${colors.horizon}22,
-                transparent
-            ),
-            radial-gradient(
-                ellipse 44% 37% at 81% 71%,
-                ${colors.glow}30,
-                transparent
-            ),
-            radial-gradient(
-                    circle at 14% 44%,
-                    ${base.color.line.hover} 0.6px,
-                    transparent 1px
-                )
-                0 0 / 79px 53px,
-            radial-gradient(
-                    circle at 78% 19%,
-                    ${base.color.line.selected} 0.7px,
-                    transparent 1.3px
-                )
-                0 0 / 167px 101px,
-            radial-gradient(
-                    circle at 74% 82%,
-                    ${base.color.line.strong} 0.6px,
-                    transparent 1px
-                )
-                0 0 / 39px 37px;
-    }
-    .sky::before {
-        content: "";
-        position: absolute;
-        bottom: 0;
-        inset-inline: 0;
-        height: 52px;
-        border-top: 1px solid ${colors.horizon}aa;
-        box-shadow: 0 -5px 22px ${colors.horizon}44;
-        background: linear-gradient(${colors.horizon}44, transparent 22%),
-            linear-gradient(${colors.rim}bb, var(--oc-panel) 82%);
-    }
-    .sky::after {
-        content: "";
-        position: absolute;
-        inset: auto -10% 0;
-        height: 52px;
-        transform: perspective(42px) rotateX(58deg);
-        transform-origin: top;
-        background: linear-gradient(
-                    to bottom,
-                    ${game.color.rule} 1px,
-                    transparent 1px
-                )
-                center top / 100% 9px,
-            linear-gradient(to right, ${game.color.rule} 1px, transparent 1px)
-                center top / 30px 100%;
-        mask-image: linear-gradient(black, transparent 62%);
-    }
-    .title-frame {
-        position: relative;
-        padding: 16px 6px 24px;
-        border: 1px solid ${base.color.line.strong};
-        border-radius: ${base.radius.panel}px;
-        background: ${colors.sky}40;
-    }
-    .title-frame::before,
-    .title-frame::after {
-        content: "";
-        position: absolute;
-        top: calc(50% - 8px);
-        height: 16px;
-        width: 3px;
-        background: ${base.color.line.hover};
-        border-radius: 4px;
-        box-shadow: 0 0 0 3px ${colors.sky};
-    }
-    .title-frame::before {
-        left: -2px;
-    }
-    .title-frame::after {
-        right: -2px;
-    }
-    && p {
-        font-size: 12px;
-        font-weight: ${game.font.weight.line};
-    }
-    h3 {
-        font-size: clamp(24px, 8vw, 33px);
-        line-height: 1.06;
-        text-wrap: balance;
-        text-transform: uppercase;
-        margin: 5px -5% 0;
-        font-weight: ${game.font.weight.banner};
-        letter-spacing: -0.018em;
-        word-spacing: 0.06em;
-        -webkit-text-stroke: 0.03em;
-        transform: scaleX(0.88);
-    }
-    .amount {
-        position: relative;
-        display: inline-grid;
-        place-items: center;
-        min-width: 66px;
-        height: 66px;
-        margin-top: -14px;
-        padding: 0 12px 3px;
-        border-radius: 36px;
-        border: 2px solid ${colors.highlight};
-        color: var(--oc-ink);
-        font: ${game.font.weight.banner} 32px/1 var(--oc-font);
-        letter-spacing: -0.045em;
-        background: linear-gradient(
-            145deg,
-            ${colors.glow},
-            ${colors.rim} 60%,
-            ${colors.glow}
-        );
-        text-shadow: 0 2px 2px ${colors.sky}66;
-        box-shadow: inset 0 0 0 4px ${colors.rim},
-            inset 0 0 0 5px ${base.color.line.hover}, 0 3px 0 ${colors.rim},
-            0 4px 0 ${colors.highlight}, 0 6px 24px ${colors.glow}99;
-    }
-    .amount::after {
-        content: "";
-        position: absolute;
-        width: 112%;
-        height: 6px;
-        border-radius: 50%;
-        bottom: -17px;
-        background: ${colors.sky}a6;
-        box-shadow: 0 0 10px ${colors.glow};
-        filter: blur(1px);
-    }
-    @media (max-height: 820px) {
-        padding-block: 10px 20px;
-        .title-frame {
-            padding-block: 12px 22px;
-        }
-        .amount {
-            height: 56px;
-            min-width: 56px;
-            font-size: 27px;
-        }
-        .amount::after {
-            bottom: -14px;
-        }
-    }
-    @media (min-height: 740px) {
-        &[data-preview] {
-            padding-top: 24px;
-            padding-bottom: 30px;
-        }
-        &[data-preview] .title-frame {
-            padding-block: 20px 32px;
-        }
-        &[data-preview] .amount {
-            height: 72px;
-            min-width: 72px;
-            font-size: 34px;
-            margin-top: -20px;
         }
     }
 `;

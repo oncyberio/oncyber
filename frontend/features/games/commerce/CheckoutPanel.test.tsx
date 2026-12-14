@@ -43,6 +43,7 @@ test("the price, selected limit and wallet approval stay distinct as the player 
         const confirm = host.querySelector<HTMLButtonElement>("footer button");
         expect(host.querySelector("h3").textContent).toBe("Cold lemonade");
         expect(selected()).toBe("10¢");
+        expect(host.querySelector(".purchase .amount").textContent).toBe("2¢");
         expect(host.querySelector(".remainder strong").textContent).toBe("8¢");
         expect(confirm.textContent).toBe("Allow 10¢ and buy for 2¢");
         const once = host.querySelector<HTMLButtonElement>(
@@ -50,6 +51,7 @@ test("the price, selected limit and wallet approval stay distinct as the player 
         );
         act(() => once.click());
         expect(selected()).toBe("2¢");
+        expect(host.querySelector(".purchase .amount").textContent).toBe("2¢");
         expect(host.querySelector(".remainder strong").textContent).toBe("0¢");
         expect(host.querySelector("footer").textContent).toContain(
             "0.02 AlphaUSD"
