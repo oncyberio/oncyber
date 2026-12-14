@@ -219,6 +219,7 @@ times longer.
 | Leaving             | Every way out goes through the departure: back to the arrival state, then the lobby's first frame matches the game's last.                                                                                                 | `docs/games/departure.md`           |
 | Parties             | Read who is there from the trip's roster; play each other over the match channel; say what late, dropped and extra players get.                                                                                            | `docs/games/party.md`               |
 | Results             | Every finished match reports exactly one result; a match left early reports none.                                                                                                                                          | `docs/games/results.md`             |
+| Purchases           | Show the declared price beside the item, ignore repeated keydown events and grant each consumable only after the page confirms payment.                                                                                    | `docs/games/commerce.md`            |
 | Saved data          | Declare every saved key in `game.json` with a scope and a version; never save sound settings or results.                                                                                                                   | `docs/games/saved-data.md`          |
 
 ## Done

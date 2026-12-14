@@ -117,6 +117,7 @@ export const nodeEnv = {
     // Server-only. "1" shows games before launch: their pages, static
     // builds, saved data and releases (features/games/gamesPreview.ts).
     GAMES_PREVIEW: process.env.GAMES_PREVIEW,
+    GAME_COMMERCE: process.env.NEXT_PUBLIC_GAME_COMMERCE === "moderato",
     // "1" says each load stage in the browser console as it happens; on by
     // itself on a Vercel preview (next.config.js). Read in
     // utils/loadTimings.ts.

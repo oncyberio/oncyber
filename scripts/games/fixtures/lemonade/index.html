@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="utf-8" />
+    <title>Lemonade stand</title>
+    <link rel="stylesheet" href="./ui.css" />
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: var(--oui-font);
+            color: #173f38;
+            background: linear-gradient(
+                #a4ddd4,
+                #fff2c5 65%,
+                #ca8060 65%,
+                #edb978 67%,
+                #d99969 75%,
+                #a5543a 75%
+            );
+        }
+        body::before {
+            position: fixed;
+            content: "";
+            inset: 0 0 auto;
+            height: 14vh;
+            background: repeating-linear-gradient(
+                90deg,
+                #fff4cd 0 6vw,
+                #ed6349 6vw 12vw
+            );
+            box-shadow: 0 1vh #19312619;
+        }
+        main {
+            display: flex;
+            height: 100dvh;
+            align-items: center;
+            flex-direction: column;
+            justify-content: center;
+        }
+        h1 {
+            margin: 0;
+            font: italic bold clamp(28px, 7vh, 68px) / 1.2 Georgia, serif;
+        }
+        svg {
+            height: 39vh;
+            margin: 2vh 0;
+            overflow: visible;
+        }
+        button.oui-button {
+            font-size: var(--oui-text-title);
+            gap: 12px;
+            padding: 14px 24px;
+        }
+        kbd {
+            font: inherit;
+            border: 1px solid;
+            padding: 2px 6px;
+            border-radius: 6px;
+        }
+        output {
+            height: 24px;
+            margin-top: 10px;
+            font-size: var(--oui-text-body);
+            color: var(--oui-ink);
+        }
+    </style>
+    <main>
+        <h1>Cold lemonade</h1>
+        <svg
+            viewBox="0 0 150 270"
+            role="img"
+            aria-label="A glass bottle of lemonade"
+        >
+            <ellipse
+                cx="75"
+                cy="262"
+                rx="75"
+                ry="11"
+                fill="#79391e"
+                opacity=".28"
+            />
+            <path
+                d="M55 14h40v65c0 19 28 25 28 54v109q0 20-20 20H47q-20 0-20-20V133c0-29 28-35 28-54z"
+                stroke="#287d69"
+                stroke-width="4"
+                fill="#f9ffea"
+            />
+            <path
+                d="M59 57h32v22c0 22 28 28 28 54v108q0 16-16 16H47q-16 0-16-16V133c0-26 28-32 28-54z"
+                fill="#ffcf32"
+            />
+            <path
+                d="M44 131v105M68 68v17"
+                stroke="white"
+                opacity=".6"
+                stroke-linecap="round"
+                stroke-width="9"
+            />
+            <rect x="47" width="56" height="18" rx="5" fill="#db462a" />
+            <path d="M27 143q48 8 96 0v73q-48 8-96 0z" fill="#18634e" />
+            <ellipse
+                cx="74"
+                cy="185"
+                rx="28"
+                ry="19"
+                transform="rotate(-30 74 185)"
+                fill="#ffdc45"
+            />
+            <path d="M82 164q5-16 27-12-7 16-27 12" fill="#b6dc8b" />
+        </svg>
+        <button class="oui-button oui-button--white">
+            <kbd>E</kbd> Open a bottle <strong></strong>
+        </button>
+        <output aria-live="polite"></output>
+    </main>
+    <script type="module" src="./counter.js"></script>
+</html>

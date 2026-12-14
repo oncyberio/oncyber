@@ -297,6 +297,43 @@ describe("mode site, end to end", () => {
         ).rejects.toThrow(/No such upload/);
     });
 
+    test("only a validated published catalog can price orders and the next release can remove it", async () => {
+        const commerce = {
+            recipient: "0x" + "1".repeat(40),
+            products: { lemonade: { name: "Lemonade", cents: 2 } },
+        };
+        const input = inputFor("my-game");
+        await expect(
+            beginPublish(
+                "user-a",
+                {
+                    ...input,
+                    manifest: { commerce: { ...commerce, recipient: "no" } },
+                },
+                { now: NOW }
+            )
+        ).rejects.toThrow(/commerce/);
+        const begun = await beginPublish(
+            "user-a",
+            {
+                ...input,
+                manifest: { commerce: { ...commerce, unsafe: "ignored" } },
+            },
+            { now: NOW }
+        );
+        for (const [path, text] of Object.entries(BUILD))
+            await send("user-a", begun.uploadId, path, text);
+        await finishPublish(
+            "user-a",
+            { uploadId: begun.uploadId },
+            { now: NOW }
+        );
+        expect((await page("my-game")).props.game.commerce).toEqual(commerce);
+        await publish("user-a", "my-game", { ...BUILD, "credits.json": "[]" });
+        forgetPublishedGames();
+        expect((await page("my-game")).props.game.commerce).toBeUndefined();
+    });
+
     test("the same release again needs no upload; a new one becomes current", async () => {
         const first = await publish("user-a", "my-game");
         const again = await beginPublish("user-a", inputFor("my-game"), {

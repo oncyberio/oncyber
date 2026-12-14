@@ -222,6 +222,10 @@ Sound has its own messages (`audio`, `audio-state`) and one rule: route all
 sound through the SDK's output; never keep a private mute. See
 [games/sound.md](games/sound.md).
 
+For optional testnet purchases, declare a catalog in `game.json` and call
+`connectCommerce` from the game. The host handles funding and limits per
+world. See [Game purchases](games/commerce.md).
+
 Saved data has its own messages (`saved`, `saved-result`) and rule:
 declare every key in `game.json`; saved values are plain JSON with a
 version. See [games/saved-data.md](games/saved-data.md). The page's older

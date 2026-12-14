@@ -1,4 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
+import { nodeEnv } from "@env";
+import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
 import {
     CONTENT_PERMISSIONS,
@@ -115,7 +117,7 @@ export default function GamePage({
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
     const title = `${game.title} · ${game.tagline}`;
-    const { userData, user, authenticated, isAnonymous } =
+    const { userData, user, authenticated, isAnonymous, isSignedIn } =
         useContext(UserContext);
     const profile = useRef({ userData, user, authenticated, isAnonymous });
     profile.current = { userData, user, authenticated, isAnonymous };
@@ -748,6 +750,26 @@ export default function GamePage({
                     gated={false}
                 />
             )}
+            {nodeEnv.GAME_COMMERCE &&
+                game.commerce &&
+                ready &&
+                !error &&
+                !departure.leaving &&
+                gameFrame?.source !== "dev" &&
+                gameFrame?.source !== "draft" && (
+                    <WorldCheckout
+                        key={JSON.stringify([
+                            GAME,
+                            isSignedIn && accountId,
+                            gameFrame?.src,
+                            game.commerce,
+                        ])}
+                        frame={frame}
+                        title={gameName}
+                        shop={game.commerce}
+                        signedIn={isSignedIn && !!accountId}
+                    />
+                )}
             {departure.offer}
             {!departure.leaving && (
                 <ExperienceShell

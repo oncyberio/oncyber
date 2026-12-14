@@ -86,7 +86,10 @@ copy("games/kits", {
 });
 copy("games/lantern-tag");
 copy("scripts/games", {
-    skip: (path) => isTest(path) || path.startsWith("scripts/games/fixtures"),
+    skip: (path) =>
+        isTest(path) ||
+        path.startsWith("scripts/games/fixtures") ||
+        path === "scripts/games/lemonade.mjs",
 });
 copy("docs/games");
 for (const file of ["docs/games.md", "games/llms.txt", "games/BRIEF.md"])

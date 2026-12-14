@@ -84,3 +84,6 @@ frontend/public/fonts/licensed/
 
 # local game releases (pnpm games:publish with the local backend)
 .games-releases/
+
+# Local checkout fixture built by scripts/games/lemonade.mjs
+/frontend/public/game-builds/lemonade-test/

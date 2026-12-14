@@ -111,8 +111,9 @@ Input:
     end. Not an id in this repository's catalog. It cannot contain `-party-`
     or end in `-party` (those spell party rooms). Free, or already owned by
     this account.
--   `manifest`: the game's `game.json`, at most 64 KiB. The site keeps
-    nothing from it today; the listing is `entry`.
+-   `manifest`: the game's `game.json`, at most 64 KiB. The site validates
+    the optional [commerce declaration](commerce.md) and stores it alongside
+    the listing for the current release.
 -   `entry`: the listing built from it, as `pnpm games:catalog` builds one.
     The site validates every field with the listing's rules
     ([listing.md](listing.md)) and keeps only these:

@@ -1,0 +1,164 @@
+import { checkout, type CheckoutView } from "./checkout";
+import { setImmediate as nextTurn } from "timers/promises";
+import { randomUUID } from "crypto";
+
+const shop = {
+    recipient: "0x" + "1".repeat(40),
+    products: { lemonade: { name: "Lemonade", cents: 2 } },
+};
+
+function visit() {
+    let balance = 0;
+    let remaining = 0;
+    let changed: () => void;
+    let active = true;
+    let view: CheckoutView;
+    const read = async () => ({ balance, remaining });
+    const wallet = {
+        address: "alice",
+        external: false,
+        read: jest.fn(read),
+        fund: jest.fn(async () => {
+            balance += 100;
+            return read();
+        }),
+        allow: jest.fn(async (cents) => {
+            remaining = cents;
+            return read();
+        }),
+        charge: jest.fn(async () => {
+            balance -= 2;
+            remaining -= 2;
+        }),
+        dispose: jest.fn(),
+    };
+    const connect = jest.fn(async (_shop, _external, _signal, reset) => {
+        changed = reset;
+        return wallet;
+    });
+    const session = checkout(
+        shop,
+        (next) => (view = next),
+        connect,
+        () => active
+    );
+    const ask = (request = randomUUID(), product = "lemonade", cents = 2) => {
+        const reply = jest.fn();
+        session.request({ request, product, reply }, cents);
+        return reply;
+    };
+    return {
+        wallet,
+        connect,
+        session,
+        ask,
+        view: () => view,
+        changed: () => changed(),
+        hide: () => {
+            active = false;
+        },
+    };
+}
+
+beforeEach(() => {
+    jest.useFakeTimers();
+});
+afterEach(() => {
+    jest.useRealTimers();
+});
+
+test("only a wallet choice creates a wallet, five bottles consume one allowance", async () => {
+    const { session, ask, view, connect, wallet } = visit();
+    const first = ask();
+    expect(view().open).toBe(true);
+    expect(connect).not.toHaveBeenCalled();
+    expect(ask()).toHaveBeenCalledWith("busy");
+    await session.connect(false);
+    expect(wallet.allow).not.toHaveBeenCalled();
+    const paying = session.approve(10);
+    await session.approve(10);
+    await paying;
+    expect(first).toHaveBeenCalledWith("paid");
+    expect(view().funds).toEqual({ balance: 98, remaining: 8 });
+    for (let i = 2; i <= 5; i++) {
+        jest.advanceTimersByTime(800);
+        const reply = ask();
+        await nextTurn();
+        expect(reply).toHaveBeenCalledWith("paid");
+        expect(view().open).toBe(false);
+        expect(view().funds.remaining).toBe(10 - 2 * i);
+    }
+    jest.advanceTimersByTime(800);
+    const last = ask();
+    expect(view().open).toBe(true);
+    expect(wallet.allow).toHaveBeenCalledTimes(1);
+    expect(wallet.charge).toHaveBeenCalledTimes(5);
+    session.close();
+    expect(last).toHaveBeenCalledWith("cancelled");
+    session.dispose();
+});
+
+test("rejects price changes, unknown items, repeats and inactive visits", () => {
+    const { session, ask, hide, connect } = visit();
+    const id = randomUUID();
+    expect(ask(id, "lemonade", 1)).toHaveBeenCalledWith("unavailable");
+    expect(ask(id, "constructor")).toHaveBeenCalledWith("unavailable");
+    const order = ask(id);
+    session.close();
+    expect(order).toHaveBeenCalledWith("cancelled");
+    expect(ask(id)).toHaveBeenCalledWith("unavailable");
+    hide();
+    expect(ask()).toHaveBeenCalledWith("unavailable");
+    expect(connect).not.toHaveBeenCalled();
+    session.dispose();
+});
+
+test("another world, a changed wallet and a revoked allowance all need approval", async () => {
+    const a = visit(),
+        b = visit();
+    a.ask();
+    await a.session.connect(false);
+    await a.session.approve(10);
+    b.ask();
+    expect(b.view().open).toBe(true);
+    expect(b.connect).not.toHaveBeenCalled();
+    a.session.manage();
+    await a.session.revoke();
+    a.session.close();
+    jest.advanceTimersByTime(1000);
+    const order = a.ask();
+    expect(a.view().open).toBe(true);
+    expect(a.view().funds.remaining).toBe(0);
+    a.changed();
+    expect(order).toHaveBeenCalledWith("cancelled");
+    expect(a.view().wallet).toBeUndefined();
+    expect(a.wallet.charge).toHaveBeenCalledTimes(1);
+    a.session.dispose();
+    b.session.dispose();
+});
+
+test("a late approval cannot spend after the document or account changes", async () => {
+    const { session, wallet, ask } = visit();
+    const reply = ask();
+    await session.connect(false);
+    const pending = session.approve(10);
+    session.dispose();
+    await pending;
+    expect(wallet.charge).not.toHaveBeenCalled();
+    expect(reply.mock.calls).toEqual([["cancelled"]]);
+});
+
+test("an unconfirmed transfer never grants a bottle or retries", async () => {
+    const { session, ask, wallet, view } = visit();
+    const reply = ask();
+    await session.connect(false);
+    wallet.charge.mockRejectedValueOnce(new Error("timeout"));
+    await session.approve(10);
+    expect(reply.mock.calls).toEqual([["failed"]]);
+    expect(view().stopped).toBe(true);
+    session.close();
+    jest.advanceTimersByTime(1000);
+    expect(ask()).toHaveBeenCalledWith("unavailable");
+    expect(wallet.charge).toHaveBeenCalledTimes(1);
+    session.dispose();
+});

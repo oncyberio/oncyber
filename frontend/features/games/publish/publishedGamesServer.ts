@@ -19,6 +19,7 @@
  *
  * `.uploads` is not a game id, so the releases route never serves it.
  */
+import { readStorefront } from "../../../../games/runtime/src/storefront";
 import { createHash, randomBytes } from "crypto";
 import { createReadStream, createWriteStream } from "fs";
 import {
@@ -368,6 +369,9 @@ export async function beginPublish(
             "The check result is for other files than these; run the check again and publish what it checked."
         );
     const target = uploadTarget(pinned, storage);
+    const commerce = readStorefront(input.manifest.commerce);
+    if (input.manifest.commerce !== undefined && !commerce)
+        refuse("Invalid commerce declaration in game.json.");
     const upload: PendingUpload = {
         id: randomBytes(18).toString("base64url"),
         owner,
@@ -378,7 +382,7 @@ export async function beginPublish(
             bytes,
             sha256,
         })),
-        entry: input.entry,
+        entry: commerce ? { ...input.entry, commerce } : input.entry,
         checkedAt: input.check.checkedAt,
         mode: target.mode,
         createdAt: now.getTime(),

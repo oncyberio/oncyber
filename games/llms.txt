@@ -409,6 +409,15 @@ A result needs at least two sides. A solo score game reports the visitor
 against a named CPU side. Only results a whole party agrees on count for the
 leaderboard. Page: `docs/games/results.md`.
 
+### Game purchases
+
+For testnet consumables, declare a receiving address and whole-cent products
+in `game.json` under `commerce`. Use `connectCommerce(manifest.commerce)`
+from `@oncyber/game-runtime/commerce`. Show `store.price(id)` beside the
+item. On a fresh interaction call `await store.buy(id)` once. Grant only
+when `bought` is true. The Oncyber page handles funding and the visit’s
+world allowance. See `docs/games/commerce.md` for the lemonade example.
+
 ### Saved data
 
 The frame has no storage. Declare each key in `game.json` → `saved` with a
@@ -469,7 +478,8 @@ look.render(); // in place of renderer.render(scene, camera)
 -   Don't turn on the renderer's antialias, set a pixel ratio or a tone
     mapping yourself: `createLook` and `look.setSize` do.
 
-Page: `docs/games/look.md`.
+See `docs/games/look.md` and `docs/games/painterly-flight.md` for the
+valley flight example.
 
 ## Make it good, not only correct
 

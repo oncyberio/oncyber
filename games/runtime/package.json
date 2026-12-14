@@ -29,6 +29,7 @@
     "./avatar": "./src/avatar.ts",
     "./audio": "./src/audio.ts",
     "./audio-browser": "./src/audio-browser.ts",
+    "./commerce": "./src/commerce.ts",
     "./saved": "./src/saved.ts",
     "./health": "./src/health.ts",
     "./credits": "./src/credits.ts"

@@ -1,3 +1,4 @@
+import type { Storefront } from "../../../games/runtime/src/storefront";
 import type { CSSProperties } from "react";
 import { GAMES } from "./catalog.generated";
 
@@ -72,6 +73,7 @@ export interface GameEntry {
      * and it has no saved data on the server yet.
      */
     registered?: boolean;
+    commerce?: Storefront;
 }
 
 export type GameMedia = "camera" | "microphone" | "face";

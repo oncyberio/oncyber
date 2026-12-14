@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import dynamic from "next/dynamic";
+import { isTrustedContentHostWindow } from "@features/content-host/security";
+import { fromFrame } from "../../frame/frameOrigin";
+import { gamePauseHeld, holdGamePause } from "../contract/gamePause";
+import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
+import { checkout, type Checkout, type CheckoutView } from "./checkout";
+import { CheckoutPanel, TabButton } from "./CheckoutPanel";
+import {
+    priceLabel,
+    type Storefront,
+} from "../../../../games/runtime/src/storefront";
+
+const SignIn = dynamic(() => import("@ui/components/ConnectWallet"), {
+    ssr: false,
+});
+
+export function WorldCheckout({
+    frame,
+    title,
+    shop,
+    signedIn,
+}: {
+    frame: RefObject<HTMLIFrameElement>;
+    title: string;
+    shop: Storefront;
+    signedIn: boolean;
+}) {
+    const [view, setView] = useState<CheckoutView>({ open: false });
+    const [login, setLogin] = useState(false);
+    const visit = useRef<Checkout>();
+    useEffect(() => {
+        const game = frame.current;
+        const active = () => !document.hidden && isTrustedContentHostWindow();
+        const start = () => {
+            visit.current?.dispose();
+            setView({ open: false });
+            visit.current = checkout(
+                shop,
+                setView,
+                async (...args) =>
+                    (await import("./tempo")).openWorldWallet(...args),
+                active
+            );
+        };
+        start();
+        const receive = (event: MessageEvent) => {
+            if (
+                !fromFrame(event, game) ||
+                event.data?.type !== GAME_MESSAGE_PREFIX + "purchase" ||
+                event.ports?.length !== 1
+            )
+                return;
+            const [port] = event.ports;
+            const { request, product, cents } = event.data;
+            if (typeof request !== "string" || request.length !== 36) {
+                port.close();
+                return;
+            }
+            const reply = (result: string) => {
+                port.postMessage({
+                    type: GAME_MESSAGE_PREFIX + "purchase-result",
+                    request,
+                    ...(result === "paid"
+                        ? { bought: true, order: request }
+                        : { bought: false, reason: result }),
+                });
+                port.close();
+            };
+            // An opaque game can't prove which key was pressed. Require a
+            // recent gesture in the foreground and explicit per-visit consent.
+            if (
+                gamePauseHeld() ||
+                document.activeElement !== game ||
+                !navigator.userActivation?.isActive ||
+                !active()
+            )
+                return reply("unavailable");
+            port.postMessage({
+                type: GAME_MESSAGE_PREFIX + "purchase-result",
+                request,
+                pending: true,
+            });
+            visit.current.request({ request, product, reply }, cents);
+        };
+        game.addEventListener("load", start);
+        window.addEventListener("message", receive);
+        return () => {
+            game.removeEventListener("load", start);
+            window.removeEventListener("message", receive);
+            visit.current.dispose();
+        };
+    }, [frame, shop]);
+    useEffect(() => {
+        if (!view.open && !login) return;
+        document.exitPointerLock?.();
+        const release = holdGamePause();
+        return () => {
+            release();
+            if (!gamePauseHeld()) frame.current?.focus();
+        };
+    }, [view.open, login, frame]);
+
+    if (login)
+        return (
+            <SignIn
+                open
+                toggle={() => setLogin(false)}
+                noShowClose={false}
+                fullScreenMobile={false}
+                skipRedirectToAccount
+            />
+        );
+    if (view.open)
+        return (
+            <CheckoutPanel
+                view={view}
+                title={title}
+                shop={shop}
+                visit={visit.current}
+                signIn={
+                    signedIn
+                        ? undefined
+                        : () => {
+                              visit.current.close();
+                              setLogin(true);
+                          }
+                }
+            />
+        );
+    if (!view.wallet) return null;
+    return (
+        <TabButton
+            aria-live="polite"
+            disabled={!!view.progress}
+            onClick={() => visit.current.manage()}
+        >
+            {view.progress ||
+                priceLabel(view.funds?.remaining ?? 0) + " left · Manage"}
+        </TabButton>
+    );
+}

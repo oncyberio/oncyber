@@ -1,0 +1,106 @@
+# Game purchases on the Tempo testnet
+
+A signed-in visitor can pay for consumables from the game. Oncyber displays
+the item, charges the approved price and keeps the wallet outside the frame.
+This pilot uses AlphaUSD test tokens on Moderato (chain 42431). It is off by
+default. Test tokens have no cash value.
+
+## Try the lemonade stand
+
+From the repository root, with Node 22.18 or newer and the workspace installed,
+run these commands.
+
+```sh
+node scripts/games/lemonade.mjs
+NEXT_PUBLIC_GAME_COMMERCE=moderato pnpm dev:local
+```
+
+Sign in using the [local account](../../local-dev/README.md), then open
+[/dev/lemonade](http://localhost:13000/dev/lemonade). This development
+fixture uses the real game page, message bridge and wallet code. The
+faucet and RPC require access to `https://rpc.moderato.tempo.xyz`.
+
+1. Press **E** or tap **Open a bottle**. Closing the sidebar cancels the order.
+2. Choose **Fund a test wallet** for a disposable wallet, or connect an
+   injected wallet, switch to the testnet and choose **Add test funds**.
+   Refresh after a manual deposit. Use test funds only.
+3. Choose **Allow 10¢ and buy for 2¢**. The first bottle leaves 8¢.
+   Four more presses buy four more bottles. The next press asks again.
+4. Use **Manage** to check the balance or remove the allowance. Try leaving
+   the world, reloading or switching accounts. Each starts a fresh visit.
+
+## Add a counter to a game
+
+Use a build of the SDK that includes `@oncyber/game-runtime/commerce`.
+To try this branch before a package release, run `npm pack` in `games/cli`
+and install the resulting tarball in the game. Enable
+`NEXT_PUBLIC_GAME_COMMERCE=moderato` on the host at build time.
+
+Add a `commerce` block to `game.json`. Replace the example sink with your own
+testnet receiving address. The value is public.
+
+```json
+{
+    "commerce": {
+        "recipient": "0x000000000000000000000000000000000000dead",
+        "products": {
+            "lemonade": { "name": "Cold lemonade", "cents": 2 }
+        }
+    }
+}
+```
+
+Declare 1–32 products. Each id starts with a lowercase letter and contains
+up to 32 lowercase letters, digits or dashes. Names are 1–40 characters.
+Prices are integers from 1 to 100 US cents. The check and the publisher
+both validate this block. Publish again to change it. For games in the
+repository, regenerate the catalog with `pnpm games:catalog`. Draft and
+`?dev=` frames cannot use a published game's checkout.
+
+```js
+import { connectCommerce } from "@oncyber/game-runtime/commerce";
+import manifest from "../game.json";
+
+const store = connectCommerce(manifest.commerce);
+const prompt = `Open a bottle · ${store.price("lemonade")}`;
+
+async function requestDrink() {
+    if (store.pending) return;
+    const result = await store.buy("lemonade");
+    if (result.bought) openBottle(result.order);
+    else if (result.reason !== "cancelled") showMessage("Try again later");
+}
+
+// On departure, call store.dispose().
+```
+
+Call `requestDrink` once from a fresh interaction while at the counter.
+Ignore key repeats. Keep the drink animation and inventory change behind
+`bought`. Each success carries one order id. The SDK returns `busy`,
+`cancelled`, `failed` or `unavailable` on other paths. Never automatically
+retry a timeout. A standalone game receives no paid receipts.
+
+## Boundaries of the pilot
+
+The game sends `purchase` with a random request id, product id and expected
+price. The page checks the sending window, opaque origin, host ancestors,
+foreground focus and recent user activation. It checks the price against
+the host catalog and takes the recipient only from that catalog. It
+acknowledges the request and sends the final `purchase-result` on a dedicated
+MessagePort. The game receives no balance, wallet address, key or provider.
+
+The page creates a fresh in-memory spending key only after a visitor chooses
+a wallet. The key is unique to this account, game, release and frame visit.
+The testnet faucet supplies its transaction fees. The payer grants this
+spender an exact TIP-20 `approve` limit. Each `transferFromWithMemo` spends
+the declared amount and includes a hash of the order id. The page requires
+a successful receipt with the expected token, sender, recipient and amount.
+Removing the allowance sets it to zero on chain.
+
+The token contract enforces the cap. The host enforces the world and
+recipient binding. A game with an allowance can request automatic purchases
+up to the limit. Browser activation cannot prove which key was pressed.
+The page discards the private key on departure. An unused external-wallet
+approval can remain visible on chain until revoked. Transactions already
+submitted can settle after a disconnect. This prototype has no durable
+fulfillment ledger or recovery across devices. Keep it on testnet.

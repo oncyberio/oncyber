@@ -38,6 +38,12 @@ test("the package can be made: every file the check tool loads comes along", (t)
         assert.ok(existsSync(join(page, file)), file);
     // Nothing else of the site is in the package.
     assert.deepEqual(readdirSync(join(out, "frontend/features")), ["games"]);
-    for (const part of ["games/runtime", "scripts/games", "docs/games"])
+    for (const part of [
+        "games/runtime/src/commerce.ts",
+        "games/runtime/src/storefront.ts",
+        "scripts/games",
+        "docs/games/commerce.md",
+    ])
         assert.ok(existsSync(join(out, part)), part);
+    assert.equal(existsSync(join(out, "scripts/games/lemonade.mjs")), false);
 });

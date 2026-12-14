@@ -7,6 +7,10 @@
  * between its states (docs/state-machines.md). Firestore and the disk are in
  * publishedGamesServer.ts.
  */
+import {
+    readStorefront,
+    type Storefront,
+} from "../../../../games/runtime/src/storefront";
 import { createHash } from "crypto";
 import { z } from "zod";
 import {
@@ -312,8 +316,7 @@ export const publishEntrySchema = z
 
 export const publishBeginSchema = z.object({
     id: z.string().regex(PUBLISH_ID),
-    // The game's game.json: bounded, and not kept. The site reads nothing
-    // from it today; the listing is `entry`.
+    // Only the checked commerce declaration survives this bounded manifest.
     manifest: z
         .record(z.string(), z.unknown())
         .refine(
@@ -360,6 +363,7 @@ export interface PublishedEntry {
     devices: GameDevice[];
     tags: string[];
     crowdLabel: string;
+    commerce?: Storefront;
 }
 
 export interface PublishedRelease {
@@ -635,6 +639,7 @@ const releaseFolder = (id: string, release: string) =>
  */
 export function registeredGameEntry(record: PublishedGame): GameEntry {
     const { id, entry } = record;
+    const commerce = readStorefront(entry.commerce);
     const current = record.releases.find(
         (stored) => stored.release === record.current
     );
@@ -658,6 +663,7 @@ export function registeredGameEntry(record: PublishedGame): GameEntry {
         socialRoom: registeredSocialRoom(id),
         crowdLabel: String(entry.crowdLabel ?? ""),
         registered: true,
+        ...(commerce ? { commerce } : {}),
         ...(recordSlug(record) ? { slug: recordSlug(record) } : {}),
     };
 }
