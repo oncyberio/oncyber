@@ -53,6 +53,7 @@ import {
 } from "./contract/gameContract";
 import { useWorkerTalk } from "./townsfolk/WorkerTalk";
 import { PARK } from "./townsfolk/parkCast";
+import postcard from "./commerce/moments/preview.json";
 import { useGameSocial } from "./social/useGameSocial";
 import { CHAT_TEXT_MAX } from "./social/gameSocial";
 import ExperienceShell from "@features/content-host/ExperienceShell";
@@ -70,7 +71,11 @@ import { useGameResults } from "./results/useGameResults";
 import { releaseAssetResponder } from "./loading/releaseAssets";
 import { watchGameStartup } from "./loading/watchGameStartup";
 import { useGameLoading } from "./loading/GameLoadingCover";
-import { gamePauseHeld, useGamePause } from "./contract/gamePause";
+import {
+    gamePauseHeld,
+    holdGamePause,
+    useGamePause,
+} from "./contract/gamePause";
 import { useGameAudio } from "./interface/GameSound";
 import { soundStore } from "./contract/gameAudio";
 import { MOTION_OFFER, useGameMotion } from "./motion/useGameMotion";
@@ -907,6 +912,52 @@ export default function GamePage({
               }
             : undefined;
 
+    // The branch preview only replaces the frame entry and its three changed
+    // assets. The registered release continues to own the room and saves.
+    // Keep src stable while loading. A new release must never use an old overlay.
+    const hasPostcard =
+        nodeEnv.GAME_POSTCARD &&
+        nodeEnv.GAME_COMMERCE &&
+        GAME === PARK &&
+        gameFrame?.source === "hosted" &&
+        gameFrame.release === postcard.base &&
+        gameFrame.src ===
+            `/api/games/releases/${PARK}/${postcard.base}/index.html`;
+    const frameSrc = hasPostcard
+        ? `/game-builds/${postcard.folder}/index.html`
+        : gameFrame?.src ?? committedFrame(GAME).src;
+    const collecting = hasPostcard && selling;
+    useEffect(() => {
+        if (!collecting || !frame.current) return;
+        const source = frame.current;
+        const generation = documentGeneration.current;
+        let disposed = false;
+        let detach: (() => void) | undefined;
+        void import("./commerce/moments/bridge")
+            .then(({ mountMomentPreview }) => {
+                if (
+                    !disposed &&
+                    source === frame.current &&
+                    generation === documentGeneration.current
+                )
+                    detach = mountMomentPreview({
+                        cover: game.thumbnail,
+                        frame: source,
+                        busy: () =>
+                            generation !== documentGeneration.current ||
+                            gamePauseHeld(),
+                        pause: holdGamePause,
+                    });
+            })
+            .catch(() => {
+                // An unavailable host feature must never stop the 3D print.
+            });
+        return () => {
+            disposed = true;
+            detach?.();
+        };
+    }, [collecting, accountId, frameSrc, game.thumbnail]);
+
     return (
         <main
             style={{
@@ -918,7 +969,7 @@ export default function GamePage({
         >
             <iframe
                 ref={frame}
-                src={gameFrame?.src ?? committedFrame(GAME).src}
+                src={frameSrc}
                 data-release={gameFrame?.release ?? undefined}
                 title={title}
                 sandbox={CONTENT_SANDBOX}
@@ -958,7 +1009,7 @@ export default function GamePage({
                     key={JSON.stringify([
                         GAME,
                         isSignedIn && accountId,
-                        gameFrame.src,
+                        frameSrc,
                     ])}
                     title={gameName}
                     cover="/game-media/lemonade.webp"

@@ -6,7 +6,7 @@
     "scripts": {
         "dev": "node -v && node scripts/fetch-licensed-fonts.mjs && next dev --port 13000",
         "dev:debug": "cross-env NODE_OPTIONS='--inspect' next dev",
-        "build": "node -v && npm -v && node scripts/fetch-licensed-fonts.mjs && next build && node scripts/posthog-sourcemaps.mjs",
+        "build": "node -v && npm -v && node scripts/fetch-licensed-fonts.mjs && node scripts/luna-postcard/prepare.mjs && next build && node scripts/posthog-sourcemaps.mjs",
         "check": "tsc --noEmit",
         "check:types": "node scripts/type-ratchet.mjs",
         "check:types:update": "node scripts/type-ratchet.mjs --update",

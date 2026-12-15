@@ -1,0 +1,50 @@
+# Try a Luna Luna Moment
+
+The game lives outside the platform repository. This patch is the full game
+change against the December 15 Luna Luna source. The launcher uses the
+existing Oncyber 0.2.3-chat.1 installation, aliases only the new SDK module
+and bundles the same host bridge used by GamePage. It creates a loopback
+Direct guest session with Summer and the lobby clips. There is no server
+room, account connection, chain access, paid call or public distribution.
+
+Run from this repository with the existing game, frontend dependencies and
+Node 24. Supply a new output folder beside the game and outside a Git tree.
+
+```sh
+fixture=scripts/games/fixtures/luna-moments
+node "$fixture/prepare.mjs" ../luna-luna ../luna-moments
+node "$fixture/check.mjs" ../luna-moments
+GOMAXPROCS=1 UV_THREADPOOL_SIZE=1 VIPS_CONCURRENCY=1 node --max-old-space-size=576 "$fixture/try.mjs" ../luna-moments --build
+node --max-old-space-size=160 "$fixture/try.mjs" ../luna-moments
+```
+
+Open the printed local URL. Follow the path through the gate to the red
+and navy Schießbude. Press E at a free lane, play and finish the round.
+The first-person avatar raises the photo. Press N or tap Collect to review
+the simulated destination in Oncyber. Save PNG is optional. Returning from
+that panel keeps the photo in hand. E drops the print. R plays again.
+
+This launcher is a loopback simulation. The same game gives players their
+3D print on a regular host without showing a collection shortcut. The dev-commerce site runs the same simulation in its own sandbox on the
+pinned base release. See the [pilot notes](../../../../docs/games/moments.md).
+
+To refresh only the commerce preview, use the exact original published
+snapshot with its dist and publication receipt. Use the prepared game with
+a normal Vite build in its oncyber/dist folder. If tests live separately,
+pass the original tests project as a third argument to prepare.mjs.
+
+```sh
+node "$fixture/delta.mjs" ../original/oncyber ../prepared/oncyber
+```
+
+Review the source patch and generated file hashes together. The compressed
+Git delta is generated, never edited manually. It contains the differences
+in the HTML entry, stylesheet, game module and capture module. It does not
+include uploaded player media. Commit those hashes and the delta together.
+
+For a quick look at the panels alone, open `/collect`, `/checkout`,
+`/allowance` or `/wallet` on that same local server. Those routes use
+a sample score and in-memory balances. They load no game renderer, wallet
+provider or account service. The normal root route uses the real game.
+Use `--check-panels` on the server command to verify the separate preview
+bundle without starting a server. Pass `--port=58939` to reuse a free port.

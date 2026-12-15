@@ -12,7 +12,15 @@ const {
     GAME_BUILDS_DIR,
     GAME_BUILDS_PATH,
     gameNetworkHeaders,
+    releaseContentSecurityPolicy,
 } = require("./features/games/publish/networkPolicy");
+const postcard = require("./features/games/commerce/moments/preview.json");
+const postcardDir = path.join(__dirname, GAME_BUILDS_DIR, postcard.folder);
+const postcardPath = GAME_BUILDS_PATH + "/" + postcard.folder;
+const commercePostcard =
+    process.env.VERCEL_ENV === "preview" &&
+    process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce" &&
+    fs.existsSync(path.join(postcardDir, "index.html"));
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
 
 // Firebase config is env-only (see env.ts). Fail production builds early
@@ -149,6 +157,7 @@ const nextConfig = {
             (process.env.VERCEL_ENV === "preview" ? "1" : ""),
         // Luna Luna uses test tokens on this preview only. Local developers
         // can opt in without sharing the flag with other deployments.
+        NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
         NEXT_PUBLIC_GAME_COMMERCE:
             process.env.VERCEL_ENV === "preview" &&
             process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
@@ -402,6 +411,22 @@ const nextConfig = {
             ...gameNetworkHeaders(path.join(__dirname, GAME_BUILDS_DIR), fs)
         );
 
+        // Keep the release sandbox even on direct navigation to the preview.
+        if (commercePostcard) {
+            const manifest = JSON.parse(
+                fs.readFileSync(path.join(postcardDir, "network.json"), "utf8")
+            );
+            headers.push({
+                source: postcardPath + "/:path*",
+                headers: [
+                    {
+                        key: "Content-Security-Policy",
+                        value: releaseContentSecurityPolicy(manifest),
+                    },
+                ],
+            });
+        }
+
         // Browser caching for static files under public/ (Next already serves
         // /_next/static, where the engine and three.js chunks live, as
         // immutable). Without these, every file here is revalidated on each
@@ -550,6 +575,19 @@ const nextConfig = {
                 source: "/templates",
                 destination: "/marketplace",
             },
+            // The four changed files are static and win before these rewrites.
+            // The remainder stay on the immutable game release.
+            ...(commercePostcard
+                ? [
+                      {
+                          source: postcardPath + "/:asset*",
+                          destination:
+                              "/api/games/releases/luna-luna-1987/" +
+                              postcard.base +
+                              "/:asset*",
+                      },
+                  ]
+                : []),
             ...profileRewrites,
             ...sitemapRewrites,
             ...docsRewrites,

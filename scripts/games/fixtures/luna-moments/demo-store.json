@@ -1,0 +1,10 @@
+{
+    "name": "Lemonade stand",
+    "input": { "openBottle": { "keyboard": ["KeyE"] } },
+    "commerce": {
+        "recipient": "0x000000000000000000000000000000000000dead",
+        "products": {
+            "lemonade": { "name": "Cold lemonade", "cents": 2 }
+        }
+    }
+}

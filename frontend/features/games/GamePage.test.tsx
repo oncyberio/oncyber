@@ -20,6 +20,7 @@ import {
 import { readLobbyGroupCohort } from "@utils/lobbyGroupContext";
 import { nodeEnv } from "@env";
 import GamePage from "./GamePage";
+import postcard from "./commerce/moments/preview.json";
 import { GAMES } from "./catalog";
 import { PARK } from "./townsfolk/parkCast";
 import { loadGameCredits, parseGameCredits } from "./interface/gameCredits";
@@ -292,6 +293,41 @@ test("a contract game is answered in the one prefix and told how to enter", asyn
     expect(types().at(-1)).toBe("oncyber:game:entered");
     expect(types().some((type) => type.startsWith("ace:"))).toBe(false);
 });
+
+test.each([
+    [true, true, "hosted", postcard.base, true],
+    [false, true, "hosted", postcard.base, false],
+    [true, false, "hosted", postcard.base, false],
+    [true, true, "draft", postcard.base, false],
+    [true, true, "hosted", "1111111111111111", false],
+] as const)(
+    "postcard preview %s, commerce %s, frame %s (%s)",
+    async (preview, commerce, source, release, enabled) => {
+        const old = [nodeEnv.GAME_POSTCARD, nodeEnv.GAME_COMMERCE];
+        nodeEnv.GAME_POSTCARD = preview;
+        nodeEnv.GAME_COMMERCE = commerce;
+        try {
+            const src = `/api/games/releases/${PARK}/${release}/index.html`;
+            await mount(PARK, { source, src, release });
+            const target = host.querySelector("iframe");
+            const expected = enabled
+                ? `/game-builds/${postcard.folder}/index.html`
+                : src;
+            expect(target?.getAttribute("src")).toBe(expected);
+            expect(types()).not.toContain("oncyber:game:moments-ready");
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            expect(target?.getAttribute("src")).toBe(expected);
+            expect(last("oncyber:game:moments-ready")?.mode).toBe(
+                enabled ? "preview" : undefined
+            );
+        } finally {
+            [nodeEnv.GAME_POSTCARD, nodeEnv.GAME_COMMERCE] = old;
+        }
+    }
+);
 
 test.each([
     ["hosted", true, true],

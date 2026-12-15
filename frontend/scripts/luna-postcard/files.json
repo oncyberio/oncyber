@@ -1,0 +1,34 @@
+{
+    "patch": "2229d74e6904a45617c9317a4f452c0a7f22d868a66ea332dd2ed0719118803f",
+    "network": "622bc8f2d2734dc0a5c2795529e550d4a01736c6d92ddb5d3a82dd6d682cd993",
+    "files": [
+        {
+            "name": "index.html",
+            "from": "index.html",
+            "before": "186dbb229724036db1205ce558d2008008a029215f62a528a3bf0fc112059fe1",
+            "to": "index.html",
+            "after": "c339e5264d3bc8ba695125d06682aa3d26f9628b7bbc0d48eebd940c78bac853"
+        },
+        {
+            "name": "index.js",
+            "from": "assets/index-mPp6GIUH.js",
+            "before": "84cd13ffc15e1161d86778428586e408f52f11a6db4c45e0e1e5f354c5169e58",
+            "to": "assets/index-VYwm2snU.js",
+            "after": "e604b62acf6966c48439cc3d9da221b5db1572c65787e86852e88f3900064ed0"
+        },
+        {
+            "name": "index.css",
+            "from": "assets/index-IuJpH7_X.css",
+            "before": "1d1672842cf09e9cd9d84e6f7d68c199eca2364ee53004cfae5fe2c27959348e",
+            "to": "assets/index-3oXD0g7G.css",
+            "after": "dcd58c1b8f862841c3619444a64d7f103314ba9cc870b779464688b804ebc260"
+        },
+        {
+            "name": "capture.js",
+            "from": "assets/capture-B0g5qQY2.js",
+            "before": "af69b037fc7da2c0ab3eee0666c748084a198bb34b959025a07011740a6c49ad",
+            "to": "assets/capture-CUy8EpMo.js",
+            "after": "a446b5baf0d45b70d2a14ef90a6d75e0a6c06a40eafe05182550776f95285c2d"
+        }
+    ]
+}

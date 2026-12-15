@@ -38,6 +38,7 @@
         "./credits": "./src/credits.ts",
         "./live": "./src/live.ts",
         "./media": "./src/media.ts",
+        "./moments": "./src/moments.ts",
         "./bot": "./src/bot.ts",
         "./arrival": "./src/arrival.ts",
         "./townsfolk": "./src/townsfolk.ts",

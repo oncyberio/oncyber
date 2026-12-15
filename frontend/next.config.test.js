@@ -2,7 +2,7 @@
 // The `analyze` script sets ANALYSE=true; the config must then add one static
 // bundle report per compiler and leave regular builds untouched.
 
-const variables = ["ANALYSE", "ANALYZE"];
+const variables = ["ANALYSE", "ANALYZE", "VERCEL_ENV", "VERCEL_GIT_COMMIT_REF"];
 const saved = Object.fromEntries(
     variables.map((name) => [name, process.env[name]])
 );
@@ -142,3 +142,65 @@ test("sandboxed games can fetch the public Regulars without credentials", async 
         headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
     });
 });
+
+test.each([
+    ["preview", "dev-commerce", true, true],
+    ["preview", "dev-commerce", false, false],
+    ["preview", "dev", true, false],
+    ["production", "dev-commerce", true, false],
+])(
+    "postcard build %s on %s with files %s",
+    async (environment, branch, built, enabled) => {
+        const fs = require("fs");
+        const {
+            folder,
+            base,
+        } = require("./features/games/commerce/moments/preview.json");
+        const path = "/game-builds/" + folder;
+        const exists = fs.existsSync;
+        const spy = jest
+            .spyOn(fs, "existsSync")
+            .mockImplementation((file) =>
+                String(file).endsWith(path + "/index.html")
+                    ? built
+                    : exists(file)
+            );
+        const read = fs.readFileSync;
+        const manifest = jest
+            .spyOn(fs, "readFileSync")
+            .mockImplementation((name, ...args) =>
+                String(name).endsWith(path + "/network.json")
+                    ? '{"version":1,"hosts":[]}'
+                    : read(name, ...args)
+            );
+        try {
+            const config = loadConfig({
+                VERCEL_ENV: environment,
+                VERCEL_GIT_COMMIT_REF: branch,
+            });
+            expect(config.env.NEXT_PUBLIC_GAME_POSTCARD).toBe(
+                enabled ? "1" : ""
+            );
+            const rules = await config.rewrites();
+            const preview = (rules.afterFiles || rules).find(
+                (r) => r.source === path + "/:asset*"
+            );
+            expect(preview?.destination).toBe(
+                enabled
+                    ? "/api/games/releases/luna-luna-1987/" + base + "/:asset*"
+                    : undefined
+            );
+            if (enabled) {
+                const policies = (await config.headers()).filter(
+                    (r) => r.source === path + "/:path*"
+                );
+                expect(policies.at(-1).headers[0].value).toContain(
+                    "sandbox allow-scripts allow-pointer-lock"
+                );
+            }
+        } finally {
+            spy.mockRestore();
+            manifest.mockRestore();
+        }
+    }
+);

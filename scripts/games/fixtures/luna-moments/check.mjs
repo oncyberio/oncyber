@@ -1,0 +1,500 @@
+// node check.mjs <patched game directory>. No browser, GPU or network.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+const root = resolve(process.argv[2]);
+const load = (path) => import(pathToFileURL(join(root, path)));
+const requireGame = createRequire(join(root, "oncyber/package.json"));
+const T = requireGame("three");
+const { frameGallery, galleryPhoto } = await load(
+    "oncyber/src/gallery-moment.js"
+);
+const { galleryPlan: g, laneOffsets } = await load("src/galleryPlan.ts");
+const { createFigure } = await load("src/guest.ts");
+const { CanPlace, spots, stance } = await load("src/canPlace.ts");
+const { galleryPose } = await load("src/canPose.ts");
+const { JSDOM } = createRequire(
+    new URL("../../../../frontend/package.json", import.meta.url)
+)("jsdom");
+
+for (const lane of laneOffsets) {
+    const x = g.player + lane * g.laneStep;
+    const c = Math.cos(g.yaw),
+        s = Math.sin(g.yaw);
+    const spot = new T.Vector3(
+        g.x + x * c + g.distance * s,
+        0,
+        g.z - x * s + g.distance * c
+    );
+    for (const aspect of [390 / 844, 16 / 9, 5 / 4]) {
+        test(
+            "player and marquee in crop, counter in front of near plane " +
+                lane +
+                " / " +
+                aspect.toFixed(2),
+            () => {
+                const cam = new T.PerspectiveCamera(60, aspect, 0.01, 140);
+                frameGallery(cam, spot, aspect);
+                function project(x, y, z) {
+                    const p = new T.Vector3(x, y, z).project(cam);
+                    assert(p.z > -1 && p.z < 1);
+                    assert(Math.abs(p.x * Math.max(1, aspect / 1.25)) < 0.95);
+                    const screenY = (1 - p.y * Math.max(1, 1.25 / aspect)) / 2;
+                    assert(screenY > 0.04 && screenY < 0.96);
+                    return screenY;
+                }
+                const head = project(spot.x, 1.88, spot.z);
+                assert(cam.position.x < spot.x);
+                project(spot.x, 0, spot.z);
+                for (const sx of [-4.7, 4.7]) {
+                    project(sx, 9.3, 17.7);
+                    assert(project(sx, 7.49, 17.7) < head);
+                }
+                // The whole near plane of the final 5:4 print must clear
+                // the counter, even on the oblique side of the photograph.
+                for (const x of [-1, 1])
+                    for (const y of [-1, 1]) {
+                        const p = new T.Vector3(
+                            x / Math.max(1, aspect / 1.25),
+                            y / Math.max(1, 1.25 / aspect),
+                            -1
+                        ).unproject(cam);
+                        assert((p.x - g.x) * s + (p.z - g.z) * c > 1.291);
+                    }
+                for (const dx of [-0.65, 0.65]) {
+                    const lip = new T.Vector3(
+                        g.x + (x + dx) * c + 1.291 * s,
+                        1.063,
+                        g.z - (x + dx) * s + 1.291 * c
+                    );
+                    assert(lip.project(cam).z < -1);
+                }
+            }
+        );
+    }
+}
+
+for (const fail of [false, true])
+    test(
+        "one pass restores view and bystanders on " +
+            (fail ? "failure" : "success"),
+        async () => {
+            const camera = new T.PerspectiveCamera(48, 16 / 9, 0.025, 150);
+            camera.position.set(1, 2, 3);
+            camera.lookAt(1, 4, 7);
+            camera.zoom = 1.3;
+            camera.updateProjectionMatrix();
+            camera.updateMatrixWorld(true);
+            const original = camera.clone(false);
+            const root = { visible: true };
+            let draws = 0,
+                restores = 0,
+                redraws = 0;
+            const game = {
+                spot: { x: 0, z: 0 },
+                state: { finished: true, shots: 14 },
+                place: { local: { slot: 0 } },
+                restore() {
+                    restores++;
+                },
+            };
+            const park = {
+                canGame: game,
+                draw(dt, _, portrait) {
+                    draws++;
+                    assert.equal(portrait, true);
+                    assert.equal(root.visible, false);
+                    if (fail) throw new Error("simulated GPU error");
+                },
+            };
+            const saved = globalThis.document;
+            globalThis.document = {
+                createElement: () => ({
+                    getContext: () => ({ drawImage() {} }),
+                }),
+            };
+            globalThis.createImageBitmap = async (c) => [c.width, c.height];
+            try {
+                const shot = galleryPhoto({
+                    park,
+                    camera,
+                    canvas: { width: 1440, height: 900 },
+                    peers: new Map([[1, { avatar: { root } }]]),
+                    pose() {
+                        game.posed = true;
+                    },
+                    redraw() {
+                        redraws++;
+                    },
+                });
+                if (fail) await assert.rejects(shot, /simulated GPU error/);
+                else assert.deepEqual(await shot, [1000, 800]);
+                assert.deepEqual(
+                    [draws, restores, redraws, root.visible],
+                    [1, 1, 1, true]
+                );
+                assert(
+                    camera.projectionMatrix.equals(original.projectionMatrix)
+                );
+                assert(camera.position.equals(original.position));
+                assert(camera.quaternion.equals(original.quaternion));
+                assert.equal(camera.near, original.near);
+                game.watching = true;
+                await assert.rejects(galleryPhoto({ park }), /local turn/);
+            } finally {
+                globalThis.document = saved;
+                delete globalThis.createImageBitmap;
+            }
+        }
+    );
+
+test("real round, in-hand 3D card and keyboard in both lanes, replay and existing host fallback", async () => {
+    const esbuild = requireGame("esbuild");
+    // Stub the rack geometry, wall art and portable renderer. Use real scoring, seat claims, hand IK, paper, camera and controls.
+    const built = await esbuild.build({
+        entryPoints: [join(root, "src/canGame.ts")],
+        bundle: true,
+        write: false,
+        format: "cjs",
+        platform: "node",
+        external: ["three"],
+        plugins: [
+            {
+                name: "no-gpu",
+                setup(build) {
+                    build.onResolve(
+                        { filter: /^\.\/(canStage|galleryPaper|canPose)$/ },
+                        (a) => ({ path: a.path, namespace: "stub" })
+                    );
+                    build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+                        contents: `
+                    const empty = () => {};
+                    const lane = stand => ({stand,aimed:{x:0,y:0},pose(player, human, painted, view){player.view=view},rack:empty,restore:empty,reset:empty,frame:empty,flash:empty,impact:empty,
+                        screen:()=>[0,0],tumble:empty,dispose:empty,view:{centered:true,center:empty}});
+                    export const canStages=()=>({lanes:${JSON.stringify(
+                        spots
+                    )}.map(lane),dispose:empty});
+                    export const makeGalleryPaper=()=>({texture:null,refresh:empty,dispose:empty}); export const portableVisitor=empty;
+                `,
+                    }));
+                },
+            },
+        ],
+    });
+    esbuild.stop();
+    const mod = { exports: {} };
+    new Function("module", "exports", "require", built.outputFiles[0].text)(
+        mod,
+        mod.exports,
+        requireGame
+    );
+    const { window } = new JSDOM("<!doctype html>", {
+        pretendToBeVisual: true,
+        url: "http://localhost/",
+    });
+    globalThis.document = window.document;
+    globalThis.matchMedia = () => ({ matches: false });
+    let callback;
+    globalThis.requestAnimationFrame = (cb) => {
+        callback = cb;
+        return 1;
+    };
+    globalThis.cancelAnimationFrame = () => {
+        callback = null;
+    };
+    const proto = Object.getPrototypeOf(document.createElement("dialog"));
+    proto.showModal = function () {
+        this.open = true;
+    };
+    proto.close = function () {
+        this.open = false;
+        this.dispatchEvent(new window.Event("close"));
+    };
+    try {
+        for (const slot of [0, 1, null]) {
+            const scene = new T.Scene();
+            const camera = new T.PerspectiveCamera(
+                60,
+                slot === 0 ? 16 / 9 : 390 / 844,
+                0.05,
+                100
+            );
+            const game = mod.exports.canGame(
+                scene,
+                camera,
+                {},
+                false,
+                { cans() {} },
+                { read: async () => ({ score: 0 }), merge: async (r) => r },
+                true
+            );
+            const calls = [];
+            const card = document.createElement("canvas");
+            card.width = card.height = 1064;
+            let printed;
+            let supported = false;
+            if (slot !== null)
+                game.setMoments({
+                    canPrint: true,
+                    get available() {
+                        return supported;
+                    },
+                    get canMint() {
+                        return slot === 1 && supported;
+                    },
+                    print: async (score, cans) => {
+                        const player = {};
+                        game.beforeDraw(player);
+                        assert.equal(player.view, "first");
+                        game.beforeDraw(player, undefined, undefined, true);
+                        assert.equal(player.view, "portrait");
+                        printed = [score, cans];
+                        return card;
+                    },
+                    open: async (...args) => {
+                        calls.push(args);
+                        return "closed";
+                    },
+                    cancel() {},
+                });
+            game.open(slot ?? 0);
+            const button = game.dialog.querySelector(".souvenir");
+            assert(button.hidden);
+            game.key("Space");
+            for (let i = 0; i < 800 && !game.state.finished; i++)
+                game.tick(0.05);
+            const { score, cans, finished } = game.state;
+            assert(finished && score > 0 && cans > 0);
+            assert.equal(calls.length, 0);
+            assert(button.hidden);
+            if (slot !== null) {
+                await callback();
+                assert.deepEqual(printed, [score, cans]);
+                assert(game.holding);
+                assert(button.hidden);
+                supported = true;
+                game.tick(1 / 60);
+                assert(!button.hidden);
+                assert.equal(
+                    button.lastChild.textContent,
+                    slot === 1 ? "Mint" : "Collect"
+                );
+                supported = false;
+                game.tick(1 / 60);
+                assert(button.hidden);
+                game.dialog.dispatchEvent(
+                    new window.KeyboardEvent("keydown", { code: "KeyN" })
+                );
+                assert.equal(calls.length, 0);
+                supported = true;
+                const actor = createFigure(1.755);
+                actor.root.position.copy(game.spot);
+                actor.root.position.y = -0.018;
+                actor.root.rotation.y = g.yaw + Math.PI;
+                actor.update(0.016, { speed: 0 });
+                const page = scene.getObjectByName("Schießbude · score sheet");
+                for (let i = 0; i < 40; i++) {
+                    game.tick(1 / 60);
+                    game.prepare();
+                }
+                assert.equal(page.visible, true);
+                page.updateMatrixWorld(true);
+                assert.equal(page.children[0].material.map.image, card);
+                assert.equal(
+                    page.children[0].material.map.colorSpace,
+                    T.SRGBColorSpace
+                );
+                const attr = page.children[0].geometry.attributes.position;
+                assert(attr.count > 80);
+                for (let i = 0; i < attr.count; i++) {
+                    const p = new T.Vector3()
+                        .fromBufferAttribute(attr, i)
+                        .applyMatrix4(page.matrixWorld)
+                        .project(camera);
+                    assert(
+                        Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.93 &&
+                            p.z < 1 &&
+                            p.z > -1
+                    );
+                }
+                game.beforeDraw(actor.root, undefined, actor.root);
+                const head = actor.root.getObjectByName("Head");
+                assert(head.scale.x < 0.001);
+                const hand = actor.root
+                    .getObjectByName("R elbow")
+                    .localToWorld(new T.Vector3(0, -0.298, 0));
+                const grip = new T.Vector3(0.136, -0.117, 0)
+                    .applyQuaternion(page.quaternion)
+                    .add(page.position);
+                assert(
+                    hand.distanceTo(grip) < 0.075,
+                    "hand misses by " + hand.distanceTo(grip)
+                );
+                game.restore();
+                assert.equal(head.scale.x, 1);
+                const remote = new CanPlace();
+                const packet = { ...game.packet(), id: "holder" };
+                remote.receive("other", [packet]);
+                assert.equal(remote.bySlot.get(slot).holding, true);
+                assert.equal(Object.hasOwn(packet, "image"), false);
+                actor.dispose();
+            }
+            assert.equal(button.hidden, slot === null);
+            if (slot !== null) {
+                if (slot === 0) button.click();
+                else
+                    game.dialog.dispatchEvent(
+                        new window.KeyboardEvent("keydown", { code: "KeyN" })
+                    );
+                await Promise.resolve();
+                assert.deepEqual(calls, [[score, cans, card]]);
+            }
+            game.key(slot === 1 ? "KeyE" : "KeyR");
+            if (slot !== null) {
+                assert(game.paper.status.dropping);
+                for (let i = 0; i < 65; i++) game.tick(1 / 60);
+                assert(!game.holding);
+                assert.equal(card.width, 0);
+            }
+            if (slot !== 1) assert.equal(game.state.finished, false);
+            assert(button.hidden);
+            game.key("KeyE");
+            assert(!game.dialog.open);
+            game.dispose();
+        }
+    } finally {
+        window.close();
+        delete globalThis.document;
+    }
+});
+
+import { readFileSync } from "node:fs";
+const { reader, sheetHeight, sheetWidth } = await load("src/galleryReader.ts");
+function summerRig() {
+    // Read only the GLB node hierarchy. VRM0 faces -Z, and the avatar
+    // kit and its parent each supply one half-turn on the gallery axis.
+    const bytes = readFileSync(join(root, "oncyber/public/helpers/summer.vrm"));
+    const glb = JSON.parse(
+        bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()
+    );
+    const actor = new T.Group();
+    const nodes = glb.nodes.map((n) => {
+        const bone = new T.Bone();
+        if (n.translation) bone.position.fromArray(n.translation);
+        if (n.rotation) bone.quaternion.fromArray(n.rotation);
+        if (n.scale) bone.scale.fromArray(n.scale);
+        return bone;
+    });
+    glb.nodes.forEach((n, i) =>
+        n.children?.forEach((index) => nodes[i].add(nodes[index]))
+    );
+    actor.add(...glb.scenes[0].nodes.map((i) => nodes[i]));
+    actor.rotation.y = g.yaw;
+    actor.position.set(spots[0].x, -0.018, spots[0].z);
+    const bones = new Map(
+        glb.extensions.VRM.humanoid.humanBones.map(({ bone, node }) => [
+            bone,
+            nodes[node],
+        ])
+    );
+    const human = { getRawBoneNode: (name) => bones.get(name) ?? null };
+    return { actor, bones, human };
+}
+
+for (const [lane, spot] of spots.entries()) {
+    test(
+        "Summer pocket, visible elbow and restored bones in lane " + lane,
+        () => {
+            const { actor, bones, human } = summerRig();
+            const player = new T.Group();
+            player.position.set(spot.x, -0.018, spot.z);
+            player.rotation.y = stance + Math.PI;
+            actor.position.set(0, 0, 0);
+            actor.rotation.y = Math.PI;
+            actor.scale.setScalar(1.75 / 1.97462);
+            player.add(actor);
+            const pose = galleryPose();
+            const camera = new T.PerspectiveCamera();
+            frameGallery(camera, spot, 1.25);
+            const target = new T.Vector3(
+                laneOffsets[lane] * g.laneStep,
+                g.shelf + g.spacing * 1.16,
+                g.rack + 0.06
+            )
+                .applyAxisAngle(new T.Vector3(0, 1, 0), g.yaw)
+                .add(new T.Vector3(g.x, 0, g.z));
+            const at = (name) =>
+                bones.get(name).getWorldPosition(new T.Vector3());
+            for (const sway of [-0.06, 0, 0.06]) {
+                bones.get("spine").rotation.z = sway;
+                const before = Array.from(bones.values(), (b) =>
+                    b.quaternion.clone()
+                );
+                assert(
+                    pose.pose(
+                        player,
+                        human,
+                        undefined,
+                        target,
+                        0,
+                        new T.Group(),
+                        false,
+                        true
+                    )
+                );
+                const hip = at("leftUpperLeg");
+                const wrist = at("leftHand");
+                const fingers = at("leftMiddleDistal");
+                assert(wrist.y > hip.y && wrist.distanceTo(hip) < 0.09);
+                assert(fingers.y < hip.y && fingers.y > hip.y - 0.1);
+                assert(Math.hypot(fingers.x - hip.x, fingers.z - hip.z) < 0.04);
+                const elbow = at("leftLowerArm").project(camera);
+                assert((elbow.x - wrist.project(camera).x) * 500 > 18);
+                assert(at("rightHand").project(camera).z > -1);
+                pose.restore();
+                Array.from(bones.values()).forEach((b, i) =>
+                    assert(b.quaternion.equals(before[i]))
+                );
+            }
+        }
+    );
+}
+
+test("Summer VRM bind skeleton lifts the card, touches both lower corners and releases", () => {
+    const { human, bones } = summerRig();
+    const paper = reader();
+    paper.page.scale.set(0.272 / sheetWidth, 0.272 / sheetHeight, 1);
+    paper.begin(false);
+    for (let i = 0; i < 40; i++) {
+        paper.advance(1 / 60, false);
+        paper.arrange(spots[0], -0.018);
+        paper.pose(human, undefined, true);
+        if (i === 39)
+            for (const side of [1, -1]) {
+                const grip = new T.Vector3(side * 0.136, -0.117, 0)
+                    .applyQuaternion(paper.page.quaternion)
+                    .add(paper.page.position);
+                const finger = bones
+                    .get(
+                        side === 1
+                            ? "rightMiddleProximal"
+                            : "leftMiddleProximal"
+                    )
+                    .getWorldPosition(new T.Vector3());
+                const miss = finger.distanceTo(grip);
+                console.log(
+                    "Summer finger base to lower card edge (cm):",
+                    (miss * 100).toFixed(2)
+                );
+                assert(miss < 0.015);
+            }
+        paper.restore();
+    }
+    paper.pose(human, undefined, false);
+    paper.restore();
+    paper.drop();
+    assert.equal(paper.advance(1.1, false), true);
+    assert.equal(paper.page.visible, false);
+});

@@ -3,6 +3,18 @@
     "contract": 3,
     "prefix": "oncyber:game:",
     "kinds": {
+        "moments-ready": {
+            "from": "page",
+            "sdk": "moments.ts",
+            "page": "commerce/moments/bridge.ts",
+            "doc": "docs/games/moments.md"
+        },
+        "moment": {
+            "from": "game",
+            "sdk": "moments.ts",
+            "page": "commerce/moments/bridge.ts",
+            "doc": "docs/games/moments.md"
+        },
         "purchase": {
             "from": "game",
             "sdk": "commerce.ts",
