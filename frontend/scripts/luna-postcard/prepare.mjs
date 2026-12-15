@@ -80,35 +80,13 @@ if (
     process.env.VERCEL_ENV === "preview" &&
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
 ) {
-    // Temporary Vercel-only preflight for the named commit. No network,
-    // transaction, private key logging, file output or client bundle.
+    await prepare(join(frontend, "public/game-builds"), hostedFile);
     if (
         process.env.VERCEL === "1" &&
         process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
         process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
         process.env.VERCEL_GIT_COMMIT_MESSAGE?.trim() ===
-            "Check public Sepolia deployer address in dev-commerce build only"
-    ) {
-        const { createECDH } = await import("node:crypto");
-        const { utils } = await import("ethers");
-        let bytes;
-        let publicAddress = "unavailable";
-        try {
-            const value = process.env.GOERLI_MANAGER_PRIVATE_KEY?.trim();
-            if (value && /^(0x)?[a-f0-9]{64}$/i.test(value)) {
-                bytes = Buffer.from(value.replace(/^0x/i, ""), "hex");
-                const curve = createECDH("secp256k1");
-                curve.setPrivateKey(bytes);
-                const result = utils.computeAddress(curve.getPublicKey());
-                if (/^0x[0-9a-fA-F]{40}$/.test(result))
-                    publicAddress = result;
-            }
-        } catch {
-            // Cryptographic exceptions can contain input data.
-        } finally {
-            bytes?.fill(0);
-        }
-        console.log("Sepolia preflight public address", publicAddress);
-    }
-    await prepare(join(frontend, "public/game-builds"), hostedFile);
+            "Provision one restricted Sepolia postcard issuer on dev-commerce" &&
+        Date.now() < Date.parse("2026-12-15T21:22:00Z")
+    ) await import("./issuer-once.mjs");
 }
