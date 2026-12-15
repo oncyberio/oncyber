@@ -5,7 +5,9 @@ import { mountWallet } from "./WalletPanel";
 import { prepareHost } from "../live";
 import { typed, type Card } from "./postcard";
 
-const mockSign = jest.fn(),
+const mockSend = jest.fn(),
+    mockExternal = jest.fn(),
+    mockWallets: any[] = [],
     mockCreate = jest.fn(),
     mockLogin = jest.fn();
 jest.mock("@privy-io/react-auth", () => ({
@@ -20,13 +22,18 @@ jest.mock("@privy-io/react-auth", () => ({
         linkWallet: jest.fn(),
     }),
     useCreateWallet: () => ({ createWallet: mockCreate }),
-    useSignTypedData: () => ({ signTypedData: mockSign }),
+    useSendTransaction: () => ({ sendTransaction: mockSend }),
+    useWallets: () => ({ wallets: mockWallets }),
 }));
 jest.mock("viem/chains", () => ({ sepolia: { id: 11155111 } }));
 const fixture = new utils.SigningKey(utils.hexZeroPad("0x01", 32));
-const wallet = utils.computeAddress(fixture.publicKey).toLowerCase();
+const issuer = utils.computeAddress(fixture.publicKey),
+    wallet = "0x" + "31".repeat(20),
+    parent = "0x" + "22".repeat(20),
+    hash = utils.id("mock tx");
 const capability = {
     appId: "mock",
+    issuer,
     account: "account",
     method: "google" as const,
     contract: "0x" + "77".repeat(20),
@@ -40,6 +47,27 @@ beforeEach(() => {
     calls.length = 0;
     jest.clearAllMocks();
     route = { needs: "ready", wallet, recipient: wallet };
+    mockWallets.splice(
+        0,
+        mockWallets.length,
+        { address: wallet, walletClientType: "privy", linked: true },
+        {
+            address: parent,
+            walletClientType: "external",
+            chainId: "eip155:11155111",
+            linked: true,
+            getEthereumProvider: async () => ({ request: mockExternal }),
+        }
+    );
+    mockSend.mockResolvedValue({ hash });
+    mockExternal.mockImplementation(
+        async ({ method }) =>
+            ({
+                eth_accounts: [parent],
+                eth_chainId: "0xaa36a7",
+                eth_sendTransaction: hash,
+            }[method])
+    );
     global.fetch = jest.fn(async (url, { body }: any) => {
         expect(url).toBe("/api/commerce/moments");
         const data = JSON.parse(body as string);
@@ -55,40 +83,36 @@ beforeEach(() => {
                 uri: "ipfs://b" + "a".repeat(58),
                 photo: utils.id("photo"),
                 nonce: utils.id("intent"),
+                priceWei: "1000000000000000",
                 deadline: Math.floor(Date.now() / 1000) + 120,
             };
         }
-        if (data.action === "collect")
-            expect(Object.keys(data).sort()).toEqual([
-                "action",
-                "nonce",
-                "signature",
-                "token",
-            ]);
+        let signature = "";
+        if (data.action === "review") {
+            const doc = typed(capability.contract, card);
+            signature = utils.joinSignature(
+                fixture.signDigest(
+                    utils._TypedDataEncoder.hash(
+                        doc.domain,
+                        doc.types,
+                        doc.message
+                    )
+                )
+            );
+        }
+        const rate = "200000000000";
         return {
             ok: true,
             json: async () =>
                 ({
                     available: capability,
                     verify: route,
-                    publish: { card },
-                    collect: { state: "pending" },
-                    status: { state: "confirmed" },
+                    publish: { card, rate },
+                    review: { card, rate, signature, gasWei: "12345678" },
+                    status: { state: "confirmed", hash },
                 }[data.action]),
         };
     }) as any;
-    mockSign.mockImplementation(async (d, { address, uiOptions }) => {
-        expect(address).toBe(wallet);
-        expect(uiOptions.showWalletUIs).toBe(true);
-        expect(d).toEqual(typed(capability.contract, card));
-        return {
-            signature: utils.joinSignature(
-                fixture.signDigest(
-                    utils._TypedDataEncoder.hash(d.domain, d.types, d.message)
-                )
-            ),
-        };
-    });
 });
 afterEach(() => {
     global.fetch = saved;
@@ -132,66 +156,72 @@ test("no SDK capability for a changed Oncyber account, offline host or cancelled
         prepareHost("account", new AbortController().signal)
     ).rejects.toThrow();
 });
-for (const recipient of [wallet, "0x" + "22".repeat(20)]) {
+for (const recipient of [wallet, parent]) {
     test(
-        "explicit separate publish and sign actions for " +
-            (recipient === wallet ? "Google" : "parent"),
+        "only the final verified recipient pays the exact mint price plus gas: " +
+            recipient,
         async () => {
-            route.recipient = recipient;
             const { root, click, dispose } = render();
+            route.recipient = recipient;
             try {
-                expect(calls).toEqual([]);
                 await click("Check delivery");
-                expect(root.textContent).toContain(recipient);
-                expect(calls).toEqual(["verify"]);
-                expect(mockCreate).not.toHaveBeenCalled();
                 await click("Publish photo to IPFS");
-                expect(mockSign).not.toHaveBeenCalled();
-                await click("Sign & mint");
-                expect(calls).toEqual([
-                    "verify",
-                    "publish",
-                    "verify",
-                    "collect",
-                ]);
-                expect(mockSign).toHaveBeenCalledTimes(1);
-                expect(root.textContent).not.toContain("Delivery verified");
+                await click("Review gas");
+                expect(root.textContent).toContain("$1.96");
+                expect(root.textContent).toContain("$0.04");
+                expect(root.textContent).toContain("0.001 test ETH");
+                expect(mockSend).not.toHaveBeenCalled();
+                expect(mockExternal).not.toHaveBeenCalled();
+                await click("Pay & mint");
+                if (recipient === wallet) {
+                    expect(mockSend).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            to: capability.contract,
+                            from: wallet,
+                            chainId: 11155111,
+                            value: utils.hexlify("0x038d7ea4c68000"),
+                        }),
+                        expect.objectContaining({
+                            address: wallet,
+                            sponsor: false,
+                            uiOptions: expect.objectContaining({
+                                showWalletUIs: true,
+                            }),
+                        })
+                    );
+                } else {
+                    expect(mockSend).not.toHaveBeenCalled();
+                    expect(mockExternal).toHaveBeenCalledWith({
+                        method: "eth_sendTransaction",
+                        params: [
+                            expect.objectContaining({
+                                from: parent,
+                                to: capability.contract,
+                                value: "0x38d7ea4c68000",
+                                chainId: "0xaa36a7",
+                            }),
+                        ],
+                    });
+                }
                 await click("Check transaction");
                 expect(root.textContent).toContain("Delivery verified");
+                expect(calls).not.toContain("collect");
             } finally {
                 dispose();
             }
         }
     );
 }
-test("changed recipient and declined signatures never submit", async () => {
+test("reject a changed payer after review", async () => {
     const { click, dispose } = render();
     try {
         await click("Check delivery");
         await click("Publish photo to IPFS");
-        route = { ...route, recipient: "0x" + "77".repeat(20) };
-        await click("Sign & mint");
-        expect(mockSign).not.toHaveBeenCalled();
-        route.recipient = wallet;
-        mockSign.mockRejectedValueOnce(new Error("Cancelled"));
-        await click("Sign & mint");
-        expect(mockSign).toHaveBeenCalledTimes(1);
-        expect(calls).not.toContain("collect");
-    } finally {
-        dispose();
-    }
-});
-test("closing while signing blocks the relay", async () => {
-    const { click, controller, dispose } = render();
-    try {
-        await click("Check delivery");
-        await click("Publish photo to IPFS");
-        mockSign.mockImplementationOnce(async () => {
-            controller.abort();
-            return { signature: "unused" };
-        });
-        await click("Sign & mint");
-        expect(calls).not.toContain("collect");
+        await click("Review gas");
+        route = { ...route, recipient: parent };
+        await click("Pay & mint");
+        expect(mockSend).not.toHaveBeenCalled();
+        expect(mockExternal).not.toHaveBeenCalled();
     } finally {
         dispose();
     }

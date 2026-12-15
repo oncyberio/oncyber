@@ -13,7 +13,16 @@ import {
     Account,
 } from "@ethereumjs/util";
 import { utils } from "ethers";
-import { abi, typed, tokenId, signedBy } from "./postcard.ts";
+import {
+    abi,
+    typed,
+    tokenId,
+    signedBy,
+    priceFor,
+    split,
+    creator,
+    oncyber,
+} from "./postcard.ts";
 
 const { compiled, output, input } = compile();
 test("the portable compiler input reproduces the deployment bytecode offline", () => {
@@ -31,7 +40,8 @@ test("the portable compiler input reproduces the deployment bytecode offline", (
 });
 const actual = new utils.Interface(compiled.abi);
 assert.equal(actual.getSighash("collect"), abi.getSighash("collect"));
-const sponsor = "0x" + "19".repeat(20),
+const fixture = new utils.SigningKey(utils.hexZeroPad("0x01", 32));
+const issuer = utils.computeAddress(fixture.publicKey),
     contract = "0x" + "77".repeat(20);
 const receiver = "0x" + "22".repeat(20);
 const runtime = hexToBytes("0x" + compiled.evm.deployedBytecode.object);
@@ -39,7 +49,7 @@ const vars = Object.values(output.sources).flatMap((s) =>
     s.ast.nodes.flatMap((n) => n.nodes ?? [])
 );
 const constants = {
-    sponsor,
+    issuer,
     _hashedName: utils.id("Luna Luna Moments"),
     _hashedVersion: utils.id("1"),
 };
@@ -52,14 +62,14 @@ for (const [id, offsets] of Object.entries(
         runtime.set(hexToBytes(utils.hexZeroPad(constants[key], 32)), start);
 }
 // Public scalar-one dummy signature vector, no provider or wallet.
-const fixture = new utils.SigningKey(utils.hexZeroPad("0x01", 32));
-const wallet = utils.computeAddress(fixture.publicKey).toLowerCase();
+const wallet = "0x" + "31".repeat(20);
 const card = {
     wallet,
     recipient: receiver,
     photo: utils.id("fixture"),
     nonce: utils.id("intent"),
-    deadline: 500,
+    deadline: 240,
+    priceWei: priceFor("200000000000"),
     score: 410,
     cans: 14,
     uri: "ipfs://b" + "a".repeat(58),
@@ -76,9 +86,15 @@ async function machine(chain = Sepolia) {
     });
     const to = createAddressFromString(contract);
     await evm.stateManager.putAccount(to, new Account());
-    async function call(name, args, from = sponsor) {
+    async function call(
+        name,
+        args = [],
+        from = name === "collect" ? args[0].recipient : receiver,
+        value = name === "collect" ? BigInt(args[0].priceWei) : 0n
+    ) {
         const res = await evm.runCall({
             code: runtime,
+            value,
             to,
             caller: createAddressFromString(from),
             data: hexToBytes(abi.encodeFunctionData(name, args)),
@@ -105,7 +121,7 @@ for (const recipient of [wallet, receiver])
             const { call } = await machine();
             const c = { ...card, recipient };
             const signature = sign(c);
-            assert(signedBy(contract, c, signature));
+            assert(signedBy(contract, c, signature, issuer));
             const out = await call("collect", [c, signature]);
             assert(out.success);
             const id = tokenId(c);
@@ -141,7 +157,17 @@ test("wrong chain, sender, changed consent, expiry and bad media fail", async ()
         !(await (await machine(Mainnet)).call("collect", [card, signature]))
             .success
     );
-    assert(!(await call("collect", [card, signature], receiver)).success);
+    assert(!(await call("collect", [card, signature], wallet)).success);
+    for (const amount of [
+        0n,
+        BigInt(card.priceWei) - 1n,
+        BigInt(card.priceWei) + 1n,
+    ]) {
+        assert(
+            !(await call("collect", [card, signature], receiver, amount))
+                .success
+        );
+    }
     for (const change of [
         { recipient: wallet },
         { wallet: receiver },
@@ -149,7 +175,8 @@ test("wrong chain, sender, changed consent, expiry and bad media fail", async ()
         { score: 0 },
         { uri: card.uri + "b" },
         { photo: utils.id("fake") },
-        { deadline: 400 },
+        { deadline: 200 },
+        { priceWei: "1200000000000000" },
         { nonce: utils.id("fake") },
     ]) {
         assert(
@@ -160,6 +187,8 @@ test("wrong chain, sender, changed consent, expiry and bad media fail", async ()
     for (const change of [
         { uri: "https://invalid" },
         { deadline: 900 },
+        { priceWei: "1" },
+        { priceWei: "30000000000000000" },
         { recipient: "0x" + "00".repeat(20) },
     ]) {
         const c = { ...card, ...change };
@@ -173,4 +202,30 @@ test("rejecting recipient reverts the original mint too", async () => {
     await evm.stateManager.putCode(address, hexToBytes("0x60006000fd"));
     assert(!(await call("collect", [card, sign(card)])).success);
     assert(!(await call("ownerOf", [tokenId(card)])).success);
+});
+
+test("exact fee split and withdrawals can never redirect proceeds", async () => {
+    const { evm, call } = await machine();
+    assert.equal((await call("creator")).value, creator);
+    assert.equal((await call("oncyber")).value, oncyber);
+    assert((await call("collect", [card, sign(card)])).success);
+    const parts = split(card.priceWei);
+    assert.equal(parts.creatorWei, "980000000000000");
+    assert.equal(parts.oncyberWei, "20000000000000");
+    assert(!(await call("withdraw", [receiver])).success);
+    for (const [payee, amount] of [
+        [creator, parts.creatorWei],
+        [oncyber, parts.oncyberWei],
+    ]) {
+        assert.equal(
+            (await call("proceeds", [payee])).value.toString(),
+            amount
+        );
+        assert((await call("withdraw", [payee])).success);
+        const paid = await evm.stateManager.getAccount(
+            createAddressFromString(payee)
+        );
+        assert.equal(paid.balance, BigInt(amount));
+        assert(!(await call("withdraw", [payee])).success);
+    }
 });

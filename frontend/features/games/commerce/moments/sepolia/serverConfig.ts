@@ -1,10 +1,16 @@
 import { utils, constants } from "ethers";
+import { creator, oncyber } from "./postcard";
 
+function endpoint(url: string | undefined) {
+    return (
+        typeof url === "string" &&
+        /^https:\/\/[^/?#@\s]+(?:[/?][^#\s]*)?$/.test(url)
+    );
+}
 export function trialConfig(
     env: NodeJS.ProcessEnv,
     origin: string | undefined
 ) {
-    // Public to authenticated, supported accounts on one preview alias only.
     if (
         env.VERCEL_ENV !== "preview" ||
         env.VERCEL_GIT_COMMIT_REF !== "dev-commerce" ||
@@ -15,50 +21,51 @@ export function trialConfig(
     const {
         PRIVY_APP_ID: appId,
         PRIVY_APP_SECRET: appSecret,
-        MOMENTS_RELAY_APP_ID: relayAppId,
-        MOMENTS_RELAY_SECRET: relaySecret,
-        MOMENTS_RELAY_ID: relayId,
-        MOMENTS_RELAY_ADDRESS: sponsor,
-        MOMENTS_RELAY_POLICY: policy,
-        MOMENTS_CONTRACT: contract,
+        MOMENTS_ISSUER_ID: issuerId,
+        MOMENTS_ISSUER_ADDRESS: signer,
+        MOMENTS_ISSUER_POLICY: policy,
+        MOMENTS_CONTRACT: address,
         MOMENTS_RUNTIME_HASH: codeHash,
         MOMENTS_SEPOLIA_RPC: rpc,
+        MOMENTS_ETHEREUM_RPC: prices,
         MOMENTS_PINATA_TOKEN: pin,
     } = env;
     if (
         !appId ||
         !appSecret ||
-        !relayAppId ||
-        !relaySecret ||
-        !relayId ||
+        !issuerId ||
         !policy ||
-        relayAppId === appId ||
         !pin ||
-        appSecret === relaySecret ||
         !rpc ||
-        !/^https:\/\/[^/?#@\s]+(?:[/?][^#\s]*)?$/.test(rpc) ||
+        !prices ||
+        !endpoint(rpc) ||
+        !endpoint(prices) ||
+        rpc === prices ||
         !codeHash ||
         !/^0x[0-9a-f]{64}$/.test(codeHash) ||
-        !sponsor ||
-        !contract ||
-        !utils.isAddress(sponsor) ||
-        !utils.isAddress(contract) ||
-        sponsor === constants.AddressZero ||
-        contract === constants.AddressZero ||
-        sponsor.toLowerCase() === contract.toLowerCase()
+        !address ||
+        !signer ||
+        !utils.isAddress(signer) ||
+        !utils.isAddress(address)
+    )
+        return;
+    const issuer = utils.getAddress(signer),
+        contract = utils.getAddress(address);
+    if (
+        new Set([constants.AddressZero, issuer, contract, creator, oncyber])
+            .size !== 5
     )
         return;
     return {
         appId,
         appSecret,
-        relayAppId,
-        relaySecret,
-        relayId,
+        issuerId,
+        issuer,
         policy,
-        sponsor: utils.getAddress(sponsor),
-        contract: utils.getAddress(contract),
-        rpc,
+        contract,
         codeHash,
+        rpc,
+        prices,
         pin,
         origin,
     };

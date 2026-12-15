@@ -192,16 +192,24 @@ test.each([
                 enabled ? "sepolia" : ""
             );
             expect(config.env).not.toHaveProperty("PRIVY_APP_SECRET");
-            const aliases = compile(config, { isServer: true }).resolve.alias;
-            const endpoint =
-                aliases["@features/games/commerce/moments/sepolia/endpoint$"];
-            const wallet = aliases["@features/games/commerce/moments/live$"];
-            if (enabled) {
-                expect(endpoint).toBeUndefined();
-                expect(wallet).toBeUndefined();
-            } else {
-                expect(endpoint).toMatch(/disabled\.ts$/);
-                expect(wallet).toBe(endpoint);
+            const replacement = jest.fn();
+            compile(config, {
+                isServer: true,
+                webpack: { NormalModuleReplacementPlugin: replacement },
+            });
+            if (enabled) expect(replacement).not.toHaveBeenCalled();
+            else {
+                const [pattern, file] = replacement.mock.calls[0];
+                expect(
+                    "@features/games/commerce/moments/sepolia/endpoint"
+                ).toMatch(pattern);
+                expect("@features/games/commerce/moments/live").toMatch(
+                    pattern
+                );
+                expect("@features/games/commerce/checkout").not.toMatch(
+                    pattern
+                );
+                expect(file).toMatch(/disabled\.ts$/);
             }
             const rules = await config.rewrites();
             const preview = (rules.afterFiles || rules).find(

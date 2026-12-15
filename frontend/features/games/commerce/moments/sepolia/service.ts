@@ -1,14 +1,7 @@
 import { randomBytes } from "crypto";
 import { z } from "zod";
 import { utils } from "ethers";
-import {
-    abi,
-    signedBy,
-    tokenId,
-    type Offer,
-    type Card,
-    type Delivery,
-} from "./postcard";
+import { abi, tokenId, type Offer, type Card, type Delivery } from "./postcard";
 import type { deliveryFor } from "./identity";
 
 const digest = z.string().regex(/^0x[\da-f]{64}$/);
@@ -28,12 +21,16 @@ export const requestSchema = z.discriminatedUnion("action", [
         png: z.string().min(64).max(4_000_000),
     }),
     z.strictObject({
-        action: z.literal("collect"),
+        action: z.literal("review"),
         ...session,
         nonce: digest,
-        signature: z.string().regex(/^0x[\da-fA-F]{130}$/),
     }),
-    z.strictObject({ action: z.literal("status"), ...session, nonce: digest }),
+    z.strictObject({
+        action: z.literal("status"),
+        ...session,
+        nonce: digest,
+        hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    }),
 ]);
 export type Request = z.infer<typeof requestSchema>;
 export type Entry = {
@@ -41,15 +38,13 @@ export type Entry = {
     account: string;
     contract: string;
     card: Card;
-    state: "ready" | "submitting" | "sent";
-    hash?: string;
+    signature: string;
+    rate: string;
 };
 export type Store = {
     reserve(): Promise<void>;
     create(entry: Entry): Promise<void>;
     read(nonce: string): Promise<Entry>;
-    claim(entry: Entry): Promise<boolean>;
-    sent(entry: Entry, hash: string): Promise<void>;
 };
 type Context = {
     contract: string;
@@ -59,7 +54,9 @@ type Context = {
     ): Promise<{ subject: string; delivery: ReturnType<typeof deliveryFor> }>;
     store: Store;
     publish(png: string, offer: Offer): Promise<Pick<Card, "uri" | "photo">>;
-    submit(card: Card, signature: string): Promise<string>;
+    quote(payer: string): Promise<{ rate: string; priceWei: string }>;
+    authorize(card: Card): Promise<string>;
+    estimate(card: Card, signature: string): Promise<string>;
     receipt(
         card: Card,
         hash: string
@@ -93,6 +90,7 @@ export async function serve(
         const { wallet, recipient, score, cans, png } = body;
         if (wallet !== delivery.wallet || recipient !== delivery.recipient)
             throw Error("Confirmation changed");
+        const { rate, priceWei } = await ctx.quote(recipient);
         await store.reserve();
         const media = await ctx.publish(png, { score, cans });
         const card: Card = {
@@ -101,37 +99,32 @@ export async function serve(
             score,
             cans,
             ...media,
+            priceWei,
             nonce: utils.hexlify(randomBytes(32)),
-            deadline: Math.floor(Date.now() / 1000) + 480,
+            deadline: Math.floor(Date.now() / 1000) + 240,
         };
+        const signature = await ctx.authorize(card);
         await store.create({
             contract,
             subject,
             account,
             card,
-            state: "ready",
+            signature,
+            rate,
         });
-        return { card };
+        return { card, rate };
     }
     const entry = await store.read(body.nonce);
     validateEntry(entry, account, contract, subject, delivery);
-    const { card, state, hash } = entry;
+    const { card, signature, rate } = entry;
     if (card.nonce !== body.nonce) throw Error("Wrong nonce");
-    if (state === "sent" && hash) {
-        const outcome = await ctx.receipt(card, hash);
-        return { state: outcome, hash, id: tokenId(card) };
+    if (body.action === "status") {
+        const state = await ctx.receipt(card, body.hash);
+        return { state, hash: body.hash, id: tokenId(card) };
     }
-    if (body.action === "status" || state !== "ready") return { state };
-    if (
-        card.deadline <= Date.now() / 1000 ||
-        !signedBy(contract, card, body.signature)
-    )
-        throw Error("Invalid authorization");
-    if (!(await store.claim(entry))) return { state: "submitting" };
-    const submitted = await ctx.submit(card, body.signature);
-    if (!/^0x[\da-fA-F]{64}$/.test(submitted)) throw Error("Missing hash");
-    await store.sent(entry, submitted);
-    return { state: "pending", hash: submitted, id: tokenId(card) };
+    if (card.deadline <= Date.now() / 1000 + 20) throw Error("Expired quote");
+    const gasWei = await ctx.estimate(card, signature);
+    return { card, rate, signature, gasWei };
 }
 
 // Require the exact receipt, including order and the intermediate wallet.

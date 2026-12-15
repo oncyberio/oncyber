@@ -124,11 +124,10 @@ test("server only accepts explicitly configured test hosts", () => {
         MOMENTS_NETWORK: "sepolia",
         PRIVY_APP_ID: "mock",
         PRIVY_APP_SECRET: "test",
-        MOMENTS_RELAY_APP_ID: "mock-relay",
-        MOMENTS_RELAY_SECRET: "different",
-        MOMENTS_RELAY_ID: "mock",
-        MOMENTS_RELAY_POLICY: "mock-policy",
-        MOMENTS_RELAY_ADDRESS: parent,
+        MOMENTS_ETHEREUM_RPC: "https://prices.invalid",
+        MOMENTS_ISSUER_ID: "mock",
+        MOMENTS_ISSUER_POLICY: "mock-policy",
+        MOMENTS_ISSUER_ADDRESS: parent,
         MOMENTS_CONTRACT: contract,
         MOMENTS_RUNTIME_HASH: photo,
         MOMENTS_SEPOLIA_RPC: "https://test.invalid",
@@ -140,11 +139,11 @@ test("server only accepts explicitly configured test hosts", () => {
         { VERCEL_ENV: "production" },
         { VERCEL_GIT_COMMIT_REF: "dev" },
         { MOMENTS_NETWORK: "mainnet" },
-        { MOMENTS_RELAY_ID: "" },
+        { MOMENTS_ISSUER_ID: "" },
         { PRIVY_APP_SECRET: undefined },
         { PRIVY_APP_ID: undefined },
         { MOMENTS_CONTRACT: undefined },
-        { MOMENTS_RELAY_SECRET: "test" },
+        { MOMENTS_ETHEREUM_RPC: undefined },
         { MOMENTS_SEPOLIA_RPC: "http://test.invalid" },
         { MOMENTS_RUNTIME_HASH: "0x00" },
     ])
@@ -211,15 +210,6 @@ function context() {
             entry = e;
         },
         read: async () => ({ ...entry }),
-        claim: async () => {
-            if (entry.state !== "ready") return false;
-            entry.state = "submitting";
-            return true;
-        },
-        sent: async (_: Entry, hash: string) => {
-            entry.state = "sent";
-            entry.hash = hash;
-        },
     };
     return {
         store,
@@ -227,7 +217,12 @@ function context() {
         contract,
         verify: jest.fn(async () => ({ subject, delivery })),
         publish: jest.fn(async () => ({ uri, photo })),
-        submit: jest.fn(async () => utils.id("mock tx")),
+        quote: jest.fn(async () => ({
+            rate: "200000000000",
+            priceWei: "1000000000000000",
+        })),
+        authorize: jest.fn(async () => "signed"),
+        estimate: jest.fn(async () => "1000"),
         receipt: jest.fn(async () => "confirmed" as const),
     };
 }
@@ -241,61 +236,47 @@ const offer = {
     wallet,
     recipient: wallet,
 };
-function consent(card: Card) {
-    const d = typed(contract, card);
-    return {
-        action: "collect" as const,
-        token,
-        nonce: card.nonce,
-        signature: utils.joinSignature(
-            signer.signDigest(
-                utils._TypedDataEncoder.hash(d.domain, d.types, card)
-            )
-        ),
-    };
-}
-test("reject switched recipients, account changes, signature edits and expired requests", async () => {
+test("the price and destination come from the verified route, never game input", async () => {
     const ctx = context();
     await expect(serve(ctx, { ...offer, recipient: parent })).rejects.toThrow();
-    expect(ctx.publish).not.toHaveBeenCalled();
+    expect(ctx.store.reserve).not.toHaveBeenCalled();
     const { card } = (await serve(ctx, offer)) as { card: Card };
-    const ok = consent(card);
+    expect(ctx.quote).toHaveBeenCalledWith(wallet);
+    expect(ctx.authorize).toHaveBeenCalledWith(card);
+    expect(card.priceWei).toBe("1000000000000000");
+    const review = { action: "review" as const, nonce: card.nonce, token };
+    expect(await serve(ctx, review)).toMatchObject({
+        gasWei: "1000",
+        signature: "signed",
+    });
     await expect(
-        serve(ctx, consent({ ...card, recipient: parent }))
+        serve({ ...ctx, account: "different" }, review)
     ).rejects.toThrow();
     await expect(
-        serve({ ...ctx, account: "someone else" }, ok)
+        serve(ctx, { ...review, nonce: utils.id("other") })
     ).rejects.toThrow();
-    await expect(
-        serve(
-            { ...ctx, verify: async () => ({ subject: "else", delivery }) },
-            ok
-        )
-    ).rejects.toThrow();
-    card.deadline = 1;
-    await expect(serve(ctx, consent(card))).rejects.toThrow();
-    expect(ctx.submit).not.toHaveBeenCalled();
-});
-test("two clicks, one submission, no success until receipt", async () => {
-    const ctx = context();
-    const { card } = (await serve(ctx, offer)) as { card: Card };
-    const body = consent(card);
-    const a = await Promise.all([serve(ctx, body), serve(ctx, body)]);
-    expect(a).toContainEqual(expect.objectContaining({ state: "pending" }));
-    expect(ctx.submit).toHaveBeenCalledTimes(1);
+    expect(requestSchema.safeParse({ ...review, value: 0 }).success).toBe(
+        false
+    );
     expect(
-        await serve(ctx, { action: "status", nonce: card.nonce, token })
+        requestSchema.safeParse({ ...review, action: "collect" }).success
+    ).toBe(false);
+    expect(
+        await serve(ctx, {
+            ...review,
+            action: "status",
+            hash: utils.id("mock"),
+        })
     ).toMatchObject({ state: "confirmed" });
-    expect(ctx.receipt).toHaveBeenCalledTimes(1);
+    card.deadline = 1;
+    await expect(serve(ctx, review)).rejects.toThrow();
 });
-test("a lost relay response cannot silently send twice", async () => {
+test("unfunded wallet or broken price feed cannot pin a public image", async () => {
     const ctx = context();
-    const { card } = (await serve(ctx, offer)) as { card: Card };
-    const body = consent(card);
-    ctx.submit.mockRejectedValueOnce(new Error("timeout"));
-    await expect(serve(ctx, body)).rejects.toThrow();
-    expect(await serve(ctx, body)).toEqual({ state: "submitting" });
-    expect(ctx.submit).toHaveBeenCalledTimes(1);
+    ctx.quote.mockRejectedValueOnce(Error("insufficient"));
+    await expect(serve(ctx, offer)).rejects.toThrow();
+    expect(ctx.publish).not.toHaveBeenCalled();
+    expect(ctx.authorize).not.toHaveBeenCalled();
 });
 test("receipt checks require both ordered transfers from the correct contract", async () => {
     const ctx = context();

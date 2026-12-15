@@ -3,7 +3,7 @@ import type { Entry, Store } from "./service";
 import type { Firestore } from "firebase-admin/firestore";
 
 export function ledger(db: Firestore, account: string): Store {
-    // This collection is strictly server-only. Never persist JWTs, PNGs or signatures.
+    // This collection is strictly server-only. Never persist JWTs, PNGs or private keys. Quotes expire on-chain.
     const entries = db.collection("privateMomentTrials");
     const day = new Date().toISOString().slice(0, 10);
     const budget = entries.doc("total-" + day);
@@ -33,24 +33,6 @@ export function ledger(db: Firestore, account: string): Store {
             )
                 throw Error("Unknown intent");
             return snapshot.data() as Entry;
-        },
-        async claim(entry) {
-            return db.runTransaction(async (tx) => {
-                const ref = entries.doc(entry.card.nonce);
-                const snapshot = await tx.get(ref);
-                if (
-                    snapshot.get("state") !== "ready" ||
-                    snapshot.get("account") !== account ||
-                    snapshot.get("subject") !== entry.subject ||
-                    snapshot.get("card.deadline") <= Date.now() / 1000
-                )
-                    return false;
-                tx.update(ref, { state: "submitting" });
-                return true;
-            });
-        },
-        async sent(entry, hash) {
-            await entries.doc(entry.card.nonce).update({ state: "sent", hash });
         },
     };
 }

@@ -226,7 +226,20 @@ const nextConfig = {
 
     //     scope: "/",
     // },
-    webpack: (config, { isServer, dev }) => {
+    webpack: (config, { isServer, dev, webpack }) => {
+        // Next's TypeScript paths plugin runs before resolve.alias. Intercept
+        // the unconfigured entry points before either resolver sees them.
+        if (!sepoliaPilot && webpack) {
+            config.plugins.push(
+                new webpack.NormalModuleReplacementPlugin(
+                    /^@features\/games\/commerce\/moments\/(live|sepolia\/endpoint)$/,
+                    path.join(
+                        __dirname,
+                        "features/games/commerce/moments/disabled.ts"
+                    )
+                )
+            );
+        }
         // utils/net/publicFetch is server-only; shared modules guard its use
         // with `typeof window`, so the browser bundle only needs stubs.
         if (!isServer) {
@@ -244,17 +257,6 @@ const nextConfig = {
         const threeBuild = path.dirname(require.resolve("three/webgpu"));
         config.resolve.alias = {
             ...config.resolve.alias,
-            // Keep Privy out of every build until the Sepolia pilot is enabled.
-            ...(!sepoliaPilot && {
-                "@features/games/commerce/moments/live$": path.join(
-                    __dirname,
-                    "features/games/commerce/moments/disabled.ts"
-                ),
-                "@features/games/commerce/moments/sepolia/endpoint$": path.join(
-                    __dirname,
-                    "features/games/commerce/moments/disabled.ts"
-                ),
-            }),
             "three/webgpu$": path.join(threeBuild, "three.webgpu.js"),
             "three/tsl$": path.join(threeBuild, "three.tsl.js"),
         };

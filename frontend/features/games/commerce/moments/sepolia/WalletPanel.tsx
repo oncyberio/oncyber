@@ -3,20 +3,24 @@ import { createRoot } from "react-dom/client";
 import {
     PrivyProvider,
     usePrivy,
-    useSignTypedData,
+    useSendTransaction,
+    useWallets,
     useCreateWallet,
 } from "@privy-io/react-auth";
 import { sepolia } from "viem/chains";
 import { css } from "../panel";
 import { post } from "../live";
 import {
-    typed,
-    signedBy,
+    chainId,
+    priceFor,
+    creator,
+    oncyber,
     validCid,
     type Capability,
     type Offer,
     type Card,
 } from "./postcard";
+import { checkedPayment, sendParent, eth, type Quote } from "./payment";
 import type { deliveryFor } from "./identity";
 
 type Props = {
@@ -42,7 +46,9 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
         user,
     } = usePrivy();
     const { createWallet } = useCreateWallet();
-    const { signTypedData } = useSignTypedData();
+    const { sendTransaction } = useSendTransaction();
+    const { wallets } = useWallets();
+    const [quote, setQuote] = useState<Quote>();
     const [delivery, setDelivery] = useState<Delivery>();
     const [card, setCard] = useState<Card>();
     const [status, setStatus] = useState<Status>();
@@ -58,6 +64,7 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
     useEffect(() => {
         setDelivery(undefined);
         setCard(undefined);
+        setQuote(undefined);
         setStatus(undefined);
         setError("");
     }, [user?.id]);
@@ -79,7 +86,7 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
         } catch {
             if (!signal.aborted)
                 setError(
-                    "Couldn’t confirm this step. Check the account and try again."
+                    "Couldn’t confirm. Check the connected wallet, Sepolia balance and quote expiry before retrying."
                 );
         } finally {
             locked.current = false;
@@ -96,15 +103,19 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
         return run("Publishing…", async () => {
             const { wallet, recipient } = delivery;
             const png = canvas.toDataURL("image/png").split(",")[1];
-            const result = await request<{ card: Card }>("publish", {
-                ...offer,
-                consent: true,
-                wallet,
-                recipient,
-                png,
-            });
+            const result = await request<{ card: Card; rate: string }>(
+                "publish",
+                {
+                    ...offer,
+                    consent: true,
+                    wallet,
+                    recipient,
+                    png,
+                }
+            );
             const c = result.card;
             if (
+                c.priceWei !== priceFor(result.rate) ||
                 c.wallet !== wallet ||
                 c.recipient !== recipient ||
                 c.score !== offer.score ||
@@ -116,38 +127,72 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
             setCard(c);
         });
     }
-    function collect() {
+    function review() {
         if (!card) return;
-        return run("Confirm in Privy…", async () => {
+        return run("Estimating gas…", async () => {
+            const reply = await request<Quote>("review", { nonce: card.nonce });
+            checkedPayment(capability, card, reply);
+            setQuote(reply);
+        });
+    }
+    function collect() {
+        if (!card || !quote || status) return;
+        return run("Confirm in your wallet…", async () => {
             const route = await request<Delivery>("verify");
             if (
                 route.needs !== "ready" ||
                 route.wallet !== card.wallet ||
                 route.recipient !== card.recipient ||
-                card.deadline <= Date.now() / 1000 ||
                 signal.aborted
             )
-                throw Error("Expired or changed");
-            const { signature } = await signTypedData(typed(contract, card), {
-                address: card.wallet,
-                uiOptions: { showWalletUIs: true },
-            });
-            if (signal.aborted || !signedBy(contract, card, signature))
-                throw Error("Invalid approval");
-            setProgress("Submitting…");
-            setStatus({ state: "submitting" });
-            setStatus(
-                await request<Status>("collect", {
-                    nonce: card.nonce,
-                    signature,
-                })
+                throw Error("Delivery changed");
+            const payer = wallets.find(
+                (w) => w.address.toLowerCase() === card.recipient && w.linked
             );
+            if (!payer) throw Error("Connect your payer wallet");
+            let hash: unknown;
+            if (card.recipient === card.wallet) {
+                if (payer.walletClientType !== "privy")
+                    throw Error("Wrong wallet");
+                const payment = checkedPayment(capability, card, quote);
+                const result = await sendTransaction(payment, {
+                    address: card.wallet,
+                    sponsor: false,
+                    uiOptions: {
+                        showWalletUIs: true,
+                        description:
+                            "Luna Luna · $2 equivalent in Sepolia ETH plus network gas",
+                    },
+                });
+                hash = result.hash;
+            } else {
+                if (payer.walletClientType === "privy")
+                    throw Error("Wrong parent");
+                if (payer.chainId !== "eip155:11155111")
+                    await payer.switchChain(chainId);
+                const provider = await payer.getEthereumProvider();
+                hash = await sendParent(
+                    provider,
+                    checkedPayment(capability, card, quote),
+                    signal
+                );
+            }
+            if (typeof hash !== "string" || !/^0x[0-9a-f]{64}$/i.test(hash)) {
+                setStatus({ state: "submitting" });
+                throw Error("Unknown status");
+            }
+            setStatus({ state: "pending", hash });
         });
     }
     function refresh() {
+        if (!status?.hash || !card) return;
         return run("Checking…", async () => {
-            const next = await request<Status>("status", { nonce: card.nonce });
-            setStatus(next.state === "ready" ? undefined : next);
+            const next = await request<Status>("status", {
+                nonce: card.nonce,
+                hash: status.hash,
+            });
+            if (next.hash !== status.hash) throw Error("Changed receipt");
+            setStatus(next);
         });
     }
     const disabled = !ready || !!progress;
@@ -179,9 +224,13 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
           )
         : !card
         ? button("Publish photo to IPFS", publish)
+        : !quote
+        ? button("Review gas", review)
         : !status
-        ? button("Sign & mint", collect)
-        : status.state === "confirmed" || status.state === "failed"
+        ? button("Pay & mint", collect)
+        : !status.hash ||
+          status.state === "confirmed" ||
+          status.state === "failed"
         ? button("Back to gallery", close)
         : button("Check transaction", refresh);
     return (
@@ -251,6 +300,40 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
                     <h3>Ethereum Sepolia · Testnet</h3>
                     <code>{contract}</code>
                     <p>
+                        $2 equivalent · Creator $1.96 (98%) · Oncyber $0.04
+                        (2%).
+                    </p>
+                    <details>
+                        <summary>Payout addresses</summary>
+                        <small>Creator · rayan.eth</small>
+                        <code>{creator}</code>
+                        <small>Oncyber</small>
+                        <code>{oncyber}</code>
+                    </details>
+                    <p>
+                        The receiving wallet pays the mint price and network gas
+                        in Sepolia test ETH. Fund it before publishing.
+                    </p>
+                    {card && (
+                        <div className="destination">
+                            <div>
+                                Mint price · {eth(card.priceWei)} test ETH
+                            </div>
+                            {quote && (
+                                <div>
+                                    Estimated gas · {eth(quote.gasWei)} test ETH
+                                </div>
+                            )}
+                            <small>
+                                Quote expires at{" "}
+                                {new Date(
+                                    card.deadline * 1000
+                                ).toLocaleTimeString()}
+                                . Your wallet shows the final gas amount.
+                            </small>
+                        </div>
+                    )}
+                    <p>
                         {card
                             ? "This print is now public."
                             : "Publishing makes this photo and score public on IPFS, even if you cancel minting. Only publish content you can share."}
@@ -282,7 +365,7 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
                 </section>
             </div>
             <footer>
-                <small>No charge · Test gas sponsored by Oncyber</small>
+                <small>Sepolia only · Test ETH, no real USD charge</small>
                 <div className="actions">
                     <button
                         onClick={() => {

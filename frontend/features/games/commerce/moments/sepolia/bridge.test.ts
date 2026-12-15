@@ -12,6 +12,7 @@ test("only a successful, same-account preview advertises mint, with no wallet da
         .mockImplementation(() => {});
     const reply = {
         appId: "test",
+        issuer: "0x" + "55".repeat(20),
         contract: "0x" + "33".repeat(20),
         method: "google",
         account: "verified",

@@ -1,129 +1,101 @@
-# Luna Luna Moments on Ethereum Sepolia
+# Paid Luna Luna postcards on Ethereum Sepolia
 
-## One park, optional collection
+## Trial boundaries
 
-The dev-commerce page uses the [isolated preview](./moments.md) of the current
-`luna-luna-1987` release. Other branches keep the ordinary game. The [park fixture](../../scripts/games/fixtures/luna-moments/README.md)
-contains the game patch and its SDK preparation. A player who finishes a
-local turn with at least one shot receives a physical print in their hands.
-E drops it. R drops it and starts another round. These work without a wallet
-or a commerce host.
+The [existing demo](./moments.md) uses the same SDK and 3D print. Its
+**Simulate mint** button performs no upload, signing, transaction or payment.
+A Privy app ID and secret alone cannot enable a live trial. All registered
+Google and Ethereum users are eligible after identity checks. Guests keep
+the simulation. The game has no access to credentials, wallet selection,
+payment requests or receipts.
 
-Only an eligible Oncyber page sends the current game frame a
-`moments-ready` capability with mode `sepolia`. The game then shows **N · Mint**.
-It hides the action if the capability is withdrawn. While the pilot is off, the branch and the independent loopback demo
-offer a simulation capability for **N · Collect**. That demo uses
-fictional accounts and cannot upload, sign or transact.
+A configured Oncyber page offers **N · Mint** only on the exact
+[dev-commerce preview](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987).
+The server checks the branch, deployment environment, request origin, host,
+fetch metadata, explicit header, signed Oncyber cookie and current account.
+It verifies the deployed contract, issuer policy ID and price feed before
+advertising the capability. Entry checks for the same deployment share one
+15-second cache per worker. Identity and payment checks are never cached.
 
-The page validates the active opaque frame, trusted top-level host, focus,
-activation, rate, single-use message port, dimensions and integer result.
-The frame may send one 1000 × 800 bitmap and score data on request. The page
-rebuilds the ticket and shows exactly what the visitor will publish. The
-game receives only a status. It has no wallet SDK, address, credentials,
-allowances, recipient selector, transaction API or signing powers. The Tempo
-checkout and its visit limits are independent.
+## Review and payment
 
-## Testnet pilot
-
-1. Oncyber only considers the hosted park after sign-in. A same-origin
-   preflight checks an exact origin, branch, verified account,
-   server configuration, Sepolia chain ID, deployed runtime hash, sponsor
-   address, relay policy membership and a minimum test ETH balance. Without
-   these the game still gives out the photo. The host loads the wallet UI
-   only after the visitor asks to collect.
-2. The user signs in to Privy with the same Google account or external
-   Ethereum wallet. This separate pilot login is intentional. The Next API
-   validates the Oncyber cookie independently of the
+1. The user opens the sidebar. Privy loads on demand. The API validates the
    [Privy access token](https://docs.privy.io/authentication/user-authentication/access-tokens)
-   and reads the current Privy user. It compares Google's provider subject
-   from Firebase Admin or requires the primary Ethereum address as a verified
-   external Privy link. A Google account with one linked Ethereum parent
-   must also verify that parent in Privy. Inconsistent or ambiguous links
-   block collection. Never choose a recipient by email or display name.
-3. If needed, **Create my Privy wallet** explicitly requests an embedded
-   Ethereum wallet. The app accepts one non-imported, non-delegated wallet
-   the user can sign with. Account creation and wallet recovery settings
-   are Privy app responsibilities. No automatic wallet creation on load.
-4. **Publish photo to IPFS** is a separate public disclosure. The server
-   rechecks delivery, limits attempts to three per account and 25 total per
-   UTC day, decodes the 1064 × 1064 PNG, removes metadata and re-encodes it.
-   It pins the image and JSON through [Pinata](https://docs.pinata.cloud/files/uploading-files).
-   Pins may persist even if signing is declined or delivery fails. Maintain
-   the pins and backups for availability. The image and score are supplied by
-   the game. They are souvenirs, unsuitable as evidence for prizes or value.
-5. **Sign & mint** rechecks the account. An eight-minute
-   [EIP-712 approval](https://docs.privy.io/wallets/using-wallets/ethereum/sign-typed-data)
-   covers chain, contract, wallet, recipient, sanitized image digest,
-   metadata URI, score, cans, nonce and deadline. Oncyber checks the signature
-   and atomically claims the intent in Firestore. A dedicated server wallet
-   in a separate Privy app pays Sepolia gas. The transaction is zero-value,
-   limited to one contract function, 450,000 gas and 15 gwei per gas. The
-   maximum configured budget is 0.00675 test ETH per submission. No user
-   gas, broad token approvals or payment-wallet access are requested.
-6. [LunaMoments.sol](../../frontend/features/games/commerce/moments/sepolia/LunaMoments.sol)
-   is an [OpenZeppelin ERC-721](https://docs.openzeppelin.com/contracts/5.x/api/token/erc721)
-   restricted to Sepolia and the configured sponsor. The contract recovers
-   the user's signature and mints to the embedded address. When linked, the
-   same call immediately transfers to the parent. Rejected forwarding reverts
-   the mint. The token ID hashes the embedded address and photo digest.
-   **Check transaction** verifies two confirmations, ordered Transfer events,
-   owner and URI at the receipt block before announcing success.
-   If the relay response is lost, reconcile by the stored nonce and transaction
-   records. A pending intent cannot send twice. Closing cannot cancel a
-   submitted transaction. Pending receipt recovery across reloads is manual.
+   and compares the Google provider subject or Ethereum primary wallet with
+   the Oncyber account. It requires proof of a linked parent and refuses
+   ambiguous links. Wallet creation requires a separate click.
+2. The visitor explicitly chooses **Publish photo to IPFS**. Oncyber checks
+   the payer's Sepolia balance, reserves an attempt, validates and re-encodes
+   the PNG and pins it with metadata. The cap is three attempts per account
+   and 25 total per UTC day. Public pins may persist even after cancellation.
+   The game supplies the image and score. They cannot prove a prize claim.
+3. The server uses the [Chainlink ETH/USD feed](https://docs.chain.link/data-feeds/api-reference)
+   on Ethereum mainnet in read-only mode. It requires eight decimals and
+   rejects stale, future or incomplete rounds. The $2 equivalent uses test ETH
+   on Sepolia. It rounds up by less than 50 wei to split the price exactly.
+   A restricted Privy issuer signs only EIP-712 postcards valid for four
+   minutes, bound to the contract, Sepolia, both wallets, print, score,
+   amount, nonce and expiry. The issuer needs no funds.
+4. **Review gas** estimates the cost. **Pay & mint** checks identity,
+   destination, amount and signature again before prompting the receiving
+   wallet. The verified linked parent pays through its Ethereum provider.
+   Otherwise the embedded Privy wallet pays. The wallet must have Sepolia
+   ETH for the quoted price plus gas. No Oncyber gas sponsorship, Tempo
+   wallet, token approvals, payment delegation or mainnet signing is involved.
+   A failed transaction can still consume gas.
+5. [LunaMoments.sol](../../frontend/features/games/commerce/moments/sepolia/LunaMoments.sol)
+   checks the exact price and final payer. It mints to the embedded address
+   and forwards to the verified parent in the same call if present.
+   Rejected delivery rolls back the mint and split. The same wallet and
+   photo digest cannot mint twice. Check transaction verifies two confirmations,
+   transfers, payment event, final ownership and URI. Closing a panel does
+   not cancel a submitted transaction. Keep the explorer hash for recovery.
+6. The contract credits the creator **98%** ($1.96 equivalent) and Oncyber
+   **2%** ($0.04). Gas is separate. These are withdrawable balances. Anyone
+   can call `withdraw(payee)` but only the credited address receives funds.
+   No owner can redirect them. The creator is the Ethereum address resolved
+   for rayan.eth at review, `0x76DB02500F7631d57BC2DcDCa9d4cf782b99E119`.
+   Oncyber is `0xD52b58d3a0B9d19FBABC9a9Cf98ffCDcC9a8161E`.
+   Reconfirm both before deployment, including control on Sepolia.
 
-## Local development
+## Before a live test
 
-The optional Privy dependencies use their own lockfile. A disabled build
-resolves the live host and endpoint to a dependency-free 404 response and
-never needs this package. For an enabled deployment, install the isolated
-package before the frontend build, using the following command with
-`--omit=dev` in CI. Keep the dev dependencies for local compilation and QA. The contract tests run compiled runtime
-bytecode in an in-memory EVM with fixed immutable values. They use a public
-test vector. They do not run a constructor deployment or broadcast.
+- Put the existing visitor app settings `PRIVY_APP_ID` and `PRIVY_APP_SECRET`
+  on the server. Review permitted origins, Google redirects, link methods,
+  recovery and MFA. Never expose a secret in a public environment variable.
+- Provision an unfunded, server-controlled Privy issuer restricted by
+  [wallet policy](https://docs.privy.io/security/wallet-infrastructure/policy-and-controls)
+  to signing the Sepolia postcard domain and type. Deny funds transfers,
+  arbitrary signing and key export. Verify the policy contents independently.
+  The code checks its ID. Configure `MOMENTS_ISSUER_ID`,
+  `MOMENTS_ISSUER_ADDRESS` and `MOMENTS_ISSUER_POLICY`.
+- Review and deploy the contract on **Sepolia only** with the issuer address
+  as its sole constructor argument. Verify the runtime including immutables,
+  creator, platform and issuer. Set `MOMENTS_CONTRACT`, `MOMENTS_RUNTIME_HASH`
+  (keccak256 of deployed runtime), `MOMENTS_ETHEREUM_RPC` (read only),
+  `MOMENTS_SEPOLIA_RPC` and a dedicated `MOMENTS_PINATA_TOKEN`.
+- Verify Firestore denies direct reads and writes to `privateMomentTrials`
+  and configure expiry using its `expires` field. Review provider/storage
+  costs, media rights and abuse controls before enabling public access.
+- Install the isolated frontend dependencies for the enabled build. The
+  preview normally excludes both live entry points and uses no Privy package.
+  Only set `MOMENTS_NETWORK=sepolia` on dev-commerce after the above checks.
+  Verify both login paths, wallet rejection, mobile return, IPFS retrieval,
+  decimals, receipts and withdrawals with test ETH. No mainnet payments.
+
+## Offline checks
+
+Run in the repository with Node 24 and the frontend dependencies available.
+The optional lockfile isolates the wallet libraries. CI needs only production
+dependencies for an enabled build (add `--omit=dev` to the first command).
+The compiler emits an unsigned artifact and reproducible Solidity input.
+The EVM tests exercise runtime bytecode with fixed immutables, without a
+constructor deployment, real account, signature request or broadcast.
 
 ```sh
 kit=frontend/features/games/commerce/moments/sepolia
 npm ci --prefix "$kit" --legacy-peer-deps --ignore-scripts --no-audit --no-fund
-node "$kit/compile.mjs" /tmp/LunaMoments-Sepolia.json
+node "$kit/compile.mjs" /tmp/LunaMoments-Paid-Sepolia.json
 node --test "$kit/contract.test.mjs"
 pnpm -C frontend test --runInBand --watchman=false features/games/commerce/moments
-node --test --test-concurrency=1 games/runtime/test/{contract,commerce,moments}.test.mjs
 ```
-
-## Required before a real trial
-
-Only enable `MOMENTS_NETWORK=sepolia` for a new dev-commerce build after
-reviewing these items. Every signed-in Google or Ethereum account is
-eligible subject to verification. Guests keep the simulator. All deployment
-secrets belong in the server settings, outside the repo and browser.
-
-- The API only accepts same-origin requests to
-  `https://oncyber-git-dev-commerce-oncyber.vercel.app` in a Vercel preview
-  of `dev-commerce`. It uses
-  the existing verified Oncyber cookie, Firebase Admin and Firestore. Deny
-  all direct client reads and writes to `privateMomentTrials`. Configure its
-  `expires` TTL and verify Firestore rules in an isolated environment.
-- Review Privy recovery, MFA, origin allowlisting, login methods, Google
-  redirect settings, account linking and wallet permissions. The visitor app
-  uses `PRIVY_APP_ID` and `PRIVY_APP_SECRET`. The API returns
-  only public wallet configuration and the authenticated user's own details.
-- Provide an isolated Sepolia relay with `MOMENTS_RELAY_APP_ID`,
-  `MOMENTS_RELAY_SECRET`, `MOMENTS_RELAY_ID`, `MOMENTS_RELAY_ADDRESS` and
-  `MOMENTS_RELAY_POLICY`. Verify the actual [policy rules](https://docs.privy.io/security/wallet-infrastructure/policy-and-controls)
-  restrict that wallet to Sepolia, zero value, this contract and collect
-  selector, with hard spending limits and no general signing. The code checks
-  the policy ID, not the policy contents. Ensure the relay is authorized for
-  the server SDK and funded only with test ETH.
-- Review the contract before deployment. The test compiler is solc 0.8.34
-  with OpenZeppelin 5.6.1, Cancun and 200 optimizer runs. Independently verify
-  the constructor's relay address, deployed bytecode and expected chain.
-  Configure `MOMENTS_CONTRACT`, `MOMENTS_RUNTIME_HASH` (keccak256 of the actual
-  deployed runtime, including immutables), `MOMENTS_SEPOLIA_RPC` and a scoped
-  `MOMENTS_PINATA_TOKEN`. Keep every secret on the server. Review storage,
-  provider and RPC quotas and charges before enabling the trial.
-- Verify one published release on both sites. Test a Google
-  account and a verified linked parent, cancellation, rejected delivery,
-  reload, mobile wallet return, attribution, IPFS retrieval and explorer
-  receipts. The loopback demo and mocked tests cannot certify those steps.
-  Never enable the pilot on production or Ethereum mainnet.

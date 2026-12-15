@@ -3,9 +3,9 @@ import handler from "../../../../../pages/api/commerce/moments";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { trialConfig } from "./serverConfig";
 
-const mockFunded = jest.fn(async () => {});
+const mockReady = jest.fn(async () => {});
 const account = "0x" + "11".repeat(20);
-jest.mock("./chain", () => ({ chain: () => ({ funded: mockFunded }) }));
+jest.mock("./chain", () => ({ chain: () => ({ ready: mockReady }) }));
 jest.mock("./serverConfig", () => ({ trialConfig: jest.fn() }));
 jest.mock("@utils/middlewares/authMiddleware", () => ({ auth: jest.fn() }));
 jest.mock("@utils/firebaseAdmin", () => ({
@@ -54,6 +54,7 @@ beforeEach(() => {
         origin: req.headers.origin,
         codeHash: String(++deployment),
         appId: "public",
+        issuer: "0x" + "55".repeat(20),
         contract: "0x" + "88".repeat(20),
         appSecret: "mock",
     });
@@ -80,31 +81,32 @@ test("signed-in accounts are eligible without an ID list", async () => {
     expect((await check()).json).toHaveBeenCalledWith(
         expect.objectContaining({ account: second, method: "wallet" })
     );
-    expect(mockFunded).toHaveBeenCalledTimes(1);
+    expect(mockReady).toHaveBeenCalledTimes(1);
 });
-test("anonymous visitors cannot probe the sponsor or supply a substitute auth token", async () => {
+test("anonymous visitors cannot probe the issuer or supply a substitute auth token", async () => {
     (auth as jest.Mock).mockResolvedValueOnce("");
     const res = await check({
         body: { action: "verify", token: "not-an-oncyber-token" },
     });
     expect((auth as jest.Mock).mock.calls[0][0].body).toBeUndefined();
     expect(res.status).toHaveBeenCalledWith(403);
-    expect(mockFunded).not.toHaveBeenCalled();
+    expect(mockReady).not.toHaveBeenCalled();
 });
-test("capability has only public fields, and disappears when the relay is unfunded", async () => {
+test("capability has only public fields, and disappears when the issuer is unavailable", async () => {
     const res = await check();
     expect(res.json).toHaveBeenCalledWith({
         appId: "public",
+        issuer: "0x" + "55".repeat(20),
         account,
         method: "wallet",
         contract: "0x" + "88".repeat(20),
     });
     await check();
-    expect(mockFunded).toHaveBeenCalledTimes(1);
+    expect(mockReady).toHaveBeenCalledTimes(1);
     (trialConfig as jest.Mock).mockReturnValueOnce({
         origin: req.headers.origin,
         codeHash: "changed",
     });
-    mockFunded.mockRejectedValueOnce(new Error("mock failure"));
+    mockReady.mockRejectedValueOnce(new Error("mock failure"));
     expect((await check()).status).toHaveBeenCalledWith(403);
 });

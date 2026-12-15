@@ -1,3 +1,4 @@
+import { creator, oncyber } from "./sepolia/payouts";
 import { exampleVisitor, routeMoment } from "./routing";
 import { printTicket } from "../../../../../games/runtime/src/momentPrint";
 import { commerceSidebar } from "../commerceSidebar";
@@ -16,6 +17,10 @@ export const css =
 .oc-moment .destination .row { flex-wrap: wrap; gap: 4px 8px; }
 .oc-moment .destination .row + .row { margin-top: 12px; }
 .oc-moment .destination code { color: var(--oc-secondary); }
+.oc-moment details { margin-top: 12px; }
+.oc-moment details summary { cursor:pointer; }
+.oc-moment details small { display:block; margin-top:12px; }
+.oc-moment details code { overflow-wrap:anywhere; }
 .oc-moment .notice { margin-top: 12px; }
 .oc-moment .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .oc-moment .actions button {
@@ -93,6 +98,23 @@ export function showMoment(
     add(booth, "small", result.cans === 1 ? "1 can" : result.cans + " cans");
     add(line, "strong", result.score.toLocaleString("en-US") + " pts");
 
+    const terms = add(body, "section");
+    add(terms, "h3", "Sepolia test mint");
+    add(terms, "strong", "$2 equivalent + network gas");
+    add(
+        terms,
+        "p",
+        "Creator $1.96 (98%) · Oncyber $0.04 (2%). The receiving wallet would pay in test ETH."
+    );
+    const beneficiaries = add(terms, "details");
+    add(beneficiaries, "summary", "Payout addresses");
+    for (const [label, address] of [
+        ["Creator · rayan.eth", creator],
+        ["Oncyber", oncyber],
+    ]) {
+        add(beneficiaries, "small", label);
+        add(beneficiaries, "code", address);
+    }
     const account = add(body, "section");
     add(account, "h3", "Test account");
     const choices = add(account, "div", "", "choices");

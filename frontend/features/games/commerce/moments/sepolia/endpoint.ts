@@ -11,7 +11,7 @@ import {
 } from "@features/games/commerce/moments/sepolia/identity";
 
 // Coalesce preflights across concurrent signed-in players on this worker.
-// Never cache account checks or claims. Publish and submit check again.
+// Never cache identity, issuer signatures or user payment quotes.
 let ready: { key: string; until: number; promise: Promise<void> } | undefined;
 function preflight(key: string, check: () => Promise<void>) {
     if (ready?.key === key && ready.until > Date.now()) return ready.promise;
@@ -88,14 +88,15 @@ export default async function moments(
                 [
                     cfg.contract,
                     cfg.codeHash,
-                    cfg.sponsor,
+                    cfg.issuer,
                     cfg.policy,
-                    cfg.relayId,
+                    cfg.issuerId,
                 ].join("/"),
-                network.funded
+                network.ready
             );
             return res.json({
                 appId: cfg.appId,
+                issuer: cfg.issuer,
                 account,
                 method: person.method,
                 contract: cfg.contract,
@@ -138,7 +139,6 @@ export default async function moments(
                     };
                 },
                 async publish(png, offer) {
-                    await network.funded();
                     const { publishPrint, pinFile } = await import(
                         "@features/games/commerce/moments/sepolia/media"
                     );
@@ -146,7 +146,9 @@ export default async function moments(
                         pinFile(cfg.pin, data, type, name)
                     );
                 },
-                submit: network.submit,
+                quote: network.quote,
+                authorize: network.authorize,
+                estimate: network.estimate,
                 receipt: network.receipt,
             },
             parsed.data

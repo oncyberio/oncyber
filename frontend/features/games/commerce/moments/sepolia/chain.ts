@@ -1,39 +1,53 @@
 import { providers, utils } from "ethers";
 import { PrivyClient } from "@privy-io/node";
-import { abi, chainId, tokenId, type Card } from "./postcard";
+import {
+    abi,
+    chainId,
+    tokenId,
+    type Card,
+    creator,
+    oncyber,
+    maxGas,
+    priceFor,
+    signedBy,
+    typed,
+    split,
+} from "./postcard";
 import { checkTransfers } from "./service";
 import type { Config } from "./serverConfig";
 
-const gas = 450000,
-    feeCap = 15000000000;
-export function relayRequest(contract: string, card: Card, signature: string) {
-    // Never accept a provider, target, value, approval or calldata from a game.
-    return {
-        caip2: "eip155:11155111" as const,
-        idempotency_key: card.nonce.slice(2),
-        params: {
-            transaction: {
-                chain_id: chainId,
-                type: 2 as const,
-                to: contract,
-                value: 0,
-                gas_limit: gas,
-                max_fee_per_gas: feeCap,
-                max_priority_fee_per_gas: 1_000_000_000,
-                data: abi.encodeFunctionData("collect", [
-                    card,
-                    signature,
-                ]) as `0x${string}`,
-            },
-        },
-    };
+// Chainlink ETH/USD on Ethereum. Only public reads are allowed on mainnet.
+// The amount denominated in Sepolia test ETH is an illustration, not USD.
+const feed = "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419";
+const aggregator = new utils.Interface([
+    "function decimals() view returns (uint8)",
+    "function latestRoundData() view returns (uint80,int256,uint256,uint256,uint80)",
+]);
+export function rateFromRound(round: readonly any[], now: number) {
+    const [id, answer, , stamp, answered] = round;
+    const age = now - Number(stamp);
+    if (
+        !Number.isSafeInteger(age) ||
+        age < 0 ||
+        age > 3900 ||
+        BigInt(id) <= 0n ||
+        BigInt(answered) < BigInt(id)
+    )
+        throw Error("Stale ETH/USD rate");
+    const rate = String(answer);
+    return { rate, priceWei: priceFor(rate) };
 }
 export function chain(cfg: Config) {
-    const { contract, sponsor } = cfg;
+    const { contract, issuer } = cfg;
     const rpc = new providers.StaticJsonRpcProvider(
         { url: cfg.rpc, timeout: 7500 },
         chainId
     );
+    const prices = new providers.StaticJsonRpcProvider(
+        { url: cfg.prices, timeout: 7500 },
+        1
+    );
+    const app = new PrivyClient({ appId: cfg.appId, appSecret: cfg.appSecret });
     async function read(name: string, args: unknown[] = [], block?: number) {
         const data = abi.encodeFunctionData(name, args);
         return abi.decodeFunctionResult(
@@ -45,39 +59,99 @@ export function chain(cfg: Config) {
         if (
             Number(await rpc.send("eth_chainId", [])) !== chainId ||
             utils.keccak256(await rpc.getCode(contract)) !== cfg.codeHash ||
-            (await read("sponsor")) !== sponsor
+            (await read("issuer")) !== issuer ||
+            (await read("creator")) !== creator ||
+            (await read("oncyber")) !== oncyber
         )
-            throw Error("Bad deployment");
+            throw Error("Unverified Sepolia contract");
+    }
+    async function rate() {
+        if (Number(await prices.send("eth_chainId", [])) !== 1)
+            throw Error("Wrong price network");
+        async function call(name: string) {
+            const data = aggregator.encodeFunctionData(name);
+            return aggregator.decodeFunctionResult(
+                name,
+                await prices.call({ to: feed, data })
+            );
+        }
+        if ((await call("decimals"))[0] !== 8)
+            throw Error("Bad price precision");
+        return rateFromRound(
+            await call("latestRoundData"),
+            Math.floor(Date.now() / 1000)
+        );
+    }
+    async function verifiedIssuer() {
+        const wallet = await app.wallets().get(cfg.issuerId);
+        if (
+            wallet.chain_type !== "ethereum" ||
+            utils.getAddress(wallet.address) !== issuer ||
+            wallet.policy_ids.length !== 1 ||
+            wallet.policy_ids[0] !== cfg.policy ||
+            wallet.archived_at ||
+            wallet.exported_at
+        )
+            throw Error("Wrong issuer");
     }
     return {
-        async funded() {
+        async ready() {
             await check();
-            await checkedRelay();
-            if ((await rpc.getBalance(sponsor)).lt(gas * feeCap))
-                throw Error("Relay unavailable");
+            await verifiedIssuer();
+            await rate();
         },
-        async submit(card: Card, signature: string) {
+        async quote(payer: string) {
             await check();
-            const request = relayRequest(contract, card, signature);
-            const { data } = request.params.transaction;
-            const estimated = await rpc.estimateGas({
-                from: sponsor,
-                to: contract,
-                data,
-            });
-            if (
-                estimated.gt(gas) ||
-                card.deadline <= Date.now() / 1000 + 15 ||
-                (await rpc.getBalance(sponsor)).lt(gas * feeCap)
-            )
-                throw Error("Unsafe quote");
-            const relay = await checkedRelay();
-            const sent = await relay
+            const price = await rate();
+            if ((await rpc.getBalance(payer)).lte(price.priceWei))
+                throw Error("Insufficient Sepolia ETH");
+            return price;
+        },
+        // Authorize a single print with an unfunded signing-only Privy wallet.
+        // The player pays and sends using their connected wallet in Oncyber.
+        async authorize(card: Card) {
+            await verifiedIssuer();
+            const { domain, types, message, primaryType } = typed(
+                contract,
+                card
+            );
+            const { signature } = await app
                 .wallets()
                 .ethereum()
-                .sendTransaction(cfg.relayId, request);
-            if (sent.caip2 !== request.caip2) throw Error("Wrong chain");
-            return sent.hash;
+                .signTypedData(cfg.issuerId, {
+                    caip2: "eip155:11155111",
+                    params: {
+                        typed_data: {
+                            domain,
+                            types,
+                            message: { ...message },
+                            primary_type: primaryType,
+                        },
+                    },
+                });
+            if (!signedBy(contract, card, signature, issuer))
+                throw Error("Wrong signature");
+            return signature;
+        },
+        async estimate(card: Card, signature: string) {
+            await check();
+            const estimate = await rpc.estimateGas({
+                from: card.recipient,
+                to: contract,
+                value: card.priceWei,
+                data: abi.encodeFunctionData("collect", [card, signature]),
+            });
+            const fee = await rpc.getGasPrice();
+            if (estimate.gt(maxGas) || fee.lte(0))
+                throw Error("Unsafe transaction");
+            const gasWei = estimate.mul(fee);
+            if (
+                (await rpc.getBalance(card.recipient)).lt(
+                    gasWei.add(card.priceWei)
+                )
+            )
+                throw Error("Insufficient Sepolia ETH");
+            return gasWei.toString();
         },
         async receipt(
             card: Card,
@@ -88,14 +162,26 @@ export function chain(cfg: Config) {
             if (!result || result.confirmations < 2) return "pending";
             if (
                 result.status !== 1 ||
-                result.from !== sponsor ||
+                result.from.toLowerCase() !== card.recipient ||
                 result.to !== contract ||
-                result.transactionHash !== hash ||
+                result.transactionHash.toLowerCase() !== hash.toLowerCase() ||
                 !checkTransfers(card, contract, result.logs)
             )
                 return "failed";
             const id = tokenId(card);
+            const events = result.logs.filter(
+                (l) =>
+                    l.address.toLowerCase() === contract.toLowerCase() &&
+                    l.topics[0] === abi.getEventTopic("Payment")
+            );
+            if (events.length !== 1) return "failed";
+            const paid = abi.parseLog(events[0]).args,
+                expected = split(card.priceWei);
             if (
+                !paid.tokenId.eq(id) ||
+                paid.payer.toLowerCase() !== card.recipient ||
+                !paid.creatorWei.eq(expected.creatorWei) ||
+                !paid.oncyberWei.eq(expected.oncyberWei) ||
                 (
                     await read("ownerOf", [id], result.blockNumber)
                 ).toLowerCase() !== card.recipient ||
@@ -105,21 +191,4 @@ export function chain(cfg: Config) {
             return "confirmed";
         },
     };
-    async function checkedRelay() {
-        const relay = new PrivyClient({
-            appId: cfg.relayAppId,
-            appSecret: cfg.relaySecret,
-        });
-        const wallet = await relay.wallets().get(cfg.relayId);
-        if (
-            wallet.chain_type !== "ethereum" ||
-            utils.getAddress(wallet.address) !== sponsor ||
-            wallet.policy_ids.length !== 1 ||
-            wallet.policy_ids[0] !== cfg.policy ||
-            wallet.archived_at ||
-            wallet.exported_at
-        )
-            throw Error("Wrong relay");
-        return relay;
-    }
 }

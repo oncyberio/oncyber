@@ -60,7 +60,7 @@ if (
                 contract: name + ":LunaMoments",
                 network: "eip155:11155111",
                 compiler: solc.version(),
-                constructor: "address relay",
+                constructor: "address authorizer",
                 abi: compiled.abi,
                 bytecode: "0x" + compiled.evm.bytecode.object,
                 compilerInput: input,

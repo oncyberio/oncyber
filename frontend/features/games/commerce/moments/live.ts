@@ -36,6 +36,8 @@ export async function prepareHost(account: string, signal: AbortSignal) {
         signal.aborted ||
         capability?.account !== account ||
         !capability.appId ||
+        !/^0x[0-9a-fA-F]{40}$/.test(capability.issuer) ||
+        /^0x0{40}$/i.test(capability.issuer) ||
         /^0x0{40}$/i.test(capability.contract) ||
         !/^0x[0-9a-fA-F]{40}$/.test(capability.contract) ||
         !["google", "wallet"].includes(capability.method)
