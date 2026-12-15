@@ -17,6 +17,7 @@ function worker(
         id === "gate" ? "entrance" : id === "boats" ? "boats" : "lemonade";
     return {
         cast: "luna-" + id,
+        sellsLemonade: uniform === "lemonade",
         id: "townsfolk:luna-" + id,
         avatar: "/models/regulars/luna-" + uniform + ".webp",
         name,

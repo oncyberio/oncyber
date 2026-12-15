@@ -18,6 +18,7 @@ import {
     waitForLobbyDestinationEntry,
 } from "@utils/lobbyDestinationBridge";
 import { readLobbyGroupCohort } from "@utils/lobbyGroupContext";
+import { nodeEnv } from "@env";
 import GamePage from "./GamePage";
 import { GAMES } from "./catalog";
 import { PARK } from "./townsfolk/parkCast";
@@ -291,6 +292,55 @@ test("a contract game is answered in the one prefix and told how to enter", asyn
     expect(types().at(-1)).toBe("oncyber:game:entered");
     expect(types().some((type) => type.startsWith("ace:"))).toBe(false);
 });
+
+test.each([
+    ["hosted", true, true],
+    ["hosted", false, false],
+    ["draft", true, false],
+    ["dev", true, false],
+    ["committed", true, false],
+] as const)(
+    "the park counter on %s with commerce %s",
+    async (source, enabled, visible) => {
+        const previous = nodeEnv.GAME_COMMERCE;
+        nodeEnv.GAME_COMMERCE = enabled;
+        try {
+            await mount(PARK, {
+                source,
+                src: "/release/index.html",
+                release: "0123456789abcdef",
+            });
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            const near = (cast: string, facing = true) =>
+                fromGame({
+                    type: "oncyber:game:character-near",
+                    cast,
+                    x: 0.5,
+                    y: 0.4,
+                    facing,
+                    activity: "lemonade",
+                    inWorldTag: true,
+                });
+            const offer = () => host.textContent.includes("Cold lemonade · 2¢");
+            for (const vendor of ["orchard", "mirror", "chairs", "music"]) {
+                await near("luna-" + vendor);
+                expect(offer()).toBe(visible);
+                expect(host.querySelector("dialog")).toBeNull();
+            }
+            await near("luna-music", false);
+            expect(offer()).toBe(false);
+            for (const worker of ["luna-gate", "luna-boats", ""]) {
+                await near(worker);
+                expect(offer()).toBe(false);
+            }
+        } finally {
+            nodeEnv.GAME_COMMERCE = previous;
+        }
+    }
+);
 
 test("the park teaches walking on entry and flight only on request from its own frame", async () => {
     localStorage.clear();

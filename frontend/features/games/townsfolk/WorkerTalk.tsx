@@ -25,6 +25,7 @@ type Phase = "idle" | "listening" | "thinking" | "speaking";
 type Host = {
     active: boolean;
     blocked: boolean;
+    counterRef?: (node: HTMLDivElement | null) => void;
     fromGame(event: MessageEvent): boolean;
     post(kind: string, data: object): void;
     account?: string;
@@ -81,7 +82,14 @@ export function useWorkerTalk(props: Host) {
             Math.min(17, Math.max(9, scale * 0.081)) + "px"
         );
         el.style.setProperty("--anchor-x", x * window.innerWidth + "px");
-        el.style.setProperty("--anchor-y", y * window.innerHeight + "px");
+        const top = y * window.innerHeight;
+        el.style.setProperty("--anchor-y", top + "px");
+        // When the name is against the top edge, place the offer below it.
+        if (host.current.counterRef)
+            el.style.setProperty(
+                "--counter-y",
+                (top < 134 ? Math.max(top + 36, 76) : top - 124) + "px"
+            );
     }
     function acting(next: Phase, beat = false, visible = bubble.current) {
         const cast = current.current?.cast;
@@ -479,6 +487,12 @@ export function useWorkerTalk(props: Host) {
                                     {microphone}
                                 </Card>
                             )}
+                            {props.counterRef &&
+                                worker.sellsLemonade &&
+                                facing &&
+                                !recording &&
+                                !busy &&
+                                !chatting && <Counter ref={props.counterRef} />}
                         </Anchor>
                     )}
             </>
@@ -511,6 +525,15 @@ const Card = styled(GameGlass)`
     display: flex;
     align-items: center;
     gap: 4px;
+`;
+const Counter = styled(Card)`
+    transform: translate(
+        clamp(12px, calc(var(--anchor-x) - 50%), calc(100vw - 100% - 12px)),
+        min(var(--counter-y), calc(100dvh - 100% - 12px))
+    );
+    &:empty {
+        display: none;
+    }
 `;
 const Talk = styled(GameControl)`
     display: flex;

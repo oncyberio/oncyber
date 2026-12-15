@@ -1,5 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
+import { nodeEnv } from "@env";
+import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
 import {
     CONTENT_PERMISSIONS,
@@ -114,6 +116,13 @@ function readPose(value: any): GamePose | null {
     return { ...pose, a: Math.max(0, Math.min(31, Math.round(pose.a))) };
 }
 
+// The published park predates SDK purchases. Pin this pilot's quote and
+// testnet sink here so no character-near message can supply payment terms.
+const parkShop = {
+    recipient: "0x000000000000000000000000000000000000dead",
+    products: { lemonade: { name: "Cold lemonade", cents: 2 } },
+};
+
 /**
  * A game from public/game-builds/<id> in a sandboxed frame. The page owns identity,
  * the shared room, voice and the game's saved values; the game renders
@@ -132,7 +141,7 @@ export default function GamePage({
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
     const title = `${game.title} · ${game.tagline}`;
-    const { userData, user, authenticated, isAnonymous } =
+    const { userData, user, authenticated, isAnonymous, isSignedIn } =
         useContext(UserContext);
     const profile = useRef({ userData, user, authenticated, isAnonymous });
     profile.current = { userData, user, authenticated, isAnonymous };
@@ -853,8 +862,19 @@ export default function GamePage({
     useEffect(() => {
         if (chatHidden) setChatOpen(false);
     }, [chatHidden]);
+    const park = GAME === PARK && ready && !error && !departure.leaving;
+    const selling =
+        nodeEnv.GAME_COMMERCE &&
+        park &&
+        !liveStatus &&
+        gameFrame?.source === "hosted";
+    const [counter, setCounter] = useState<HTMLDivElement | null>(null);
     const staff = useWorkerTalk({
-        active: GAME === PARK && ready && !error && !departure.leaving,
+        active: park,
+        counterRef:
+            selling && !chatOpen && !media.prompting && !results.card
+                ? setCounter
+                : undefined,
         account: accountId || undefined,
         name: identity?.name,
         avatar: identity?.pfp,
@@ -933,6 +953,21 @@ export default function GamePage({
                 !media.prompting &&
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
+            {selling && (
+                <WorldCheckout
+                    key={JSON.stringify([
+                        GAME,
+                        isSignedIn && accountId,
+                        gameFrame.src,
+                    ])}
+                    title={gameName}
+                    cover="/game-media/lemonade.webp"
+                    shop={parkShop}
+                    frame={frame}
+                    signedIn={isSignedIn && !!accountId}
+                    offer={{ product: "lemonade", anchor: counter }}
+                />
+            )}
             {departure.offer}
             {!departure.leaving && (
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>

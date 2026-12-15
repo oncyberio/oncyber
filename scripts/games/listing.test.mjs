@@ -55,6 +55,25 @@ const noParties = (manifest) => {
 const codes = (manifest, options) =>
     checkListing(manifest, options).findings.map((f) => f.code);
 
+test("the host catalog contains only validated prices and the declared recipient", () => {
+    const commerce = {
+        recipient: "0x" + "2".repeat(40),
+        products: { lemonade: { name: "Lemonade", cents: 2 } },
+    };
+    assert.deepEqual(
+        catalogEntry("stand", {
+            ...good(),
+            commerce: { ...commerce, extra: "ignored" },
+        }).commerce,
+        commerce
+    );
+    commerce.products.lemonade.cents = 0;
+    assert.throws(
+        () => catalogEntry("stand", { ...good(), commerce }),
+        /invalid commerce.*commerce\.products\.lemonade\.cents/
+    );
+});
+
 test("a complete listing passes and is normalised", () => {
     const { findings, listing } = checkListing(good());
     assert.deepEqual(findings, []);

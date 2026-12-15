@@ -23,6 +23,12 @@ export const landingTokens = {
         control: base.radius.control,
         inset: base.radius.inset,
     },
+    sidebar: {
+        width: 380,
+        inset: 16,
+        shade: "#0005",
+        shadow: "#0003",
+    },
     shadow: {
         card: "0 12px 32px #00000026, 0 2px 6px #00000014",
         action: `inset 0 1px 0 #ffffff33, 0 2px 8px ${base.color.accentGlow}`,

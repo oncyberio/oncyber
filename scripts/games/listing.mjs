@@ -3,6 +3,7 @@
 // `pnpm games:check`), and the catalog the site reads is generated from it
 // (`pnpm games:catalog`, scripts/games/catalog.mjs). Rules for authors:
 // docs/games/listing.md.
+import { parseStorefront } from "../../games/runtime/src/storefront.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -318,6 +319,14 @@ export function catalogEntry(id, manifest) {
         relay: page.relay === true,
         crowdLabel: text(page.crowdLabel),
     };
+    if (manifest.commerce !== undefined) {
+        const { shop: commerce, problem } = parseStorefront(manifest.commerce);
+        if (problem)
+            throw new Error(
+                `games/${id}/game.json: invalid commerce declaration: ${problem.message}`
+            );
+        entry.commerce = commerce;
+    }
     if (page.socialRoom) entry.socialRoom = text(page.socialRoom);
     // How many others in the room the page tells the game about (nearest
     // first). Left out: the page's default (32).

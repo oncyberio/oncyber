@@ -147,6 +147,15 @@ const nextConfig = {
         NEXT_PUBLIC_LOAD_STAGES:
             process.env.NEXT_PUBLIC_LOAD_STAGES ||
             (process.env.VERCEL_ENV === "preview" ? "1" : ""),
+        // Luna Luna uses test tokens on this preview only. Local developers
+        // can opt in without sharing the flag with other deployments.
+        NEXT_PUBLIC_GAME_COMMERCE:
+            process.env.VERCEL_ENV === "preview" &&
+            process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
+                ? "moderato"
+                : process.env.NODE_ENV === "development"
+                ? process.env.NEXT_PUBLIC_GAME_COMMERCE || ""
+                : "",
         // A games-dev preview plays on a server running games-dev's own
         // multiplayer code (party match channel, server physics), not the
         // production arena: Fly app oncyber-arena-games.

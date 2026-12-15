@@ -3,6 +3,7 @@
  * `validateGameJson` is what `pnpm games:check` runs before the game boots.
  * No dependencies, so the check script, the games and tests share it.
  */
+import { parseStorefront, type Storefront } from "./storefront.ts";
 import type { GameManifest } from "./index.ts";
 
 /** How a visitor from the lobby lands. */
@@ -36,6 +37,7 @@ export interface GameJson {
     arrival?: ArrivalDeclaration;
     party?: PartyDeclaration;
     runtime?: GameManifest;
+    commerce?: Storefront;
 }
 
 export const PARTY_MAX = 8;
@@ -47,6 +49,8 @@ const size = (v: unknown): v is number =>
     Number.isInteger(v) && (v as number) >= 1 && (v as number) <= PARTY_MAX;
 
 export interface ManifestFinding {
+    /** Dot path inside game.json when the offending field is known. */
+    path?: string;
     code: string;
     message: string;
 }
@@ -178,6 +182,10 @@ export function validateGameJson(
     const findings: ManifestFinding[] = [];
     if (typeof value.name !== "string" || !value.name.trim())
         findings.push(finding("name is required"));
+    if (value.commerce !== undefined) {
+        const { problem } = parseStorefront(value.commerce);
+        if (problem) findings.push({ code: "MANIFEST_INVALID", ...problem });
+    }
     if (value.arrival !== undefined)
         findings.push(...validateArrival(value.arrival).map(finding));
     else if (options.requireContract)
