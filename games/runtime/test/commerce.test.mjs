@@ -11,6 +11,19 @@ const shop = {
 test("the game check rejects unsafe prices and malformed storefronts", () => {
     const check = (commerce) => validateGameJson({ name: "Test", commerce });
     assert.deepEqual(check(shop), []);
+    assert.deepEqual(
+        check({ ...shop, products: { ice: { name: "Ice", cents: 100 } } }),
+        []
+    );
+    assert.match(
+        check({ ...shop, recipient: "bad" })[0].message,
+        /commerce\.recipient/
+    );
+    assert.match(
+        check({ ...shop, products: { ice: { name: "", cents: 1 } } })[0]
+            .message,
+        /commerce\.products\.ice\.name/
+    );
     for (const cents of [0, -1, 0.2, 101, "2", NaN])
         assert.equal(
             check({ ...shop, products: { lemonade: { name: "Test", cents } } })

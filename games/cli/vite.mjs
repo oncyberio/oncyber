@@ -4,61 +4,58 @@
 //   import { oncyberGame } from "oncyber/vite";
 //   export default oncyberGame();
 //
-// It maps the SDK's names (@oncyber/game-runtime/*, @oncyber/avatar-kit,
-// @oncyber/kit-locomotion, @oncyber/kit-physics, @oncyber/game-ui) to the source this package
-// carries, which the game bundles, and builds to ./dist with relative URLs
-// so the build runs from any release address. Pass your own Vite settings
-// to add to these: oncyberGame({ plugins: [...] }).
-import { SDK } from "./lib/paths.mjs";
+// Bundle the SDK source used by the game. Pass extra Vite settings with
+// oncyberGame({ plugins: [...] }).
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { SDK, sdk } from "./lib/paths.mjs";
 
-const runtime = `${SDK}/games/runtime/src`;
-const kits = `${SDK}/games/kits`;
+// Use the same public surface as workspace imports. Vite applies the first
+// matching rule, so exact subpaths take precedence over legacy wildcards.
+const packages = [
+    "runtime",
+    "kits/avatar",
+    "kits/locomotion",
+    "kits/look",
+    "kits/physics",
+    "kits/ui",
+].map((folder) => {
+    const dir = sdk("games", folder);
+    const { name, exports } = JSON.parse(
+        readFileSync(join(dir, "package.json"), "utf8")
+    );
+    return { dir, name, exports };
+});
 
-/** The SDK's import names, as Vite aliases. */
+const entries = packages.flatMap(({ dir, name, exports }) =>
+    Object.entries(exports).map(([key, file]) => ({
+        specifier: name + key.slice(1),
+        replacement: join(dir, file),
+    }))
+);
+
+// The package omits the lobby's motion clips. Advertise only the files
+// that can actually be imported in this installation.
+export const sdkImports = () =>
+    entries
+        .filter(({ replacement }) => existsSync(replacement))
+        .map(({ specifier }) => specifier)
+        .sort();
+
 export const sdkAliases = () => [
-    // Three modules whose file is not named as they are imported.
-    {
-        find: /^@oncyber\/game-runtime\/keys-browser$/,
-        replacement: `${runtime}/keysBrowser.ts`,
-    },
-    {
-        find: /^@oncyber\/game-runtime\/device-controls$/,
-        replacement: `${runtime}/deviceControls.ts`,
-    },
-    {
-        find: /^@oncyber\/game-runtime\/device-check$/,
-        replacement: `${runtime}/deviceCheck.ts`,
-    },
+    ...entries.map(({ specifier, replacement }) => ({
+        find: new RegExp("^" + specifier.replaceAll(".", "\\.") + "$"),
+        replacement,
+    })),
+    // Older games also import internal modules and assets by filename.
     {
         find: /^@oncyber\/game-runtime\/(.+)$/,
-        replacement: `${runtime}/$1.ts`,
+        replacement: sdk("games/runtime/src/$1.ts"),
     },
-    { find: /^@oncyber\/game-runtime$/, replacement: `${runtime}/index.ts` },
-    {
-        find: /^@oncyber\/kit-locomotion$/,
-        replacement: `${kits}/locomotion/src/index.ts`,
-    },
-    {
-        find: /^@oncyber\/kit-physics\/(world|three|follow|link)$/,
-        replacement: `${kits}/physics/src/$1.ts`,
-    },
-    {
-        find: /^@oncyber\/kit-physics$/,
-        replacement: `${kits}/physics/src/index.ts`,
-    },
-    { find: /^@oncyber\/game-ui\/(.*)$/, replacement: `${kits}/ui/$1` },
-    { find: /^@oncyber\/game-ui$/, replacement: `${kits}/ui/src/index.ts` },
-    {
-        find: /^@oncyber\/avatar-kit\/page$/,
-        replacement: `${kits}/avatar/src/page.ts`,
-    },
+    { find: /^@oncyber\/game-ui\/(.*)$/, replacement: sdk("games/kits/ui/$1") },
     {
         find: /^@oncyber\/avatar-kit\/motion\/(.*)$/,
-        replacement: `${kits}/avatar/motion/$1`,
-    },
-    {
-        find: /^@oncyber\/avatar-kit$/,
-        replacement: `${kits}/avatar/src/index.ts`,
+        replacement: sdk("games/kits/avatar/motion/$1"),
     },
 ];
 
@@ -105,7 +102,7 @@ export function oncyberGame(extra = {}) {
                 fs: { allow: [process.cwd(), SDK] },
                 // A game's page frames its dev server sandboxed, with an
                 // opaque origin (`/games/<id>?dev=<port>`,
-                // docs/games/live-dev.md): its module requests say
+                // docs/games/live.md): its module requests say
                 // `Origin: null`. Only that may read across origins.
                 cors: { origin: "null" },
             },
@@ -114,11 +111,7 @@ export function oncyberGame(extra = {}) {
             // where the dev server would otherwise take it for one.
             optimizeDeps: {
                 exclude: [
-                    "@oncyber/game-runtime",
-                    "@oncyber/avatar-kit",
-                    "@oncyber/kit-locomotion",
-                    "@oncyber/kit-physics",
-                    "@oncyber/game-ui",
+                    ...packages.map(({ name }) => name),
                     // Finds its wasm beside its own modules, which the dev
                     // server's pre-bundle would move away from it.
                     "tumble.js",

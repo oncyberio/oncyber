@@ -15,6 +15,27 @@ function mapped(name) {
     return null;
 }
 
+test("the runtime and all kit exports resolve to their declared files", () => {
+    const folders = [
+        "runtime",
+        ...readdirSync(join(repo, "games/kits")).map((name) => "kits/" + name),
+    ];
+    for (const folder of folders) {
+        const dir = join(repo, "games", folder);
+        if (!existsSync(join(dir, "package.json"))) continue;
+        const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+        assert.ok(
+            oncyberGame().optimizeDeps.exclude.includes(pkg.name),
+            pkg.name
+        );
+        for (const [key, file] of Object.entries(pkg.exports)) {
+            const name = pkg.name + key.slice(1);
+            assert.equal(mapped(name), resolve(dir, file), name);
+            assert.ok(existsSync(mapped(name)), name);
+        }
+    }
+});
+
 test("every SDK import of the starter's source resolves", () => {
     const source = join(repo, "games/lantern-tag/src");
     const names = new Set(

@@ -1,6 +1,7 @@
 // The agent's guide to building a game (games/llms.txt) must stay true:
 // every path it names exists, every import it shows resolves, every doc
 // page of an SDK area is linked, and the copy the site serves is the file.
+import { sdkAliases } from "../../../games/cli/vite.mjs";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -18,8 +19,9 @@ const read = (path) => readFileSync(join(repo, path), "utf8");
 const guide = read(GUIDE_SOURCE);
 
 test("every path the guide names exists", () => {
+    const text = [guide, read("docs/games/recipes.md")].join("\n");
     const paths = [
-        ...guide.matchAll(/`((?:docs|games|frontend|scripts)\/[^`\s]+)`/g),
+        ...text.matchAll(/`((?:docs|games|frontend|scripts)\/[^`\s]+)`/g),
     ]
         .map((match) => match[1].replace(/<id>/g, "lantern-tag"))
         .filter((path) => !path.includes("<"));
@@ -45,37 +47,25 @@ test("every path the guide names exists", () => {
 });
 
 test("every import the guide shows resolves in the SDK", () => {
-    // The names a game's Vite config maps differently from their file.
-    const renamed = {
-        "keys-browser": "keysBrowser",
-        "device-controls": "deviceControls",
-        "device-check": "deviceCheck",
-    };
+    const pages = [
+        guide,
+        read("docs/games/recipes.md"),
+        read("docs/games/commerce.md"),
+    ];
     const imports = new Set(
-        [...guide.matchAll(/@oncyber\/[a-z-]+(?:\/[a-zA-Z.-]+)?/g)].map(
-            (match) => match[0]
+        pages.flatMap((text) =>
+            [...text.matchAll(/@oncyber\/[a-z-]+(?:\/[a-zA-Z.-]+)?/g)].map(
+                (match) => match[0]
+            )
         )
     );
     assert.ok(imports.size >= 8);
+    const aliases = sdkAliases();
     for (const name of imports) {
-        const [, pkg, sub] = /^@oncyber\/([a-z-]+)(?:\/(.+))?$/.exec(name);
-        const file =
-            pkg === "game-runtime"
-                ? !sub
-                    ? "games/runtime/src/index.ts"
-                    : `games/runtime/src/${renamed[sub] ?? sub}.ts`
-                : pkg === "avatar-kit"
-                ? "games/kits/avatar"
-                : pkg === "kit-locomotion"
-                ? "games/kits/locomotion/src/index.ts"
-                : pkg === "kit-physics"
-                ? `games/kits/physics/src/${sub ?? "index"}.ts`
-                : pkg === "kit-look"
-                ? `games/kits/look/src/${sub ?? "index"}.ts`
-                : pkg === "game-ui"
-                ? `games/kits/ui/${sub ?? ""}`
-                : null;
-        assert.ok(file && existsSync(join(repo, file)), `${name}: ${file}`);
+        const rule = aliases.find(({ find }) => find.test(name));
+        assert.ok(rule, name);
+        const file = name.replace(rule.find, rule.replacement);
+        assert.ok(existsSync(file), name + " -> " + file);
     }
 });
 

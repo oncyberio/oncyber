@@ -30,13 +30,9 @@ export function readTopic(topic = "guide") {
 
 /** Said above a page read outside the repository: where its paths are. */
 export const OUTSIDE_NOTE = PACKED
-    ? `> You are reading this through the \`oncyber\` command, outside the Oncyber
-> repository. Paths such as \`docs/games/...\` and \`games/runtime/src/...\`
-> are in this package's copy: ${SDK}
-> Read a page with \`oncyber docs <name>\` (\`oncyber docs --list\`). Where a
-> page says \`pnpm games:check <id>\`, run \`oncyber check\` in the game's
-> folder; for \`pnpm games:publish <id>\`, \`oncyber publish\`. Your game is the
-> current folder, not \`games/<id>/\`, and it builds to \`dist/\`.
+    ? `> SDK source: ${SDK}
+> Open a topic with \`npx oncyber docs <name>\`. Your game is the current folder.
+> For repository build and check steps use \`npx oncyber check\`.
 
 `
     : "";

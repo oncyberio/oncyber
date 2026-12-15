@@ -13,17 +13,31 @@ Games kept in this repository still publish with `pnpm games:publish`
 ## The loop
 
 ```sh
-oncyber new my-game          # a working starter game in ./my-game
+npx oncyber new my-game --name "My Game"
 cd my-game && npm install
-oncyber dev                  # the game alone, on a local port
-oncyber check                # the same checks as pnpm games:check
-oncyber login                # opens the browser; saves a token
-oncyber publish              # build, check, upload; prints the game's link
-oncyber games                # what this account has published
-oncyber health my-game       # how it starts and runs for real visitors, by device
-oncyber link my-game sky-run # also at /sky-run, when the name is free
-oncyber link my-game --clear # give the name up; /games/my-game stays
-oncyber unpublish my-game    # take it down
+npx oncyber docs             # topic index and starter instructions
+npm run dev                  # stop the dev server before continuing
+npm test
+npx oncyber check --quick --json
+npm install -D playwright && npx playwright install chromium
+npm run check                # build and run the full check in a new starter
+```
+
+Use `npx oncyber check --no-build` to inspect an existing build. The quick
+check reads source declarations and returns `findings` and `warnings` with a
+`code`, `message` and `topic` each. Run `npx oncyber docs <topic>` for help.
+Only the full check exercises a game in a browser and writes a report.
+
+When ready to publish an unlisted game, run the commands you need individually.
+
+```sh
+npx oncyber login
+npx oncyber publish           # build, check and upload
+npx oncyber games             # list your games
+npx oncyber health my-game    # see how it runs for visitors
+npx oncyber link my-game sky-run     # claim /sky-run
+npx oncyber link my-game --clear     # give up /sky-run
+npx oncyber unpublish my-game        # take the game down
 ```
 
 The check also prints the scene profile, and `publish` repeats its

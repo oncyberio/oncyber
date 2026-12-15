@@ -5,8 +5,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { sdk } from "./paths.mjs";
+import { loadSdk as load } from "./paths.mjs";
 import { SiteError } from "./site.mjs";
 
 /** The contract's limits on a release. */
@@ -18,7 +17,6 @@ export const MAX_THUMBNAIL_BYTES = 512 * 1024;
 /** Mode `storage`: files on their way to the site's storage at once. */
 export const STORAGE_CONCURRENCY = 4;
 
-const load = (path) => import(pathToFileURL(sdk(path)).href);
 const storage = () => load("scripts/games/releases/storage.mjs");
 const listing = () => load("scripts/games/listing.mjs");
 

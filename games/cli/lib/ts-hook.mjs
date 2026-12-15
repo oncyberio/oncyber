@@ -13,12 +13,10 @@ process.emitWarning = (warning, ...rest) =>
         ? undefined
         : emit.call(process, warning, ...rest);
 
+const sdkRoot = new URL("../sdk/", import.meta.url).href;
+
 export async function load(url, context, nextLoad) {
-    if (
-        url.startsWith("file:") &&
-        /\.m?ts$/.test(url) &&
-        url.includes("/node_modules/")
-    ) {
+    if (url.startsWith(sdkRoot) && /\.m?ts$/.test(url)) {
         const source = await readFile(fileURLToPath(url), "utf8");
         return {
             format: "module",

@@ -4,7 +4,7 @@
 // scripts/prepack.mjs. Run from a checkout, the repository itself is used.
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** The package's own folder (games/cli in the repository). */
 export const PACKAGE = realpathSync(
@@ -26,3 +26,10 @@ if (!existsSync(join(SDK, "scripts/games/games.mjs")))
     );
 
 export const sdk = (...parts) => join(SDK, ...parts);
+
+// Node refuses to strip types under node_modules. Both the CLI and the
+// programmatic API load shared validators from the installed SDK there.
+export async function loadSdk(path) {
+    if (PACKED) await import("./register.mjs");
+    return import(pathToFileURL(sdk(path)).href);
+}

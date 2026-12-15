@@ -69,7 +69,7 @@ test("the host catalog contains only validated prices and the declared recipient
     commerce.products.lemonade.cents = 0;
     assert.throws(
         () => catalogEntry("stand", { ...good(), commerce }),
-        /invalid commerce/
+        /invalid commerce.*commerce\.products\.lemonade\.cents/
     );
 });
 

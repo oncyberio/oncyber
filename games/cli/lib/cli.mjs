@@ -11,7 +11,7 @@ import {
     sessionToken,
 } from "./auth.mjs";
 import { OUTSIDE_NOTE, readTopic, topics } from "./docs.mjs";
-import { PACKAGE } from "./paths.mjs";
+import { PACKAGE, loadSdk } from "./paths.mjs";
 import { readProject } from "./project.mjs";
 import { healthLines, needsWork } from "./health.mjs";
 import {
@@ -55,6 +55,52 @@ async function check(project, flags) {
     );
 }
 
+async function quickCheck(cwd, json) {
+    let project;
+    let result;
+    try {
+        project = readProject(cwd);
+    } catch (error) {
+        result = {
+            findings: [
+                {
+                    code: "PROJECT_INVALID",
+                    message: error.message,
+                    topic: "guide",
+                },
+            ],
+            warnings: [],
+        };
+    }
+    if (project) {
+        const { checkSource } = await loadSdk("scripts/games/quick.mjs");
+        result = await checkSource(project);
+    }
+    const failed = result.findings.length > 0;
+    const status = failed ? "failed" : "passed";
+    if (json) {
+        console.log(
+            JSON.stringify({
+                mode: "quick",
+                id: project?.id ?? null,
+                status,
+                ...result,
+            })
+        );
+    } else {
+        for (const [level, items] of [
+            ["error", result.findings],
+            ["warning", result.warnings],
+        ])
+            for (const { code, message, topic } of items)
+                console.log(
+                    `${level} ${code}: ${message}  (oncyber docs ${topic})`
+                );
+        console.log(`Source check ${status}. Full check: npx oncyber check`);
+    }
+    return failed ? 1 : 0;
+}
+
 const commands = {
     async new({ args: [id], flags }, { cwd }) {
         const target = resolve(cwd, id);
@@ -64,18 +110,26 @@ const commands = {
             name: typeof flags.name === "string" ? flags.name : id,
         });
         const at = relative(cwd, target) || ".";
-        console.log(`${at}/ created: the starter game, ${files.length} files. It passes \`oncyber check\` as it is. Next:
+        console.log(`${at}/ created with ${files.length} files. Start here:
   cd ${at} && npm install
-  oncyber docs          how a game fits Oncyber, and the helper for each thing
-  oncyber dev           the game alone, on a local port
-  Rewrite BRIEF.md for your game, then change src/world.js (the world),
-  src/round.js (the rules) and src/match.js (the party's match).
-  oncyber check         done is this exiting 0
-  oncyber login && oncyber publish`);
+  npx oncyber docs
+  npm run dev
+  Edit BRIEF.md, src/world.js, src/round.js and src/match.js.
+  npm test && npx oncyber check --quick --json
+  npm install -D playwright && npx playwright install chromium
+  npm run check         build and run the full browser checks`);
     },
     dev: ({ rest }, { cwd }) => npmRun(readProject(cwd), "dev", rest),
     build: (_, { cwd }) => npmRun(readProject(cwd), "build"),
-    check: ({ flags }, { cwd }) => check(readProject(cwd), flags),
+    async check({ flags }, { cwd }) {
+        if (flags.quick) return quickCheck(cwd, flags.json);
+        const project = readProject(cwd);
+        if (!flags["no-build"]) {
+            const built = await npmRun(project, "build");
+            if (built !== 0) return built;
+        }
+        return check(project, flags);
+    },
     async login(_, { env }) {
         const connection = createSite({ baseUrl: baseUrl(env) });
         const { userId, path } = await login({
@@ -195,7 +249,25 @@ const commands = {
                 : `${id}: its link is given up. Its address is ${address}.`
         );
     },
-    docs({ args: [topic], flags }) {
+    async docs({ args: [topic], flags }) {
+        if (flags.json) {
+            const { sdkImports } = await import("../vite.mjs");
+            const commands = Object.fromEntries(
+                Object.entries(COMMANDS).map(([name, spec]) => [
+                    name,
+                    spec.usage,
+                ])
+            );
+            console.log(
+                JSON.stringify({
+                    version: version(),
+                    imports: sdkImports(),
+                    commands,
+                    topics: topics(),
+                })
+            );
+            return;
+        }
         if (flags.list) {
             for (const [name, file] of Object.entries(topics()))
                 console.log(`${name.padEnd(22)}${file}`);

@@ -8,35 +8,68 @@ export const MAX_CENTS = 100;
 const record = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === "object" && !Array.isArray(value);
 
-export function readStorefront(raw: unknown): Storefront | null {
-    if (!record(raw) || !record(raw.products)) return null;
+/** Validate and normalize once for the game, publisher and host. */
+export function parseStorefront(raw: unknown) {
+    const invalid = (path: string, reason: string) => ({
+        shop: null,
+        problem: { path, message: path + " " + reason },
+    });
+    if (!record(raw)) return invalid("commerce", "must be an object");
+    if (!record(raw.products))
+        return invalid(
+            "commerce.products",
+            "must be an object keyed by product id"
+        );
     const { recipient } = raw;
     if (
         typeof recipient !== "string" ||
         !/^0x[0-9a-fA-F]{40}$/.test(recipient) ||
         /^0x0{40}$/.test(recipient)
     )
-        return null;
+        return invalid(
+            "commerce.recipient",
+            "must be a nonzero 0x address with 40 hex digits"
+        );
     const entries = Object.entries(raw.products);
-    if (!entries.length || entries.length > 32) return null;
+    if (!entries.length || entries.length > 32)
+        return invalid("commerce.products", "must contain 1–32 products");
     const products: Storefront["products"] = {};
     for (const [id, item] of entries) {
+        if (!/^[a-z][a-z0-9-]{0,31}$/.test(id))
+            return invalid(
+                "commerce.products",
+                "ids must start with a lowercase letter and contain 1–32 lowercase letters, digits or dashes"
+            );
+        const path = "commerce.products." + id;
+        if (!record(item))
+            return invalid(path, "must be an object with name and cents");
         if (
-            !/^[a-z][a-z0-9-]{0,31}$/.test(id) ||
-            !record(item) ||
             typeof item.name !== "string" ||
             !item.name.trim() ||
             item.name.length > 40 ||
-            /[\p{Cc}\p{Cf}]/u.test(item.name) ||
+            /[\p{Cc}\p{Cf}]/u.test(item.name)
+        )
+            return invalid(
+                path + ".name",
+                "must be nonblank, at most 40 characters, without control or formatting characters"
+            );
+        if (
             typeof item.cents !== "number" ||
             !Number.isInteger(item.cents) ||
             item.cents < 1 ||
             item.cents > MAX_CENTS
         )
-            return null;
+            return invalid(
+                path + ".cents",
+                "must be a whole number from 1 to " + MAX_CENTS
+            );
         products[id] = { name: item.name.trim(), cents: item.cents };
     }
-    return { recipient, products };
+    return { shop: { recipient, products }, problem: null };
+}
+
+export function readStorefront(raw: unknown): Storefront | null {
+    return parseStorefront(raw).shop;
 }
 
 export function priceLabel(cents: number): string {

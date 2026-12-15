@@ -1,22 +1,20 @@
 # %NAME%
 
-A game for Oncyber, created with `oncyber new %ID%`. As created it is the
-starter game: a night-time courtyard where lanterns light up and you walk to
-one to catch it before it fades. It passes `oncyber check` as it is; make it
-yours from there.
+A game for Oncyber, created with `oncyber new %ID%`. Walk to a lit lantern
+before it fades. Start with `npx oncyber docs` and open a specific page
+when you need it, for example `npx oncyber docs commerce`. Run
+`npx oncyber docs --json` to check which imports this package includes.
 
 ```sh
 npm install
-oncyber dev        # the game alone: add ?arrive, ?party=3 or ?round=20 to the address
-npm test           # the rules and the party's match, without a browser
-oncyber check      # every check a published game is held to; done is this exiting 0
-oncyber login      # once
-oncyber publish    # build, check, upload; prints the game's link
+npm run dev                         # try ?arrive, ?party=3 or ?round=20
+npm test
+npx oncyber check --quick --json    # source findings without a build
+npm install -D playwright && npx playwright install chromium
+npm run check                       # builds dist and runs the full checks
 ```
 
-Read first: `oncyber docs` (how a game fits Oncyber, what is required, the
-helper for each thing), then `oncyber docs good-game` (the rules and what
-each finding means). `oncyber docs --list` names every page.
+To share an unlisted game, run `npx oncyber login` and `npx oncyber publish`.
 
 ## Where to change things
 

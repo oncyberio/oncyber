@@ -86,7 +86,7 @@ const fill = (text, { id, name }) =>
     text.split("%ID%").join(id).split("%NAME%").join(name);
 
 /**
- * How a new game's package.json names this package. It is not on npm, so
+ * How a new game's package.json names this package. For this commerce preview,
  * the game points at where this copy is installed: a short relative path
  * when it is nearby (a parent folder's node_modules), else the full one.
  */

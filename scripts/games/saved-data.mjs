@@ -99,7 +99,11 @@ async function allDeclared() {
 }
 
 /** Findings any reading of game.json can tell, before the game runs. */
-export async function savedStaticFindings({ id, manifest }) {
+export async function savedStaticFindings({
+    id,
+    manifest,
+    sync = !standalone(),
+}) {
     const { readSavedDeclarations, encodeSavedValue } = await rules();
     const findings = [];
     const add = (message) =>
@@ -156,11 +160,12 @@ export async function savedStaticFindings({ id, manifest }) {
                 );
         }
     }
-    const synced = existsSync(DECLARED)
-        ? JSON.parse(readFileSync(DECLARED, "utf8"))
-        : {};
+    const synced =
+        sync && existsSync(DECLARED)
+            ? JSON.parse(readFileSync(DECLARED, "utf8"))
+            : {};
     // The synced file is the repository's; a game outside it has none.
-    if (!standalone() && !isDeepStrictEqual(synced[id] ?? {}, strip(declared)))
+    if (sync && !isDeepStrictEqual(synced[id] ?? {}, strip(declared)))
         findings.push({
             code: "SAVED_NOT_SYNCED",
             message:

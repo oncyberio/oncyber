@@ -3,7 +3,7 @@
 // `pnpm games:check`), and the catalog the site reads is generated from it
 // (`pnpm games:catalog`, scripts/games/catalog.mjs). Rules for authors:
 // docs/games/listing.md.
-import { readStorefront } from "../../games/runtime/src/storefront.ts";
+import { parseStorefront } from "../../games/runtime/src/storefront.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -314,10 +314,10 @@ export function catalogEntry(id, manifest) {
         crowdLabel: text(page.crowdLabel),
     };
     if (manifest.commerce !== undefined) {
-        const commerce = readStorefront(manifest.commerce);
-        if (!commerce)
+        const { shop: commerce, problem } = parseStorefront(manifest.commerce);
+        if (problem)
             throw new Error(
-                `games/${id}/game.json: invalid commerce declaration`
+                `games/${id}/game.json: invalid commerce declaration: ${problem.message}`
             );
         entry.commerce = commerce;
     }

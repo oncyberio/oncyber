@@ -11,9 +11,16 @@ export const COMMANDS = {
     dev: { usage: "dev [-- <vite arguments>]", max: 0, rest: true, flags: {} },
     build: { usage: "build", max: 0, flags: {} },
     check: {
-        usage: "check [--video] [--headed]",
+        usage: "check [--quick [--json]] [--no-build] [--video] [--headed] [--thumbnail]",
         max: 0,
-        flags: { video: false, headed: false, thumbnail: false },
+        flags: {
+            quick: false,
+            json: false,
+            "no-build": false,
+            video: false,
+            headed: false,
+            thumbnail: false,
+        },
     },
     login: { usage: "login", max: 0, flags: {} },
     logout: { usage: "logout", max: 0, flags: {} },
@@ -31,7 +38,11 @@ export const COMMANDS = {
         max: 2,
         flags: { clear: false },
     },
-    docs: { usage: "docs [topic] [--list]", max: 1, flags: { list: false } },
+    docs: {
+        usage: "docs [topic] | docs --list | docs --json",
+        max: 1,
+        flags: { list: false, json: false },
+    },
 };
 
 export class UsageError extends Error {}
@@ -87,6 +98,22 @@ export function parseArgs(argv) {
         throw new UsageError(`usage: oncyber ${spec.usage}`);
     if (rest.length && !spec.rest)
         throw new UsageError(`usage: oncyber ${spec.usage}`);
+    if (command === "docs" && args.length && (flags.json || flags.list))
+        throw new UsageError("choose a docs topic or request the index");
+    if (command === "check") {
+        if (flags.json && !flags.quick)
+            throw new UsageError("check --json requires --quick");
+        if (
+            flags.quick &&
+            (flags.video ||
+                flags.headed ||
+                flags.thumbnail ||
+                flags["no-build"])
+        )
+            throw new UsageError(
+                "check --quick cannot take build or browser flags"
+            );
+    }
     return { command, args, flags, rest };
 }
 
@@ -95,7 +122,9 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber new <id> [--name "Name"]   a working starter game in ./<id>
   oncyber dev                        in a game folder: the game alone, on a local port
   oncyber build                      build the game to ./dist
-  oncyber check [--video]            the checks a published game is held to
+  oncyber check --quick [--json]     validate source files without a build or browser
+  oncyber check [--video]            build and run the full browser checks
+  oncyber check --no-build           use the existing ./dist build
   oncyber login                      sign in with the browser; saves a token
   oncyber publish                    build, check, upload; prints the game's link
   oncyber games                      what this account has published
@@ -105,6 +134,7 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber link <id> <slug>           give a published game the address /<slug>
   oncyber link <id> --clear          give that address up; /games/<id> stays
   oncyber docs [topic]               the guide to building a game, or one page (--list)
+  oncyber docs --json                installed version, imports, commands and topics
   oncyber logout                     forget the saved token
 
 Environment:

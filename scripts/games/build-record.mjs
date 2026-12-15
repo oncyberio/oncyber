@@ -109,7 +109,7 @@ export function gameIds(root = repo) {
         .sort();
 }
 
-/** The kits a game names anywhere in its own files (`kits/<name>`). */
+/** The kits a game names by path or through a public SDK import. */
 export function gameKits(root, id) {
     const kits = join(root, "games/kits");
     if (!existsSync(kits)) return [];
@@ -125,16 +125,39 @@ export function gameKits(root, id) {
         .map((path) => readFileSync(path, "utf8"))
         .join("\n");
     return names
-        .filter((name) => new RegExp(`kits/${name}(?![a-z0-9-])`).test(text))
+        .filter((name) => {
+            if (new RegExp(`kits/${name}(?![a-z0-9-])`).test(text)) return true;
+            const manifest = join(kits, name, "package.json");
+            if (!existsSync(manifest)) return false;
+            const pkg = JSON.parse(readFileSync(manifest, "utf8"));
+            return !!pkg.name && text.includes(pkg.name);
+        })
         .sort();
 }
 
 /** Every file a build of `id` is made from, as paths from `root`. */
 export function gameInputs(root, id) {
+    const config = join(root, "games", id, "vite.config.js");
+    const shared =
+        existsSync(config) &&
+        readFileSync(config, "utf8").includes("../cli/vite.mjs");
+    const kits = gameKits(root, id);
+    // Shared aliases depend on the export maps as well as the source.
+    const aliases = shared
+        ? [
+              "cli/vite.mjs",
+              "cli/lib/paths.mjs",
+              "runtime/package.json",
+              ...kits.map((kit) => "kits/" + kit + "/package.json"),
+          ]
+              .map((file) => join(root, "games", file))
+              .filter((path) => existsSync(path))
+        : [];
     return [
+        ...aliases,
         ...walk(join(root, "games", id), NOT_SOURCE_DIRS, NOT_SOURCE_FILES),
         ...walk(join(root, "games/runtime/src"), NOT_SOURCE_DIRS, new Set()),
-        ...gameKits(root, id).flatMap((kit) =>
+        ...kits.flatMap((kit) =>
             walk(join(root, "games/kits", kit), NOT_KIT_DIRS, NOT_KIT_FILES)
         ),
     ]

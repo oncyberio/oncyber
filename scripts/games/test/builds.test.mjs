@@ -101,6 +101,35 @@ test("a build's inputs are the game, the runtime and the kits it names", () => {
     }
 });
 
+test("kit dependencies imported through shared aliases stay in the build record", () => {
+    const { root, write } = fake();
+    try {
+        write(
+            "games/kits/avatar/package.json",
+            JSON.stringify({ name: "@oncyber/avatar-kit" })
+        );
+        write(
+            "games/pong/src/game.js",
+            'import {drawProbe} from "@oncyber/avatar-kit/probe"'
+        );
+        assert.deepEqual(gameKits(root, "pong"), ["avatar", "ui"]);
+        write(
+            "games/pong/vite.config.js",
+            'import {sdkAliases} from "../cli/vite.mjs"'
+        );
+        write("games/cli/vite.mjs", "export const sdkAliases = () => [];");
+        assert.deepEqual(gameKits(root, "pong"), ["avatar"]);
+        const inputs = gameInputs(root, "pong");
+        assert.ok(inputs.includes("games/cli/vite.mjs"));
+        assert.ok(inputs.includes("games/kits/avatar/package.json"));
+        assert.ok(
+            gameInputs(root, "pong").includes("games/kits/avatar/src/index.ts")
+        );
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("a build is stale when any input changed, appeared or went", () => {
     const { root, write } = fake();
     try {

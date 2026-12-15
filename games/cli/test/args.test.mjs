@@ -51,6 +51,7 @@ test("help and version, wherever they are asked", () => {
 });
 
 test("mistakes are usage errors, not guesses", () => {
+    assert.throws(() => parseArgs(["docs", "commerce", "--json"]), /index/);
     assert.throws(() => parseArgs(["frob"]), /unknown command: frob/);
     assert.throws(() => parseArgs(["new"]), /usage: oncyber new <id>/);
     assert.throws(() => parseArgs(["new", "a", "b"]), /usage/);
