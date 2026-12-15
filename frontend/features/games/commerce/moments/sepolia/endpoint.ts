@@ -117,6 +117,10 @@ export default async function moments(
                 contract: cfg.contract,
                 account,
                 store: ledger(db, account),
+                async funding(person, amount) {
+                    const { claimStore } = await import("./starter");
+                    return network.funding(claimStore(db), person, amount);
+                },
                 async verify(token) {
                     const verified = await privy
                         .utils()

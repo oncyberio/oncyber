@@ -927,6 +927,7 @@ export default function GamePage({
         ? `/game-builds/${postcard.folder}/index.html`
         : gameFrame?.src ?? committedFrame(GAME).src;
     const collecting = hasPostcard && selling;
+    const [guestPrint, setGuestPrint] = useState<React.ReactNode>(null);
     const mintAccount =
         nodeEnv.MOMENT_TRIAL && isSignedIn ? accountId : undefined;
     useEffect(() => {
@@ -944,16 +945,21 @@ export default function GamePage({
                 )
                     return;
                 let attach = mountMomentPreview;
-                if (mintAccount) {
+                if (
+                    nodeEnv.MOMENT_TRIAL &&
+                    location.origin ===
+                        "https://oncyber-git-dev-commerce-oncyber.vercel.app"
+                ) {
                     try {
-                        const { prepareHost } = await import(
+                        const { prepareHost, prepareGuest } = await import(
                             "@features/games/commerce/moments/live"
                         );
-                        attach =
-                            (await prepareHost(
-                                mintAccount,
-                                controller.signal
-                            )) ?? attach;
+                        attach = !mintAccount
+                            ? prepareGuest(setGuestPrint)
+                            : (await prepareHost(
+                                  mintAccount,
+                                  controller.signal
+                              )) ?? attach;
                     } catch {
                         // Unavailable or unverified visitors still get the labeled simulator.
                     }
@@ -1027,6 +1033,7 @@ export default function GamePage({
                 !media.prompting &&
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
+            {collecting && !mintAccount && guestPrint}
             {selling && (
                 <WorldCheckout
                     key={JSON.stringify([

@@ -81,14 +81,6 @@ if (
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
 ) {
     await prepare(join(frontend, "public/game-builds"), hostedFile);
-    if (
-        process.env.VERCEL === "1" &&
-        process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
-        process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
-        process.env.VERCEL_GIT_COMMIT_MESSAGE?.trim() ===
-            "Seed the five-claim Sepolia postcard pilot once from nonce 50" &&
-        Date.now() < Date.parse("2026-12-15T21:42:00Z")
-    ) await import("./fund-once.mjs");
     const kit = join(dirname(config), "sepolia");
     const pilot = await json(join(kit, "pilot.json"));
     if (

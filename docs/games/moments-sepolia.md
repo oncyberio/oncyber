@@ -5,8 +5,8 @@
 The [existing demo](./moments.md) uses the same SDK and 3D print. Its
 **Simulate mint** button performs no upload, signing, transaction or payment.
 A Privy app ID and secret alone cannot enable a live trial. All registered
-Google and Ethereum users are eligible after identity checks. Guests keep
-the simulation. The game has no access to credentials, wallet selection,
+Google and Ethereum users are eligible after identity checks. Guests see
+Oncyber sign-in. The game has no access to credentials, wallet selection,
 payment requests or receipts.
 
 A configured Oncyber page offers **N · Mint** only on the exact
@@ -58,29 +58,50 @@ advertising the capability. Entry checks for the same deployment share one
    Oncyber is `0xD52b58d3a0B9d19FBABC9a9Cf98ffCDcC9a8161E`.
    Reconfirm both before deployment, including control on Sepolia.
 
-## Before a live test
+## Five-player starter pilot
+
+Oncyber verifies the signed-in account, Privy identity, and current delivery
+wallet before showing **Get test ETH**. For an eligible underfunded payer,
+the transfer tops up to 0.002 Sepolia ETH. The server recomputes the shortfall
+and rejects changed addresses and amounts. No image or mint is needed for this
+request. **Check balance** refreshes the receipt-side balance before publishing.
+
+The [starter wallet](https://sepolia.etherscan.io/address/0xE0F2702A2DDD3f051dE12c838F031D85eA1B266d)
+received 0.0102 test ETH once. There is no refill route. The Privy policy only
+allows Sepolia transfers with empty calldata up to 0.002 ETH. The API checks
+the policy before sending. Firestore serializes claims against the wallet's
+pending nonce. The ledger has five permanent slots, one per Oncyber account,
+Privy subject, embedded wallet and recipient. A provider timeout or nonce
+mismatch stops further reservations until reconciled. Check the public wallet
+history before investigating any stalled claim. Do not clear or expire this
+ledger. The initial phase supports receiving addresses without deployed code.
+
+## Dev-commerce configuration
+
+The [Sepolia contract](https://sepolia.etherscan.io/address/0x376e66fBFcA22A6276240d26310d9aF8efb10bf0)
+and public policy identifiers are pinned in
+[pilot.json](../../frontend/features/games/commerce/moments/sepolia/pilot.json).
+The dev-commerce build installs the isolated production dependencies and
+checks the runtime, issuer, starter policy, payout addresses and price feed.
+Setting `MOMENTS_NETWORK=off` disables the live feature on a subsequent build.
+Other branches do not inherit these settings.
 
 - Put the existing visitor app settings `PRIVY_APP_ID` and `PRIVY_APP_SECRET`
   on the server. Review permitted origins, Google redirects, link methods,
   recovery and MFA. Never expose a secret in a public environment variable.
-- Provision an unfunded, server-controlled Privy issuer restricted by
+- The unfunded, server-controlled Privy issuer is restricted by
   [wallet policy](https://docs.privy.io/security/wallet-infrastructure/policy-and-controls)
   to signing the Sepolia postcard domain and type. Deny funds transfers,
   arbitrary signing and key export. Verify the policy contents independently.
-  The code checks its ID. Configure `MOMENTS_ISSUER_ID`,
-  `MOMENTS_ISSUER_ADDRESS` and `MOMENTS_ISSUER_POLICY`.
-- Review and deploy the contract on **Sepolia only** with the issuer address
-  as its sole constructor argument. Verify the runtime including immutables,
-  creator, platform and issuer. Set `MOMENTS_CONTRACT`, `MOMENTS_RUNTIME_HASH`
-  (keccak256 of deployed runtime), `MOMENTS_ETHEREUM_RPC` (read only),
-  `MOMENTS_SEPOLIA_RPC` and a dedicated `MOMENTS_PINATA_TOKEN`.
+  The code checks its ID and rule contents. App administrators can change
+  these policies. This setup is limited to testnet.
+- `MOMENTS_ETHEREUM_RPC` defaults to the app's Ethereum read endpoint,
+  `MOMENTS_SEPOLIA_RPC` to PublicNode and `MOMENTS_PINATA_TOKEN` to the
+  app's server-side Pinata JWT.
 - Verify Firestore denies direct reads and writes to `privateMomentTrials`
   and configure expiry using its `expires` field. Review provider/storage
   costs, media rights and abuse controls before enabling public access.
-- Install the isolated frontend dependencies for the enabled build. The
-  preview normally excludes both live entry points and uses no Privy package.
-  Only set `MOMENTS_NETWORK=sepolia` on dev-commerce after the above checks.
-  Verify both login paths, wallet rejection, mobile return, IPFS retrieval,
+- Verify both login paths, wallet rejection, mobile return, IPFS retrieval,
   decimals, receipts and withdrawals with test ETH. No mainnet payments.
 
 ## Offline checks

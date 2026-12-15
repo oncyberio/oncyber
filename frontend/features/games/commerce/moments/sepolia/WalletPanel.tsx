@@ -22,6 +22,7 @@ import {
 } from "./postcard";
 import { checkedPayment, sendParent, eth, type Quote } from "./payment";
 import type { deliveryFor } from "./identity";
+import type { Starter } from "./starter";
 
 type Props = {
     capability: Capability;
@@ -30,7 +31,7 @@ type Props = {
     close: () => void;
     signal: AbortSignal;
 };
-type Delivery = ReturnType<typeof deliveryFor>;
+type Delivery = ReturnType<typeof deliveryFor> & { starter?: Starter };
 type Status = {
     state: "submitting" | "sent" | "confirmed" | "pending" | "failed" | "ready";
     hash?: string;
@@ -97,6 +98,26 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
         return run("Verifying…", async () =>
             setDelivery(await request<Delivery>("verify"))
         );
+    }
+    const funding = delivery?.starter;
+    function topUp() {
+        if (
+            delivery?.needs !== "ready" ||
+            funding?.state !== "eligible" ||
+            !funding.amount ||
+            card
+        )
+            return;
+        const { wallet, recipient } = delivery;
+        return run("Requesting test ETH…", async () => {
+            const starter = await request<Starter>("starter", {
+                consent: true,
+                wallet,
+                recipient,
+                amount: funding.amount,
+            });
+            setDelivery({ ...delivery, starter });
+        });
     }
     function publish() {
         if (delivery?.needs !== "ready") return;
@@ -222,6 +243,10 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
                   setDelivery(undefined);
               })
           )
+        : !card && funding && funding.state !== "funded"
+        ? funding.state === "eligible"
+            ? button("Get test ETH", topUp)
+            : button("Check balance", verify)
         : !card
         ? button("Publish photo to IPFS", publish)
         : !quote
@@ -296,6 +321,55 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
                         </div>
                     </section>
                 )}
+                {delivery?.needs === "ready" && funding && !card && (
+                    <section>
+                        <h3>Sepolia balance</h3>
+                        <strong>{eth(funding.balance)} test ETH</strong>
+                        {funding.state === "eligible" && (
+                            <>
+                                <p>
+                                    Get {eth(funding.amount!)} free test ETH for
+                                    your first postcard. This brings your
+                                    receiving wallet to 0.002 Sepolia ETH.
+                                </p>
+                                <small>
+                                    One top-up per account and wallet while the
+                                    five spots last. You’ll review the mint
+                                    separately.
+                                </small>
+                            </>
+                        )}
+                        {funding.state === "pending" && (
+                            <p>
+                                Transfer submitted.{" "}
+                                <a
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    href={
+                                        "https://sepolia.etherscan.io/tx/" +
+                                        funding.hash
+                                    }
+                                >
+                                    View transfer ↗
+                                </a>{" "}
+                                Check your balance after confirmation.
+                            </p>
+                        )}
+                        {funding.state === "unavailable" && (
+                            <p>
+                                No top-up available. Check again if you’re
+                                waiting for a transfer, or add Sepolia test ETH
+                                to your receiving wallet.
+                            </p>
+                        )}
+                        {funding.state === "funded" && (
+                            <p>
+                                Ready to mint. Your wallet will ask for
+                                approval.
+                            </p>
+                        )}
+                    </section>
+                )}
                 <section>
                     <h3>Ethereum Sepolia · Testnet</h3>
                     <code>{contract}</code>
@@ -310,10 +384,12 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
                         <small>Oncyber</small>
                         <code>{oncyber}</code>
                     </details>
-                    <p>
-                        The receiving wallet pays the mint price and network gas
-                        in Sepolia test ETH. Fund it before publishing.
-                    </p>
+                    {delivery?.needs === "ready" && (
+                        <p>
+                            The receiving wallet pays the mint price and network
+                            gas in Sepolia test ETH.
+                        </p>
+                    )}
                     {card && (
                         <div className="destination">
                             <div>
@@ -367,6 +443,11 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
             <footer>
                 <small>Sepolia only · Test ETH, no real USD charge</small>
                 <div className="actions">
+                    {funding?.state === "eligible" && !card && (
+                        <button disabled={disabled} onClick={verify}>
+                            Check balance
+                        </button>
+                    )}
                     <button
                         onClick={() => {
                             const link = document.createElement("a");

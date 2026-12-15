@@ -3,6 +3,7 @@ import { z } from "zod";
 import { utils } from "ethers";
 import { abi, tokenId, type Offer, type Card, type Delivery } from "./postcard";
 import type { deliveryFor } from "./identity";
+import type { Starter, Player } from "./starter";
 
 const digest = z.string().regex(/^0x[\da-f]{64}$/);
 const address = z.string().regex(/^0x[\da-f]{40}$/);
@@ -10,6 +11,14 @@ const session = { token: z.string().min(16).max(8192) };
 export const requestSchema = z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("available") }),
     z.strictObject({ action: z.literal("verify"), ...session }),
+    z.strictObject({
+        action: z.literal("starter"),
+        ...session,
+        consent: z.literal(true),
+        wallet: address,
+        recipient: address,
+        amount: z.string().regex(/^[1-9][0-9]{0,15}$/),
+    }),
     z.strictObject({
         action: z.literal("publish"),
         ...session,
@@ -47,6 +56,7 @@ export type Store = {
     read(nonce: string): Promise<Entry>;
 };
 type Context = {
+    funding?(person: Player, amount?: string): Promise<Starter>;
     contract: string;
     account: string;
     verify(
@@ -83,9 +93,26 @@ export async function serve(
     body: Exclude<Request, { action?: "available" }>
 ) {
     const { subject, delivery } = await ctx.verify(body.token);
-    if (body.action === "verify") return delivery;
+    if (body.action === "verify") {
+        if (delivery.needs !== "ready" || !ctx.funding) return delivery;
+        const starter = await ctx.funding({
+            ...delivery,
+            account: ctx.account,
+            subject,
+        });
+        return { ...delivery, starter };
+    }
     if (delivery.needs !== "ready") throw Error("Wallet not ready");
     const { contract, store, account } = ctx;
+    if (body.action === "starter") {
+        if (
+            !ctx.funding ||
+            body.wallet !== delivery.wallet ||
+            body.recipient !== delivery.recipient
+        )
+            throw Error("Changed recipient");
+        return ctx.funding({ ...delivery, account, subject }, body.amount);
+    }
     if (body.action === "publish") {
         const { wallet, recipient, score, cans, png } = body;
         if (wallet !== delivery.wallet || recipient !== delivery.recipient)

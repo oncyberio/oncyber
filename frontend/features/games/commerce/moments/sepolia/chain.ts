@@ -143,6 +143,16 @@ export function chain(cfg: Config) {
             throw Error("Unsafe issuer policy");
     }
     return {
+        async funding(
+            reserve: ReturnType<typeof import("./starter").claimStore>,
+            person: import("./starter").Player,
+            amount?: string
+        ) {
+            await check();
+            const { starterFunds } = await import("./starter");
+            const { priceWei } = await rate();
+            return starterFunds(rpc, app, reserve, person, amount, priceWei);
+        },
         async ready() {
             await check();
             await verifiedIssuer();

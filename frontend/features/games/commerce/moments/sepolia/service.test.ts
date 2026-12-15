@@ -284,6 +284,44 @@ function context() {
         receipt: jest.fn(async () => "confirmed" as const),
     };
 }
+test("starter request binds both verified wallets, rejects redirects and needs express consent", async () => {
+    const funding = jest.fn(async () => ({
+        state: "funded" as const,
+        balance: "2000000000000000",
+    }));
+    const ctx = { ...context(), funding };
+    const req = {
+        action: "starter" as const,
+        wallet,
+        recipient: wallet,
+        amount: "2000000000000000",
+        token,
+        consent: true as const,
+    };
+    expect(requestSchema.safeParse(req).success).toBe(true);
+    for (const override of [
+        { consent: false },
+        { amount: "-1" },
+        { to: parent },
+        { amount: "1e16" },
+    ])
+        expect(requestSchema.safeParse({ ...req, ...override }).success).toBe(
+            false
+        );
+    await expect(serve(ctx, { ...req, recipient: parent })).rejects.toThrow();
+    expect(funding).not.toHaveBeenCalled();
+    await serve(ctx, req);
+    expect(funding).toHaveBeenCalledWith(
+        expect.objectContaining({
+            account,
+            subject,
+            wallet,
+            recipient: wallet,
+        }),
+        req.amount
+    );
+    expect(ctx.publish).not.toHaveBeenCalled();
+});
 const offer = {
     action: "publish" as const,
     consent: true as const,

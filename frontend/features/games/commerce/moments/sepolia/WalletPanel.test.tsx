@@ -107,6 +107,12 @@ beforeEach(() => {
                 ({
                     available: capability,
                     verify: route,
+                    starter: {
+                        state: "pending",
+                        hash,
+                        amount: data.amount,
+                        balance: "0",
+                    },
                     publish: { card, rate },
                     review: { card, rate, signature, gasWei: "12345678" },
                     status: { state: "confirmed", hash },
@@ -155,6 +161,30 @@ test("no SDK capability for a changed Oncyber account, offline host or cancelled
     await expect(
         prepareHost("account", new AbortController().signal)
     ).rejects.toThrow();
+});
+test("starter transfer needs a separate click and publication waits for balance confirmation", async () => {
+    route.starter = {
+        state: "eligible",
+        amount: "2000000000000000",
+        balance: "0",
+    };
+    const { root, click, dispose } = render();
+    try {
+        await click("Check delivery");
+        expect(root.textContent).toContain("Get test ETH");
+        expect(root.textContent).not.toContain("Publish photo to IPFS");
+        expect(calls).toEqual(["verify"]);
+        await click("Get test ETH");
+        expect(calls).toEqual(["verify", "starter"]);
+        expect(root.textContent).toContain("Transfer submitted");
+        expect(mockSend).not.toHaveBeenCalled();
+        route.starter = { state: "funded", balance: "2000000000000000" };
+        await click("Check balance");
+        expect(root.textContent).toContain("Publish photo to IPFS");
+        expect(calls).toEqual(["verify", "starter", "verify"]);
+    } finally {
+        dispose();
+    }
 });
 for (const recipient of [wallet, parent]) {
     test(

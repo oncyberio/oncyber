@@ -1,6 +1,150 @@
 import { mountMomentPreview } from "./bridge";
 import { printTicket } from "../../../../../games/runtime/src/momentPrint";
 import type { Capability } from "./sepolia/postcard";
+import type { ReactNode } from "react";
+import type { Offer } from "./sepolia/postcard";
+import { takePrint, decodePrint } from "./handoff";
+
+type Host = Parameters<typeof mountMomentPreview>[0];
+function showWallet(
+    host: Host,
+    capability: Capability,
+    canvas: HTMLCanvasElement,
+    offer: Offer,
+    close: () => void
+) {
+    const controller = new AbortController();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const previous = host.frame.inert;
+    host.frame.inert = true;
+    let dispose: (() => void) | undefined;
+    void import("./sepolia/WalletPanel")
+        .then(({ mountWallet }) => {
+            if (!controller.signal.aborted)
+                dispose = mountWallet(container, {
+                    capability,
+                    offer,
+                    canvas,
+                    close,
+                    signal: controller.signal,
+                });
+        })
+        .catch(() => {
+            if (!controller.signal.aborted) close();
+        });
+    return () => {
+        controller.abort();
+        dispose?.();
+        container.remove();
+        host.frame.inert = previous;
+        canvas.width = canvas.height = 0;
+    };
+}
+
+export function prepareGuest(display: (view: ReactNode) => void) {
+    return (host: Host) =>
+        mountMomentPreview({
+            ...host,
+            present(frame, offer, close) {
+                const canvas = document.createElement("canvas");
+                printTicket(canvas, frame, offer.score, offer.cans);
+                const controller = new AbortController();
+                const previous = host.frame.inert;
+                host.frame.inert = true;
+                void import("./GuestPanel")
+                    .then(({ guestPanel }) => {
+                        if (!controller.signal.aborted)
+                            display(
+                                guestPanel({
+                                    canvas,
+                                    offer,
+                                    close,
+                                    signal: controller.signal,
+                                })
+                            );
+                    })
+                    .catch(() => {
+                        if (!controller.signal.aborted) close();
+                    });
+                return () => {
+                    controller.abort();
+                    display(null);
+                    host.frame.inert = previous;
+                    canvas.width = canvas.height = 0;
+                };
+            },
+        });
+}
+
+function attachWallet(host: Host, capability: Capability, signal: AbortSignal) {
+    let removed = false,
+        restored = false;
+    let release: (() => void) | undefined;
+    const detach = mountMomentPreview({
+        ...host,
+        busy: () => restored || host.busy(),
+        present(frame, offer, close) {
+            const canvas = document.createElement("canvas");
+            printTicket(canvas, frame, offer.score, offer.cans);
+            return showWallet(host, capability, canvas, offer, close);
+        },
+    });
+    // Restoring a print can only open the preview. Authorization, funding
+    // and publication all need new user gestures with the current identity.
+    if (
+        location.origin ===
+            "https://oncyber-git-dev-commerce-oncyber.vercel.app" &&
+        window.top === window &&
+        host.frame.isConnected &&
+        !host.busy()
+    ) {
+        const saved = takePrint(capability.account);
+        if (saved) {
+            restored = true;
+            const resume = host.pause();
+            let destroy: (() => void) | undefined;
+            const close = () => {
+                if (!restored) return;
+                restored = false;
+                clearTimeout(timer);
+                destroy?.();
+                resume();
+                host.frame.removeEventListener("load", close);
+                window.removeEventListener("pagehide", close);
+                if (!removed && host.frame.isConnected && !document.hidden)
+                    host.frame.focus({ preventScroll: true });
+            };
+            const timer = setTimeout(close, 540000);
+            release = close;
+            host.frame.addEventListener("load", close);
+            window.addEventListener("pagehide", close);
+            void decodePrint(saved.png)
+                .then((canvas) => {
+                    if (
+                        !restored ||
+                        signal.aborted ||
+                        removed ||
+                        !host.frame.isConnected
+                    )
+                        return close();
+                    destroy = showWallet(
+                        host,
+                        capability,
+                        canvas,
+                        saved.offer,
+                        close
+                    );
+                })
+                .catch(close);
+        }
+    }
+    return () => {
+        removed = true;
+        release?.();
+        detach();
+    };
+}
 
 export async function post<T>(body: unknown, signal: AbortSignal): Promise<T> {
     const response = await fetch("/api/commerce/moments", {
@@ -43,39 +187,5 @@ export async function prepareHost(account: string, signal: AbortSignal) {
         !["google", "wallet"].includes(capability.method)
     )
         return;
-    return (host: Parameters<typeof mountMomentPreview>[0]) =>
-        mountMomentPreview({
-            ...host,
-            present(frame, offer, close) {
-                const canvas = document.createElement("canvas");
-                printTicket(canvas, frame, offer.score, offer.cans);
-                const controller = new AbortController();
-                const container = document.createElement("div");
-                document.body.append(container);
-                const previous = host.frame.inert;
-                host.frame.inert = true;
-                let dispose: (() => void) | undefined;
-                void import("./sepolia/WalletPanel")
-                    .then(({ mountWallet }) => {
-                        if (!controller.signal.aborted)
-                            dispose = mountWallet(container, {
-                                capability,
-                                offer,
-                                canvas,
-                                close,
-                                signal: controller.signal,
-                            });
-                    })
-                    .catch(() => {
-                        if (!controller.signal.aborted) close();
-                    });
-                return () => {
-                    controller.abort();
-                    dispose?.();
-                    container.remove();
-                    host.frame.inert = previous;
-                    canvas.width = canvas.height = 0;
-                };
-            },
-        });
+    return (host: Host) => attachWallet(host, capability, signal);
 }

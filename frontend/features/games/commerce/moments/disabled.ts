@@ -4,6 +4,9 @@ import type { NextApiRequest, NextApiResponse } from "next";
 export async function prepareHost() {
     return undefined;
 }
+export function prepareGuest() {
+    return undefined;
+}
 export default function unavailable(
     _req: NextApiRequest,
     res: NextApiResponse

@@ -1,11 +1,13 @@
 # Luna Luna postcard preview
 
 On dev-commerce, finish a Schießbude round. Inspect the print in your
-avatar's hands, then press N or tap Collect. The Oncyber panel shows
-**Sepolia simulation**. Switch between Google and Linked wallet to try
-the two delivery paths with example addresses. Simulate mint changes only
-the panel. Save PNG downloads an image locally. Closing returns focus to
-the game. E drops the print and R plays again.
+avatar's hands, then press N. On the [dev-commerce preview](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987)
+the guest sidebar offers Google and Ethereum sign-in. After successful
+sign-in the same tab can restore the print for five minutes. Verify your
+Privy wallet to check the receiving address and test ETH balance. Eligible
+players can request a [starter top-up](./moments-sepolia.md). Publishing
+and minting each require a separate confirmation. Save PNG downloads an
+image locally. E drops the print and R plays again.
 
 The host owns the dialog and routing. The simulator never signs, prompts a wallet,
 uploads a photo, authorizes a spend or claims a token. Gallery scores are
@@ -18,10 +20,11 @@ Use `connectMoments()` from `@oncyber/game-runtime/moments` during game
 creation and call `dispose()` on teardown. The host advertises
 `moments-ready` (wire name `oncyber:game:moments-ready`) with mode `preview` after startup, and
 `off` on disconnect. Only show Collect while `available` is true.
-The game can use `printTicket` on a texture without a host. A configured [Sepolia deployment](./moments-sepolia.md) can advertise
-`sepolia` only after a verified Oncyber login and a successful preflight.
-This activates N · Mint instead of the simulation. Neither providing a
-Privy ID nor setting an app secret alone enables this mode.
+The game can use `printTicket` on a texture without a host. The configured
+[Sepolia deployment](./moments-sepolia.md) advertises `sepolia` for the guest
+sign-in panel and for verified accounts after preflight. This activates
+N · Mint. The flag conveys no authorization. Funding, publication and
+minting each require a verified session and separate user action.
 
 From a user gesture call `open({kind:"gallery",score,cans},capture)`.
 The SDK sends `moment` (wire name `oncyber:game:moment`) to the exact page origin with a

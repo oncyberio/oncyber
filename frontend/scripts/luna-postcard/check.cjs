@@ -32,6 +32,12 @@ async function check() {
     if (!cfg) throw Error();
     phase = "network";
     await chain(cfg).ready();
+    phase = "starter";
+    const { PrivyClient } = load("@privy-io/node");
+    await load("./starter.ts").verifyPool(
+        new PrivyClient({ appId: cfg.appId, appSecret: cfg.appSecret })
+    );
+    console.log("Sepolia starter wallet and spending policy verified");
     console.log(
         "Sepolia preflight verified contract, payees, issuer policy and price feed"
     );

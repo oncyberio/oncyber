@@ -1,5 +1,11 @@
 {
     "network": "sepolia",
+    "starter": {
+        "address": "0xE0F2702A2DDD3f051dE12c838F031D85eA1B266d",
+        "wallet": "hi1a0l4y8sjg0zhriclf5o06",
+        "policy": "go65vzbndgdj9dy3laxuw760",
+        "seed": "0xe04da833c9cc5179a9ab9c922faab5ab6a180abb10b083bdb349842446733156"
+    },
     "contract": "0x376e66fBFcA22A6276240d26310d9aF8efb10bf0",
     "issuer": "0xf817DB052cAfFD5a9C2D5Df6ea8B88e34aC183f4",
     "issuerId": "msjlgi2drvnqsq4fxj80lrst",
