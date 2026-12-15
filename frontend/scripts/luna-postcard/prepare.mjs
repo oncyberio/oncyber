@@ -86,7 +86,7 @@ if (
         process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
         process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
         process.env.VERCEL_GIT_COMMIT_MESSAGE?.trim() ===
-            "Provision one restricted Sepolia postcard issuer on dev-commerce" &&
+            "Deploy the approved zero-value Luna Sepolia contract once at nonce 49" &&
         Date.now() < Date.parse("2026-12-15T21:22:00Z")
-    ) await import("./issuer-once.mjs");
+    ) await import("./deploy-once.mjs");
 }
