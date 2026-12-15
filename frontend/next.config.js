@@ -21,6 +21,10 @@ const commercePostcard =
     process.env.VERCEL_ENV === "preview" &&
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce" &&
     fs.existsSync(path.join(postcardDir, "index.html"));
+// The optional wallet build is isolated from the ordinary commerce pilot.
+// These are public feature flags. No provider credentials enter Next's env map.
+const sepoliaPilot =
+    commercePostcard && process.env.MOMENTS_NETWORK === "sepolia";
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
 
 // Firebase config is env-only (see env.ts). Fail production builds early
@@ -157,6 +161,7 @@ const nextConfig = {
             (process.env.VERCEL_ENV === "preview" ? "1" : ""),
         // Luna Luna uses test tokens on this preview only. Local developers
         // can opt in without sharing the flag with other deployments.
+        NEXT_PUBLIC_MOMENT_TRIAL: sepoliaPilot ? "sepolia" : "",
         NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
         NEXT_PUBLIC_GAME_COMMERCE:
             process.env.VERCEL_ENV === "preview" &&
@@ -239,6 +244,17 @@ const nextConfig = {
         const threeBuild = path.dirname(require.resolve("three/webgpu"));
         config.resolve.alias = {
             ...config.resolve.alias,
+            // Keep Privy out of every build until the Sepolia pilot is enabled.
+            ...(!sepoliaPilot && {
+                "@features/games/commerce/moments/live$": path.join(
+                    __dirname,
+                    "features/games/commerce/moments/disabled.ts"
+                ),
+                "@features/games/commerce/moments/sepolia/endpoint$": path.join(
+                    __dirname,
+                    "features/games/commerce/moments/disabled.ts"
+                ),
+            }),
             "three/webgpu$": path.join(threeBuild, "three.webgpu.js"),
             "three/tsl$": path.join(threeBuild, "three.tsl.js"),
         };

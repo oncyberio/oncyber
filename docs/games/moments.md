@@ -7,7 +7,7 @@ the two delivery paths with example addresses. Simulate mint changes only
 the panel. Save PNG downloads an image locally. Closing returns focus to
 the game. E drops the print and R plays again.
 
-The host owns the dialog and routing. It never signs, prompts a wallet,
+The host owns the dialog and routing. The simulator never signs, prompts a wallet,
 uploads a photo, authorizes a spend or claims a token. Gallery scores are
 client-reported and are not evidence for a real mint. The existing Tempo
 checkout is separate.
@@ -18,8 +18,10 @@ Use `connectMoments()` from `@oncyber/game-runtime/moments` during game
 creation and call `dispose()` on teardown. The host advertises
 `moments-ready` (wire name `oncyber:game:moments-ready`) with mode `preview` after startup, and
 `off` on disconnect. Only show Collect while `available` is true.
-The game can use `printTicket` on a texture without a host. A future
-live capability is reserved. This host never advertises it.
+The game can use `printTicket` on a texture without a host. A configured [Sepolia deployment](./moments-sepolia.md) can advertise
+`sepolia` only after a verified Oncyber login and a successful preflight.
+This activates N · Mint instead of the simulation. Neither providing a
+Privy ID nor setting an app secret alone enables this mode.
 
 From a user gesture call `open({kind:"gallery",score,cans},capture)`.
 The SDK sends `moment` (wire name `oncyber:game:moment`) to the exact page origin with a

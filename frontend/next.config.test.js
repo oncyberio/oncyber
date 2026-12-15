@@ -2,7 +2,13 @@
 // The `analyze` script sets ANALYSE=true; the config must then add one static
 // bundle report per compiler and leave regular builds untouched.
 
-const variables = ["ANALYSE", "ANALYZE", "VERCEL_ENV", "VERCEL_GIT_COMMIT_REF"];
+const variables = [
+    "ANALYSE",
+    "ANALYZE",
+    "VERCEL_ENV",
+    "VERCEL_GIT_COMMIT_REF",
+    "MOMENTS_NETWORK",
+];
 const saved = Object.fromEntries(
     variables.map((name) => [name, process.env[name]])
 );
@@ -177,10 +183,26 @@ test.each([
             const config = loadConfig({
                 VERCEL_ENV: environment,
                 VERCEL_GIT_COMMIT_REF: branch,
+                MOMENTS_NETWORK: "sepolia",
             });
             expect(config.env.NEXT_PUBLIC_GAME_POSTCARD).toBe(
                 enabled ? "1" : ""
             );
+            expect(config.env.NEXT_PUBLIC_MOMENT_TRIAL).toBe(
+                enabled ? "sepolia" : ""
+            );
+            expect(config.env).not.toHaveProperty("PRIVY_APP_SECRET");
+            const aliases = compile(config, { isServer: true }).resolve.alias;
+            const endpoint =
+                aliases["@features/games/commerce/moments/sepolia/endpoint$"];
+            const wallet = aliases["@features/games/commerce/moments/live$"];
+            if (enabled) {
+                expect(endpoint).toBeUndefined();
+                expect(wallet).toBeUndefined();
+            } else {
+                expect(endpoint).toMatch(/disabled\.ts$/);
+                expect(wallet).toBe(endpoint);
+            }
             const rules = await config.rewrites();
             const preview = (rules.afterFiles || rules).find(
                 (r) => r.source === path + "/:asset*"

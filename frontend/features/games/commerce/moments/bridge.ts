@@ -31,6 +31,7 @@ export function readMoment(data: unknown) {
 type Host = {
     frame: HTMLIFrameElement;
     cover?: string;
+    present?: typeof showMoment;
     busy: () => boolean;
     pause: () => () => void;
 };
@@ -45,9 +46,18 @@ export function previewSite(origin: string) {
     );
 }
 
-export function mountMomentPreview({ frame, cover, busy, pause }: Host) {
+export function mountMomentPreview({
+    frame,
+    cover,
+    busy,
+    pause,
+    present,
+}: Host) {
     const allowed = () =>
-        previewSite(location.origin) &&
+        (present
+            ? location.origin ===
+              "https://oncyber-git-dev-commerce-oncyber.vercel.app"
+            : previewSite(location.origin)) &&
         isTrustedContentHostWindow() &&
         window.top === window;
     if (!allowed()) return () => {};
@@ -115,9 +125,14 @@ export function mountMomentPreview({ frame, cover, busy, pause }: Host) {
                     return close("failed");
                 received = true;
                 clearTimeout(timer);
-                timer = setTimeout(() => close(), 110000);
+                timer = setTimeout(() => close(), present ? 540000 : 110000);
                 resume = pause();
-                destroy = showMoment(data, offer, () => close(), cover);
+                destroy = (present ?? showMoment)(
+                    data,
+                    offer,
+                    () => close(),
+                    cover
+                );
             } catch {
                 close("failed");
             } finally {
@@ -128,7 +143,9 @@ export function mountMomentPreview({ frame, cover, busy, pause }: Host) {
     }
     const navigation = () => release?.();
     const visibility = () => {
-        if (document.hidden) navigation();
+        // A mobile wallet or Google sign-in may briefly background the tab.
+        // Keep the live dialog through that handoff. Never start a capture hidden.
+        if (document.hidden && !present) navigation();
     };
     window.addEventListener("message", receive);
     window.addEventListener("pagehide", navigation);
@@ -138,7 +155,7 @@ export function mountMomentPreview({ frame, cover, busy, pause }: Host) {
     frame.contentWindow?.postMessage(
         {
             type: GAME_MESSAGE_PREFIX + "moments-ready",
-            mode: "preview",
+            mode: present ? "sepolia" : "preview",
         },
         "*"
     );

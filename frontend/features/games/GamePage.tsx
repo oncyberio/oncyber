@@ -927,20 +927,43 @@ export default function GamePage({
         ? `/game-builds/${postcard.folder}/index.html`
         : gameFrame?.src ?? committedFrame(GAME).src;
     const collecting = hasPostcard && selling;
+    const mintAccount =
+        nodeEnv.MOMENT_TRIAL && isSignedIn ? accountId : undefined;
     useEffect(() => {
         if (!collecting || !frame.current) return;
         const source = frame.current;
         const generation = documentGeneration.current;
-        let disposed = false;
+        const controller = new AbortController();
         let detach: (() => void) | undefined;
         void import("./commerce/moments/bridge")
-            .then(({ mountMomentPreview }) => {
+            .then(async ({ mountMomentPreview, previewSite }) => {
                 if (
-                    !disposed &&
+                    controller.signal.aborted ||
+                    window.top !== window ||
+                    !previewSite(location.origin)
+                )
+                    return;
+                let attach = mountMomentPreview;
+                if (mintAccount) {
+                    try {
+                        const { prepareHost } = await import(
+                            "@features/games/commerce/moments/live"
+                        );
+                        attach =
+                            (await prepareHost(
+                                mintAccount,
+                                controller.signal
+                            )) ?? attach;
+                    } catch {
+                        // Unavailable or unverified visitors still get the labeled simulator.
+                    }
+                }
+                if (
+                    !controller.signal.aborted &&
                     source === frame.current &&
                     generation === documentGeneration.current
                 )
-                    detach = mountMomentPreview({
+                    detach = attach({
                         cover: game.thumbnail,
                         frame: source,
                         busy: () =>
@@ -953,10 +976,10 @@ export default function GamePage({
                 // An unavailable host feature must never stop the 3D print.
             });
         return () => {
-            disposed = true;
+            controller.abort();
             detach?.();
         };
-    }, [collecting, accountId, frameSrc, game.thumbnail]);
+    }, [collecting, accountId, mintAccount, frameSrc, game.thumbnail]);
 
     return (
         <main
