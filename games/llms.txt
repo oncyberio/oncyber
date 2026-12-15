@@ -197,6 +197,7 @@ before the page.
 | ----------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------- |
 | Arriving and leaving    | Land standing in the world from the lobby's last view; leave through one matched exit         | `@oncyber/game-runtime/departure` | `docs/games/departure.md`                         |
 | Avatars and animations  | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                   | `@oncyber/avatar-kit`             | `docs/games/avatar-kit.md`                        |
+| Commerce (park pilot)   | Quote an item in cents and wait for a confirmed order. The host manages test wallets.         | `@oncyber/game-runtime/commerce`  | `docs/games/commerce.md`                          |
 | First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls               | `@oncyber/game-runtime/page`      | `docs/games/keys-focus.md`                        |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
 | Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
