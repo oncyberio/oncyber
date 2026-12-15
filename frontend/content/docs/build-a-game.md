@@ -66,6 +66,9 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    the visitor can start playing and the final assets appear in place
    when the downloads resume. Keep the SDK's `connectPage` handshake so
    the game can still greet the page after a guest fallback.
+   For public release files, `releaseAsset(url, signal)` from
+   `@oncyber/game-runtime/release-assets` can reuse the page’s HTTP cache.
+   Fall back to the original loader on `null` (see `docs/games/contract.md`).
 3. **Publish.** `npx oncyber login` prints one link and waits for the
    person to click Authorize. Always give them that link: it works on
    any device and for a day. In the cloud (no browser of the person's
@@ -91,6 +94,11 @@ Every detail of these steps (the sign-in with no browser or no person,
 
 ## Walking experiences
 
+-   For a shared world, set `"format": "world"` and describe what visitors
+    share in `party.shared`. Send poses with `bridge.pose` and pass incoming
+    peers to `kit.setPeers` even when visiting alone. Keep each remote
+    stand-in and name tag visible until the avatar loads. Before publishing,
+    test with two independent visitors and block one avatar download.
 -   Start in third person. Use `playerView` and bind Q to switch the
     view. A seat may start in first person. Preserve the walking choice
     when dismounting. See `docs/games/experience.md`.
@@ -195,9 +203,11 @@ before the page.
 | ----------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------- |
 | Arriving and leaving    | Land standing in the world from the lobby's last view; leave through one matched exit         | `@oncyber/game-runtime/departure` | `docs/games/departure.md`                         |
 | Avatars and animations  | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                   | `@oncyber/avatar-kit`             | `docs/games/avatar-kit.md`                        |
+| First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls                 | `@oncyber/game-runtime/page`      | `docs/games/keys-focus.md`                        |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
 | Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
 | Physics                 | Things that fall, roll and stack, the same in every browser; never an engine of your own      | `@oncyber/kit-physics`            | `docs/games/physics.md`                           |
+| Talking to a character  | Offer a nearby approved character to the page and animate the acting cues it sends back       | `@oncyber/game-runtime/townsfolk` | `docs/games/voice-chat.md`                        |
 | Voice and chat          | They already work with no code; optionally place voices in space and show who talks           | `@oncyber/game-runtime/voice`     | `docs/games/voice-chat.md`                        |
 | Camera and microphone   | A visitor's face, camera or microphone, asked through the page (not yet for a published game) | `@oncyber/game-runtime/media`     | `docs/games/media.md`                             |
 | Live editing            | Keep state across a live swap                                                                 | `@oncyber/game-runtime/live`      | `docs/games/live.md`                              |
