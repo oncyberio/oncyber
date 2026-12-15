@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { CheckoutPanel } from "../../../../frontend/features/games/commerce/CheckoutPanel";
 import { checkout } from "../../../../frontend/features/games/commerce/checkout";
 import { showMoment } from "../../../../frontend/features/games/commerce/moments/panel";
-import manifest from "./demo-store.json";
+import manifest from "../../../../frontend/features/games/commerce/lemonade.json";
 
 const gate = "/game-builds/luna-luna-1987/gate.webp";
 const root = createRoot(document.getElementById("panel")!);

@@ -45,11 +45,13 @@ for (const name of ["canRound", "galleryReader", "galleryScores"]) {
     const file = "tests/" + name + ".test.ts";
     await copyFile(join(process.argv[4] ?? input, file), join(output, file));
 }
-const patch = fileURLToPath(new URL("./luna-luna.patch", import.meta.url));
-execFileSync("git", ["apply", "--no-index", patch], {
-    cwd: output,
-    stdio: "inherit",
-});
+for (const name of ["luna-luna.patch", "bottle.patch"]) {
+    const patch = fileURLToPath(new URL("./" + name, import.meta.url));
+    execFileSync("git", ["apply", "--no-index", patch], {
+        cwd: output,
+        stdio: "inherit",
+    });
+}
 await includeRuntime(join(output, "oncyber"));
 for (const dir of ["node_modules", "oncyber/node_modules"]) {
     await mkdir(join(output, dir));

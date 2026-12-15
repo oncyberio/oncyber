@@ -1,12 +1,5 @@
-import {
-    useEffect,
-    useRef,
-    useState,
-    type MouseEvent,
-    type RefObject,
-} from "react";
-import { createPortal } from "react-dom";
-import { GameControl } from "../interface/gameControls";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import styled from "styled-components";
 import dynamic from "next/dynamic";
 import { isTrustedContentHostWindow } from "@features/content-host/security";
 import { fromFrame } from "../../frame/frameOrigin";
@@ -24,39 +17,65 @@ import {
     type Storefront,
 } from "../../../../games/runtime/src/storefront";
 
-const SignIn = dynamic(() => import("@ui/components/ConnectWallet"), {
+const SignIn = dynamic(() => import("./CommerceSignIn"), {
     ssr: false,
+    loading: ({ error }) => (
+        <p role="status">
+            {error
+                ? "Couldn’t load sign-in. Close and try again."
+                : "Loading sign-in…"}
+        </p>
+    ),
 });
+
+const Receipt = styled.div`
+    position: fixed;
+    pointer-events: none;
+    z-index: 15;
+    top: max(18px, calc(env(safe-area-inset-top) + 8px));
+    right: max(16px, env(safe-area-inset-right));
+    border-radius: 999px;
+    background: rgba(22, 22, 22, 0.95);
+    color: white;
+    border: 1px solid rgba(255, 255, 255, 0.19);
+    box-shadow: 0 4px 16px #0002;
+    padding: 12px 18px;
+    font: 500 15px/1.3 var(--oc-font, sans-serif);
+`;
 
 export function WorldCheckout({
     frame,
     title,
     cover,
     shop,
-    signedIn,
-    offer,
+    account,
 }: {
     frame: RefObject<HTMLIFrameElement>;
     title: string;
     cover: string;
     shop: Storefront;
-    signedIn: boolean;
-    /** For pre-SDK worlds, accept purchases only through the host's button. */
-    offer?: { product: string; anchor: HTMLElement | null };
+    account?: string | null;
 }) {
     const [view, setView] = useState<CheckoutView>({ open: false });
-    const [login, setLogin] = useState(false);
+    const [receipt, setReceipt] = useState("");
     const visit = useRef<Checkout>();
-    const hostOnly = !!offer;
-    const [purchases, setPurchases] = useState(0);
+    const owner = useRef(account);
+    const restart = useRef<() => void>();
+    // Signing in completes the same pending order. Signing out or switching
+    // accounts retires the previous wallet and any unused spending authority.
+    useEffect(() => {
+        if (owner.current && owner.current !== account) restart.current?.();
+        owner.current = account;
+    }, [account]);
     useEffect(() => {
         const game = frame.current;
         const active = () => !document.hidden && isTrustedContentHostWindow();
+        let timer: ReturnType<typeof setTimeout>;
         const start = () => {
             visit.current?.dispose();
             setView({ open: false });
-            setPurchases(0);
-            setLogin(false);
+            clearTimeout(timer);
+            setReceipt("");
             visit.current = checkout(
                 shop,
                 setView,
@@ -65,6 +84,7 @@ export function WorldCheckout({
                 active
             );
         };
+        restart.current = start;
         start();
         const receive = (event: MessageEvent) => {
             if (
@@ -79,7 +99,19 @@ export function WorldCheckout({
                 port.close();
                 return;
             }
+            const current = visit.current;
             const reply = (result: string) => {
+                if (
+                    result === "paid" &&
+                    current === visit.current &&
+                    game.isConnected
+                ) {
+                    clearTimeout(timer);
+                    setReceipt(
+                        "You spent " + priceLabel(shop.products[product].cents)
+                    );
+                    timer = setTimeout(() => setReceipt(""), 2800);
+                }
                 port.postMessage({
                     type: GAME_MESSAGE_PREFIX + "purchase-result",
                     request,
@@ -92,7 +124,6 @@ export function WorldCheckout({
             // An opaque game can't prove which key was pressed. Require a
             // recent gesture in the foreground and explicit per-visit consent.
             if (
-                hostOnly ||
                 !isPurchaseMessage(event.data) ||
                 gamePauseHeld() ||
                 document.activeElement !== game ||
@@ -105,7 +136,6 @@ export function WorldCheckout({
                 request,
                 pending: true,
             });
-            const current = visit.current;
             port.onmessage = ({ data }) => {
                 if (data?.request === request && data.cancel === true)
                     current.cancel(request);
@@ -130,29 +160,23 @@ export function WorldCheckout({
         return () => {
             game.removeEventListener("load", start);
             window.removeEventListener("message", receive);
+            clearTimeout(timer);
+            restart.current = undefined;
             visit.current.dispose();
+            visit.current = undefined;
         };
-    }, [frame, shop, hostOnly]);
+    }, [frame, shop]);
+    const direct = !view.open && !!(view.product && view.progress);
     useEffect(() => {
-        if (!view.open && !login) return;
-        document.exitPointerLock?.();
+        if (!view.open && !direct) return;
+        if (view.open) document.exitPointerLock?.();
         const release = holdGamePause();
         return () => {
             release();
-            if (!gamePauseHeld()) frame.current?.focus();
+            if (!gamePauseHeld() && view.open) frame.current?.focus();
         };
-    }, [view.open, login, frame]);
+    }, [view.open, direct, frame]);
 
-    if (login)
-        return (
-            <SignIn
-                open
-                toggle={() => setLogin(false)}
-                noShowClose={false}
-                fullScreenMobile={false}
-                skipRedirectToAccount
-            />
-        );
     if (view.open)
         return (
             <CheckoutPanel
@@ -161,52 +185,19 @@ export function WorldCheckout({
                 cover={cover}
                 shop={shop}
                 visit={visit.current}
-                signIn={
-                    signedIn
-                        ? undefined
-                        : () => {
-                              visit.current.close();
-                              setLogin(true);
-                          }
-                }
+                signIn={account ? undefined : <SignIn />}
             />
         );
-    const item = offer && shop.products[offer.product];
-    function buy(event: MouseEvent<HTMLButtonElement>) {
-        if (!event.isTrusted || gamePauseHeld() || !offer?.anchor?.isConnected)
-            return;
-        visit.current?.request(
-            {
-                request: crypto.randomUUID(),
-                product: offer.product,
-                reply(result) {
-                    if (result !== "paid") return;
-                    setPurchases((count) => count + 1);
-                    if (!gamePauseHeld()) frame.current?.focus();
-                },
-            },
-            item.cents
-        );
-    }
-    const receipt = purchases
-        ? `${purchases} ${purchases === 1 ? "bottle" : "bottles"} · `
-        : "";
     const balance = view.funds?.unexpectedApproval
         ? "Purchases blocked"
-        : receipt + priceLabel(view.funds?.remaining ?? 0) + " left";
+        : priceLabel(view.funds?.remaining ?? 0) + " left";
     return (
         <>
-            {item &&
-                offer.anchor &&
-                createPortal(
-                    <GameControl
-                        disabled={!!view.progress || !!view.stopped}
-                        onClick={buy}
-                    >
-                        {item.name} · {priceLabel(item.cents)}
-                    </GameControl>,
-                    offer.anchor
-                )}
+            {receipt && (
+                <Receipt role="status" aria-live="polite">
+                    {receipt}
+                </Receipt>
+            )}
             {view.wallet && (
                 <TabButton
                     aria-live="polite"

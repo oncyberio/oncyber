@@ -17,7 +17,65 @@ export const Panel = styled.dialog`
     font-variant-numeric: tabular-nums;
     > aside {
         grid-template-rows: auto minmax(0, 1fr) auto;
-        filter: grayscale(1);
+    }
+    &[data-guest] {
+        background: rgb(0 0 0 / 38%);
+        z-index: 1000;
+    }
+    .signin {
+        --provider-buttons-border-color: var(--oc-line-strong);
+        --provider-buttons-font-color: var(--oc-ink);
+        --provider-buttons-font-hover-color: var(--oc-panel);
+    }
+    .signin button > span {
+        font-family: inherit;
+        text-transform: none;
+    }
+    .signin h3 {
+        margin-bottom: 14px;
+    }
+    .signin button {
+        width: 100%;
+    }
+    .signin button:disabled {
+        opacity: 0.6;
+    }
+    .signin .primary {
+        display: block;
+        min-height: 46px;
+        border-radius: 999px;
+        background: var(--oc-ink);
+        color: var(--oc-panel);
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+        border: none;
+        margin-bottom: 10px;
+    }
+    .signin p:not(:empty) {
+        margin-top: 12px;
+    }
+    .preview {
+        display: grid;
+        place-items: center;
+        width: 100%;
+        aspect-ratio: 16/9;
+        max-height: clamp(82px, 24dvh, 192px);
+        background: radial-gradient(
+            ellipse at 42% 30%,
+            #f8f3cf 0%,
+            #e9e4ba 42%,
+            #b5af82 110%
+        );
+        overflow: hidden;
+        border-radius: var(--oc-radius-inset);
+    }
+    .preview img {
+        width: 100%;
+        min-height: 0;
+        height: 100%;
+        object-fit: contain;
+        filter: drop-shadow(0 8px 7px #2a241b40);
     }
     &:focus-visible {
         outline: none;
@@ -99,16 +157,6 @@ export const Panel = styled.dialog`
     }
     .purchase > div {
         min-width: 0;
-    }
-    .purchase img {
-        width: 38%;
-        flex-shrink: 0;
-        aspect-ratio: 1;
-        filter: drop-shadow(
-            0 8px 8px color-mix(in srgb, ${base.color.black} 32%, transparent)
-        );
-        object-fit: cover;
-        border-radius: ${base.radius.card}px;
     }
     .amount {
         font-size: 44px;
@@ -363,8 +411,8 @@ export const Panel = styled.dialog`
         .body {
             gap: 12px;
         }
-        .purchase img {
-            width: 28%;
+        .preview {
+            max-height: 16dvh;
         }
         .amount {
             font-size: 32px;
@@ -383,19 +431,6 @@ export const Panel = styled.dialog`
         }
     }
     @media (max-height: 520px) {
-        .purchase > div {
-            display: grid;
-            grid-template-columns: auto minmax(0, 1fr);
-            column-gap: 12px;
-            align-items: center;
-        }
-        .amount {
-            grid-row: span 2;
-            margin: 0;
-        }
-        .purchase img {
-            width: 48px;
-        }
         .scale label {
             padding: 30px 0 6px;
         }
@@ -411,7 +446,6 @@ export const Panel = styled.dialog`
     }
     @media (forced-colors: active) {
         > aside {
-            filter: none;
             border-color: CanvasText;
         }
         .scale input:checked {

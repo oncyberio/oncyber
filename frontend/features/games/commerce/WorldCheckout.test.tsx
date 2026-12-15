@@ -1,0 +1,194 @@
+/** @jest-environment jsdom */
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { randomUUID } from "crypto";
+import { WorldCheckout } from "./WorldCheckout";
+import { openWorldWallet } from "./tempo";
+import { gamePauseHeld } from "../contract/gamePause";
+import stand from "./lemonade.json";
+
+jest.mock("./tempo", () => ({ openWorldWallet: jest.fn() }));
+jest.mock("next/dynamic", () => () => require("./CommerceSignIn").default);
+const mockGoogle = jest.fn();
+jest.mock("@components/modals/SignupProvider/ProviderButtonsWrapper", () => ({
+    ProviderButtonsWrapper: ({ children }) =>
+        require("react").cloneElement(children, {
+            authWeb2AfterConnect: mockGoogle,
+        }),
+}));
+jest.mock("@ui/components/WalletButtons", () => ({
+    WalletButtons: () => <button>MetaMask</button>,
+}));
+
+test("one foreground E stays pending through sign-in, buys on approval, then buys directly only after confirmation", async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const dialog = HTMLDialogElement.prototype;
+    const { showModal, show, close } = dialog;
+    dialog.show = dialog.showModal = function () {
+        this.open = true;
+    };
+    dialog.close = function () {
+        this.open = false;
+    };
+    const frame = { current: document.createElement("iframe") };
+    const container = document.createElement("div");
+    document.body.append(frame.current, container);
+    const root = createRoot(container);
+    const activation = { isActive: true };
+    const prior = Object.getOwnPropertyDescriptor(navigator, "userActivation");
+    Object.defineProperty(navigator, "userActivation", {
+        configurable: true,
+        value: activation,
+    });
+    const now = jest.spyOn(Date, "now").mockReturnValue(20000);
+    let left = 0;
+    let receipt: () => void;
+    const funds = async () => ({ balance: 100, remaining: left });
+    const wallet = {
+        address: "alice",
+        external: false,
+        spender: "this-visit",
+        read: funds,
+        dispose: jest.fn(),
+        fund: jest.fn(funds),
+        allow: jest.fn(async (cents) => {
+            left = cents;
+            return funds();
+        }),
+        charge: jest.fn(
+            () =>
+                new Promise<void>((resolve) => {
+                    receipt = () => {
+                        left -= 2;
+                        resolve();
+                    };
+                })
+        ),
+    };
+    (openWorldWallet as jest.Mock).mockResolvedValue(wallet);
+    const mount = (account?: string) =>
+        act(() => {
+            root.render(
+                <WorldCheckout
+                    title="Luna Luna"
+                    cover="/game-media/lemonade.webp"
+                    frame={frame}
+                    shop={stand.commerce}
+                    account={account}
+                />
+            );
+        });
+    const button = (name: string) =>
+        Array.from(container.querySelectorAll("button")).find(
+            (b) => b.textContent === name
+        )!;
+    const press = async (cents = 2) => {
+        const port = { postMessage: jest.fn(), close: jest.fn() };
+        const request = randomUUID();
+        const data = {
+            type: "oncyber:game:purchase",
+            product: "lemonade",
+            request,
+            cents,
+        };
+        await act(async () => {
+            window.dispatchEvent(
+                new MessageEvent("message", {
+                    origin: "null",
+                    source: frame.current.contentWindow,
+                    data,
+                    ports: [port as any],
+                })
+            );
+        });
+        return {
+            request,
+            replies: () => port.postMessage.mock.calls.map(([msg]) => msg),
+        };
+    };
+    const text = () => container.textContent;
+    try {
+        mount();
+        frame.current.focus();
+        activation.isActive = false;
+        expect((await press()).replies().at(-1)).toMatchObject({
+            bought: false,
+        });
+        activation.isActive = true;
+        expect((await press(1)).replies().at(-1)).toMatchObject({
+            bought: false,
+        });
+        const first = await press();
+        expect(gamePauseHeld()).toBe(true);
+        expect(first.replies()).toHaveLength(1);
+        expect(text()).toContain("MetaMask");
+        expect(text()).not.toContain("Spending limit");
+        expect(
+            container.querySelector(".preview img")?.getAttribute("src")
+        ).toBe("/game-media/lemonade.webp");
+        expect(container.querySelector(".purchase .amount").textContent).toBe(
+            "2¢"
+        );
+        act(() => button("Continue with Google").click());
+        expect(mockGoogle).toHaveBeenCalledWith("google");
+        mount("one");
+        expect(text()).toContain("Spending limit");
+        expect(text()).not.toContain("Continue with Google");
+        expect(openWorldWallet).not.toHaveBeenCalled();
+        await act(async () => {
+            button("Allow 10¢ and buy for 2¢").click();
+        });
+        expect(wallet.fund).toHaveBeenCalledTimes(1);
+        expect(wallet.allow).toHaveBeenCalledWith(10);
+        expect(wallet.charge).toHaveBeenCalledWith("lemonade", first.request);
+        expect(first.replies().every((r) => r.pending === true)).toBe(true);
+        expect(text()).not.toContain("You spent");
+        await act(async () => receipt());
+        expect(first.replies().at(-1)).toMatchObject({
+            bought: true,
+            order: first.request,
+        });
+        expect(gamePauseHeld()).toBe(false);
+        expect(text()).toContain("You spent 2¢");
+        expect(text()).toContain("8¢ left");
+        expect(document.activeElement).toBe(frame.current);
+        now.mockReturnValue(24000);
+        const direct = await press();
+        expect(container.querySelector("dialog")).toBeNull();
+        expect(wallet.charge).toHaveBeenCalledTimes(2);
+        expect(wallet.allow).toHaveBeenCalledTimes(1);
+        expect(direct.replies().every((r) => r.pending)).toBe(true);
+        expect((await press()).replies().at(-1)).toMatchObject({
+            bought: false,
+        });
+        await act(async () => receipt());
+        expect(direct.replies().at(-1)).toMatchObject({
+            bought: true,
+            order: direct.request,
+        });
+        expect(text()).toContain("6¢ left");
+        mount("two");
+        expect(wallet.dispose).toHaveBeenCalledTimes(1);
+        expect(text()).not.toContain("left");
+        now.mockReturnValue(28000);
+        const cancelled = await press();
+        act(() =>
+            container
+                .querySelector<HTMLButtonElement>('[aria-label="Close"]')
+                .click()
+        );
+        expect(cancelled.replies().at(-1)).toMatchObject({
+            bought: false,
+            reason: "cancelled",
+        });
+        expect(wallet.charge).toHaveBeenCalledTimes(2);
+    } finally {
+        act(() => root.unmount());
+        now.mockRestore();
+        frame.current.remove();
+        container.remove();
+        Object.assign(dialog, { showModal, show, close });
+        if (prior) Object.defineProperty(navigator, "userActivation", prior);
+        else Reflect.deleteProperty(navigator, "userActivation");
+    }
+});

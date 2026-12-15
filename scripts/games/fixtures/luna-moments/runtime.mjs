@@ -13,6 +13,8 @@ export async function includeRuntime(game) {
     for (const name of [
         "contract",
         "roster",
+        "commerce",
+        "storefront",
         "moments",
         "momentPrint",
         "pageOrigin",
@@ -25,11 +27,18 @@ export async function includeRuntime(game) {
             join(folder, name + ".ts")
         );
     }
+    await copyFile(
+        new URL(
+            "../../../../frontend/features/games/commerce/lemonade.json",
+            import.meta.url
+        ),
+        join(folder, "lemonade.json")
+    );
     await writeFile(
         config,
         source.replace(
             marker,
-            "resolve: { alias: { '@oncyber/game-runtime/moments': fileURLToPath(new URL('./moment-runtime/moments.ts', import.meta.url)) }, dedupe:"
+            "resolve: { alias: { '@oncyber/game-runtime/commerce': fileURLToPath(new URL('./moment-runtime/commerce.ts', import.meta.url)), '@oncyber/game-runtime/moments': fileURLToPath(new URL('./moment-runtime/moments.ts', import.meta.url)) }, dedupe:"
         )
     );
 }

@@ -99,6 +99,33 @@ test("only a wallet choice creates a wallet, five bottles consume one allowance"
     session.dispose();
 });
 
+test("cancel during initial funding blocks the approval and first purchase", async () => {
+    const { session, wallet, ask } = visit();
+    const id = randomUUID();
+    const reply = ask(id);
+    const buying = session.approve(10);
+    session.cancel(id);
+    await buying;
+    expect(reply).toHaveBeenCalledWith("cancelled");
+    expect(wallet.allow).not.toHaveBeenCalled();
+    expect(wallet.charge).not.toHaveBeenCalled();
+    session.dispose();
+});
+
+test("failed first funding never approves or charges, even on a double click", async () => {
+    const { session, wallet, ask, view } = visit();
+    ask();
+    wallet.fund.mockRejectedValueOnce(new Error("offline"));
+    const first = session.approve(10);
+    await session.approve(10);
+    await first;
+    expect(wallet.fund).toHaveBeenCalledTimes(1);
+    expect(wallet.allow).not.toHaveBeenCalled();
+    expect(wallet.charge).not.toHaveBeenCalled();
+    expect(view().error).toBeTruthy();
+    session.dispose();
+});
+
 test("rejects price changes, unknown items, repeats and inactive visits", () => {
     const { session, ask, hide, connect } = visit();
     const id = randomUUID();
@@ -195,6 +222,7 @@ test("an oversized approval blocks the first order and refresh cannot reopen spe
     const { session, wallet, ask, view } = visit();
     const reply = ask();
     await session.connect(true);
+    await session.fund();
     const unsafe = { balance: 100, remaining: 0, unexpectedApproval: true };
     wallet.allow.mockResolvedValueOnce(unsafe);
     wallet.read.mockResolvedValue(unsafe);

@@ -1,47 +1,11 @@
 import React, { useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { UserContext } from "@components/context/UserContext";
-import {
-    ProviderButtonsWrapper,
-    type ProviderButtonsReturnProps,
-} from "@components/modals/SignupProvider/ProviderButtonsWrapper";
-import { WalletButtons } from "@ui/components/WalletButtons";
+import CommerceSignIn from "../CommerceSignIn";
 import { css } from "./panel";
 import { keepPrint } from "./handoff";
 import type { Offer } from "./sepolia/postcard";
 
-function Options({
-    authWeb2AfterConnect,
-    web2Loading,
-    shouldDisableButtons,
-    isConnecting,
-    onConnectClick,
-    error,
-    signInFailure,
-}: Partial<ProviderButtonsReturnProps>) {
-    const busy = !!(web2Loading || shouldDisableButtons);
-    return (
-        <>
-            <div className="actions">
-                <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => void authWeb2AfterConnect?.("google")}
-                >
-                    {web2Loading ? "Signing in…" : "Continue with Google"}
-                </button>
-            </div>
-            <WalletButtons
-                filter={(item) => item.onlyEthereum === true}
-                isDarkTheme
-                shouldDisableButtons={busy}
-                isConnecting={isConnecting ?? {}}
-                onConnectClick={(key) => void onConnectClick?.(key)}
-            />
-            <p role="status">{signInFailure?.message || error}</p>
-        </>
-    );
-}
 type Props = {
     canvas: HTMLCanvasElement;
     offer: Offer;
@@ -97,16 +61,13 @@ function GuestPanel({ canvas, offer, close, signal }: Props) {
                 </section>
                 <section className="signin">
                     <h3>Sign in to Oncyber</h3>
-                    <ProviderButtonsWrapper
-                        isDarkTheme
-                        authCallback={({ account }) => {
+                    <CommerceSignIn
+                        onAccount={(account) => {
                             if (signal.aborted) return;
                             keepPrint(account, canvas, offer);
                             if (isAnonymous) location.reload();
                         }}
-                    >
-                        <Options />
-                    </ProviderButtonsWrapper>
+                    />
                     <p>
                         Use Google to create a Privy wallet or sign in with
                         Ethereum. You can request test ETH while spots last.

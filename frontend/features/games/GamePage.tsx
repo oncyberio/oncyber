@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { nodeEnv } from "@env";
+import stand from "./commerce/lemonade.json";
 import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
 import {
@@ -120,13 +121,6 @@ function readPose(value: any): GamePose | null {
         return null;
     return { ...pose, a: Math.max(0, Math.min(31, Math.round(pose.a))) };
 }
-
-// The published park predates SDK purchases. Pin this pilot's quote and
-// testnet sink here so no character-near message can supply payment terms.
-const parkShop = {
-    recipient: "0x000000000000000000000000000000000000dead",
-    products: { lemonade: { name: "Cold lemonade", cents: 2 } },
-};
 
 /**
  * A game from public/game-builds/<id> in a sandboxed frame. The page owns identity,
@@ -873,13 +867,8 @@ export default function GamePage({
         park &&
         !liveStatus &&
         gameFrame?.source === "hosted";
-    const [counter, setCounter] = useState<HTMLDivElement | null>(null);
     const staff = useWorkerTalk({
         active: park,
-        counterRef:
-            selling && !chatOpen && !media.prompting && !results.card
-                ? setCounter
-                : undefined,
         account: accountId || undefined,
         name: identity?.name,
         avatar: identity?.pfp,
@@ -1034,19 +1023,14 @@ export default function GamePage({
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
             {collecting && !mintAccount && guestPrint}
-            {selling && (
+            {collecting && (
                 <WorldCheckout
-                    key={JSON.stringify([
-                        GAME,
-                        isSignedIn && accountId,
-                        frameSrc,
-                    ])}
+                    key={JSON.stringify([GAME, frameSrc])}
                     title={gameName}
                     cover="/game-media/lemonade.webp"
-                    shop={parkShop}
+                    shop={stand.commerce}
                     frame={frame}
-                    signedIn={isSignedIn && !!accountId}
-                    offer={{ product: "lemonade", anchor: counter }}
+                    account={isSignedIn ? accountId : undefined}
                 />
             )}
             {departure.offer}

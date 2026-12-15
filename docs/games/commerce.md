@@ -8,37 +8,35 @@ default. Test tokens have no cash value.
 ## Visit the Luna Luna pilot
 
 Open [Luna Luna on dev-commerce](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987)
-and sign in. Face a lemonade seller and select **Cold lemonade · 2¢**.
-This preview places the offer beside the seller's name. The current park
-release handles its own **E** action separately. The host counts test
-purchases for the visit. Buying here does not give the avatar a bottle.
-Only a trusted press on the offer can start an order. Proximity, chat,
-the avatar holding a bottle and requests from this release cannot spend.
+and approach a lemonade stand. Press **E · Open a bottle · 2¢** or tap
+the same action. There is one order per press. Other park builds keep
+their original bottle behavior.
 
-1. Choose **Fund a test wallet**. The host creates a disposable wallet
-   when you select this option. Alternatively, connect a browser wallet
-   to the testnet and use **+** to get test tokens. The faucet and RPC
-   require access to `https://rpc.moderato.tempo.xyz`.
-2. Choose **Allow 10¢ and buy for 2¢**. The first order leaves 8¢. Each
-   additional press costs 2¢ without another approval until the limit is
-   spent. For an external wallet, verify the amount (0.10 AlphaUSD) and
-   spender address in **Payment details** before approving.
-3. Use **Manage** to check or revoke the allowance. A new visit, account
-   change or frame reload starts with a fresh limit of zero.
+1. Guests see the item, price and Google or Ethereum sign-in in the
+   sidebar. Signing in preserves the waiting order. It costs nothing.
+2. Pick a visit limit. **Allow 10¢ and buy for 2¢** funds a disposable
+   test wallet, sets the limit and buys the first drink. Pick **2¢**
+   for just one. Alternatively, connect an external wallet, check the
+   amount and spender in **Payment details** and approve in the wallet.
+   The pilot uses the Moderato RPC and its test faucet.
+3. After a verified transfer the avatar opens the bottle and Oncyber
+   shows **You spent 2¢**. Once the sip ends, each new E press purchases
+   directly while at least 2¢ remains. **Manage** shows the remaining
+   limit and lets you revoke it. Switching accounts, leaving or reloading
+   the frame discards the session key.
 
-The preview build turns checkout on only for the `dev-commerce` branch.
-On a local development server set `NEXT_PUBLIC_GAME_COMMERCE=moderato`.
-Only a hosted park release is eligible. A draft or a `?dev=` frame is not.
+## Connecting the bottle control
 
-## Connecting the park's own bottle control
+The preview uses the pinned release overlay in
+`scripts/games/fixtures/luna-moments/bottle.patch`. Both the page and
+the isolated frame build read the commerce block from
+`frontend/features/games/commerce/lemonade.json`. The page requires the
+matching hosted release and preview feature flags. Only the dev-commerce
+branch URL activates paid drinks in the overlay. A different release or
+a draft gets no checkout.
 
-When updating the park source, use the branch's
-`@oncyber/game-runtime/commerce` entry. The host must also switch
-`WorldCheckout` from its temporary `offer` prop to SDK orders and
-keep the approved storefront in sync with the release. Declaring products
-alone does not enable checkout for any other game.
-
-Add this declaration to the park's `game.json`. It uses a test token sink.
+For a standalone SDK integration, declare the same products in
+`game.json`. This example pays a test token sink.
 The host controls prices and the recipient.
 
 ```json

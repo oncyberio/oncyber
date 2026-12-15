@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import Icon from "@features/landing-carousel/components/Icon";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
@@ -66,9 +66,10 @@ function SpendingLimit({
             <p aria-live="polite" className="remainder">
                 {after ? (
                     <>
-                        <b>{priceLabel(cents)} now</b>, then up to{" "}
-                        <strong>{priceLabel(after)}</strong> in automatic
-                        purchases here. Revoke anytime in Manage.
+                        <b>{priceLabel(cents)} now</b>. Press E again to spend
+                        another {priceLabel(cents)} per bottle, up to{" "}
+                        <strong>{priceLabel(after)}</strong> more. Revoke
+                        anytime in Manage.
                     </>
                 ) : (
                     <>
@@ -132,7 +133,7 @@ export function CheckoutPanel({
     title: string;
     cover: string;
     visit: Checkout;
-    signIn?: () => void;
+    signIn?: ReactNode;
 }) {
     const { wallet, progress, funds } = view;
     const item = view.product && shop.products[view.product];
@@ -140,6 +141,7 @@ export function CheckoutPanel({
     const [details, setDetails] = useState(false);
     const dialog = useRef<HTMLDialogElement>(null);
     const navigation = useRef<HTMLButtonElement>(null);
+    const guest = !!signIn;
     const navigating = useRef(false);
     const toggleDetails = () => {
         navigating.current = true;
@@ -147,17 +149,20 @@ export function CheckoutPanel({
     };
     useEffect(() => {
         const el = dialog.current;
-        el.showModal();
+        // Wallet sign-in may open its own portaled dialog. Keep those
+        // controls reachable until this becomes a payment approval.
+        if (guest) el.show();
+        else el.showModal();
         el.focus();
         return () => el.close();
-    }, []);
+    }, [guest]);
     useEffect(() => {
         if (navigating.current) navigation.current?.focus();
     }, [details]);
     const blocked = funds?.unexpectedApproval || view.stopped;
     const revoke = !!funds?.remaining || funds?.unexpectedApproval;
     const covered = item && !blocked && funds?.remaining >= item.cents;
-    const choosing = item && !blocked && !revoke;
+    const choosing = !guest && item && !blocked && !revoke;
     const low = funds && funds.balance < (covered ? item?.cents : limit);
     const price = item && priceLabel(item.cents);
 
@@ -195,30 +200,7 @@ export function CheckoutPanel({
     );
 
     function actions() {
-        if (signIn)
-            return (
-                <ActionButton $variant="white" onClick={signIn}>
-                    Sign in to Oncyber
-                </ActionButton>
-            );
-        if (!wallet)
-            return (
-                <>
-                    <ActionButton
-                        $variant="white"
-                        disabled={!!progress}
-                        onClick={() => visit.connect(false)}
-                    >
-                        Fund a test wallet
-                    </ActionButton>
-                    <ActionButton
-                        disabled={!!progress}
-                        onClick={() => visit.connect(true)}
-                    >
-                        Connect external wallet
-                    </ActionButton>
-                </>
-            );
+        if (guest) return null;
         if (!choosing && !covered)
             return (
                 <ActionButton
@@ -241,7 +223,7 @@ export function CheckoutPanel({
             );
         return (
             <>
-                {choosing && wallet.external && funds && (
+                {choosing && wallet?.external && funds && (
                     <p className="verify">
                         Approve exactly{" "}
                         <b>{(limit / 100).toFixed(2)} AlphaUSD</b> for{" "}
@@ -250,7 +232,7 @@ export function CheckoutPanel({
                 )}
                 <ActionButton
                     $variant="white"
-                    disabled={!!progress || !funds}
+                    disabled={!!progress || (!!wallet && !funds)}
                     onClick={
                         covered ? visit.resume : () => visit.approve(limit)
                     }
@@ -280,7 +262,14 @@ export function CheckoutPanel({
             ref={dialog}
             aria-label="Oncyber checkout"
             data-game-overlay="purchase"
-            onKeyDown={(event) => event.stopPropagation()}
+            data-guest={guest || undefined}
+            onKeyDown={(event) => {
+                event.stopPropagation();
+                if (guest && event.key === "Escape") {
+                    if (details) toggleDetails();
+                    else visit.close();
+                }
+            }}
             onCancel={(event) => {
                 event.preventDefault();
                 if (details) toggleDetails();
@@ -319,14 +308,13 @@ export function CheckoutPanel({
                     </div>
                 ) : (
                     <div className="body" key="order">
+                        {item && (
+                            <div className="preview">
+                                <img src={cover} alt={item.name} />
+                            </div>
+                        )}
                         <section className="purchase">
                             <div>
-                                <div className="amount">
-                                    {item
-                                        ? price
-                                        : priceLabel(funds?.remaining ?? 0) +
-                                          " left"}
-                                </div>
                                 <h2>
                                     <bdi>{item?.name ?? title}</bdi>
                                 </h2>
@@ -338,14 +326,23 @@ export function CheckoutPanel({
                                     )}
                                 </p>
                             </div>
-                            <img
-                                src={cover}
-                                alt=""
-                                onError={(event) => {
-                                    event.currentTarget.hidden = true;
-                                }}
-                            />
+                            <div className="amount">
+                                {item
+                                    ? price
+                                    : priceLabel(funds?.remaining ?? 0) +
+                                      " left"}
+                            </div>
                         </section>
+                        {guest && (
+                            <section className="signin">
+                                <h3>Sign in to Oncyber</h3>
+                                {signIn}
+                                <p>
+                                    Next, choose a spending limit. Signing in
+                                    won’t buy anything.
+                                </p>
+                            </section>
+                        )}
                         {choosing && (
                             <SpendingLimit
                                 cents={item.cents}
@@ -389,7 +386,7 @@ export function CheckoutPanel({
                                 </ActionButton>
                             </section>
                         )}
-                        {!choosing && !blocked && (
+                        {!guest && !choosing && !blocked && (
                             <p>
                                 {!revoke
                                     ? "Your next purchase will need your approval."
@@ -411,7 +408,19 @@ export function CheckoutPanel({
                             {choosing && walletRow}
                             {view.error && <p role="alert">{view.error}</p>}
                             {progress && <p role="status">{progress}</p>}
+                            {choosing && !wallet && !progress && (
+                                <p className="verify">
+                                    Uses a temporary test wallet for this visit.
+                                </p>
+                            )}
                             {actions()}
+                            {choosing && !wallet && !progress && (
+                                <ActionButton
+                                    onClick={() => visit.connect(true)}
+                                >
+                                    Connect external wallet
+                                </ActionButton>
+                            )}
                         </>
                     )}
                     <div className="network">

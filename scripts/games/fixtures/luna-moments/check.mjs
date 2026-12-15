@@ -19,6 +19,107 @@ const { JSDOM } = createRequire(
     new URL("../../../../frontend/package.json", import.meta.url)
 )("jsdom");
 
+test("the bottle starts once, only on the matching SDK receipt, and pops after half a second", async () => {
+    const { bottleCounter } = await load("oncyber/src/bottle-counter.js");
+    const { connectCommerce } = await load(
+        "oncyber/moment-runtime/commerce.ts"
+    );
+    const { refreshment } = await load("src/refreshment.ts");
+    const { commerce } = requireGame("./moment-runtime/lemonade.json");
+    const { window } = new JSDOM();
+    const controller = new AbortController();
+    const orders = [];
+    const store = connectCommerce(commerce, {
+        location: { origin: "https://example.com" },
+        parent: {
+            postMessage(data, origin, [port]) {
+                orders.push({ data, port });
+            },
+        },
+    });
+    const counter = bottleCounter(store, controller.signal);
+    const answer = (body) => {
+        const { data, port } = orders.at(-1);
+        port.postMessage({
+            type: "oncyber:game:purchase-result",
+            request: data.request,
+            ...body,
+        });
+    };
+    let fizz = 0;
+    let served = 0;
+    const notices = [];
+    globalThis.document = window.document;
+    window.HTMLCanvasElement.prototype.getContext = () => ({
+        fillRect() {},
+        beginPath() {},
+        ellipse() {},
+        fill() {},
+        fillText() {},
+    });
+    let drink;
+    try {
+        drink = refreshment(
+            new T.Scene(),
+            new T.PerspectiveCamera(),
+            new T.Data3DTexture(),
+            { fizz: () => fizz++ }
+        );
+        const press = () =>
+            counter.order(
+                drink,
+                () => {
+                    assert(drink.open());
+                    served++;
+                },
+                (note) => notices.push(note)
+            );
+        assert.equal(counter.price, "2¢");
+        const payment = press();
+        await press();
+        assert.equal(orders.length, 1);
+        assert.equal(orders[0].data.cents, 2);
+        assert.equal(orders[0].data.product, "lemonade");
+        answer({ pending: true });
+        answer({ bought: true, request: "other", order: "other" });
+        await new Promise((r) => setTimeout(r, 10));
+        assert.equal(drink.active, false);
+        assert.equal(counter.pending, true);
+        answer({ bought: true, order: orders[0].data.request });
+        await payment;
+        assert.equal(orders.length, 1);
+        assert.equal(drink.active, true);
+        await press();
+        assert.equal(orders.length, 1);
+        drink.tick(0.49);
+        drink.pose();
+        assert.equal(drink.bottle.visible, true);
+        assert.equal(fizz, 0);
+        drink.tick(0.02);
+        assert.equal(fizz, 1);
+        for (let i = 0; i < 140; i++) drink.tick(1 / 60);
+        assert.equal(drink.active, false);
+        for (const reason of ["cancelled", "failed", "busy"]) {
+            const next = press();
+            answer({ bought: false, reason });
+            await next;
+            assert.equal(drink.active, false);
+        }
+        assert.equal(notices.length, 1);
+        const gone = press();
+        controller.abort();
+        answer({ bought: true, order: orders.at(-1).data.request });
+        await gone;
+        assert.equal(served, 1);
+    } finally {
+        counter.dispose();
+        for (const { port } of orders) port.close();
+        drink?.dispose();
+        window.close();
+        delete globalThis.document;
+    }
+});
+
 for (const lane of laneOffsets) {
     const x = g.player + lane * g.laneStep;
     const c = Math.cos(g.yaw),

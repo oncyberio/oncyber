@@ -330,13 +330,13 @@ test.each([
 );
 
 test.each([
-    ["hosted", true, true],
+    ["hosted", true, false],
     ["hosted", false, false],
     ["draft", true, false],
     ["dev", true, false],
     ["committed", true, false],
 ] as const)(
-    "the park counter on %s with commerce %s",
+    "no separate NPC checkout on %s with commerce %s",
     async (source, enabled, visible) => {
         const previous = nodeEnv.GAME_COMMERCE;
         nodeEnv.GAME_COMMERCE = enabled;

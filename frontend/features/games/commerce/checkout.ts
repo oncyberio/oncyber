@@ -1,4 +1,7 @@
-import type { Storefront } from "../../../../games/runtime/src/storefront";
+import {
+    MAX_CENTS,
+    type Storefront,
+} from "../../../../games/runtime/src/storefront";
 import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
 import type { WorldWallet, Funds } from "./tempo";
 
@@ -229,15 +232,32 @@ export function checkout(
                 show({ funds: await wallet.read() })
             );
         },
-        approve(cents: number) {
+        // This one explicit approval includes the current order. Do not
+        // create or fund a visit wallet when the sidebar opens or on login.
+        async approve(cents: number) {
             if (
                 !order ||
-                !wallet ||
-                view.funds?.unexpectedApproval ||
+                view.progress ||
+                view.stopped ||
+                !active() ||
+                !Number.isSafeInteger(cents) ||
+                cents > MAX_CENTS ||
                 cents < shop.products[order.product].cents
             )
                 return;
             const current = order;
+            if (!wallet) await controller.connect(false);
+            if (
+                lifetime.signal.aborted ||
+                order !== current ||
+                !active() ||
+                !wallet ||
+                !view.funds ||
+                view.funds.unexpectedApproval ||
+                view.funds.remaining ||
+                view.funds.balance < cents
+            )
+                return;
             return run("Setting allowance…", async () => {
                 const payer = wallet;
                 const funds = await payer.allow(cents);
