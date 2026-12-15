@@ -134,10 +134,5 @@ export function useGameSocial(options: {
     return {
         state,
         conversation,
-        /** A room member's name, for "… is talking". */
-        nameOf: (id: string) =>
-            room && id === room.sessionId
-                ? "You"
-                : room?.peerName(id) || "Someone",
     };
 }

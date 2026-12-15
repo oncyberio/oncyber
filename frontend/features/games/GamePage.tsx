@@ -770,7 +770,6 @@ export default function GamePage({
         onClosed: backToGame,
         gameId: game.id,
     });
-    const talking = social.state?.talking ?? [];
     // The dock, as a space has it (features/content-host/ExperienceShell):
     // the page's own buttons over every game.
     const actions = [
@@ -852,17 +851,8 @@ export default function GamePage({
                   hidden: chatHidden,
                   spaceLabel: party ? "party" : "game",
                   maxMessageLength: CHAT_TEXT_MAX,
-                  notices:
-                      staff.notice ||
-                      (talking.length > 0 && (
-                          <div className="native-chat-notice" role="status">
-                              {talking
-                                  .map(social.nameOf)
-                                  .slice(0, 2)
-                                  .join(", ")}{" "}
-                              talking
-                          </div>
-                      )),
+                  // The game already shows voice activity on avatar badges.
+                  notices: staff.notice,
                   inputRef: chatInput,
                   inputAttributes: { [GAME_CHAT_ATTRIBUTE]: "" },
                   returnFocusRef: frame,

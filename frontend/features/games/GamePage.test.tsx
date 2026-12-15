@@ -47,14 +47,32 @@ jest.mock("@utils/lobbyGroupContext", () => ({
     readLobbyGroupCohort: jest.fn(),
 }));
 // Layers with tests of their own; this file is about the contract.
-jest.mock("./social/useGameSocial", () => ({ useGameSocial: () => ({}) }));
+let mockTalking: string[] = [];
+jest.mock("./social/useGameSocial", () => ({
+    useGameSocial: () => ({
+        state: { talking: mockTalking },
+        nameOf: (id: string) => (id === "room-me" ? "You" : "Guest"),
+    }),
+}));
 // The space's shell and loading stars (features/content-host,
 // features/worlds) are drawn over the game; their tests are their own.
 // The shell is reduced to whether its dock stands aside.
 jest.mock("@features/content-host/ExperienceShell", () => ({
     __esModule: true,
-    default: ({ dockAway }: { dockAway?: boolean }) => (
-        <div data-shell="" data-dock-away={dockAway ? "" : undefined} />
+    default: ({
+        dockAway,
+        chat,
+    }: {
+        dockAway?: boolean;
+        chat?: { notices?: React.ReactNode };
+    }) => (
+        <div
+            data-shell=""
+            data-chat={chat ? "open" : undefined}
+            data-dock-away={dockAway ? "" : undefined}
+        >
+            {chat?.notices}
+        </div>
     ),
 }));
 let mockDock: Parameters<
@@ -233,6 +251,7 @@ async function mount(
 
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    mockTalking = [];
     mockPeers = [];
     mockPicker.opened = 0;
     mockSetAvatar.mockClear();
@@ -655,6 +674,21 @@ test("the game uses the shared content sandbox and keeps gamepad input", async (
     expect(frame.hasAttribute("credentialless")).toBe(true);
     expect(frame.getAttribute("allow")).toContain("microphone 'none'");
     expect(frame.getAttribute("allow")).toContain("gamepad *");
+});
+
+test.each([
+    { name: "You", ids: ["room-me"] },
+    { name: "Guest", ids: ["room-a"] },
+    { name: "You, Guest", ids: ["room-me", "room-a"] },
+])('voice activity keeps "$name talking" out of chat', async ({ ids }) => {
+    mockTalking = ids;
+    await mount();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    const chat = host.querySelector('[data-chat="open"]');
+    expect(chat).not.toBeNull();
+    expect(chat.textContent).not.toMatch(/talking/i);
 });
 
 test("only the greeted sandbox can register More rows and receive actions", async () => {
