@@ -279,6 +279,31 @@ function frame({ embedded = true } = {}) {
 }
 const options = { arrival: { walkable: true } };
 
+test("movement hints wait for reveal and send only changes, even when updated every frame", () => {
+    const f = frame();
+    const page = connectPage({ ...options, window: f.win });
+    page.movementHint("walk");
+    const type = GAME_MESSAGE_PREFIX + "movement-hint";
+    const hints = () =>
+        f.sent.map((s) => s.message).filter((m) => m.type === type);
+    assert.deepEqual(hints(), []);
+    f.deliver({ type: GAME_MESSAGE_PREFIX + "entered" });
+    for (const moved of [false, true, true, false])
+        page.movementHint("walk", moved);
+    page.movementHint("flight");
+    page.movementHint("flight", true);
+    page.movementHint(null);
+    page.movementHint(null);
+    assert.deepEqual(hints(), [
+        { type, mode: "walk", moved: false },
+        { type, mode: "walk", moved: true },
+        { type, mode: "flight", moved: false },
+        { type, mode: "flight", moved: true },
+        { type, mode: null, moved: false },
+    ]);
+    page.dispose();
+});
+
 test("the page client greets with its declarations and reads identity and enter", async () => {
     const f = frame();
     const page = connectPage({ ...options, window: f.win });

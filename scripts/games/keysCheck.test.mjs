@@ -9,6 +9,7 @@ import test from "node:test";
 import {
     keysBrowserCheck,
     keysScan,
+    missingHintKeys,
     scanText,
     stripComments,
 } from "./keysCheck.mjs";
@@ -17,6 +18,23 @@ import { browserForTests, inCi } from "./test/browser.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const codes = (findings) => findings.map((f) => f.code);
+
+test("a movement hint only advertises keys in that game's controls", () => {
+    const input = {
+        up: { keyboard: ["KeyW", "ArrowUp"] },
+        left: { keyboard: ["KeyA"] },
+        right: { keyboard: ["KeyD"] },
+        down: { keyboard: ["KeyS", "ArrowDown"] },
+    };
+    assert.deepEqual(missingHintKeys("flight", input), []);
+    assert.deepEqual(missingHintKeys("walk", input), [
+        "ArrowLeft",
+        "ArrowRight",
+    ]);
+    input.left.keyboard.push("ArrowLeft");
+    input.right.keyboard.push("ArrowRight");
+    assert.deepEqual(missingHintKeys("walk", input), []);
+});
 
 test("flags raw key listeners however they are attached", () => {
     assert.deepEqual(

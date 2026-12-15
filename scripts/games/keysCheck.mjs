@@ -91,6 +91,16 @@ function sourceFiles(dir) {
     });
 }
 
+/** Only verify legends the game actually asked the page to show. */
+export function missingHintKeys(mode, input) {
+    const bound = new Set(
+        Object.values(input).flatMap((b) => b?.keyboard ?? [])
+    );
+    const shown = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown"];
+    if (mode === "walk") shown.push("ArrowLeft", "ArrowRight");
+    return shown.filter((code) => !bound.has(code));
+}
+
 /** The actions a game declares: `runtime.input` on the lifecycle, else `input`. */
 export const declaredInput = (manifest) =>
     manifest?.runtime?.input ?? manifest?.input;
@@ -148,7 +158,7 @@ const kindOf = (type) => typeof type !== "string" ? ""
     : type.startsWith(CONTRACT) ? type.slice(CONTRACT.length)
     : type.startsWith(LEGACY) ? type.slice(LEGACY.length) : "";
 const send = (message) => frame.contentWindow.postMessage({ ...message, type: prefix + kindOf(message.type) }, "*");
-const keys = (window.__keys = { ready: false, error: null, intents: [], sent: [], state: null, states: 0 });
+const keys = (window.__keys = { hints: [], ready: false, error: null, intents: [], sent: [], state: null, states: 0 });
 const host = (window.__host = createGameInputHost({
     game,
     send: (message) => { keys.sent.push(message); send(message); },
@@ -182,6 +192,7 @@ addEventListener("message", (event) => {
         requestAnimationFrame(() => { frame.focus(); send({ type: game + ":entered" }); });
     } else if (kind === "error") keys.error = String(data.message || "error");
     else if (kind === "input-state") { keys.state = data; keys.states++; }
+    else if (kind === "movement-hint" && (data.mode === "walk" || data.mode === "flight") && !keys.hints.includes(data.mode)) keys.hints.push(data.mode);
 });
 window.__probe = () => new Promise((resolve) => {
     const before = keys.states, started = performance.now();
@@ -573,6 +584,16 @@ export async function keysBrowserCheck({
         // 7. And input works again.
         await focusGame();
         await proveMove("resumed");
+        for (const mode of (await read()).hints) {
+            const missing = missingHintKeys(mode, input);
+            if (missing.length)
+                bad(
+                    "KEYS_HINT_MISMATCH",
+                    `The ${mode} hint shows unbound keys (${missing.join(
+                        ", "
+                    )}). Match the bindings or omit the hint.`
+                );
+        }
     } catch (error) {
         bad("KEYS_CHECK_ERROR", String(error?.message ?? error).slice(0, 300));
     } finally {

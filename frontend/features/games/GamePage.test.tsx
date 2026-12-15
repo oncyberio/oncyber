@@ -20,6 +20,7 @@ import {
 import { readLobbyGroupCohort } from "@utils/lobbyGroupContext";
 import GamePage from "./GamePage";
 import { GAMES } from "./catalog";
+import { PARK } from "./townsfolk/parkCast";
 import { loadGameCredits, parseGameCredits } from "./interface/gameCredits";
 
 jest.mock("./interface/gameCredits", () => ({
@@ -51,6 +52,7 @@ let mockTalking: string[] = [];
 jest.mock("./social/useGameSocial", () => ({
     useGameSocial: () => ({
         state: { talking: mockTalking },
+        conversation: { players: [], messages: [] },
         nameOf: (id: string) => (id === "room-me" ? "You" : "Guest"),
     }),
 }));
@@ -240,9 +242,8 @@ async function mount(
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    await act(async () =>
-        root.render(<GamePage game={GAMES[id]} frame={frame} />)
-    );
+    const game = id === PARK ? { ...GAMES.garden, id: PARK } : GAMES[id];
+    await act(async () => root.render(<GamePage game={game} frame={frame} />));
     sent = [];
     jest.spyOn(frameWindow(), "postMessage").mockImplementation(
         ((message: any) => void sent.push(message)) as any
@@ -289,6 +290,62 @@ test("a contract game is answered in the one prefix and told how to enter", asyn
     await wait();
     expect(types().at(-1)).toBe("oncyber:game:entered");
     expect(types().some((type) => type.startsWith("ace:"))).toBe(false);
+});
+
+test("the park teaches walking on entry and flight only on request from its own frame", async () => {
+    localStorage.clear();
+    await mount(PARK);
+    const keys = () =>
+        host.querySelectorAll('[data-game-overlay="movement"] kbd');
+    const type = "oncyber:game:movement-hint";
+    await fromGame({ type, mode: "flight" });
+    expect(keys()).toHaveLength(0);
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait(60);
+    expect(keys()).toHaveLength(4);
+    expect(keys()[0].textContent).toBe("W↑");
+    expect(
+        host.querySelector('[data-game-overlay="movement"]').textContent
+    ).toBe("W↑A←S↓D→");
+    const pose = { type: "oncyber:game:pose", x: 0, y: 1, z: 0, h: 0, a: 0 };
+    await fromGame(pose);
+    await fromGame({ ...pose, h: 1 });
+    await fromGame({ ...pose, a: 1, x: NaN });
+    await fromGame({ type, mode: "other" });
+    act(() => {
+        window.dispatchEvent(
+            new MessageEvent("message", {
+                source: window,
+                origin: "null",
+                data: { type, mode: "flight" },
+            })
+        );
+    });
+    expect(keys()).toHaveLength(4);
+    jest.useFakeTimers();
+    try {
+        act(() => jest.advanceTimersByTime(3000));
+        expect(keys()).toHaveLength(4);
+        await fromGame({ ...pose, a: 1, x: 0.25 });
+        expect(keys()).toHaveLength(0);
+        await fromGame({ type, mode: "flight" });
+        expect(Array.from(keys(), (k) => k.textContent)).toEqual([
+            "W",
+            "A",
+            "S",
+            "D",
+            "↑",
+            "↓",
+        ]);
+        expect(host.textContent).toContain("Up / Down");
+        await fromGame({ type, mode: "flight", moved: true });
+        expect(keys()).toHaveLength(0);
+    } finally {
+        jest.useRealTimers();
+        localStorage.clear();
+    }
 });
 
 test("a game asks for the page's avatar picker and is told what was chosen", async () => {

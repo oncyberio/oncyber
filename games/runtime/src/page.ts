@@ -70,6 +70,7 @@ export function connectPage(options: PageOptions = {}) {
     let identity: PageIdentity | null = null,
         enter: EnterData | null = null,
         trip: Trip | null = null;
+    let hint: { mode: "walk" | "flight" | null; moved: boolean } | undefined;
     let selfId = "",
         receivedIdentity = false,
         readyPosted = false,
@@ -145,6 +146,7 @@ export function connectPage(options: PageOptions = {}) {
                 });
         } else if (kind === "entered") {
             revealed = true;
+            if (hint) post("movement-hint", hint);
             fire("revealed", undefined);
         } else if (kind === "departure") {
             fire("departure", data.reason === "party" ? "party" : "self");
@@ -241,6 +243,13 @@ export function connectPage(options: PageOptions = {}) {
         /** One message of another kind, for the runtime's helpers (createDeparture's `post`). */
         post(kind: string, data?: object) {
             post(kind, data);
+        },
+        /** Optional first-use keys. Report actual player motion, not ride drift.
+         * Safe inside update(): send only entry, first movement and exit. */
+        movementHint(mode: "walk" | "flight" | null, moved = false) {
+            if (hint?.mode === mode && (hint.moved || !moved)) return;
+            hint = { mode, moved: mode !== null && moved };
+            if (revealed) post("movement-hint", hint);
         },
         pose(pose: object) {
             post("pose", pose);

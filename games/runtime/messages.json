@@ -3,6 +3,12 @@
     "contract": 3,
     "prefix": "oncyber:game:",
     "kinds": {
+        "movement-hint": {
+            "from": "game",
+            "sdk": "page.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/keys-focus.md"
+        },
         "character-near": {
             "from": "game",
             "sdk": "townsfolk.ts",

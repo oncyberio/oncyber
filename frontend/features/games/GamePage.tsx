@@ -79,6 +79,11 @@ import { useGameHealth } from "./health/gameHealth";
 import { useGameAvatar } from "./interface/useGameAvatar";
 import { useGameLive } from "./live/useGameLive";
 import { useGameMedia } from "./media/useGameMedia";
+import {
+    MovementHint,
+    movementHints,
+    type MovementMode,
+} from "./interface/MovementHint";
 import { gameChrome } from "./interface/gameChrome";
 import { ActionButton, GameNotice } from "./interface/gameControls";
 
@@ -136,6 +141,7 @@ export default function GamePage({
     const accountId = signedInAccount(profile.current);
     const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
     const [ready, setReady] = useState(false);
+    const [movement, setMovement] = useState<MovementMode | null>(null);
     const [error, setError] = useState("");
     const [stalled, setStalled] = useState(false);
     const [identity, setIdentity] = useState<GameIdentity | null>(null);
@@ -339,6 +345,7 @@ export default function GamePage({
         const inJourney = isLobbyDestination();
         let revealed = !inJourney;
         let announcedEntry = false;
+        let hints: ReturnType<typeof movementHints> | undefined;
         let focusFrame = 0;
         const entryLifetime = new AbortController();
         const asset = releaseAssetResponder(
@@ -400,6 +407,14 @@ export default function GamePage({
                     frame.current?.focus();
                 sendEnter();
                 post("entered");
+                if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
+                    hints = movementHints(
+                        GAME,
+                        signedInAccount(profile.current),
+                        setMovement
+                    );
+                    if (GAME === PARK) hints.show("walk");
+                }
             });
         };
         const disposeGame = () => {
@@ -476,6 +491,19 @@ export default function GamePage({
             if (!fromGame(event)) return;
             const message = readGameMessage(event.data?.type, GAME);
             const type = message?.kind;
+            if (type === "movement-hint") {
+                const { mode, moved } = event.data;
+                if (mode === "walk" || mode === "flight" || mode === null)
+                    hints?.show(mode, moved === true);
+                return;
+            }
+            if (
+                type === "pose" &&
+                GAME === PARK &&
+                (event.data.a === 1 || event.data.a === 2) &&
+                readPose(event.data)
+            )
+                hints?.walkPose();
             if (type === "release-asset") {
                 void asset(event.data.path, event.ports?.[0]);
                 return;
@@ -895,6 +923,15 @@ export default function GamePage({
                     gated={false}
                 />
             )}
+            {movement &&
+                !error &&
+                !departure.leaving &&
+                !chatOpen &&
+                !dockPanels.panel &&
+                !avatarPicker.isOpen &&
+                !credits.panel &&
+                !media.prompting &&
+                !results.card && <MovementHint mode={movement} />}
             {staff.node}
             {departure.offer}
             {!departure.leaving && (

@@ -11,6 +11,30 @@ starts a match. So the page owns two keys, and tells the game when the
 visitor's attention is elsewhere. It takes no more than that: every other
 key is the game's.
 
+## Optional first-visit movement hints
+
+Call `page.movementHint` on the client returned by `connectPage`. Use it
+where play starts or controls change. The bottom-right walking hint alternates
+between WASD and the arrow keys without a caption. Flight shows
+WASD with a separate ↑/↓ pair for altitude. Use a hint only when those
+keys match the game. It never binds input.
+
+```js
+// In update, after applying the player's input.
+if (atEntrance) page.movementHint("walk", playerWalked);
+else if (flying) page.movementHint("flight", steered || changedAltitude);
+else page.movementHint(null);
+```
+
+Report the first real movement, not camera motion, automatic takeoff or a
+ride carrying the player. The client sends `movement-hint` on entry,
+first movement and exit. The keys disappear as soon as the visitor moves.
+Each game remembers walking and flight separately for the visitor in that
+browser. Leaving before moving keeps that hint available. Touch-only
+players keep their on-screen controls. During play, the keys check reports
+`KEYS_HINT_MISMATCH` if a requested hint shows a key missing from the
+declared bindings.
+
 ## Keys the page reserves
 
 | Key (`KeyboardEvent.code`) | The page does                     |

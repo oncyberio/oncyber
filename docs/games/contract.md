@@ -221,6 +221,7 @@ listed kind its file no longer handles.
 | both | `match`                    | The party room's real-time channel: `{ data, to? }` from the game, `{ from, data }` to it.              |
 | page | `match-limit`              | `{ dropped }`: packets of this game's that broke the channel's limits.                                  |
 | page | `self`, `peers`, `net`     | The room: the visitor's room id, everyone else, relayed packets.                                        |
+| game | `movement-hint`            | Optional `{ mode, moved }` for [first-visit walking and flight keys](keys-focus.md).                    |
 | game | `pose`, `net`              | The visitor's pose, a packet for the room.                                                              |
 | both | `exit`, `error`, `dispose` | Back to the lobby, failed to load, the visit is over.                                                   |
 
