@@ -2,7 +2,9 @@ import { utils } from "ethers";
 
 export const chainId = 11155111;
 export { creator, oncyber } from "./payouts.ts";
-export const maxGas = 450000;
+// Sepolia estimates for a new print with empty proceeds slots are ~960k.
+// This is a rejection threshold. The wallet still estimates its own gas.
+export const maxGas = 1500000;
 export const maxPrice = 20000000000000000n;
 // ETH/USD with eight decimal places. Round up to 50 wei so exactly 2% is
 // transferable. Integer arithmetic keeps the maximum rounding error below 50 wei.

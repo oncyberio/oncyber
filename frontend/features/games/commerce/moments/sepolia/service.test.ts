@@ -134,6 +134,36 @@ test("server only accepts explicitly configured test hosts", () => {
         MOMENTS_PINATA_TOKEN: "test",
     };
     expect(trialConfig(config, origin)?.origin).toBe(origin);
+    const shared = {
+        ...config,
+        MOMENTS_ETHEREUM_RPC: undefined,
+        MOMENTS_SEPOLIA_RPC: undefined,
+        MOMENTS_PINATA_TOKEN: undefined,
+        NEXT_PUBLIC_ETH_MAINNET_RPC: "https://platform.invalid",
+        PINATA_JWT_KEY: "platform-test",
+    };
+    expect(trialConfig(shared, origin)).toMatchObject({
+        rpc: "https://ethereum-sepolia-rpc.publicnode.com",
+        prices: "https://platform.invalid",
+        pin: "platform-test",
+    });
+    expect(trialConfig({ ...shared, ...config }, origin)).toMatchObject({
+        rpc: "https://test.invalid",
+        prices: "https://prices.invalid",
+        pin: "test",
+    });
+    for (const override of [
+        { MOMENTS_PINATA_TOKEN: "" },
+        { MOMENTS_SEPOLIA_RPC: "" },
+        { MOMENTS_ETHEREUM_RPC: "" },
+        { PINATA_JWT_KEY: undefined },
+        { NEXT_PUBLIC_ETH_MAINNET_RPC: "http://platform.invalid" },
+        { MOMENTS_SEPOLIA_RPC: shared.NEXT_PUBLIC_ETH_MAINNET_RPC },
+        { MOMENTS_ISSUER_ADDRESS: undefined },
+        { MOMENTS_ISSUER_POLICY: undefined },
+        { MOMENTS_ISSUER_ID: undefined },
+    ])
+        expect(trialConfig({ ...shared, ...override }, origin)).toBeUndefined();
     expect(trialConfig(config, "https://test.example")).toBeUndefined();
     for (const override of [
         { VERCEL_ENV: "production" },
@@ -149,6 +179,34 @@ test("server only accepts explicitly configured test hosts", () => {
     ])
         expect(trialConfig({ ...config, ...override }, origin)).toBeUndefined();
     expect(trialConfig(config, "null")).toBeUndefined();
+});
+test("only the Oncyber dev-commerce preview inherits the deployed issuer and contract", () => {
+    const origin = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
+    const hosted: NodeJS.ProcessEnv = {
+        NODE_ENV: "production",
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "dev-commerce",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+        PRIVY_APP_ID: "mock",
+        PRIVY_APP_SECRET: "mock",
+        NEXT_PUBLIC_ETH_MAINNET_RPC: "https://rpc.invalid",
+        PINATA_JWT_KEY: "mock",
+    };
+    expect(trialConfig(hosted, origin)?.contract).toBe(
+        "0x376e66fBFcA22A6276240d26310d9aF8efb10bf0"
+    );
+    for (const override of [
+        { VERCEL_ENV: "production" },
+        { VERCEL_GIT_COMMIT_REF: "dev" },
+        { VERCEL_GIT_REPO_OWNER: "fork" },
+        { MOMENTS_NETWORK: "off" },
+        { MOMENTS_CONTRACT: contract },
+        { MOMENTS_RUNTIME_HASH: photo },
+        { MOMENTS_ISSUER_ADDRESS: parent },
+    ])
+        expect(trialConfig({ ...hosted, ...override }, origin)).toBeUndefined();
 });
 test("validate, re-encode and pin exact public media and metadata only after consent", async () => {
     const create = async (size: number) =>

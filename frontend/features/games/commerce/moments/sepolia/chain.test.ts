@@ -13,9 +13,13 @@ import {
 import { checkedPayment, sendParent } from "./payment";
 import type { Config } from "./serverConfig";
 const mockGet = jest.fn(),
+    mockPolicy = jest.fn(),
     mockSign = jest.fn();
 jest.mock("@privy-io/node", () => ({
     PrivyClient: class {
+        policies() {
+            return { get: mockPolicy };
+        }
         wallets() {
             return {
                 get: mockGet,
@@ -95,9 +99,45 @@ function offline() {
         .mockResolvedValue(BigNumber.from(245000));
     jest.spyOn(rpc, "getGasPrice").mockResolvedValue(BigNumber.from(1));
     mockGet.mockResolvedValue({
+        id: "issuer",
         chain_type: "ethereum",
         address: issuer,
         policy_ids: ["policy"],
+    });
+    mockPolicy.mockResolvedValue({
+        id: "policy",
+        chain_type: "ethereum",
+        version: "1.0",
+        rules: [
+            {
+                method: "eth_signTypedData_v4",
+                action: "ALLOW",
+                conditions: [
+                    {
+                        field_source: "ethereum_typed_data_domain",
+                        field: "chainId",
+                        operator: "eq",
+                        value: "11155111",
+                    },
+                    {
+                        field_source: "ethereum_typed_data_domain",
+                        field: "verifyingContract",
+                        operator: "eq",
+                        value: contract,
+                    },
+                    {
+                        field_source: "ethereum_typed_data_message",
+                        field: "priceWei",
+                        operator: "lte",
+                        value: "20000000000000000",
+                        typed_data: {
+                            primary_type: "Postcard",
+                            types: snap.types,
+                        },
+                    },
+                ],
+            },
+        ],
     });
     mockSign.mockResolvedValue({ signature });
     return { network, code, read, balance, estimate, service: chain(cfg) };
@@ -160,10 +200,22 @@ test("network, bytecode, policy, balance, fee and price are checked before payin
         policy_ids: ["policy", "other"],
     });
     await expect(service.authorize(card)).rejects.toThrow();
+    const changed = await mockPolicy();
+    changed.rules[0].conditions[0].value = "1";
+    await expect(service.authorize(card)).rejects.toThrow();
+    changed.rules[0].conditions[0].value = "11155111";
+    changed.rules.push({
+        method: "eth_sendTransaction",
+        action: "ALLOW",
+        conditions: [],
+    });
+    await expect(service.authorize(card)).rejects.toThrow();
     expect(mockSign).not.toHaveBeenCalled();
     balance.mockResolvedValueOnce(BigNumber.from(0));
     await expect(service.quote(wallet)).rejects.toThrow();
-    estimate.mockResolvedValueOnce(BigNumber.from(450001));
+    estimate.mockResolvedValueOnce(BigNumber.from(963283));
+    await expect(service.estimate(card, signature)).resolves.toBe("963283");
+    estimate.mockResolvedValueOnce(BigNumber.from(1500001));
     await expect(service.estimate(card, signature)).rejects.toThrow();
     for (const bad of [
         { rate: "220000000000" },

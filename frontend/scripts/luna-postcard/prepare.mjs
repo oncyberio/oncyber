@@ -81,12 +81,58 @@ if (
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
 ) {
     await prepare(join(frontend, "public/game-builds"), hostedFile);
+    const kit = join(dirname(config), "sepolia");
+    const pilot = await json(join(kit, "pilot.json"));
     if (
         process.env.VERCEL === "1" &&
         process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
         process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
-        process.env.VERCEL_GIT_COMMIT_MESSAGE?.trim() ===
-            "Deploy the approved zero-value Luna Sepolia contract once at nonce 49" &&
-        Date.now() < Date.parse("2026-12-15T21:22:00Z")
-    ) await import("./deploy-once.mjs");
+        (process.env.MOMENTS_NETWORK ?? pilot.network) === "sepolia"
+    ) {
+        // Isolate the optional wallet packages. Never pass app secrets to
+        // npm, run install scripts, or install the compiler on the server.
+        execFileSync(
+            "npm",
+            [
+                "ci",
+                "--prefix",
+                kit,
+                "--omit=dev",
+                "--legacy-peer-deps",
+                "--ignore-scripts",
+                "--no-audit",
+                "--no-fund",
+            ],
+            {
+                cwd: kit,
+                stdio: "inherit",
+                env: {
+                    PATH: process.env.PATH,
+                    HOME: process.env.HOME,
+                    CI: "1",
+                },
+            }
+        );
+        console.log("Installed isolated Sepolia preview packages");
+        const env = {};
+        for (const name of [
+            "VERCEL",
+            "VERCEL_ENV",
+            "VERCEL_GIT_REPO_OWNER",
+            "VERCEL_GIT_REPO_SLUG",
+            "VERCEL_GIT_COMMIT_REF",
+            "PRIVY_APP_ID",
+            "PRIVY_APP_SECRET",
+            "NEXT_PUBLIC_ETH_MAINNET_RPC",
+            "PINATA_JWT_KEY",
+            ...Object.keys(process.env).filter((key) =>
+                key.startsWith("MOMENTS_")
+            ),
+        ])
+            if (process.env[name] !== undefined) env[name] = process.env[name];
+        execFileSync(process.execPath, [join(here, "check.cjs")], {
+            env,
+            stdio: "inherit",
+        });
+    }
 }

@@ -23,8 +23,14 @@ const commercePostcard =
     fs.existsSync(path.join(postcardDir, "index.html"));
 // The optional wallet build is isolated from the ordinary commerce pilot.
 // These are public feature flags. No provider credentials enter Next's env map.
-const sepoliaPilot =
-    commercePostcard && process.env.MOMENTS_NETWORK === "sepolia";
+const previewNetwork =
+    process.env.VERCEL === "1" &&
+    process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
+    process.env.VERCEL_GIT_REPO_SLUG === "oncyber"
+        ? require("./features/games/commerce/moments/sepolia/pilot.json").network
+        : undefined;
+const sepoliaPilot = commercePostcard &&
+    (process.env.MOMENTS_NETWORK ?? previewNetwork) === "sepolia";
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
 
 // Firebase config is env-only (see env.ts). Fail production builds early

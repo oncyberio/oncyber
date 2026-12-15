@@ -8,6 +8,8 @@ import {
     creator,
     oncyber,
     maxGas,
+    maxPrice,
+    types as postcardTypes,
     priceFor,
     signedBy,
     typed,
@@ -85,6 +87,8 @@ export function chain(cfg: Config) {
     async function verifiedIssuer() {
         const wallet = await app.wallets().get(cfg.issuerId);
         if (
+            wallet.id !== cfg.issuerId ||
+            wallet.additional_signers?.length ||
             wallet.chain_type !== "ethereum" ||
             utils.getAddress(wallet.address) !== issuer ||
             wallet.policy_ids.length !== 1 ||
@@ -93,6 +97,50 @@ export function chain(cfg: Config) {
             wallet.exported_at
         )
             throw Error("Wrong issuer");
+        // A policy can be updated in place. Verify its contents, not just
+        // its ID, before offering the action or issuing a signature.
+        const policy = await app.policies().get(cfg.policy);
+        const rule = policy.rules[0];
+        if (
+            policy.id !== cfg.policy ||
+            policy.chain_type !== "ethereum" ||
+            policy.version !== "1.0" ||
+            policy.rules.length !== 1 ||
+            rule.method !== "eth_signTypedData_v4" ||
+            rule.action !== "ALLOW" ||
+            rule.conditions.length !== 3
+        )
+            throw Error("Wrong policy");
+        const domainMatches = (field: string, value: string) =>
+            rule.conditions.some(
+                (c) =>
+                    c.field_source === "ethereum_typed_data_domain" &&
+                    c.field === field &&
+                    c.operator === "eq" &&
+                    typeof c.value === "string" &&
+                    c.value.toLowerCase() === value
+            );
+        const price = rule.conditions.find(
+            (c) => c.field_source === "ethereum_typed_data_message"
+        );
+        if (
+            !domainMatches("chainId", String(chainId)) ||
+            !domainMatches("verifyingContract", contract.toLowerCase()) ||
+            price?.field_source !== "ethereum_typed_data_message" ||
+            price.field !== "priceWei" ||
+            price.operator !== "lte" ||
+            price.value !== String(maxPrice) ||
+            price.typed_data.primary_type !== "Postcard" ||
+            Object.keys(price.typed_data.types).length !== 1 ||
+            price.typed_data.types.Postcard?.length !==
+                postcardTypes.Postcard.length ||
+            !postcardTypes.Postcard.every(
+                ({ name, type }, i) =>
+                    price.typed_data.types.Postcard[i].name === name &&
+                    price.typed_data.types.Postcard[i].type === type
+            )
+        )
+            throw Error("Unsafe issuer policy");
     }
     return {
         async ready() {

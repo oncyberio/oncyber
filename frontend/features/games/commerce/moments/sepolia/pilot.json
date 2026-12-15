@@ -1,0 +1,9 @@
+{
+    "network": "sepolia",
+    "contract": "0x376e66fBFcA22A6276240d26310d9aF8efb10bf0",
+    "issuer": "0xf817DB052cAfFD5a9C2D5Df6ea8B88e34aC183f4",
+    "issuerId": "msjlgi2drvnqsq4fxj80lrst",
+    "policy": "lt1ecfewtjablxklfsvpnryx",
+    "runtime": "0x87347af65db6efedac6b79ca64b9c3338bd2d29a33ae5bcab33d4bd2aecbef63",
+    "deployment": "0xa7e13f61444992aaf250be2c7fc88da7a672dedb82a08a89b2ac1ffd0fe3b612"
+}
