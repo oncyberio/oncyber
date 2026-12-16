@@ -93,6 +93,25 @@ export function WorldCheckout({
         const game = frame.current;
         const active = () => !document.hidden && isTrustedContentHostWindow();
         let timer: ReturnType<typeof setTimeout>;
+        const announce = (enabled: boolean) => {
+            if (!game.contentWindow) return;
+            // The frame is sandboxed with an opaque origin. Send public
+            // catalogue prices only, never identity, allowance or wallet data.
+            game.contentWindow.postMessage(
+                {
+                    type: GAME_MESSAGE_PREFIX + "commerce-ready",
+                    prices:
+                        enabled && isTrustedContentHostWindow()
+                            ? Object.fromEntries(
+                                  Object.entries(shop.products).map(
+                                      ([id, item]) => [id, item.cents]
+                                  )
+                              )
+                            : null,
+                },
+                "*"
+            );
+        };
         const start = () => {
             visit.current?.dispose();
             setView({ open: false });
@@ -116,6 +135,7 @@ export function WorldCheckout({
                 () => owner.current || null,
                 () => loginRef.current
             );
+            announce(true);
         };
         restart.current = start;
         start();
@@ -191,6 +211,7 @@ export function WorldCheckout({
         game.addEventListener("load", start);
         window.addEventListener("message", receive);
         return () => {
+            announce(false);
             game.removeEventListener("load", start);
             window.removeEventListener("message", receive);
             clearTimeout(timer);

@@ -139,7 +139,46 @@ async function check(project, flags) {
     ]);
 }
 
+async function versionAction(parsed, context) {
+    const { versionCommand } = await import("./versions.mjs");
+    return versionCommand(parsed, context.cwd, requireLogin(context));
+}
 const commands = {
+    versions: versionAction,
+    branch: versionAction,
+    pull: versionAction,
+    merge: versionAction,
+    sync: versionAction,
+    republish: versionAction,
+    promote: versionAction,
+    rollback: versionAction,
+    pin: versionAction,
+    unpin: versionAction,
+    drop: versionAction,
+    async push({ flags }, context) {
+        const project = readProject(context.cwd);
+        const { inspectSource, startPush } = await import("./versions.mjs");
+        if (flags["dry-run"]) return inspectSource(project, flags.root);
+        const site = requireLogin(context);
+        const preview = await startPush(project, site, flags);
+        const built = await npmRun(project, "build");
+        if (built !== 0) return 1;
+        const checked = await check(project, { thumbnail: true });
+        if (checked !== 0) return 1;
+        preview.verify();
+        const result = await publishGame({
+            project,
+            site,
+            preview,
+            log: console.log,
+        });
+        preview.finish(result);
+        console.log(
+            "Preview v" + result.version,
+            "· live build unchanged",
+            result.link
+        );
+    },
     async new({ args: [id], flags }, { cwd }) {
         const target = resolve(cwd, id);
         // --site names the site the game's own commands talk to.

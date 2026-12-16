@@ -1057,3 +1057,45 @@ test("a movement patch reaches a shared world before the next heartbeat", async 
     mockPatch!();
     expect(last("garden:peers").players).toEqual(mockPeers);
 });
+
+test.each([
+    ["dev", false, undefined, false, false],
+    ["dev-commerce", true, undefined, true, true],
+    ["isolated preview", true, 5, false, false],
+    ["checkout only", true, undefined, true, false],
+] as const)(
+    "the same hosted build on %s offers only its enabled services",
+    async (label, enabled, preview, charge, collect) => {
+        const old = [nodeEnv.GAME_COMMERCE, nodeEnv.GAME_POSTCARD];
+        nodeEnv.GAME_COMMERCE = enabled;
+        nodeEnv.GAME_POSTCARD = enabled;
+        const release = "7777777777777777";
+        const src = `/api/games/releases/${PARK}/${release}/index.html`;
+        try {
+            await mount(PARK, {
+                source: "hosted",
+                src,
+                release,
+                preview,
+                hostFeatures:
+                    label === "checkout only"
+                        ? ["commerce"]
+                        : ["commerce", "moments"],
+            });
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            expect(host.querySelector("iframe")?.getAttribute("src")).toBe(src);
+            expect(last("oncyber:game:commerce-ready")?.prices).toEqual(
+                charge ? { lemonade: 2 } : undefined
+            );
+            expect(last("oncyber:game:moments-ready")?.mode).toBe(
+                collect ? "preview" : undefined
+            );
+            if (preview) expect(host.textContent).toContain("Preview · v5");
+        } finally {
+            [nodeEnv.GAME_COMMERCE, nodeEnv.GAME_POSTCARD] = old;
+        }
+    }
+);

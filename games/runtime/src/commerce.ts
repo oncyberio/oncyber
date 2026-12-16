@@ -19,8 +19,34 @@ export function connectCommerce(declaration: Storefront, win: Window = window) {
         shop && Object.hasOwn(shop.products, id) ? shop.products[id] : null;
     let cancel: (() => void) | undefined;
     let closed = false;
+    let available = false;
+    const origin = win !== win.parent ? pageOrigin(win.location) : null;
+    // A presentation hint only. The host still checks intent, product, price
+    // and allowance per purchase and replies on that request's private port.
+    const ready = (event: MessageEvent) => {
+        if (
+            closed ||
+            win === win.parent ||
+            event.source !== win.parent ||
+            event.origin !== origin ||
+            event.data?.type !== GAME_MESSAGE_PREFIX + "commerce-ready"
+        )
+            return;
+        const prices = event.data.prices;
+        available =
+            !!shop &&
+            !!prices &&
+            Object.entries(shop.products).every(
+                ([id, item]) =>
+                    Object.hasOwn(prices, id) && prices[id] === item.cents
+            );
+    };
+    win.addEventListener?.("message", ready);
 
     return {
+        get available() {
+            return !closed && available;
+        },
         price(id: string) {
             const item = product(id);
             return item ? priceLabel(item.cents) : null;
@@ -109,6 +135,7 @@ export function connectCommerce(declaration: Storefront, win: Window = window) {
         },
         dispose() {
             closed = true;
+            win.removeEventListener?.("message", ready);
             cancel?.();
         },
     };

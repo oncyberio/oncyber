@@ -27,6 +27,7 @@ const route = (game: GameEntry, frame: GameFrame): GameRouteProps => ({
 
 /** How a visit asked for its game's frame. */
 export interface FrameAsk {
+    version?: unknown;
     /** `?draft`: the working build. */
     draft?: boolean;
     /** `?dev=<port or loopback address>`: the game's development server. */
@@ -68,8 +69,13 @@ export async function loadGameRoute(
     const { loadRegisteredGame } = await import(
         "./publish/publishedGamesServer"
     );
-    const registered = await loadRegisteredGame(id);
+    const registered =
+        ask.version === undefined
+            ? await loadRegisteredGame(id)
+            : await loadRegisteredGame(id, ask.version);
     if (!registered) return null;
+    if (ask.version !== undefined)
+        return route(registered.game, registered.frame);
     // Its development server, where this site allows one and the visit
     // asked, as for a catalogued game (docs/games/live-dev.md).
     const fromDev = devFramesAllowed() ? devFrame(ask.dev, ask.origin) : null;

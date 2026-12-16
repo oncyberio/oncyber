@@ -713,3 +713,54 @@ test("Summer VRM bind skeleton lifts the card, touches both lower corners and re
     assert.equal(paper.advance(1.1, false), true);
     assert.equal(paper.page.visible, false);
 });
+
+if (requireGame("./game.json").hostFeatures?.includes("commerce")) {
+    test("shared park enables the 2¢ offer and local receipt helper only for a matching host", async (t) => {
+        const { connectCommerce } = await load("oncyber/moment-runtime/commerce.ts");
+        const { listenForReceipt } = await load("oncyber/moment-runtime/receipt.js");
+        const { commerce } = requireGame("./moment-runtime/lemonade.json");
+        const frame = new EventTarget();
+        frame.location = new URL("https://example.test/api/games/releases/park/");
+        frame.parent = {};
+        let requests = 0;
+        for (const [key, value] of Object.entries({
+            window: frame,
+            parent: frame.parent,
+            location: frame.location,
+            document: { getElementById() { requests++; return null; } },
+            HTMLCanvasElement: class {},
+        })) {
+            const old = Object.getOwnPropertyDescriptor(globalThis, key);
+            Object.defineProperty(globalThis, key, { configurable: true, value });
+            t.after(() => {
+                if (old) Object.defineProperty(globalThis, key, old);
+                else delete globalThis[key];
+            });
+        }
+        const controller = new AbortController();
+        const store = connectCommerce(commerce, frame);
+        t.after(() => store.dispose());
+        listenForReceipt(store, controller.signal);
+        const emit = (data) => frame.dispatchEvent(Object.assign(new Event("message"), {
+            data, origin: frame.location.origin, source: frame.parent,
+            ports: [{ close() {} }],
+        }));
+        const capture = () => emit("oncyber:receipt-thumbnail");
+        const ready = (cents) => emit({
+            type: "oncyber:game:commerce-ready",
+            prices: { lemonade: cents },
+        });
+        capture();
+        ready(3);
+        capture();
+        assert.equal(requests, 0);
+        ready(2);
+        assert.equal(store.available, true);
+        assert.equal(store.price("lemonade"), "2¢");
+        capture();
+        assert.equal(requests, 1);
+        controller.abort();
+        capture();
+        assert.equal(requests, 1);
+    });
+}

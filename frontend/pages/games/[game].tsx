@@ -43,6 +43,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
     const { params, query, req } = context;
     const [route, visitor] = await Promise.all([
         loadGameRoute(params?.game, {
+            ...(query.version !== undefined ? { version: query.version } : {}),
             draft: "draft" in query,
             dev: query.dev,
             // Told to a dev frame, which is served from elsewhere (devFrame).

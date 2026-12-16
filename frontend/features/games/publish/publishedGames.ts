@@ -449,9 +449,7 @@ export const publishEntrySchema = z
 
 export const publishBeginSchema = z.object({
     id: z.string().regex(PUBLISH_ID),
-    // The game's game.json: bounded, and not kept. The site reads one
-    // thing from it, the saved keys it declares (`publishedSaved`); the
-    // listing is `entry`.
+    // Only the relevant declarations are kept (saves, shared play and SDK features).
     manifest: z
         .record(z.string(), z.unknown())
         .refine(
@@ -527,6 +525,7 @@ export interface PublishedRelease {
 }
 
 export interface PublishedGame {
+    versions?: import("./gameVersions").Book;
     id: string;
     owner: string;
     status: PublishedStatus;
@@ -895,7 +894,15 @@ export function registeredGameEntry(record: PublishedGame): GameEntry {
 
 /** The frame of a registered game: its current release, from this site's route. */
 export function registeredGameFrame(record: PublishedGame): GameFrame {
+    const live = record.versions?.rows.find(
+        (row) =>
+            row.number === record.versions.live &&
+            row.release === record.current
+    );
     return {
+        ...(live?.hostFeatures?.length
+            ? { hostFeatures: live.hostFeatures }
+            : {}),
         src: `${releaseFolder(record.id, record.current)}index.html`,
         release: record.current,
         source: "hosted",

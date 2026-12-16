@@ -14,7 +14,13 @@
  * props, the lobby from /api/games/paused.
  */
 
+export type HostFeature = "commerce" | "moments";
+
 export interface GameFrame {
+    /** Supported by this promoted build. The host independently grants access. */
+    hostFeatures?: HostFeature[];
+    /** A retained build in an isolated visit. */
+    preview?: number;
     /** The frame's `src`: the release's `index.html`. */
     src: string;
     /** The release id, when the frame is a hosted release. */

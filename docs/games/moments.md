@@ -33,7 +33,16 @@ to a capture request with one 1000 × 800 ImageBitmap. Reject unexpected
 origins, ports and fields. Cancel on departure. The game receives only
 a status. Wallet selection, ownership and signatures never cross the SDK.
 
-## Preview isolation
+## Shared versioned builds
+
+[Versioned games](versions.md) can put the Moments SDK in the shared build
+and declare `"hostFeatures": ["commerce", "moments"]` in game.json.
+The approved commerce host offers the postcard over the SDK. On the ordinary
+host the N action stays hidden. An isolated version link gets neither paid
+checkout nor the postcard service. A shared version loads the registered
+frame directly, even if its content hash happens to match the prior overlay base.
+
+## Legacy preview isolation
 
 The shared release must stay unchanged during review. The dev-commerce
 frontend builds a small overlay using a hash-checked delta against the

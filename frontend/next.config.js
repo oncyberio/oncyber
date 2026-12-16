@@ -17,9 +17,12 @@ const {
 const postcard = require("./features/games/commerce/moments/preview.json");
 const postcardDir = path.join(__dirname, GAME_BUILDS_DIR, postcard.folder);
 const postcardPath = GAME_BUILDS_PATH + "/" + postcard.folder;
-const commercePostcard =
+const commerceHost =
     process.env.VERCEL_ENV === "preview" &&
-    process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce" &&
+    process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
+const sharedPark = commerceHost && process.env.LUNA_SHARED_BUILD === "1";
+const commercePostcard =
+    commerceHost && !sharedPark &&
     fs.existsSync(path.join(postcardDir, "index.html"));
 // The optional wallet build is isolated from the ordinary commerce pilot.
 // These are public feature flags. No provider credentials enter Next's env map.
@@ -29,7 +32,7 @@ const previewNetwork =
     process.env.VERCEL_GIT_REPO_SLUG === "oncyber"
         ? require("./features/games/commerce/moments/sepolia/pilot.json").network
         : undefined;
-const sepoliaPilot = commercePostcard &&
+const sepoliaPilot = (commercePostcard || (sharedPark && previewNetwork)) &&
     (process.env.MOMENTS_NETWORK ?? previewNetwork) === "sepolia";
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
 

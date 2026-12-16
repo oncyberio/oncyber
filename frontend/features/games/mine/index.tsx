@@ -21,6 +21,7 @@ import {
 import type { LandingCard } from "@features/landing-carousel/types";
 import { filterMyGames, myGameCard, sortMyGames, type MyGame } from "./model";
 
+const Versions = dynamic(() => import("./Versions"), { ssr: false });
 const Scene = dynamic(
     () => import("@features/landing-carousel/components/Scene"),
     { ssr: false }
@@ -123,6 +124,7 @@ function useMyGames() {
 export function MyGamesGrid() {
     const { state, games, reload } = useMyGames();
     const [query, setQuery] = useState("");
+    const [versions, setVersions] = useState(false);
     const { size, control: sizeControl } = useGridSize();
     const loading = state === "loading";
     const failed = state === "error";
@@ -135,7 +137,26 @@ export function MyGamesGrid() {
     if (cards.length) retained.current = cards;
     const contentKey = `explore:games:${query}`;
     const build = () => window.location.assign(BUILD_HREF);
-    const viewControls = <ViewControls>{sizeControl}</ViewControls>;
+    const viewControls = (
+        <ViewControls>
+            {games.length > 0 && (
+                <button onClick={() => setVersions(true)}>Versions</button>
+            )}
+            {sizeControl}
+        </ViewControls>
+    );
+    if (versions && games.length)
+        return (
+            <Page>
+                <Versions
+                    games={games}
+                    close={() => {
+                        setVersions(false);
+                        reload();
+                    }}
+                />
+            </Page>
+        );
     return (
         <Page>
             <a className="skip-link" href="#my-games">

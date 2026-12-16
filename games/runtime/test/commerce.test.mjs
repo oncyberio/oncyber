@@ -116,3 +116,44 @@ test("standalone games cannot grant a purchase", async () => {
         reason: "unavailable",
     });
 });
+
+test("one build follows its parent checkout capability, prices and shutdown without sending a purchase", () => {
+    const location = new URL(
+        "https://example.test/api/games/releases/park/a/index.html"
+    );
+    const parent = {
+        postMessage() {
+            assert.fail("unexpected purchase");
+        },
+    };
+    const listeners = new Set();
+    const win = {
+        location,
+        parent,
+        addEventListener: (name, fn) => listeners.add(fn),
+        removeEventListener: (name, fn) => listeners.delete(fn),
+    };
+    const counter = connectCommerce(shop, win);
+    const offer = (prices, source = parent, origin = location.origin) => {
+        for (const fn of listeners)
+            fn({
+                source,
+                origin,
+                data: { type: "oncyber:game:commerce-ready", prices },
+            });
+    };
+    assert.equal(counter.available, false);
+    offer({ lemonade: 2 }, {});
+    offer({ lemonade: 2 }, parent, "https://unrelated.example");
+    offer({ lemonade: 3 });
+    assert.equal(counter.available, false);
+    offer({ lemonade: 2 });
+    assert.equal(counter.available, true);
+    assert.equal(counter.price("lemonade"), "2¢");
+    offer(null);
+    assert.equal(counter.available, false);
+    offer({ lemonade: 2 });
+    counter.dispose();
+    assert.equal(counter.available, false);
+    assert.equal(listeners.size, 0);
+});

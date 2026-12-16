@@ -56,6 +56,7 @@ import {
 import { useWorkerTalk } from "./townsfolk/WorkerTalk";
 import { PARK } from "./townsfolk/parkCast";
 import postcard from "./commerce/moments/preview.json";
+import { previewSite } from "./commerce/moments/previewSite";
 import { useGameSocial } from "./social/useGameSocial";
 import { CHAT_TEXT_MAX } from "./social/gameSocial";
 import ExperienceShell from "@features/content-host/ExperienceShell";
@@ -140,6 +141,7 @@ export default function GamePage({
     frame?: GameFrame;
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
+    const preview = gameFrame?.preview;
     const title = `${game.title} · ${game.tagline}`;
     const {
         userData,
@@ -166,7 +168,9 @@ export default function GamePage({
     const partyRef = useRef<GameParty | null>(null);
     // A game with no room of its own still has one for chat and voice; the
     // game hears nothing of who is in it.
-    const roomLabel = party
+    const roomLabel = preview
+        ? null
+        : party
         ? partyRoomLabel(GAME, party.id)
         : sharedRoom ?? game.socialRoom ?? null;
     // An experience that is one place for everyone (`together`) hears who
@@ -235,7 +239,7 @@ export default function GamePage({
         game: GAME,
         // A registered game's results are not recorded yet, unless it is
         // one of the site's own.
-        recorded: !game.registered || game.house === true,
+        recorded: !preview && (!game.registered || game.house === true),
         fromGame,
         send: (message) => send.current(message),
         signedIn: () =>
@@ -337,7 +341,7 @@ export default function GamePage({
         game: GAME,
         frame,
         fromGame,
-        signedIn: !!accountId,
+        signedIn: !preview && !!accountId,
     });
 
     // The game keeps its HUD clear of whatever this page floats over it.
@@ -375,6 +379,7 @@ export default function GamePage({
         );
         const post = postGame.current;
         const announceParty = (next: GameParty | null) => {
+            if (preview) return;
             partyRef.current = next;
             setParty(next);
             // So the lobby can offer the way back in (gamePartyJoin.ts).
@@ -656,9 +661,9 @@ export default function GamePage({
                 game: GAME,
                 // A published game's keys ride on its entry; a catalogued
                 // game's are the page's own list.
-                published: game.saved,
+                published: preview ? undefined : game.saved,
                 house: game.house === true,
-                remote: createRemoteSavedStore(),
+                remote: preview ? null : createRemoteSavedStore(),
                 documentId: () => documentGeneration.current,
                 fromGame,
                 send: (message) => send.current(message),
@@ -880,7 +885,8 @@ export default function GamePage({
     useEffect(() => {
         if (chatHidden) setChatOpen(false);
     }, [chatHidden]);
-    const park = GAME === PARK && ready && !error && !departure.leaving;
+    const park =
+        !preview && GAME === PARK && ready && !error && !departure.leaving;
     const selling =
         nodeEnv.GAME_COMMERCE &&
         park &&
@@ -924,21 +930,32 @@ export default function GamePage({
               }
             : undefined;
 
-    // The preview adds a receipt helper alongside the postcard assets.
-    // The registered release continues to own the room and saves.
-    // Keep src stable while loading. A new release must never use an old overlay.
-    const hasPostcard =
-        nodeEnv.GAME_POSTCARD &&
+    // Both frontends run the same promoted SDK build. Only the trusted
+    // commerce host offers services. Keep the old overlay on its exact
+    // pre-migration release until the first shared version is promoted.
+    const hostedPark =
+        !preview &&
         nodeEnv.GAME_COMMERCE &&
         GAME === PARK &&
         gameFrame?.source === "hosted" &&
-        gameFrame.release === postcard.base &&
+        !!gameFrame.release &&
         gameFrame.src ===
-            `/api/games/releases/${PARK}/${postcard.base}/index.html`;
-    const frameSrc = hasPostcard
+            `/api/games/releases/${PARK}/${gameFrame.release}/index.html`;
+    const shared = hostedPark && gameFrame?.hostFeatures;
+    const legacy =
+        hostedPark &&
+        !shared &&
+        nodeEnv.GAME_POSTCARD &&
+        gameFrame.release === postcard.base;
+    const hasPostcard = legacy || !!(shared && shared.includes("moments"));
+    const frameSrc = legacy
         ? `/game-builds/${postcard.folder}/index.html`
         : gameFrame?.src ?? committedFrame(GAME).src;
     const collecting = hasPostcard && selling;
+    const checkoutEnabled =
+        selling &&
+        (legacy || (shared && shared.includes("commerce"))) &&
+        previewSite(location.origin);
     const guestArrival = useRef(!accountId);
     useEffect(() => {
         if (!hasPostcard || !accountId || !guestArrival.current) return;
@@ -959,7 +976,7 @@ export default function GamePage({
         const controller = new AbortController();
         let detach: (() => void) | undefined;
         void import("./commerce/moments/bridge")
-            .then(async ({ mountMomentPreview, previewSite }) => {
+            .then(async ({ mountMomentPreview }) => {
                 if (
                     controller.signal.aborted ||
                     window.top !== window ||
@@ -1019,6 +1036,25 @@ export default function GamePage({
                 color: gameChrome.color.ink,
             }}
         >
+            {preview && (
+                <span
+                    role="status"
+                    style={{
+                        position: "absolute",
+                        zIndex: 1,
+                        top: "1rem",
+                        left: "50%",
+                        transform: "translateX(-50%)",
+                        color: gameChrome.color.ink,
+                        background: gameChrome.color.frame,
+                        padding: "0.4em 0.8em",
+                        borderRadius: "1em",
+                        pointerEvents: "none",
+                    }}
+                >
+                    Preview · v{preview}
+                </span>
+            )}
             <iframe
                 ref={frame}
                 src={frameSrc}
@@ -1058,7 +1094,7 @@ export default function GamePage({
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
             {collecting && !mintAccount && guestPrint}
-            {collecting && (
+            {checkoutEnabled && (
                 <WorldCheckout
                     key={JSON.stringify([GAME, frameSrc])}
                     title={gameName}

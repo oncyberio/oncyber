@@ -8,6 +8,10 @@ const variables = [
     "VERCEL_ENV",
     "VERCEL_GIT_COMMIT_REF",
     "MOMENTS_NETWORK",
+    "LUNA_SHARED_BUILD",
+    "VERCEL",
+    "VERCEL_GIT_REPO_OWNER",
+    "VERCEL_GIT_REPO_SLUG",
 ];
 const saved = Object.fromEntries(
     variables.map((name) => [name, process.env[name]])
@@ -232,5 +236,35 @@ test.each([
             spy.mockRestore();
             manifest.mockRestore();
         }
+    }
+);
+
+test.each([
+    ["preview", "dev-commerce", "oncyberio", true],
+    ["preview", "dev", "oncyberio", false],
+    ["preview", "dev-commerce", "other", false],
+    ["production", "dev-commerce", "oncyberio", false],
+])(
+    "shared build on %s %s for %s can retire the pinned overlay independently of wallet access",
+    async (environment, branch, owner, enabled) => {
+        const config = loadConfig({
+            LUNA_SHARED_BUILD: "1",
+            VERCEL: "1",
+            VERCEL_ENV: environment,
+            VERCEL_GIT_COMMIT_REF: branch,
+            VERCEL_GIT_REPO_OWNER: owner,
+            VERCEL_GIT_REPO_SLUG: "oncyber",
+            MOMENTS_NETWORK: "sepolia",
+        });
+        expect(config.env.NEXT_PUBLIC_GAME_POSTCARD).toBe("");
+        expect(config.env.NEXT_PUBLIC_MOMENT_TRIAL).toBe(
+            enabled ? "sepolia" : ""
+        );
+        const rules = await config.rewrites();
+        expect(
+            (rules.afterFiles || rules).some((r) =>
+                r.source.includes("luna-postcard-")
+            )
+        ).toBe(false);
     }
 );

@@ -57,6 +57,13 @@ matching hosted release and preview feature flags. Only the dev-commerce
 branch URL activates paid drinks in the overlay. A different release or
 a draft gets no checkout.
 
+After the [shared build migration](versions.md), the versioned park uses the
+same release URL path on both branches. The SDK's `store.available` reflects
+the trusted parent page's public price announcement. Only the host can
+approve an order. When the host offers no checkout, the park keeps its
+ordinary free bottle interaction. The hash-pinned overlay above remains a
+compatibility path for the earlier release only.
+
 For a standalone SDK integration, declare the same products in
 `game.json`. This example pays a test token sink.
 The host controls prices and the recipient.
