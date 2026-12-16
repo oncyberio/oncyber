@@ -12,12 +12,35 @@ const { frameGallery, galleryPhoto } = await load(
     "oncyber/src/gallery-moment.js"
 );
 const { galleryPlan: g, laneOffsets } = await load("src/galleryPlan.ts");
-const { createFigure } = await load("src/guest.ts");
 const { CanPlace, spots, stance } = await load("src/canPlace.ts");
 const { galleryPose } = await load("src/canPose.ts");
 const { JSDOM } = createRequire(
     new URL("../../../../frontend/package.json", import.meta.url)
 )("jsdom");
+
+test("Flower Dial keeps one planted bed and eases the pose into the meadow", async () => {
+    const { portraitFlowers, portraitMotion, portraitTime } = await load(
+        "src/flowerField.ts"
+    );
+    const { root, frame, sites } = portraitFlowers();
+    const flowers = root.getObjectByName("Meadow · portrait flowers");
+    const camera = new T.PerspectiveCamera(62, 16 / 9, 0.025, 180);
+    const head = new T.Vector3(0, 1.6, 0);
+    const initial = flowers.instanceMatrix.array.slice();
+    assert.equal(sites.length, 184);
+    assert.equal(flowers.count, sites.length);
+    for (const age of [-1 / 24, 0, 0.3, 0.68, 1.5, 3.2, 8]) {
+        frame(portraitTime + age, head, 0.27, camera);
+        assert.deepEqual(flowers.instanceMatrix.array, initial);
+    }
+    const rest = portraitMotion(portraitTime);
+    assert(Math.abs(rest - portraitMotion(portraitTime - 1 / 24)) < 0.002);
+    assert(Math.abs(rest - portraitMotion(portraitTime + 0.68)) < 0.004);
+    assert(portraitMotion(portraitTime + 2) > rest + 0.9);
+    flowers.geometry.dispose();
+    flowers.material.dispose();
+    flowers.dispose();
+});
 
 test("both profile avatars stay unlit, keep the print and cast shadows without affecting Summer", async () => {
     const { unlitProfile, profileMeshes } = await load(
@@ -430,11 +453,9 @@ test("real round, in-hand 3D card and keyboard in both lanes, replay and existin
                 );
                 assert.equal(calls.length, 0);
                 supported = true;
-                const actor = createFigure(1.755);
-                actor.root.position.copy(game.spot);
-                actor.root.position.y = -0.018;
-                actor.root.rotation.y = g.yaw + Math.PI;
-                actor.update(0.016, { speed: 0 });
+                const { actor, bones, human } = summerRig();
+                actor.position.copy(game.spot);
+                actor.position.y = -0.018;
                 const page = scene.getObjectByName("Schießbude · score sheet");
                 for (let i = 0; i < 40; i++) {
                     game.tick(1 / 60);
@@ -460,17 +481,17 @@ test("real round, in-hand 3D card and keyboard in both lanes, replay and existin
                             p.z > -1
                     );
                 }
-                game.beforeDraw(actor.root, undefined, actor.root);
-                const head = actor.root.getObjectByName("Head");
+                game.beforeDraw(actor, human);
+                const head = bones.get("head");
                 assert(head.scale.x < 0.001);
-                const hand = actor.root
-                    .getObjectByName("R elbow")
-                    .localToWorld(new T.Vector3(0, -0.298, 0));
+                const hand = bones
+                    .get("rightMiddleProximal")
+                    .getWorldPosition(new T.Vector3());
                 const grip = new T.Vector3(0.136, -0.117, 0)
                     .applyQuaternion(page.quaternion)
                     .add(page.position);
                 assert(
-                    hand.distanceTo(grip) < 0.075,
+                    hand.distanceTo(grip) < 0.015,
                     "hand misses by " + hand.distanceTo(grip)
                 );
                 game.restore();
@@ -480,7 +501,6 @@ test("real round, in-hand 3D card and keyboard in both lanes, replay and existin
                 remote.receive("other", [packet]);
                 assert.equal(remote.bySlot.get(slot).holding, true);
                 assert.equal(Object.hasOwn(packet, "image"), false);
-                actor.dispose();
             }
             assert.equal(button.hidden, slot === null);
             if (slot !== null) {

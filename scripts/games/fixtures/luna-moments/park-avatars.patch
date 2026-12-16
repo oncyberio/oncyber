@@ -1,0 +1,1959 @@
+--- a/src/airPlay.ts
++++ b/src/airPlay.ts
+@@ -3,7 +3,6 @@
+ import { airParty, type AirPartyLink, type AirPeer } from './airParty.ts';
+ import { AIR_OFFSET, type AirPose } from './airDirect.ts';
+
+-import { createFigure } from './guest.ts';
+ import { airRecords, type AirStorage } from './airRecords.ts';
+ import { airGlove } from './airGlove.ts';
+ import {
+@@ -198,33 +197,6 @@
+             size / (1 + 0.12 * lift)
+         );
+     }
+-    // The standalone relay has no host VRMs. Draw its visitors as
+-    // painted people, keeping the spiked shapes exclusive to obstacles.
+-    let guest: ReturnType<typeof batch> | undefined;
+-    function visitor(a: Actor) {
+-        if (!guest) {
+-            const figure = createFigure();
+-            const painted = figure.root.children[0] as T.SkinnedMesh;
+-            const geometry = painted.geometry.clone();
+-            geometry.deleteAttribute('skinIndex');
+-            geometry.deleteAttribute('skinWeight');
+-            figure.dispose();
+-            guest = batch('Arena visitors', geometry, striped, 7);
+-        }
+-        shadow(a.p, 0.4);
+-        guest(
+-            0xffffff,
+-            a.p.x,
+-            a.p.y,
+-            a.p.z,
+-            1,
+-            1,
+-            1,
+-            -a.lean * 0.26,
+-            0,
+-            a.yaw + Math.PI
+-        );
+-    }
+     function obstacle(a: Actor, t: number) {
+         const p = a.p;
+         shadow(p, 1.18);
+@@ -279,7 +251,6 @@
+             );
+         },
+         obstacle,
+-        visitor,
+         orb,
+         loose,
+         shadow,
+@@ -902,7 +873,6 @@
+         }
+         for (const a of peers.values()) {
+             if (native) art.shadow(a.p, 0.4);
+-            else if (a.p.distanceToSquared(me.p) > 1.1) art.visitor(a);
+         }
+         const decay = Math.exp(-22 * dt);
+         if (handoff) {
+--- a/src/canGame.ts
++++ b/src/canGame.ts
+@@ -603,10 +603,6 @@
+             if (reading || print) poster.pose(human, painted, true);
+             else stage.pose(player, human, painted, portrait ? 'portrait' : 'first');
+         },
+-        portable(dt: number) {
+-            if (reading) poster.portable(dt,volume);
+-            else if (!watching) stage.portable(dt);
+-        },
+         restore() {
+             poster.restore();
+             for (const lane of lanes) lane.restore();
+--- a/src/canPose.ts
++++ b/src/canPose.ts
+@@ -1,6 +1,4 @@
+ import * as T from 'three';
+-import { createFigure } from './guest.ts';
+-import { irradiate } from './gi.ts';
+ import { stance } from './canPlace.ts';
+
+ type Human = { getRawBoneNode(name: string): T.Object3D | null };
+@@ -232,33 +230,3 @@
+     }
+     return { pose, restore };
+ }
+-
+-// The portable WebGPU renderer uses rigid pieces. Every vertex of this
+-// particular painted guest belongs to exactly one bone. Reuse its skeleton
+-// and its original animation, attaching each rigid piece at its bind pivot.
+-export function portableVisitor(volume: T.Data3DTexture) {
+-    const figure = createFigure(1.755);
+-    const body = figure.root.children[0] as T.SkinnedMesh;
+-    const geometry = body.geometry;
+-    const pieces = body.skeleton.bones.map(() => [] as number[]);
+-    for (const i of geometry.index!.array)
+-        pieces[geometry.attributes.skinIndex.getX(i)].push(i);
+-    figure.root.add(body.skeleton.bones[0]);
+-    body.removeFromParent();
+-    for (const [i, indices] of pieces.entries()) {
+-        if (!indices.length) continue;
+-        const part = new T.BufferGeometry();
+-        for (const name of ['position', 'normal', 'uv', 'color']) {
+-            if (geometry.attributes[name])
+-                part.setAttribute(name, geometry.attributes[name]);
+-        }
+-        part.setIndex(indices);
+-        const mesh = new T.Mesh(part, body.material);
+-        mesh.castShadow = mesh.receiveShadow = true;
+-        mesh.matrix.copy(body.skeleton.boneInverses[i]);
+-        mesh.matrixAutoUpdate = false;
+-        body.skeleton.bones[i].add(mesh);
+-    }
+-    irradiate(figure.root, volume);
+-    return figure;
+-}
+--- a/src/canStage.ts
++++ b/src/canStage.ts
+@@ -15,7 +15,7 @@
+     type Tin,
+ } from './canRound.ts';
+ import { label, surface } from './canPaint';
+-import { galleryPose, portableVisitor } from './canPose';
++import { galleryPose } from './canPose';
+ import { irradiate } from './gi.ts';
+
+ const { rack: rear, shelf, spacing } = g;
+@@ -262,7 +262,6 @@
+     let pulseTime = 1,
+         aimX = 0,
+         aimY = 1.16;
+-    let portable: ReturnType<typeof portableVisitor>;
+     const stand = new T.Vector3(spot.x, 0, spot.z);
+     const angle = stance;
+     const view = new CounterLook();
+@@ -558,7 +557,6 @@
+         prop.visible = cork.visible = burst.visible = false;
+         burstTime = 1;
+         rack(idle);
+-        portable?.root.removeFromParent();
+     }
+     reset();
+     return {
+@@ -590,14 +588,6 @@
+             aimY = y;
+             pulseTime = 0;
+         },
+-        portable(dt: number) {
+-            portable ??= portableVisitor(volume);
+-            if (!portable.root.parent) scene.add(portable.root);
+-            portable.root.position.copy(stand);
+-            portable.root.rotation.y = angle + Math.PI;
+-            portable.update(dt, { speed: 0 });
+-            pose(portable.root, undefined, portable.root, 'first');
+-        },
+         dispose() {
+             actor.restore();
+             root.removeFromParent();
+@@ -619,10 +609,6 @@
+             burst.geometry.dispose();
+             burst.material.dispose();
+             outline.material.dispose();
+-            portable?.root.traverse((m) => {
+-                if (m instanceof T.Mesh) m.geometry.dispose();
+-            });
+-            portable?.dispose();
+         },
+     };
+ }
+--- a/src/flowerField.ts
++++ b/src/flowerField.ts
+@@ -14,6 +14,22 @@
+ export const revealTime = dialTime + portraitTime;
+ export const firstCut = revealTime + 8.7;
+ const shotLength = 3.2;
++
++// The park blends its last still over the meadow for 680 ms. Ease the
++// subject and breeze almost to rest there, then release them together.
++function release(age: number) {
++    const u = Math.max(0, age - 0.64);
++    return u * u / (u + 0.5);
++}
++// Keep the lens drifting very slowly while the pose settles.
++function travel(age: number) {
++    return 0.06 * age + 0.94 * release(age);
++}
++export function portraitMotion(t: number) {
++    const age = t - portraitTime;
++    if (age < 0) return t - Math.max(0, age + 0.5) ** 2;
++    return portraitTime - 0.25 + release(age);
++}
+
+ // Reuse the park's atmospheric noise, but sample a vertical panorama.
+ // Whole repeats close its seam. Soft overlapping lobes shape the upper
+@@ -258,10 +274,28 @@
+ // Plan the bed once, in the portrait's axes. After the quarter-turn its
+ // local Y points north (-Z) and its Z points up. Leave the visitor's face,
+ // shoulders and the seven neighbouring resting places clear.
+-function planting() {
+-    const sites: T.Vector3[] = [];
++const crownCount = 24;
++function planting(sites: T.Vector3[]) {
+     const random = rng(328);
+-    return (x: number, y: number, dip: number) => {
++    return (x: number, y: number, dip: number, flowerRadius: number) => {
++        // Keep the close-up full on narrow screens. Two loose arcs of
++        // taller blooms frame the hair and shoulders in both spaces.
++        const n = sites.length;
++        if (n < crownCount) {
++            const inner = n < 10;
++            const edge = inner ? 0.54 : 0.68;
++            const arc = -edge + (PI + 2 * edge) *
++                ((inner ? n : n - 10) + 0.26 * (random() - 0.5)) / (inner ? 9 : 13);
++            // Tuck the outside row in where it meets the next guest's hair.
++            let r = (inner ? 0.355 : 0.54) + 0.037 * random();
++            while (r > 0.45 && restingSpots.some(spot =>
++                guestDistance(r * cos(arc), -0.69 - r * sin(arc), spot) < 0.36))
++                r -= 0.004;
++            const size = (inner ? 0.137 : 0.123) * (0.92 + 0.16 * random()) / flowerRadius;
++            const site = new T.Vector3(r * cos(arc), 0.69 + r * sin(arc),
++                Math.max(0.16 + dip * size, 0.19 + 0.032 * random()));
++            return { site, size };
++        }
+         const side = Math.sign(x);
+         const east = x * 1.46 + side * 0.24 * (1 - smoothstep(Math.abs(y), 0.24, 0.48));
+         const north = 0.07 + y * 2.42;
+@@ -283,8 +317,7 @@
+             // Keep the inside row low enough for the grazing camera.
+             const height = Math.max(0.16 + dip * size, 0.17 + 0.034 * random() + 0.103 * edge);
+             const site = new T.Vector3(u, v, height);
+-            sites.push(site);
+-            return { site, size, dip };
++            return { site, size };
+         }
+         throw new Error('No free flower site');
+     };
+@@ -295,7 +328,7 @@
+ export function portraitFlowers() {
+     const random = rng(847);
+     const root = new T.Group();
+-    const count = 184;
++    const count = crownCount + 16 * 10;
+     const points: number[] = [],
+         tint: number[] = [],
+         indices: number[] = [];
+@@ -369,25 +402,28 @@
+     flower.setAttribute('color', new T.Float32BufferAttribute(tint, 3));
+     flower.setIndex(indices);
+     const clock = { value: 0 };
++    const breeze = { value: 0 }, opening = { value: 1 };
+     const petals = new T.ShaderMaterial({
+-        uniforms: { clock },
++        uniforms: { clock, breeze, opening },
+         side: T.DoubleSide,
+         vertexColors: true,
+         vertexShader: `
+         varying vec3 tint;
+-        uniform float clock;
++        uniform float clock, breeze, opening;
+         void main(){
+             vec3 b=instanceMatrix[3].xyz;
+             float hash=fract(dot(instanceColor,vec3(7.37,11.21,23.63)));
+-            float birth=.43+1.5*clamp(.5+b.y*.72,0.,1.)+.88*fract(113.97*b.x+312.02*b.z);
++            float birth=.31+1.45*clamp(.5+(b.y-.69)*.85,0.,1.)+.68*fract(113.97*b.x+312.02*b.z);
+             float bud=smoothstep(birth,birth+.64,clock);
+             float ease=bud*(1.+.185*sin(bud*3.14159));
+             vec3 v=position;
+             v.z+=(1.-bud)*.72*length(v.xy);
+             v.xy*=.19+.81*bud;
+-            vec3 p=b+(mat3(instanceMatrix)*v)*ease;
++            // Relax the larger foreground cups in place as the shot widens.
++            float size=mix(1.,opening,step(.01,dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz)));
++            vec3 p=b+(mat3(instanceMatrix)*v)*(ease*size);
+             p.y-=.26*(1.-bud);
+-            vec2 wind=vec2(.016*sin(clock*1.63+hash*10.),.014*cos(hash*7.+clock));
++            vec2 wind=vec2(.016*sin(breeze*1.63+hash*10.),.014*cos(hash*7.+breeze));
+             p.xy+=wind;
+             tint=color*(color.b>.1 ? instanceColor : vec3(.71+.42*hash));
+             float light=smoothstep(.38,.56,length(position.xy)+position.y*.21);
+@@ -398,7 +434,7 @@
+                 float a=hash*6.283185;
+                 vec2 w=vec2(cos(a),sin(a));
+                 vec2 leaf=position.x*w+position.y*vec2(-w.y,w.x);
+-                p=vec3(b.xy+leaf+wind*h*h,mix(-.009,b.z,h))+.27*h*instanceMatrix[2].xyz;
++                p=vec3(b.xy+leaf+wind*h*h,mix(-.009,b.z,h))+.27*h*size*instanceMatrix[2].xyz;
+                 if(clock<${portraitTime}) p=b;
+                 tint=color;
+             }
+@@ -409,9 +445,8 @@
+     });
+     const heads = new T.InstancedMesh(flower, petals, count);
+     heads.name = 'Meadow · portrait flowers';
+-    heads.instanceMatrix.setUsage(T.DynamicDrawUsage);
+-    const plant = planting();
+-    const targets: ReturnType<typeof plant>[] = [];
++    const sites: T.Vector3[] = [];
++    const plant = planting(sites);
+     const palette = [
+         0xfffbee, 0xffd5e3, 0xffc754, 0xff78ab, 0xf8aaba, 0xff9264, 0xfffaf0,
+         0xffe3cf, 0xaaa4ff, 0xfff3cd,
+@@ -419,12 +454,12 @@
+     const item = new T.Object3D(),
+         color = new T.Color();
+     for (let i = 0; i < count; i++) {
+-        const col = i % 16,
+-            row = Math.floor(i / 16);
++        const cell = Math.max(0, i - crownCount);
++        const col = cell % 16, row = Math.floor(cell / 16);
+         const radius = 0.078 + random() * 0.069;
+         item.position.set(
+             (col - 7.5 + (row % 2) * 0.43 + random() * 0.5) * 0.128,
+-            (row - 5.4 + random() * 0.59) * 0.123,
++            (row - 4.8 + random() * 0.59) * 0.14,
+             -0.079 - random() * 0.104
+         );
+         item.scale.setScalar(radius);
+@@ -433,14 +468,22 @@
+             (random() - 0.5) * 1.08,
+             random() * tau
+         );
++        if (i < crownCount) {
++            item.rotation.x *= 0.55;
++            item.rotation.y *= 0.55;
++        }
+         item.updateMatrix();
+         const e = item.matrix.elements;
+         let dip = 0;
+         for (let j = 0; j < headEnd; j += 3)
+             dip = Math.max(dip, -(points[j] * e[2] + points[j + 1] * e[6] + points[j + 2] * e[10]));
+-        targets.push(plant(item.position.x, item.position.y, dip));
++        const shade = 113.97 * item.position.x + 312.02 * item.position.z;
++        const { site, size } = plant(item.position.x, item.position.y, dip, radius);
++        sites.push(site);
++        item.position.copy(site);
++        item.scale.multiplyScalar(size);
++        item.updateMatrix();
+         heads.setMatrixAt(i, item.matrix);
+-        const shade = 113.97 * item.position.x + 312.02 * item.position.z;
+         heads.setColorAt(
+             i,
+             color.setHex(palette[Math.floor(random() * palette.length)])
+@@ -449,61 +492,36 @@
+     }
+     heads.frustumCulled = false;
+     root.add(heads);
+-    const home = heads.instanceMatrix.array.slice();
+-    const eye = portraitEye(portraitTime, 0, new T.Vector3());
+-    let planted = false;
+-
+-    function settle(face: T.Vector3, age: number) {
+-        // Lift the whole flower along its portrait sightline. Scaling by
+-        // the same ratio keeps the silhouette registered in the dissolve.
+-        // The lowest tilted petal clears the 12.7 cm contact blades.
+-        const f = smoothstep(age, 0.42, 3.1);
+-        const out = heads.instanceMatrix.array;
+-        for (let i = 0; i < count; i++) {
+-            const k = i * 16, { site, size, dip } = targets[i];
+-            const x = home[k + 12], y = home[k + 13], z = home[k + 14];
+-            const ray = T.MathUtils.clamp((eye.z + face.y - 0.14) / (eye.z - z + dip), 0, 1);
+-            const clear = smoothstep(hypot(x, y), 0.075, 0.29);
+-            const scale = lerp(ray * clear, size, f);
+-            for (let j = 0; j < 11; j++) out[k + j] = home[k + j] * scale;
+-            out[k + 12] = lerp(face.x + lerp(eye.x, x, ray), site.x, f);
+-            out[k + 13] = lerp(-face.z + lerp(eye.y, y, ray), site.y, f);
+-            out[k + 14] = lerp(face.y + lerp(eye.z, z, ray), site.z, f);
+-        }
+-        heads.instanceMatrix.needsUpdate = true;
+-        planted = f === 1;
+-    }
+-
++    // The fixed bed and the subject share a pelvis-relative frame. Turning
++    // both through the same quarter-turn preserves every flower's placement.
+     function frame(
+         t: number,
+         face: T.Vector3,
+         yaw: number,
+-        camera: T.PerspectiveCamera
++        camera: T.PerspectiveCamera,
++        base?: T.Vector3
+     ) {
+-        const wasInMeadow = clock.value >= portraitTime;
+         clock.value = t;
+-        root.rotation.set(t >= portraitTime ? -PI / 2 : 0, yaw, 0, 'YXZ');
++        breeze.value = portraitMotion(t);
++        opening.value = 1 - 0.46 * smoothstep(t - portraitTime, 0.8, 3.7);
+         if (t >= portraitTime) {
++            root.rotation.set(-PI / 2, 0, 0, 'YXZ');
+             root.position.set(0, 0, 0);
+-            if (!planted || t < portraitTime + 3.1) settle(face, t - portraitTime);
+             return;
+         }
+-        if (wasInMeadow) {
+-            heads.instanceMatrix.array.set(home);
+-            heads.instanceMatrix.needsUpdate = true;
+-            planted = false;
+-        }
+-        root.position.copy(face);
++        root.rotation.set(0, yaw, 0, 'YXZ');
++        if (base) root.position.copy(base);
++        else root.position.copy(face).y -= 0.69;
+         portraitLens(camera, t, face, yaw);
+     }
+-    return { root, frame, sites: targets.map(t => t.site) };
++    return { root, frame, sites };
+ }
+
+ // The last standing frame and first overhead frame use the very same lens
+ // and offset in the head's local space. Only the world basis changes.
+ function portraitEye(t: number, yaw: number, out: T.Vector3) {
+-    const push = smoothstep(t, 0, portraitTime);
+-    const lens = 1.04 - 0.33 * push;
++    const push = T.MathUtils.smootherstep(t, 0, portraitTime);
++    const lens = 1.18 - 0.23 * push;
+     const a = yaw - 0.085 + 0.16 * push;
+     return out.set(lens * sin(a), 0.016 + 0.035 * push, lens * cos(a));
+ }
+@@ -516,7 +534,7 @@
+ ) {
+     const aim = portraitAim;
+     camera.zoom = 1;
+-    const push = smoothstep(t, 0, portraitTime);
++    const push = T.MathUtils.smootherstep(t, 0, portraitTime);
+     camera.fov = 43 + 14 * smoothstep(1 - camera.aspect, 0, 0.56);
+     portraitEye(t, yaw, camera.position).add(face);
+     aim.copy(face).y -= 0.044 - 0.036 * push;
+@@ -895,7 +913,7 @@
+             aim.copy(portraitAim).applyQuaternion(overhead).add(face);
+             // The pullback rises above the blanket of flowers, rolls
+             // through a diagonal and glides out just above the petals.
+-            const pull = smoothstep(age, 0, 7.55),
++            const pull = smoothstep(travel(age), 0, travel(7.55)),
+                 tilt = T.MathUtils.smootherstep(age, 1.68, 8.4);
+             const a = -0.24 + 1.31 * smoothstep(age, 0.64, 8.7);
+             const height = 0.195 + 0.056 * (8.7 - age);
+--- a/src/flowerFilm.ts
++++ b/src/flowerFilm.ts
+@@ -2,15 +2,13 @@
+ import {
+     flowerField,
+     portraitFlowers,
++    portraitMotion,
+     restingSpots,
+     dialTime,
+     portraitTime,
+     revealTime,
+ } from './flowerField.ts';
+ import type { Footprint } from './meadowContact.ts';
+-import { createFigure } from './guest.ts';
+-import type { createFollowGuard } from './follow.ts';
+-
+ type Body = {
+     humanoid: {
+         getNormalizedBoneNode(key: string): T.Object3D | null;
+@@ -49,21 +47,18 @@
+ // sees the model again.
+ function bindVisitor(
+     actor: T.Object3D,
+-    vrm?: Body,
+-    guest?: T.Object3D,
++    vrm: Body,
+     clip?: Idle
+ ) {
+-    const rig = vrm?.humanoid;
++    const rig = vrm.humanoid;
+     const sign = vrm?.meta?.metaVersion === '0' ? -1 : 1;
+     const joints: { node: T.Object3D; saved: T.Quaternion }[] = [];
+     const goal = new T.Quaternion(),
+         angles = new T.Euler();
+     let phase = 0;
+-    function joint(name: string, painted: string, source?: string) {
+-        const sample = source && rig ? relaxed(clip, source, sign) : undefined;
+-        const node = rig
+-            ? rig.getNormalizedBoneNode(name)
+-            : guest?.getObjectByName(painted);
++    function joint(name: string, source?: string) {
++        const sample = source ? relaxed(clip, source, sign) : undefined;
++        const node = rig.getNormalizedBoneNode(name);
+         const saved = new T.Quaternion(),
+             idle = new T.Quaternion();
+         if (node) joints.push({ node, saved });
+@@ -78,45 +73,34 @@
+             node.quaternion.copy(idle).slerp(goal, k);
+         };
+     }
+-    const hips = joint('hips', 'Hips'),
+-        spine = joint('spine', 'Jacket', 'Spine'),
+-        chest = joint('chest', 'Chest', 'Spine1'),
+-        upper = joint('upperChest', 'Upper chest', 'Spine2'),
+-        neck = joint('neck', 'Neck', 'Neck'),
+-        head = joint('head', 'Head', 'Head');
++    const hips = joint('hips'),
++        spine = joint('spine', 'Spine'),
++        chest = joint('chest', 'Spine1'),
++        upper = joint('upperChest', 'Spine2'),
++        neck = joint('neck', 'Neck'),
++        head = joint('head', 'Head');
+     const sides = [1, -1].map((s) => {
+-        const id = s === 1 ? 'left' : 'right',
+-            name = s === 1 ? 'L ' : 'R ';
++        const id = s === 1 ? 'left' : 'right';
+         return {
+             s,
+-            shoulder: joint(id + 'Shoulder', name + 'clavicle'),
+-            arm: joint(id + 'UpperArm', name + 'shoulder'),
+-            elbow: joint(id + 'LowerArm', name + 'elbow'),
+-            hand: joint(id + 'Hand', name + 'hand'),
+-            thigh: joint(id + 'UpperLeg', name + 'thigh'),
+-            knee: joint(id + 'LowerLeg', name + 'knee'),
+-            foot: joint(id + 'Foot', name + 'ankle'),
++            shoulder: joint(id + 'Shoulder'),
++            arm: joint(id + 'UpperArm'),
++            elbow: joint(id + 'LowerArm'),
++            hand: joint(id + 'Hand'),
++            thigh: joint(id + 'UpperLeg'),
++            knee: joint(id + 'LowerLeg'),
++            foot: joint(id + 'Foot'),
+         };
+     });
+-    const pelvis =
+-        rig?.getRawBoneNode?.('hips') ??
+-        rig?.getNormalizedBoneNode('hips') ??
+-        guest?.getObjectByName('Hips');
+-    const pivot = new T.Vector3();
+-    const face =
+-        rig?.getRawBoneNode?.('head') ??
+-        rig?.getNormalizedBoneNode('head') ??
+-        guest?.getObjectByName('Head');
+-    // Read the posed joints only when a visitor settles or changes. Painted
+-    // guests have no wrist joint, so extend the elbow along its local arm.
++    const bone = (name: string) =>
++        rig.getRawBoneNode?.(name) ?? rig.getNormalizedBoneNode(name);
++    const pelvis = bone('hips'), face = bone('head');
++    const pivot = new T.Vector3(), base = new T.Vector3();
++    const lift = 0.112;
+     const footprint: Footprint = (stroke) => {
+         if (!pelvis) return;
+         const point = (node: T.Object3D) =>
+             node.getWorldPosition(new T.Vector3());
+-        const bone = (name: string, painted: string) =>
+-            rig?.getRawBoneNode?.(name) ??
+-            rig?.getNormalizedBoneNode(name) ??
+-            guest?.getObjectByName(painted);
+         const hip = point(pelvis);
+         if (face) {
+             const head = point(face);
+@@ -124,14 +108,10 @@
+             stroke(hip, hip.clone().lerp(head, 0.64), 0.14, 0.17);
+         }
+         for (const left of [true, false]) {
+-            const part = (key: string, painted: string) =>
+-                bone(
+-                    (left ? 'left' : 'right') + key,
+-                    (left ? 'L ' : 'R ') + painted
+-                );
+-            const shoulder = part('UpperArm', 'shoulder'),
+-                elbow = part('LowerArm', 'elbow'),
+-                hand = part('Hand', 'hand');
++            const part = (key: string) => bone((left ? 'left' : 'right') + key);
++            const shoulder = part('UpperArm'),
++                elbow = part('LowerArm'),
++                hand = part('Hand');
+             if (shoulder && elbow) {
+                 const wrist = hand
+                     ? point(hand)
+@@ -139,9 +119,9 @@
+                 stroke(point(shoulder), point(elbow), 0.08, 0.045);
+                 stroke(point(elbow), wrist, 0.045, 0.04);
+             }
+-            const thigh = part('UpperLeg', 'thigh'),
+-                knee = part('LowerLeg', 'knee'),
+-                ankle = part('Foot', 'ankle');
++            const thigh = part('UpperLeg'),
++                knee = part('LowerLeg'),
++                ankle = part('Foot');
+             if (thigh && knee && ankle) {
+                 stroke(point(thigh), point(knee), 0.087, 0.052);
+                 stroke(point(knee), point(ankle), 0.052, 0.067);
+@@ -158,6 +138,7 @@
+         last = -1;
+     return {
+         footprint,
++        base,
+         pose(
+             scene: T.Scene,
+             t: number,
+@@ -189,7 +170,7 @@
+             const sway =
+                 (1 - settle) *
+                 sin(phase * 2 * PI) *
+-                (clip?.duration ? 0.032 : 0.11);
++                (clip?.duration ? 0.022 : 0.057);
+             const rate =
+                 1 - Math.exp(-Math.max(0, t - last) * lerp(9, 1.3, settle));
+             last = t;
+@@ -200,8 +181,8 @@
+             neck(0.045, 0, 0, 0.47 + 0.53 * settle, rate);
+             head(
+                 -0.034 + 0.009 * breath,
+-                0.06 * cos(t * 0.54) + sway,
+-                0.025 * sin(t * 0.68),
++                0.038 * cos(t * 0.54) + sway,
++                0.016 * sin(t * 0.68),
+                 0.27 + 0.73 * settle,
+                 rate
+             );
+@@ -219,8 +200,8 @@
+                 const spread = lerp(0.14, s === 1 ? 0.57 : 0.83, opening);
+                 const bend = lerp(0, s === 1 ? 0.19 : 0.04, opening);
+                 // Settle into the grass once and breathe through the orbit.
+-                arm(-0.012, 0, s * (spread - (vrm ? PI / 2 : 0)));
+-                elbow(vrm ? 0 : -0.085, vrm ? -s * 0.09 : 0, s * 0.11);
++                arm(-0.012, 0, s * (spread - PI / 2));
++                elbow(0, -s * 0.09, s * 0.11);
+                 hand(0, 0.04 * s, 0);
+                 thigh(-bend, 0, s * lerp(0.06, 0.103, opening));
+                 knee(2 * bend, 0, 0);
+@@ -230,22 +211,24 @@
+             if (resting && pelvis) {
+                 pelvis.getWorldPosition(pivot);
+                 actor.position.sub(pivot).add(place);
+-                // Keep the thick painted jacket above the ground. The slimmer
+-                // fitted avatars settle another four centimetres into the pile.
+-                actor.position.y += rig ? 0.112 : 0.155;
++                actor.position.y += lift;
++            } else if (!resting) {
++                if (pelvis) pelvis.getWorldPosition(base);
++                else base.copy(place).y += 0.87;
++                // In the upright portrait, local +Z becomes meadow height.
++                base.addScaledVector(pivot.set(0, 0, 1).applyQuaternion(actor.quaternion), -lift);
+             }
+             if (face) face.getWorldPosition(facePoint);
+             else if (resting)
+                 facePoint
+                     .set(0, 0.69, 0)
+                     .applyQuaternion(actor.quaternion)
+-                    .add(place).y += 0.155;
++                    .add(place).y += lift;
+             else facePoint.copy(place).y += 1.56;
+-            if (rig)
+-                facePoint.addScaledVector(
+-                    pivot.set(0, 1, 0).applyQuaternion(actor.quaternion),
+-                    0.071
+-                );
++            facePoint.addScaledVector(
++                pivot.set(0, 1, 0).applyQuaternion(actor.quaternion),
++                0.071
++            );
+             return facePoint;
+         },
+         restore() {
+@@ -266,15 +249,12 @@
+ type Binding = ReturnType<typeof bindVisitor>;
+ type Companion = {
+     actor: T.Object3D;
+-    body?: Body;
+-    guest?: ReturnType<typeof createFigure>;
++    body: Body;
+     binding: Binding;
+     slot: number;
+     tag: T.Object3D;
+     tagHome: T.Vector3;
+     face: T.Vector3;
+-    proxy?: T.Object3D;
+-    proxyVisible?: boolean;
+ };
+
+ // An independent pose space, disjoint from the park and the inflatable.
+@@ -290,7 +270,7 @@
+     private field?: ReturnType<typeof flowerField>;
+     private blooms?: ReturnType<typeof portraitFlowers>;
+     private binding?: Binding;
+-    private model?: T.Object3D | Body;
++    private model?: Body;
+     private subject?: T.Object3D;
+     private face = new T.Vector3();
+     private entry = new T.Vector3();
+@@ -301,15 +281,9 @@
+     private visitors = new Map<string, Companion>();
+     private drawing: Companion[] = [];
+     private footprints: Footprint[] = [];
+-    private local?: ReturnType<FlowerFilm['paintGuest']>;
+     private focus = new T.Vector3();
+     private eye = new T.Vector3();
+-    private guard?: ReturnType<typeof createFollowGuard>;
+-    constructor(
+-        park = new T.Scene(),
+-        guard?: ReturnType<typeof createFollowGuard>
+-    ) {
+-        this.guard = guard;
++    constructor(park = new T.Scene()) {
+         this.park = park;
+     }
+     get watchingDial() {
+@@ -376,20 +350,18 @@
+         }
+         this.model = this.subject = this.binding = undefined;
+         this.blooms?.root.removeFromParent();
+-        this.local?.actor.removeFromParent();
+-        for (const c of this.visitors.values()) c.guest?.dispose();
+         this.visitors.clear();
+     }
+-    present(actor: T.Object3D, vrm?: Body, guest?: T.Object3D) {
+-        if (!this.active || this.watchingDial) return;
++    present(actor: T.Object3D, vrm: Body) {
++        if (!this.active || this.watchingDial || !vrm?.humanoid) return;
+         if (
+             !this.binding ||
+-            this.model !== (vrm ?? guest) ||
++            this.model !== vrm ||
+             this.subject !== actor
+         ) {
+-            this.model = vrm ?? guest;
++            this.model = vrm;
+             this.subject = actor;
+-            this.binding = bindVisitor(actor, vrm, guest, this.idle);
++            this.binding = bindVisitor(actor, vrm, this.idle);
+         }
+         this.attached = true;
+         const resting = this.inMeadow;
+@@ -397,7 +369,7 @@
+         this.face.copy(
+             this.binding.pose(
+                 resting ? this.field!.scene : this.park,
+-                Math.max(0, this.time - dialTime),
++                portraitMotion(Math.max(0, this.time - dialTime)),
+                 resting ? origin : this.entry,
+                 resting ? 0 : this.direction,
+                 resting ? 'lying' : 'standing'
+@@ -424,45 +396,33 @@
+             if (
+                 !ids.has(id) ||
+                 peer?.avatar.root !== c.actor ||
+-                peer.avatar.vrm !== c.body ||
+-                (!c.body && peer.vrm)
++                peer.avatar.vrm !== c.body
+             ) {
+-                c.guest?.dispose();
+                 this.visitors.delete(id);
+             } else used.add(c.slot);
+         }
+         for (const id of ids) {
+             const peer = peers.get(id);
+-            if (!peer || (peer.vrm && !peer.avatar.vrm)) continue;
++            if (!peer?.avatar.vrm?.humanoid) continue;
+             let c = this.visitors.get(id);
+             if (!c) {
+                 const slot = restingSpots.findIndex((_, i) => !used.has(i));
+                 if (slot < 0) break;
+                 used.add(slot);
+-                const { root: actor, vrm: body, height } = peer.avatar;
+-                const guest = body ? undefined : createFigure(height, slot + 1);
++                const { root: actor, vrm: body } = peer.avatar;
+                 c = {
+                     actor,
+                     body,
+-                    guest,
+                     slot,
+                     tag: peer.tag.object,
+                     tagHome: new T.Vector3(),
+                     face: new T.Vector3(),
+-                    proxy: actor.getObjectByName('stand-in'),
+-                    binding: bindVisitor(actor, body, guest?.root),
++                    binding: bindVisitor(actor, body),
+                 };
+                 this.visitors.set(id, c);
+             }
+             const spot = restingSpots[c.slot];
+             c.tagHome.copy(c.tag.position);
+-            if (c.guest) {
+-                if (c.proxy) {
+-                    c.proxyVisible = c.proxy.visible;
+-                    c.proxy.visible = false;
+-                }
+-                c.actor.add(c.guest.root);
+-            }
+             this.drawing.push(c);
+             const face = c.binding.pose(
+                 this.field!.scene,
+@@ -485,77 +445,14 @@
+         for (const c of this.drawing) {
+             c.binding.restore();
+             c.tag.position.copy(c.tagHome);
+-            if (c.guest) {
+-                c.guest.root.removeFromParent();
+-                if (c.proxy) c.proxy.visible = c.proxyVisible!;
+-            }
+         }
+         this.drawing.length = 0;
+     }
+-    private paintGuest() {
+-        // The standalone WebGPU renderer uses rigid geometry. Split the
+-        // painted figure by joint once, then pose it with the same rig.
+-        const guest = createFigure();
+-        const actor = new T.Group().add(guest.root);
+-        const skin = guest.root.children[0] as T.SkinnedMesh<
+-            T.BufferGeometry,
+-            T.MeshStandardMaterial
+-        >;
+-        const g = skin.geometry;
+-        const pieces = skin.skeleton.bones.map(() => [] as number[]);
+-        for (const i of g.index!.array)
+-            pieces[g.attributes.skinIndex.getX(i)].push(i);
+-        const material = skin.material.clone();
+-        const body = new T.Group();
+-        // Keep the original joint hierarchy but replace the skinned surface.
+-        const hips = skin.skeleton.bones[0];
+-        body.add(hips);
+-        guest.root.add(body);
+-        const made: T.Mesh[] = [];
+-        for (const [i, indices] of pieces.entries()) {
+-            if (!indices.length) continue;
+-            const part = new T.BufferGeometry();
+-            part.setIndex(indices);
+-            for (const k of ['position', 'normal', 'color'])
+-                part.setAttribute(k, g.attributes[k]);
+-            const mesh = new T.Mesh(part, material);
+-            mesh.matrixAutoUpdate = false;
+-            mesh.matrix.copy(skin.skeleton.boneInverses[i]);
+-            mesh.frustumCulled = false;
+-            skin.skeleton.bones[i].add(mesh);
+-            made.push(mesh);
+-        }
+-        skin.removeFromParent();
+-        return { actor, guest, made, material };
+-    }
+-    prepare(park: T.PerspectiveCamera, standalone = false) {
+-        // Keep the live follow camera, avatar and ground contact untouched
+-        // until the close-up. The standalone edition has no host camera.
+-        if (!this.active || (this.watchingDial && !standalone)) return;
++    prepare(park: T.PerspectiveCamera) {
++        if (!this.active || this.watchingDial) return;
+         if (!this.inMeadow) {
+             this.saved.copy(park);
+             this.portrait = true;
+-        }
+-        if (standalone) {
+-            const local = (this.local ??= this.paintGuest());
+-            local.actor.position.copy(this.entry);
+-            if (this.watchingDial) {
+-                local.actor.rotation.y = this.direction;
+-                this.park.add(local.actor);
+-                const yaw = this.direction - PI;
+-                this.focus.copy(this.entry).y += 1.28;
+-                this.eye
+-                    .set(sin(yaw), 0.25, cos(yaw))
+-                    .multiplyScalar(park.aspect < 1 ? 3.65 : 4.15)
+-                    .add(this.focus);
+-                park.position.copy(
+-                    this.guard?.(this.focus, this.eye, 0) ?? this.eye
+-                );
+-                park.lookAt(this.focus);
+-                park.updateMatrixWorld();
+-                return;
+-            }
+-            this.present(local.actor, undefined, local.guest.root);
+         }
+         const { root, frame } = this.blooms!;
+         const space = this.inMeadow ? this.field!.scene : this.park;
+@@ -566,13 +463,12 @@
+                 : this.time - dialTime,
+             this.face,
+             this.inMeadow ? 0 : this.direction,
+-            park
++            park,
++            this.binding?.base
+         );
+     }
+     restoreCamera(park: T.PerspectiveCamera) {
+-        if (this.attached && this.local?.actor === this.subject) this.restore();
+         if (!this.portrait) return;
+-        if (this.watchingDial) this.local?.actor.removeFromParent();
+         park.copy(this.saved);
+         this.portrait = false;
+     }
+@@ -586,7 +482,8 @@
+                 this.footprints.push(visitor.binding.footprint);
+             field.pile.fit?.(
+                 this.footprints,
+-                Math.min(12, Math.floor((this.time - revealTime) * 6))
++                Math.min(12, Math.floor(Math.max(0,
++                    portraitMotion(this.time - dialTime) - portraitTime) * 6))
+             );
+         }
+         field.frame(this.time, park.aspect, this.face);
+@@ -617,11 +514,6 @@
+         this.field?.dispose();
+         this.field?.scene.traverse(release);
+         this.blooms?.root.traverse(release);
+-        if (this.local) {
+-            this.local.made.forEach((mesh) => mesh.geometry.dispose());
+-            this.local.material.dispose();
+-            this.local.guest.dispose();
+-        }
+     }
+ }
+ const origin = new T.Vector3();
+--- a/src/galleryPoster.ts
++++ b/src/galleryPoster.ts
+@@ -6,8 +6,6 @@
+ import type { GalleryScores } from './galleryScores';
+ import type { Peer } from './rideSeats.ts';
+ import { parkFloor } from './fairPlan.ts';
+-import { createFigure } from './guest.ts';
+-import { portableVisitor } from './canPose';
+
+ export function galleryPoster(scene: T.Scene, camera: T.PerspectiveCamera, scores: GalleryScores) {
+     const paper = makeGalleryPaper(scene, scores);
+@@ -54,22 +52,12 @@
+         {
+             actor: ReturnType<typeof reader>;
+             present: boolean;
+-            figure?: ReturnType<typeof createFigure>;
+-            fallback?: T.Object3D;
+         }
+     >();
+     type Item = ReturnType<typeof others.get>;
+-    function release(item: Item) {
+-        if (!item.figure) return;
+-        item.figure.root.removeFromParent();
+-        item.figure.dispose();
+-        if (item.fallback?.parent) item.fallback.visible = true;
+-        item.figure = item.fallback = undefined;
+-    }
+     function remove(id: string, item: Item) {
+         item.actor.restore();
+         item.actor.page.removeFromParent();
+-        release(item);
+         others.delete(id);
+     }
+     const motion = matchMedia('(prefers-reduced-motion: reduce)');
+@@ -95,12 +83,10 @@
+                 .join('. ') || 'First place awaits';
+     }
+     refresh();
+-    let portable: ReturnType<typeof portableVisitor>;
+     function stop() {
+         self.page.visible = false;
+         clearPrint();
+         self.restore();
+-        portable?.root.removeFromParent();
+         camera.position.copy(origin);
+         camera.quaternion.copy(facing);
+     }
+@@ -157,14 +143,6 @@
+             camera.updateMatrixWorld(true);
+         },
+         pose: self.pose,
+-        portable(dt: number, volume: T.Data3DTexture) {
+-            portable ??= portableVisitor(volume);
+-            if (!portable.root.parent) scene.add(portable.root);
+-            portable.root.position.set(visitor.x, parkFloor, visitor.z);
+-            portable.root.rotation.y = g.yaw + Math.PI;
+-            portable.update(dt, { speed: 0 });
+-            self.pose(undefined, portable.root, true);
+-        },
+         receive(list: Peer[], localId: string, prints?: ReadonlyMap<string, {holding?:boolean}>) {
+             for (const item of others.values()) item.present = false;
+             for (const p of list) {
+@@ -202,17 +180,9 @@
+                     continue;
+                 }
+                 const { root, vrm } = avatar;
++                if (!vrm?.humanoid) continue;
+                 actor.arrange(root.position, root.position.y);
+-                if (!vrm?.humanoid) {
+-                    if (!item.figure) {
+-                        item.figure = createFigure(avatar.height);
+-                        item.fallback = root.getObjectByName('stand-in');
+-                        if (item.fallback) item.fallback.visible = false;
+-                        root.add(item.figure.root);
+-                    }
+-                    item.figure.update(dt, { speed: 0 });
+-                } else release(item);
+-                actor.pose(vrm?.humanoid, item.figure?.root);
++                actor.pose(vrm.humanoid);
+             }
+         },
+         restore() {
+@@ -223,11 +193,6 @@
+             self.restore();
+             self.page.removeFromParent();
+             for (const [id, item] of others) remove(id, item);
+-            portable?.root.removeFromParent();
+-            portable?.root.traverse((m) => {
+-                if (m instanceof T.Mesh) m.geometry.dispose();
+-            });
+-            portable?.dispose();
+             clearPrint();
+             print.dispose();
+             blank.dispose();
+--- a/src/park.ts
++++ b/src/park.ts
+@@ -1,12 +1,8 @@
+ import { spiralLeaf } from './spiralLeaf';
+ import { airPrize } from './airPrize';
+-import { visitorFov } from './visitorLens';
+ import { VisitorSpace, inPassage } from './visitorSpace';
+ import { FlowerFilm } from './flowerFilm';
+ import { caption } from './pencilTimeline';
+-import { createFollowGuard } from './follow';
+-import { createRideView } from './rideView.js';
+-import { localRider } from './localRider';
+ import { riverSet } from './river';
+ import { ChairClock } from './swingFlight';
+ import { SwingLaunch, RiverRun } from './riverCourse';
+@@ -94,6 +90,7 @@
+         };
+         galleryScores?: import('./galleryScores').GalleryScores;
+         visitorName?: () => string;
++        avatarReady?: () => boolean;
+         keyTurnRate: number;
+         touchTurn?: (seconds: number, dragging: boolean) => number;
+         gait: typeof parkGait;
+@@ -209,10 +206,7 @@
+     $('hud').append(tally, airMessage);
+     const gauge = riverHud($('hud'), $('secondary'));
+     const record = riverRecord(host?.riverStorage);
+-    const flowers = new FlowerFilm(
+-        scene,
+-        host ? undefined : createFollowGuard(walls, circles, () => Infinity)
+-    );
++    const flowers = new FlowerFilm(scene);
+     rooms.picture = () =>
+         river
+             ? { scene: gorge.scene, camera, amount: 1 }
+@@ -934,6 +928,10 @@
+                 );
+         } else {
+             const i = stops.indexOf(choice);
++            if (i === 14 && host?.avatarReady && !host.avatarReady()) {
++                tell('Your avatar is still loading. Try again in a moment.');
++                return;
++            }
+             if (i === 9 || i === 14) drink.cancel();
+             choice.pavilion.update(0, choice.local, true);
+             if (i === 14) flowers.start(visitor.x, visitor.z, yaw);
+@@ -1682,11 +1680,7 @@
+             camera.updateProjectionMatrix();
+         }
+     }
+-    // The hosted game supplies its own fitted avatar. In the downloadable
+-    // edition build a painted guest only if someone selects the outside view.
+-    const localRide = host ? null : createRideView();
+-    const guests: T.Group[] = [];
+-    let localPlayer: T.Group;
++    // The Oncyber host owns the fitted player and ride cameras.
+     // Both editions use the same eye and hip anchor for outdoor seating.
+     const localRest = new T.Object3D();
+     new T.Group().add(localRest);
+@@ -1763,54 +1757,6 @@
+             );
+             portal.aim(camera, motion);
+         }
+-        if (localRide) {
+-            const wide = visitorFov(camera.aspect, !third && !desk.visible && !portal.active) + (trail.exploring ? 6 : 0);
+-            const fov =
+-                wide +
+-                (river
+-                    ? 6 * T.MathUtils.smootherstep(river.launchProgress, 0, 1)
+-                    : 0);
+-            if (camera.fov !== fov) {
+-                camera.fov = fov;
+-                camera.updateProjectionMatrix();
+-            }
+-            if (
+-                (bench && third) ||
+-                (active &&
+-                    (third || active === stops[1] || active === stops[2]))
+-            ) {
+-                const saddle = active === stops[4];
+-                const id = active === stops[1] ? 2 : Number(saddle);
+-                if (!guests[id]) {
+-                    guests[id] = new T.Group().add(
+-                        localRider(saddle, volume, id === 2)
+-                    );
+-                    lens.lightGuest?.(guests[id], true);
+-                }
+-                if (guests[id] !== localPlayer) {
+-                    localRide.reset();
+-                    localPlayer?.removeFromParent();
+-                    localPlayer = guests[id];
+-                }
+-                const space = river ? gorge.scene : scene;
+-                if (localPlayer.parent !== space) space.add(localPlayer);
+-                localRide.update({
+-                    seat: bench
+-                        ? localRest
+-                        : river
+-                        ? gorge.seat
+-                        : active.ride.seat,
+-                    rideIndex: stops.indexOf(active),
+-                    camera,
+-                    player: localPlayer,
+-                    thirdPerson: third,
+-                });
+-            } else {
+-                localRide.reset();
+-                localPlayer?.removeFromParent();
+-                if (third) rideChoice(false);
+-            }
+-        }
+         if (!host && pencil.active) pencil.aim(camera);
+     }
+     let lastDraw = 0,
+@@ -1922,13 +1868,13 @@
+                     gl,
+                     lens.hdr,
+                     budget,
+-                    boarding ? player ?? localPlayer : undefined
++                    boarding ? player : undefined
+                 );
+             }
+         }
+         if (flowers.active) {
+             if (renderer instanceof T.WebGLRenderer) flowers.warm(renderer);
+-            flowers.prepare(camera, !host);
++            flowers.prepare(camera);
+         }
+         if (!river && !rooms.coversPark && !flowers.inMeadow) {
+             lawn.walker.set(visitor.x, visitor.z);
+@@ -1961,7 +1907,6 @@
+         film = input('film').checked;
+         if (!renderer.info.autoReset) renderer.info.reset();
+         drink.pose();
+-        if (!host && cans.dialog.open) cans.portable(dt);
+         try {
+             lens.draw(now, dt, Number(input('gain').value), film);
+         } finally {
+--- a/oncyber/src/drink-view.js
++++ b/oncyber/src/drink-view.js
+@@ -54,19 +54,17 @@
+         );
+         turn(joint, blend);
+     }
+-    function beforeDraw({ drink, player, kit, figure }) {
++    function beforeDraw({ drink, player, kit }) {
+         restore();
+         if (!drink?.active || !player.visible) return;
+         const { bottle, lift, sip } = drink;
+         const human = kit?.self?.vrm?.humanoid;
+-        const joint = (name, painted) =>
+-            human
+-                ? human.getRawBoneNode?.(name) ??
+-                  human.getNormalizedBoneNode(name)
+-                : figure.root.getObjectByName(painted);
+-        const upper = joint('rightUpperArm', 'R shoulder'),
+-            lower = joint('rightLowerArm', 'R elbow'),
+-            head = joint('head', 'Head');
++        if (!human) return;
++        const joint = name =>
++            human.getRawBoneNode?.(name) ?? human.getNormalizedBoneNode(name);
++        const upper = joint('rightUpperArm'),
++            lower = joint('rightLowerArm'),
++            head = joint('head');
+         if (!upper || !lower || !head) return;
+         const wrist = human && joint('rightHand');
+         const knuckle = human && joint('rightMiddleProximal');
+--- a/oncyber/src/game.js
++++ b/oncyber/src/game.js
+@@ -48,7 +48,6 @@
+ import { meadowX } from '../../src/flowerFilm.ts';
+ import { AIR_OFFSET } from '../../src/airParty.ts';
+ import { airBody } from '../../src/airDirect.ts';
+-import { createFigure } from '../../src/guest.ts';
+ import { createFollowGuard } from '../../src/follow.ts';
+ import manifest from '../game.json';
+
+@@ -113,10 +112,8 @@
+         picker.options[0].textContent =
+             quality.mode === 'auto' ? current.textContent + ' · Auto' : 'Auto';
+     }
+-    let park, kit, figure, models, guard, trip, arrivalView, helpers;
+-    // A host that explicitly supplies no model can use the guest. A
+-    // profile or model still in flight is never an anonymous visitor.
+-    const hasBody = () => !!figure || kit.self.kind === 'vrm';
++    let park, kit, models, guard, trip, arrivalView, helpers;
++    const hasBody = () => kit.self.kind === 'vrm';
+     let firstAvatar, landing;
+     let screen = 'boot',
+         came = 'direct',
+@@ -214,9 +211,7 @@
+         ownTag.update(elapsed);
+         if (shown) {
+             ownTag.setName(config.visitorName);
+-            const head =
+-                kit.self.vrm?.humanoid.getRawBoneNode?.('head') ??
+-                figure?.root.getObjectByName('Head');
++            const head = kit.self.vrm?.humanoid.getRawBoneNode?.('head');
+             if (
+                 head &&
+                 (riderSeat ||
+@@ -407,10 +402,12 @@
+         for (const { avatar, tag } of kit.others.values()) {
+             if (placedTags.has(tag)) continue;
+             tag.object.position.y = avatar.height + 0.12;
++            // The pinned kit creates a generic remote body independently
++            // of standIn:false. Keep its label, but only show a real model.
++            const proxy = avatar.root.getObjectByName('stand-in');
++            if (proxy) proxy.visible = false;
+             placedTags.add(tag);
+         }
+-        // Keep the kit's remote stand-in visible until attach replaces it.
+-        // A blocked or unavailable VRM must never hide another visitor.
+     }
+     bridge.peers = (list) => {
+         const toss = !arena && park?.rooms.toss;
+@@ -710,10 +707,6 @@
+         const motion = { speed, air: jumps > 0, vy, jumps };
+         kit.self.motion = dance ? { ...motion, emote: dance } : motion;
+
+-        if (figure) figure.root.visible = kit.self.kind !== 'vrm';
+-        if (figure?.root.visible) {
+-            figure.update(dt, { ...motion, seated: park.inSeat });
+-        }
+         if (seat) {
+             rideView.update({
+                 seat,
+@@ -721,7 +714,6 @@
+                 camera,
+                 player,
+                 kit,
+-                figure,
+                 thirdPerson: rideThird && hasBody(),
+                 dt,
+             });
+@@ -841,7 +833,6 @@
+         passengers.draw(park.wheel, kit.others, elapsed, peers, park.boats, park.chairs,
+             park.resting, park.carousels);
+         lightAvatars();
+-        if (figure?.root.visible) figure.crouch(kit.arrival.crouch);
+         rideView.beforeDraw();
+         try {
+             if (hasBody())
+@@ -849,11 +840,10 @@
+                     portal: park.portal,
+                     player,
+                     kit,
+-                    figure,
+                 });
+             drinks.draw(kit.others, elapsed);
+             if (park.canGame && (!park.gallery.watching || park.gallery.reading) && hasBody())
+-                park.canGame.beforeDraw(player, kit.self.vrm?.humanoid, figure?.root);
++                park.canGame.beforeDraw(player, kit.self.vrm?.humanoid);
+             // The other rack remains live when this visitor is playing.
+             for (let slot = 0; slot < gallerySpots.length; slot++) {
+                 const guest = park.gallery.place.bySlot.get(slot);
+@@ -865,7 +855,6 @@
+                     drink: park.drink,
+                     player,
+                     kit,
+-                    figure,
+                 });
+             const room = park.rooms.arena;
+             if (room && hasBody())
+@@ -873,7 +862,7 @@
+                     kit.self,
+                     room.direction,
+                     room.phase,
+-                    figure,
++                    undefined,
+                     room.fall
+                 );
+             if (room) {
+@@ -897,7 +886,7 @@
+                     bed.track(
+                         elapsed,
+                         kit.self.vrm?.humanoid,
+-                        figure?.root,
++                        undefined,
+                         player.position.y,
+                         rotation,
+                         room ? undefined : park.inflatable.root,
+@@ -933,7 +922,7 @@
+             );
+             mirrorPortrait.render(onFoot);
+             if (park.flowers.active && hasBody())
+-                park.flowers.present(player, kit.self.vrm, figure?.root);
++                park.flowers.present(player, kit.self.vrm);
+             if (inMeadow)
+                 park.flowers.presentOthers(meadowVisitors, kit.others);
+             const showLabels = !park.canGame && !capture && !document.body.classList.contains('clean');
+@@ -954,7 +943,7 @@
+             );
+             park.draw(Math.min(0.5, elapsed), player);
+             capture?.(renderer.domElement);
+-            firstAvatar ??= figure?.root.visible ? 'stand-in' : kit.self.kind;
++            if (hasBody()) firstAvatar ??= kit.self.kind;
+         } finally {
+             park.flowers.restore();
+             rideView.afterDraw();
+@@ -1099,16 +1088,6 @@
+         pose(dt);
+         elapsed += dt;
+         draw();
+-    }
+-    function fitGuest() {
+-        if (!config.anonymous || hasBody()) return;
+-        figure = createFigure(HEIGHT);
+-        if (renderer.shadowMap.enabled) {
+-            irradiate(figure.root, park.volume);
+-            park.lightGuest?.(figure.root);
+-        }
+-        player.add(figure.root);
+-        dirty = true;
+     }
+     async function prepare() {
+         context.loading.progress(0.07, 'Unpacking the fairground…');
+@@ -1146,7 +1125,6 @@
+                 // Refit on the next render tick, in the existing camera and
+                 // seat frame. Calling pose(0) here reset walking heading,
+                 // doubled follow smoothing and briefly forced third person.
+-                if (figure) figure.root.visible = false;
+                 dirty = true;
+                 nextDraw = 0;
+             },
+@@ -1162,6 +1140,7 @@
+         let fitting;
+         park = await start({
+             visitorName: () => config.visitorName,
++            avatarReady: hasBody,
+             progress(value) {
+                 context.loading.progress(
+                     0.08 + 0.53 * Math.min(1, value),
+@@ -1244,7 +1223,19 @@
+             if (!signal.aborted) return galleryScores.refresh();
+         });
+         if (link) park.rooms.connectAir(link);
++        helpers = createHelpers(
++            scene,
++            services,
++            signal,
++            lightAvatarMesh,
++            badges,
++            () => {
++                nextDraw = 0;
++            }
++        );
++        // Fit the ticket attendant while the park warms up.
+         park.place(spawn.x, spawn.z, spawn.yaw);
++        const gateAttendant = helpers.prepare(park.visitor);
+         guard = createFollowGuard(park.walls, park.circles, park.lensLimit);
+         context.loading.progress(0.62, 'Opening the gates…');
+         // Contact darkening also works for a VRM whose author disabled shadows.
+@@ -1276,7 +1267,6 @@
+             },
+             { once: true }
+         );
+-        fitGuest();
+         player.add(kit.self.root);
+         scene.add(player, kit.group);
+         setPeers();
+@@ -1301,6 +1291,16 @@
+         pose(0);
+         context.loading.progress(0.88, 'Lighting the park…');
+         await park.warm(upgrades);
++        // Do not hold entry hostage to a missing asset on a slow link.
++        let gateTimer;
++        try {
++            await Promise.race([
++                gateAttendant,
++                new Promise(resolve => { gateTimer = setTimeout(resolve, 350); }),
++            ]);
++        } finally {
++            clearTimeout(gateTimer);
++        }
+         // Fit before the first visible draw, including a VRM that finished
+         // during shader warmup. Never hold the gate indefinitely on a stalled
+         // download. The same request can still complete while walking.
+@@ -1329,7 +1329,7 @@
+             async print(score, cans) {
+                 const image = await galleryPhoto({
+                     park, camera, canvas: renderer.domElement, peers: kit.others,
+-                    pose: () => park.canGame.beforeDraw(player, kit.self.vrm?.humanoid, figure?.root, true),
++                    pose: () => park.canGame.beforeDraw(player, kit.self.vrm?.humanoid, undefined, true),
+                     redraw() { dirty = true; draw(); },
+                 });
+                 try {
+@@ -1352,17 +1352,6 @@
+         context.loading.progress(1, 'Ready');
+     }
+     function enter(continuity) {
+-        fitGuest();
+-        helpers ??= createHelpers(
+-            scene,
+-            services,
+-            signal,
+-            lightAvatarMesh,
+-            badges,
+-            () => {
+-                nextDraw = 0;
+-            }
+-        );
+         trip = continuity.trip;
+         screen = 'arrival';
+         came = continuity.arrival?.from === 'lobby' ? 'lobby' : 'direct';
+@@ -1495,7 +1484,6 @@
+         kit.self.motion = {};
+         // During a stalled fit, fade straight to black. A departure
+         // must never introduce a body that wasn't worn in the park.
+-        figure?.crouch(0);
+         camera.zoom = 1;
+         camera.updateProjectionMatrix();
+         applyCameraPose(
+@@ -1565,12 +1553,6 @@
+     }
+     function inspect() {
+         const facts = kit?.inspect() ?? {};
+-        const middle = booted
+-            ? point
+-                  .copy(feet)
+-                  .setY(feet.y + HEIGHT * 0.5)
+-                  .project(camera)
+-            : null;
+         return {
+             booted,
+             screen,
+@@ -1740,16 +1722,7 @@
+             leaving: leaving.active,
+             ...facts,
+             firstAvatar,
+-            avatarSelf: figure?.root.visible ? 'stand-in' : facts.avatarSelf,
+-            avatarSelfInFrame:
+-                !!player.visible &&
+-                (figure?.root.visible
+-                    ? !!middle &&
+-                      Math.abs(middle.x) < 1 &&
+-                      Math.abs(middle.y) < 1 &&
+-                      middle.z < 1 &&
+-                      middle.z > -1
+-                    : facts.avatarSelfInFrame),
++            avatarSelfInFrame: !!player.visible && facts.avatarSelfInFrame,
+         };
+     }
+     function suspend() {
+@@ -1790,7 +1763,6 @@
+         helpers?.dispose();
+         park?.crowd.clear();
+         kit?.dispose();
+-        figure?.dispose();
+         models?.dispose();
+         park?.dispose();
+         leaving.backdrop?.dispose();
+--- a/oncyber/src/helpers.js
++++ b/oncyber/src/helpers.js
+@@ -37,7 +37,7 @@
+         at,
+         phase: (i * 0.38197) % 1,
+         avatar: null,
+-        loading: false,
++        poseTime: ((i * 0.38197) % 1) * 0.1,
+         retry: 0,
+         armed: true,
+         wave: 0,
+@@ -68,23 +68,63 @@
+         '',
+         'meadow',
+     ];
+-    async function fit(helper) {
++    // Start all three role files while the park warms up. A slow uniform
++    // must not block the others. Parse one skeleton at a time, nearest first.
++    let preparing = false, pending;
++    function pump(visitor) {
++        if (preparing || disposed || signal.aborted) return;
++        const distance = h => (h.at.x - visitor.x) ** 2 + (h.at.z - visitor.z) ** 2;
++        let next;
++        for (const h of staff) {
++            if (h.avatar || clock < h.retry || !bytes.get(h.at.role)?.buffer) continue;
++            if (!next || distance(h) < distance(next)) next = h;
++        }
++        if (!next) return;
++        preparing = true;
++        void fit(next, bytes.get(next.at.role).buffer).finally(() => {
++            next.ready?.();
++            next.ready = undefined;
++            if (!disposed && !signal.aborted) {
++                pending = setTimeout(() => {
++                    preparing = false;
++                    pump(visitor);
++                }, 35);
++            }
++        });
++    }
++    function request(role, visitor) {
++        if (bytes.has(role) || disposed || signal.aborted) return;
++        const entry = {};
++        bytes.set(role, entry);
++        services.asset('helpers/' + role + '.vrm', signal).then(buffer => {
++            if (disposed || signal.aborted) return;
++            entry.buffer = buffer;
++            pump(visitor);
++        }).catch(error => {
++            bytes.delete(role);
++            for (const h of staff) if (h.at.role === role) {
++                h.retry = clock + 15;
++                h.ready?.();
++                h.ready = undefined;
++            }
++            if (!disposed && !signal.aborted)
++                console.warn('Park uniform unavailable', role, error);
++        });
++    }
++    function prepare(visitor) {
++        if (disposed || signal.aborted) return;
++        const gate = staff.find(h => h.at.role === 'entrance');
++        const ready = gate && !gate.avatar
++            ? (gate.wait ??= new Promise(resolve => { gate.ready = resolve; }))
++            : undefined;
++        if (gate) request(gate.at.role, visitor);
++        for (const h of staff) request(h.at.role, visitor);
++        return ready;
++    }
++    async function fit(helper, buffer) {
+         const { at } = helper;
+-        helper.loading = true;
+         let actor;
+         try {
+-            // All four vendors share a single download. A new parse gets a
+-            // separate skeleton, including a separate phase for the greeting.
+-            if (!bytes.has(at.role)) {
+-                const file = services.asset(
+-                    'helpers/' + at.role + '.vrm',
+-                    signal
+-                );
+-                bytes.set(at.role, file);
+-                file.catch(() => bytes.delete(at.role));
+-            }
+-            const buffer = await bytes.get(at.role);
+-            if (disposed || signal.aborted) return;
+             const vrm = await loadVRM(buffer.slice(0));
+             if (disposed || signal.aborted) {
+                 vrm.dispose?.();
+@@ -130,8 +170,6 @@
+             helper.retry = clock + 15;
+             if (!disposed && !signal.aborted)
+                 console.warn('Park helper unavailable', at.role, error);
+-        } finally {
+-            helper.loading = false;
+         }
+     }
+     function draw(
+@@ -175,19 +213,31 @@
+             );
+             if (near.distance2 > 7 ** 2) h.armed = true;
+             sphere.center.set(at.x, at.y + 0.88, at.z);
+-            const visible =
+-                !hidden &&
+-                sphere.center.distanceToSquared(camera.position) < 24 ** 2 &&
+-                frustum.intersectsSphere(sphere);
+             if (!avatar) {
+-                if (visible && !h.loading && clock >= h.retry) void fit(h);
++                if (!hidden && clock >= h.retry && h.retry) {
++                    h.retry = 0;
++                    request(at.role, visitor);
++                    pump(visitor);
++                }
+                 continue;
+             }
++            // All six attendants may be seen across the lawn. Frustum cull
++            // their real models and reduce only distant animation work.
++            const visible = !hidden && frustum.intersectsSphere(sphere);
+             avatar.root.visible = visible;
+             if (!visible) {
+                 h.tag.update(false, 0, true);
+                 continue;
+             }
++            const distance2 = sphere.center.distanceToSquared(camera.position);
++            const far = distance2 > 18 ** 2 && !near.greet && h !== selected;
++            if (far) {
++                h.poseTime += dt;
++                const interval = distance2 > 34 ** 2 ? 0.25 : 0.1;
++                if (h.poseTime < interval) continue;
++            }
++            const step = far ? Math.min(0.25, h.poseTime) : dt;
++            h.poseTime = 0;
+             // Start clearing the view before the talk threshold. Turning
+             // across a counter must not pull the lens a metre sideways.
+             if (available && near.greet) {
+@@ -243,20 +293,20 @@
+                 h.turn,
+                 near.greet ? near.turn : 0,
+                 2.9,
+-                dt
++                step
+             );
+             avatar.root.rotation.y = at.angle + h.turn;
+             if (phase !== 'idle') h.wave = 0;
+             avatar.motion.wave = h.wave > 0;
+             h.pose(
+-                dt,
++                step,
+                 phase,
+                 selected === h ? talk.beat : 0,
+                 near.greet ? near.look - h.turn : 0,
+                 near.greet,
+                 avatar.motion.wave
+             );
+-            h.wave = Math.max(0, h.wave - dt);
++            h.wave = Math.max(0, h.wave - step);
+         }
+         const same = candidate && candidate === selected;
+         const replying = same && talk.bubbleVisible;
+@@ -310,6 +360,7 @@
+         else talk.offer();
+     }
+     return {
++        prepare,
+         draw,
+         refreshMaterials() {
+             for (const h of staff) h.avatar?.root.traverse((m) => {
+@@ -334,8 +385,10 @@
+         },
+         dispose() {
+             disposed = true;
++            clearTimeout(pending);
+             talk.dispose();
+-            for (const { avatar, tag, speaker } of staff) {
++            for (const { avatar, tag, speaker, ready } of staff) {
++                ready?.();
+                 speaker?.dispose();
+                 tag?.dispose();
+                 avatar?.root.removeFromParent();
+--- a/oncyber/src/host.js
++++ b/oncyber/src/host.js
+@@ -123,7 +123,7 @@
+     bridge.peers?.(
+         players.map((p) => ({
+             ...p,
+-            vrm: guestAvatar(p, p.vrm || p.avatarUrl || '', summerUrl),
++            vrm: guestAvatar(p, p.vrm || p.avatarUrl || '', summerUrl) || summerUrl,
+             talking: p.talking === true || voice.isTalking(p.id),
+         }))
+     );
+@@ -312,9 +312,9 @@
+             identity.name = person.name || 'You';
+             identity.pfp = person.pfp;
+             identity.avatar = arrivalAvatar(person);
+-            // An empty or late hosted identity is never permission to fit
+-            // the offline painted guest, even during the first frame.
++            // An embedded page can still supply its selected outfit on entry.
+             config.anonymous = !page.embedded && !identity.avatar;
++            if (config.anonymous) identity.avatar = summerUrl;
+             return identity;
+         }),
+     });
+@@ -473,14 +473,11 @@
+         const late = await page.identity();
+         if (late.name) identity.name = late.name;
+         if (late.pfp) identity.pfp = late.pfp;
+-        if (late.avatarUrl && !avatars.current) {
+-            identity.avatar = arrivalAvatar(late);
++        if (!avatars.current) {
++            // Use the same bundled Summer as the guest selector only once
++            // the page has resolved with no model. Never override a choice.
++            identity.avatar = arrivalAvatar(late) || summerUrl;
+             void bridge.wear?.(identity.avatar);
+-        } else if (!avatars.current && !late.avatarUrl) {
+-            // The parent has now granted entry and explicitly supplied no
+-            // model. Only a genuine model-less session uses the park guest.
+-            // A timed out identity on its own is never sufficient.
+-            config.anonymous = true;
+         }
+     }
+     await health.stage('enter', () =>
+--- a/oncyber/src/peer-drinks.js
++++ b/oncyber/src/peer-drinks.js
+@@ -1,7 +1,6 @@
+ import { Vector3 } from 'three';
+ import { bottleLift, bottleSip, sipSeconds } from '../../src/refreshment.ts';
+ import { capFlight, capPopAt } from '../../src/bottleCap.ts';
+-import { createFigure } from '../../src/guest.ts';
+ import { createDrinkView } from './drink-view.js';
+
+ // The avatar kit expects 0–6 for locomotion. Recover the gait from
+@@ -60,14 +59,8 @@
+         sipping = 0,
+         caps = 0,
+         drops = 0;
+-    function releaseGuest(item) {
+-        item.figure?.dispose();
+-        if (item.fallback?.parent) item.fallback.visible = true;
+-        item.figure = item.fallback = null;
+-    }
+     function remove(id, item, drop) {
+         item.view.restore();
+-        releaseGuest(item);
+         if (drop && item.bottle.visible) {
+             item.source.releaseGuest(item.bottle, item.velocity);
+             drops++;
+@@ -175,22 +168,11 @@
+                 item.opening = false;
+                 if (item.elapsed < capPopAt + 0.4) item.hear(item.distance);
+             }
+-            // The SDK's temporary body has no arms. Use the same animated
+-            // visitor as local play until the fitted skeleton is available.
+-            if (!avatar.vrm?.humanoid) {
+-                if (!item.figure) {
+-                    item.figure = createFigure(avatar.height);
+-                    item.fallback = avatar.root.getObjectByName('stand-in');
+-                    if (item.fallback) item.fallback.visible = false;
+-                    avatar.root.add(item.figure.root);
+-                }
+-                item.figure.update(step, avatar.motion);
+-            } else if (item.figure) releaseGuest(item);
++            if (!avatar.vrm?.humanoid) continue;
+             item.view.beforeDraw({
+                 drink: item,
+                 player: avatar.root,
+                 kit: { self: avatar },
+-                figure: item.figure,
+             });
+             if (!item.held) continue;
+             if (seen && dt > 0)
+--- a/oncyber/src/waltz-view.js
++++ b/oncyber/src/waltz-view.js
+@@ -1,6 +1,5 @@
+ import * as T from 'three';
+ import { reachGrip } from '../../src/rideView.js';
+-import { createFigure } from '../../src/guest.ts';
+ import { meadowHeight } from '../../src/valley.ts';
+
+ const { sin, cos, PI } = Math;
+@@ -9,15 +8,13 @@
+
+ // A six-step turn, rising through the two closing steps and lowering into
+ // the long stride. Blend on top of the animated rig only for the valley draw.
+-function bindDancer(figure, vrm) {
++function bindDancer(vrm) {
+     const vrm0 = vrm?.meta?.metaVersion === '0';
+     const angles = new T.Euler(),
+         goal = new T.Quaternion();
+     const joints = [];
+-    function bind(name, painted) {
+-        const joint = vrm
+-            ? vrm.humanoid.getNormalizedBoneNode(name)
+-            : figure.root.getObjectByName(painted);
++    function bind(name) {
++        const joint = vrm.humanoid.getNormalizedBoneNode(name);
+         if (!joint) return () => {};
+         const base = new T.Quaternion();
+         joints.push({ joint, base });
+@@ -31,24 +28,21 @@
+             joint.quaternion.slerp(goal, k);
+         };
+     }
+-    const torso = bind('spine', 'Jacket'),
+-        head = bind('head', 'Head');
++    const torso = bind('spine'),
++        head = bind('head');
+     const sides = [1, -1].map((s) => {
+-        const side = s === 1 ? 'left' : 'right',
+-            part = s === 1 ? 'L ' : 'R ';
++        const side = s === 1 ? 'left' : 'right';
+         return {
+             s,
+             grip: vrm && ['UpperArm','LowerArm','Hand'].map(j =>
+                 vrm.humanoid.getRawBoneNode?.(side + j)),
+             fingers: vrm?.humanoid.getRawBoneNode?.(side + 'MiddleProximal'),
+-            arm: bind(side + 'UpperArm', part + 'shoulder'),
+-            elbow: bind(side + 'LowerArm', part + 'elbow'),
+-            leg: bind(side + 'UpperLeg', part + 'thigh'),
+-            knee: bind(side + 'LowerLeg', part + 'knee'),
+-            foot: bind(side + 'Foot', part + 'ankle'),
+-            ankle: vrm
+-                ? vrm.humanoid.getRawBoneNode?.(side + 'Foot')
+-                : figure.root.getObjectByName(part + 'ankle'),
++            arm: bind(side + 'UpperArm'),
++            elbow: bind(side + 'LowerArm'),
++            leg: bind(side + 'UpperLeg'),
++            knee: bind(side + 'LowerLeg'),
++            foot: bind(side + 'Foot'),
++            ankle: vrm.humanoid.getRawBoneNode?.(side + 'Foot'),
+         };
+     });
+     const sole = new T.Vector3();
+@@ -277,30 +271,18 @@
+     let connection = 0;
+     function select(peer) {
+         if (partner?.actor === peer?.avatar.root && partner?.vrm === peer?.avatar.vrm) return;
+-        partner?.guest?.dispose();
+         partner = null;
+-        if (!peer) return;
+-        const { root: actor, vrm, height } = peer.avatar;
+-        const guest = vrm ? null : createFigure(height, 2);
+-        partner = {
+-            actor, vrm, guest, proxy: actor.getObjectByName('stand-in'),
+-            dancer: bindDancer(guest, vrm),
+-        };
++        if (!peer?.avatar.vrm) return;
++        const { root: actor, vrm } = peer.avatar;
++        partner = { actor, vrm, dancer: bindDancer(vrm) };
+     }
+     function borrow(scene) {
+-        const { actor, guest, proxy, dancer } = partner;
++        const { actor, dancer } = partner;
+         partner.home = actor.parent;
+         partner.visible = actor.visible;
+         home.copy(actor.position);
+         orientation.copy(actor.quaternion);
+         borrowed = true;
+-        if (guest) {
+-            actor.add(guest.root);
+-            if (proxy) {
+-                partner.wasVisible = proxy.visible;
+-                proxy.visible = false;
+-            }
+-        }
+         scene.add(actor);
+         actor.visible = true;
+         actor.position.copy(other);
+@@ -313,12 +295,8 @@
+         if (!valley) return;
+         if (borrowed) {
+             borrowed = false;
+-            const { actor, dancer, guest, proxy } = partner;
++            const { actor, dancer } = partner;
+             dancer.restore();
+-            if (guest) {
+-                guest.root.removeFromParent();
+-                if (proxy) proxy.visible = partner.wasVisible;
+-            }
+             partner.home.add(actor);
+             actor.position.copy(home);
+             actor.quaternion.copy(orientation);
+@@ -472,14 +450,14 @@
+                 0.021 + meadowHeight(pose.x, pose.z) - player.position.y;
+         }
+     }
+-    function beforeDraw({ portal: pass, player: actor, kit, figure }) {
++    function beforeDraw({ portal: pass, player: actor, kit }) {
+         select(pass.pair?.partner ? kit?.others.get(pass.pair.partner) : undefined);
+         if (!partner) together = false;
+         if (!pass.active) return;
+         portal = pass;
+         player = actor;
+         const vrm = kit?.self?.vrm;
+-        if (!dancer || dancer.vrm !== vrm) dancer = bindDancer(figure, vrm);
++        if (!dancer || dancer.vrm !== vrm) dancer = bindDancer(vrm);
+         portal.present = present;
+     }
+     function restore() {
+--- a/oncyber/src/wheel-riders.js
++++ b/oncyber/src/wheel-riders.js
+@@ -1,5 +1,4 @@
+ import { Matrix4, Quaternion, Vector3 } from 'three';
+-import { createFigure } from '../../src/guest.ts';
+ import { sit } from '../../src/rideView.js';
+ import { boatDir, boatHipY, boatHipZ } from '../../src/boatSeats.ts';
+ import { restSeats } from '../../src/promenade.ts';
+@@ -14,13 +13,11 @@
+         actual = new Vector3();
+     let time = 0;
+     function release(rider) {
+-        const { avatar, guest, tag, fallback, model } = rider;
++        const { avatar, tag, model } = rider;
+         avatar.manual = false;
+         if (model && avatar.vrm === model) avatar.rest();
+         avatar.root.rotation.set(0, avatar.root.rotation.y, 0);
+-        if (fallback && !avatar.vrm) fallback.visible = true;
+         tag.position.copy(rider.tagHome);
+-        guest?.dispose();
+     }
+     // Match the compact seated pose to a real chair in this park.
+     // Reuse the rig handling for peers in gondolas, including live swaps.
+@@ -89,9 +86,7 @@
+             if (!peer) return;
+             const { avatar } = peer;
+             const { root, vrm } = avatar;
+-            // A delayed model may have a visible standing substitute. Seat
+-            // a painted figure until the kit attaches the real skeleton.
+-            if (!vrm && peer.vrm && !root.getObjectByName('stand-in')) return;
++            if (!vrm) return;
+             const carousel = carousels?.[carouselIndex];
+             const saddle = !!carousel?.seats.saddle;
+             if (carousel) carouselCounts[carouselIndex]++;
+@@ -100,22 +95,13 @@
+             else if (!chair) wheelCount++;
+             let rider = riders.get(id);
+             if (!rider) {
+-                if (vrm) avatar.rest();
+-                const guest = vrm ? null : createFigure(avatar.height, 1);
+-                const fallback = root.getObjectByName('stand-in');
+-                if (guest) {
+-                    if (fallback) fallback.visible = false;
+-                    guest.update(1, { seated: true });
+-                    root.add(guest.root);
+-                }
++                avatar.rest();
+                 const tag = peer.tag.object;
+                 const tagHome = tag.position.clone();
+                 rider = {
+                     avatar,
+                     peer,
+-                    guest,
+                     model: vrm,
+-                    fallback,
+                     tag,
+                     tagHome,
+                 };
+@@ -156,44 +142,24 @@
+                 root.rotateY(seats.turn(p.facing));
+             }
+             root.position.copy(hip);
+-            if (vrm) {
+-                avatar.manual = true;
+-                sit(
+-                    avatar,
+-                    saddle,
+-                    !p ? 0 : p.side > 0 ? 1 : 2,
+-                    time,
+-                    undefined,
+-                    basket?.kick
+-                );
+-                vrm.update(Math.min(0.1, dt));
+-                const hips =
+-                    vrm.humanoid.getRawBoneNode?.('hips') ??
+-                    vrm.humanoid.getNormalizedBoneNode('hips');
+-                if (hips)
+-                    root.position.add(hip.sub(hips.getWorldPosition(actual)));
+-            } else {
+-                rider.guest.update(dt, { seated: true });
+-                if (!!rider.saddle !== saddle) {
+-                    rider.saddle = saddle;
+-                    for (const side of ['L', 'R']) {
+-                        const thigh = rider.guest.root.getObjectByName(side + ' thigh');
+-                        if (!thigh) continue;
+-                        thigh.rotation.order = 'YXZ';
+-                        thigh.rotation.y = saddle ? (side === 'L' ? 0.91 : -0.91) : 0;
+-                    }
+-                }
+-                root.position.add(
+-                    actual
+-                        .set(0, -0.536 * rider.guest.root.scale.y, 0)
+-                        .applyQuaternion(root.quaternion)
+-                );
+-            }
++            avatar.manual = true;
++            sit(
++                avatar,
++                saddle,
++                !p ? 0 : p.side > 0 ? 1 : 2,
++                time,
++                undefined,
++                basket?.kick
++            );
++            vrm.update(Math.min(0.1, dt));
++            const hips =
++                vrm.humanoid.getRawBoneNode?.('hips') ??
++                vrm.humanoid.getNormalizedBoneNode('hips');
++            if (hips)
++                root.position.add(hip.sub(hips.getWorldPosition(actual)));
+             // All rides move after the kit's network interpolation.
+             // Anchor the original name/voice badge to the final seated pose.
+-            const head =
+-                vrm?.humanoid.getRawBoneNode?.('head') ??
+-                rider.guest?.root.getObjectByName('Head');
++            const head = vrm.humanoid.getRawBoneNode?.('head');
+             if (head) {
+                 head.getWorldPosition(actual);
+                 actual.y += 0.38;

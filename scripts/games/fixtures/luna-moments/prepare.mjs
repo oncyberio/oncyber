@@ -25,7 +25,12 @@ for (const dir of [
 ])
     await cp(join(input, dir), join(output, dir), {
         recursive: true,
-        filter: (path) => !path.split(sep).at(-1).startsWith("."),
+        // The embedded preview uses Oncyber's fitted avatars for every activity.
+        // Leave the standalone renderer's painted character out of this copy.
+        filter: (path) =>
+            !path.split(sep).at(-1).startsWith(".") &&
+            path !== join(input, "src/guest.ts") &&
+            path !== join(input, "src/localRider.ts"),
     });
 for (const file of [
     "package.json",
@@ -50,6 +55,7 @@ for (const name of [
     "bottle.patch",
     "profile.patch",
     "gardens.patch",
+    "park-avatars.patch",
 ]) {
     const patch = fileURLToPath(new URL("./" + name, import.meta.url));
     execFileSync("git", ["apply", "--no-index", patch], {
