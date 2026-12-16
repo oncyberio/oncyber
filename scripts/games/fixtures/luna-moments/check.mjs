@@ -54,6 +54,48 @@ test("Flower Dial keeps one planted bed and eases the pose into the meadow", asy
     }
 });
 
+test("Flower Dial leaves clearance between fully open neighbours", async () => {
+    const { portraitFlowers, flowerField } = await load("src/flowerField.ts");
+    const { root, sites } = portraitFlowers();
+    const field = flowerField(undefined, sites);
+    const planted = root.getObjectByName("Meadow · portrait flowers");
+    const meadow = field.scene.getObjectByName("Meadow · wildflowers");
+    const m = new T.Matrix4(), axis = new T.Vector3();
+    // Compare the footprint of the open heads. The wider meadow's stems
+    // are tilted, so measuring the root distance alone misses collisions.
+    const cups = [];
+    function add(x, z, radius) {
+        for (const other of cups) {
+            const spacing = (x - other.x) ** 2 + (z - other.z) ** 2;
+            if (spacing < (other.radius + radius) ** 2)
+                assert.fail("Overlapping flower heads at " + x + ", " + z);
+        }
+        cups.push({ x, z, radius });
+    }
+    for (let i = 0; i < planted.count; i++) {
+        planted.getMatrixAt(i, m);
+        const radius = axis.setFromMatrixColumn(m, 0).length();
+        assert(radius > 0.025);
+        add(sites[i].x, -sites[i].y, 1.08 * radius);
+    }
+    assert(meadow.count > 1500);
+    for (let i = 0; i < meadow.count; i++) {
+        meadow.getMatrixAt(i, m);
+        const radius = axis.setFromMatrixColumn(m, 0).length() * 0.072;
+        const tip = new T.Vector3(0, 0.21, 0).applyMatrix4(m);
+        add(tip.x, tip.z, radius + 0.02);
+    }
+    field.dispose();
+    for (const group of [root, field.scene]) {
+        group.traverse(mesh => {
+            if (!mesh.isMesh) return;
+            mesh.geometry.dispose();
+            mesh.material.dispose();
+            if (mesh.isInstancedMesh) mesh.dispose();
+        });
+    }
+});
+
 test("both profile avatars stay unlit, keep the print and cast shadows without affecting Summer", async () => {
     const { unlitProfile, profileMeshes } = await load(
         "oncyber/moment-runtime/profile-light.js"
