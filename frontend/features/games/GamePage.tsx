@@ -239,7 +239,7 @@ export default function GamePage({
     // What breaks and how fast it runs on real visits (gameHealth.ts): it
     // only listens, and times the first frame by the loading signal above.
     const roomHealth = useGameHealth(
-        GAME,
+        preview ? null : GAME,
         frame,
         gameFrame?.release,
         ready && !error && playsInRoom

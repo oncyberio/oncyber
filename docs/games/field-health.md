@@ -141,7 +141,7 @@ How it is collected:
     Frame windows that began before the first frame are dropped.
 
 On the dev preview, `NEXT_PUBLIC_GAME_HEALTH_KEY` enables game health
-only. The page sends the release, device, host build and a random visit ID.
+only. Private game-version reviews are excluded. The page sends the release, device, host build and a random visit ID.
 It omits exception text and locations, disables person profiles and
 geolocation, and sends no peer IDs or coordinates. The page samples 5% of
 visits for multiplayer after the game is ready, using existing room updates

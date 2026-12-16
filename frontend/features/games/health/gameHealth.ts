@@ -258,7 +258,8 @@ export function sendGameHealth(event: GameHealthEvent, visit?: string) {
  * shows it. `GamePage` calls this once; it only listens.
  */
 export function useGameHealth(
-    game: string,
+    // A private version review is not a visit to the published game.
+    game: string | null,
     frame: RefObject<HTMLIFrameElement>,
     /**
      * The id of the hosted release the frame shows, from the game's pointer
@@ -271,6 +272,7 @@ export function useGameHealth(
     const forward = useRef<((data: MultiplayerWindow) => void) | null>(null);
     const observer = useRef<ReturnType<typeof observeMultiplayer> | null>(null);
     useEffect(() => {
+        if (!game) return;
         let visit: string | undefined;
         const local = process.env.NODE_ENV === "development";
         const health = createGameHealth({

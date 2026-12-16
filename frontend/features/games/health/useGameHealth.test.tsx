@@ -21,7 +21,7 @@ afterEach(() => {
     mockLog.mockClear();
 });
 
-async function mount(game: string, roomType?: "social") {
+async function mount(game: string | null, roomType?: "social") {
     let monitor: ReturnType<typeof useGameHealth>;
     const frame = createRef<HTMLIFrameElement>();
     function Probe() {
@@ -211,4 +211,18 @@ test("dev monitors only the sampled visit, discards hidden time and ignores spoo
         else Reflect.deleteProperty(globalThis, "crypto");
         jest.restoreAllMocks();
     }
+});
+
+test("private version reviews contribute no visits or room measurements", async () => {
+    env.NEXT_PUBLIC_POSTHOG_KEY = "test";
+    const review = await mount(null, "social");
+    await review.say({
+        type: "oncyber:game:first-frame",
+        ms: 200,
+        width: 16,
+        height: 9,
+    });
+    expect(review.monitor.current).toBeNull();
+    expect(mockLog).not.toHaveBeenCalled();
+    await review.unmount();
 });
