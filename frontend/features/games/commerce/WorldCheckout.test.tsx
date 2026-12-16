@@ -66,6 +66,7 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         ),
     };
     (openWorldWallet as jest.Mock).mockResolvedValue(wallet);
+    const busy = jest.fn();
     const mount = (account?: string) =>
         act(() => {
             root.render(
@@ -74,6 +75,7 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
                     cover="/game-media/lemonade.webp"
                     frame={frame}
                     shop={stand.commerce}
+                    onBusyChange={busy}
                     account={account}
                 />
             );
@@ -119,7 +121,8 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
             bought: false,
         });
         const first = await press();
-        expect(gamePauseHeld()).toBe(true);
+        expect(gamePauseHeld()).toBe(false);
+        expect(busy).toHaveBeenLastCalledWith(true);
         expect(first.replies()).toHaveLength(1);
         expect(text()).toContain("MetaMask");
         expect(text()).not.toContain("Spending limit");
@@ -149,11 +152,14 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
             order: first.request,
         });
         expect(gamePauseHeld()).toBe(false);
+        expect(busy).toHaveBeenLastCalledWith(false);
         expect(text()).toContain("You spent 2¢");
         expect(text()).toContain("8¢ left");
         expect(document.activeElement).toBe(frame.current);
         now.mockReturnValue(24000);
         const direct = await press();
+        expect(gamePauseHeld()).toBe(false);
+        expect(busy).toHaveBeenLastCalledWith(true);
         expect(container.querySelector("dialog")).toBeNull();
         expect(wallet.charge).toHaveBeenCalledTimes(2);
         expect(wallet.allow).toHaveBeenCalledTimes(1);
@@ -166,7 +172,17 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
             bought: true,
             order: direct.request,
         });
+        expect(busy).toHaveBeenLastCalledWith(false);
         expect(text()).toContain("6¢ left");
+        act(() => button("6¢ left · Manage").click());
+        expect(busy).toHaveBeenLastCalledWith(true);
+        expect(gamePauseHeld()).toBe(false);
+        act(() =>
+            container
+                .querySelector<HTMLButtonElement>('[aria-label="Close"]')
+                .click()
+        );
+        expect(busy).toHaveBeenLastCalledWith(false);
         mount("two");
         expect(wallet.dispose).toHaveBeenCalledTimes(1);
         expect(text()).not.toContain("left");
@@ -177,6 +193,7 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
                 .querySelector<HTMLButtonElement>('[aria-label="Close"]')
                 .click()
         );
+        expect(busy).toHaveBeenLastCalledWith(false);
         expect(cancelled.replies().at(-1)).toMatchObject({
             bought: false,
             reason: "cancelled",

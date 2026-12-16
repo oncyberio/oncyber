@@ -266,6 +266,10 @@ export default function GamePage({
     });
     // Enter is the page's key for chat (docs/games/keys-focus.md).
     const [chatOpen, setChatOpen] = useState(false);
+    const [checkoutBusy, setCheckoutBusy] = useState(false);
+    // The postcard bridge lives for the whole frame visit.
+    const checkoutActive = useRef(false);
+    checkoutActive.current = checkoutBusy;
     // More can put the chat away, as in a space.
     const [chatShown, setChatShown] = useState(true);
     const chatInput = useRef<HTMLInputElement>(null);
@@ -872,7 +876,11 @@ export default function GamePage({
         account: accountId || undefined,
         name: identity?.name,
         avatar: identity?.pfp,
-        blocked: !!dockPanels.panel || avatarPicker.isOpen || !!credits.panel,
+        blocked:
+            checkoutBusy ||
+            !!dockPanels.panel ||
+            avatarPicker.isOpen ||
+            !!credits.panel,
         fromGame,
         post: postGame.current,
         roomMic: voiceLive,
@@ -963,6 +971,7 @@ export default function GamePage({
                         frame: source,
                         busy: () =>
                             generation !== documentGeneration.current ||
+                            checkoutActive.current ||
                             gamePauseHeld(),
                         pause: holdGamePause,
                     });
@@ -1013,6 +1022,7 @@ export default function GamePage({
                 />
             )}
             {movement &&
+                !checkoutBusy &&
                 !error &&
                 !departure.leaving &&
                 !chatOpen &&
@@ -1029,6 +1039,7 @@ export default function GamePage({
                     title={gameName}
                     cover="/game-media/lemonade.webp"
                     shop={stand.commerce}
+                    onBusyChange={setCheckoutBusy}
                     frame={frame}
                     account={isSignedIn ? accountId : undefined}
                 />
@@ -1086,7 +1097,10 @@ export default function GamePage({
                 <GameInputLayer
                     choosingAvatar={avatarPicker.isOpen}
                     panelOpen={
-                        !!dockPanels.panel || !!credits.panel || media.prompting
+                        checkoutBusy ||
+                        !!dockPanels.panel ||
+                        !!credits.panel ||
+                        media.prompting
                     }
                     game={GAME}
                     frame={frame}
@@ -1095,6 +1109,7 @@ export default function GamePage({
                     onChat={() => {
                         if (
                             !chat ||
+                            checkoutBusy ||
                             dockPanels.panel ||
                             avatarPicker.isOpen ||
                             document.documentElement.hasAttribute(

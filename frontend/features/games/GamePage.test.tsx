@@ -329,6 +329,78 @@ test.each([
     }
 );
 
+test("checkout holds only player controls and releases them on outside dismissal", async () => {
+    const old = [nodeEnv.GAME_POSTCARD, nodeEnv.GAME_COMMERCE];
+    nodeEnv.GAME_POSTCARD = nodeEnv.GAME_COMMERCE = true;
+    const original = Object.getOwnPropertyDescriptor(
+        navigator,
+        "userActivation"
+    );
+    Object.defineProperty(navigator, "userActivation", {
+        value: { isActive: true },
+        configurable: true,
+    });
+    const dialog = HTMLDialogElement.prototype;
+    const { show, close } = dialog;
+    dialog.show = function () {
+        this.open = true;
+    };
+    dialog.close = function () {
+        this.open = false;
+    };
+    try {
+        await mount(PARK, {
+            source: "hosted",
+            release: postcard.base,
+            src: `/api/games/releases/${PARK}/${postcard.base}/index.html`,
+        });
+        await fromGame({ type: "oncyber:game:hello", contract: 3 });
+        await wait();
+        await fromGame({ type: "oncyber:game:ready" });
+        await wait();
+        const frame = host.querySelector("iframe");
+        frame.focus();
+        const port = { postMessage: jest.fn(), close: jest.fn() };
+        await act(async () => {
+            window.dispatchEvent(
+                new MessageEvent("message", {
+                    data: {
+                        type: "oncyber:game:purchase",
+                        request: "a".repeat(36),
+                        product: "lemonade",
+                        cents: 2,
+                    },
+                    source: frameWindow(),
+                    origin: "null",
+                    ports: [port as any],
+                })
+            );
+        });
+        const panel = host.querySelector<HTMLDialogElement>(
+            '[data-game-overlay="purchase"]'
+        );
+        expect(panel?.open).toBe(true);
+        expect(last("oncyber:game:input")).toMatchObject({
+            paused: true,
+            reason: "menu",
+        });
+        expect(types()).not.toContain("oncyber:game:pause");
+        await act(async () => panel.click());
+        expect(last("oncyber:game:input")).toMatchObject({ paused: false });
+        expect(types()).not.toContain("oncyber:game:resume");
+        expect(port.postMessage).toHaveBeenLastCalledWith(
+            expect.objectContaining({ bought: false, reason: "cancelled" })
+        );
+        expect(document.activeElement).toBe(frame);
+    } finally {
+        [nodeEnv.GAME_POSTCARD, nodeEnv.GAME_COMMERCE] = old;
+        Object.assign(dialog, { show, close });
+        if (original)
+            Object.defineProperty(navigator, "userActivation", original);
+        else Reflect.deleteProperty(navigator, "userActivation");
+    }
+});
+
 test.each([
     ["hosted", true, false],
     ["hosted", false, false],

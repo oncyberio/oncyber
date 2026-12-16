@@ -3,7 +3,7 @@ import styled from "styled-components";
 import dynamic from "next/dynamic";
 import { isTrustedContentHostWindow } from "@features/content-host/security";
 import { fromFrame } from "../../frame/frameOrigin";
-import { gamePauseHeld, holdGamePause } from "../contract/gamePause";
+import { gamePauseHeld } from "../contract/gamePause";
 import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
 import {
     checkout,
@@ -49,12 +49,14 @@ export function WorldCheckout({
     cover,
     shop,
     account,
+    onBusyChange,
 }: {
     frame: RefObject<HTMLIFrameElement>;
     title: string;
     cover: string;
     shop: Storefront;
     account?: string | null;
+    onBusyChange: (busy: boolean) => void;
 }) {
     const [view, setView] = useState<CheckoutView>({ open: false });
     const [receipt, setReceipt] = useState("");
@@ -166,16 +168,20 @@ export function WorldCheckout({
             visit.current = undefined;
         };
     }, [frame, shop]);
-    const direct = !view.open && !!(view.product && view.progress);
+    // The page owns input. The world's clock and ambient audio stay live.
+    const busy = view.open || !!(view.product && view.progress);
     useEffect(() => {
-        if (!view.open && !direct) return;
-        if (view.open) document.exitPointerLock?.();
-        const release = holdGamePause();
+        if (!busy) return;
+        onBusyChange(true);
+        return () => onBusyChange(false);
+    }, [busy, onBusyChange]);
+    useEffect(() => {
+        if (!view.open) return;
+        document.exitPointerLock?.();
         return () => {
-            release();
-            if (!gamePauseHeld() && view.open) frame.current?.focus();
+            if (!gamePauseHeld()) frame.current?.focus();
         };
-    }, [view.open, direct, frame]);
+    }, [view.open, frame]);
 
     if (view.open)
         return (

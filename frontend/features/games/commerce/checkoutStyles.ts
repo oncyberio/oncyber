@@ -15,11 +15,20 @@ export const Panel = styled.dialog`
     --oc-accent: var(--oc-ink);
     word-spacing: 0.04em;
     font-variant-numeric: tabular-nums;
+    /* Keep outside clicks on the dialog, with shade only at its edge. */
+    &[open],
+    &[open]::backdrop {
+        background: transparent;
+        backdrop-filter: none;
+    }
+    &[open]::backdrop {
+        animation: none;
+    }
     > aside {
+        box-shadow: -6px 8px 30px rgb(0 0 0 / 20%);
         grid-template-rows: auto minmax(0, 1fr) auto;
     }
     &[data-guest] {
-        background: rgb(0 0 0 / 38%);
         z-index: 1000;
     }
     .signin {
@@ -373,10 +382,24 @@ export const Panel = styled.dialog`
     }
     @media (max-width: ${base.breakpoint.phone}px) {
         & {
-            --gutter: 20px;
+            --gutter: 18px;
+            padding: max(10px, env(safe-area-inset-top))
+                max(10px, env(safe-area-inset-right))
+                max(10px, env(safe-area-inset-bottom))
+                max(10px, env(safe-area-inset-left));
+        }
+        > aside {
+            width: 380px;
+            border: 1px solid var(--oc-line-strong);
+            border-radius: ${base.radius.panel}px;
+            align-self: flex-end;
+            height: min(100%, max(560px, 88dvh));
+        }
+        > aside > header {
+            padding: 12px 14px 8px var(--gutter);
         }
         footer {
-            padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+            padding-bottom: 10px;
         }
         .network button,
         .icon,
@@ -427,7 +450,7 @@ export const Panel = styled.dialog`
         footer {
             padding-top: 12px;
             gap: 4px;
-            padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+            padding-bottom: 4px;
         }
     }
     @media (max-height: 520px) {
