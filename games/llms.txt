@@ -80,13 +80,15 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    `npx oncyber live --once --note "<what changed>"` swaps the new code
    into the open page. On oncyber.io, publish again.
 5. **After people play**, `npx oncyber health` says how it runs on
-   visitors' machines. With a dev multiplayer export, use
-   `oncyber health <id> --from report.csv --json` offline. Check the sample
-   size and reproduce with two clients before tuning. See `docs/games/field-health.md`.
+   visitors' machines. In the dev checkout, read a multiplayer export with
+   `node games/cli/bin/oncyber.mjs health <id> --from report.csv --json`.
+   Check the sample size and reproduce with two clients before tuning.
+   See `docs/games/field-health.md`.
 
 Every detail of these steps (the sign-in with no browser or no person,
 `--site`, `look`, `games`, `link`, `unpublish`): `docs/games/start.md`,
-`docs/games/publishing.md`.
+`docs/games/publishing.md`. For private version previews and shared
+source history in the dev checkout, see `docs/games/versions.md`.
 
 ## Multiplayer decisions
 
@@ -123,8 +125,9 @@ exports first, since earlier SDK builds may lack these helpers.
     The avatar kit animates them. A custom tag renderer can use
     `nameTagMode: "custom"` and read `tag.wave` after the kit updates.
 -   For an approved nearby character, use `createCharacterTag` from
-    `@oncyber/avatar-kit` with `connectTownsfolk`. The same 3D pill holds the
-    portrait, name and desktop T key. The page handles input. See
+    `@oncyber/avatar-kit` with `connectTownsfolk`. The portrait and name
+    share a pill with a separate T key beside it on desktop. The page
+    handles input for both. See
     `docs/games/voice-chat.md` for the position and visibility contract.
 -   Apply page avatar choices with `kit.wear(ref)`. The picker holds input
     through `bindSessionKeys` with reason `avatar`. Keep sound, the game clock
@@ -229,6 +232,7 @@ before the page.
 | Live editing            | Keep state across a live swap                                                                 | `@oncyber/game-runtime/live`      | `docs/games/live.md`                              |
 | Results                 | One result per finished match; the page shows the card and passes it to the party             | `@oncyber/game-runtime/results`   | `docs/games/results.md`                           |
 | Saved data              | A few values kept per visitor                                                                 | `@oncyber/game-runtime/saved`     | `docs/games/saved-data.md`                        |
+| World design            | Six Luna Luna guides plus web performance, instancing, textures and procedural scenery         |                                   | `docs/games/world-design.md`                      |
 | The toon look           | Oncyber's toon shading, ink lines and bloom                                                   | `@oncyber/kit-look/three`         | `docs/games/look.md`                              |
 | An interface of its own | Title, HUD and menus drawn from the game's world, with motion helpers and typefaces           | `@oncyber/game-ui/juice`          | `docs/games/interface.md`, `docs/games/ui-kit.md` |
 | The world in code       | One function for each thing; `npx oncyber look` draws it from six sides with its numbers      |                                   | `docs/games/shapes.md`                            |

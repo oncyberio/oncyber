@@ -183,3 +183,10 @@ test("the site serves the guide as written", () => {
         "run node scripts/games/docs-sync.mjs"
     );
 });
+
+test("the web performance guide is discoverable and matches the SDK", () => {
+    const path = "docs/games/world-design.md";
+    assert.ok(guide.includes(path));
+    const page = read("frontend/content/docs/world-design.md");
+    assert.ok(sameText(page.split("---\n\n")[1], read(path)));
+});

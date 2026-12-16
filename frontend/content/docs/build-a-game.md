@@ -86,11 +86,15 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    `npx oncyber live --once --note "<what changed>"` swaps the new code
    into the open page. On oncyber.io, publish again.
 5. **After people play**, `npx oncyber health` says how it runs on
-   visitors' machines.
+   visitors' machines. In the dev checkout, read a multiplayer export with
+   `node games/cli/bin/oncyber.mjs health <id> --from report.csv --json`.
+   Check the sample size and reproduce with two clients before tuning.
+   See `docs/games/field-health.md`.
 
 Every detail of these steps (the sign-in with no browser or no person,
 `--site`, `look`, `games`, `link`, `unpublish`): `docs/games/start.md`,
-`docs/games/publishing.md`.
+`docs/games/publishing.md`. For private version previews and shared
+source history in the dev checkout, see `docs/games/versions.md`.
 
 ## Multiplayer decisions
 
@@ -234,6 +238,7 @@ before the page.
 | Live editing            | Keep state across a live swap                                                                 | `@oncyber/game-runtime/live`      | `docs/games/live.md`                              |
 | Results                 | One result per finished match; the page shows the card and passes it to the party             | `@oncyber/game-runtime/results`   | `docs/games/results.md`                           |
 | Saved data              | A few values kept per visitor                                                                 | `@oncyber/game-runtime/saved`     | `docs/games/saved-data.md`                        |
+| World design            | Six Luna Luna guides plus web performance, instancing, textures and procedural scenery         |                                   | `docs/games/world-design.md`                      |
 | The toon look           | Oncyber's toon shading, ink lines and bloom                                                   | `@oncyber/kit-look/three`         | `docs/games/look.md`                              |
 | An interface of its own | Title, HUD and menus drawn from the game's world, with motion helpers and typefaces           | `@oncyber/game-ui/juice`          | `docs/games/interface.md`, `docs/games/ui-kit.md` |
 | The world in code       | One function for each thing; `npx oncyber look` draws it from six sides with its numbers      |                                   | `docs/games/shapes.md`                            |
