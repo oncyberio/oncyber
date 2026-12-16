@@ -10,6 +10,15 @@ The site's half of publishing is described in
 [docs/games/publishing.md](../../docs/games/publishing.md); this package is
 the command's half.
 
+## Versioned games on a development host
+
+This checkout has [private source and version history](../../docs/games/versions.md).
+Use a matching site and the CLI from this checkout. The published npm package
+may predate these commands. Use `oncyber push --dry-run` to inspect the source
+selection offline. After the first snapshot use `push` for a checked preview,
+`sync` to combine concurrent edits in a fresh folder and `promote` to update
+the live game. Each agent should work in a separate folder.
+
 ## Install
 
 ```sh

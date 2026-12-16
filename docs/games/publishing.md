@@ -16,6 +16,13 @@ SDK and its starter, `games/lantern-tag`, and no game of the site's own
 (below, "Games of the site's own"). The starter still builds, checks and
 publishes in place with `pnpm games:publish` ([releases.md](releases.md)).
 
+## Optional version history
+
+On hosts running the versioning API, follow [Game versions](versions.md) to
+save private source, merge agent changes, preview a checked build and choose
+when to promote it. After a game opts in, this host rejects direct publishes.
+The loop below still applies before that first snapshot.
+
 ## The loop
 
 Games are published to oncyber.io. A new game names that site in its

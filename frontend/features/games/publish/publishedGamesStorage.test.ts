@@ -23,6 +23,8 @@ import {
     releaseManifestText,
 } from "./publishedGames";
 import {
+    writePart,
+    readPart,
     beginPublish,
     finishPublish,
     forgetPendingUploads,
@@ -270,6 +272,7 @@ beforeEach(() => {
         NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: "secret-bucket",
     } as any;
     for (const name of [
+        "GAMES_SOURCE_BUCKET",
         "GAMES_DISABLED",
         "GAMES_PUBLISHING_PINATA",
         "GAMES_PUBLISHING_STORAGE",
@@ -339,6 +342,61 @@ async function fetchRelease(path: string[], method = "GET") {
 }
 const record = (id: string) => memoryDocs.get(`publishedGames/${id}`) as any;
 
+test("a separate private bucket deduplicates source chunks even when two revisions have identical builds", async () => {
+    const id = "source-game",
+        owner = "user-a";
+    process.env.GAMES_STORAGE_BUCKET = "build-store";
+    const first = await publish(owner, id);
+    const privateStore = memoryBucket();
+    (releaseBucket as jest.Mock).mockImplementation((from = process.env) =>
+        from.GAMES_STORAGE_BUCKET === "private-store"
+            ? privateStore.bucket
+            : store.bucket
+    );
+    const source = Buffer.from("editable game");
+    const hash = createHash("sha256")
+        .update(Uint8Array.from(source))
+        .digest("hex");
+    const version = {
+        branch: "main",
+        expected: 1,
+        parent: 1,
+        message: "Save source",
+        baseRelease: first.release,
+        parts: [hash],
+    };
+    await expect(
+        beginPublish(owner, { ...inputFor(id), version })
+    ).rejects.toThrow(/Private game storage/);
+    process.env.GAMES_SOURCE_BUCKET = "gs://build-store/";
+    await expect(
+        beginPublish(owner, { ...inputFor(id), version })
+    ).rejects.toThrow(/separate private/);
+    process.env.GAMES_SOURCE_BUCKET = "private-store";
+    const begun = await beginPublish(owner, { ...inputFor(id), version });
+    expect(begun).toMatchObject({ missing: [0], stored: true });
+    await writePart(owner, {
+        uploadId: begun.uploadId,
+        index: 0,
+        bytes: source.toString("base64"),
+    });
+    const saved = await finishPublish(owner, { uploadId: begun.uploadId });
+    expect(saved.version).toBe(2);
+    const again = await beginPublish(owner, {
+        ...inputFor(id),
+        version: { ...version, parent: 2, expected: 2 },
+    });
+    expect(again).toMatchObject({ missing: [], stored: true });
+    await finishPublish(owner, { uploadId: again.uploadId });
+    expect((await readPart(owner, { id, revision: 3, index: 0 })).bytes).toBe(
+        source.toString("base64")
+    );
+    expect(record(id).versions.rows).toHaveLength(3);
+    expect(record(id).releases).toHaveLength(1);
+    expect(store.under("private-game-sources/")).toHaveLength(0);
+    expect(privateStore.under("private-game-sources/")).toHaveLength(1);
+    expect(JSON.stringify(record(id))).not.toContain(hash);
+});
 describe("which mode a server answers with", () => {
     const modeOf = async () =>
         (await beginPublish("user-a", inputFor("my-game"), { now: NOW })).upload

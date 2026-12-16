@@ -19,6 +19,22 @@
  *
  * `.uploads` is not a game id, so the releases route never serves it.
  */
+import { sourceStore } from "./gameSource";
+import {
+    hostFeatures,
+    bookOf,
+    applySnapshot,
+    changeGame,
+    checkBranch,
+    findRevision,
+    snapshot,
+    stagedGame,
+    versionList,
+    type Change,
+    type Snapshot,
+    type Stage,
+    type VersionBegin,
+} from "./gameVersions";
 import { createHash, randomBytes } from "crypto";
 import { createReadStream, createWriteStream } from "fs";
 import {
@@ -85,7 +101,6 @@ import {
     releaseIdOf,
     releaseManifestText,
     servedRelease,
-    type PublishBegin,
     type PublishFile,
     type PublishedEntry,
     type PublishedGame,
@@ -101,6 +116,8 @@ export type UploadMode = "site" | "storage" | "pinata";
 
 /** An upload between `begin` and `finish`. */
 export interface PendingUpload {
+    version?: Stage;
+    features?: ReturnType<typeof hostFeatures>;
     id: string;
     owner: string;
     game: string;
@@ -217,10 +234,12 @@ export async function recordsResults(id: unknown): Promise<boolean> {
 
 /** What /games/<id> shows for a registered game, or null: no such page. */
 export async function loadRegisteredGame(
-    id: unknown
+    id: unknown,
+    version?: unknown
 ): Promise<{ game: GameEntry; frame: GameFrame } | null> {
     const record = await publishedGame(id);
     if (!record || !publishedGameLive(record)) return null;
+    if (version !== undefined) return previewGame(record, version);
     return {
         game: registeredGameEntry(record),
         frame: registeredGameFrame(record),
@@ -376,7 +395,7 @@ function storageFailed(what: string, error: unknown): never {
 
 export async function beginPublish(
     owner: string,
-    input: PublishBegin,
+    input: VersionBegin,
     {
         now = new Date(),
         pinned = pinnedUploadsConfig(),
@@ -398,6 +417,13 @@ export async function beginPublish(
             "The check result is for other files than these; run the check again and publish what it checked."
         );
     const target = uploadTarget(pinned, storage);
+    if (input.version && target.mode === "pinata")
+        throw new PublishRefused(
+            "Private versions require local or Cloud Storage publishing."
+        );
+    const sources = input.version
+        ? sourceStore(input.id, target.mode === "site")
+        : undefined;
     // The one thing read from the game.json: the saved keys it declares,
     // held to what a published game may keep (every scope, for a game of
     // the site's own).
@@ -407,6 +433,9 @@ export async function beginPublish(
     const upload: PendingUpload = {
         id: randomBytes(18).toString("base64url"),
         owner,
+        ...(input.version
+            ? { version: input.version, features: hostFeatures(input.manifest) }
+            : {}),
         game: input.id,
         release,
         files: input.files.map(({ path, bytes, sha256 }) => ({
@@ -429,12 +458,14 @@ export async function beginPublish(
             await transaction.get(gameRef),
             await transaction.get(publisherRef),
         ];
+        const record = recordOf(game, input.id);
         const next = planBegin({
-            record: recordOf(game, input.id),
+            record,
             publisher: publisherAt(publisher.data(), now),
             owner,
             id: input.id,
         });
+        checkVersionWrite(record, input.version);
         transaction.set(publisherRef, next);
         transaction.set(db.collection(UPLOADS).doc(upload.id), {
             ...plainData(upload),
@@ -442,9 +473,13 @@ export async function beginPublish(
             expireAt: new Date(upload.expiresAt),
         });
     });
+    const privateFiles = input.version
+        ? { missing: await sources!.missing(input.version.parts) }
+        : {};
     if (target.mode === "site") {
         await sweepStaging(target.root, now.getTime()).catch(() => {});
         return {
+            ...privateFiles,
             uploadId: upload.id,
             release,
             stored: await releaseStored(
@@ -469,6 +504,7 @@ export async function beginPublish(
             upload.files
         ).catch((error) => storageFailed("begin", error));
         return {
+            ...privateFiles,
             uploadId: upload.id,
             release,
             stored,
@@ -709,6 +745,16 @@ export async function finishPublish(
     if (existing && existing.owner !== owner)
         refuse(`${game} is another account's game; choose another id.`);
 
+    checkVersionWrite(existing, upload.version);
+    if (upload.version) {
+        const missing = await sourceStore(game, upload.mode === "site").missing(
+            upload.version.parts
+        );
+        if (missing.length)
+            throw new PublishRefused(
+                "Missing source chunks. Try pushing again."
+            );
+    }
     const stored: PublishedRelease = {
         release,
         backend: "local",
@@ -790,8 +836,10 @@ export async function finishPublish(
             ];
             // One finish per upload.
             if (!pending.exists) refuse("No such upload.");
+            const prior = recordOf(current, game);
+            checkVersionWrite(prior, upload.version);
             const next = planPublish({
-                record: recordOf(current, game),
+                record: prior,
                 publisher: publisherAt(publisher.data(), now),
                 owner,
                 id: game,
@@ -801,13 +849,46 @@ export async function finishPublish(
                 release: stored,
                 now,
             });
+            if (upload.version && prior) {
+                const {
+                    record: staged,
+                    row,
+                    dropped,
+                } = stagedGame(
+                    prior,
+                    next.record,
+                    upload.version,
+                    now,
+                    upload.features
+                );
+                if (!prior.versions)
+                    transaction.set(
+                        revisionRef(game, 1),
+                        plainData(snapshot(prior))
+                    );
+                const source = snapshot(next.record, upload.version.parts);
+                if (upload.mode === "site") source.local = true;
+                transaction.set(
+                    revisionRef(game, row.number),
+                    plainData(source)
+                );
+                if (dropped)
+                    transaction.delete(revisionRef(game, dropped.number));
+                next.record = staged;
+            }
             transaction.set(gameRef, plainData(next.record));
             transaction.set(publisherRef, next.publisher);
             transaction.delete(uploadRef);
             return next.record;
         });
     } catch (error) {
-        await undo();
+        // Concurrent pushes can stage exactly the same build. Never undo a
+        // verified build another transaction just made visible.
+        if (!upload.version) {
+            const current = recordOf(await gameRef.get(), game);
+            if (!current?.releases.some((r) => r.release === release))
+                await undo();
+        }
         throw error;
     }
     forgetPublishedGames(game);
@@ -825,7 +906,10 @@ export async function finishPublish(
         id: game,
         release,
         // The game's address: its link when it has one.
-        url: gamePath({ id: game, slug: recordSlug(record) }),
+        ...(upload.version ? { version: record.versions!.rows[0].number } : {}),
+        url: upload.version
+            ? `/games/${game}?version=${record.versions!.rows[0].number}`
+            : gamePath({ id: game, slug: recordSlug(record) }),
         status: record.status,
     };
 }
@@ -923,4 +1007,121 @@ export async function setGameLink(
     forgetPublishedGames(id);
     const held = recordSlug(record);
     return { id, slug: held, url: gamePath({ id, slug: held }) };
+}
+
+function checkVersionWrite(game: PublishedGame | null, version?: Stage) {
+    if (!version) {
+        if (game?.versions)
+            throw new PublishRefused(
+                "This game uses branches. Push a preview and promote the reviewed version."
+            );
+        return;
+    }
+    if (!game || !publishedGameLive(game))
+        throw new PublishRefused(
+            "First publish this game normally, then create a branch."
+        );
+    checkBranch(game, version);
+}
+
+const revisionRef = (id: string, number: number) =>
+    db.collection("gameVersionData").doc(id + "." + number);
+function owned(
+    snapshot: { exists: boolean; data(): unknown },
+    owner: string,
+    id: string
+) {
+    const game = recordOf(snapshot, id);
+    if (!game || game.owner !== owner)
+        throw new PublishRefused("No such game on this account.");
+    return game;
+}
+async function ownedGame(owner: string, id: string) {
+    return owned(await db.collection(GAMES).doc(id).get(), owner, id);
+}
+export async function listVersions(owner: string, id: string) {
+    return versionList(await ownedGame(owner, id));
+}
+export async function changeVersion(owner: string, input: Change) {
+    const ref = db.collection(GAMES).doc(input.id);
+    const next = await db.runTransaction(async (tx) => {
+        const game = owned(await tx.get(ref), owner, input.id);
+        if (!game.versions)
+            throw new PublishRefused(
+                "Push a preview before changing its version."
+            );
+        findRevision(game.versions, input.revision);
+        const data = (
+            await tx.get(revisionRef(input.id, input.revision))
+        ).data() as Snapshot | undefined;
+        if (!data) throw new PublishRefused("Version metadata is missing.");
+        const changed = changeGame(game, input, data, new Date());
+        tx.set(ref, plainData(changed));
+        return changed;
+    });
+    forgetPublishedGames(input.id);
+    return versionList(next);
+}
+export async function writePart(
+    owner: string,
+    input: { uploadId: string; index: number; bytes: string }
+) {
+    const upload = await readUpload(input.uploadId);
+    if (
+        !upload?.version ||
+        upload.owner !== owner ||
+        Date.now() >= upload.expiresAt
+    )
+        throw new PublishRefused("Missing or expired upload.");
+    const hash = upload.version.parts[input.index];
+    if (!hash) throw new PublishRefused("Unknown source chunk.");
+    await sourceStore(upload.game, upload.mode === "site").write(
+        hash,
+        input.bytes
+    );
+    return { stored: true };
+}
+export async function readPart(
+    owner: string,
+    input: { id: string; revision: number; index: number }
+) {
+    const game = await ownedGame(owner, input.id);
+    const row = findRevision(bookOf(game), input.revision);
+    if (!row.source)
+        throw new PublishRefused("This build has no source archive.");
+    const data = (await revisionRef(game.id, row.number).get()).data() as
+        | Snapshot
+        | undefined;
+    const hash = data?.parts[input.index];
+    if (!hash) throw new PublishRefused("Unknown source chunk.");
+    const bytes = await sourceStore(game.id, !!data.local).read(hash);
+    return {
+        hash,
+        bytes,
+        count: data.parts.length,
+        ...(input.index === 0 ? { parts: data.parts } : {}),
+    };
+}
+async function previewGame(record: PublishedGame, version: unknown) {
+    if (typeof version !== "string" || !/^\d{1,12}$/.test(version)) return null;
+    const row = bookOf(record).rows.find((r) => String(r.number) === version);
+    if (!row || !servedRelease(record, row.release)) return null;
+    const data = record.versions
+        ? ((await revisionRef(record.id, row.number).get()).data() as
+              | Snapshot
+              | undefined)
+        : snapshot(record);
+    if (!data) return null;
+    const target = applySnapshot(record, row, data);
+    const game = registeredGameEntry(target);
+    // Isolate old code from the current room, permission set and save schema.
+    delete game.room;
+    delete game.socialRoom;
+    delete game.house;
+    delete game.together;
+    delete game.saved;
+    game.relay = false;
+    const frame = registeredGameFrame(target);
+    delete frame.hostFeatures;
+    return { game, frame: { ...frame, preview: row.number } };
 }

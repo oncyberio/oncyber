@@ -1,4 +1,11 @@
 import { api } from "@utils/rpc/server";
+import {
+    stage,
+    versions,
+    setVersion,
+    sourceWrite,
+    sourceRead,
+} from "./versions";
 import { begin } from "./begin";
 import { finish } from "./finish";
 import { health } from "./health";
@@ -17,6 +24,11 @@ const GamePublishService = {
     auth: true,
 
     begin,
+    stage,
+    versions,
+    setVersion,
+    sourceWrite,
+    sourceRead,
     finish,
     health,
     link,

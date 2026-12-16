@@ -899,3 +899,26 @@ test("a movement patch reaches a shared world before the next heartbeat", async 
     mockPatch!();
     expect(last("garden:peers").players).toEqual(mockPeers);
 });
+
+test.each([undefined, 5])(
+    "the ordinary host serves the shared release without shopping services (preview %s)",
+    async (preview) => {
+        const release = "7777777777777777";
+        const src = `/api/games/releases/${PARK}/${release}/index.html`;
+        await mount(PARK, {
+            source: "hosted",
+            src,
+            release,
+            preview,
+            hostFeatures: ["commerce", "moments"],
+        });
+        await fromGame({ type: "oncyber:game:hello", contract: 3 });
+        await wait();
+        await fromGame({ type: "oncyber:game:ready" });
+        await wait();
+        expect(host.querySelector("iframe")?.getAttribute("src")).toBe(src);
+        expect(types()).not.toContain("oncyber:game:commerce-ready");
+        expect(types()).not.toContain("oncyber:game:moments-ready");
+        if (preview) expect(host.textContent).toContain("Preview · v5");
+    }
+);

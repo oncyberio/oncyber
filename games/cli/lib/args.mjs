@@ -110,6 +110,107 @@ export const COMMANDS = {
         },
         more: "publishing",
     },
+    versions: {
+        usage: "versions [id] [--json]",
+        about: "List live and preview versions with stable links.",
+        max: 1,
+        flags: { site: true, json: false },
+        help: {
+            site: SITE_HELP,
+            json: "include branch heads and version metadata",
+        },
+    },
+    branch: {
+        usage: "branch <name>",
+        about: "Fork this checkout. The next push creates the remote branch.",
+        min: 1,
+        max: 1,
+        flags: { site: true },
+        help: { site: SITE_HELP },
+    },
+    pull: {
+        usage: "pull <id> [--branch name | --revision v2] [--into directory]",
+        about: "Restore private source to a new directory. Never installs or runs it.",
+        min: 1,
+        max: 1,
+        flags: { site: true, branch: true, revision: true, into: true },
+        help: {
+            site: SITE_HELP,
+            branch: "branch to pull (default main)",
+            revision: "specific historical version",
+            into: "new destination folder",
+        },
+    },
+    push: {
+        usage: 'push -m "what changed" [--root ..] [--dry-run]',
+        about: "Create a playable preview and upload private project source. First review the file list using --dry-run.",
+        max: 0,
+        flags: {
+            site: true,
+            base: true,
+            message: true,
+            root: true,
+            "dry-run": false,
+            "allow-delete": false,
+        },
+        help: {
+            site: SITE_HELP,
+            base: "first snapshot without a receipt only, exact live release hash",
+            "allow-delete": "confirm removal of missing tracked files",
+            message: "short change description (-m)",
+            root: "for a nested game also include the parent src, art and tests folders",
+            "dry-run": "print source paths and sizes without a connection",
+        },
+    },
+    sync: {
+        usage: "sync [--into directory] [--root ..]",
+        about: "Apply local edits on top of the latest branch in a new directory for review.",
+        max: 0,
+        flags: { site: true, into: true, root: true, "allow-delete": false },
+        help: {
+            site: SITE_HELP,
+            root: "include parent inputs for a nested game",
+            into: "new destination folder",
+            "allow-delete": "include missing tracked files as deletions",
+        },
+    },
+    merge: {
+        usage: "merge <branch | live> [--into directory] [--root ..]",
+        about: "Merge another branch into a fresh local copy for review.",
+        min: 1,
+        max: 1,
+        flags: { site: true, into: true, root: true, "allow-delete": false },
+        help: {
+            site: SITE_HELP,
+            "allow-delete": "include missing tracked files as deletions",
+            root: "include parent inputs for a nested game",
+            into: "new destination folder",
+        },
+    },
+    ...Object.fromEntries(
+        [
+            ["republish", "Restore a taken-down game as unlisted."],
+            ["promote", "Make the reviewed branch tip live."],
+            [
+                "rollback",
+                "Restore a previous live version without changing branches.",
+            ],
+            ["pin", "Protect a version from rotation."],
+            ["unpin", "Allow an older version to rotate out."],
+            ["drop", "Remove a branch name, keeping its recent history."],
+        ].map(([command, about]) => [
+            command,
+            {
+                usage:
+                    command + (command === "drop" ? " <branch>" : " <version>"),
+                about,
+                min: 1,
+                max: 1,
+                flags: { site: true },
+                help: { site: SITE_HELP },
+            },
+        ])
+    ),
     live: {
         usage: 'live [--once] [--note "what changed"] [--wait <seconds>] [--site <site>]',
         about: "Sends the game's source to its open <site>/games/<id> page as a draft on every save; the page swaps it in without reloading. Says how each draft went in the page: running, or rolled back with the error and the place in your source. The game must be published once.",
@@ -297,7 +398,8 @@ export function parseArgs(argv) {
     const args = [];
     const flags = {};
     for (let i = 0; i < words.length; i++) {
-        const word = words[i];
+        const word =
+            command === "push" && words[i] === "-m" ? "--message" : words[i];
         if (!word.startsWith("--")) {
             args.push(word);
             continue;
@@ -380,6 +482,19 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber live [--note "..."]        your drafts into your open game page as you
                                      save, without publishing. --once sends one,
                                      waits for the page and says if it runs
+  oncyber versions [id]              version history, branches and preview links
+  oncyber pull <id> [--branch name]  restore private source into a new directory
+  oncyber branch <name>              start a branch from this checkout
+  oncyber push --dry-run             review source before uploading
+  oncyber push -m "what changed"     save source and a checked preview
+  oncyber sync                       combine your edits with the latest branch in a new folder
+  oncyber merge <branch | live>      combine branches into a new local directory
+  oncyber promote <version>          make a preview live
+  oncyber rollback <version>         restore a previous live build
+  oncyber republish <version>        restore a taken-down game as unlisted
+  oncyber pin <version>              protect an older version
+  oncyber unpin <version>            allow a version to rotate out
+  oncyber drop <branch>              remove a branch name
   oncyber games                      what this account has published
   oncyber unpublish <id>             take a game down
   oncyber health [id]                how a published game starts and runs for real

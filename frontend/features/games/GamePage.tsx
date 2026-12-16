@@ -131,6 +131,7 @@ export default function GamePage({
     frame?: GameFrame;
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
+    const preview = gameFrame?.preview;
     const title = `${game.title} · ${game.tagline}`;
     const { userData, user, authenticated, isAnonymous } =
         useContext(UserContext);
@@ -151,7 +152,9 @@ export default function GamePage({
     const partyRef = useRef<GameParty | null>(null);
     // A game with no room of its own still has one for chat and voice; the
     // game hears nothing of who is in it.
-    const roomLabel = party
+    const roomLabel = preview
+        ? null
+        : party
         ? partyRoomLabel(GAME, party.id)
         : sharedRoom ?? game.socialRoom ?? null;
     // An experience that is one place for everyone (`together`) hears who
@@ -220,7 +223,7 @@ export default function GamePage({
         game: GAME,
         // A registered game's results are not recorded yet, unless it is
         // one of the site's own.
-        recorded: !game.registered || game.house === true,
+        recorded: !preview && (!game.registered || game.house === true),
         fromGame,
         send: (message) => send.current(message),
         signedIn: () =>
@@ -317,7 +320,7 @@ export default function GamePage({
         game: GAME,
         frame,
         fromGame,
-        signedIn: !!accountId,
+        signedIn: !preview && !!accountId,
     });
 
     // The game keeps its HUD clear of whatever this page floats over it.
@@ -355,6 +358,7 @@ export default function GamePage({
         );
         const post = postGame.current;
         const announceParty = (next: GameParty | null) => {
+            if (preview) return;
             partyRef.current = next;
             setParty(next);
             // So the lobby can offer the way back in (gamePartyJoin.ts).
@@ -629,9 +633,9 @@ export default function GamePage({
                 game: GAME,
                 // A published game's keys ride on its entry; a catalogued
                 // game's are the page's own list.
-                published: game.saved,
+                published: preview ? undefined : game.saved,
                 house: game.house === true,
-                remote: createRemoteSavedStore(),
+                remote: preview ? null : createRemoteSavedStore(),
                 documentId: () => documentGeneration.current,
                 fromGame,
                 send: (message) => send.current(message),
@@ -854,7 +858,8 @@ export default function GamePage({
         if (chatHidden) setChatOpen(false);
     }, [chatHidden]);
     const staff = useWorkerTalk({
-        active: GAME === PARK && ready && !error && !departure.leaving,
+        active:
+            !preview && GAME === PARK && ready && !error && !departure.leaving,
         account: accountId || undefined,
         name: identity?.name,
         avatar: identity?.pfp,
@@ -896,6 +901,25 @@ export default function GamePage({
                 color: gameChrome.color.ink,
             }}
         >
+            {preview && (
+                <span
+                    role="status"
+                    style={{
+                        position: "absolute",
+                        zIndex: 1,
+                        top: "1rem",
+                        left: "50%",
+                        transform: "translateX(-50%)",
+                        color: gameChrome.color.ink,
+                        background: gameChrome.color.frame,
+                        padding: "0.4em 0.8em",
+                        borderRadius: "1em",
+                        pointerEvents: "none",
+                    }}
+                >
+                    Preview · v{preview}
+                </span>
+            )}
             <iframe
                 ref={frame}
                 src={gameFrame?.src ?? committedFrame(GAME).src}

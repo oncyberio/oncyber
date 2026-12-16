@@ -30,7 +30,11 @@ export default function GameRoute({
                     title={game.title}
                     killSwitch={killSwitch}
                 >
-                    <GamePage game={game} frame={frame} />
+                    <GamePage
+                        key={JSON.stringify([frame?.src, frame?.preview])}
+                        game={game}
+                        frame={frame}
+                    />
                 </GameKillSwitchGate>
             </GameDeviceGate>
         </>

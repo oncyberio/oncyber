@@ -379,12 +379,13 @@ function refusePinata() {
  * @param {{ project: { id: string, out: string, reports: string, manifest: object },
  *   site: ReturnType<import("./site.mjs").createSite>, log?: (line: string) => void }} options
  */
-export async function publishGame({ project, site, log = () => {} }) {
+export async function publishGame({ project, site, log = () => {}, preview }) {
     const { id, out, manifest } = project;
     const described = await describeRelease(project);
     const { files, release, entry, thumbnail } = described;
     const check = readCheck(project, release);
-    const begun = await site.rpc("gamePublish", "begin", {
+    const begun = await site.rpc("gamePublish", preview ? "stage" : "begin", {
+        ...(preview ? { version: preview.version } : {}),
         id,
         manifest,
         entry,
@@ -398,6 +399,19 @@ export async function publishGame({ project, site, log = () => {} }) {
         );
     if (typeof begun.uploadId !== "string" || !begun.uploadId)
         throw new SiteError("the site began no upload", { code: "REFUSED" });
+    if (preview) {
+        if (!Array.isArray(begun.missing))
+            throw new Error("This site does not support private versions.");
+        for (const index of begun.missing) {
+            if (!Number.isInteger(index) || !preview.chunks[index])
+                throw new Error("Invalid private upload request.");
+            await site.rpc("gamePublish", "sourceWrite", {
+                uploadId: begun.uploadId,
+                index,
+                bytes: preview.chunks[index].toString("base64"),
+            });
+        }
+    }
     if (begun.stored)
         log(`release ${release} is already stored; nothing to upload`);
     else {

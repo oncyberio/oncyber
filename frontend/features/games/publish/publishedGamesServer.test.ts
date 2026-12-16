@@ -33,6 +33,10 @@ import {
     releaseIdOf,
 } from "./publishedGames";
 import {
+    writePart,
+    readPart,
+    listVersions,
+    changeVersion,
     acceptUploadedFile,
     beginPublish,
     finishPublish,
@@ -647,13 +651,169 @@ describe("ids, ownership and limits", () => {
     });
 });
 
+describe("editable game versions", () => {
+    const id = "branch-game",
+        owner = "creator";
+    const bytes = Buffer.from("owner-only source");
+    async function prepareVersion(release: string, value = "2") {
+        const build = { ...BUILD, "assets/a.js": "export default " + value };
+        const input = inputFor(id, build);
+        input.entry.title = "Preview " + value;
+        input.manifest.hostFeatures = ["commerce", "moments"];
+        const begun = await beginPublish(owner, {
+            ...input,
+            version: {
+                branch: "effects",
+                parent: 1,
+                baseRelease: release,
+                expected: null,
+                message: "Add flowers",
+                parts: [sha256(bytes)],
+            },
+        });
+        if (!begun.stored)
+            for (const [path, text] of Object.entries(build)) {
+                expect(
+                    (await send(owner, begun.uploadId, path, text)).status
+                ).toBe(200);
+            }
+        return { uploadId: begun.uploadId };
+    }
+    test("private parts fail closed, checked previews leave live alone and promotion restores metadata", async () => {
+        const original = await publish(owner, id);
+        const upload = await prepareVersion(original.release);
+        await expect(finishPublish(owner, upload)).rejects.toThrow(
+            /Missing source/
+        );
+        const put = { ...upload, index: 0, bytes: bytes.toString("base64") };
+        await expect(writePart("visitor", put)).rejects.toThrow();
+        await expect(
+            writePart(owner, { ...put, bytes: "YQ==" })
+        ).rejects.toThrow(/match/);
+        await writePart(owner, put);
+        const ready = await finishPublish(owner, upload);
+        expect(ready.url).toBe("/games/branch-game?version=2");
+        expect((await loadRegisteredGame(id))?.frame.release).toBe(
+            original.release
+        );
+        const preview = (await getServerSideProps({
+            params: { game: id },
+            query: { version: "2" },
+        } as any)) as any;
+        expect(preview.props.frame).toMatchObject({
+            release: ready.release,
+            preview: 2,
+        });
+        expect(preview.props.frame.hostFeatures).toBeUndefined();
+        expect(preview.props.game.title).toBe("Preview 2");
+        expect(preview.props.game.socialRoom).toBeUndefined();
+        expect(preview.props.game.saved).toBeUndefined();
+        expect(JSON.stringify(preview.props)).not.toContain(sha256(bytes));
+        expect(
+            (await fetchRelease([id, ready.release, "index.html"])).status
+        ).toBe(200);
+        expect(
+            (await fetchRelease([".private-sources", id, sha256(bytes)])).status
+        ).toBe(404);
+        expect(await loadRegisteredGame(id, "9")).toBeNull();
+        const get = { id, revision: 2, index: 0 };
+        expect((await readPart(owner, get)).bytes).toBe(put.bytes);
+        await expect(readPart("other", get)).rejects.toThrow();
+        await expect(listVersions("other", id)).rejects.toThrow();
+        await expect(
+            readPart(owner, { ...get, revision: 1 })
+        ).rejects.toThrow();
+        const { generation } = await listVersions(owner, id);
+        const promote = {
+            id,
+            revision: 2,
+            generation,
+            action: "promote" as const,
+        };
+        await expect(changeVersion("other", promote)).rejects.toThrow();
+        const live = await changeVersion(owner, promote);
+        expect(live.live).toBe(2);
+        expect((await loadRegisteredGame(id))?.game.title).toBe("Preview 2");
+        expect((await loadRegisteredGame(id))?.frame.hostFeatures).toEqual([
+            "commerce",
+            "moments",
+        ]);
+        expect(
+            (await loadRegisteredGame(id, "2"))?.frame.hostFeatures
+        ).toBeUndefined();
+        await expect(changeVersion(owner, promote)).rejects.toThrow(
+            /History changed/
+        );
+        const again = await changeVersion(owner, {
+            id,
+            revision: 1,
+            generation: live.generation,
+            action: "rollback",
+        });
+        expect(again.live).toBe(1);
+        expect(again.heads.effects).toBe(2);
+        expect(
+            (await loadRegisteredGame(id))?.frame.hostFeatures
+        ).toBeUndefined();
+        expect((await loadRegisteredGame(id))?.game.title).toBe("My Game");
+        await unpublishGame(owner, id);
+        expect(await loadRegisteredGame(id, "2")).toBeNull();
+        await expect(
+            changeVersion(owner, { ...promote, generation: again.generation })
+        ).rejects.toThrow(/Republish/);
+        const returned = await changeVersion(owner, {
+            ...promote,
+            action: "republish",
+            generation: again.generation,
+        });
+        expect(returned.status).toBe("unlisted");
+        expect((await loadRegisteredGame(id))?.frame.release).toBe(
+            ready.release
+        );
+    });
+    test("two agents start from the same checkout, only the first can finish on that branch", async () => {
+        const initial = await publish(owner, id);
+        const first = await prepareVersion(initial.release);
+        const second = await prepareVersion(initial.release, "3");
+        await writePart(owner, {
+            ...first,
+            index: 0,
+            bytes: bytes.toString("base64"),
+        });
+        await finishPublish(owner, first);
+        await expect(finishPublish(owner, second)).rejects.toThrow(
+            /branch changed/
+        );
+        await expect(prepareVersion(initial.release, "4")).rejects.toThrow(
+            /branch changed/
+        );
+        await expect(beginPublish(owner, inputFor(id))).rejects.toThrow(
+            /branches/
+        );
+        expect((await listVersions(owner, id)).rows).toHaveLength(2);
+        expect((await loadRegisteredGame(id))?.frame.release).toBe(
+            initial.release
+        );
+    });
+});
+
 describe("the procedures", () => {
     const call = (name: string, userId: string | undefined, input?: unknown) =>
         (GamePublishService as any)[name].call({ userId }, input);
     const opts = (name: string) => (GamePublishService as any)[name]._RPC_OPTS;
 
     test("every procedure needs a session", () => {
-        for (const name of ["begin", "finish", "mine", "unpublish"])
+        for (const name of [
+            "begin",
+            "finish",
+            "mine",
+            "unpublish",
+            "versions",
+            "setVersion",
+            "stage",
+            "sourceRead",
+            "sourceWrite",
+        ])
             expect(opts(name).auth).toBe(true);
         expect((GamePublishService as any).auth).toBe(true);
         expect((GamePublishService as any).cors).toBe(false);
