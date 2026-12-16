@@ -77,8 +77,16 @@ test("the page sends and hears no kind the list leaves out", () => {
         if (!/\.tsx?$/.test(file) || /\.(test|jest)\./.test(file)) continue;
         const text = readFileSync(join(here, file), "utf8");
         for (const spelling of spellings)
-            for (const [, kind] of text.matchAll(spelling))
+            for (const [match, kind] of text.matchAll(spelling)) {
+                // This server-side comparison reads a stored analytics row.
+                // Keep checking every post and every frame message handler.
+                if (
+                    file === "health/gameHealthSummary.ts" &&
+                    match === 'kind === "multiplayer"'
+                )
+                    continue;
                 if (!notMessages.has(kind)) used.set(kind, file);
+            }
     }
     expect(used.size).toBeGreaterThan(25);
     const unlisted = [...used]
