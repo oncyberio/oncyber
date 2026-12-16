@@ -668,18 +668,18 @@
 +import { connectMoments, printTicket } from '@oncyber/game-runtime/moments';
 +import { galleryPhoto } from './gallery-moment.js';
  import { lobbyPills } from './namePills.js';
- import { createHelpers } from './helpers.js';
- import { entranceSurfaces } from './surfaces.js';
-@@ -78,6 +80,8 @@
+ import { parkTour } from '../../src/parkTour.ts';
+ import { createPip } from './pip.js';
+@@ -80,6 +82,8 @@
 
  export default function createGame(context) {
      const { signal, services, graphics } = context;
 +    const moments = connectMoments();
 +    signal.addEventListener('abort', () => moments.dispose(), { once: true });
      const { link, config } = bridge;
-     const galleryScores = new GalleryScores({
-         read: () => services.call('saved', 'get', { key: 'gallery' }, signal),
-@@ -389,7 +393,7 @@
+     const tour = parkTour(link);
+     let pip;
+@@ -394,7 +398,7 @@
          }
          // The balloon arena reuses the sip codes for its own packets.
          drinks.receive(arena || inMeadow ? [] : list, park, kit.others);
@@ -688,7 +688,7 @@
          // Set the on-foot anchor once, before the seat and meadow adapters
          // borrow and restore it. Use the lobby's clearance for both players.
          for (const { avatar, tag } of kit.others.values()) {
-@@ -625,7 +629,7 @@
+@@ -630,7 +634,7 @@
          const distance = Math.hypot(dx, dz);
          const reset = changed || dt === 0 || distance > Math.max(2, dt * 12);
          const speed = reset || park.inSeat ? 0 : Math.min(8, distance / dt);
@@ -697,7 +697,7 @@
          else if (park.canGame && !park.gallery.watching) rotation = park.canGame.angle;
          else if (room) rotation = room.yaw;
          else if (arenaChanged) rotation = park.rooms.returnYaw;
-@@ -839,7 +843,6 @@
+@@ -845,7 +849,6 @@
                      figure,
                  });
              drinks.draw(kit.others, elapsed);
@@ -705,7 +705,7 @@
              if (park.canGame && (!park.gallery.watching || park.gallery.reading) && hasBody())
                  park.canGame.beforeDraw(player, kit.self.vrm?.humanoid, figure?.root);
              // The other rack remains live when this visitor is playing.
-@@ -847,6 +850,7 @@
+@@ -853,6 +856,7 @@
                  const guest = park.gallery.place.bySlot.get(slot);
                  park.gallery.observe(slot, guest && kit.others.get(guest.id)?.avatar, elapsed);
              }
@@ -713,7 +713,7 @@
              if (hasBody() && park.drink.active)
                  drinkView.beforeDraw({
                      drink: park.drink,
-@@ -1301,6 +1305,31 @@
+@@ -1320,6 +1324,31 @@
          signal.throwIfAborted();
          park.position();
          pose(0);
@@ -745,7 +745,7 @@
          booted = true;
          draw();
          document.body.classList.add('loaded');
-@@ -1722,6 +1751,7 @@
+@@ -1753,6 +1782,7 @@
          dirty = true;
      }
      function dispose() {
@@ -755,21 +755,18 @@
          cancelAnimationFrame(upgradeFrame);
 --- /dev/null
 +++ b/oncyber/src/gallery-moment.js
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,50 @@
 +// One photograph on demand. The ordinary game never keeps a second
 +// renderer, a render target, a bitmap, or a second camera running.
 +export function frameGallery(camera, spot, aspect) {
-+    // Gate at (0, 19), both faces, top of the lettering ~9.3 m.
-+    // Shoot from the free-hand side. The bent elbow clears the shirt
-+    // and the gate reads above the same shoulder in either lane.
-+    camera.position.set(spot.x - 0.74, 1.30, spot.z - 1.95);
-+    camera.lookAt(spot.x - 0.32, 1.135, spot.z);
-+    // The oak counter extends to local Z 1.29. Clip the near lip out
-+    // of the foreground while retaining the visitor about 2 m away.
-+    camera.near = 1.08;
++    // The west-side booth faces across the entrance. Keep the sign
++    // above the visitor and clear the counter from both lanes.
++    camera.position.set(spot.x - 2.0524, 1.58, spot.z - 0.1765);
++    camera.lookAt(spot.x - 0.3864, 1.14, spot.z + 1.0351);
++    camera.near = 1.018;
 +    camera.zoom = 1;
 +    camera.aspect = aspect;
-+    camera.fov = 360 / Math.PI * Math.atan(0.655 * Math.max(1, 1.25 / aspect));
++    camera.fov = 360 / Math.PI * Math.atan(0.709 * Math.max(1, 1.25 / aspect));
 +    camera.updateProjectionMatrix();
 +    camera.updateMatrixWorld(true);
 +}

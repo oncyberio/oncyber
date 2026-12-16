@@ -1,6 +1,8 @@
 --- a/src/park.ts
 +++ b/src/park.ts
-@@ -88,2 +88,8 @@
+@@ -86,6 +86,12 @@
+         airStorage?: Immersion['airStorage'];
+         riverStorage?: RiverStorage;
          canStorage?: RiverStorage;
 +        bottles?: {
 +            readonly pending: boolean;
@@ -9,7 +11,11 @@
 +                notice: (text: string) => void): Promise<void>;
 +        };
          galleryScores?: import('./galleryScores').GalleryScores;
-@@ -608,3 +614,6 @@
+         tour?: ReturnType<typeof import('./parkTour').parkTour>;
+         visitorName?: () => string;
+@@ -622,7 +628,10 @@
+             extra = choice = undefined;
+             label = bench ? 'Stand up' : amenity.action;
              // Keep the serving counter and the hand clear during a sip.
 -            if (amenity.kind === 0 && drink.active) label = '';
 +            if (amenity.kind === 0) {
@@ -17,7 +23,11 @@
 +                else if (host?.bottles) label += ' · ' + host.bottles.price;
 +            }
              if (!bench && amenity.kind===4 && !resting.available(amenity)) label = '';
-@@ -776,3 +785,7 @@
+             if (amenity.kind === canStand) {
+                 const lane = cans.place.nearest(cans.nearest(visitor));
+@@ -803,7 +812,11 @@
+                 s.local.divideScalar(s.pavilion.root.scale.x);
+         }
      }
 -    function interact() {
 +    function serveBottle() {
@@ -25,8 +35,12 @@
 +    }
 +    function interact(explicit = false) {
 +        if (host?.bottles?.pending) return;
-         if (trail.inside) {
-@@ -842,3 +855,7 @@
+         if (tourAction && host?.tour) {
+             begin();
+             const to = host.tour.next(visitor, yaw);
+@@ -876,7 +889,11 @@
+                 jumps = hopHeight = verticalSpeed = walking = 0;
+                 locals();
              } else if (amenity.kind === 0) {
 -                if (drink.open()) showTime = Math.max(showTime, 3);
 +                if (!host?.bottles) serveBottle();
@@ -35,21 +49,35 @@
 +                    void host.bottles.order(drink, serveBottle, tell);
 +                }
              } else if (amenity.kind === 1) $('map').click();
-@@ -1045,3 +1062,3 @@
+             else if (amenity.kind === 2) shop.postcard();
+             else shop.ticket();
+@@ -1079,7 +1096,7 @@
+     }
+     altitudeButton($('secondary'), true);
      altitudeButton($('descend'), false);
 -    $('action').onclick = interact;
 +    $('action').onclick = () => interact(true);
      function jump(index: number) {
-@@ -1218,3 +1235,3 @@
+         if (trail.inside) tell('');
+         settleAtPage = false;
+@@ -1252,7 +1269,7 @@
+                 )
+                     stand();
                  held.add(e.code);
 -            } else if (e.code === 'KeyE') interact();
 +            } else if (e.code === 'KeyE' && !e.repeat) interact(true);
              else if (e.code === 'Space') {
-@@ -2208,3 +2225,3 @@
+                 e.preventDefault();
+                 if (trail.inside || extra || (amenity?.kind === canStand && cans.place.guest)) secondary();
+@@ -2231,7 +2248,7 @@
+             key(code: string, steer?: number) {
+                 if (code === 'KeyV') return $('sound').click();
                  if (desk.visible) return desk.key(code);
 -                if (code === 'KeyE') interact();
 +                if (code === 'KeyE') interact(true);
                  if (code === 'KeyI') readScores();
+                 if (code === 'KeyR') perform();
+                 if (code === 'Space' && !bird.active) {
 --- a/oncyber/src/game.js
 +++ b/oncyber/src/game.js
 @@ -7,2 +7,5 @@

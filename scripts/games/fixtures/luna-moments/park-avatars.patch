@@ -1273,15 +1273,15 @@
  import { riverSet } from './river';
  import { ChairClock } from './swingFlight';
  import { SwingLaunch, RiverRun } from './riverCourse';
-@@ -94,6 +90,7 @@
-         };
+@@ -95,6 +91,7 @@
          galleryScores?: import('./galleryScores').GalleryScores;
+         tour?: ReturnType<typeof import('./parkTour').parkTour>;
          visitorName?: () => string;
 +        avatarReady?: () => boolean;
          keyTurnRate: number;
          touchTurn?: (seconds: number, dragging: boolean) => number;
          gait: typeof parkGait;
-@@ -209,10 +206,7 @@
+@@ -210,10 +207,7 @@
      $('hud').append(tally, airMessage);
      const gauge = riverHud($('hud'), $('secondary'));
      const record = riverRecord(host?.riverStorage);
@@ -1293,7 +1293,7 @@
      rooms.picture = () =>
          river
              ? { scene: gorge.scene, camera, amount: 1 }
-@@ -934,6 +928,10 @@
+@@ -970,6 +964,10 @@
                  );
          } else {
              const i = stops.indexOf(choice);
@@ -1304,7 +1304,7 @@
              if (i === 9 || i === 14) drink.cancel();
              choice.pavilion.update(0, choice.local, true);
              if (i === 14) flowers.start(visitor.x, visitor.z, yaw);
-@@ -1433,7 +1431,8 @@
+@@ -1469,7 +1467,8 @@
              flowers.tick(dt);
              if (watchingDial && !flowers.watchingDial) rooms.dissolve(0.85);
              // Keep changes in light behind the continuous face and blossom framing.
@@ -1314,7 +1314,7 @@
              stops[14].pavilion.update(dt, stops[14].local, false);
              return;
          }
-@@ -1682,11 +1681,7 @@
+@@ -1718,11 +1717,7 @@
              camera.updateProjectionMatrix();
          }
      }
@@ -1327,7 +1327,7 @@
      // Both editions use the same eye and hip anchor for outdoor seating.
      const localRest = new T.Object3D();
      new T.Group().add(localRest);
-@@ -1763,54 +1758,6 @@
+@@ -1799,54 +1794,6 @@
              );
              portal.aim(camera, motion);
          }
@@ -1382,7 +1382,7 @@
          if (!host && pencil.active) pencil.aim(camera);
      }
      let lastDraw = 0,
-@@ -1922,13 +1869,13 @@
+@@ -1958,13 +1905,13 @@
                      gl,
                      lens.hdr,
                      budget,
@@ -1398,7 +1398,7 @@
          }
          if (!river && !rooms.coversPark && !flowers.inMeadow) {
              lawn.walker.set(visitor.x, visitor.z);
-@@ -1961,7 +1908,6 @@
+@@ -1997,7 +1944,6 @@
          film = input('film').checked;
          if (!renderer.info.autoReset) renderer.info.reset();
          drink.pose();
@@ -1437,7 +1437,7 @@
          const knuckle = human && joint('rightMiddleProximal');
 --- a/oncyber/src/game.js
 +++ b/oncyber/src/game.js
-@@ -48,7 +48,6 @@
+@@ -50,7 +50,6 @@
  import { meadowX } from '../../src/flowerFilm.ts';
  import { AIR_OFFSET } from '../../src/airParty.ts';
  import { airBody } from '../../src/airDirect.ts';
@@ -1445,7 +1445,7 @@
  import { createFollowGuard } from '../../src/follow.ts';
  import manifest from '../game.json';
 
-@@ -113,10 +112,8 @@
+@@ -118,10 +117,8 @@
          picker.options[0].textContent =
              quality.mode === 'auto' ? current.textContent + ' · Auto' : 'Auto';
      }
@@ -1458,7 +1458,7 @@
      let firstAvatar, landing;
      let screen = 'boot',
          came = 'direct',
-@@ -214,9 +211,7 @@
+@@ -219,9 +216,7 @@
          ownTag.update(elapsed);
          if (shown) {
              ownTag.setName(config.visitorName);
@@ -1469,7 +1469,7 @@
              if (
                  head &&
                  (riderSeat ||
-@@ -407,10 +402,12 @@
+@@ -412,10 +407,12 @@
          for (const { avatar, tag } of kit.others.values()) {
              if (placedTags.has(tag)) continue;
              tag.object.position.y = avatar.height + 0.12;
@@ -1484,7 +1484,7 @@
      }
      bridge.peers = (list) => {
          const toss = !arena && park?.rooms.toss;
-@@ -710,10 +707,6 @@
+@@ -715,10 +712,6 @@
          const motion = { speed, air: jumps > 0, vy, jumps };
          kit.self.motion = dance ? { ...motion, emote: dance } : motion;
 
@@ -1495,7 +1495,7 @@
          if (seat) {
              rideView.update({
                  seat,
-@@ -721,7 +714,6 @@
+@@ -726,7 +719,6 @@
                  camera,
                  player,
                  kit,
@@ -1503,7 +1503,7 @@
                  thirdPerson: rideThird && hasBody(),
                  dt,
              });
-@@ -841,7 +833,6 @@
+@@ -846,7 +838,6 @@
          passengers.draw(park.wheel, kit.others, elapsed, peers, park.boats, park.chairs,
              park.resting, park.carousels);
          lightAvatars();
@@ -1511,7 +1511,7 @@
          rideView.beforeDraw();
          try {
              if (hasBody())
-@@ -849,11 +840,10 @@
+@@ -854,11 +845,10 @@
                      portal: park.portal,
                      player,
                      kit,
@@ -1524,7 +1524,7 @@
              // The other rack remains live when this visitor is playing.
              for (let slot = 0; slot < gallerySpots.length; slot++) {
                  const guest = park.gallery.place.bySlot.get(slot);
-@@ -865,7 +855,6 @@
+@@ -870,7 +860,6 @@
                      drink: park.drink,
                      player,
                      kit,
@@ -1532,7 +1532,7 @@
                  });
              const room = park.rooms.arena;
              if (room && hasBody())
-@@ -873,7 +862,7 @@
+@@ -878,7 +867,7 @@
                      kit.self,
                      room.direction,
                      room.phase,
@@ -1541,7 +1541,7 @@
                      room.fall
                  );
              if (room) {
-@@ -897,7 +886,7 @@
+@@ -902,7 +891,7 @@
                      bed.track(
                          elapsed,
                          kit.self.vrm?.humanoid,
@@ -1550,7 +1550,7 @@
                          player.position.y,
                          rotation,
                          room ? undefined : park.inflatable.root,
-@@ -933,7 +922,7 @@
+@@ -938,7 +927,7 @@
              );
              mirrorPortrait.render(onFoot);
              if (park.flowers.active && hasBody())
@@ -1559,7 +1559,7 @@
              if (inMeadow)
                  park.flowers.presentOthers(meadowVisitors, kit.others);
              const showLabels = !park.canGame && !capture && !document.body.classList.contains('clean');
-@@ -954,7 +943,7 @@
+@@ -964,7 +953,7 @@
              );
              park.draw(Math.min(0.5, elapsed), player);
              capture?.(renderer.domElement);
@@ -1568,7 +1568,7 @@
          } finally {
              park.flowers.restore();
              rideView.afterDraw();
-@@ -1099,16 +1088,6 @@
+@@ -1110,16 +1099,6 @@
          pose(dt);
          elapsed += dt;
          draw();
@@ -1585,7 +1585,7 @@
      }
      async function prepare() {
          context.loading.progress(0.07, 'Unpacking the fairground…');
-@@ -1146,7 +1125,6 @@
+@@ -1157,7 +1136,6 @@
                  // Refit on the next render tick, in the existing camera and
                  // seat frame. Calling pose(0) here reset walking heading,
                  // doubled follow smoothing and briefly forced third person.
@@ -1593,15 +1593,15 @@
                  dirty = true;
                  nextDraw = 0;
              },
-@@ -1162,6 +1140,7 @@
-         let fitting;
+@@ -1174,6 +1152,7 @@
          park = await start({
+             get tour() { return pip?.ready ? tour : undefined; },
              visitorName: () => config.visitorName,
 +            avatarReady: hasBody,
              progress(value) {
                  context.loading.progress(
                      0.08 + 0.53 * Math.min(1, value),
-@@ -1244,7 +1223,19 @@
+@@ -1256,7 +1235,19 @@
              if (!signal.aborted) return galleryScores.refresh();
          });
          if (link) park.rooms.connectAir(link);
@@ -1621,7 +1621,7 @@
          guard = createFollowGuard(park.walls, park.circles, park.lensLimit);
          context.loading.progress(0.62, 'Opening the gates…');
          // Contact darkening also works for a VRM whose author disabled shadows.
-@@ -1276,7 +1267,6 @@
+@@ -1288,7 +1279,6 @@
              },
              { once: true }
          );
@@ -1629,7 +1629,7 @@
          player.add(kit.self.root);
          scene.add(player, kit.group);
          setPeers();
-@@ -1301,6 +1291,16 @@
+@@ -1313,6 +1303,16 @@
          pose(0);
          context.loading.progress(0.88, 'Lighting the park…');
          await park.warm(upgrades);
@@ -1646,7 +1646,7 @@
          // Fit before the first visible draw, including a VRM that finished
          // during shader warmup. Never hold the gate indefinitely on a stalled
          // download. The same request can still complete while walking.
-@@ -1329,7 +1329,7 @@
+@@ -1341,7 +1341,7 @@
              async print(score, cans) {
                  const image = await galleryPhoto({
                      park, camera, canvas: renderer.domElement, peers: kit.others,
@@ -1655,11 +1655,14 @@
                      redraw() { dirty = true; draw(); },
                  });
                  try {
-@@ -1352,17 +1352,6 @@
+@@ -1364,20 +1364,9 @@
          context.loading.progress(1, 'Ready');
      }
      function enter(continuity) {
 -        fitGuest();
+         pip ??= createPip(scene, services, signal, lightAvatarMesh, tour, () => {
+             nextDraw = 0;
+         });
 -        helpers ??= createHelpers(
 -            scene,
 -            services,
@@ -1673,7 +1676,7 @@
          trip = continuity.trip;
          screen = 'arrival';
          came = continuity.arrival?.from === 'lobby' ? 'lobby' : 'direct';
-@@ -1495,7 +1484,6 @@
+@@ -1510,7 +1499,6 @@
          kit.self.motion = {};
          // During a stalled fit, fade straight to black. A departure
          // must never introduce a body that wasn't worn in the park.
@@ -1681,7 +1684,7 @@
          camera.zoom = 1;
          camera.updateProjectionMatrix();
          applyCameraPose(
-@@ -1565,12 +1553,6 @@
+@@ -1580,12 +1568,6 @@
      }
      function inspect() {
          const facts = kit?.inspect() ?? {};
@@ -1694,7 +1697,7 @@
          return {
              booted,
              screen,
-@@ -1740,16 +1722,7 @@
+@@ -1760,16 +1742,7 @@
              leaving: leaving.active,
              ...facts,
              firstAvatar,
@@ -1712,8 +1715,8 @@
          };
      }
      function suspend() {
-@@ -1790,7 +1763,6 @@
-         helpers?.dispose();
+@@ -1812,7 +1785,6 @@
+         tour.dispose();
          park?.crowd.clear();
          kit?.dispose();
 -        figure?.dispose();
