@@ -45,7 +45,7 @@ for (const name of ["canRound", "galleryReader", "galleryScores"]) {
     const file = "tests/" + name + ".test.ts";
     await copyFile(join(process.argv[4] ?? input, file), join(output, file));
 }
-for (const name of ["luna-luna.patch", "bottle.patch"]) {
+for (const name of ["luna-luna.patch", "bottle.patch", "profile.patch"]) {
     const patch = fileURLToPath(new URL("./" + name, import.meta.url));
     execFileSync("git", ["apply", "--no-index", patch], {
         cwd: output,

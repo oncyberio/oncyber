@@ -10,6 +10,10 @@ export async function includeRuntime(game) {
     const marker = "resolve: { dedupe:";
     if (!source.includes(marker)) throw Error("Review the park's Vite aliases");
     await mkdir(folder);
+    await copyFile(
+        new URL("./profile-light.js", import.meta.url),
+        join(folder, "profile-light.js")
+    );
     for (const name of [
         "contract",
         "roster",

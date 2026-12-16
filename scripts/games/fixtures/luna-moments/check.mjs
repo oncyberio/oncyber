@@ -19,6 +19,46 @@ const { JSDOM } = createRequire(
     new URL("../../../../frontend/package.json", import.meta.url)
 )("jsdom");
 
+test("both profile avatars stay unlit, keep the print and cast shadows without affecting Summer", async () => {
+    const { unlitProfile, profileMeshes } = await load(
+        "oncyber/moment-runtime/profile-light.js"
+    );
+    const catalogue = requireGame(
+        new URL(
+            "../../../../frontend/components/_3DExhibit-v2/three/factory/player/vrms.json",
+            import.meta.url
+        ).pathname
+    );
+    for (const key of ["square", "check", "regulars-summer"]) {
+        for (const ref of [catalogue[key].url, catalogue[key].urlCompressed]) {
+            const paint = new T.MeshStandardMaterial({
+                map: new T.Texture(),
+                color: 0x435eaf,
+            });
+            const mesh = new T.SkinnedMesh(new T.BufferGeometry(), [
+                paint,
+                paint,
+            ]);
+            mesh.castShadow = mesh.receiveShadow = true;
+            let released = 0;
+            paint.addEventListener("dispose", () => released++);
+            unlitProfile(ref, mesh);
+            const profile = key !== "regulars-summer";
+            assert.equal(profileMeshes.has(mesh), profile);
+            assert.equal(!!mesh.material[0].isMeshBasicMaterial, profile);
+            assert.equal(mesh.material[0], mesh.material[1]);
+            assert.equal(mesh.material[0].map, paint.map);
+            assert.equal(mesh.material[0].color.getHex(), paint.color.getHex());
+            assert.equal(mesh.receiveShadow, !profile);
+            assert(mesh.castShadow);
+            assert.equal(released, Number(profile));
+            mesh.material[0].dispose();
+            paint.map.dispose();
+            mesh.geometry.dispose();
+        }
+    }
+});
+
 test("the bottle starts once, only on the matching SDK receipt, and pops after half a second", async () => {
     const { bottleCounter } = await load("oncyber/src/bottle-counter.js");
     const { connectCommerce } = await load(

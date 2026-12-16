@@ -21,6 +21,7 @@ import {
     readVisitorIdentity as readGameIdentity,
     type VisitorIdentity as GameIdentity,
 } from "../frame/gameIdentity";
+import { parkIdentity, rememberParkOutfit } from "./parkAvatar";
 import { accountIdentity } from "../frame/accountIdentity";
 import { GameRoom, type GamePose, type GameRoomState } from "./room/gameRoom";
 import type { GameEntry } from "./catalog";
@@ -301,6 +302,7 @@ export default function GamePage({
         allowed: () => sentIdentityRef.current && !error,
         onChosen: (avatarUrl) => {
             wornAvatar.current = avatarUrl;
+            if (hasPostcard && accountId) rememberParkOutfit(accountId);
             // Everyone else in the room sees it too.
             roomNow.current?.setAvatar(avatarUrl);
         },
@@ -591,9 +593,12 @@ export default function GamePage({
         const fallback = setTimeout(
             async () => {
                 if (disposed || approved) return;
-                const next = await accountIdentity(profile.current.userData);
+                const visitor = profile.current;
+                const next = await accountIdentity(visitor.userData);
                 if (disposed || approved) return;
-                approved = next;
+                approved = hasPostcard
+                    ? parkIdentity(next, visitor.userData, signedInAccount(visitor))
+                    : next;
                 deliverIdentity();
             },
             inJourney ? 250 : 0
@@ -924,6 +929,13 @@ export default function GamePage({
         ? `/game-builds/${postcard.folder}/index.html`
         : gameFrame?.src ?? committedFrame(GAME).src;
     const collecting = hasPostcard && selling;
+    const guestArrival = useRef(!accountId);
+    useEffect(() => {
+        if (!hasPostcard || !accountId || !guestArrival.current) return;
+        guestArrival.current = false;
+        if (identity)
+            rememberParkOutfit(accountId, wornAvatar.current ?? identity.avatarUrl);
+    }, [hasPostcard, accountId, identity]);
     const [guestPrint, setGuestPrint] = useState<React.ReactNode>(null);
     const mintAccount =
         nodeEnv.MOMENT_TRIAL && isSignedIn ? accountId : undefined;
