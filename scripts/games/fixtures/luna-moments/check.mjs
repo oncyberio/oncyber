@@ -26,20 +26,32 @@ test("Flower Dial keeps one planted bed and eases the pose into the meadow", asy
     const flowers = root.getObjectByName("Meadow · portrait flowers");
     const camera = new T.PerspectiveCamera(62, 16 / 9, 0.025, 180);
     const head = new T.Vector3(0, 1.6, 0);
+    const loose = root.getObjectByName("Flower Dial · loose petals");
     const initial = flowers.instanceMatrix.array.slice();
+    const looseInitial = loose.instanceMatrix.array.slice();
+    assert.equal(loose.geometry.attributes.uv.count, loose.geometry.attributes.position.count);
     assert.equal(sites.length, 184);
     assert.equal(flowers.count, sites.length);
     for (const age of [-1 / 24, 0, 0.3, 0.68, 1.5, 3.2, 8]) {
         frame(portraitTime + age, head, 0.27, camera);
         assert.deepEqual(flowers.instanceMatrix.array, initial);
+        assert.deepEqual(loose.instanceMatrix.array, looseInitial);
+        assert.equal(loose.visible, age <= 1.5);
     }
+    const desktop = loose.count;
+    camera.aspect = 0.48;
+    frame(1.4, head, -1.45, camera);
+    assert(loose.visible && loose.count > 0 && loose.count < desktop);
+    assert.deepEqual(flowers.instanceMatrix.array, initial);
     const rest = portraitMotion(portraitTime);
     assert(Math.abs(rest - portraitMotion(portraitTime - 1 / 24)) < 0.002);
     assert(Math.abs(rest - portraitMotion(portraitTime + 0.68)) < 0.004);
     assert(portraitMotion(portraitTime + 2) > rest + 0.9);
-    flowers.geometry.dispose();
-    flowers.material.dispose();
-    flowers.dispose();
+    for (const mesh of [flowers, loose]) {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+        mesh.dispose();
+    }
 });
 
 test("both profile avatars stay unlit, keep the print and cast shadows without affecting Summer", async () => {
