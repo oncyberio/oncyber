@@ -22,7 +22,7 @@ import {
     type ClipData,
     type VrmLike,
 } from "./rig.ts";
-import { createNameTag, type CanvasFactory, type NameTag } from "./tag.ts";
+import { createNameTag, type NameTagOptions, type NameTag } from "./tag.ts";
 import { loadVRM } from "./vrm.ts";
 
 export * from "./arrival.ts";
@@ -38,12 +38,22 @@ export {
     type VrmLike,
     type ClipData,
 } from "./rig.ts";
-export { createNameTag, type NameTag } from "./tag.ts";
+export {
+    createNameTag,
+    type NameTag,
+    type NameTagOptions,
+    type NameTagWave,
+} from "./tag.ts";
+export {
+    createCharacterTag,
+    type CharacterTag,
+    type CharacterTagOptions,
+} from "./characterTag.ts";
 export { loadVRM } from "./vrm.ts";
 
 type Clips = Record<string, ClipData>;
 
-export interface AvatarKitOptions {
+export interface AvatarKitOptions extends NameTagOptions {
     /** The game context's `services`: the visitor's avatar ref and `avatar()` bytes. */
     services: {
         identity: { avatar?: string };
@@ -76,7 +86,6 @@ export interface AvatarKitOptions {
     /** Avatars loading at once. */
     maxLoads?: number;
     signal?: AbortSignal;
-    canvas?: CanvasFactory;
     now?: () => number;
     /** Draw the freshly posed visitor after a picker change. The page can
      * still be holding the game paused, so render without ticking the game. */
@@ -295,7 +304,7 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             color: TAG_COLORS[hash(id) % TAG_COLORS.length],
             phase: (hash(vrm || id) % 1024) / 1024,
         });
-        const tag = createNameTag("…", { canvas: options.canvas });
+        const tag = createNameTag("…", options);
         tag.object.position.y = height + 0.22;
         avatar.root.add(tag.object);
         avatar.root.visible = false; // until its first pose is placed
@@ -462,6 +471,9 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                 avatarHandsEmpty: arrival.handsEmpty,
                 avatarTalking: [...others.values()].filter((p) => p.talking)
                     .length,
+                avatarVoiceWaves: [...others.values()].filter(
+                    (p) => p.talking && p.tag.wave.opacity > 0
+                ).length,
                 avatarEmote: self.motion.emote ?? "",
                 avatarPlaying: self.playing,
                 avatarClips: LOCOMOTION.filter((name) => self.hasClip(name)),

@@ -14,7 +14,8 @@
  * @property {"none" | "crouched" | "rising" | "standing"} avatarArrival
  * @property {boolean} avatarFacingCamera
  * @property {boolean} avatarHandsEmpty
- * @property {number} avatarTalking Players showing the talking indicator.
+ * @property {number} avatarTalking Players the page reports as speaking.
+ * @property {number} [avatarVoiceWaves] Speakers with an active wave inside the name pill.
  * @property {string} [avatarPlaying] The dominant clip on the local body.
  * @property {string[]} [avatarClips] Locomotion clips available on the local body.
  * @property {string} avatarEmote The visitor's current emote, or "".
@@ -151,9 +152,10 @@ export function arrivalProblems(facts) {
  * @param {Partial<AvatarFacts> | null | undefined} facts
  * @param {number} expected
  * @param {number} vouched
+ * @param {number} [speakers] Peers the test page marks as speaking.
  * @returns {string[]}
  */
-export function othersProblems(facts, expected, vouched) {
+export function othersProblems(facts, expected, vouched, speakers = 0) {
     if (!facts || typeof facts !== "object")
         return ["the game reported no avatar facts"];
     const problems = [];
@@ -166,6 +168,15 @@ export function othersProblems(facts, expected, vouched) {
             `${
                 facts.avatarOthersVrm ?? 0
             } of ${vouched} other players drawn as their Oncyber avatar`
+        );
+    // The check page sends a speaking peer. Older kits have no wave fact.
+    if (
+        facts.avatarVoiceWaves !== undefined &&
+        speakers > 0 &&
+        !(facts.avatarVoiceWaves >= speakers)
+    )
+        problems.push(
+            "the speaking peer has no active wave inside the name tag"
         );
     return problems;
 }

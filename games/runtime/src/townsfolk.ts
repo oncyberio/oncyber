@@ -7,6 +7,8 @@ export type Attitude = "idle" | "listening" | "thinking" | "speaking";
 export type CharacterFocus = {
     /** The game already renders this person's name at the offered point. */
     inWorldTag?: boolean;
+    /** Width of the single in-world conversation target in label ems. */
+    talkWidth?: number;
     facing?: boolean;
     activity?: string;
     pixelsPerMetre?: number;
@@ -60,6 +62,7 @@ export function connectTownsfolk(
             !open &&
             (!id ||
                 (observed.inWorldTag === focus.inWorldTag &&
+                    observed.talkWidth === focus.talkWidth &&
                     observed.facing === focus.facing &&
                     observed.activity === focus.activity &&
                     (now - last < 40 ||
@@ -75,6 +78,9 @@ export function connectTownsfolk(
         }
         focus = {
             inWorldTag: observed.inWorldTag,
+            ...(observed.talkWidth !== undefined && {
+                talkWidth: observed.talkWidth,
+            }),
             facing: observed.facing,
             activity: observed.activity,
             pixelsPerMetre: observed.pixelsPerMetre,

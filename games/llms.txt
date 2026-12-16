@@ -117,6 +117,13 @@ exports first, since earlier SDK builds may lack these helpers.
     movement controller supporting a second jump declares
     `avatars.doubleJump: true`. Verify `avatarMotion` is `page`, check
     `avatarClips` and observe `avatarPlaying`. See `docs/games/avatar-kit.md`.
+-   Keep the three voice bars inside the right end of the name pill.
+    The avatar kit animates them. A custom tag renderer can use
+    `nameTagMode: "custom"` and read `tag.wave` after the kit updates.
+-   For an approved nearby character, use `createCharacterTag` from
+    `@oncyber/avatar-kit` with `connectTownsfolk`. The same 3D pill holds the
+    portrait, name and desktop T key. The page handles input. See
+    `docs/games/voice-chat.md` for the position and visibility contract.
 -   Apply page avatar choices with `kit.wear(ref)`. The picker holds input
     through `bindSessionKeys` with reason `avatar`. Keep sound, the game clock
     and the current camera running. Use `onWear` for an immediate redraw

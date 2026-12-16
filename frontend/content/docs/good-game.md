@@ -140,6 +140,16 @@ Check `avatarMotion`, `avatarPlaying` and `avatarClips` in the inspection
 output. The page provides the ready idle, relaxed variants and air clips.
 Do not substitute a generated idle when the host offers motion.
 
+Keep the speaking indicator inside the right end of the name pill. The
+avatar kit (`docs/games/avatar-kit.md`) expands it smoothly and holds through word
+breaks. A custom renderer uses the same `tag.wave` for the bars and width.
+The avatar check sends a speaking peer and checks `avatarVoiceWaves`.
+
+For a nearby character (`docs/games/voice-chat.md#talking-with-a-character`), use
+`createCharacterTag` from the avatar kit. Check the single chat target at both
+pointer sizes. The label stays still when the visitor hovers or taps.
+Hide it while the character's reply bubble is visible.
+
 Use the host pixel ratio once. Avoid a second adaptive downscaler.
 If a large static shadow map makes the player's shadow blocky, use a
 separate projection for the local rig with `avatarShadowFrame` from

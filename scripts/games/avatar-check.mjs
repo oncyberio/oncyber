@@ -506,11 +506,11 @@ export async function avatarStage({
             // Avatars load after the room names them.
             facts.others = await until(async () => {
                 const f = await page.evaluate(() => window.__ask());
-                return othersProblems(f, 1, 1).length ? null : f;
+                return othersProblems(f, 1, 1, 1).length ? null : f;
             }, 30_000);
             if (!facts.others) {
                 facts.others = await page.evaluate(() => window.__ask());
-                for (const message of othersProblems(facts.others, 1, 1))
+                for (const message of othersProblems(facts.others, 1, 1, 1))
                     findings.push({ code: "AVATAR_OTHERS", message });
             }
             await page.waitForTimeout(300);

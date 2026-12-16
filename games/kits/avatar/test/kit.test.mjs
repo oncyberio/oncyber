@@ -7,6 +7,7 @@ import {
     createAvatarKit,
     createAvatar,
     createNameTag,
+    othersProblems,
     retargetClip,
     loadVRM,
 } from "../src/index.ts";
@@ -124,25 +125,90 @@ test("the crouch lowers the hips and keeps the feet on the floor", async () => {
     );
 });
 
-test("name tag: shows the name, and the talking indicator only while talking", () => {
+test("one depth-tested pill expands from the centre and returns to rest", () => {
     const tag = createNameTag("Ada", { canvas });
-    const [label, icon] = tag.object.children;
+    assert.equal(tag.object.children.length, 1);
+    const [label] = tag.object.children;
+    const width = label.scale.x;
+    const texture = label.material.map;
     assert.equal(tag.name, "Ada");
-    assert.ok(label.scale.x > label.scale.y);
-    assert.equal(icon.visible, false);
+    assert.equal(label.material.depthTest, true);
+    assert.equal(label.material.depthWrite, false);
+    assert.equal(label.center.x, 0.5);
+    assert.equal(tag.wave.width, 0);
+    const idle = texture.version;
+    tag.update(1);
+    assert.equal(texture.version, idle, "no uploads while silent");
     tag.setTalking(true);
-    assert.equal(icon.visible, true);
-    const before = icon.scale.x;
-    tag.update(0.1);
-    assert.notEqual(icon.scale.x, before, "it pulses");
+    tag.update(0.09);
+    assert.equal(tag.wave.opacity, 0, "make space before showing bars");
+    assert.ok(label.scale.x > width);
+    const halfway = label.scale.x;
+    tag.update(0.09);
+    assert.ok(label.scale.x > halfway);
+    assert.equal(tag.wave.opacity, 1);
+    assert.equal(tag.wave.bars.length, 3);
+    assert.equal(label.material.map, texture);
+    const previous = tag.wave.bars[1].half;
     tag.setTalking(false);
-    assert.equal(icon.visible, false);
+    tag.update(0.12);
+    assert.notEqual(tag.wave.bars[1].half, previous);
+    assert.equal(tag.wave.opacity, 1, "hold across word breaks");
+    tag.update(0.17);
+    assert.ok(Math.abs(label.scale.x - halfway) < 1e-8);
+    tag.setTalking(true);
+    tag.update(0.01);
+    assert.ok(label.scale.x > halfway && tag.wave.opacity < 1);
     tag.setName("A much longer name than before");
     assert.equal(tag.name, "A much longer name than ");
-    // Never through walls: the plate and the indicator keep the depth test.
-    for (const sprite of tag.object.children)
-        assert.equal(sprite.material.depthTest, true);
+    assert.notEqual(label.material.map, texture);
+    tag.setName("Ada");
+    tag.setTalking(false);
+    tag.update(0.5);
+    assert.equal(tag.wave.width, 0);
+    assert.equal(label.scale.x, width);
     tag.dispose();
+});
+
+test("custom renderers get the same timing and bar geometry without sprites", () => {
+    const sprite = createNameTag("Ada", { canvas });
+    const custom = createNameTag("Ada", { nameTagMode: "custom" });
+    assert.equal(custom.object.children.length, 0);
+    for (const [talk, seconds] of [
+        [true, 0.1],
+        [true, 0.12],
+        [false, 0.3],
+        [true, 0.1],
+        [false, 1],
+    ]) {
+        for (const tag of [sprite, custom]) {
+            tag.setTalking(talk);
+            tag.update(seconds);
+        }
+        assert.deepEqual(custom.wave, sprite.wave);
+    }
+    sprite.dispose();
+    custom.dispose();
+});
+
+test("a custom peer tag follows the kit clock and the speaking peer check", () => {
+    const { kit, frame } = kitFor({ nameTagMode: "custom" });
+    kit.setPeers([{ id: "p", name: "Ada", talking: true }]);
+    const tag = kit.others.get("p").tag;
+    assert.equal(tag.object.children.length, 0);
+    frame(0.2);
+    assert.equal(tag.wave.opacity, 1);
+    const facts = { ...kit.inspect(), avatarOthersDrawn: 1 };
+    assert.deepEqual(othersProblems(facts, 1, 0, 1), []);
+    assert.match(
+        othersProblems({ ...facts, avatarVoiceWaves: 0 }, 1, 0, 1)[0],
+        /wave/
+    );
+    kit.setPeers([{ id: "p", name: "Ada", talking: false }]);
+    frame(0.5);
+    assert.equal(tag.wave.opacity, 0);
+    assert.equal(kit.inspect().avatarVoiceWaves, 0);
+    kit.dispose();
 });
 
 function kitFor(overrides = {}) {
