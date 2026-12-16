@@ -387,13 +387,13 @@ const Container = styled.header`
         cursor: pointer;
     }
     @media (min-width: 701px) {
-        &[data-immersive] .account-profile[data-wallet] {
-            gap: 12px;
-            padding: 6px 8px 6px 16px;
-            border-radius: 999px;
-            background: ${lobby.nameTag.fill};
-            border: 1px solid ${lobby.nameTag.border};
-            text-shadow: ${lobby.glass.textShadow};
+        &[data-immersive] .account-profile[data-wallet] .account-copy {
+            text-shadow: ${lobby.speech.textShadow};
+        }
+        /* Give the text shadow room outside each ellipsis box. */
+        &[data-immersive] .account-profile[data-wallet] .account-copy > span {
+            padding: 10px;
+            margin: -10px;
         }
         &[data-immersive] .account-profile[data-wallet] .account-detail {
             color: ${lobby.color.controlInk};

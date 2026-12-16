@@ -43,7 +43,7 @@ export default function WalletSettings({
         <CheckoutPanel
             account={account}
             view={view}
-            title="Luna Luna"
+            title="Luna Luna 1987"
             cover=""
             shop={stand.commerce}
             visit={visit.current}

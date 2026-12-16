@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { BigNumber, constants, providers, utils } from "ethers";
 import { setImmediate as nextTurn } from "timers/promises";
+import * as history from "./walletActivity";
 import { confirmsPayment, openWorldWallet, readWalletPreview } from "./tempo";
 
 import { worldLimit, worldPayer, type Limit } from "./worldLimit";
@@ -169,10 +170,14 @@ test("an external owner approves only the selected cap, restores without prompts
     jest.spyOn(rpc, "getGasPrice").mockResolvedValue(BigNumber.from(1));
     jest.spyOn(rpc, "estimateGas").mockResolvedValue(BigNumber.from(80000));
     jest.spyOn(rpc, "getTransactionCount").mockResolvedValue(0);
-    jest.spyOn(rpc, "waitForTransaction").mockResolvedValue({
+    const recorded = jest
+        .spyOn(history, "saveReceipt")
+        .mockResolvedValue(undefined);
+    const confirmed = jest.spyOn(rpc, "waitForTransaction").mockResolvedValue({
         status: 1,
         to: token,
         from: owner,
+        transactionHash: utils.id("approval"),
     } as providers.TransactionReceipt);
     const send = jest
         .spyOn(rpc, "sendTransaction")
@@ -213,6 +218,33 @@ test("an external owner approves only the selected cap, restores without prompts
     const returning = await connect(true);
     expect(returning.spender).toBe(wallet.spender);
     expect((await returning.read()).remaining).toBe(10);
+    const key = history.activityKey(owner, owner, shop);
+    expect(recorded).toHaveBeenCalledWith(
+        key,
+        expect.objectContaining({ cents: 10, product: undefined }),
+        undefined
+    );
+    const paymentHash = utils.id("payment");
+    send.mockResolvedValueOnce({
+        hash: paymentHash,
+    } as providers.TransactionResponse);
+    confirmed.mockResolvedValueOnce({
+        status: 1,
+        to: token,
+        from: returning.spender,
+        transactionHash: paymentHash,
+        logs: [log()],
+    } as providers.TransactionReceipt);
+    await returning.charge("lemonade", "confirmed");
+    expect(recorded).toHaveBeenCalledWith(
+        key,
+        expect.objectContaining({
+            hash: paymentHash,
+            cents: 2,
+            product: "lemonade",
+        }),
+        undefined
+    );
     await expect(returning.charge("lemonade", "order")).rejects.toThrow(
         "lost result"
     );
@@ -226,13 +258,19 @@ test("an external owner approves only the selected cap, restores without prompts
     await expect(interrupted.charge("lemonade", "another")).rejects.toThrow(
         "Review"
     );
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(recorded).toHaveBeenCalledTimes(2);
     expect(
         walletCalls.every((method) =>
             ["eth_accounts", "eth_chainId"].includes(method)
         )
     ).toBe(true);
     await interrupted.allow(0);
+    expect(recorded).toHaveBeenLastCalledWith(
+        key,
+        expect.objectContaining({ cents: 0, product: undefined }),
+        undefined
+    );
     expect(allowed.isZero()).toBe(true);
     expect(saved.pending).toBe(false);
     interrupted.dispose();

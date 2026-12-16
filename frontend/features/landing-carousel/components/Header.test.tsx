@@ -6,6 +6,7 @@ import { UserContext } from "@components/context/UserContext";
 import { showError, showModal } from "@components/Dialogs";
 import Header from "./Header";
 import { nodeEnv } from "@env";
+import { lobbyTokens } from "@styles/tokens";
 import {
     balanceChanged,
     registerCounter,
@@ -377,6 +378,27 @@ describe("commerce account controls", () => {
         act(async () => {
             await Promise.resolve();
         });
+    it("keeps the immersive account trigger transparent with the chat shadow on the text", async () => {
+        render(visitor, { immersive: true });
+        await settle();
+        const button = trigger();
+        expect(button.hasAttribute("data-wallet")).toBe(true);
+        expect(getComputedStyle(button).paddingTop).toBe("0px");
+        expect(getComputedStyle(button).borderTopWidth).toMatch(/^(0px)?$/);
+        const css = Array.from(document.styleSheets)
+            .flatMap((sheet) =>
+                Array.from(sheet.cssRules, (rule) => rule.cssText)
+            )
+            .join("");
+        const shadow = css.match(
+            /\[data-wallet\] \.account-copy\s*\{[^}]*text-shadow:\s*([^;]+)/
+        )?.[1];
+        expect(shadow?.replace(/\s/g, "")).toBe(
+            lobbyTokens.speech.textShadow.replace(/\s/g, "")
+        );
+        expect(css).not.toMatch(/\[data-wallet\]\s*\{[^}]*background/);
+    });
+
     it("shows the same ticket, public test dollars and an inline pencil, then manages without a second dialog", async () => {
         const manage = jest.fn();
         const clear = registerCounter(visitor.user.id, manage);

@@ -12,6 +12,7 @@ import {
     type Checkout,
     type CheckoutView,
 } from "./checkout";
+import { receiptThumbnail } from "./receiptThumbnail";
 import { balanceChanged, registerCounter } from "./accountWallet";
 import { CheckoutPanel, TabButton } from "./CheckoutPanel";
 import {
@@ -128,8 +129,17 @@ export function WorldCheckout({
             visit.current = checkout(
                 shop,
                 setView,
-                async (...args) =>
-                    (await import("./tempo")).openWorldWallet(...args),
+                async (store, external, signal, changed, options) =>
+                    (await import("./tempo")).openWorldWallet(
+                        store,
+                        external,
+                        signal,
+                        changed,
+                        options && {
+                            ...options,
+                            thumbnail: () => receiptThumbnail(game, signal),
+                        }
+                    ),
                 active,
                 () => owner.current || null,
                 () => loginRef.current

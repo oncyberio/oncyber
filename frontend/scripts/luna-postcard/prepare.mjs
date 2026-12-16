@@ -50,6 +50,20 @@ export async function prepare(output, get) {
         }
         const policy = await get(base, "network.json");
         if (digest(policy) !== network) throw Error("Unexpected game policy");
+        // Only the isolated commerce build gets this canvas helper. Keep the
+        // original release, verified delta, permissions and network policy intact.
+        const entry = assets.find(([name]) => name === "index.html");
+        const html = entry[1].toString("utf8");
+        if (!html.includes("</head>")) throw Error("Unexpected park entry");
+        const helper = await readFile(join(here, "receipt.js"));
+        const file = "assets/receipt-" + digest(helper).slice(0, 16) + ".js";
+        assets.push([file, helper]);
+        entry[1] = Buffer.from(
+            html.replace(
+                "</head>",
+                `<script defer src="./${file}"></script></head>`
+            )
+        );
         const dir = join(output, folder);
         await mkdir(join(dir, "assets"), { recursive: true });
         await writeFile(join(dir, "network.json"), policy);

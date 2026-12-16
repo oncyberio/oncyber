@@ -6,6 +6,7 @@ import {
 } from "../../../../games/runtime/src/storefront";
 import type { WalletConnection } from "@dapp/connect";
 import { CheckoutError, WalletStep } from "./checkout";
+import { activityKey, saveReceipt } from "./walletActivity";
 import { limitScope, worldLimit, worldPayer, type Limit } from "./worldLimit";
 
 const RPC = "https://rpc.moderato.tempo.xyz";
@@ -186,7 +187,12 @@ export async function openWorldWallet(
     external: boolean,
     signal: AbortSignal,
     onChanged: () => void,
-    options?: { account: string; restore?: boolean; login?: WalletConnection }
+    options?: {
+        account: string;
+        restore?: boolean;
+        login?: WalletConnection;
+        thumbnail?: () => Promise<string | undefined>;
+    }
 ): Promise<WorldWallet | undefined> {
     const rpc = network();
     rpc.pollingInterval = 500;
@@ -437,6 +443,18 @@ export async function openWorldWallet(
     for (const event of ["accountsChanged", "chainChanged", "disconnect"])
         connection?.eth.on?.(event, reset);
     signal.addEventListener("abort", dispose, { once: true });
+    function record(
+        receipt: providers.TransactionReceipt,
+        cents: number,
+        product?: string
+    ) {
+        if (!options?.account) return;
+        void saveReceipt(
+            activityKey(options.account, address, shop),
+            { hash: receipt.transactionHash, time: Date.now(), cents, product },
+            product && !disposed ? options.thumbnail : undefined
+        );
+    }
     return {
         address,
         get spender() {
@@ -491,13 +509,14 @@ export async function openWorldWallet(
             }
             // Reserve this revision before requesting an external approval.
             await persist();
-            await send({ approve: cents });
+            const receipt = await send({ approve: cents });
             ceiling = cents;
             uncertain = false;
             await persist();
             const funds = await read();
             if (!funds.unexpectedApproval && funds.remaining !== cents)
                 throw new CheckoutError("Check your wallet approval.");
+            if (!funds.unexpectedApproval) record(receipt, cents);
             return funds;
         },
         async charge(id, request) {
@@ -516,6 +535,7 @@ export async function openWorldWallet(
             const receipt = await send({ product: id, request });
             if (!confirmsPayment(receipt.logs, address, recipient, cents))
                 throw new CheckoutError("No matching transfer found.");
+            record(receipt, cents, id);
             uncertain = false;
             await persist();
         },

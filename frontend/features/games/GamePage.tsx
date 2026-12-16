@@ -924,8 +924,8 @@ export default function GamePage({
               }
             : undefined;
 
-    // The branch preview only replaces the frame entry and its three changed
-    // assets. The registered release continues to own the room and saves.
+    // The preview adds a receipt helper alongside the postcard assets.
+    // The registered release continues to own the room and saves.
     // Keep src stable while loading. A new release must never use an old overlay.
     const hasPostcard =
         nodeEnv.GAME_POSTCARD &&

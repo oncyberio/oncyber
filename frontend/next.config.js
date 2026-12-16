@@ -599,7 +599,7 @@ const nextConfig = {
                 source: "/templates",
                 destination: "/marketplace",
             },
-            // The four changed files are static and win before these rewrites.
+            // The commerce preview files are static and win before these rewrites.
             // The remainder stay on the immutable game release.
             ...(commercePostcard
                 ? [

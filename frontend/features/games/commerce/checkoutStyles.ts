@@ -183,6 +183,254 @@ export const Panel = styled.dialog`
     .purchase p {
         color: var(--oc-secondary);
     }
+    .privacy-note {
+        text-align: center;
+        text-wrap: balance;
+    }
+    > aside > header h2 {
+        margin: 0;
+        font: 500 18px/1.4 var(--oc-font);
+    }
+    .wallet-overview {
+        padding-bottom: 20px;
+    }
+    .wallet-overview h3 {
+        font: 400 10px/1.5 var(--oc-mono);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--oc-muted);
+        margin-bottom: 10px;
+    }
+    .balance-cover {
+        position: relative;
+        isolation: isolate;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        min-height: clamp(114px, 20dvh, 174px);
+        padding: 16px 18px;
+        border-radius: var(--oc-radius-inset);
+        overflow: hidden;
+        background: var(--oc-surface);
+    }
+    .balance-cover img,
+    .balance-cover::before {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        z-index: -2;
+    }
+    .balance-cover::before {
+        content: "";
+        z-index: -1;
+        background: linear-gradient(
+            transparent,
+            color-mix(in srgb, ${base.color.black} 68%, transparent) 58%,
+            ${base.color.frame}
+        );
+    }
+    .balance-cover h3 {
+        margin: 0 0 4px;
+        color: var(--oc-ink);
+    }
+    .balance-cover strong {
+        font-size: 34px;
+        line-height: 1.12;
+        letter-spacing: -0.03em;
+        overflow-wrap: anywhere;
+        color: ${base.color.white};
+    }
+    .balance-cover .balance-status {
+        font-size: 18px;
+        letter-spacing: normal;
+    }
+    .payer,
+    .wallet-overview .copy-value,
+    .remove-limit {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .payer > div {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    .wallet-icon {
+        display: grid;
+        place-items: center;
+        background: var(--oc-surface);
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        margin-right: 4px;
+    }
+    .payer .icon {
+        flex: 0 0 38px;
+        padding: 0;
+        border: 1px solid var(--oc-line);
+        border-radius: var(--oc-radius-control);
+        background: transparent;
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+    }
+    .wallet-overview .copy-value,
+    .remove-limit {
+        padding: 0;
+        background: transparent;
+        border: 0;
+        color: var(--oc-secondary);
+        font: inherit;
+        cursor: pointer;
+    }
+    .wallet-overview .copy-value {
+        min-height: 26px;
+        color: var(--oc-muted);
+    }
+    .world-limit .row {
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .world-limit .row span {
+        font-size: 13px;
+        color: var(--oc-secondary);
+    }
+    .world-limit p,
+    .history-note {
+        margin: 6px 0 0;
+        color: var(--oc-muted);
+        font-size: 12px;
+    }
+    .remove-limit {
+        margin-top: 12px;
+        border: 1px solid var(--oc-line-strong);
+        border-radius: 999px;
+        font-size: 13px;
+        padding: 8px 14px;
+        min-height: 36px;
+    }
+    .wallet-overview button:hover:enabled {
+        color: var(--oc-ink);
+    }
+    .wallet-overview button:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+    .transactions ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+    .transactions li + li {
+        border-top: 1px solid var(--oc-line);
+    }
+    .transactions summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+        gap: 12px;
+        padding: 10px 6px;
+        margin: 0 -6px;
+        border-radius: var(--oc-radius-control);
+    }
+    .transactions summary > svg {
+        flex: none;
+        color: var(--oc-muted);
+    }
+    .transactions details[open] summary > svg {
+        transform: rotate(180deg);
+    }
+    .transactions summary::-webkit-details-marker {
+        display: none;
+    }
+    .transactions summary:focus-visible {
+        outline: 2px solid var(--oc-ink);
+    }
+    .transactions summary:hover,
+    .remove-limit:hover:enabled,
+    .payer .icon:hover:enabled {
+        background: var(--oc-surface);
+    }
+    .receipt-info {
+        display: grid;
+        flex: 1;
+        min-width: 0;
+        gap: 3px;
+        overflow-wrap: anywhere;
+    }
+    .receipt-info time {
+        color: var(--oc-muted);
+        font-size: 12px;
+    }
+    .receipt-thumb {
+        display: grid;
+        place-items: center;
+        color: var(--oc-secondary);
+        flex: none;
+        width: 64px;
+        height: 46px;
+        border-radius: var(--oc-radius-inset);
+        overflow: hidden;
+        background: var(--oc-surface);
+    }
+    .receipt-thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+    .receipt-value {
+        font-size: 13px;
+        white-space: nowrap;
+    }
+    .receipt-photo {
+        width: 100%;
+        display: block;
+        border-radius: var(--oc-radius-inset);
+        aspect-ratio: 16/9;
+        margin-block: 6px;
+    }
+    .receipt-detail {
+        padding: 4px 0 10px;
+    }
+    .empty-receipts {
+        padding: 22px 16px;
+        border: 1px solid var(--oc-line);
+        border-radius: var(--oc-radius-control);
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+    }
+    .empty-receipts svg {
+        margin-bottom: 6px;
+        color: var(--oc-secondary);
+    }
+    .empty-receipts p {
+        text-align: center;
+        text-wrap: balance;
+        max-width: 235px;
+    }
+    @media (max-width: 370px) {
+        .wallet-icon {
+            display: none;
+        }
+        .receipt-thumb {
+            width: 48px;
+            height: 38px;
+        }
+        .transactions summary {
+            gap: 8px;
+        }
+        .wallet-overview .receipt-value {
+            font-size: 12px;
+        }
+        &[data-manage] .network {
+            gap: 0;
+        }
+    }
     .limit small {
         font: ${base.font.size.xs}px var(--oc-mono);
     }
@@ -400,6 +648,9 @@ export const Panel = styled.dialog`
         }
         footer {
             padding-bottom: 10px;
+        }
+        &[data-manage] > aside {
+            height: 100%;
         }
         .network button,
         .icon,

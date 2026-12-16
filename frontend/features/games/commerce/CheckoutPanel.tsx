@@ -9,6 +9,7 @@ import {
 } from "../../../../games/runtime/src/storefront";
 import type { Checkout, CheckoutView } from "./checkout";
 import { Panel } from "./checkoutStyles";
+import { WalletOverview } from "./WalletOverview";
 
 const shortAddress = (address: string) =>
     address.slice(0, 6) + "…" + address.slice(-4);
@@ -272,6 +273,7 @@ export function CheckoutPanel({
                     </ActionButton>
                 </>
             );
+        if (!item && wallet && !blocked) return null;
         if (!choosing && !covered)
             return (
                 <ActionButton
@@ -343,6 +345,7 @@ export function CheckoutPanel({
             ref={dialog}
             aria-label={item ? "Oncyber checkout" : "Manage wallet"}
             data-game-overlay="purchase"
+            data-manage={!item || undefined}
             data-guest={guest || undefined}
             onKeyDown={(event) => {
                 event.stopPropagation();
@@ -362,18 +365,22 @@ export function CheckoutPanel({
         >
             <aside>
                 <header>
-                    <div className="brand">
-                        <img
-                            src="/brand/oncyber-original.svg"
-                            width="24"
-                            alt=""
-                        />
-                        <img
-                            src="/brand/oncyber-wordmark-white.png"
-                            width="84"
-                            alt="Oncyber"
-                        />
-                    </div>
+                    {!item ? (
+                        <h2>Wallet</h2>
+                    ) : (
+                        <div className="brand">
+                            <img
+                                src="/brand/oncyber-original.svg"
+                                width="24"
+                                alt=""
+                            />
+                            <img
+                                src="/brand/oncyber-wordmark-white.png"
+                                width="84"
+                                alt="Oncyber"
+                            />
+                        </div>
+                    )}
                     <button
                         type="button"
                         aria-label="Close"
@@ -387,33 +394,30 @@ export function CheckoutPanel({
                     <div className="body" key="details">
                         <PaymentDetails shop={shop} wallet={wallet} />
                     </div>
+                ) : !item ? (
+                    <WalletOverview
+                        account={account}
+                        loginAddress={loginAddress}
+                        shop={shop}
+                        view={view}
+                        visit={visit}
+                        title={title}
+                    />
                 ) : (
                     <div className="body" key="order">
-                        {item && (
-                            <div className="preview">
-                                <img src={cover} alt={item.name} />
-                            </div>
-                        )}
+                        <div className="preview">
+                            <img src={cover} alt={item.name} />
+                        </div>
                         <section className="purchase">
                             <div>
                                 <h2>
-                                    <bdi>{item?.name ?? "Wallet"}</bdi>
+                                    <bdi>{item.name}</bdi>
                                 </h2>
                                 <p>
-                                    {item ? (
-                                        <bdi>{title}</bdi>
-                                    ) : (
-                                        <bdi>{title} allowance</bdi>
-                                    )}
+                                    <bdi>{title}</bdi>
                                 </p>
                             </div>
-                            <div className="amount">
-                                {item
-                                    ? price
-                                    : funds
-                                    ? priceLabel(funds.remaining) + " left"
-                                    : "—"}
-                            </div>
+                            <div className="amount">{price}</div>
                         </section>
                         {guest && (
                             <section className="signin">
@@ -484,17 +488,6 @@ export function CheckoutPanel({
                                 </ActionButton>
                             </section>
                         )}
-                        {!guest &&
-                            !item &&
-                            !wallet &&
-                            !loginAddress &&
-                            !progress && (
-                                <p>
-                                    Connect your wallet or use a test wallet
-                                    that stays in this browser. This won’t
-                                    approve any purchases.
-                                </p>
-                            )}
                         {!guest && wallet && !choosing && !blocked && (
                             <p>
                                 {!revoke
@@ -508,11 +501,17 @@ export function CheckoutPanel({
                     {details ? (
                         <ActionButton ref={navigation} onClick={toggleDetails}>
                             <Icon name="back" size={16} /> Back to{" "}
-                            {item ? "checkout" : "allowance"}
+                            {item ? "checkout" : "wallet"}
                         </ActionButton>
                     ) : (
                         <>
                             {choosing && walletRow}
+                            {choosing && wallet && (
+                                <small className="privacy-note">
+                                    Receipts include a game image saved only on
+                                    this device.
+                                </small>
+                            )}
                             {view.error && <p role="alert">{view.error}</p>}
                             {progress && <p role="status">{progress}</p>}
                             {actions()}
