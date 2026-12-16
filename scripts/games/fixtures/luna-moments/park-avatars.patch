@@ -1818,7 +1818,7 @@
          }
      }
      function draw(
-@@ -175,19 +213,31 @@
+@@ -175,24 +213,36 @@
              );
              if (near.distance2 > 7 ** 2) h.armed = true;
              sphere.center.set(at.x, at.y + 0.88, at.z);
@@ -1852,10 +1852,7 @@
 +            }
 +            const step = far ? Math.min(0.25, h.poseTime) : dt;
 +            h.poseTime = 0;
-             // Start clearing the view before the talk threshold. Turning
-             // across a counter must not pull the lens a metre sideways.
-             if (available && near.greet) {
-@@ -243,20 +293,20 @@
+             h.turn = MathUtils.damp(
                  h.turn,
                  near.greet ? near.turn : 0,
                  2.9,
@@ -1863,6 +1860,8 @@
 +                step
              );
              avatar.root.rotation.y = at.angle + h.turn;
+             const inWindow = at.role !== 'entrance' ||
+@@ -252,14 +302,14 @@
              if (phase !== 'idle') h.wave = 0;
              avatar.motion.wave = h.wave > 0;
              h.pose(
@@ -1879,7 +1878,7 @@
          }
          const same = candidate && candidate === selected;
          const replying = same && talk.bubbleVisible;
-@@ -310,6 +360,7 @@
+@@ -315,6 +365,7 @@
          else talk.offer();
      }
      return {
@@ -1887,7 +1886,7 @@
          draw,
          refreshMaterials() {
              for (const h of staff) h.avatar?.root.traverse((m) => {
-@@ -334,8 +385,10 @@
+@@ -339,8 +390,10 @@
          },
          dispose() {
              disposed = true;

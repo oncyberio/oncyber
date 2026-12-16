@@ -151,8 +151,8 @@ enable dictation. The page sends `character-cue`, which updates `phase`
 
 Use the same avatar kit for a label above the selected character. Attach
 the label to a world-scale parent and set its height to clear the head.
-The page supplies one accessible chat target for the whole pill. A custom
-renderer can use [the same controls and fade](avatar-kit.md).
+The page supplies one accessible chat target for the pill and the T beside
+it. A custom renderer can use [the same controls and fade](avatar-kit.md).
 
 ```js
 import { createCharacterTag } from "@oncyber/avatar-kit";
