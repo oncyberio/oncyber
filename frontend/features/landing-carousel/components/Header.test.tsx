@@ -378,7 +378,7 @@ describe("commerce account controls", () => {
         act(async () => {
             await Promise.resolve();
         });
-    it("keeps the immersive account trigger transparent with the chat shadow on the text", async () => {
+    it("shades the area behind the immersive account without a pill or lettering shadow", async () => {
         render(visitor, { immersive: true });
         await settle();
         const button = trigger();
@@ -390,11 +390,13 @@ describe("commerce account controls", () => {
                 Array.from(sheet.cssRules, (rule) => rule.cssText)
             )
             .join("");
-        const shadow = css.match(
-            /\[data-wallet\] \.account-copy\s*\{[^}]*text-shadow:\s*([^;]+)/
-        )?.[1];
-        expect(shadow?.replace(/\s/g, "")).toBe(
-            lobbyTokens.speech.textShadow.replace(/\s/g, "")
+        const wash = css.match(/\[data-wallet\]::before\s*\{([^}]+)\}/)?.[1];
+        expect(wash?.replace(/\s/g, "")).toContain(
+            lobbyTokens.chat.scrimMask.replace(/\s/g, "")
+        );
+        expect(wash).toContain("pointer-events: none");
+        expect(css).not.toMatch(
+            /\[data-wallet\][^{]*\{[^}]*text-shadow:\s*(?!none)[0-9]/
         );
         expect(css).not.toMatch(/\[data-wallet\]\s*\{[^}]*background/);
     });
@@ -416,7 +418,7 @@ describe("commerce account controls", () => {
             expect(
                 document.querySelector(".identity-name strong").textContent
             ).toBe(label);
-            const card = document.querySelector(".account-wallet");
+            let card = document.querySelector(".account-wallet");
             expect(card.nextElementSibling.tagName).toBe("NAV");
             expect(card.textContent).toContain("Tempo testnet");
             expect(card.textContent).toContain("$0.00");
@@ -425,10 +427,15 @@ describe("commerce account controls", () => {
             );
             act(() => edit.click());
             expect(document.querySelector(".inline-profile")).toBeTruthy();
+            expect(document.querySelector(".account-wallet")).toBeNull();
+            act(() => Simulate.click(edit, { detail: 2 }));
+            expect(document.querySelector(".inline-profile")).toBeTruthy();
             expect(showModal).not.toHaveBeenCalled();
             key(edit, "Escape");
             expect(document.querySelector(".inline-profile")).toBeNull();
             expect(document.activeElement).toBe(edit);
+            card = document.querySelector(".account-wallet");
+            expect(card).toBeTruthy();
             mockRead.mockResolvedValue({ ...payer, cents: 1234 });
             await act(async () => balanceChanged());
             expect(trigger().textContent).toContain("$12.34");

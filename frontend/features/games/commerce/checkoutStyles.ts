@@ -183,6 +183,36 @@ export const Panel = styled.dialog`
     .purchase p {
         color: var(--oc-secondary);
     }
+    .funding-help {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: space-between;
+    }
+    .funding-help button,
+    .funding-help a {
+        display: flex;
+        gap: 5px;
+        align-items: center;
+        padding: 0;
+        min-height: 36px;
+        background: none;
+        border: 0;
+        color: var(--oc-secondary);
+        font: inherit;
+        font-size: 13px;
+        text-decoration: none;
+        cursor: pointer;
+    }
+    .funding-help a:hover,
+    .funding-help button:hover {
+        color: var(--oc-ink);
+    }
+    footer .funding-help code {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        user-select: all;
+    }
     .privacy-note {
         text-align: center;
         text-wrap: balance;
@@ -441,7 +471,9 @@ export const Panel = styled.dialog`
         margin: 12px 0;
         position: relative;
     }
-    .scale label {
+    .scale span {
+        pointer-events: none;
+        font-size: clamp(11px, 3.2vw, 13px);
         position: relative;
         flex: 1;
         text-align: center;
@@ -452,15 +484,32 @@ export const Panel = styled.dialog`
     }
     .scale input {
         position: absolute;
+        z-index: 1;
         inset: 0;
-        margin: 0;
         width: 100%;
         height: 100%;
+        padding: 0;
+        margin: 0;
+        border: 0;
+        border-radius: inherit;
         appearance: none;
         background: transparent;
+        cursor: ew-resize;
+        touch-action: pan-y;
+    }
+    /* The native thumb spans one label, aligning the two end positions
+       with their ticks as the sidebar resizes. */
+    .scale input::-webkit-slider-thumb {
+        appearance: none;
+        width: var(--slot);
+        height: 54px;
+        background: transparent;
+    }
+    .scale input::-moz-range-thumb {
+        width: var(--slot);
+        height: 54px;
+        background: transparent;
         border: none;
-        border-radius: var(--oc-radius-control);
-        cursor: pointer;
     }
     .scale input:focus-visible {
         outline: ${base.focus.width}px solid var(--oc-ink);
@@ -469,11 +518,7 @@ export const Panel = styled.dialog`
     .scale input:disabled {
         cursor: default;
     }
-    .scale span {
-        display: block;
-        pointer-events: none;
-    }
-    /* Each preset owns one major tick and four minor ticks to either side. */
+    /* Each preset owns a major tick and a small tick on each side. */
     .scale span::before,
     .scale span::after {
         content: "";
@@ -487,9 +532,9 @@ export const Panel = styled.dialog`
         height: 6px;
         background: repeating-linear-gradient(
             90deg,
-            transparent 0 calc(50% / 9 - 0.5px),
-            var(--oc-line-strong) 0 calc(50% / 9 + 0.5px),
-            transparent 0 calc(100% / 9)
+            transparent 0 calc(50% / 3 - 0.5px),
+            var(--oc-line-strong) 0 calc(50% / 3 + 0.5px),
+            transparent 0 calc(100% / 3)
         );
     }
     .scale span::after {
@@ -498,18 +543,16 @@ export const Panel = styled.dialog`
         border-radius: 2px;
         background: currentColor;
     }
-    .scale input:hover:enabled + span {
+    .scale input:hover:enabled ~ span:not([data-selected]) {
         color: var(--oc-secondary);
     }
-    .scale input:checked + span,
-    .scale input:checked:hover + span {
+    .scale span[data-selected] {
         color: ${base.color.white};
     }
     .scale i {
         position: absolute;
         inset: 10px auto auto 0;
         pointer-events: none;
-        transition: transform var(--oc-standard) var(--oc-ease);
     }
     .scale i::before {
         content: "";
@@ -705,7 +748,7 @@ export const Panel = styled.dialog`
         }
     }
     @media (max-height: 520px) {
-        .scale label {
+        .scale span {
             padding: 30px 0 6px;
         }
         footer .wallet {
@@ -722,7 +765,7 @@ export const Panel = styled.dialog`
         > aside {
             border-color: CanvasText;
         }
-        .scale input:checked {
+        .scale span[data-selected] {
             border: 2px solid Highlight;
         }
     }

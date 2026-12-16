@@ -1,13 +1,13 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import styled from "styled-components";
 import Icon from "@features/landing-carousel/components/Icon";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
-import { ActionButton, GameControl } from "../interface/gameControls";
+import { ActionButton } from "../interface/gameControls";
 import {
     priceLabel,
     type Storefront,
 } from "../../../../games/runtime/src/storefront";
 import type { Checkout, CheckoutView } from "./checkout";
+import { spendingLimits } from "./spendingLimit";
 import { Panel } from "./checkoutStyles";
 import { WalletOverview } from "./WalletOverview";
 
@@ -25,7 +25,8 @@ function SpendingLimit({
     select: (cents: number) => void;
     disabled: boolean;
 }) {
-    const choices = [cents, ...[10, 25, 50, 100].filter((c) => c > cents)];
+    const choices = spendingLimits(cents);
+    const index = choices.indexOf(limit);
     const after = limit - cents;
     return (
         <section>
@@ -33,32 +34,46 @@ function SpendingLimit({
                 <>
                     <div className="row limit">
                         <h3>Spending limit</h3>
-                        <small>Luna Luna</small>
+                        <small>Luna Luna · {priceLabel(limit)}</small>
                     </div>
                     <div
                         className="scale"
-                        role="radiogroup"
-                        aria-label="Spending limit"
+                        dir="ltr"
+                        style={
+                            {
+                                "--slot": 100 / choices.length + "%",
+                            } as React.CSSProperties
+                        }
                     >
+                        <input
+                            type="range"
+                            min={0}
+                            max={choices.length - 1}
+                            step={1}
+                            value={index}
+                            aria-label="Spending limit"
+                            aria-valuetext={priceLabel(limit)}
+                            disabled={disabled}
+                            onChange={(event) =>
+                                select(
+                                    choices[event.currentTarget.valueAsNumber]
+                                )
+                            }
+                        />
                         {choices.map((c) => (
-                            <label key={c}>
-                                <input
-                                    type="radio"
-                                    name="visit-limit"
-                                    checked={c === limit}
-                                    disabled={disabled}
-                                    onChange={() => select(c)}
-                                />
-                                <span>{priceLabel(c)}</span>
-                            </label>
+                            <span
+                                aria-hidden="true"
+                                data-selected={limit === c || undefined}
+                                key={c}
+                            >
+                                {c >= 100 ? "$" + c / 100 : priceLabel(c)}
+                            </span>
                         ))}
                         <i
                             aria-hidden="true"
                             style={{
-                                width: 100 / choices.length + "%",
-                                transform: `translateX(${
-                                    choices.indexOf(limit) * 100
-                                }%)`,
+                                width: "var(--slot)",
+                                transform: "translateX(" + index * 100 + "%)",
                             }}
                         />
                     </div>
@@ -70,7 +85,7 @@ function SpendingLimit({
                         <b>{priceLabel(cents)} now</b>. Press E again to spend
                         another {priceLabel(cents)} per bottle, up to{" "}
                         <strong>{priceLabel(after)}</strong> more. Revoke
-                        anytime in Manage.
+                        anytime in Account → Wallet.
                     </>
                 ) : (
                     <>
@@ -80,6 +95,40 @@ function SpendingLimit({
                 )}
             </p>
         </section>
+    );
+}
+
+function FundingHelp({ target }: { target: CheckoutView["funding"] }) {
+    const [copied, setCopied] = useState(false);
+    const [manual, setManual] = useState(false);
+    const label = target.fees ? "fee wallet" : "wallet";
+    return (
+        <div className="funding-help">
+            <button
+                type="button"
+                title={target.address}
+                aria-label={"Copy " + label + " address for Tempo"}
+                onClick={async () => {
+                    try {
+                        await navigator.clipboard.writeText(target.address);
+                        setCopied(true);
+                    } catch {
+                        setManual(true);
+                    }
+                }}
+            >
+                <Icon name={copied ? "check" : "copy"} size={14} />
+                {copied ? "Copied" : "Copy " + label}
+            </button>
+            <a
+                href="https://tempo.com/developers/docs/quickstart/faucet"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                Tempo faucet <Icon name="arrow" size={14} />
+            </a>
+            {manual && <code>{target.address}</code>}
+        </div>
     );
 }
 
@@ -119,8 +168,8 @@ function PaymentDetails({
             </dl>
             <p>
                 The limit stays on this browser for Luna Luna. Each purchase
-                takes the displayed price from your wallet. Revoke in Manage
-                before clearing site data. Reject unlimited approvals.
+                takes the displayed price from your wallet. Revoke in Account →
+                Wallet before clearing site data. Reject unlimited approvals.
             </p>
         </section>
     );
@@ -197,7 +246,7 @@ export function CheckoutPanel({
                 className="icon fund"
                 aria-label="Add test funds"
                 title="Add test funds"
-                disabled={!!progress}
+                disabled={!!progress || !!view.funding}
                 onClick={() => visit.fund(false)}
             >
                 <Icon name="plus" size={18} />
@@ -207,6 +256,22 @@ export function CheckoutPanel({
 
     function actions() {
         if (guest) return null;
+        if (view.funding)
+            return (
+                <>
+                    <FundingHelp
+                        key={view.funding.address}
+                        target={view.funding}
+                    />
+                    <ActionButton
+                        $variant="white"
+                        disabled={!!progress}
+                        onClick={visit.refresh}
+                    >
+                        Check balance
+                    </ActionButton>
+                </>
+            );
         if (!wallet && (loginAddress || view.walletAction))
             return (
                 <ActionButton
@@ -445,7 +510,7 @@ export function CheckoutPanel({
                                 stays available here on this browser.
                             </p>
                         )}
-                        {choosing && wallet && (
+                        {choosing && wallet && !view.funding && (
                             <SpendingLimit
                                 cents={item.cents}
                                 limit={limit}
@@ -506,7 +571,7 @@ export function CheckoutPanel({
                     ) : (
                         <>
                             {choosing && walletRow}
-                            {choosing && wallet && (
+                            {choosing && wallet && !view.funding && (
                                 <small className="privacy-note">
                                     Receipts include a game image saved only on
                                     this device.
@@ -535,11 +600,3 @@ export function CheckoutPanel({
         </Panel>
     );
 }
-
-export const TabButton = styled(GameControl)`
-    position: fixed;
-    z-index: 12;
-    top: max(76px, calc(env(safe-area-inset-top) + 60px));
-    right: 16px;
-    font-variant-numeric: tabular-nums;
-`;

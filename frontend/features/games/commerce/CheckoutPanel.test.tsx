@@ -46,7 +46,7 @@ test("the price, selected limit and wallet approval stay distinct as the player 
             )
         );
         const selected = () =>
-            host.querySelector("input:checked").closest("label").textContent;
+            host.querySelector(".scale [data-selected]").textContent;
         const confirm = () =>
             host.querySelector<HTMLButtonElement>("footer > button");
         const sidebar = host.querySelector<HTMLElement>("dialog > aside");
@@ -65,10 +65,34 @@ test("the price, selected limit and wallet approval stay distinct as the player 
         expect(host.querySelector(".purchase .amount").textContent).toBe("2¢");
         expect(host.querySelector(".remainder strong").textContent).toBe("8¢");
         expect(confirm().textContent).toBe("Allow 10¢ and buy for 2¢");
-        const once = host.querySelector<HTMLInputElement>(
-            '[aria-label="Spending limit"] input'
+        const slider = host.querySelector<HTMLInputElement>(
+            'input[type=range][aria-label="Spending limit"]'
         );
-        act(() => once.click());
+        const select = (step: number) =>
+            act(() => {
+                Object.getOwnPropertyDescriptor(
+                    HTMLInputElement.prototype,
+                    "value"
+                ).set.call(slider, String(step));
+                slider.dispatchEvent(new Event("input", { bubbles: true }));
+            });
+        for (const [i, dollars] of [1, 5, 10, 20, 100].entries()) {
+            select(i + 4);
+            expect(selected()).toBe("$" + dollars);
+            expect(slider.getAttribute("aria-valuetext")).toBe(
+                "$" + dollars.toFixed(2)
+            );
+            expect(host.querySelector(".purchase .amount").textContent).toBe(
+                "2¢"
+            );
+            expect(confirm().textContent).toBe(
+                dollars > 10
+                    ? "Fund my wallet"
+                    : "Allow $" + dollars.toFixed(2) + " and buy for 2¢"
+            );
+        }
+        expect(approve).not.toHaveBeenCalled();
+        select(0);
         expect(selected()).toBe("2¢");
         expect(host.querySelector(".purchase .amount").textContent).toBe("2¢");
         expect(host.querySelector(".remainder").textContent).toContain(
@@ -94,6 +118,49 @@ test("the price, selected limit and wallet approval stay distinct as the player 
         expect(approve).toHaveBeenCalledWith(2);
         act(() => host.querySelector("dialog").click());
         expect(dismiss).toHaveBeenCalledTimes(1);
+
+        const refresh = jest.spyOn(visit, "refresh");
+        const fees = "0x" + "3".repeat(40);
+        act(() =>
+            root.render(
+                <CheckoutPanel
+                    shop={shop}
+                    title="Lemonade stand"
+                    cover="/game-media/lemonade.webp"
+                    visit={visit}
+                    view={{
+                        open: true,
+                        product: "lemonade",
+                        wallet: {
+                            address: "0x" + "2".repeat(40),
+                            external: true,
+                            spender: fees,
+                        },
+                        funds: { balance: 1000, remaining: 0, needsFees: true },
+                        funding: { address: fees, fees: true },
+                        error: "Check gas",
+                    }}
+                />
+            )
+        );
+        expect(
+            host
+                .querySelector(
+                    '[aria-label="Copy fee wallet address for Tempo"]'
+                )
+                .getAttribute("title")
+        ).toBe(fees);
+        expect(host.querySelector(".funding-help a").getAttribute("rel")).toBe(
+            "noopener noreferrer"
+        );
+        expect(host.querySelector(".scale")).toBeNull();
+        expect(host.querySelector<HTMLButtonElement>(".fund").disabled).toBe(
+            true
+        );
+        expect(confirm().textContent).toBe("Check balance");
+        act(() => confirm().click());
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(approve).toHaveBeenCalledTimes(1);
     } finally {
         act(() => root.unmount());
         host.remove();

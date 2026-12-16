@@ -14,7 +14,7 @@ import {
 } from "./checkout";
 import { receiptThumbnail } from "./receiptThumbnail";
 import { balanceChanged, registerCounter } from "./accountWallet";
-import { CheckoutPanel, TabButton } from "./CheckoutPanel";
+import { CheckoutPanel } from "./CheckoutPanel";
 import {
     priceLabel,
     type Storefront,
@@ -69,34 +69,6 @@ export function WorldCheckout({
     const owner = useRef(account);
     const loginRef = useRef(login);
     loginRef.current = login;
-    const [canManage, setCanManage] = useState(false);
-    // A non-sensitive hint avoids loading a wallet library on ordinary
-    // arrivals. Manage checks the actual owner and chain before using it.
-    useEffect(() => {
-        setCanManage(false);
-        if (!account) return;
-        try {
-            if (view.funds && !view.progress) {
-                if (view.funds.remaining || view.funds.unexpectedApproval)
-                    localStorage.setItem("oc.luna.manage", "1");
-            }
-            if (
-                !view.wallet &&
-                localStorage.getItem("oc.luna.manage") === "1"
-            ) {
-                let live = true;
-                void import("./tempo")
-                    .then((api) => api.hasLimit(account, shop))
-                    .then((found) => {
-                        if (live) setCanManage(found);
-                    })
-                    .catch(() => {});
-                return () => {
-                    live = false;
-                };
-            }
-        } catch {}
-    }, [account, shop, view.wallet, view.funds, view.progress]);
     useEffect(() => {
         if (account)
             return registerCounter(account, () => {
@@ -254,32 +226,13 @@ export function WorldCheckout({
                 signIn={account ? undefined : <SignIn />}
             />
         );
-    const balance = view.funds?.unexpectedApproval
-        ? "Purchases blocked"
-        : priceLabel(view.funds?.remaining ?? 0) + " left";
     return (
         <>
-            {view.progress && !view.wallet && (
-                <Receipt role="status">{view.progress}</Receipt>
-            )}
+            {view.progress && <Receipt role="status">{view.progress}</Receipt>}
             {receipt && !view.progress && (
                 <Receipt role="status" aria-live="polite">
                     {receipt}
                 </Receipt>
-            )}
-            {canManage && !view.wallet && !busy && (
-                <TabButton onClick={() => visit.current.manage()}>
-                    Manage Luna Luna allowance
-                </TabButton>
-            )}
-            {view.wallet && (
-                <TabButton
-                    aria-live="polite"
-                    disabled={!!view.progress}
-                    onClick={() => visit.current.manage()}
-                >
-                    {view.progress || balance + " · Manage"}
-                </TabButton>
             )}
         </>
     );

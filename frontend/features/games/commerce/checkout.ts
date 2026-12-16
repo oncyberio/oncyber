@@ -1,11 +1,18 @@
-import {
-    MAX_CENTS,
-    type Storefront,
-} from "../../../../games/runtime/src/storefront";
+import type { Storefront } from "../../../../games/runtime/src/storefront";
+import { spendingLimits } from "./spendingLimit";
 import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
 import type { WorldWallet, Funds } from "./tempo";
 
 export class CheckoutError extends Error {}
+export class FundingIssue extends CheckoutError {
+    constructor(
+        readonly address: string,
+        readonly fees: boolean,
+        message: string
+    ) {
+        super(message);
+    }
+}
 export class WalletStep extends CheckoutError {
     constructor(readonly label: string, message: string) {
         super(message);
@@ -27,6 +34,7 @@ export interface CheckoutView {
     progress?: string;
     error?: string;
     walletAction?: string;
+    funding?: Pick<FundingIssue, "address" | "fees">;
     stopped?: boolean;
 }
 
@@ -77,6 +85,7 @@ export function checkout(
         show({
             open: false,
             product: undefined,
+            funding: undefined,
             progress: undefined,
             error: undefined,
         });
@@ -120,6 +129,9 @@ export function checkout(
             show({
                 open: true,
                 error: message,
+                ...(err instanceof FundingIssue
+                    ? { funding: { address: err.address, fees: err.fees } }
+                    : {}),
                 ...(err instanceof WalletStep
                     ? { walletAction: err.label }
                     : {}),
@@ -280,7 +292,7 @@ export function checkout(
             );
         },
         fund(fees = false) {
-            if (!wallet || !active()) return;
+            if (!wallet || !active() || view.funding) return;
             const payer = wallet;
             const current = order;
             const status = "Requesting test gas for Luna Luna…";
@@ -323,7 +335,16 @@ export function checkout(
             if (!payer || !active()) return;
             return run("Checking balance…", async () => {
                 const funds = await payer.read();
-                if (wallet === payer) show({ funds });
+                if (wallet === payer)
+                    show({
+                        funds,
+                        funding: undefined,
+                        wallet: {
+                            address: payer.address,
+                            spender: payer.spender,
+                            external: payer.external,
+                        },
+                    });
             });
         },
         // Signing in or funding never authorizes a transfer.
@@ -332,10 +353,12 @@ export function checkout(
                 !order ||
                 view.progress ||
                 view.stopped ||
+                view.funding ||
                 !active() ||
                 !Number.isSafeInteger(cents) ||
-                cents > MAX_CENTS ||
-                cents < shop.products[order.product].cents
+                !spendingLimits(shop.products[order.product].cents).includes(
+                    cents
+                )
             )
                 return;
             const current = order;

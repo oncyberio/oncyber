@@ -212,7 +212,15 @@ export default function AccountSidebar({
                                                 : undefined
                                         }
                                         title={t("Edit profile")}
-                                        onClick={() => {
+                                        onMouseDown={(event) => {
+                                            // Keep a repeat click on the pencil from selecting
+                                            // nearby text or pulling focus from the form.
+                                            if (event.detail > 1)
+                                                event.preventDefault();
+                                        }}
+                                        onClick={(event) => {
+                                            if (editing && event.detail > 1)
+                                                return;
                                             if (editing) return done();
                                             amplitude_logAnalyticsEvent(
                                                 "account_settings_opened"
@@ -240,7 +248,7 @@ export default function AccountSidebar({
                             <Profile onDone={done} guestLabel={guestLabel} />
                         </section>
                     )}
-                    {wallet && (
+                    {wallet && !editing && (
                         <WalletCard
                             view={wallet}
                             manage={() => finish(onWallet)}
@@ -537,7 +545,12 @@ const Surface = styled.dialog`
         min-width: 0;
         gap: 4px;
     }
+    .identity-name button svg {
+        pointer-events: none;
+    }
     .identity-name button {
+        user-select: none;
+        -webkit-user-select: none;
         display: grid;
         place-items: center;
         flex: none;

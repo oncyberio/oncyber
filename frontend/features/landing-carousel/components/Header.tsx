@@ -387,13 +387,30 @@ const Container = styled.header`
         cursor: pointer;
     }
     @media (min-width: 701px) {
-        &[data-immersive] .account-profile[data-wallet] .account-copy {
-            text-shadow: ${lobby.speech.textShadow};
+        &[data-immersive] .account-profile[data-wallet] {
+            position: relative;
+            isolation: isolate;
+            text-shadow: none;
         }
-        /* Give the text shadow room outside each ellipsis box. */
-        &[data-immersive] .account-profile[data-wallet] .account-copy > span {
-            padding: 10px;
-            margin: -10px;
+        /* Fade the scene from the top edge, like the chat history. The wash
+           sits behind the entire group and never extends its hit area. */
+        &[data-immersive] .account-profile[data-wallet]::before {
+            content: "";
+            position: absolute;
+            inset: -56px -36px -100px -124px;
+            z-index: -1;
+            pointer-events: none;
+            background: radial-gradient(
+                ellipse 90% 91% at 77% 11%,
+                ${lobby.glass.tint} 36%,
+                rgba(40, 38, 36, 0.52) 54%,
+                rgba(40, 38, 36, 0.16) 79%,
+                transparent 100%
+            );
+            -webkit-mask-image: ${lobby.chat.scrimMask};
+            mask-image: ${lobby.chat.scrimMask};
+            -webkit-mask-size: 140% 100%;
+            mask-size: 140% 100%;
         }
         &[data-immersive] .account-profile[data-wallet] .account-detail {
             color: ${lobby.color.controlInk};

@@ -287,7 +287,7 @@ export function WalletOverview({
                             className="icon"
                             aria-label="Add test funds"
                             title="Add test funds"
-                            disabled={!!progress}
+                            disabled={!!progress || !!view.funding}
                             onClick={() => visit.fund(false)}
                         >
                             <Icon name="plus" size={18} />

@@ -74,6 +74,12 @@ test("a lost faucet reply recovers from balances, with separate owner and fee cr
             return new Promise(() => {});
         }
         if (requested.length === 2) throw Error("no credit");
+        if (requested.length === 4)
+            throw Object.assign(new Error("private RPC data"), { status: 429 });
+        if (requested.length === 5) {
+            setTimeout(() => funded.add(to), 20000);
+            return [];
+        }
         funded.add(to);
         throw Error("lost reply");
     });
@@ -107,7 +113,7 @@ test("a lost faucet reply recovers from balances, with separate owner and fee cr
     await expect(wallet.allow(10)).rejects.toThrow("fee wallet");
     const feeError = expect(wallet.fund(true)).rejects.toThrow("fee wallet");
     await nextTurn();
-    jest.advanceTimersByTime(15000);
+    jest.advanceTimersByTime(36000);
     await feeError;
     expect(requested).toEqual([wallet.address, wallet.spender]);
     await expect(wallet.fund(true)).resolves.toMatchObject({
@@ -116,6 +122,17 @@ test("a lost faucet reply recovers from balances, with separate owner and fee cr
         needsFees: false,
     });
     expect(requested).toEqual([wallet.address, wallet.spender, wallet.spender]);
+    await expect(wallet.fund()).rejects.toMatchObject({
+        address: wallet.address,
+        fees: false,
+        message: "Tempo is rate-limiting test funds. Wait before trying again.",
+    });
+    funded.delete(wallet.address);
+    const late = wallet.fund();
+    await nextTurn();
+    jest.advanceTimersByTime(21000);
+    await expect(late).resolves.toMatchObject({ balance: 100 });
+    expect(requested).toHaveLength(5);
     expect(submit).not.toHaveBeenCalled();
     wallet.dispose();
 });

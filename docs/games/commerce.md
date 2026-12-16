@@ -18,14 +18,18 @@ their original bottle behavior.
    **Use browser test wallet**. If needed, **Fund my wallet** requests
    test dollars for that wallet and test gas for the separate spending
    address. **Fund test gas** only funds that address. Check the balance
-   before retrying a failed request. Funding alone never grants a limit.
-3. Choose the Luna Luna limit. **Allow 10¢ and buy for 2¢** sets the
+   before retrying a failed request. If the automatic faucet fails, the
+   panel shows which address needs funds and links to Tempo's faucet.
+   Funding alone never grants a limit.
+3. Tap, drag or use arrow keys to choose the Luna Luna limit. It defaults
+   to 10¢ and offers one bottle, 10¢, 25¢, 50¢, $1, $5, $10, $20 and $100
+   in test dollars. **Allow 10¢ and buy for 2¢** sets the
    cap and buys the first drink. Pick **2¢** for just one. Check the
    spender and amount in **Payment details** and approve in the wallet.
    Unused dollars stay in the wallet and remain spendable elsewhere.
 4. After a verified transfer the avatar opens the bottle and Oncyber
    shows **You spent 2¢**. Each subsequent E press purchases directly
-   while the balance and allowance cover the price. **Manage** shows
+   while the balance and allowance cover the price. **Account → Wallet** shows
    the remaining amount and lets you revoke it. Revoke before clearing
    site data. The park keeps running while the sidebar owns input.
 

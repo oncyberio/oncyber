@@ -1,4 +1,9 @@
-import { checkout, isPurchaseMessage, type CheckoutView } from "./checkout";
+import {
+    FundingIssue,
+    checkout,
+    isPurchaseMessage,
+    type CheckoutView,
+} from "./checkout";
 import { setImmediate as nextTurn } from "timers/promises";
 import { randomUUID } from "crypto";
 
@@ -7,8 +12,7 @@ const shop = {
     products: { lemonade: { name: "Lemonade", cents: 2 } },
 };
 
-function visit() {
-    let balance = 100;
+function visit(balance = 100) {
     let remaining = 0;
     let changed: () => void;
     let active = true;
@@ -96,6 +100,45 @@ test("only a wallet choice creates a wallet, five bottles consume one allowance"
     expect(wallet.charge).toHaveBeenCalledTimes(5);
     session.close();
     expect(last).toHaveBeenCalledWith("cancelled");
+    session.dispose();
+});
+
+test.each([100, 500, 1000, 2000, 10000])(
+    "a deliberately selected %i cent limit includes the first 2¢ purchase",
+    async (cap) => {
+        const { wallet, session, ask, view } = visit(15000);
+        const reply = ask();
+        await session.connect(false);
+        for (const invalid of [101, 9999, 10001])
+            await session.approve(invalid);
+        expect(wallet.allow).not.toHaveBeenCalled();
+        await session.approve(cap);
+        expect(wallet.allow).toHaveBeenCalledWith(cap);
+        expect(wallet.charge).toHaveBeenCalledTimes(1);
+        expect(reply).toHaveBeenCalledWith("paid");
+        expect(view().funds.remaining).toBe(cap - 2);
+        session.dispose();
+    }
+);
+
+test("funding trouble identifies the payer and blocks resubmission until a fresh balance check", async () => {
+    const { wallet, session, ask, view } = visit();
+    ask();
+    await session.connect(false);
+    wallet.fund.mockRejectedValueOnce(
+        new FundingIssue(wallet.address, false, "Check balance")
+    );
+    await session.fund();
+    await session.fund();
+    await session.approve(10);
+    expect(view().funding).toEqual({ address: wallet.address, fees: false });
+    expect(wallet.fund).toHaveBeenCalledTimes(1);
+    wallet.spender = "new-spender";
+    await session.refresh();
+    expect(view().funding).toBeUndefined();
+    expect(view().wallet.spender).toBe("new-spender");
+    expect(wallet.allow).not.toHaveBeenCalled();
+    expect(wallet.charge).not.toHaveBeenCalled();
     session.dispose();
 });
 

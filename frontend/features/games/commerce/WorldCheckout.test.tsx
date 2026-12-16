@@ -2,6 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { randomUUID } from "crypto";
+import { manageAtCounter } from "./accountWallet";
 import { WorldCheckout } from "./WorldCheckout";
 import { openWorldWallet } from "./tempo";
 import { WalletStep } from "./checkout";
@@ -167,7 +168,8 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         expect(gamePauseHeld()).toBe(false);
         expect(busy).toHaveBeenLastCalledWith(false);
         expect(text()).toContain("You spent 2¢");
-        expect(text()).toContain("8¢ left");
+        expect(text()).not.toContain("left");
+        expect(text()).not.toContain("Manage");
         expect(document.activeElement).toBe(frame.current);
         now.mockReturnValue(24000);
         const direct = await press();
@@ -186,8 +188,13 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
             order: direct.request,
         });
         expect(busy).toHaveBeenLastCalledWith(false);
+        expect(text()).not.toContain("left");
+        expect(text()).not.toContain("Manage");
+        expect(manageAtCounter("someone-else")).toBe(false);
+        await act(async () => {
+            expect(manageAtCounter("one")).toBe(true);
+        });
         expect(text()).toContain("6¢ left");
-        act(() => button("6¢ left · Manage").click());
         expect(busy).toHaveBeenLastCalledWith(true);
         expect(gamePauseHeld()).toBe(false);
         act(() =>

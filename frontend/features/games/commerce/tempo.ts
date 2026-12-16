@@ -1,11 +1,9 @@
 /** Only the host reads balances or asks a visitor for wallet access. */
 import { BigNumber, Contract, providers, utils, Wallet } from "ethers";
-import {
-    MAX_CENTS,
-    type Storefront,
-} from "../../../../games/runtime/src/storefront";
+import type { Storefront } from "../../../../games/runtime/src/storefront";
+import { maxAllowanceCents, spendingLimits } from "./spendingLimit";
 import type { WalletConnection } from "@dapp/connect";
-import { CheckoutError, WalletStep } from "./checkout";
+import { CheckoutError, FundingIssue, WalletStep } from "./checkout";
 import { activityKey, saveReceipt } from "./walletActivity";
 import { limitScope, worldLimit, worldPayer, type Limit } from "./worldLimit";
 
@@ -79,11 +77,6 @@ export async function readWalletPreview(
     } catch {
         return { address, external, cents: null };
     }
-}
-
-export async function hasLimit(account: string, shop: Storefront) {
-    const vault = await worldLimit(limitScope(account, shop, CHAIN, TOKEN));
-    return !!(vault.value?.remaining || vault.value?.pending);
 }
 
 export interface Funds {
@@ -215,7 +208,7 @@ export async function openWorldWallet(
         if (
             !Number.isSafeInteger(saved.remaining) ||
             saved.remaining < 0 ||
-            saved.remaining > MAX_CENTS
+            saved.remaining > maxAllowanceCents
         )
             throw new CheckoutError("Invalid limit. Recheck your wallet.");
         if (options?.restore) external = !saved.testKey;
@@ -333,32 +326,83 @@ export async function openWorldWallet(
         await verify();
         const before: BigNumber = await token.balanceOf(to);
         assertLive();
-        // One request only. A timeout is ambiguous. Check the balance
-        // independently, even when the faucet never answered the POST.
+        // One POST per explicit request. A lost reply can still be followed
+        // by a credit. Keep looking for it without submitting a second time.
+        const fees = to !== address;
+        const label = fees ? "fee wallet" : "wallet";
         let timer: ReturnType<typeof setTimeout>;
         const started = Date.now();
+        let reason: "limited" | "unavailable" | "pending" | "unknown" =
+            "unknown";
         try {
-            await Promise.race([
+            const result = await Promise.race([
                 rpc.send("tempo_fundAddress", [to]),
-                new Promise((resolve) => {
-                    timer = setTimeout(resolve, 6000);
+                new Promise<undefined>((resolve) => {
+                    timer = setTimeout(() => resolve(undefined), 6000);
                 }),
             ]);
-        } catch {
-            // An RPC error after broadcast may still be followed by a credit.
+            if (result !== undefined) reason = "pending";
+        } catch (error) {
+            // Use fixed messages only. Provider responses may include addresses,
+            // arbitrary strings or the entire JSON-RPC payload.
+            const code = error?.error?.code ?? error?.code;
+            const status =
+                error?.status ??
+                error?.error?.status ??
+                error?.response?.status;
+            if (
+                status === 429 ||
+                code === 429 ||
+                code === -32005 ||
+                /rate.limit|too many requests|retry after|cooldown|quota exceeded/i.test(
+                    String(error?.message)
+                )
+            )
+                reason = "limited";
+            else if (
+                code === -32601 ||
+                code === -32602 ||
+                status === 403 ||
+                /method not found|faucet disabled/i.test(String(error?.message))
+            )
+                reason = "unavailable";
         } finally {
             clearTimeout(timer);
         }
+        const cutoff =
+            reason === "limited" || reason === "unavailable"
+                ? started
+                : started + 35000;
+        let checks = 0;
         do {
             assertLive();
-            if ((await token.balanceOf(to)).gt(before)) return;
-            await delay(850);
-        } while (Date.now() - started < 14500);
-        throw new CheckoutError(
-            to === address
-                ? "Tempo hasn’t credited this wallet. Refresh the balance before retrying funding."
-                : "Tempo hasn’t funded the fee wallet yet. Check its balance before retrying."
-        );
+            try {
+                if ((await token.balanceOf(to)).gt(before)) return;
+                checks++;
+            } catch {
+                /* A failed read is not proof of an unfunded wallet. */
+            }
+            if (Date.now() >= cutoff) break;
+            await delay(Date.now() - started < 6000 ? 1000 : 2500);
+        } while (true);
+        assertLive();
+        const message =
+            reason === "limited"
+                ? "Tempo is rate-limiting test funds. Wait before trying again."
+                : reason === "unavailable"
+                ? "Tempo’s automatic faucet is unavailable."
+                : !checks
+                ? "Couldn’t check the " +
+                  label +
+                  " balance. Test funds may still arrive."
+                : reason === "pending"
+                ? "Waiting for AlphaUSD in the " +
+                  label +
+                  ". Check the balance before requesting more."
+                : "Tempo didn’t confirm funding for the " +
+                  label +
+                  ". Funds may still arrive.";
+        throw new FundingIssue(to, fees, message);
     }
     // Legacy EVM transactions also work on Moderato. Pin chain and gas
     // price explicitly: ethers v5 assumes an ETH-denominated priority fee.
@@ -489,7 +533,15 @@ export async function openWorldWallet(
         async allow(cents) {
             if (!spender)
                 throw new CheckoutError("Fund test gas before approving.");
-            if (!Number.isInteger(cents) || cents < 0 || cents > MAX_CENTS)
+            if (
+                !Number.isSafeInteger(cents) ||
+                cents < 0 ||
+                cents > maxAllowanceCents ||
+                (cents !== 0 &&
+                    !Object.values(shop.products).some((product) =>
+                        spendingLimits(product.cents).includes(cents)
+                    ))
+            )
                 throw new RangeError();
             if (cents) {
                 const funds = await read();
