@@ -105,10 +105,14 @@ function PaymentDetails({
                         <dd>
                             <code>{wallet.address}</code>
                         </dd>
-                        <dt>Luna Luna spender</dt>
-                        <dd>
-                            <code>{wallet.spender}</code>
-                        </dd>
+                        {wallet.spender && (
+                            <>
+                                <dt>Luna Luna spender</dt>
+                                <dd>
+                                    <code>{wallet.spender}</code>
+                                </dd>
+                            </>
+                        )}
                     </>
                 )}
             </dl>
@@ -127,6 +131,7 @@ export function CheckoutPanel({
     title,
     cover,
     visit,
+    account,
     signIn,
 }: {
     view: CheckoutView;
@@ -134,6 +139,7 @@ export function CheckoutPanel({
     title: string;
     cover: string;
     visit: Checkout;
+    account?: string | null;
     signIn?: ReactNode;
 }) {
     const { wallet, progress, funds } = view;
@@ -143,6 +149,8 @@ export function CheckoutPanel({
     const dialog = useRef<HTMLDialogElement>(null);
     const navigation = useRef<HTMLButtonElement>(null);
     const guest = !!signIn;
+    const loginAddress =
+        account && /^0x[a-f0-9]{40}$/i.test(account) ? account : undefined;
     const navigating = useRef(false);
     const toggleDetails = () => {
         navigating.current = true;
@@ -198,6 +206,19 @@ export function CheckoutPanel({
 
     function actions() {
         if (guest) return null;
+        if (!wallet && (loginAddress || view.walletAction))
+            return (
+                <ActionButton
+                    $variant="white"
+                    disabled={!!progress}
+                    onClick={() => visit.connect(true)}
+                >
+                    {view.walletAction ||
+                        (progress
+                            ? "Checking wallet…"
+                            : "Use signed-in wallet")}
+                </ActionButton>
+            );
         if (!wallet && (choosing || !item))
             return (
                 <>
@@ -225,6 +246,31 @@ export function CheckoutPanel({
                 >
                     Check balance
                 </ActionButton>
+            );
+        if (
+            !item &&
+            wallet &&
+            funds &&
+            !blocked &&
+            (funds.balance === 0 || funds.needsFees)
+        )
+            return (
+                <>
+                    <p>
+                        {funds.balance === 0
+                            ? "Request test dollars for this wallet and gas for Luna Luna."
+                            : "Luna Luna needs test gas to process purchases."}
+                    </p>
+                    <ActionButton
+                        $variant="white"
+                        disabled={!!progress}
+                        onClick={() => visit.fund(funds.balance > 0)}
+                    >
+                        {funds.balance === 0
+                            ? "Fund my wallet"
+                            : "Fund test gas"}
+                    </ActionButton>
+                </>
             );
         if (!choosing && !covered)
             return (
@@ -295,7 +341,7 @@ export function CheckoutPanel({
     return (
         <Panel
             ref={dialog}
-            aria-label="Oncyber checkout"
+            aria-label={item ? "Oncyber checkout" : "Manage wallet"}
             data-game-overlay="purchase"
             data-guest={guest || undefined}
             onKeyDown={(event) => {
@@ -351,21 +397,22 @@ export function CheckoutPanel({
                         <section className="purchase">
                             <div>
                                 <h2>
-                                    <bdi>{item?.name ?? title}</bdi>
+                                    <bdi>{item?.name ?? "Wallet"}</bdi>
                                 </h2>
                                 <p>
                                     {item ? (
                                         <bdi>{title}</bdi>
                                     ) : (
-                                        "World allowance"
+                                        <bdi>{title} allowance</bdi>
                                     )}
                                 </p>
                             </div>
                             <div className="amount">
                                 {item
                                     ? price
-                                    : priceLabel(funds?.remaining ?? 0) +
-                                      " left"}
+                                    : funds
+                                    ? priceLabel(funds.remaining) + " left"
+                                    : "—"}
                             </div>
                         </section>
                         {guest && (
@@ -378,7 +425,16 @@ export function CheckoutPanel({
                                 </p>
                             </section>
                         )}
-                        {choosing && !wallet && (
+                        {!wallet && loginAddress && !guest && (
+                            <section className="wallet row">
+                                <Icon name="wallet" size={20} />
+                                <div>
+                                    <h3>Signed-in wallet</h3>
+                                    <small>{shortAddress(loginAddress)}</small>
+                                </div>
+                            </section>
+                        )}
+                        {choosing && !wallet && !loginAddress && (
                             <p>
                                 Keep test dollars in your wallet. Set a Luna
                                 Luna limit after connecting. Unused allowance
@@ -428,7 +484,18 @@ export function CheckoutPanel({
                                 </ActionButton>
                             </section>
                         )}
-                        {!guest && !choosing && !blocked && (
+                        {!guest &&
+                            !item &&
+                            !wallet &&
+                            !loginAddress &&
+                            !progress && (
+                                <p>
+                                    Connect your wallet or use a test wallet
+                                    that stays in this browser. This won’t
+                                    approve any purchases.
+                                </p>
+                            )}
+                        {!guest && wallet && !choosing && !blocked && (
                             <p>
                                 {!revoke
                                     ? "Your next purchase will need your approval."

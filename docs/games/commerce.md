@@ -29,6 +29,20 @@ their original bottle behavior.
    the remaining amount and lets you revoke it. Revoke before clearing
    site data. The park keeps running while the sidebar owns input.
 
+## Wallet in the account sidebar
+
+Open the profile picture to see the Tempo test balance, copy the address,
+refresh the balance or manage the Luna Luna allowance. The number beside
+the address is the wallet's AlphaUSD balance, separate from the spending
+limit. It excludes the Sepolia postcard balance. A failed read shows an
+unavailable balance. Viewing the account cannot create a wallet or approve
+a purchase.
+
+Checkout reuses the signed-in Ethereum wallet when its active address
+matches. A network switch, unlocking the wallet and funding each require
+an explicit action. An account without an Ethereum wallet can choose one
+during setup. Opening the wallet directly has no bottle order attached.
+
 ## Connecting the bottle control
 
 The preview uses the pinned release overlay in

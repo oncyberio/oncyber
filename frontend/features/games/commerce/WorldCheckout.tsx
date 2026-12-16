@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import styled from "styled-components";
+import { lobbyTokens as lobby, baseTokens as base } from "@styles/tokens";
 import dynamic from "next/dynamic";
 import { isTrustedContentHostWindow } from "@features/content-host/security";
 import { fromFrame } from "../../frame/frameOrigin";
@@ -11,6 +12,7 @@ import {
     type Checkout,
     type CheckoutView,
 } from "./checkout";
+import { balanceChanged, registerCounter } from "./accountWallet";
 import { CheckoutPanel, TabButton } from "./CheckoutPanel";
 import {
     priceLabel,
@@ -35,10 +37,10 @@ const Receipt = styled.div`
     top: max(18px, calc(env(safe-area-inset-top) + 8px));
     right: max(16px, env(safe-area-inset-right));
     border-radius: 999px;
-    background: rgba(22, 22, 22, 0.95);
-    color: white;
-    border: 1px solid rgba(255, 255, 255, 0.19);
-    box-shadow: 0 4px 16px #0002;
+    background: ${lobby.vr.panel};
+    color: ${lobby.color.ink};
+    border: 1px solid ${base.color.line.default};
+    box-shadow: ${lobby.glass.shadow};
     padding: 12px 18px;
     font: 500 15px/1.3 var(--oc-font, sans-serif);
 `;
@@ -49,6 +51,7 @@ export function WorldCheckout({
     cover,
     shop,
     account,
+    login,
     onBusyChange,
 }: {
     frame: RefObject<HTMLIFrameElement>;
@@ -56,12 +59,15 @@ export function WorldCheckout({
     cover: string;
     shop: Storefront;
     account?: string | null;
+    login?: import("@dapp/connect").WalletConnection;
     onBusyChange: (busy: boolean) => void;
 }) {
     const [view, setView] = useState<CheckoutView>({ open: false });
     const [receipt, setReceipt] = useState("");
     const visit = useRef<Checkout>();
     const owner = useRef(account);
+    const loginRef = useRef(login);
+    loginRef.current = login;
     const [canManage, setCanManage] = useState(false);
     // A non-sensitive hint avoids loading a wallet library on ordinary
     // arrivals. Manage checks the actual owner and chain before using it.
@@ -90,13 +96,25 @@ export function WorldCheckout({
             }
         } catch {}
     }, [account, shop, view.wallet, view.funds, view.progress]);
+    useEffect(() => {
+        if (account)
+            return registerCounter(account, () => {
+                if (owner.current === account) visit.current?.manage();
+            });
+    }, [account]);
+    useEffect(() => {
+        if (view.wallet && view.funds && !view.progress) balanceChanged();
+    }, [view.wallet, view.funds, view.progress]);
     const restart = useRef<() => void>();
     // Signing in completes the same pending order. Signing out or switching
     // accounts disconnects the in-memory wallet. An allowance can only be
     // restored for its own account.
     useEffect(() => {
+        const signedIn = !owner.current && account;
         if (owner.current && owner.current !== account) restart.current?.();
         owner.current = account;
+        if (signedIn && /^0x[0-9a-f]{40}$/i.test(account))
+            void visit.current?.afterSignIn();
     }, [account]);
     useEffect(() => {
         const game = frame.current;
@@ -113,7 +131,8 @@ export function WorldCheckout({
                 async (...args) =>
                     (await import("./tempo")).openWorldWallet(...args),
                 active,
-                () => owner.current || null
+                () => owner.current || null,
+                () => loginRef.current
             );
         };
         restart.current = start;
@@ -221,6 +240,7 @@ export function WorldCheckout({
                 cover={cover}
                 shop={shop}
                 visit={visit.current}
+                account={account}
                 signIn={account ? undefined : <SignIn />}
             />
         );

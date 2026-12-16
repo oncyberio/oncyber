@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useRouter } from "next/router";
 import styled from "styled-components";
+import dynamic from "next/dynamic";
 import Link from "@components/InAppLink";
+import { WalletCard } from "./WalletCard";
+import type { AccountWallet } from "@features/games/commerce/accountWallet";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
 import { brandFoundation } from "@styles/brand";
 import { baseTokens } from "@styles/tokens";
@@ -14,10 +17,27 @@ import { amplitude_logAnalyticsEvent } from "@utils/analytics";
 import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from "locales/language";
 import { useCyberTranslation } from "@components/context/I18nContext";
 
+const Profile = dynamic(
+    () => import("@components/modals/AccountDashboard/Profile"),
+    {
+        ssr: false,
+        loading: ({ error }) => (
+            <p role="status">
+                {error
+                    ? "Couldn’t load profile. Try again."
+                    : "Loading profile…"}
+            </p>
+        ),
+    }
+);
+
 type Props = {
     id: string;
     name: string;
     detail: string;
+    wallet?: AccountWallet;
+    guestLabel?: boolean;
+    onWallet(): void;
     photo?: string;
     initialFocus?: "first" | "last";
     onClose(): void;
@@ -43,6 +63,9 @@ export default function AccountSidebar({
     id,
     name,
     detail,
+    wallet,
+    guestLabel,
+    onWallet,
     photo,
     initialFocus = "first",
     onClose,
@@ -52,6 +75,12 @@ export default function AccountSidebar({
     onSignOut,
 }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
+    const pencil = useRef<HTMLButtonElement>(null);
+    const [editing, setEditing] = useState(false);
+    const done = () => {
+        setEditing(false);
+        pencil.current?.focus({ preventScroll: true });
+    };
     const closeTimer = useRef<ReturnType<typeof setTimeout>>();
     const closingRef = useRef(false);
     const [closing, setClosing] = useState(false);
@@ -90,6 +119,10 @@ export default function AccountSidebar({
         } else onClose();
     };
     const dismiss = () => {
+        if (editing) {
+            done();
+            return;
+        }
         if (closingRef.current) return;
         closingRef.current = true;
         if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -128,7 +161,7 @@ export default function AccountSidebar({
                 if (event.key === "Tab") {
                     const targets = [
                         ...dialog.current.querySelectorAll<HTMLElement>(
-                            "button:not(:disabled), a[href], select"
+                            "button:not(:disabled), a[href], select, input:not(:disabled):not([hidden]), textarea:not(:disabled)"
                         ),
                     ];
                     const first = targets[0],
@@ -165,7 +198,32 @@ export default function AccountSidebar({
                             className="sidebar-portrait"
                         />
                         <span className="identity">
-                            <strong>{name}</strong>
+                            <span className="identity-name">
+                                <strong>{name}</strong>
+                                {wallet && (
+                                    <button
+                                        type="button"
+                                        ref={pencil}
+                                        aria-label={t("Edit profile")}
+                                        aria-expanded={editing}
+                                        aria-controls={
+                                            editing
+                                                ? `${id}-profile`
+                                                : undefined
+                                        }
+                                        title={t("Edit profile")}
+                                        onClick={() => {
+                                            if (editing) return done();
+                                            amplitude_logAnalyticsEvent(
+                                                "account_settings_opened"
+                                            );
+                                            setEditing(true);
+                                        }}
+                                    >
+                                        <Icon name="edit" size={17} />
+                                    </button>
+                                )}
+                            </span>
                             {detail && (
                                 <span className="identity-detail">
                                     {detail}
@@ -173,6 +231,21 @@ export default function AccountSidebar({
                             )}
                         </span>
                     </div>
+                    {editing && (
+                        <section
+                            className="inline-profile"
+                            id={`${id}-profile`}
+                            aria-label={t("Edit profile")}
+                        >
+                            <Profile onDone={done} guestLabel={guestLabel} />
+                        </section>
+                    )}
+                    {wallet && (
+                        <WalletCard
+                            view={wallet}
+                            manage={() => finish(onWallet)}
+                        />
+                    )}
                     <nav
                         aria-label={t("Your worlds")}
                         className="sidebar-section"
@@ -246,16 +319,18 @@ export default function AccountSidebar({
                         className="sidebar-section settings-section"
                     >
                         <h3 id={`${id}-settings`}>{t("Account")}</h3>
-                        <button
-                            type="button"
-                            className="sidebar-row compact-row"
-                            data-account-item
-                            onClick={() => finish(onEditProfile)}
-                        >
-                            <Icon name="user" size={20} />
-                            <span>{t("Edit profile")}</span>
-                            {arrow}
-                        </button>
+                        {!wallet && (
+                            <button
+                                type="button"
+                                className="sidebar-row compact-row"
+                                data-account-item
+                                onClick={() => finish(onEditProfile)}
+                            >
+                                <Icon name="user" size={20} />
+                                <span>{t("Edit profile")}</span>
+                                {arrow}
+                            </button>
+                        )}
                         <button
                             type="button"
                             className="sidebar-row compact-row"
@@ -440,6 +515,11 @@ const Surface = styled.dialog`
         border-bottom: 1px solid var(--oc-line);
         border-radius: var(--oc-radius-inset) var(--oc-radius-inset) 0 0;
     }
+    .profile-summary:has(+ .account-wallet),
+    .profile-summary:has(+ .inline-profile) {
+        border-bottom: 0;
+        margin-bottom: 0;
+    }
     .sidebar-portrait {
         width: 56px;
         height: 56px;
@@ -450,6 +530,33 @@ const Surface = styled.dialog`
         flex-direction: column;
         gap: 4px;
         min-width: 0;
+    }
+    .identity-name {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+        gap: 4px;
+    }
+    .identity-name button {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 36px;
+        height: 36px;
+        color: var(--oc-secondary);
+        background: none;
+        border: none;
+        border-radius: var(--oc-radius-control);
+    }
+    .identity-name button:hover,
+    .identity-name button[aria-expanded="true"] {
+        color: var(--oc-ink);
+        background: var(--oc-hover);
+    }
+    .inline-profile {
+        min-width: 0;
+        margin: 0 8px 16px;
+        border-bottom: 1px solid var(--oc-line);
     }
     .identity strong {
         font-size: 17px;

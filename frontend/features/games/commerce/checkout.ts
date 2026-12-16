@@ -6,6 +6,11 @@ import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
 import type { WorldWallet, Funds } from "./tempo";
 
 export class CheckoutError extends Error {}
+export class WalletStep extends CheckoutError {
+    constructor(readonly label: string, message: string) {
+        super(message);
+    }
+}
 
 export type Outcome = "paid" | "cancelled" | "busy" | "failed" | "unavailable";
 export interface Order {
@@ -21,6 +26,7 @@ export interface CheckoutView {
     funds?: Funds;
     progress?: string;
     error?: string;
+    walletAction?: string;
     stopped?: boolean;
 }
 
@@ -49,7 +55,8 @@ export function checkout(
     update: (view: CheckoutView) => void,
     connect: typeof import("./tempo").openWorldWallet,
     active: () => boolean,
-    signedAccount?: () => string | null
+    signedAccount?: () => string | null,
+    signedWallet?: () => import("@dapp/connect").WalletConnection | undefined
 ) {
     let lifetime = new AbortController();
     const seen = new Set<string>();
@@ -84,7 +91,12 @@ export function checkout(
         wallet = undefined;
         show(emptyWallet);
     }
-    const emptyWallet = { wallet: undefined, funds: undefined, stopped: false };
+    const emptyWallet = {
+        wallet: undefined,
+        funds: undefined,
+        stopped: false,
+        walletAction: undefined,
+    };
     async function run(progress: string, task: () => Promise<void>) {
         if (view.progress || lifetime.signal.aborted) return;
         const before = order;
@@ -105,7 +117,13 @@ export function checkout(
                 finish("failed");
                 show({ stopped: true });
             }
-            show({ open: true, error: message });
+            show({
+                open: true,
+                error: message,
+                ...(err instanceof WalletStep
+                    ? { walletAction: err.label }
+                    : {}),
+            });
         } finally {
             if (!signal.aborted) {
                 charging = false;
@@ -209,7 +227,11 @@ export function checkout(
                 else finish("cancelled");
             }
         },
-        connect(external: boolean, restore = false) {
+        afterSignIn() {
+            if (order && view.open && !wallet)
+                return controller.connect(false, true, false);
+        },
+        connect(external: boolean, restore = false, payOnRestore = true) {
             if (wallet || !active()) return;
             const account = signedAccount?.();
             if (signedAccount && !account) return;
@@ -227,7 +249,9 @@ export function checkout(
                         external,
                         signal,
                         changed,
-                        account ? { account, restore } : undefined
+                        account
+                            ? { account, restore, login: signedWallet?.() }
+                            : undefined
                     );
                     if (signal.aborted || current !== order)
                         return connected?.dispose();
@@ -236,6 +260,7 @@ export function checkout(
                     const { address, spender } = wallet;
                     show({
                         wallet: { address, external: wallet.external, spender },
+                        walletAction: undefined,
                     });
                     const funds = await wallet.read();
                     if (signal.aborted || connected !== wallet) return;
@@ -245,6 +270,7 @@ export function checkout(
                     if (
                         current &&
                         order === current &&
+                        payOnRestore &&
                         funds.remaining &&
                         !funds.unexpectedApproval
                     )
@@ -263,7 +289,14 @@ export function checkout(
                 async () => {
                     const funds = await payer.fund(fees);
                     if (payer !== wallet || lifetime.signal.aborted) return;
-                    show({ funds });
+                    show({
+                        funds,
+                        wallet: {
+                            address: payer.address,
+                            external: payer.external,
+                            spender: payer.spender,
+                        },
+                    });
                     if (
                         !fees &&
                         funds.needsFees &&
@@ -273,7 +306,14 @@ export function checkout(
                         show({ progress: status });
                         const ready = await payer.fund(true);
                         if (payer === wallet && !lifetime.signal.aborted)
-                            show({ funds: ready });
+                            show({
+                                funds: ready,
+                                wallet: {
+                                    address: payer.address,
+                                    external: payer.external,
+                                    spender: payer.spender,
+                                },
+                            });
                     }
                 }
             );

@@ -141,8 +141,14 @@ export default function GamePage({
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
     const title = `${game.title} · ${game.tagline}`;
-    const { userData, user, authenticated, isAnonymous, isSignedIn } =
-        useContext(UserContext);
+    const {
+        userData,
+        user,
+        authenticated,
+        isAnonymous,
+        isSignedIn,
+        walletConnection,
+    } = useContext(UserContext);
     const profile = useRef({ userData, user, authenticated, isAnonymous });
     profile.current = { userData, user, authenticated, isAnonymous };
     const frame = useRef<HTMLIFrameElement>(null);
@@ -597,7 +603,11 @@ export default function GamePage({
                 const next = await accountIdentity(visitor.userData);
                 if (disposed || approved) return;
                 approved = hasPostcard
-                    ? parkIdentity(next, visitor.userData, signedInAccount(visitor))
+                    ? parkIdentity(
+                          next,
+                          visitor.userData,
+                          signedInAccount(visitor)
+                      )
                     : next;
                 deliverIdentity();
             },
@@ -934,7 +944,10 @@ export default function GamePage({
         if (!hasPostcard || !accountId || !guestArrival.current) return;
         guestArrival.current = false;
         if (identity)
-            rememberParkOutfit(accountId, wornAvatar.current ?? identity.avatarUrl);
+            rememberParkOutfit(
+                accountId,
+                wornAvatar.current ?? identity.avatarUrl
+            );
     }, [hasPostcard, accountId, identity]);
     const [guestPrint, setGuestPrint] = useState<React.ReactNode>(null);
     const mintAccount =
@@ -1054,6 +1067,7 @@ export default function GamePage({
                     onBusyChange={setCheckoutBusy}
                     frame={frame}
                     account={isSignedIn ? accountId : undefined}
+                    login={walletConnection}
                 />
             )}
             {departure.offer}

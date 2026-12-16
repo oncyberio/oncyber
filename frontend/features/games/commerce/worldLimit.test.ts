@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { limitScope, worldLimit, type Limit } from "./worldLimit";
+import { limitScope, worldLimit, worldPayer, type Limit } from "./worldLimit";
 import stand from "./lemonade.json";
 import { webcrypto } from "node:crypto";
 if (!globalThis.crypto?.subtle)
@@ -82,4 +82,22 @@ test("a stale tab cannot overwrite a payment reservation or restore a larger all
         remaining: 8,
         pending: false,
     });
+});
+
+test("account preview reads only the payer, including older grants, with no key or revision changes", async () => {
+    const { records, io } = db();
+    const wallet = await worldLimit(scope, io);
+    await wallet.save({ ...state, testKey: "browser-only" });
+    const saved = records.get(scope);
+    expect(await worldPayer(scope, io)).toEqual({
+        address: state.owner,
+        external: false,
+    });
+    delete saved.payer;
+    expect(await worldPayer(scope, io)).toEqual({
+        address: state.owner,
+        external: false,
+    });
+    expect(saved.revision).toBe(1);
+    expect(await worldPayer("another", io)).toBeNull();
 });

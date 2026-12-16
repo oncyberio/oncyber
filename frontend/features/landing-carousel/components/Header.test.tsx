@@ -5,6 +5,15 @@ import { Simulate } from "react-dom/test-utils";
 import { UserContext } from "@components/context/UserContext";
 import { showError, showModal } from "@components/Dialogs";
 import Header from "./Header";
+import { nodeEnv } from "@env";
+import {
+    balanceChanged,
+    registerCounter,
+} from "@features/games/commerce/accountWallet";
+const mockRead = jest.fn();
+jest.mock("@features/games/commerce/tempo", () => ({
+    readWalletPreview: (...args) => mockRead(...args),
+}));
 
 const mockModalProps: any[] = [];
 jest.mock("next/router", () => ({ useRouter: () => ({ asPath: "/" }) }));
@@ -347,4 +356,111 @@ it("stores a language picked from the sidebar even when it already shows", () =>
         )
     );
     expect(localStorage.getItem("i18n")).toBe("en");
+});
+
+describe("commerce account controls", () => {
+    const visitor = {
+        ...account,
+        isSignedIn: true,
+        userData: { ...account.userData, username: "regulatory_tomato" },
+    };
+    const payer = { address: visitor.user.id, cents: 0, external: true };
+    const prev = nodeEnv.GAME_COMMERCE;
+    beforeEach(() => {
+        nodeEnv.GAME_COMMERCE = true;
+        mockRead.mockReset().mockResolvedValue(payer);
+    });
+    afterEach(() => {
+        nodeEnv.GAME_COMMERCE = prev;
+    });
+    const settle = async () =>
+        act(async () => {
+            await Promise.resolve();
+        });
+    it("shows Guest, public test dollars and an inline pencil, then manages without a second dialog", async () => {
+        const manage = jest.fn();
+        const clear = registerCounter(visitor.user.id, manage);
+        try {
+            render(visitor);
+            await settle();
+            expect(trigger().textContent).toContain("Guest");
+            expect(trigger().textContent).toContain("Test $0.00 · 0x1234…7890");
+            open();
+            await settle();
+            expect(document.body.textContent).not.toContain(
+                "regulatory_tomato"
+            );
+            const card = document.querySelector(".account-wallet");
+            expect(card.nextElementSibling.tagName).toBe("NAV");
+            expect(card.textContent).toContain("Tempo testnet");
+            expect(card.textContent).toContain("$0.00");
+            const edit = document.querySelector<HTMLButtonElement>(
+                '.identity-name [aria-label="Edit profile"]'
+            );
+            act(() => edit.click());
+            expect(document.querySelector(".inline-profile")).toBeTruthy();
+            expect(showModal).not.toHaveBeenCalled();
+            key(edit, "Escape");
+            expect(document.querySelector(".inline-profile")).toBeNull();
+            expect(document.activeElement).toBe(edit);
+            mockRead.mockResolvedValue({ ...payer, cents: 1234 });
+            await act(async () => balanceChanged());
+            expect(trigger().textContent).toContain("$12.34");
+            expect(card.textContent).toContain("$12.34");
+            act(() =>
+                Simulate.click(card.querySelector("[data-account-item]"))
+            );
+            expect(manage).toHaveBeenCalledTimes(1);
+            expect(document.querySelector("dialog")).toBeNull();
+        } finally {
+            clear();
+        }
+    });
+    it("does not treat a Google id or a failed balance check as zero dollars", async () => {
+        mockRead.mockResolvedValue(null);
+        render({
+            ...visitor,
+            user: { id: "google-id" },
+            userData: { type: "web2", username: "a_real_name" },
+        });
+        await settle();
+        open();
+        await settle();
+        expect(mockRead).toHaveBeenCalledWith(
+            "google-id",
+            undefined,
+            expect.any(Object)
+        );
+        expect(trigger().textContent).toContain("@a_real_name");
+        expect(document.body.textContent).toContain("Set up wallet");
+        expect(document.body.textContent).not.toContain("google-id");
+        mockRead.mockResolvedValue({ ...payer, cents: null });
+        await act(async () => balanceChanged());
+        expect(document.body.textContent).toContain("Balance unavailable");
+        expect(document.body.textContent).not.toContain("$0.00");
+    });
+    it("ignores a late response for another account and never reads for guests", async () => {
+        let resolve;
+        mockRead.mockImplementationOnce(
+            () =>
+                new Promise((r) => {
+                    resolve = r;
+                })
+        );
+        render({ ...visitor, isAnonymous: true });
+        await settle();
+        expect(mockRead).not.toHaveBeenCalled();
+        render(visitor);
+        await settle();
+        mockRead.mockResolvedValue(null);
+        render({
+            ...visitor,
+            user: { id: "other" },
+            userData: { type: "web2", username: "other" },
+        });
+        await settle();
+        await act(async () => resolve({ ...payer, cents: 8000 }));
+        expect(trigger().textContent).not.toContain("$80.00");
+        expect(trigger().textContent).not.toContain("0x1234");
+    });
 });

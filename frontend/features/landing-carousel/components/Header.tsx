@@ -7,6 +7,8 @@ import {
     useState,
 } from "react";
 import Link from "@components/InAppLink";
+import { nodeEnv } from "@env";
+import { lobbyTokens as lobby } from "@styles/tokens";
 import dynamic from "next/dynamic";
 import styled from "styled-components";
 import {
@@ -17,6 +19,10 @@ import {
 import { UserContext } from "@components/context/UserContext";
 import CyberloopMark from "./CyberloopMark";
 import AccountSidebar from "./AccountSidebar";
+import {
+    manageAtCounter,
+    useAccountWallet,
+} from "@features/games/commerce/accountWallet";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
 import { blueAction, compactActionSizing } from "@styles/brand";
 import { showError, showModal } from "@components/Dialogs";
@@ -26,6 +32,11 @@ import { useCyberTranslation } from "@components/context/I18nContext";
 const ConnectModal = dynamic(() => import("@ui/components/ConnectWallet"), {
     ssr: false,
 });
+
+const WalletSettings = dynamic(
+    () => import("@features/games/commerce/WalletSettings"),
+    { ssr: false }
+);
 
 const FriendsPanel = dynamic(() => import("@features/social/FriendsPanel"), {
     ssr: false,
@@ -56,11 +67,18 @@ export default function Header({
     /** Bump to open the sign-in modal from elsewhere (the / command menu). */
     authRequest?: number;
 }) {
-    const { user, userData, authenticated, isAnonymous, logout } =
-        useContext(UserContext);
+    const {
+        user,
+        userData,
+        authenticated,
+        isAnonymous,
+        logout,
+        walletConnection,
+        isSignedIn,
+    } = useContext(UserContext);
     const { t } = useCyberTranslation();
     const username = userData?.username?.replace(/^@/, "");
-    const accountName = username ? `@${username}` : t("My account");
+
     const wallet = userData?.walletId || user?.id || "";
     const accountDetail =
         userData?.walletCustomName ||
@@ -78,6 +96,25 @@ export default function Header({
     const accountButtonId = `${accountMenuId}-trigger`;
     const signedIn = !!(user?.id && authenticated && !isAnonymous);
 
+    const [managing, setManaging] = useState<string>();
+    const preview = useAccountWallet(
+        signedIn && isSignedIn ? String(user.id) : undefined,
+        signedIn && userData?.type !== "web2" ? String(user.id) : undefined,
+        accountOpen
+    );
+    // This reported placeholder is presentation only. Do not hide other
+    // underscored names or write a replacement to the profile.
+    const guestLabel =
+        nodeEnv.GAME_COMMERCE &&
+        signedIn &&
+        (!username || username.toLowerCase() === "regulatory_tomato");
+    const accountName = guestLabel
+        ? t("Guest")
+        : username
+        ? `@${username}`
+        : t("My account");
+    const summary = preview?.amount ? `${t("Test")} ${preview.amount}` : "";
+    const detail = preview?.address ?? accountDetail;
     function closeAccountMenu() {
         setAccountOpen(false);
         accountButton.current?.focus();
@@ -86,6 +123,7 @@ export default function Header({
     useEffect(() => {
         setAccountOpen(false);
         setFriendsOpen(false);
+        setManaging(undefined);
     }, [user?.id, signedIn]);
 
     useEffect(() => {
@@ -144,9 +182,14 @@ export default function Header({
                                 ref={accountButton}
                                 id={accountButtonId}
                                 className="account-profile"
+                                data-wallet={!!preview || undefined}
                                 aria-label={`${accountName} — ${t(
                                     "Account menu"
-                                )}`}
+                                )}${
+                                    summary
+                                        ? ", " + summary + ", " + detail
+                                        : ""
+                                }`}
                                 aria-haspopup="dialog"
                                 aria-expanded={accountOpen}
                                 aria-controls={accountMenuId}
@@ -168,12 +211,20 @@ export default function Header({
                                     }
                                 }}
                             >
-                                <span className="account-copy">
+                                <span
+                                    className="account-copy"
+                                    data-balance={!!summary || undefined}
+                                >
                                     <span className="account-name">
                                         {accountName}
                                     </span>
                                     <span className="account-detail">
-                                        {accountDetail}
+                                        {summary && (
+                                            <span className="balance-amount">
+                                                {summary} ·{" "}
+                                            </span>
+                                        )}
+                                        <bdi>{detail}</bdi>
                                     </span>
                                 </span>
                                 <ProfilePortrait
@@ -198,7 +249,20 @@ export default function Header({
                 <AccountSidebar
                     id={accountMenuId}
                     name={accountName}
-                    detail={accountDetail}
+                    detail={
+                        preview &&
+                        (userData?.type === "web2" ||
+                            accountDetail.toLowerCase() ===
+                                preview.address?.toLowerCase())
+                            ? ""
+                            : accountDetail
+                    }
+                    wallet={preview}
+                    guestLabel={guestLabel}
+                    onWallet={() => {
+                        if (!manageAtCounter(String(user.id)))
+                            setManaging(String(user.id));
+                    }}
                     photo={userData?.avatar}
                     initialFocus={openingFocus.current}
                     onClose={() => setAccountOpen(false)}
@@ -206,6 +270,17 @@ export default function Header({
                     onConnections={() => editProfile("connections")}
                     onFriends={() => setFriendsOpen(true)}
                     onSignOut={signOut}
+                />
+            )}
+            {signedIn && managing === String(user.id) && preview && (
+                <WalletSettings
+                    key={managing}
+                    login={walletConnection}
+                    account={managing}
+                    onClose={() => {
+                        setManaging(undefined);
+                        accountButton.current?.focus();
+                    }}
                 />
             )}
             {signedIn && friendsOpen && (
@@ -301,6 +376,19 @@ const Container = styled.header`
         border-radius: var(--oc-radius-control);
         cursor: pointer;
     }
+    @media (min-width: 701px) {
+        &[data-immersive] .account-profile[data-wallet] {
+            gap: 12px;
+            padding: 6px 8px 6px 16px;
+            border-radius: 999px;
+            background: ${lobby.nameTag.fill};
+            border: 1px solid ${lobby.nameTag.border};
+            text-shadow: ${lobby.glass.textShadow};
+        }
+        &[data-immersive] .account-profile[data-wallet] .account-detail {
+            color: ${lobby.color.controlInk};
+        }
+    }
     .account-profile:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 5px;
@@ -312,6 +400,12 @@ const Container = styled.header`
         text-align: right;
         min-width: 0;
         max-width: min(14vw, 180px);
+    }
+    .account-copy[data-balance] {
+        max-width: min(25vw, 222px);
+    }
+    .balance-amount {
+        font-variant-numeric: tabular-nums;
     }
     .account-name,
     .account-detail {

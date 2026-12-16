@@ -12,6 +12,9 @@ export type Limit = {
     pending: boolean;
 };
 type Envelope = {
+    // Public payer only. The account menu can read this without opening the
+    // encrypted signing material. Never use this field to authorize payments.
+    payer?: { address: string; external: boolean };
     revision: number;
     key: CryptoKey;
     iv: Uint8Array;
@@ -71,6 +74,16 @@ function transact(scope: string, next?: Envelope) {
     });
 }
 
+export async function worldPayer(scope: string, io = transact) {
+    const record = await io(scope);
+    if (!record) return null;
+    if (record.payer) return record.payer;
+    // Older checkout records have no public index. Read the original owner
+    // without migrating the record or invalidating another tab's revision.
+    const { value } = await worldLimit(scope, async () => record);
+    return { address: value.owner, external: !value.testKey };
+}
+
 export async function worldLimit(scope: string, io = transact) {
     const context = new TextEncoder().encode(scope);
     try {
@@ -111,6 +124,10 @@ export async function worldLimit(scope: string, io = transact) {
                         key,
                         box,
                         iv,
+                        payer: {
+                            address: limit.owner,
+                            external: !limit.testKey,
+                        },
                         revision: (stored?.revision ?? 0) + 1,
                     });
                 } catch {

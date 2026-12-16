@@ -1,14 +1,15 @@
 /** @jest-environment node */
 import { BigNumber, constants, providers, utils } from "ethers";
 import { setImmediate as nextTurn } from "timers/promises";
-import { confirmsPayment, openWorldWallet } from "./tempo";
+import { confirmsPayment, openWorldWallet, readWalletPreview } from "./tempo";
 
-import { worldLimit, type Limit } from "./worldLimit";
+import { worldLimit, worldPayer, type Limit } from "./worldLimit";
 import { getMetamaskProvider } from "@dapp/connect";
 jest.mock("@dapp/connect", () => ({ getMetamaskProvider: jest.fn() }));
 jest.mock("./worldLimit", () => ({
     ...jest.requireActual("./worldLimit"),
     worldLimit: jest.fn(),
+    worldPayer: jest.fn(),
 }));
 
 const token = "0x20c0000000000000000000000000000000000001";
@@ -181,10 +182,18 @@ test("an external owner approves only the selected cap, restores without prompts
             account: owner,
             restore,
         });
-    expect(await connect(true)).toBeUndefined();
-    expect(request).not.toHaveBeenCalled();
+    const first = await connect(true);
+    expect(first.address).toBe(owner);
+    expect(first.spender).toBeUndefined();
+    expect(saved).toBeUndefined();
+    expect(await first.read()).toMatchObject({
+        balance: 100,
+        remaining: 0,
+        needsFees: true,
+    });
+    first.dispose();
     const wallet = await connect();
-    expect(walletCalls).toContain("eth_requestAccounts");
+    expect(walletCalls).not.toContain("eth_requestAccounts");
     expect(saved.testKey).toBeUndefined();
     await wallet.allow(10);
     expect(approvals).toEqual([
@@ -297,4 +306,108 @@ test("an external allowance cannot raise a world's limit, even by one base unit"
     await wallet.allow(0);
     expect(allowance.isZero()).toBe(true);
     visit.abort();
+});
+
+test("the header only reads the chosen test payer and distinguishes an RPC failure from a zero balance", async () => {
+    const shop = {
+        recipient,
+        products: { lemonade: { name: "Lemonade", cents: 2 } },
+    };
+    const rpc = providers.StaticJsonRpcProvider.prototype;
+    const send = jest
+        .spyOn(rpc, "send")
+        .mockResolvedValue(utils.hexValue(42431));
+    const call = jest
+        .spyOn(rpc, "call")
+        .mockResolvedValue(utils.hexZeroPad("0x00", 32));
+    (worldPayer as jest.Mock).mockResolvedValue(null);
+    expect(await readWalletPreview("google", undefined, shop)).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    expect(await readWalletPreview(owner, owner, shop)).toEqual({
+        address: owner,
+        cents: 0,
+        external: true,
+    });
+    (worldPayer as jest.Mock).mockResolvedValue({
+        address: recipient,
+        external: false,
+    });
+    call.mockResolvedValue(utils.hexZeroPad(utils.hexValue(129999), 32));
+    expect(await readWalletPreview(owner, owner, shop)).toEqual({
+        address: recipient,
+        cents: 12,
+        external: false,
+    });
+    expect(String(call.mock.calls.at(-1)[0].data)).toContain(
+        recipient.slice(2).toLowerCase()
+    );
+    call.mockRejectedValue(Error("offline"));
+    expect((await readWalletPreview(owner, owner, shop)).cents).toBeNull();
+    expect(send.mock.calls.every(([method]) => method === "eth_chainId")).toBe(
+        true
+    );
+});
+
+test("a wallet login uses its provider and switches only on a deliberate action, never on the balance check", async () => {
+    const shop = {
+        recipient,
+        products: { lemonade: { name: "Lemonade", cents: 2 } },
+    };
+    let chain = "0x1",
+        active = owner;
+    const calls: string[] = [];
+    const request = jest.fn(async ({ method, params }) => {
+        calls.push(method);
+        if (method === "eth_accounts") return [active];
+        if (method === "eth_chainId") return chain;
+        if (method === "wallet_switchEthereumChain") {
+            chain = params[0].chainId;
+            return null;
+        }
+        throw Error("unexpected wallet method");
+    });
+    const login = {
+        type: "ethereum",
+        walletId: owner,
+        eth: { request },
+    } as any;
+    const save = jest.fn();
+    (worldLimit as jest.Mock).mockResolvedValue({ save });
+    (getMetamaskProvider as jest.Mock).mockClear();
+    const rpc = providers.StaticJsonRpcProvider.prototype;
+    jest.spyOn(rpc, "send").mockResolvedValue(utils.hexValue(42431));
+    const start = (restore: boolean) =>
+        openWorldWallet(shop, false, new AbortController().signal, jest.fn(), {
+            account: owner,
+            restore,
+            login,
+        });
+    await expect(start(true)).rejects.toMatchObject({
+        label: "Switch to Tempo testnet",
+    });
+    expect(calls).not.toContain("wallet_switchEthereumChain");
+    expect(save).not.toHaveBeenCalled();
+    active = recipient;
+    await expect(
+        openWorldWallet(shop, true, new AbortController().signal, jest.fn(), {
+            account: owner,
+            login,
+        })
+    ).rejects.toThrow("same address");
+    expect(calls).not.toContain("wallet_switchEthereumChain");
+    active = owner;
+    const w = await openWorldWallet(
+        shop,
+        true,
+        new AbortController().signal,
+        jest.fn(),
+        { account: owner, login }
+    );
+    expect(chain).toBe(utils.hexValue(42431));
+    expect(w.address).toBe(owner);
+    expect(getMetamaskProvider).not.toHaveBeenCalled();
+    expect(
+        calls.filter((m) => m !== "eth_accounts" && m !== "eth_chainId")
+    ).toEqual(["wallet_switchEthereumChain"]);
+    w.dispose();
 });

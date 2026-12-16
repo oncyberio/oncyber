@@ -3,6 +3,9 @@ import { SVGProps } from "react";
 type Name =
     | "people"
     | "wallet"
+    | "edit"
+    | "copy"
+    | "refresh"
     | "signout"
     | "search"
     | "user"
@@ -36,6 +39,18 @@ const paths: Record<Name, JSX.Element> = {
             <circle cx="9" cy="8" r="3" />
             <path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v2" />
         </>
+    ),
+    edit: (
+        <path d="m4 16 12-12a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1 1-5Zm10-10 4 4" />
+    ),
+    copy: (
+        <>
+            <rect x="8" y="8" width="12" height="13" rx="2" />
+            <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1" />
+        </>
+    ),
+    refresh: (
+        <path d="M20 5v5h-5M4 19v-5h5m10.75-4A8 8 0 0 0 5 8m-.75 6A8 8 0 0 0 19 16" />
     ),
     wallet: (
         <>

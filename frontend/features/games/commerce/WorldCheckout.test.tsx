@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { randomUUID } from "crypto";
 import { WorldCheckout } from "./WorldCheckout";
 import { openWorldWallet } from "./tempo";
+import { WalletStep } from "./checkout";
 import { gamePauseHeld } from "../contract/gamePause";
 import stand from "./lemonade.json";
 
@@ -217,6 +218,99 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         frame.current.remove();
         container.remove();
         Object.assign(dialog, { showModal, show, close });
+        if (prior) Object.defineProperty(navigator, "userActivation", prior);
+        else Reflect.deleteProperty(navigator, "userActivation");
+    }
+});
+
+test("E opens guest sign-in, then recognizes the logged-in wallet without offering a second one", async () => {
+    const id = "0x" + "a".repeat(40);
+    const frame = { current: document.createElement("iframe") };
+    const host = document.createElement("div");
+    document.body.append(frame.current, host);
+    const root = createRoot(host);
+    const prior = Object.getOwnPropertyDescriptor(navigator, "userActivation");
+    Object.defineProperty(navigator, "userActivation", {
+        configurable: true,
+        value: { isActive: true },
+    });
+    const dialog = HTMLDialogElement.prototype;
+    const { show, showModal, close } = dialog;
+    dialog.show = dialog.showModal = function () {
+        this.open = true;
+    };
+    dialog.close = function () {
+        this.open = false;
+    };
+    const fund = jest.fn(),
+        allow = jest.fn(),
+        charge = jest.fn();
+    const wallet = {
+        address: id,
+        external: true,
+        read: async () => ({ remaining: 0, balance: 0, needsFees: true }),
+        fund,
+        allow,
+        charge,
+        dispose: jest.fn(),
+    };
+    (openWorldWallet as jest.Mock)
+        .mockReset()
+        .mockRejectedValueOnce(
+            new WalletStep("Switch to Tempo testnet", "Use Tempo")
+        )
+        .mockResolvedValueOnce(wallet);
+    const mount = async (account?: string) =>
+        act(async () =>
+            root.render(
+                <WorldCheckout
+                    frame={frame}
+                    title="Luna Luna"
+                    account={account}
+                    shop={stand.commerce}
+                    cover=""
+                    onBusyChange={() => {}}
+                />
+            )
+        );
+    try {
+        await mount();
+        frame.current.focus();
+        await act(async () => {
+            window.dispatchEvent(
+                new MessageEvent("message", {
+                    origin: "null",
+                    source: frame.current.contentWindow,
+                    data: {
+                        type: "oncyber:game:purchase",
+                        product: "lemonade",
+                        cents: 2,
+                        request: randomUUID(),
+                    },
+                    ports: [
+                        { postMessage: jest.fn(), close: jest.fn() } as any,
+                    ],
+                })
+            );
+        });
+        expect(host.textContent).toContain("Continue with Google");
+        await mount(id);
+        expect(host.textContent).toContain("0xaaaa…aaaa");
+        expect(host.textContent).not.toContain("Connect external wallet");
+        expect(host.textContent).not.toContain("Use browser test wallet");
+        const switcher = Array.from(host.querySelectorAll("button")).find(
+            (b) => b.textContent === "Switch to Tempo testnet"
+        );
+        await act(async () => switcher.click());
+        expect(host.textContent).toContain("Fund my wallet");
+        expect(fund).not.toHaveBeenCalled();
+        expect(allow).not.toHaveBeenCalled();
+        expect(charge).not.toHaveBeenCalled();
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+        frame.current.remove();
+        Object.assign(dialog, { show, showModal, close });
         if (prior) Object.defineProperty(navigator, "userActivation", prior);
         else Reflect.deleteProperty(navigator, "userActivation");
     }
