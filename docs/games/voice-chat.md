@@ -149,11 +149,44 @@ A request to open only offers typing. Only the visitor on the page can
 enable dictation. The page sends `character-cue`, which updates `phase`
 (idle, listening, thinking or speaking) and `beat` (word accents).
 
-If the game draws its own name pill, pass `{inWorldTag: true}` as the
-fourth argument. Offer its center. The page keeps the tap and mic targets
-there. Hide the pill while `bubbleVisible` is true so the reply can take its
-place, including when sound is off. The local conversation and draft stay
-with the visitor across room reconnects and clear on account changes.
+Use the same avatar kit for a label above the selected character. Attach
+the label to a world-scale parent and set its height to clear the head.
+The page supplies one accessible chat target for the whole pill. A custom
+renderer can use [the same controls and fade](avatar-kit.md).
+
+```js
+import { createCharacterTag } from "@oncyber/avatar-kit";
+
+const tag = createCharacterTag(name, { portrait });
+tag.object.position.y = 2.1;
+root.add(tag.object);
+const coarse = matchMedia("(pointer: coarse)");
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+
+// Each frame, x and y are the projected anchor as viewport fractions.
+// Scale is CSS pixels per metre at the anchor. dt is in seconds.
+function frame(inReach, facing, x, y, scale, dt) {
+    const show = inReach && facing && !talk.bubbleVisible;
+    tag.update(show, dt, reduce.matches || talk.bubbleVisible);
+    if (!inReach) return talk.offer();
+    const hit = tag.place(x, y, innerWidth, scale, coarse.matches);
+    talk.offer(cast, hit.x, hit.y, {
+        facing,
+        inWorldTag: true,
+        talkWidth: hit.talkWidth,
+        pixelsPerMetre: hit.pixelsPerMetre,
+    });
+}
+```
+
+The full pill opens the private conversation. The desktop T key does the
+same. On touch the portrait and name fill the pill. The page clamps
+`talkWidth` to 4–14 ems and uses 5.5 ems when the field is omitted.
+
+Call `tag.dispose()` when removing the character. The point returned by
+`place` is reused. Pass it on immediately. The page keeps the local
+conversation and draft across room reconnects and clears them on account
+changes.
 
 The page owns the cast, visitor input, replies, speech and sound setting.
 It sends no audio, text, credential or model instructions to the frame or
@@ -167,9 +200,10 @@ In Luna Luna the visitor can press **T**, tap a nearby name, or address the
 worker by name at the start of their own message. This opens a local DM in
 the usual lobby chat. A salutation is never inferred from incoming messages.
 If a visitor has the same name, use the dedicated talk action instead.
-Replies use the lobby's speech bubbles and the worker's portrait. Only the
-mic on the worker's prompt enables one-shot browser dictation. Room voice
-and ambient sound are never transcribed by the game.
+Replies use the lobby's speech bubbles and the worker's portrait.
+The in-world label opens chat only. Where the page supplies its own card,
+its Speak action can start one-shot dictation. Room voice and ambient
+sound are never transcribed by the game.
 
 The optional fourth argument of `offer` accepts `facing`, `pixelsPerMetre`
 and `activity`. A glance can keep a thread in range without starting a new

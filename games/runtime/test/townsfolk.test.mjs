@@ -72,5 +72,19 @@ test("a glance can't open a conversation, regaining focus is immediate", () => {
     assert.equal(sent.at(-1).open, true);
     assert.equal(sent.at(-1).activity, "dance");
     assert.equal(sent.at(-1).inWorldTag, true);
+    assert.equal(sent.at(-1).talkWidth, undefined);
+    const inline = {
+        facing: true,
+        activity: "dance",
+        inWorldTag: true,
+        talkWidth: 7.25,
+    };
+    const before = sent.length;
+    link.offer("gate", 0.5, 0.5, inline);
+    link.offer("gate", 0.5, 0.5, inline);
+    assert.equal(sent.length, before + 1, "only the pill width changed");
+    assert.equal(sent.at(-1).talkWidth, 7.25);
+    link.open();
+    assert.equal(sent.at(-1).talkWidth, 7.25);
     link.dispose();
 });

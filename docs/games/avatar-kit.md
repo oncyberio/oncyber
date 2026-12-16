@@ -248,6 +248,30 @@ What it does:
     (`games/lantern-tag/src/host.js`) also sets it from the
     voice helper (`connectVoice().isTalking(id)`,
     [voice-chat.md](voice-chat.md)) before handing the list to the kit.
+    The name pill widens and fades in three rounded bars on its right.
+    The animation follows speech activity and holds across short pauses.
+    For a local tag, call `tag.setTalking(voice.selfTalking)` and then
+    `tag.update(seconds)` once per frame. The kit updates peer tags.
+    To draw your own pills, pass `nameTagMode: "custom"` to both
+    `createAvatarKit` and `createNameTag`. The anchor remains and the kit
+    skips its sprite. After each update, add `tag.wave.width` ems to the
+    centred pill, shift its contents left by half that amount and draw
+    `tag.wave.bars` using `tag.wave.opacity`. Each bar is inset from the
+    new right edge, with a stroke from `-half` to `+half` and round caps
+    of radius `tag.wave.radius`, all in ems.
+-   **Character labels.** Use `createCharacterTag(name, { portrait })` with
+    [townsfolk](voice-chat.md#talking-with-a-character). The optional
+    portrait is a decoded square image. The sprite shows a T key on desktop
+    and just the name and portrait on touch. For a crowded scene use
+    `compact: true`. For a renderer that batches portraits, pass
+    `nameTagMode: "custom"` and supply your own portrait texture. Use
+    `tag.size(pixelsPerMetre)` for the font size in CSS pixels and
+    `tag.alpha` for opacity. Extend the pill by `tag.controls.width` ems
+    before centring its contents. Each of `tag.controls.icons` gives a
+    `kind` (key) and an `inset` in ems from the new right edge
+    to the icon's centre. Call `tag.setPillWidth(widthInEms)` with the
+    finished width to align the chat target. Rebuild that layout when
+    `tag.controls` changes.
 -   **Arrival pose.** `kit.arrival` holds the crouch until `entered`, then
     stands the avatar up in 0.7 s. Call `kit.arrival.fillHands()` when the
     game hands the visitor something.

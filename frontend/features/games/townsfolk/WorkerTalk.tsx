@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
-import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import type { ConversationSocial } from "@features/lobby/LobbyChat";
 import type { LobbyMessage } from "@features/lobby/LobbyConnection";
 import { SPEECH_SHOW_MS } from "@features/lobby/speechBubbles";
-import { lobbyTokens as lobby } from "@styles/tokens";
 import { GameControl, GameGlass } from "../interface/gameControls";
 import { gameChrome } from "../interface/gameChrome";
 import { readGameMessage } from "../contract/gameContract";
@@ -62,7 +60,7 @@ export function useWorkerTalk(props: Host) {
     const generation = useRef(0);
     const sequence = useRef(0);
     const box = useRef<HTMLDivElement | null>(null);
-    const position = useRef({ x: 0.5, y: 0.25, scale: 140 });
+    const position = useRef({ x: 0.5, y: 0.25, scale: 140, width: 5.5 });
     const focused = useRef(false);
     const [facing, setFacing] = useState(false);
     const activity = useRef("");
@@ -74,7 +72,8 @@ export function useWorkerTalk(props: Host) {
     function place() {
         const el = box.current;
         if (!el) return;
-        const { x, y, scale } = position.current;
+        const { x, y, scale, width } = position.current;
+        el.style.setProperty("--talk-width", width + "em");
         // The label itself lives in the game's glyph batch. Only move the
         // accessible hit target here. No React updates on camera motion.
         el.style.setProperty(
@@ -154,6 +153,7 @@ export function useWorkerTalk(props: Host) {
                 activity: cue,
                 pixelsPerMetre,
                 inWorldTag,
+                talkWidth,
             } = event.data;
             const person = parkWorker(cast);
             if (
@@ -185,6 +185,9 @@ export function useWorkerTalk(props: Host) {
                 x,
                 y,
                 scale: Number.isFinite(pixelsPerMetre) ? pixelsPerMetre : 140,
+                width: Number.isFinite(talkWidth)
+                    ? Math.max(4, Math.min(14, talkWidth))
+                    : 5.5,
             };
             place();
             if (open === true) type();
@@ -420,8 +423,8 @@ export function useWorkerTalk(props: Host) {
         notice ||
         (recording ? "Listening…" : busy ? worker?.name + " is thinking…" : "");
     const available = props.active && worker && !props.blocked;
-    const microphone = Engine && !busy && (
-        <Round
+    const dictation = Engine && !busy && (
+        <GameControl
             aria-label={
                 recording ? "Stop listening" : "Speak to " + worker?.name
             }
@@ -429,8 +432,8 @@ export function useWorkerTalk(props: Host) {
             onClick={listen}
             aria-pressed={recording}
         >
-            <ExperienceIcon name={recording ? "square" : "mic"} size={17} />
-        </Round>
+            {recording ? "Stop" : "Speak"}
+        </GameControl>
     );
     return {
         social,
@@ -455,19 +458,13 @@ export function useWorkerTalk(props: Host) {
                             data-worker={worker.cast}
                         >
                             {inWorld ? (
-                                <Hotspot>
-                                    <button
-                                        type="button"
-                                        aria-keyshortcuts="T"
-                                        aria-label={"Talk to " + worker.name}
-                                        title={
-                                            "Talk to " + worker.name + " (T)"
-                                        }
-                                        onClick={type}
-                                        disabled={!facing || busy}
-                                    />
-                                    {(facing || recording) && microphone}
-                                </Hotspot>
+                                <Hotspot
+                                    type="button"
+                                    aria-keyshortcuts="T"
+                                    aria-label={"Talk to " + worker.name}
+                                    onClick={type}
+                                    disabled={!facing || busy}
+                                />
                             ) : (
                                 <Card>
                                     <Talk
@@ -484,7 +481,7 @@ export function useWorkerTalk(props: Host) {
                                             ? worker.name + "…"
                                             : worker.name}
                                     </Talk>
-                                    {microphone}
+                                    {dictation}
                                 </Card>
                             )}
                             {props.counterRef &&
@@ -553,18 +550,8 @@ const Talk = styled(GameControl)`
         }
     }
 `;
-const Round = styled(GameControl)`
-    padding: 0;
-    width: ${lobby.control.size}px;
-    flex-shrink: 0;
-    @media (max-width: 680px) {
-        width: ${lobby.control.touchSize}px;
-    }
-`;
-
-// The avatar name doubles as the talk button. Keep a continuous hover
-// area to the mic and expose it directly on touch and while listening.
-const Hotspot = styled.div`
+// One accessible chat action covers the entire 3D label.
+const Hotspot = styled.button`
     position: absolute;
     transform: translate(
         calc(var(--anchor-x) - 50%),
@@ -572,40 +559,17 @@ const Hotspot = styled.div`
     );
     pointer-events: auto;
     font-size: var(--tag-em);
-    > button:first-child {
-        display: block;
-        cursor: pointer;
-        border: 0;
-        border-radius: ${gameChrome.radius.pill}px;
-        background: none;
-        width: max(54px, 5.5em);
-        height: max(32px, 2em);
-        font: inherit;
-        &:focus-visible {
-            outline: 2px solid ${gameChrome.color.lineStrong};
-        }
-    }
-    > ${Round} {
-        position: absolute;
-        left: 100%;
-        top: 50%;
-        transform: translateY(-50%);
-        width: 32px;
-        height: 32px;
-        min-height: 0;
-    }
-    @media (hover: hover) and (pointer: fine) {
-        &:not(:hover):not(:focus-within) > ${Round}[aria-pressed="false"] {
-            visibility: hidden;
-        }
+    cursor: pointer;
+    border: 0;
+    padding: 0;
+    border-radius: ${gameChrome.radius.pill}px;
+    background: none;
+    width: max(54px, var(--talk-width, 5.5em));
+    height: max(32px, 2em);
+    &:focus-visible {
+        outline: 2px solid ${gameChrome.color.lineStrong};
     }
     @media (pointer: coarse) {
-        > button:first-child {
-            height: 44px;
-        }
-        > ${Round} {
-            width: 44px;
-            height: 44px;
-        }
+        height: 44px;
     }
 `;

@@ -104,6 +104,13 @@ Every detail of these steps (the sign-in with no browser or no person,
     movement controller supporting a second jump declares
     `avatars.doubleJump: true`. Verify `avatarMotion` is `page`, check
     `avatarClips` and observe `avatarPlaying`. See `docs/games/avatar-kit.md`.
+-   Keep the three voice bars inside the right end of the name pill.
+    The avatar kit animates them. A custom tag renderer can use
+    `nameTagMode: "custom"` and read `tag.wave` after the kit updates.
+-   For an approved nearby character, use `createCharacterTag` from
+    `@oncyber/avatar-kit` with `connectTownsfolk`. The same 3D pill holds the
+    portrait, name and desktop T key. The page handles input. See
+    `docs/games/voice-chat.md` for the position and visibility contract.
 -   Apply page avatar choices with `kit.wear(ref)`. The picker holds input
     through `bindSessionKeys` with reason `avatar`. Keep sound, the game clock
     and the current camera running. Use `onWear` for an immediate redraw
@@ -198,7 +205,7 @@ before the page.
 | Arriving and leaving    | Land standing in the world from the lobby's last view; leave through one matched exit         | `@oncyber/game-runtime/departure` | `docs/games/departure.md`                         |
 | Avatars and animations  | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                   | `@oncyber/avatar-kit`             | `docs/games/avatar-kit.md`                        |
 | Commerce (park pilot)   | Quote an item in cents and wait for a confirmed order. The host manages test wallets.         | `@oncyber/game-runtime/commerce`  | `docs/games/commerce.md`                          |
-| Postcards (park pilot)  | Offer a gallery print only when the host advertises support. The commerce preview simulates. | `@oncyber/game-runtime/moments`   | `docs/games/moments.md`                           |
+| Postcards (park pilot)  | Offer a gallery print only when the host advertises support. The commerce preview simulates. | `@oncyber/game-runtime/moments`   | `docs/games/moments.md`, `docs/games/moments-sepolia.md` |
 | First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls               | `@oncyber/game-runtime/page`      | `docs/games/keys-focus.md`                        |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
 | Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |

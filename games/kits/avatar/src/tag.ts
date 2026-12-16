@@ -2,48 +2,125 @@ import * as THREE from "three";
 
 /** A 2D canvas: the browser's by default, or the host's in a page without a DOM. */
 export type CanvasFactory = (width: number, height: number) => any;
-const domCanvas: CanvasFactory = (width, height) =>
+export const domCanvas: CanvasFactory = (width, height) =>
     Object.assign(document.createElement("canvas"), { width, height });
 
 const PLATE_HEIGHT = 0.2; // metres
-const FONT = '600 52px system-ui, -apple-system, "Segoe UI", sans-serif';
+const EM = 52;
+const FONT = `600 ${EM}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+export const tagStyle = {
+    em: EM,
+    font: FONT,
+    fill: "rgba(12, 14, 24, 0.72)",
+    ink: "#ffffff",
+};
+const RADIUS = 40;
+const SLOT = 1.2;
+const OPEN = 0.18,
+    HOLD = 0.18,
+    CLOSE = 0.22;
+const smooth = (x: number) => x * x * (3 - 2 * x);
 
-function plate(name: string, make: CanvasFactory) {
+/** Dimensions in ems. Each bar is a vertical stroke from -half to +half
+ * with round caps, inset from the current right edge of the pill. */
+export interface NameTagWave {
+    readonly width: number;
+    readonly opacity: number;
+    readonly radius: number;
+    readonly bars: readonly { readonly inset: number; readonly half: number }[];
+}
+
+function voiceWave() {
+    let progress = 0,
+        hold = 0,
+        phase = 0;
+    const bars = [1.13, 0.87, 0.61].map((inset) => ({ inset, half: 0 }));
+    const wave = { width: 0, opacity: 0, radius: 0.064, bars };
+    function advance(talking: boolean, dt: number) {
+        if (!(dt > 0) || !Number.isFinite(dt) || (!talking && !progress))
+            return false;
+        // Continue through short pauses. Split a slow frame at the end
+        // of the hold and reverse from the current width on a new word.
+        const opening = talking ? dt : Math.min(dt, hold);
+        hold = talking ? HOLD : hold - opening;
+        progress = Math.max(
+            0,
+            Math.min(1, progress + opening / OPEN) - (dt - opening) / CLOSE
+        );
+        const open = smooth(progress);
+        wave.width = SLOT * open;
+        wave.opacity = smooth(Math.max(0, 2 * open - 1));
+        phase = progress ? phase + dt : 0;
+        if (wave.opacity) {
+            // Only a speaking flag crosses the bridge. No audio is needed.
+            bars[0].half = 0.17 + 0.09 * Math.sin(phase * 12);
+            bars[1].half = 0.32 + 0.11 * Math.sin(phase * 16 + 1);
+            bars[2].half = 0.18 + 0.1 * Math.sin(phase * 14 + 2);
+        }
+        return true;
+    }
+    return { wave, advance };
+}
+
+// One depth-tested sprite. Leave transparent space for the extension and
+// redraw only the end cap. The name is rasterised once per name change.
+function plate(name: string, make: CanvasFactory, label: THREE.Sprite) {
     const probe = make(8, 8).getContext("2d");
     probe.font = FONT;
+    const pad = RADIUS + 2;
     const width = Math.ceil(
-        Math.min(640, Math.max(96, probe.measureText(name).width + 56))
+        Math.min(640, Math.max(96, probe.measureText(name).width + 2 * pad))
     );
-    const canvas = make(width, 96);
+    const canvas = make(width + Math.ceil(EM * SLOT), 96);
     const c = canvas.getContext("2d");
-    c.fillStyle = "rgba(12, 14, 24, 0.72)";
-    c.beginPath();
-    c.roundRect?.(0, 8, width, 80, 40);
-    if (!c.roundRect) c.rect(0, 8, width, 80);
-    c.fill();
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    label.material.map?.dispose();
+    label.material.map = map;
+    label.material.needsUpdate = true;
+    const fill = (w: number) => {
+        c.fillStyle = tagStyle.fill;
+        c.beginPath();
+        if (c.roundRect) c.roundRect(0, 8, w, 80, RADIUS);
+        else c.rect(0, 8, w, 80);
+        c.fill();
+    };
+    const size = (w: number) => {
+        // Crop the reserved pixels without stretching the text.
+        map.repeat.x = w / canvas.width;
+        label.scale.set(PLATE_HEIGHT * (w / 96), PLATE_HEIGHT, 1);
+    };
+    fill(width);
+    size(width);
     c.font = FONT;
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.fillStyle = "#ffffff";
-    c.fillText(name, width / 2, 50, width - 40);
-    return { canvas, aspect: width / 96 };
-}
-
-// Three bars in a green disc: someone is talking.
-function talkingIcon(make: CanvasFactory) {
-    const canvas = make(96, 96);
-    const c = canvas.getContext("2d");
-    c.fillStyle = "#2fd67b";
+    c.fillStyle = tagStyle.ink;
+    c.fillText(name, width / 2, 50, width - 2 * pad);
     c.beginPath();
-    c.arc(48, 48, 40, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = "#06220f";
-    [
-        [30, 22],
-        [44, 40],
-        [58, 28],
-    ].forEach(([x, h]) => c.fillRect(x, 48 - h / 2, 9, h));
-    return canvas;
+    c.rect(width - RADIUS, 0, canvas.width - width + RADIUS, 96);
+    c.clip();
+    return (wave: NameTagWave) => {
+        const w = width + EM * wave.width;
+        size(w);
+        c.clearRect(0, 0, canvas.width, 96);
+        fill(w);
+        if (wave.opacity) {
+            c.globalAlpha = wave.opacity;
+            c.strokeStyle = tagStyle.ink;
+            c.lineWidth = 2 * EM * wave.radius;
+            c.lineCap = "round";
+            c.beginPath();
+            for (const { inset, half } of wave.bars) {
+                const x = w - EM * inset;
+                c.moveTo(x, 48 - EM * half);
+                c.lineTo(x, 48 + EM * half);
+            }
+            c.stroke();
+            c.globalAlpha = 1;
+        }
+        map.needsUpdate = true;
+    };
 }
 
 export interface NameTag {
@@ -51,48 +128,42 @@ export interface NameTag {
     readonly object: THREE.Group;
     readonly name: string;
     readonly talking: boolean;
+    /** For a custom renderer, read after update. The kit owns the clock. */
+    readonly wave: NameTagWave;
     setName(name: string): void;
     setTalking(talking: boolean): void;
     update(seconds: number): void;
     dispose(): void;
 }
 
-/**
- * A name plate with a talking indicator above it. It hides behind walls and
- * scenery like anything else in the world: a tag seen through a wall gives
- * away who is in the next room.
- */
+/** With custom rendering, keep the anchor and wave but skip all sprite work. */
+export interface NameTagOptions {
+    canvas?: CanvasFactory;
+    nameTagMode?: "sprite" | "custom";
+}
+
+/** A camera-facing name pill with an inline indicator, hidden by scenery. */
 export function createNameTag(
     name: string,
-    options: { canvas?: CanvasFactory } = {}
+    options: NameTagOptions = {}
 ): NameTag {
-    const make = options.canvas ?? domCanvas;
     const object = new THREE.Group();
     object.name = "name-tag";
-    const material = (canvas: any) => {
-        const map = new THREE.CanvasTexture(canvas);
-        map.colorSpace = THREE.SRGBColorSpace;
-        // Drawn after the world and over its own avatar, but never through
-        // a wall: the depth test stays on.
-        return new THREE.SpriteMaterial({
-            map,
-            transparent: true,
-            depthWrite: false,
-        });
-    };
-    const label = new THREE.Sprite();
-    label.renderOrder = 10;
-    const icon = new THREE.Sprite(material(talkingIcon(make)));
-    icon.renderOrder = 11;
-    icon.visible = false;
-    object.add(label, icon);
+    const { wave, advance } = voiceWave();
+    let label: THREE.Sprite | undefined;
+    let paint: ((state: NameTagWave) => void) | undefined;
+    if (options.nameTagMode !== "custom") {
+        label = new THREE.Sprite(
+            new THREE.SpriteMaterial({ transparent: true, depthWrite: false })
+        );
+        label.renderOrder = 10;
+        object.add(label);
+    }
     let current = "",
-        talking = false,
-        pulse = 0;
-    // Above the plate, so it reads the same from every side.
-    icon.position.y = PLATE_HEIGHT * 1.15;
+        talking = false;
     const tag: NameTag = {
         object,
+        wave,
         get name() {
             return current;
         },
@@ -103,33 +174,22 @@ export function createNameTag(
             const text = String(next || "Visitor").slice(0, 24);
             if (text === current) return;
             current = text;
-            const { canvas, aspect } = plate(text, make);
-            label.material.map?.dispose();
-            label.material.dispose();
-            label.material = material(canvas);
-            label.scale.set(PLATE_HEIGHT * aspect, PLATE_HEIGHT, 1);
+            if (!label) return;
+            paint = plate(text, options.canvas ?? domCanvas, label);
+            if (wave.width) paint(wave);
         },
         setTalking(next) {
             talking = Boolean(next);
-            icon.visible = talking;
-            if (!talking) pulse = 0;
         },
         update(seconds) {
-            if (!talking) return;
-            pulse += seconds * 9;
-            icon.scale.setScalar(
-                PLATE_HEIGHT * (0.95 + 0.14 * Math.sin(pulse))
-            );
+            if (advance(talking, seconds)) paint?.(wave);
         },
         dispose() {
-            for (const sprite of [label, icon]) {
-                sprite.material.map?.dispose();
-                sprite.material.dispose();
-            }
+            label?.material.map?.dispose();
+            label?.material.dispose();
             object.parent?.remove(object);
         },
     };
-    icon.scale.setScalar(PLATE_HEIGHT);
     tag.setName(name);
     return tag;
 }

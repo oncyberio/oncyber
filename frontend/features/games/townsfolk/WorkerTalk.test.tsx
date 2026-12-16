@@ -134,3 +134,76 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
         delete (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
     }
 });
+
+test("the entire in-world pill opens chat, even with dictation available", () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const showChat = jest.fn();
+    const previous = Object.getOwnPropertyDescriptor(
+        window,
+        "SpeechRecognition"
+    );
+    Object.defineProperty(window, "SpeechRecognition", {
+        configurable: true,
+        value: class {},
+    });
+    function Page() {
+        return useWorkerTalk({
+            active: true,
+            blocked: false,
+            conversation: {
+                sessionId: "me",
+                status: "connected",
+                players: [],
+                messages: [],
+                sendMessage: jest.fn(),
+            },
+            showChat,
+            speaking: jest.fn(),
+            roomMic: false,
+            chatOpen: false,
+            fromGame: (e) => e.source === window,
+            post: jest.fn(),
+        }).node;
+    }
+    function offer(talkWidth?: number) {
+        act(() => {
+            window.dispatchEvent(
+                new MessageEvent("message", {
+                    source: window,
+                    data: {
+                        type: "oncyber:game:character-near",
+                        cast: "luna-gate",
+                        x: 0.5,
+                        y: 0.25,
+                        inWorldTag: true,
+                        talkWidth,
+                    },
+                })
+            );
+        });
+    }
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+        act(() => root.render(<Page />));
+        offer();
+        const anchor = container.querySelector<HTMLElement>("[data-worker]");
+        expect(anchor.querySelectorAll("button")).toHaveLength(1);
+        const talk = anchor.querySelector("button");
+        expect(talk.getAttribute("aria-keyshortcuts")).toBe("T");
+        expect(anchor.style.getPropertyValue("--talk-width")).toBe("5.5em");
+        offer(7.25);
+        expect(anchor.style.getPropertyValue("--talk-width")).toBe("7.25em");
+        offer(10000);
+        expect(anchor.style.getPropertyValue("--talk-width")).toBe("14em");
+        expect(anchor.querySelectorAll("button")).toHaveLength(1);
+        act(() => talk.click());
+        expect(showChat).toHaveBeenCalledTimes(1);
+    } finally {
+        act(() => root.unmount());
+        if (previous)
+            Object.defineProperty(window, "SpeechRecognition", previous);
+        else Reflect.deleteProperty(window, "SpeechRecognition");
+        delete (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+    }
+});
