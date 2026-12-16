@@ -34,6 +34,12 @@ npm install --save-dev playwright   # `npx playwright install chromium` only if 
 
 (`PW_CHANNEL=chrome` checks in an installed Chrome instead.)
 
+## Multiplayer
+
+Run `npx oncyber docs multiplayer` in a project with this SDK. Both starters
+pace avatar movement. The guide covers public rooms, party ownership,
+late joins, optional server physics and a two-client test plan.
+
 ## The loop
 
 Run it as `npx oncyber <command>` in the game's folder. Games are published

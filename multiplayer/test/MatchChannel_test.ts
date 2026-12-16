@@ -44,7 +44,11 @@ const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 describe("party roster rules", () => {
     it("reserves faster movement for small active game rooms", () => {
         for (const label of [PARTY, "oncyber-luna-luna-1987-social-v1"]) {
-            assert.deepStrictEqual([0, 1, 2, 8, 9, 30].map(n => roomPatchHz(label, n)), [5, 5, 15, 15, 5, 5]);
+            assert.deepStrictEqual([0, 1, 2, 8, 9, 10, 11, 12, 13, 30, 500].map(n => roomPatchHz(label, n)), [5, 5, 15, 15, 11, 9, 7, 6, 5, 5, 5]);
+            for (let n = 2; n <= 500; n++) {
+                const hz = roomPatchHz(label, n);
+                if (hz > 5) assert.ok(n * n * hz <= 960);
+            }
         }
         for (const label of ["space1", "x-oncyber-garden-social-v1", undefined]) assert.strictEqual(roomPatchHz(label, 3), 5);
     });
@@ -364,9 +368,13 @@ describe("party room: roster and match channel", () => {
         await tick(1200);
         assert.strictEqual(room.patchRate, 1000 / 15);
         const received = new Set<number>();
+        const stamps = new Set<number>();
         b.onStateChange((state: any) => {
-            const x = state.players.get(a.sessionId)?.positionX;
-            if (x > 0) received.add(x);
+            const player = state.players.get(a.sessionId);
+            if (player?.positionX > 0) {
+                received.add(player.positionX);
+                stamps.add(player.moveMs);
+            }
         });
         for (let i = 1; i <= 20; ++i) {
             a.send("move", [i, 0, 0, 0, 1, true]);
@@ -374,6 +382,15 @@ describe("party room: roster and match channel", () => {
         }
         await tick(120);
         assert.ok(received.size >= 10 && received.has(20), JSON.stringify([...received]));
+        assert.strictEqual(stamps.size, received.size);
+        const player = () => (b.state as any).players.get(a.sessionId);
+        const stamp = player().moveMs;
+        assert.ok(Number.isInteger(stamp) && stamp >= 0 && stamp <= 65535);
+        a.send("move", [20, 0, 0, 0, 1, true, stamp + 100]);
+        a.send("move", [99, 0, 0, 0, 32, true]);
+        await tick(150);
+        assert.strictEqual(player().positionX, 20);
+        assert.strictEqual(player().moveMs, stamp);
         await b.leave();
         await tick(1200);
         assert.strictEqual(room.patchRate, 200);

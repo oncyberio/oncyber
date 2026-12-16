@@ -13,7 +13,7 @@ import { ChatEventHandlers } from "./events/ChatEventsHandler";
 
 import { MatchChannel } from "./events/MatchChannelHandler";
 
-import { MATCH_ROSTER_MAX, isPartyRoom, roomPatchHz } from "./match/limits";
+import { MATCH_ROSTER_MAX, isGameRoom, isPartyRoom, roomPatchHz } from "./match/limits";
 
 import { PlayersCount } from "../../shared/events/PlayersCount";
 
@@ -82,7 +82,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         const cyberState = new CyberState();
 
         // message listeners and handlers
-        PlayersEventHandlers(this);
+        PlayersEventHandlers(this, isGameRoom(options?.label));
 
         ChatEventHandlers(this);
 

@@ -56,4 +56,5 @@ test("the package can be made: every file the check tool loads comes along", (t)
     );
     for (const part of ["games/runtime", "scripts/games", "docs/games"])
         assert.ok(existsSync(join(out, part)), part);
+    assert.ok(existsSync(join(out, "docs/games/multiplayer.md")));
 });

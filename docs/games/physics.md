@@ -153,52 +153,70 @@ sync.instances(handles, crates); // instance i follows handles[i]
 
 The kit writes each instance's matrix itself and imports no three.js.
 
-## A game in a party: the server steps it
+## Party physics
 
-In a party's room the multiplayer server can be the authority: the host
-sends the scene, the room steps it with the same engine and the same
-`world.ts`, and every member's frame follows the room's state. Nobody's
-browser decides where the ball went, so nobody's slow machine or edited
-page can.
+Use this when colliding bodies affect the outcome. For a scripted ride,
+a shared phase can suffice. See [multiplayer.md](multiplayer.md) for the
+choice of room. The standard social room shares avatars. The **party**
+room can step the scene and accept player inputs.
+
+Initialize `tumble` as above. Keep the starter's existing party link.
+Register the follower during preparation. It asks the page for a current
+scene in case the game finished loading after the room joined.
 
 ```js
-import { connectServerPhysics } from "@oncyber/kit-physics/link";
-import {
-    createPhysicsWorld,
-    buildScene,
-    followServer,
-} from "@oncyber/kit-physics";
+import { connectServerPhysics, followPartyPhysics } from "@oncyber/kit-physics";
 
 const server = connectServerPhysics();
-let physics = null;
-let follow = null;
-
-link.on("host", ({ self }) => self && server.scene(SCENE)); // the host sends it
-server.on((message) => {
-    if (message.op === "scene") {
-        physics?.dispose();
-        physics = createPhysicsWorld(tumble);
-        buildScene(physics, message.scene); // the same handles as the room's
-        follow = followServer(physics);
-        follow.apply(message); // where it is now: a late arrival starts here
-    } else if (message.op === "state") follow?.apply(message);
-    else if (message.op === "refused") console.warn(message.why);
+const copy = followPartyPhysics(tumble, server, {
+    contacts(hits, tick) {
+        // Play effects for this accepted tick. Only the match authority
+        // resolves points and shares the resulting score snapshot.
+    },
+    onError(why) { console.warn(why); }, // offer retry or solo on refusal
 });
 
-// A player's action:
-server.push("ball", [0, 6, 3]);
-server.move("paddle", [x, 0.5, z]);
+function startRound(scene) {
+    // Call once from an explicit round start. Changing host during a
+    // round must never replace a running scene.
+    const r = bridge.link.roster;
+    if (r.online && r.self && r.self === r.host) server.scene(scene);
+}
 
-// update(seconds): step the copy between the room's states, then draw.
-physics?.advance(seconds);
+function hitBall() {
+    const r = bridge.link.roster;
+    const me = r.members.find((m) => m.id === r.self);
+    if (copy.world && r.online && me?.state === "here" && me.seat === "player")
+        server.push("ball", [0, 6, 3]);
+}
+
+function update(seconds) {
+    const world = copy.world;
+    if (!world) return; // still loading, offline, stopped or refused
+    world.advance(seconds);
+    // Draw from world. Rebind meshes when the world instance changes.
+}
+
+function dispose() {
+    copy.dispose();
+    server.dispose();
+}
 ```
 
--   Messages: the game sends `physics` (`{ op: "scene", scene }`,
-    `{ op: "push", id, impulse, at? }`, `{ op: "move", id, position,
-rotation? }`, `{ op: "stop" }`); the page passes back `physics-state`
-    (`{ message }`: the room's `scene`, `state`, `stop` or `refused`).
+-   The host calls `server.stop()` to end the whole scene. Leaving one
+    frame only releases its copy. A spectator can follow the same copy.
+-   `server.available` only tells you the game runs in a frame. Gate on a
+    live roster and wait for the scene. Offer an explicit solo fallback
+    when the room is offline, refuses physics or never answers. Keep solo
+    outcomes separate from the shared score.
+-   The game sends `physics` operations `scene`, `push`, `move` and `stop`.
+    The page answers `sync` locally with the latest scene and bodies, with
+    no past contacts. Older pages may ignore this request. Register early.
+    The room replies through `physics-state` with `scene`, `state`, `stop`
+    or `refused`. A new host takes over game decisions while the server
+    continues stepping the active world.
 -   **The room steps at 60 Hz and sends the moving bodies' state 20 times
-    a second**, as float32 bytes in handle order, with the contacts it
+    a second** under normal load, as float32 bytes in handle order, with the contacts it
     heard (`[idA, idB, speed]`). A quiet world says where it is once a
     second.
 -   **Your copy steps between states.** `followServer(physics).apply`
@@ -213,8 +231,11 @@ rotation? }`, `{ op: "stop" }`); the page passes back `physics-state`
     `checkScene`): 400 bodies, 20,000 mesh triangles, sizes and places
     within 2 km, a scene at most 512 KB of JSON. A scene over them is
     refused with the reasons.
--   **Outside a party** `server.available` is true but nothing answers.
-    Step the same scene yourself, as above: the kit works the same alone.
+-   **Capacity.** The default process budget is three active worlds.
+    The service can set a different limit or disable server physics. A
+    scene start or stop shares a budget of one every two seconds with a
+    burst of two. Release a finished scene. A disabled or busy room can
+    refuse a start. Show the fallback instead of retrying every frame.
 
 ## Determinism, and what breaks it
 

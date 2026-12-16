@@ -170,6 +170,10 @@ then builds the same bracket without sending it.
 
 ### The match channel
 
+See [multiplayer.md](multiplayer.md) for request IDs, recovery snapshots
+and the distinction between social presence and party play. An event can
+be lost on disconnect or overflow. Always include the result in state.
+
 About thirty packets a second per member, relayed by the party's room to
 the other members (or to one, with `to`). The server enforces, per sender:
 32 packets a second with a burst of 16, and 1200 characters of JSON a
@@ -177,7 +181,7 @@ packet. What exceeds that is dropped and you are told (`match-limit`).
 
 ```js
 link.channel.state(snapshot); // newest wins: a late snapshot is dropped
-link.channel.event({ t: "hit" }); // each one arrives, in order
+link.channel.event({ t: "hit" }); // ordered, subject to the queue and room limits
 link.channel.pump(); // once per frame; sends at the channel's pace
 link.on("match", ({ from, kind, data }) => { ... });
 ```

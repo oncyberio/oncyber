@@ -3,6 +3,7 @@ import { Schema, Context, type, MapSchema } from "@colyseus/schema";
 import fetch from "node-fetch";
 
 import { Client } from "colyseus";
+import { performance } from "perf_hooks";
 
 import { LOGS } from "../../../utils/Logs";
 import { checkIsMod } from "../../../utils/isMod";
@@ -41,6 +42,10 @@ export class Player extends Schema {
     @type("boolean") floor: boolean = true;
 
     @type("string") VRM: string = "";
+
+    // Append only. Game rooms report the low 16 bits of server receipt
+    // time in ms. Only deltas between recent moves matter to playback.
+    @type("uint16") moveMs?: number;
 
     private proxy: Player;
 
@@ -158,8 +163,18 @@ export class Player extends Schema {
         this.proxy.scale = message;
     };
 
-    _onMoveMessage = (message: Array<any>) => {
+    _onMoveMessage = (message: Array<any>, game = false) => {
+        if (!Array.isArray(message)) return;
         const [x, y, z, rotY, animation, floor] = message;
+
+        if (game) {
+            if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(rotY) || !Number.isInteger(animation) || animation < 0 || animation > 31) return;
+            // A repeated pose must not dirty the schema. Ignore any clock
+            // supplied by the sender, even when packets arrive in a burst.
+            if (x !== this.positionX || y !== this.positionY || z !== this.positionZ || rotY !== this.rotation || animation !== this.animation) {
+                this.proxy.moveMs = Math.floor(performance.now()) & 0xffff;
+            }
+        }
 
         this.proxy.positionX = x;
 

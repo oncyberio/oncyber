@@ -53,6 +53,21 @@ it("tells the room when the visitor changes avatar", () => {
     expect(room.send).toHaveBeenCalledTimes(1);
 });
 
+it("coalesces identical moves and passes only valid room timing to games", () => {
+    const peer = { animation: 2, moveMs: 65535 };
+    const { game, room } = connected({ visitor: peer });
+    const move = { x: 1, y: 0, z: 2, h: 0, a: 2 };
+    game.setPose(move);
+    game.setPose({ ...move });
+    game.setPose({ ...move, a: 0 });
+    expect(room.send).toHaveBeenCalledTimes(2);
+    expect(game.samplePeers()[0]).toMatchObject({ moveMs: 65535, fresh: true });
+    peer.moveMs = 0;
+    expect(game.samplePeers()[0]).toMatchObject({ moveMs: 0, fresh: false });
+    peer.moveMs = 65536;
+    expect(game.samplePeers()[0]).not.toHaveProperty("moveMs");
+});
+
 it("samples everyone else, marking only changed poses fresh", () => {
     const peer = {
         positionX: 10,
@@ -195,6 +210,31 @@ describe("the page's chat and voice", () => {
 });
 
 describe("nearest", () => {
+    it("keeps nearby models stable without losing the wider game or chat roster", () => {
+        const players = Object.fromEntries(
+            Array.from({ length: 500 }, (_, i) => [
+                "A" + (500 - i),
+                { positionX: 500 - i, animation: 1 },
+            ])
+        );
+        const { game, room } = connected(players);
+        (game as any).peerLimit = 64;
+        const models = () => {
+            const list = game.samplePeers();
+            expect(list).toHaveLength(64);
+            return list.slice(0, 32).map((p) => p.id);
+        };
+        expect(models()).toContain("A32");
+        expect(game.arrived).toHaveLength(500);
+        expect(game.state.contacts).toHaveLength(500);
+        players.A33.positionX = 31.9;
+        expect(models()).not.toContain("A33");
+        players.A33.positionX = 31;
+        expect(models()).toContain("A33");
+        room.state.players = new Map([...room.state.players].slice(-40));
+        expect(game.samplePeers()[0].id).toBe("A1");
+        expect(game.state.contacts).toHaveLength(40);
+    });
     const peers = ["a", "b", "c", "d"].map((id) => ({ id }));
     const distances = new Map([
         ["a", 30],

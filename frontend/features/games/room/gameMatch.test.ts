@@ -210,3 +210,45 @@ it("keeps only what the room reads from a physics message", () => {
         })
     ).toBe(null);
 });
+
+it("catches a late frame up to the latest bodies without replaying contacts or resetting a match", () => {
+    const { match, posted, advance } = bridge();
+    const room = fakeRoom();
+    match.attach(room);
+    const receive = room.handlers.get("game-physics-state")!;
+    const opening = {
+        op: "scene",
+        version: 7,
+        scene: { bodies: [] },
+        tick: 2,
+        state: [2],
+        handles: [0],
+    };
+    receive(opening);
+    receive({
+        op: "state",
+        version: 7,
+        tick: 8,
+        state: [8],
+        handles: [0],
+        contacts: [["ball", "floor", 4]],
+    });
+    receive({ op: "state", version: 6, tick: 10, state: [10], handles: [0] });
+    expect(match.physics({ op: "sync" })).toBe(true);
+    expect(posted.at(-1)).toEqual([
+        "physics-state",
+        { message: { ...opening, tick: 8, state: [8], contacts: [] } },
+    ]);
+    expect(opening.tick).toBe(2);
+    expect(room.sent).toEqual([]);
+    expect(match.physics({ op: "sync" })).toBe(false);
+    advance(550);
+    receive({ op: "stop", version: 8 });
+    expect(match.physics({ op: "sync" })).toBe(false);
+    receive(opening);
+    match.attach(null);
+    expect(posted.at(-1)?.[1].message.op).toBe("stop");
+    match.attach(fakeRoom());
+    receive(opening);
+    expect(match.physics({ op: "sync" })).toBe(false);
+});

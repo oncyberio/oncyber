@@ -228,6 +228,24 @@ test("kit: the visitor and another player are drawn as their avatars", async () 
     assert.equal(p2.tag.name, "Player 2");
     assert.ok(Math.abs(p2.avatar.root.position.x - 1.5) < 1e-6);
     const p3 = kit.others.get("p3");
+    assert.equal(
+        p3.avatar.playing,
+        "IDLE",
+        "a single old pose must not walk in place"
+    );
+    for (let i = 1; i <= 12; i++) {
+        kit.setPeers([
+            { id: "p2", name: "Player 2", vrm: "/p2.vrm", x: 1.5 },
+            {
+                id: "p3",
+                name: "Player 3",
+                vrm: "/broken.vrm",
+                x: -1.5 + i * 0.16,
+                a: 1,
+            },
+        ]);
+        for (let j = 0; j < 3; j++) frame();
+    }
     assert.equal(p3.avatar.playing, "WALK");
     assert.equal(p3.avatar.root.getObjectByName("stand-in")?.visible, true);
     assert.equal(p3.tag.name, "Player 3");
@@ -838,4 +856,55 @@ test("an older model cannot replace a more recent choice while fitting", async (
     await idle();
     assert.equal(body.vrm?.scene.name, "/last.vrm");
     kit.dispose();
+});
+
+test("two avatar kits keep a loaded VRM facing the displayed stride and stop on silence", async () => {
+    const sender = kitFor().kit;
+    const { kit, frame } = kitFor({ heading: Math.PI });
+    const send = (x, h, ms) => {
+        sender.self.motion = { speed: 3.2 };
+        kit.setPeers([
+            {
+                id: "v",
+                vrm: "/v.vrm",
+                ...sender.pose({ x, y: 0, z: 0 }, h),
+                moveMs: ms & 65535,
+            },
+        ]);
+    };
+    send(0, -Math.PI / 2, 65000);
+    await idle();
+    const peer = kit.others.get("v").avatar;
+    assert.equal(peer.kind, "vrm");
+    const forward = new THREE.Vector3();
+    let x = 0,
+        steps = 0;
+    for (let f = 1; f <= 160; f++) {
+        if (f <= 120 && f % 6 === 0)
+            send(
+                (3.2 * Math.min(f, 120 - f)) / 30,
+                f <= 66 ? -Math.PI / 2 : Math.PI / 2,
+                65000 + (f / 6) * 200
+            );
+        frame();
+        const dx = peer.root.position.x - x;
+        x = peer.root.position.x;
+        if (
+            f > 12 &&
+            f < 120 &&
+            Math.abs(dx) > 0.005 &&
+            peer.motion.speed > 0
+        ) {
+            assert.ok(dx * peer.root.getWorldDirection(forward).x >= -0.001);
+            steps++;
+        }
+    }
+    assert.ok(steps > 90);
+    assert.equal(peer.motion.speed, 0);
+    assert.match(peer.playing, /^IDLE/);
+    assert.equal(x, 0);
+    kit.setPeers([]);
+    assert.equal(kit.others.size, 0);
+    kit.dispose();
+    sender.dispose();
 });

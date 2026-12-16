@@ -123,18 +123,114 @@ function fakeRoom(options: { cpu?: () => number; isHost?: boolean } = {}) {
     const client: any = { sessionId: "s1", send: (type: string, m: any) => sent.push(m) };
     let beat: () => void = () => {};
     const room = { clients: [client], clock: { setInterval: (fn: () => void) => ((beat = fn), { clear: () => (beat = () => {}) }) } };
-    const isHost = options.isHost ?? true;
-    const physics = new ServerPhysics(room, { isHost: () => isHost, isPlayer: () => true }, () => clock.now, options.cpu);
+    const seats = { isHost: () => options.isHost ?? true, isPlayer: () => true };
+    const physics = new ServerPhysics(room, seats, () => clock.now, options.cpu);
     const frames = (n: number) => {
         for (let i = 0; i < n; i++) {
             clock.now += 1000 / 60;
             beat();
         }
     };
-    return { physics, client, sent, clock, frames };
+    return { physics, client, sent, clock, frames, room, seats };
 }
 
 const BALL = { bodies: [{ id: "ball", shape: "sphere", radius: 0.5 }] };
+
+describe("party physics snapshots and scene changes", () => {
+    it("shares the opening snapshot and preserves unsent collisions across a late join", async () => {
+        const { physics, client, room, sent, frames } = fakeRoom();
+        const other: any[] = [];
+        room.clients.push({ sessionId: "s2", send: (_: string, m: any) => other.push(m) });
+        try {
+            await physics.receive(client, {
+                op: "scene",
+                scene: {
+                    bodies: [
+                        { id: "floor", shape: "box", motion: "static", size: [10, 1, 10], position: [0, -0.5, 0] },
+                        { id: "ball", shape: "sphere", radius: 0.5, position: [0, 0.48, 0], velocity: [0, -1, 0] },
+                    ],
+                },
+            });
+            assert.strictEqual(sent[0].op, "scene");
+            assert.strictEqual(other[0], sent[0], "one snapshot for the room");
+            let hits = 0;
+            physics.world.onContact(() => hits++);
+            frames(1);
+            assert.strictEqual(hits, 1, "contact before the first broadcast");
+            const late: any[] = [];
+            physics.join({ sessionId: "s3", send: (_: string, m: any) => late.push(m) } as any);
+            assert.strictEqual(late[0].tick, 1);
+            assert.deepStrictEqual(late[0].contacts, []);
+            frames(5);
+            for (const list of [sent, other]) {
+                assert.deepStrictEqual(list[1].contacts[0].slice(0, 2).sort(), ["ball", "floor"]);
+                assert.strictEqual(list[1].contacts.length, 1);
+                assert.deepStrictEqual(list[2].contacts, []);
+            }
+        } finally {
+            physics.dispose();
+        }
+    });
+
+    it("keeps the current scene and version when its host loses authority during replacement", async () => {
+        const { physics, client, seats, sent, frames } = fakeRoom();
+        try {
+            await physics.receive(client, { op: "scene", scene: BALL });
+            const original = physics.world;
+            const pending = physics.receive(client, { op: "scene", scene: PILE });
+            frames(3);
+            seats.isHost = () => false;
+            await pending;
+            assert.strictEqual(physics.world, original);
+            assert.strictEqual(sent[1].op, "state");
+            assert.strictEqual(sent[1].version, sent[0].version);
+            assert.strictEqual(physics.version, sent[0].version);
+        } finally {
+            physics.dispose();
+        }
+    });
+
+    it("ignores superseded scenes and cancels pending starts on departure, stop or disposal", async () => {
+        for (const action of ["replace", "leave", "stop", "dispose"]) {
+            const { physics, client, sent } = fakeRoom();
+            try {
+                const pending = physics.receive(client, { op: "scene", scene: PILE });
+                if (action === "replace") await physics.receive(client, { op: "scene", scene: BALL });
+                if (action === "leave") physics.leave(client);
+                if (action === "stop") await physics.receive(client, { op: "stop" });
+                if (action === "dispose") physics.dispose();
+                await pending;
+                assert.deepStrictEqual(sent.map((m) => m.op), action === "replace" ? ["scene"] : action === "stop" ? ["stop"] : [], action);
+                assert.deepStrictEqual(physics.scene, action === "replace" ? BALL : null);
+            } finally {
+                physics.dispose();
+            }
+        }
+    });
+
+    it("keeps stepping the old world and version when a replacement fails to build", async () => {
+        const { physics, client, sent, frames } = fakeRoom();
+        const live = physicsWorldsLive();
+        const real = worldModule.buildScene;
+        try {
+            await physics.receive(client, { op: "scene", scene: BALL });
+            frames(3);
+            (worldModule as any).buildScene = () => {
+                throw new Error("failed replacement");
+            };
+            await physics.receive(client, { op: "scene", scene: PILE });
+            frames(3);
+            assert.deepStrictEqual(sent.map((m) => m.op), ["scene", "state", "refused", "state"]);
+            assert.strictEqual(sent[3].version, sent[0].version);
+            assert.strictEqual(sent[3].tick, 6);
+            assert.strictEqual(physicsWorldsLive(), live + 1);
+        } finally {
+            (worldModule as any).buildScene = real;
+            physics.dispose();
+        }
+        assert.strictEqual(physicsWorldsLive(), live);
+    });
+});
 
 function withMaxWorlds(value: string | undefined, run: () => Promise<void>) {
     return async () => {

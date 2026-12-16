@@ -24,7 +24,12 @@ export {
     type WorldOptions,
 } from "./world.ts";
 export { compose, createBodySync } from "./three.ts";
-export { followServer, readState, type ServerState } from "./follow.ts";
+export {
+    followServer,
+    followPartyPhysics,
+    readState,
+    type ServerState,
+} from "./follow.ts";
 export {
     connectServerPhysics,
     type ServerPhysicsLink,

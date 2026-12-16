@@ -18,8 +18,13 @@ export const MATCH_AWAY_MS = 20_000;
 /** Party rooms are the only rooms with a roster and a match channel. */
 export const isPartyRoom = (label: unknown) => typeof label === "string" && /^oncyber-[a-z0-9][a-z0-9-]{0,62}-party-[A-Za-z0-9_-]{16,80}$/.test(label);
 
-/** Bound the cost of all-to-all patches. Regular spaces keep their existing cadence. */
+export const isGameRoom = (label: unknown) => isPartyRoom(label) || (typeof label === "string" && /^oncyber-[a-z0-9][a-z0-9-]{0,62}-social-v1$/.test(label));
+
+/** Taper the boost instead of tripling the interval at the ninth visitor.
+ * Budget as if everyone moves every patch and everyone sees everyone.
+ * This is a cap on boosted pose deliveries, not a bandwidth guarantee. */
 export function roomPatchHz(label: unknown, occupants: number) {
-    if (occupants < 2 || occupants > MATCH_PLAYER_SEATS || typeof label !== "string") return 5;
-    return isPartyRoom(label) || /^oncyber-[a-z0-9][a-z0-9-]{0,62}-social-v1$/.test(label) ? 15 : 5;
+    if (occupants < 2 || !isGameRoom(label)) return 5;
+    const budget = 15 * 8 * 8;
+    return Math.max(5, Math.min(15, Math.floor(budget / (occupants * occupants))));
 }

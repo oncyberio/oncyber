@@ -225,6 +225,15 @@ listed kind its file no longer handles.
 | game | `pose`, `net`              | The visitor's pose, a packet for the room.                                                              |
 | both | `exit`, `error`, `dispose` | Back to the lobby, failed to load, the visit is over.                                                   |
 
+### Movement timing
+
+The pose stays `{ x, y, z, h, a }`. A peer can also carry `moveMs`, the
+low 16 bits of the game server's monotonic receipt clock. Only compare
+short consecutive intervals with `(next - previous) & 65535`. The stamp
+can repeat and wrap. It conveys neither identity nor wall time. Older
+rooms omit it. Keep it when passing peers to the [avatar kit](avatar-kit.md).
+See [multiplayer.md](multiplayer.md) for room choice and testing.
+
 ### Public release assets
 
 The optional `release-asset` request lets opaque game frames reuse the page’s

@@ -33,6 +33,10 @@ interface of its own) and `npx oncyber docs shapes` (shaping the world in
 code, and looking at each thing as you do). `npx oncyber docs --list` names
 every page.
 
+Read `npx oncyber docs multiplayer` for guest movement, party authority,
+recovering a match and the cases that need server physics. Test a late
+join and a disconnect from two independent clients.
+
 ## Where to change things
 
 | File            | What                                                                     |

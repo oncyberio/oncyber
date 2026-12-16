@@ -344,3 +344,103 @@ test("the link speaks the games contract's prefix", async () => {
     const link = await import("../src/link.ts");
     assert.equal(link.GAME_MESSAGE_PREFIX, GAME_MESSAGE_PREFIX);
 });
+
+test("party followers catch up, ignore stale events, and release on stop or disposal", async () => {
+    const { followPartyPhysics } = await import("../src/index.ts");
+    const server = pile();
+    const packet = (op, version) => ({
+        op,
+        version,
+        ...server.snapshot(),
+        scene: PILE,
+        contacts: [["ball", "floor", 1]],
+    });
+    const listeners = new Set();
+    const receive = (m) => {
+        for (const f of listeners) f(m);
+    };
+    const link = {
+        on(f) {
+            listeners.add(f);
+            return () => listeners.delete(f);
+        },
+        sync() {
+            receive(packet("scene", 1));
+        },
+    };
+    const contacts = [],
+        errors = [];
+    const start = () =>
+        followPartyPhysics(tumble, link, {
+            contacts: (hits, tick) => {
+                assert.deepEqual(hits, [["ball", "floor", 1]]);
+                contacts.push(tick);
+            },
+            onError: (why) => errors.push(why),
+        });
+    const a = start();
+    for (let i = 0; i < 30; i++) server.step();
+    const b = start();
+    try {
+        assert.equal(b.serverTick, 30);
+        assert.equal(a.serverTick, 30);
+        assert.deepEqual(contacts, []);
+        for (let i = 0; i < 3; i++) server.step();
+        const next = packet("state", 1);
+        next.contacts.push([1, 2, 3], ["ball", "floor", NaN]);
+        receive(next);
+        receive(next);
+        assert.deepEqual(contacts, [33, 33]);
+        assert.deepEqual(
+            a.world.position(a.world.find("ball")),
+            b.world.position(b.world.find("ball"))
+        );
+        const copy = a.world;
+        receive({ op: "refused", why: "busy" });
+        assert.equal(a.world, copy);
+        assert.deepEqual(errors, ["busy", "busy"]);
+        receive(packet("scene", 2));
+        assert.notEqual(a.world, copy);
+        receive({ ...next, tick: 60 });
+        receive({ ...next, op: "other", version: 2, tick: 61 });
+        receive({ op: "stop", version: 1 });
+        assert.equal(a.serverTick, 33);
+        receive({ op: "stop", version: 3 });
+        assert.equal(a.world, null);
+        assert.equal(b.world, null);
+        receive(next);
+        assert.equal(a.serverTick, -1);
+    } finally {
+        a.dispose();
+        b.dispose();
+        server.dispose();
+    }
+    assert.equal(listeners.size, 0);
+});
+
+test("malformed body bytes or handles cannot advance the last good tick", () => {
+    const world = pile();
+    try {
+        const follow = followServer(world);
+        const snapshot = { ...world.snapshot(), tick: 1 };
+        for (const state of [
+            new Uint8Array(3),
+            new ArrayBuffer(5),
+            Array(snapshot.state.length).fill(Infinity),
+        ]) {
+            assert.equal(follow.apply({ ...snapshot, state }), false);
+        }
+        assert.equal(
+            follow.apply({
+                ...snapshot,
+                handles: [-1],
+                state: new Float32Array(BODY_FLOATS),
+            }),
+            false
+        );
+        assert.equal(follow.serverTick, -1);
+        assert.equal(follow.apply(snapshot), true);
+    } finally {
+        world.dispose();
+    }
+});

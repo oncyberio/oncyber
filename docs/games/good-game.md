@@ -147,6 +147,13 @@ avatar, sound, lobby and fullscreen buttons.
 
 ### 3. Respect the party
 
+Use the [multiplayer guide](multiplayer.md) to choose who controls each
+shared action. Keep the starter's paced movement. Give seats and scores
+one authority and make a late join recover the current state. For shared
+rigid bodies in a party, use the room's physics scene and keep it running
+on a host change. Verify turns, a contested action and rejoin with two
+independent clients. Record a simulated party check separately.
+
 People travel in groups of one to eight. Say what you offer each size, and
 what late, dropped and extra players get, in `game.json`
 ([party.md](party.md)):

@@ -34,6 +34,8 @@ export type GamePeer = GamePose & {
     vrm: string;
     /** True when the room reported a new pose since the previous sample. */
     fresh: boolean;
+    /** Wrapping server receipt time, absent on older rooms. */
+    moveMs?: number;
     /** Their voice is audible right now (the game's talking indicator). */
     talking: boolean;
 };
@@ -50,20 +52,23 @@ export type GameRoomState = {
 };
 
 /**
- * At most `limit` peers, the nearest first when there are more; the room's
- * order otherwise. `limit` is clamped to 1..MAX_PAGE_PEERS.
+ * The avatar kit renders the first 32 even if a game requests a larger
+ * list. Keep that subset local and give existing models half a metre of
+ * leeway at the cutoff, so passing neighbours don't churn VRMs.
  */
 export function nearest<T extends { id: string }>(
     peers: T[],
     limit: number,
-    distances: Map<string, number>
+    distances: Map<string, number>,
+    visible?: ReadonlySet<string>
 ): T[] {
     const n = Math.max(
         1,
         Math.min(MAX_PAGE_PEERS, Math.floor(limit) || PAGE_PEERS)
     );
-    if (peers.length <= n) return peers;
-    const far = (p: T) => distances.get(p.id) ?? Infinity;
+    if (peers.length <= Math.min(n, PAGE_PEERS)) return peers;
+    const far = (p: T) =>
+        (distances.get(p.id) ?? Infinity) - (visible?.has(p.id) ? 0.5 : 0);
     return peers
         .slice()
         .sort((a, b) => far(a) - far(b))
@@ -134,6 +139,7 @@ export class GameRoom implements SocialRoom {
     }
     private last = new Map<string, string>();
     private distances = new Map<string, number>();
+    private visible = new Set<string>();
     state: GameRoomState = {
         status: "connecting",
         players: 0,
@@ -227,8 +233,7 @@ export class GameRoom implements SocialRoom {
             room.onLeave((code) => {
                 if (this.room === room) this.lost(reconnectAfterLeave(code));
             });
-            if (this.held && this.held.roomId !== room.id)
-                this.cancelResume();
+            if (this.held && this.held.roomId !== room.id) this.cancelResume();
             this.voice = this.voiceIn(room);
             this.attempts = 0;
             this.onRoom?.(room);
@@ -289,6 +294,7 @@ export class GameRoom implements SocialRoom {
         this.last.clear();
         this.arrivals = [];
         this.distances.clear();
+        this.visible.clear();
         this.update({
             players: 0,
             contacts: [],
@@ -348,6 +354,17 @@ export class GameRoom implements SocialRoom {
     }
 
     setPose(pose: GamePose) {
+        const last = this.pose;
+        // The room holds the last pose. connect() resends it unconditionally.
+        if (
+            last &&
+            last.x === pose.x &&
+            last.y === pose.y &&
+            last.z === pose.z &&
+            last.h === pose.h &&
+            last.a === pose.a
+        )
+            return;
         this.pose = pose;
         this.sendPose();
     }
@@ -368,6 +385,7 @@ export class GameRoom implements SocialRoom {
         const players = (room?.state as any)?.players;
         if (!room || !players?.forEach) {
             this.arrivals = [];
+            this.visible.clear();
             return this.arrivals;
         }
         const peers: GamePeer[] = [];
@@ -405,6 +423,11 @@ export class GameRoom implements SocialRoom {
             peers.push({
                 id,
                 ...pose,
+                ...(Number.isInteger(player.moveMs) &&
+                player.moveMs >= 0 &&
+                player.moveMs <= 65535
+                    ? { moveMs: player.moveMs }
+                    : {}),
                 name: decode(player.username) || "Visitor",
                 pfp: typeof player.avatar === "string" ? player.avatar : "",
                 vrm: typeof player.VRM === "string" ? player.VRM : "",
@@ -440,11 +463,16 @@ export class GameRoom implements SocialRoom {
         this.voice?.updateVolumes();
         // Keep party membership independent of a game's first frame.
         this.arrivals = peers;
-        return nearest(
+        const nearby = nearest(
             unplaced ? peers.filter((p) => seen.has(p.id)) : peers,
             this.peerLimit,
-            this.distances
+            this.distances,
+            this.visible
         );
+        this.visible.clear();
+        for (let i = 0; i < nearby.length && i < PAGE_PEERS; i++)
+            this.visible.add(nearby[i].id);
+        return nearby;
     }
 
     // What the page's chat and voice layer needs (SocialRoom).

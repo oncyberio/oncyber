@@ -6,7 +6,8 @@
  * docs/games/physics.md. Import it as `@oncyber/kit-physics/link`.
  *
  *     const server = connectServerPhysics();
- *     if (link.roster.self === link.roster.host) server.scene(SCENE);
+ *     // At an explicit round start, once, by the online host.
+ *     if (link.roster.online && link.roster.self === link.roster.host) server.scene(SCENE);
  *     server.on((message) => {
  *         if (message.op === "scene") copy = startCopy(message.scene);
  *         if (message.op === "state") follow.apply(message);
@@ -18,8 +19,8 @@
  * rotation? } | { op: "stop" }); page to game `physics-state` ({ message }:
  * the room's { op: "scene" | "state" | "stop" | "refused", ... }).
  *
- * Only a party's room steps physics: outside a party, `available` is false
- * and the game steps its own world (the kit works the same alone).
+ * Only a party's room steps physics. available means embedded. Check the
+ * online roster for authority and wait for a scene before sending inputs.
  */
 /**
  * The games contract's prefix (games/runtime/src/contract.ts); a kit
@@ -84,6 +85,10 @@ export function connectServerPhysics(scope: Window = window) {
     return {
         /** False outside a page; the room answers only in a party. */
         available: embedded,
+        /** Ask the page for the current scene after loading. Never starts a round. */
+        sync() {
+            post({ op: "sync" });
+        },
         /** The party's host sets the scene (the kit's SceneSpec); anyone else is refused. */
         scene(scene: unknown) {
             post({ op: "scene", scene });

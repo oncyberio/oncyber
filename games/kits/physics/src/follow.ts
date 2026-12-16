@@ -9,7 +9,16 @@
  * copy that was right is not moved at all; one that went another way (a
  * push it had not heard of) is pulled back to the server's.
  */
-import { BODY_FLOATS, type PhysicsWorld } from "./world.ts";
+import {
+    BODY_FLOATS,
+    buildScene,
+    checkScene,
+    createPhysicsWorld,
+    type PhysicsWorld,
+    type Tumble,
+    type SceneSpec,
+} from "./world.ts";
+import type { ServerPhysicsLink } from "./link.ts";
 
 /** A state as the server sends it ("game-physics-state"). */
 export interface ServerState {
@@ -25,11 +34,22 @@ export interface ServerState {
 export function readState(message: any): ServerState | null {
     if (
         !message ||
-        !Number.isInteger(message.tick) ||
-        !Array.isArray(message.handles)
+        !Number.isSafeInteger(message.tick) ||
+        message.tick < 0 ||
+        !Array.isArray(message.handles) ||
+        !message.handles.every(
+            (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0
+        )
     )
         return null;
     const raw = message.state;
+    const count = message.handles.length * BODY_FLOATS;
+    if (
+        Array.isArray(raw)
+            ? raw.length !== count || !raw.every(Number.isFinite)
+            : raw?.byteLength !== count * Float32Array.BYTES_PER_ELEMENT
+    )
+        return null;
     let state: Float32Array;
     if (raw instanceof Float32Array) state = raw;
     else if (raw instanceof ArrayBuffer) state = new Float32Array(raw.slice(0));
@@ -42,10 +62,16 @@ export function readState(message: any): ServerState | null {
         state = new Float32Array(bytes.slice().buffer);
     } else if (Array.isArray(raw)) state = Float32Array.from(raw);
     else return null;
-    if (state.length !== message.handles.length * BODY_FLOATS) return null;
+    if (!state.every(Number.isFinite)) return null;
     const contacts = Array.isArray(message.contacts)
         ? message.contacts.filter(
-              (c: any) => Array.isArray(c) && c.length === 3
+              (c: any) =>
+                  Array.isArray(c) &&
+                  c.length === 3 &&
+                  typeof c[0] === "string" &&
+                  typeof c[1] === "string" &&
+                  Number.isFinite(c[2]) &&
+                  c[2] >= 0
           )
         : [];
     return { tick: message.tick, handles: message.handles, state, contacts };
@@ -62,15 +88,99 @@ export function followServer(physics: PhysicsWorld) {
             return last;
         },
         /** Puts a server state on the copy. False when it was older than one already put. */
-        apply(message: unknown) {
+        apply(
+            message: unknown,
+            contacts?: (values: ServerState["contacts"], tick: number) => void
+        ) {
             const state = readState(message);
-            if (!state || state.tick <= last) return false;
+            if (
+                !state ||
+                state.tick <= last ||
+                !state.handles.every((h) => physics.has(h))
+            )
+                return false;
             last = state.tick;
             const ahead = physics.tick - state.tick;
             physics.restore(state);
             const replay = Math.max(0, Math.min(MAX_REPLAY, ahead));
             for (let i = 0; i < replay; i++) physics.step();
+            if (state.contacts.length) contacts?.(state.contacts, state.tick);
             return true;
+        },
+    };
+}
+
+/** One local copy for the current party scene. Host migration leaves the
+ * server's world running. Only an explicit new scene replaces this copy. */
+export function followPartyPhysics(
+    tumble: Tumble,
+    link: Pick<ServerPhysicsLink, "on" | "sync">,
+    options: {
+        contacts?(contacts: ServerState["contacts"], tick: number): void;
+        onError?(reason: string): void;
+    } = {}
+) {
+    let current: {
+        world: PhysicsWorld;
+        follow: ReturnType<typeof followServer>;
+        version: number;
+    } | null = null;
+    const release = () => {
+        current?.world.dispose();
+        current = null;
+    };
+    const off = link.on((message) => {
+        if (message.op === "refused") {
+            options.onError?.(message.why ?? "Scene refused");
+            return;
+        }
+        if (message.op === "stop") {
+            if (
+                current &&
+                message.version !== undefined &&
+                message.version < current.version
+            )
+                return;
+            release();
+            if (message.why) options.onError?.(message.why);
+            return;
+        }
+        const version = message.version;
+        if (typeof version !== "number" || !Number.isSafeInteger(version))
+            return;
+        if (message.op === "scene" && current?.version !== version) {
+            if (current && version < current.version) return;
+            const problems = checkScene(message.scene);
+            if (problems.length) return options.onError?.(problems[0]);
+            const world = createPhysicsWorld(tumble);
+            try {
+                buildScene(world, message.scene as SceneSpec);
+                const follow = followServer(world);
+                if (!follow.apply(message))
+                    throw new Error("Invalid initial physics state");
+                release();
+                current = { world, follow, version };
+            } catch (error) {
+                world.dispose();
+                options.onError?.(String(error));
+            }
+        } else if (current && current.version === version) {
+            if (message.op === "state")
+                current.follow.apply(message, options.contacts);
+            else if (message.op === "scene") current.follow.apply(message);
+        }
+    });
+    link.sync();
+    return {
+        get world() {
+            return current?.world ?? null;
+        },
+        get serverTick() {
+            return current?.follow.serverTick ?? -1;
+        },
+        dispose() {
+            off();
+            release();
         },
     };
 }

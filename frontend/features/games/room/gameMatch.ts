@@ -156,6 +156,16 @@ export class MatchBridge {
     private toldAt = 0;
     private physicsTokens = PHYSICS_INPUT_BURST;
     private physicsLast = 0;
+    // The room can join before the game finishes loading its physics engine.
+    // Keep one scene and the newest matching bodies, never a packet queue.
+    private scene: {
+        version: number;
+        scene: unknown;
+        tick: number;
+        handles: unknown;
+        state: unknown;
+    } | null = null;
+    private nextSync = 0;
 
     constructor(
         /**
@@ -168,6 +178,14 @@ export class MatchBridge {
 
     /** Call with the room each time it connects, and null when it drops. */
     attach(room: MatchRoom | null) {
+        if (this.room !== room) {
+            if (this.scene)
+                this.post("physics-state", {
+                    message: { op: "stop", why: "disconnected" },
+                });
+            this.scene = null;
+            this.nextSync = 0;
+        }
         this.room = room;
         if (!room) {
             // The game keeps its last roster, marked offline, so it can
@@ -192,8 +210,21 @@ export class MatchBridge {
                 this.post("match", { from, data });
         });
         room.onMessage("game-physics-state", (message) => {
-            if (this.room === room && typeof message?.op === "string")
-                this.post("physics-state", { message });
+            if (this.room !== room || typeof message?.op !== "string") return;
+            if (message.op === "scene")
+                this.scene = { ...message, contacts: [] };
+            else if (message.op === "stop") this.scene = null;
+            else if (
+                message.op === "state" &&
+                this.scene &&
+                this.scene.version === message.version &&
+                message.tick > this.scene.tick
+            ) {
+                this.scene.tick = message.tick;
+                this.scene.handles = message.handles;
+                this.scene.state = message.state;
+            }
+            this.post("physics-state", { message });
         });
         room.onMessage("game-match-limit", (message) => {
             if (this.room === room)
@@ -229,6 +260,18 @@ export class MatchBridge {
     /** A `physics` message from the game's frame. True when it was sent on. */
     physics(message: unknown) {
         const now = this.now();
+        // Local catch-up only. Never forward a request to rebuild the world.
+        if (
+            message &&
+            typeof message === "object" &&
+            "op" in message &&
+            message.op === "sync"
+        ) {
+            if (!this.room || !this.scene || now < this.nextSync) return false;
+            this.nextSync = now + 500;
+            this.post("physics-state", { message: { ...this.scene } });
+            return true;
+        }
         this.physicsTokens = Math.min(
             PHYSICS_INPUT_BURST,
             this.physicsTokens +
