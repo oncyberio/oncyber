@@ -17,7 +17,12 @@
  * as load timings, and only when an analytics key is configured. They hold
  * no account data and no game content: see docs/games/field-health.md.
  */
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
+import {
+    observeMultiplayer,
+    type MultiplayerWindow,
+} from "./multiplayerWindow";
+import { capturePreviewHealth, previewHealthEnabled } from "./previewHealth";
 import { fromFrame } from "../../frame/frameOrigin";
 import { amplitude_logAnalyticsEvent } from "@utils/analytics";
 import { fetchGameRelease } from "./gameDisabled";
@@ -35,6 +40,7 @@ export type GameHealthEvent = {
     release: string;
     device: VisitorDevice;
 } & (
+    | MultiplayerWindow
     | { kind: "first-frame"; ms: number }
     | { kind: "frames"; medianMs: number; p95Ms: number; frames: number }
     | {
@@ -137,6 +143,11 @@ export function createGameHealth({
     };
 
     return {
+        // Only the page can supply these summaries. Messages from a game's
+        // frame are restricted to the explicitly handled kinds in report().
+        multiplayer(window: MultiplayerWindow) {
+            if (readyAt !== null) emit(window);
+        },
         /** The release id from release.json; "unknown" when it can't be read. */
         setRelease(id: string | null) {
             if (release !== null) return;
@@ -219,12 +230,12 @@ export function createGameHealth({
 }
 
 /**
- * Sends one event the way the rest of the app sends analytics. Nothing
+ * The dev preview has a separate personless game-only path. Nothing
  * leaves the browser when no analytics key is configured. On the
  * development server, where analytics only logs, events go to this
  * machine's /dev/games instead.
  */
-export function sendGameHealth(event: GameHealthEvent) {
+export function sendGameHealth(event: GameHealthEvent, visit?: string) {
     if (process.env.NODE_ENV === "development") {
         void fetch("/api/dev/game-health", {
             method: "POST",
@@ -232,6 +243,10 @@ export function sendGameHealth(event: GameHealthEvent) {
             body: JSON.stringify(event),
             keepalive: true,
         }).catch(() => {});
+        return;
+    }
+    if (previewHealthEnabled()) {
+        capturePreviewHealth(event, visit ?? crypto.randomUUID());
         return;
     }
     if (!process.env.NEXT_PUBLIC_POSTHOG_KEY) return;
@@ -250,17 +265,30 @@ export function useGameHealth(
      * (gameRelease.ts). Without one the frame is the committed build, whose
      * id is in its release.json.
      */
-    hostedRelease?: string | null
+    hostedRelease?: string | null,
+    roomType?: MultiplayerWindow["roomType"]
 ) {
+    const forward = useRef<((data: MultiplayerWindow) => void) | null>(null);
+    const observer = useRef<ReturnType<typeof observeMultiplayer> | null>(null);
     useEffect(() => {
+        let visit: string | undefined;
+        const local = process.env.NODE_ENV === "development";
         const health = createGameHealth({
             game,
-            send: sendGameHealth,
+            send: (event) => {
+                if (previewHealthEnabled()) visit ??= crypto.randomUUID();
+                sendGameHealth(event, visit);
+            },
             // Every development visit, like load timings.
             ...(process.env.NODE_ENV === "development" && {
                 frameSampleRate: 1,
             }),
         });
+        // Select once per game visit, independently of the frame sample.
+        forward.current =
+            local || (previewHealthEnabled() && Math.random() < 0.05)
+                ? health.multiplayer
+                : null;
         let current = true;
         if (hostedRelease) health.setRelease(hostedRelease);
         else
@@ -285,9 +313,26 @@ export function useGameHealth(
         window.addEventListener("message", receive);
         return () => {
             current = false;
+            forward.current = null;
             clearTimeout(timeout);
             window.removeEventListener("message", receive);
             health.dispose();
         };
-    }, [game]);
+    }, [game, hostedRelease]);
+    // Changing parties must not restart the first-frame/load-failure clock.
+    useEffect(() => {
+        if (!roomType || !forward.current) return;
+        const monitor = observeMultiplayer(roomType, forward.current);
+        const visibility = () => {
+            monitor.reset();
+            observer.current = document.hidden ? null : monitor;
+        };
+        visibility();
+        document.addEventListener("visibilitychange", visibility);
+        return () => {
+            document.removeEventListener("visibilitychange", visibility);
+            observer.current = null;
+        };
+    }, [game, hostedRelease, roomType]);
+    return observer;
 }

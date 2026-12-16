@@ -80,7 +80,9 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    `npx oncyber live --once --note "<what changed>"` swaps the new code
    into the open page. On oncyber.io, publish again.
 5. **After people play**, `npx oncyber health` says how it runs on
-   visitors' machines.
+   visitors' machines. With a dev multiplayer export, use
+   `oncyber health <id> --from report.csv --json` offline. Check the sample
+   size and reproduce with two clients before tuning. See `docs/games/field-health.md`.
 
 Every detail of these steps (the sign-in with no browser or no person,
 `--site`, `look`, `games`, `link`, `unpublish`): `docs/games/start.md`,

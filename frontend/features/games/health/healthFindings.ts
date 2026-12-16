@@ -23,6 +23,12 @@ export const FIELD_BUDGETS = {
     loadFailureShare: 0.02,
     /** Fewer visits than this and the numbers are a hint, not a verdict. */
     fewVisits: 20,
+    /** Sample windows are correlated, so require repeated evidence. */
+    multiplayerWindows: 20,
+    multiplayerIntervals: 1000,
+    multiplayerLateShare: 0.05,
+    multiplayerDropWindows: 5,
+    multiplayerDropWindowShare: 0.2,
 } as const;
 
 export interface HealthFinding {
@@ -33,6 +39,8 @@ export interface HealthFinding {
         | "FIELD_FRAMES_SLOW"
         | "FIELD_FRAMES_HITCH"
         | "FIELD_LOAD_FAILED"
+        | "FIELD_MP_DELIVERY"
+        | "FIELD_MP_DROPS"
         | "FIELD_ERROR";
     /** A device the finding is about, when it is about one. */
     device?: string;
@@ -77,7 +85,8 @@ function deviceFindings(device: string, seen: DeviceHealth): HealthFinding[] {
 /** What one release's field health asks for; nothing when it asks nothing. */
 export function healthFindings(release: ReleaseHealth): HealthFinding[] {
     const tried = release.visits + release.loadFailures;
-    if (!tried && !release.failures.length)
+    const mp = release.multiplayer;
+    if (!tried && !release.failures.length && !mp)
         return [
             {
                 code: "FIELD_NO_VISITS",
@@ -85,7 +94,7 @@ export function healthFindings(release: ReleaseHealth): HealthFinding[] {
             },
         ];
     const found: HealthFinding[] = [];
-    if (release.visits < FIELD_BUDGETS.fewVisits)
+    if (release.visits < FIELD_BUDGETS.fewVisits && (tried || !mp))
         found.push({
             code: "FIELD_FEW_VISITS",
             text: `These numbers are from ${release.visits} visit${
@@ -104,6 +113,7 @@ export function healthFindings(release: ReleaseHealth): HealthFinding[] {
         (a, b) => (b[1].frameMs?.median ?? 0) - (a[1].frameMs?.median ?? 0)
     ))
         found.push(...deviceFindings(device, seen));
+    if (mp) found.push(...multiplayerFindings(mp));
     for (const failure of release.failures)
         found.push({
             code: "FIELD_ERROR",
@@ -111,5 +121,36 @@ export function healthFindings(release: ReleaseHealth): HealthFinding[] {
                 failure.where ? ` (${failure.where})` : ""
             }`,
         });
+    return found;
+}
+
+/** Also used by the offline CLI. A release aggregate cannot identify visitors. */
+export function multiplayerFindings(
+    mp: NonNullable<ReleaseHealth["multiplayer"]>
+): HealthFinding[] {
+    const found: HealthFinding[] = [];
+    if (mp.windows >= FIELD_BUDGETS.multiplayerWindows) {
+        if (
+            mp.measuredWindows >= FIELD_BUDGETS.multiplayerWindows &&
+            mp.intervals >= FIELD_BUDGETS.multiplayerIntervals &&
+            mp.lateShare !== null &&
+            mp.lateShare > FIELD_BUDGETS.multiplayerLateShare
+        )
+            found.push({
+                code: "FIELD_MP_DELIVERY",
+                text: `${percent(mp.lateShare)} of ${
+                    mp.intervals
+                } active movement intervals exceeded the server interval by over 150 ms. Compare similar room sizes and check for frame hitches before changing prediction.`,
+            });
+        if (
+            mp.windowsWithDrops >= FIELD_BUDGETS.multiplayerDropWindows &&
+            mp.windowsWithDrops / mp.windows >=
+                FIELD_BUDGETS.multiplayerDropWindowShare
+        )
+            found.push({
+                code: "FIELD_MP_DROPS",
+                text: `Connections dropped in ${mp.windowsWithDrops} of ${mp.windows} sampled multiplayer windows. Test reconnecting mid-round and check that the returning player gets the current state.`,
+            });
+    }
     return found;
 }

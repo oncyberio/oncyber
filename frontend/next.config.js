@@ -134,6 +134,8 @@ const nextConfig = {
         // Which Vercel deployment this is, for the code that reads it
         // (dev frames and live drafts run on previews only), whether or not
         // the project exposes Vercel's own variables to the build.
+        NEXT_PUBLIC_GAME_HEALTH_BUILD:
+            process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || "",
         NEXT_PUBLIC_VERCEL_ENV:
             process.env.NEXT_PUBLIC_VERCEL_ENV || process.env.VERCEL_ENV || "",
         // Set in the environment, these are as set. A preview of the trial

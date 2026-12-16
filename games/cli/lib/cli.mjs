@@ -601,11 +601,21 @@ Ask the person for the code the page shows after Authorize, then
     },
     // In a game's folder the id is the game's own.
     async health({ args: [given], flags }, context) {
-        const connection = requireLogin(context);
+        const offline = flags.from !== undefined;
+        if (offline && (!flags.from || flags.site !== undefined))
+            throw new UsageError(
+                "Use --from <report.csv> without --site.",
+                "health"
+            );
+        const connection = offline ? null : requireLogin(context);
         const id = given ?? readProject(context.cwd).id;
-        const report = await gameHealth(connection, id);
+        const report = offline
+            ? await (
+                  await import("./healthImport.mjs")
+              ).readExport(resolve(context.cwd, flags.from), id)
+            : await gameHealth(connection, id);
         if (flags.json) console.log(JSON.stringify(report, null, 2));
-        else console.log(healthLines(report, connection.baseUrl).join("\n"));
+        else console.log(healthLines(report, connection?.baseUrl).join("\n"));
         // Something to fix on the release visitors get: said to a script
         // or an agent the way a failed check is.
         return needsWork(report) ? 1 : 0;

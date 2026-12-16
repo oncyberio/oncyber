@@ -238,7 +238,16 @@ export default function GamePage({
     });
     // What breaks and how fast it runs on real visits (gameHealth.ts): it
     // only listens, and times the first frame by the loading signal above.
-    useGameHealth(GAME, frame, gameFrame?.release);
+    const roomHealth = useGameHealth(
+        GAME,
+        frame,
+        gameFrame?.release,
+        ready && !error && playsInRoom
+            ? party
+                ? "party"
+                : "social"
+            : undefined
+    );
     // Chat and voice are the page's: carried from the lobby, in this room.
     const social = useGameSocial({
         game: GAME,
@@ -668,6 +677,7 @@ export default function GamePage({
                 matchKey: party ? matchSeatKey() : undefined,
             },
             (state) => {
+                roomHealth?.current?.connection(state.status);
                 setRoomState(state);
                 // Relaying games need their own room id to tell packets apart.
                 if (relay && state.status === "connected") {
@@ -733,6 +743,7 @@ export default function GamePage({
         const publishPeers = () => {
             lastSample = performance.now();
             const players = gameRoom.samplePeers();
+            roomHealth?.current?.sample(players, gameRoom.state.players);
             if (playsInRoom) postGame.current("peers", { players });
             // In a party's room, the roster is who has arrived.
             if (party) {
@@ -746,6 +757,7 @@ export default function GamePage({
                 publishPeers();
         }, PEER_INTERVAL);
         return () => {
+            roomHealth?.current?.reset();
             gameRoom.onPatch = null;
             clearInterval(timer);
             window.removeEventListener("message", receive);

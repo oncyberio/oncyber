@@ -8,6 +8,8 @@ const NOTES = new Set(["FIELD_NO_VISITS", "FIELD_FEW_VISITS"]);
 
 /** Whether the release visitors get now has something to fix. */
 export function needsWork(report) {
+    if (report.source === "dev-export")
+        return report.releases.some((r) => r.findings.length > 0);
     const onShow =
         report.releases.find((one) => one.release === report.current) ??
         report.releases[0];
@@ -16,18 +18,21 @@ export function needsWork(report) {
 
 function releaseLines(release, report) {
     const lines = [];
-    const devices = Object.entries(release.devices)
+    const devices = Object.entries(release.devices ?? {})
         .sort((a, b) => b[1] - a[1])
         .map(([device, count]) => `${device} ${count}`)
         .join(", ");
-    lines.push(
-        `release ${release.release}${
-            release.release === report.current ? " (on show)" : ""
-        }: ${release.visits} visit${release.visits === 1 ? "" : "s"}${
-            devices ? ` (${devices})` : ""
-        }`
-    );
-    for (const [device, seen] of Object.entries(release.byDevice)) {
+    if (report.source === "dev-export")
+        lines.push(`release ${release.release}`);
+    else
+        lines.push(
+            `release ${release.release}${
+                release.release === report.current ? " (on show)" : ""
+            }: ${release.visits} visit${release.visits === 1 ? "" : "s"}${
+                devices ? ` (${devices})` : ""
+            }`
+        );
+    for (const [device, seen] of Object.entries(release.byDevice ?? {})) {
         const parts = [];
         if (seen.firstFrameMs)
             parts.push(
@@ -41,10 +46,35 @@ function releaseLines(release, report) {
             );
         if (parts.length) lines.push(`  ${device}: ${parts.join("; ")}`);
     }
+    const mp = release.multiplayer;
+    if (mp) {
+        const delivery =
+            mp.lateShare == null
+                ? "no measured movement intervals"
+                : `${mp.lateIntervals}/${mp.intervals} active intervals late (${
+                      Math.round(mp.lateShare * 1000) / 10
+                  }%)`;
+        const variation =
+            mp.medianWindowP95Ms == null
+                ? ""
+                : `, median of window p95 variation ${mp.medianWindowP95Ms} ms`;
+        const recovery =
+            mp.recoveryMaxMs == null
+                ? ""
+                : `, longest recovery ${mp.recoveryMaxMs} ms`;
+        lines.push(
+            `  multiplayer · ${mp.windows} sampled windows · ${delivery}${variation}`,
+            `  ${mp.drops} drops, ${mp.recoveries} recoveries${recovery}`
+        );
+    }
     if (release.loadFailures)
         lines.push(`  never reached a first frame: ${release.loadFailures}`);
     if (!release.findings.length)
-        lines.push("  within its budgets: nothing to fix");
+        lines.push(
+            mp
+                ? "  No findings at the current sample size."
+                : "  within its budgets: nothing to fix"
+        );
     for (const found of release.findings)
         lines.push(`  ${found.code}: ${found.text}`);
     return lines;
@@ -52,14 +82,19 @@ function releaseLines(release, report) {
 
 /** The report as lines: the release on show in full, older ones after it. */
 export function healthLines(report, site) {
-    const lines = [
-        `${report.id} on ${site}: field health, from ${
-            report.source === "posthog"
-                ? "real visits of the last seven days"
-                : "this development server's own visits"
-        }`,
-        `budgets: first frame ${report.budgets.firstFrameP95Ms} ms for the slowest visits; a usual frame ${report.budgets.frameMedianMs} ms (30 fps); slow frames ${report.budgets.frameP95Ms} ms`,
-    ];
+    const lines =
+        report.source === "dev-export"
+            ? [
+                  `${report.id} · dev multiplayer export · all included releases (live release unknown)`,
+              ]
+            : [
+                  `${report.id} on ${site}: field health, from ${
+                      report.source === "posthog"
+                          ? "real visits of the last seven days"
+                          : "this development server's own visits"
+                  }`,
+                  `budgets: first frame ${report.budgets.firstFrameP95Ms} ms for the slowest visits; a usual frame ${report.budgets.frameMedianMs} ms (30 fps); slow frames ${report.budgets.frameP95Ms} ms`,
+              ];
     if (report.error) lines.push(`note: ${report.error}`);
     if (!report.releases.length)
         lines.push(

@@ -144,6 +144,8 @@ const pageFiles = new Set(
             .filter((path) => existsSync(join(repo, path)))
     )
 );
+// The offline health reader uses the same evidence thresholds as the host.
+pageFiles.add("frontend/features/games/health/healthFindings.ts");
 pageFiles.delete(GENERATED);
 for (const path of pageFiles) {
     const text = readFileSync(join(repo, path), "utf8");
