@@ -46,7 +46,13 @@ for (const file of [
 ])
     await copyFile(join(input, file), join(output, file));
 await mkdir(join(output, "tests"));
-for (const name of ["canRound", "galleryReader", "galleryScores"]) {
+for (const name of [
+    "canRound",
+    "galleryReader",
+    "galleryScores",
+    "batonPointer",
+    "conductStage",
+]) {
     const file = "tests/" + name + ".test.ts";
     await copyFile(join(process.argv[4] ?? input, file), join(output, file));
 }
@@ -56,6 +62,7 @@ for (const name of [
     "profile.patch",
     "gardens.patch",
     "park-avatars.patch",
+    "mixer.patch",
 ]) {
     const patch = fileURLToPath(new URL("./" + name, import.meta.url));
     execFileSync("git", ["apply", "--no-index", patch], {
