@@ -9,10 +9,15 @@ export interface CharacterTagOptions extends NameTagOptions {
     touch?: boolean;
 }
 
-// Insets in ems from the right edge. Touch labels reserve no key space.
+// The shortcut lives outside the pill. Insets refer to the whole group.
+const edge = 0.16,
+    gap = 0.42,
+    pad = 0.72;
+const diameter = 1.87 * 0.8;
+const gapPx = 4;
 const keyboard = {
-    width: 1.55,
-    icons: [{ kind: "key", inset: 1.25 }],
+    width: 0,
+    icons: [{ kind: "key", inset: diameter / 2, diameter, gapPx }],
 } as const;
 const touchOnly = { width: 0, icons: [] } as const;
 
@@ -20,11 +25,7 @@ function marks(touch: boolean) {
     return touch ? touchOnly : keyboard;
 }
 
-function paint(
-    name: string,
-    controls: ReturnType<typeof marks>,
-    options: CharacterTagOptions
-) {
+function paint(name: string, options: CharacterTagOptions) {
     const { em, font, ink, fill } = tagStyle;
     const make = options.canvas ?? domCanvas;
     const probe = make(8, 8).getContext("2d");
@@ -39,8 +40,8 @@ function paint(
         } while (chars.length && probe.measureText(label).width > max * em);
     }
     const text = probe.measureText(label).width / em;
-    const start = options.portrait ? 0.16 + 1.55 + 0.42 : 0.72;
-    const width = start + text + controls.width + 0.72;
+    const start = options.portrait ? edge + 1.55 + gap : pad;
+    const width = start + text + pad;
     const canvas = make(Math.ceil(width * em), Math.ceil(1.87 * em));
     const c = canvas.getContext("2d");
     c.scale(em, em);
@@ -54,7 +55,7 @@ function paint(
         c.beginPath();
         c.arc(0.935, 0.935, 0.775, 0, Math.PI * 2);
         c.clip();
-        c.drawImage(options.portrait, 0.16, 0.16, 1.55, 1.55);
+        c.drawImage(options.portrait, edge, edge, 1.55, 1.55);
         c.restore();
     }
     c.fillStyle = ink;
@@ -64,26 +65,30 @@ function paint(
     c.textBaseline = "middle";
     c.fillText(label, em * start, em * 0.96);
     c.restore();
-    for (const icon of controls.icons) {
-        c.save();
-        c.translate(width - icon.inset, 0.935);
-        c.fillStyle = ink;
-        c.beginPath();
-        c.arc(0, 0, 0.59, 0, Math.PI * 2);
-        c.fill();
-        c.strokeStyle = fill;
-        c.lineWidth = 0.115;
-        c.beginPath();
-        c.moveTo(-0.24, -0.24);
-        c.lineTo(0.24, -0.24);
-        c.moveTo(0, -0.24);
-        c.lineTo(0, 0.29);
-        c.stroke();
-        c.restore();
-    }
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     return { map, width };
+}
+
+function shortcutTexture(options: CharacterTagOptions) {
+    const canvas = (options.canvas ?? domCanvas)(96, 96);
+    const c = canvas.getContext("2d");
+    c.translate(48, 48);
+    c.fillStyle = "rgba(252, 252, 249, .88)";
+    c.beginPath();
+    c.arc(0, 0, 48, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = "#232323";
+    c.lineWidth = 7.5;
+    c.beginPath();
+    c.moveTo(-16, -15);
+    c.lineTo(16, -15);
+    c.moveTo(0, -15);
+    c.lineTo(0, 19);
+    c.stroke();
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return map;
 }
 
 /**
@@ -111,6 +116,18 @@ export function createCharacterTag(
               );
     let width = 0,
         alpha = 0;
+    let shortcut: THREE.Sprite | undefined;
+    let keySize = 0,
+        keyOffset = 0;
+    function revealKey() {
+        if (!shortcut || !shortcut.visible) return;
+        const reveal = THREE.MathUtils.smoothstep(alpha, 0, 1);
+        const size = keySize * (0.76 + 0.24 * reveal);
+        shortcut.scale.set(size, size, 1);
+        // Sprite centres stay in camera space even if the rig turns.
+        shortcut.center.x = 0.5 - keyOffset / size;
+        shortcut.material.opacity = alpha * reveal;
+    }
     let disposed = false;
     if (sprite) {
         sprite.renderOrder = 10;
@@ -152,25 +169,43 @@ export function createCharacterTag(
             const changed = touch !== coarse;
             if (changed) {
                 touch = coarse;
-                width = 0;
                 controls = marks(touch);
             }
             const em = size(ppm);
+            const extra = touch ? 0 : diameter + gapPx / em;
             if (sprite && !disposed) {
-                if (changed || !sprite.material.map) {
-                    const next = paint(name, controls, options);
+                if (!sprite.material.map) {
+                    const next = paint(name, options);
                     width = next.width;
-                    sprite.material.map?.dispose();
                     sprite.material.map = next.map;
                     sprite.material.needsUpdate = true;
                 }
                 const unit = em / Math.max(1, ppm);
                 sprite.scale.set(width * unit, 1.87 * unit, 1);
+                sprite.center.x = 0.5 + extra / (2 * width);
+                if (!touch && !shortcut) {
+                    shortcut = new THREE.Sprite(
+                        new THREE.SpriteMaterial({
+                            map: shortcutTexture(options),
+                            transparent: true,
+                            depthWrite: false,
+                            toneMapped: false,
+                        })
+                    );
+                    shortcut.renderOrder = sprite.renderOrder;
+                    object.add(shortcut);
+                }
+                if (shortcut) {
+                    shortcut.visible = !touch;
+                    keySize = diameter * unit;
+                    keyOffset = ((width + extra - diameter) * unit) / 2;
+                    revealKey();
+                }
             }
-            // A single centred button spans the whole pill, including the key.
+            // One centred button spans the pill, the gap and the key.
             hit.x = x;
             hit.y = y;
-            hit.talkWidth = width || 5.5;
+            hit.talkWidth = (width || 5.5) + extra;
             hit.em = em;
             hit.pixelsPerMetre = em / 0.081;
             return hit;
@@ -186,6 +221,7 @@ export function createCharacterTag(
                       seconds
                   );
             if (sprite) sprite.material.opacity = alpha;
+            revealKey();
             object.visible = alpha >= 0.01;
             return object.visible;
         },
@@ -196,6 +232,8 @@ export function createCharacterTag(
             object.removeFromParent();
             sprite?.material.map?.dispose();
             sprite?.material.dispose();
+            shortcut?.material.map?.dispose();
+            shortcut?.material.dispose();
         },
     };
 }

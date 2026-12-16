@@ -127,8 +127,9 @@ exports first, since earlier SDK builds may lack these helpers.
     The avatar kit animates them. A custom tag renderer can use
     `nameTagMode: "custom"` and read `tag.wave` after the kit updates.
 -   For an approved nearby character, use `createCharacterTag` from
-    `@oncyber/avatar-kit` with `connectTownsfolk`. The same 3D pill holds the
-    portrait, name and desktop T key. The page handles input. See
+    `@oncyber/avatar-kit` with `connectTownsfolk`. The portrait and name
+    share a pill with a separate T key beside it on desktop. The page
+    handles input for both. See
     `docs/games/voice-chat.md` for the position and visibility contract.
 -   Apply page avatar choices with `kit.wear(ref)`. The picker holds input
     through `bindSessionKeys` with reason `avatar`. Keep sound, the game clock

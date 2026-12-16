@@ -270,12 +270,13 @@ What it does:
     `compact: true`. For a renderer that batches portraits, pass
     `nameTagMode: "custom"` and supply your own portrait texture. Use
     `tag.size(pixelsPerMetre)` for the font size in CSS pixels and
-    `tag.alpha` for opacity. Extend the pill by `tag.controls.width` ems
-    before centring its contents. Each of `tag.controls.icons` gives a
-    `kind` (key) and an `inset` in ems from the new right edge
-    to the icon's centre. Call `tag.setPillWidth(widthInEms)` with the
-    finished width to align the chat target. Rebuild that layout when
-    `tag.controls` changes.
+    `tag.alpha` for opacity. Leave the pill at its normal width. On desktop
+    `tag.controls.icons[0]` describes a separate T circle. Its `diameter` is
+    in ems and its `gapPx` is in CSS pixels. Centre the pair on the anchor,
+    with the T to the right of the pill. Touch controls have no icon.
+    Call `tag.setPillWidth(widthInEms)` with the pill alone. The kit includes
+    the shortcut and gap in the returned chat target. Refresh the layout
+    when `tag.controls` changes.
 -   **Arrival pose.** `kit.arrival` holds the crouch until `entered`, then
     stands the avatar up in 0.7 s. Call `kit.arrival.fillHands()` when the
     game hands the visitor something.
