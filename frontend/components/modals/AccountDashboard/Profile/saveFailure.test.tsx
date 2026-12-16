@@ -193,7 +193,7 @@ async function inlineEditor() {
     await act(async () =>
         root.render(
             <UserContext.Provider value={account as any}>
-                <Profile guestLabel onDone={done} />
+                <Profile guestLabel="NoName #0192" onDone={done} />
             </UserContext.Provider>
         )
     );
@@ -206,10 +206,10 @@ async function inlineEditor() {
         );
     return { done, inputs, save };
 }
-test("the inline editor shows Guest without renaming an account on a bio-only edit", async () => {
+test("the inline editor shows a ticket without renaming an account on a bio-only edit", async () => {
     const { inputs, done, save } = await inlineEditor();
     expect(inputs[0].value).toBe("");
-    expect(inputs[0].placeholder).toBe("Guest");
+    expect(inputs[0].placeholder).toBe("NoName #0192");
     expect(document.activeElement).toBe(inputs[0]);
     mockUpdateUser.mockResolvedValue({ success: true });
     await act(async () => setInput(inputs[1], "just a visitor"));

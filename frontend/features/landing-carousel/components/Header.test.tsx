@@ -377,19 +377,23 @@ describe("commerce account controls", () => {
         act(async () => {
             await Promise.resolve();
         });
-    it("shows Guest, public test dollars and an inline pencil, then manages without a second dialog", async () => {
+    it("shows the same ticket, public test dollars and an inline pencil, then manages without a second dialog", async () => {
         const manage = jest.fn();
         const clear = registerCounter(visitor.user.id, manage);
         try {
             render(visitor);
             await settle();
-            expect(trigger().textContent).toContain("Guest");
+            const label = trigger().querySelector(".account-name").textContent;
+            expect(label).toMatch(/^NoName #\d{4}$/);
             expect(trigger().textContent).toContain("Test $0.00 · 0x1234…7890");
             open();
             await settle();
             expect(document.body.textContent).not.toContain(
                 "regulatory_tomato"
             );
+            expect(
+                document.querySelector(".identity-name strong").textContent
+            ).toBe(label);
             const card = document.querySelector(".account-wallet");
             expect(card.nextElementSibling.tagName).toBe("NAV");
             expect(card.textContent).toContain("Tempo testnet");
@@ -415,6 +419,24 @@ describe("commerce account controls", () => {
         } finally {
             clear();
         }
+    });
+    it("keeps the ticket on return and gives another unnamed visitor their own label", async () => {
+        const first = { ...visitor, userData: { username: "" } };
+        const label = () =>
+            trigger().querySelector(".account-name").textContent;
+        render(first);
+        await settle();
+        const ticket = label();
+        render({ ...first, user: { id: "second" } });
+        await settle();
+        expect(label()).toMatch(/^NoName #\d{4}$/);
+        expect(label()).not.toBe(ticket);
+        render(visitor);
+        await settle();
+        expect(label()).toBe(ticket);
+        render({ ...first, userData: { username: "custom_name" } });
+        await settle();
+        expect(label()).toBe("@custom_name");
     });
     it("does not treat a Google id or a failed balance check as zero dollars", async () => {
         mockRead.mockResolvedValue(null);

@@ -72,8 +72,8 @@ const mergeAssetsReq = (
 
 export default function Profile({
     onDone,
-    guestLabel = false,
-}: { onDone?: () => void; guestLabel?: boolean } = {}) {
+    guestLabel,
+}: { onDone?: () => void; guestLabel?: string } = {}) {
     const { asPath } = useRouter();
 
     const { t } = useCyberTranslation();
@@ -484,7 +484,7 @@ export default function Profile({
                                 autoComplete="off"
                                 disabled={loading}
                                 maxLength={18}
-                                placeholder={t("Guest")}
+                                placeholder={guestLabel ?? t("Username")}
                                 onChange={(event) => {
                                     setError("");
                                     setUsername(

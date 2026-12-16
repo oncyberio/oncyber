@@ -36,7 +36,7 @@ type Props = {
     name: string;
     detail: string;
     wallet?: AccountWallet;
-    guestLabel?: boolean;
+    guestLabel?: string;
     onWallet(): void;
     photo?: string;
     initialFocus?: "first" | "last";

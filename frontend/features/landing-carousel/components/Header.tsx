@@ -47,6 +47,16 @@ const AccountDashboard = dynamic(
     { ssr: false }
 );
 
+// A repeatable ticket number for display only. It grants no access, can
+// collide, and never goes into the profile, a payment or a room identifier.
+function unnamedTicket(account: string) {
+    const seed = "oncyber-display/" + account.toLowerCase();
+    let hash = 2166136261;
+    for (let i = 0; i < seed.length; i++)
+        hash = Math.imul(hash ^ seed.charCodeAt(i), 16777619);
+    return "NoName #" + String((hash >>> 0) % 10000).padStart(4, "0");
+}
+
 export default function Header({
     menu,
     search,
@@ -109,7 +119,7 @@ export default function Header({
         signedIn &&
         (!username || username.toLowerCase() === "regulatory_tomato");
     const accountName = guestLabel
-        ? t("Guest")
+        ? unnamedTicket(String(user.id))
         : username
         ? `@${username}`
         : t("My account");
@@ -258,7 +268,7 @@ export default function Header({
                             : accountDetail
                     }
                     wallet={preview}
-                    guestLabel={guestLabel}
+                    guestLabel={guestLabel ? accountName : undefined}
                     onWallet={() => {
                         if (!manageAtCounter(String(user.id)))
                             setManaging(String(user.id));
