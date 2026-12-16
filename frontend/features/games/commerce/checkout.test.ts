@@ -8,7 +8,7 @@ const shop = {
 };
 
 function visit() {
-    let balance = 0;
+    let balance = 100;
     let remaining = 0;
     let changed: () => void;
     let active = true;
@@ -103,7 +103,8 @@ test("cancel during initial funding blocks the approval and first purchase", asy
     const { session, wallet, ask } = visit();
     const id = randomUUID();
     const reply = ask(id);
-    const buying = session.approve(10);
+    await session.connect(false);
+    const buying = session.fund();
     session.cancel(id);
     await buying;
     expect(reply).toHaveBeenCalledWith("cancelled");
@@ -115,9 +116,10 @@ test("cancel during initial funding blocks the approval and first purchase", asy
 test("failed first funding never approves or charges, even on a double click", async () => {
     const { session, wallet, ask, view } = visit();
     ask();
+    await session.connect(false);
     wallet.fund.mockRejectedValueOnce(new Error("offline"));
-    const first = session.approve(10);
-    await session.approve(10);
+    const first = session.fund();
+    await session.fund();
     await first;
     expect(wallet.fund).toHaveBeenCalledTimes(1);
     expect(wallet.allow).not.toHaveBeenCalled();

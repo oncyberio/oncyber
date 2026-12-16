@@ -62,9 +62,38 @@ export function WorldCheckout({
     const [receipt, setReceipt] = useState("");
     const visit = useRef<Checkout>();
     const owner = useRef(account);
+    const [canManage, setCanManage] = useState(false);
+    // A non-sensitive hint avoids loading a wallet library on ordinary
+    // arrivals. Manage checks the actual owner and chain before using it.
+    useEffect(() => {
+        setCanManage(false);
+        if (!account) return;
+        try {
+            if (view.funds && !view.progress) {
+                if (view.funds.remaining || view.funds.unexpectedApproval)
+                    localStorage.setItem("oc.luna.manage", "1");
+            }
+            if (
+                !view.wallet &&
+                localStorage.getItem("oc.luna.manage") === "1"
+            ) {
+                let live = true;
+                void import("./tempo")
+                    .then((api) => api.hasLimit(account, shop))
+                    .then((found) => {
+                        if (live) setCanManage(found);
+                    })
+                    .catch(() => {});
+                return () => {
+                    live = false;
+                };
+            }
+        } catch {}
+    }, [account, shop, view.wallet, view.funds, view.progress]);
     const restart = useRef<() => void>();
     // Signing in completes the same pending order. Signing out or switching
-    // accounts retires the previous wallet and any unused spending authority.
+    // accounts disconnects the in-memory wallet. An allowance can only be
+    // restored for its own account.
     useEffect(() => {
         if (owner.current && owner.current !== account) restart.current?.();
         owner.current = account;
@@ -83,7 +112,8 @@ export function WorldCheckout({
                 setView,
                 async (...args) =>
                     (await import("./tempo")).openWorldWallet(...args),
-                active
+                active,
+                () => owner.current || null
             );
         };
         restart.current = start;
@@ -124,7 +154,7 @@ export function WorldCheckout({
                 port.close();
             };
             // An opaque game can't prove which key was pressed. Require a
-            // recent gesture in the foreground and explicit per-visit consent.
+            // recent gesture in the foreground and a capped world grant.
             if (
                 !isPurchaseMessage(event.data) ||
                 gamePauseHeld() ||
@@ -199,10 +229,18 @@ export function WorldCheckout({
         : priceLabel(view.funds?.remaining ?? 0) + " left";
     return (
         <>
-            {receipt && (
+            {view.progress && !view.wallet && (
+                <Receipt role="status">{view.progress}</Receipt>
+            )}
+            {receipt && !view.progress && (
                 <Receipt role="status" aria-live="polite">
                     {receipt}
                 </Receipt>
+            )}
+            {canManage && !view.wallet && !busy && (
+                <TabButton onClick={() => visit.current.manage()}>
+                    Manage Luna Luna allowance
+                </TabButton>
             )}
             {view.wallet && (
                 <TabButton

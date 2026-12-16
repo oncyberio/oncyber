@@ -48,7 +48,8 @@ export function checkout(
     shop: Storefront,
     update: (view: CheckoutView) => void,
     connect: typeof import("./tempo").openWorldWallet,
-    active: () => boolean
+    active: () => boolean,
+    signedAccount?: () => string | null
 ) {
     let lifetime = new AbortController();
     const seen = new Set<string>();
@@ -77,8 +78,7 @@ export function checkout(
         if (lifetime.signal.aborted) return;
         lifetime.abort();
         lifetime = new AbortController();
-        // The spending key is retired immediately. A submitted transfer
-        // still belongs to the old order until the receipt arrives.
+        // A submitted transfer belongs to its original order.
         if (!charging) finish("cancelled");
         wallet?.dispose();
         wallet = undefined;
@@ -120,6 +120,7 @@ export function checkout(
         const { cents } = shop.products[current.product];
         if (
             view.funds.unexpectedApproval ||
+            view.funds.needsFees ||
             view.funds.remaining < cents ||
             view.funds.balance < cents
         )
@@ -176,6 +177,10 @@ export function checkout(
                 if (order !== next || charging) return;
                 controller.cancel(next.request);
             }, 120_000);
+            if (!wallet && signedAccount?.()) {
+                void controller.connect(false, true);
+                return;
+            }
             if (!wallet || !view.funds?.remaining) return show({ open: true });
             void controller.resume();
         },
@@ -188,7 +193,10 @@ export function checkout(
             if (progress) show({ progress });
         },
         manage() {
-            if (!view.progress && !order && active()) show({ open: true });
+            if (view.progress || order || !active()) return;
+            show({ open: true });
+            if (!wallet && signedAccount?.())
+                void controller.connect(false, true);
         },
         close() {
             if (!view.progress) {
@@ -201,39 +209,84 @@ export function checkout(
                 else finish("cancelled");
             }
         },
-        connect(external: boolean) {
+        connect(external: boolean, restore = false) {
+            if (wallet || !active()) return;
+            const account = signedAccount?.();
+            if (signedAccount && !account) return;
+            const current = order;
             return run(
-                external ? "Connecting…" : "Funding test wallet…",
+                restore
+                    ? "Checking Luna Luna allowance…"
+                    : external
+                    ? "Connecting wallet…"
+                    : "Opening test wallet…",
                 async () => {
                     const { signal } = lifetime;
                     const connected = await connect(
                         shop,
                         external,
                         signal,
-                        changed
+                        changed,
+                        account ? { account, restore } : undefined
                     );
-                    if (signal.aborted) return connected.dispose();
+                    if (signal.aborted || current !== order)
+                        return connected?.dispose();
+                    if (!connected) return show({ open: true });
                     wallet = connected;
                     const { address, spender } = wallet;
-                    show({ wallet: { address, external, spender } });
                     show({
-                        funds: await (external ? wallet.read() : wallet.fund()),
+                        wallet: { address, external: wallet.external, spender },
                     });
+                    const funds = await wallet.read();
+                    if (signal.aborted || connected !== wallet) return;
+                    show({ funds });
+                    // A previously granted world limit covers the original E.
+                    // A fresh connection alone never approves any spending.
+                    if (
+                        current &&
+                        order === current &&
+                        funds.remaining &&
+                        !funds.unexpectedApproval
+                    )
+                        await pay();
+                    else if (order === current) show({ open: true });
                 }
             );
         },
-        fund() {
-            return run("Adding test funds…", async () =>
-                show({ funds: await wallet.fund() })
+        fund(fees = false) {
+            if (!wallet || !active()) return;
+            const payer = wallet;
+            const current = order;
+            const status = "Requesting test gas for Luna Luna…";
+            return run(
+                fees ? status : "Requesting AlphaUSD for your wallet…",
+                async () => {
+                    const funds = await payer.fund(fees);
+                    if (payer !== wallet || lifetime.signal.aborted) return;
+                    show({ funds });
+                    if (
+                        !fees &&
+                        funds.needsFees &&
+                        order === current &&
+                        active()
+                    ) {
+                        show({ progress: status });
+                        const ready = await payer.fund(true);
+                        if (payer === wallet && !lifetime.signal.aborted)
+                            show({ funds: ready });
+                    }
+                }
             );
         },
         refresh() {
-            return run("Checking balance…", async () =>
-                show({ funds: await wallet.read() })
-            );
+            const payer = wallet;
+            if (!payer || !active()) return;
+            return run("Checking balance…", async () => {
+                const funds = await payer.read();
+                if (wallet === payer) show({ funds });
+            });
         },
-        // This one explicit approval includes the current order. Do not
-        // create or fund a visit wallet when the sidebar opens or on login.
+        // Signing in or funding never authorizes a transfer.
         async approve(cents: number) {
             if (
                 !order ||
@@ -246,26 +299,31 @@ export function checkout(
             )
                 return;
             const current = order;
-            if (!wallet) await controller.connect(false);
             if (
                 lifetime.signal.aborted ||
                 order !== current ||
                 !active() ||
                 !wallet ||
                 !view.funds ||
+                view.funds.needsFees ||
                 view.funds.unexpectedApproval ||
                 view.funds.remaining ||
                 view.funds.balance < cents
             )
                 return;
-            return run("Setting allowance…", async () => {
-                const payer = wallet;
-                const funds = await payer.allow(cents);
-                if (payer !== wallet || lifetime.signal.aborted) return;
-                show({ funds });
-                if (current !== order) return;
-                await pay();
-            });
+            return run(
+                wallet.external
+                    ? "Confirm the limit in your wallet…"
+                    : "Setting allowance…",
+                async () => {
+                    const payer = wallet;
+                    const funds = await payer.allow(cents);
+                    if (payer !== wallet || lifetime.signal.aborted) return;
+                    show({ funds });
+                    if (current !== order) return;
+                    await pay();
+                }
+            );
         },
         resume() {
             const current = order;
@@ -278,8 +336,12 @@ export function checkout(
             });
         },
         revoke() {
+            const payer = wallet;
+            if (!payer || !active()) return;
             return run("Removing allowance…", async () => {
-                show({ funds: await wallet.allow(0) });
+                const funds = await payer.allow(0);
+                if (wallet !== payer) return;
+                show({ funds });
                 if (view.stopped && !view.funds.unexpectedApproval) changed();
             });
         },

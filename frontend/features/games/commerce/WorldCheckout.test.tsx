@@ -43,14 +43,18 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
     const now = jest.spyOn(Date, "now").mockReturnValue(20000);
     let left = 0;
     let receipt: () => void;
-    const funds = async () => ({ balance: 100, remaining: left });
+    let balance = 0;
+    const funds = async () => ({ balance, remaining: left });
     const wallet = {
         address: "alice",
         external: false,
         spender: "this-visit",
         read: funds,
         dispose: jest.fn(),
-        fund: jest.fn(funds),
+        fund: jest.fn(async () => {
+            balance = 100;
+            return funds();
+        }),
         allow: jest.fn(async (cents) => {
             left = cents;
             return funds();
@@ -65,7 +69,10 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
                 })
         ),
     };
-    (openWorldWallet as jest.Mock).mockResolvedValue(wallet);
+    (openWorldWallet as jest.Mock).mockImplementation(
+        async (_shop, _external, _signal, _change, options) =>
+            options?.restore ? undefined : wallet
+    );
     const busy = jest.fn();
     const mount = (account?: string) =>
         act(() => {
@@ -135,9 +142,14 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         act(() => button("Continue with Google").click());
         expect(mockGoogle).toHaveBeenCalledWith("google");
         mount("one");
-        expect(text()).toContain("Spending limit");
         expect(text()).not.toContain("Continue with Google");
         expect(openWorldWallet).not.toHaveBeenCalled();
+        await act(async () => button("Connect external wallet").click());
+        expect(text()).toContain("Spending limit");
+        expect(wallet.fund).not.toHaveBeenCalled();
+        await act(async () => button("Fund my wallet").click());
+        expect(wallet.allow).not.toHaveBeenCalled();
+        expect(wallet.charge).not.toHaveBeenCalled();
         await act(async () => {
             button("Allow 10¢ and buy for 2¢").click();
         });

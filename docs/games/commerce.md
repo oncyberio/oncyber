@@ -14,16 +14,20 @@ their original bottle behavior.
 
 1. Guests see the item, price and Google or Ethereum sign-in in the
    sidebar. Signing in preserves the waiting order. It costs nothing.
-2. Pick a visit limit. **Allow 10¢ and buy for 2¢** funds a disposable
-   test wallet, sets the limit and buys the first drink. Pick **2¢**
-   for just one. Alternatively, connect an external wallet, check the
-   amount and spender in **Payment details** and approve in the wallet.
-   The pilot uses the Moderato RPC and its test faucet.
-3. After a verified transfer the avatar opens the bottle and Oncyber
-   shows **You spent 2¢**. Once the sip ends, each new E press purchases
-   directly while at least 2¢ remains. **Manage** shows the remaining
-   limit and lets you revoke it. Switching accounts, leaving or reloading
-   the frame discards the session key.
+2. **Connect external wallet** and select Tempo Moderato, or choose
+   **Use browser test wallet**. If needed, **Fund my wallet** requests
+   test dollars for that wallet and test gas for the separate spending
+   address. **Fund test gas** only funds that address. Check the balance
+   before retrying a failed request. Funding alone never grants a limit.
+3. Choose the Luna Luna limit. **Allow 10¢ and buy for 2¢** sets the
+   cap and buys the first drink. Pick **2¢** for just one. Check the
+   spender and amount in **Payment details** and approve in the wallet.
+   Unused dollars stay in the wallet and remain spendable elsewhere.
+4. After a verified transfer the avatar opens the bottle and Oncyber
+   shows **You spent 2¢**. Each subsequent E press purchases directly
+   while the balance and allowance cover the price. **Manage** shows
+   the remaining amount and lets you revoke it. Revoke before clearing
+   site data. The park keeps running while the sidebar owns input.
 
 ## Connecting the bottle control
 
@@ -96,18 +100,22 @@ the host storefront and takes the recipient only from that storefront. It
 acknowledges the request and sends the final `purchase-result` on a dedicated
 MessagePort. The game receives no balance, wallet address, key or provider.
 
-The page creates a fresh in-memory spending key only after a visitor chooses
-a wallet. The key is unique to this account, game, release and frame visit.
-The testnet faucet supplies its transaction fees. The payer grants this
-spender an exact TIP-20 `approve` limit. Each `transferFromWithMemo` spends
-the declared amount and includes a hash of the order id. The page requires
-a successful receipt with the expected token, sender, recipient and amount.
-Removing the allowance sets it to zero on chain.
+The page saves a dedicated spending key after a visitor chooses a wallet.
+It is scoped to the signed-in account, Luna Luna, wallet, network, token,
+recipient and catalog. The same browser and branch origin can restore it
+on the next visit. Sign-out disconnects the wallet. An external wallet
+must still expose the original account on the correct network to resume
+without a prompt. The testnet faucet supplies the spender's transaction
+fees. The payer grants an exact TIP-20 `approve` limit. Each
+`transferFromWithMemo` spends the declared amount and includes a hash
+of the order id. The page requires a successful receipt with the expected
+token, sender, recipient and amount. Revocation sets the allowance to zero
+on chain.
 
 Only Oncyber constructs transactions. The game cannot supply a signing
 method, transaction data, token, spender, recipient override or limit.
 The page rejects purchase requests with any extra fields. The owner's
-only checkout transaction is an exact AlphaUSD approval for the visit's
+only checkout transaction is an exact AlphaUSD approval for this world's
 spending key, or a zero approval to revoke. The developer's payout
 address never receives a spending permission. Purchases use the spending
 key, and do not prompt the owner for a transaction or a message signature.
@@ -121,7 +129,15 @@ outside the control of the frame sandbox. Reject unexpected wallet prompts.
 The host enforces the world and recipient binding. A game with an allowance
 can request automatic purchases up to the limit. Browser activation cannot
 prove which key was pressed.
-The page discards the private key on departure. An unused external-wallet
-approval can remain visible on chain until revoked. Transactions already
-submitted can settle after a disconnect. This prototype has no durable
-fulfillment ledger or recovery across devices. Keep it on testnet.
+The host saves the spending key and optional browser test wallet in
+IndexedDB, encrypted with a non-exportable Web Crypto key on this origin.
+It never stores an external wallet's private key. This protects against
+plaintext disclosure in storage. Code running on the host origin can still
+use the stored key. The token approval limits the spender's amount and
+does not enforce the game identity or recipient. This is a testnet pilot.
+
+A revision check prevents two tabs from spending the same saved limit.
+An unresolved payment blocks more purchases until reviewed and revoked.
+Transactions already submitted can settle after a disconnect. Clearing
+storage loses the keys but cannot revoke an external wallet's authorization.
+There is no durable fulfillment ledger or recovery across devices.

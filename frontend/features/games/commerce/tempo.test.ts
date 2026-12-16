@@ -1,6 +1,15 @@
 /** @jest-environment node */
 import { BigNumber, constants, providers, utils } from "ethers";
+import { setImmediate as nextTurn } from "timers/promises";
 import { confirmsPayment, openWorldWallet } from "./tempo";
+
+import { worldLimit, type Limit } from "./worldLimit";
+import { getMetamaskProvider } from "@dapp/connect";
+jest.mock("@dapp/connect", () => ({ getMetamaskProvider: jest.fn() }));
+jest.mock("./worldLimit", () => ({
+    ...jest.requireActual("./worldLimit"),
+    worldLimit: jest.fn(),
+}));
 
 const token = "0x20c0000000000000000000000000000000000001";
 const owner = utils.getAddress("0x" + "a".repeat(40));
@@ -38,9 +47,189 @@ test("only the exact AlphaUSD transfer confirms a two-cent drink", () => {
     );
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+});
 
-test("an external allowance cannot raise a visit's limit, even by one base unit", async () => {
+test("a lost faucet reply recovers from balances, with separate owner and fee credits and no approval", async () => {
+    const rpc = providers.StaticJsonRpcProvider.prototype;
+    const calls = new utils.Interface([
+        "function balanceOf(address) view returns (uint256)",
+        "function allowance(address,address) view returns (uint256)",
+    ]);
+    const requested: string[] = [];
+    const funded = new Set<string>();
+    jest.spyOn(rpc, "send").mockImplementation(async (method, params) => {
+        if (method === "eth_chainId") return utils.hexValue(42431);
+        if (method !== "tempo_fundAddress") throw Error("unexpected method");
+        const [to] = params;
+        requested.push(to);
+        // Simulate a faucet credit followed by a dropped response, then
+        // a rejected request for fees. Neither should cause a second POST.
+        if (requested.length === 1) {
+            funded.add(to);
+            return new Promise(() => {});
+        }
+        if (requested.length === 2) throw Error("no credit");
+        funded.add(to);
+        throw Error("lost reply");
+    });
+    jest.spyOn(rpc, "call").mockImplementation(async (tx) => {
+        const { name, args } = calls.parseTransaction({
+            data: String(tx.data),
+        });
+        return calls.encodeFunctionResult(name, [
+            name === "balanceOf" && funded.has(args[0]) ? 1000000 : 0,
+        ]);
+    });
+    const submit = jest
+        .spyOn(rpc, "sendTransaction")
+        .mockRejectedValue(Error("no transfers"));
+    const wallet = await openWorldWallet(
+        { recipient, products: { lemonade: { name: "Lemonade", cents: 2 } } },
+        false,
+        new AbortController().signal,
+        jest.fn()
+    );
+    jest.useFakeTimers();
+    const ownerCredit = wallet.fund();
+    await nextTurn();
+    expect(requested).toEqual([wallet.address]);
+    jest.advanceTimersByTime(6000);
+    await expect(ownerCredit).resolves.toMatchObject({
+        balance: 100,
+        remaining: 0,
+        needsFees: true,
+    });
+    await expect(wallet.allow(10)).rejects.toThrow("fee wallet");
+    const feeError = expect(wallet.fund(true)).rejects.toThrow("fee wallet");
+    await nextTurn();
+    jest.advanceTimersByTime(15000);
+    await feeError;
+    expect(requested).toEqual([wallet.address, wallet.spender]);
+    await expect(wallet.fund(true)).resolves.toMatchObject({
+        balance: 100,
+        remaining: 0,
+        needsFees: false,
+    });
+    expect(requested).toEqual([wallet.address, wallet.spender, wallet.spender]);
+    expect(submit).not.toHaveBeenCalled();
+    wallet.dispose();
+});
+
+test("an external owner approves only the selected cap, restores without prompts and blocks an ambiguous payment", async () => {
+    const chainId = utils.hexValue(42431);
+    const shop = {
+        recipient,
+        products: { lemonade: { name: "Lemonade", cents: 2 } },
+    };
+    let saved: Limit | undefined;
+    (worldLimit as jest.Mock).mockImplementation(async () => ({
+        value: saved,
+        save: async (value: Limit) => {
+            saved = value;
+        },
+    }));
+    const rpc = providers.StaticJsonRpcProvider.prototype;
+    const calls = new utils.Interface([
+        "function balanceOf(address) view returns (uint256)",
+        "function allowance(address,address) view returns (uint256)",
+        "function approve(address,uint256) returns (bool)",
+    ]);
+    let allowed = constants.Zero;
+    let active = owner;
+    const walletCalls: string[] = [];
+    const approvals: any[] = [];
+    const request = jest.fn(async ({ method, params }) => {
+        walletCalls.push(method);
+        if (method === "eth_chainId") return chainId;
+        if (method === "eth_accounts" || method === "eth_requestAccounts")
+            return [active];
+        if (method === "eth_sendTransaction") {
+            const [tx] = params;
+            const approval = calls.parseTransaction(tx);
+            if (approval.name !== "approve")
+                throw Error("Unexpected user request");
+            allowed = approval.args[1];
+            approvals.push(tx);
+            return utils.id("approval");
+        }
+        throw Error("Unexpected wallet method " + method);
+    });
+    (getMetamaskProvider as jest.Mock).mockReturnValue({ request });
+    jest.spyOn(rpc, "send").mockResolvedValue(chainId);
+    jest.spyOn(rpc, "call").mockImplementation(async (tx) => {
+        const { name } = calls.parseTransaction({ data: String(tx.data) });
+        return calls.encodeFunctionResult(name, [
+            name === "balanceOf" ? 1000000 : allowed,
+        ]);
+    });
+    jest.spyOn(rpc, "getGasPrice").mockResolvedValue(BigNumber.from(1));
+    jest.spyOn(rpc, "estimateGas").mockResolvedValue(BigNumber.from(80000));
+    jest.spyOn(rpc, "getTransactionCount").mockResolvedValue(0);
+    jest.spyOn(rpc, "waitForTransaction").mockResolvedValue({
+        status: 1,
+        to: token,
+        from: owner,
+    } as providers.TransactionReceipt);
+    const send = jest
+        .spyOn(rpc, "sendTransaction")
+        .mockRejectedValue(Error("lost result"));
+    const connect = (restore = false) =>
+        openWorldWallet(shop, true, new AbortController().signal, jest.fn(), {
+            account: owner,
+            restore,
+        });
+    expect(await connect(true)).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+    const wallet = await connect();
+    expect(walletCalls).toContain("eth_requestAccounts");
+    expect(saved.testKey).toBeUndefined();
+    await wallet.allow(10);
+    expect(approvals).toEqual([
+        expect.objectContaining({
+            from: owner.toLowerCase(),
+            chainId,
+            to: token,
+            value: "0x0",
+            data: calls.encodeFunctionData("approve", [wallet.spender, 100000]),
+        }),
+    ]);
+    wallet.dispose();
+    walletCalls.length = 0;
+    active = recipient;
+    await expect(connect(true)).rejects.toThrow("same address");
+    active = owner;
+    const returning = await connect(true);
+    expect(returning.spender).toBe(wallet.spender);
+    expect((await returning.read()).remaining).toBe(10);
+    await expect(returning.charge("lemonade", "order")).rejects.toThrow(
+        "lost result"
+    );
+    expect(saved.pending).toBe(true);
+    returning.dispose();
+    const interrupted = await connect(true);
+    expect(await interrupted.read()).toMatchObject({
+        remaining: 0,
+        unexpectedApproval: true,
+    });
+    await expect(interrupted.charge("lemonade", "another")).rejects.toThrow(
+        "Review"
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(
+        walletCalls.every((method) =>
+            ["eth_accounts", "eth_chainId"].includes(method)
+        )
+    ).toBe(true);
+    await interrupted.allow(0);
+    expect(allowed.isZero()).toBe(true);
+    expect(saved.pending).toBe(false);
+    interrupted.dispose();
+});
+
+test("an external allowance cannot raise a world's limit, even by one base unit", async () => {
     // Exercise real wallet signing with an in-process RPC stand-in. No network.
     const rpc = providers.StaticJsonRpcProvider.prototype;
     const calls = new utils.Interface([

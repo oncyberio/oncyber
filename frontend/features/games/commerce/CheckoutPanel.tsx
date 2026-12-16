@@ -32,7 +32,7 @@ function SpendingLimit({
                 <>
                     <div className="row limit">
                         <h3>Spending limit</h3>
-                        <small>This visit</small>
+                        <small>Luna Luna</small>
                     </div>
                     <div
                         className="scale"
@@ -105,7 +105,7 @@ function PaymentDetails({
                         <dd>
                             <code>{wallet.address}</code>
                         </dd>
-                        <dt>Oncyber spender for this visit</dt>
+                        <dt>Luna Luna spender</dt>
                         <dd>
                             <code>{wallet.spender}</code>
                         </dd>
@@ -113,8 +113,9 @@ function PaymentDetails({
                 )}
             </dl>
             <p>
-                Reject unlimited approvals and requests to sign messages. Remove
-                unused approvals in Manage before leaving this world.
+                The limit stays on this browser for Luna Luna. Each purchase
+                takes the displayed price from your wallet. Revoke in Manage
+                before clearing site data. Reject unlimited approvals.
             </p>
         </section>
     );
@@ -170,12 +171,8 @@ export function CheckoutPanel({
         <section className="wallet row">
             <Icon name="wallet" size={20} />
             <div>
-                <h3>{wallet.external ? "External wallet" : "Test wallet"}</h3>
-                <small>
-                    {wallet.external
-                        ? shortAddress(wallet.address)
-                        : "This visit only"}
-                </small>
+                <h3>{wallet.external ? "Your wallet" : "Browser wallet"}</h3>
+                <small>{shortAddress(wallet.address)}</small>
             </div>
             <strong>{funds ? priceLabel(funds.balance) : "—"}</strong>
             <button
@@ -192,7 +189,7 @@ export function CheckoutPanel({
                 aria-label="Add test funds"
                 title="Add test funds"
                 disabled={!!progress}
-                onClick={visit.fund}
+                onClick={() => visit.fund(false)}
             >
                 <Icon name="plus" size={18} />
             </button>
@@ -201,6 +198,34 @@ export function CheckoutPanel({
 
     function actions() {
         if (guest) return null;
+        if (!wallet && (choosing || !item))
+            return (
+                <>
+                    <ActionButton
+                        $variant="white"
+                        disabled={!!progress}
+                        onClick={() => visit.connect(true)}
+                    >
+                        Connect external wallet
+                    </ActionButton>
+                    <ActionButton
+                        disabled={!!progress}
+                        onClick={() => visit.connect(false)}
+                    >
+                        Use browser test wallet
+                    </ActionButton>
+                </>
+            );
+        if (wallet && !funds)
+            return (
+                <ActionButton
+                    $variant="white"
+                    disabled={!!progress}
+                    onClick={visit.refresh}
+                >
+                    Check balance
+                </ActionButton>
+            );
         if (!choosing && !covered)
             return (
                 <ActionButton
@@ -211,15 +236,25 @@ export function CheckoutPanel({
                     Done
                 </ActionButton>
             );
-        if (low)
+        if (low || funds?.needsFees)
             return (
-                <ActionButton
-                    $variant="white"
-                    disabled={!!progress}
-                    onClick={visit.fund}
-                >
-                    Add test funds to continue
-                </ActionButton>
+                <>
+                    <p className="verify">
+                        {low
+                            ? "Request test dollars for your wallet" +
+                              (funds.needsFees
+                                  ? " and gas for Luna Luna."
+                                  : ".")
+                            : "Your funds stay in your wallet. The Luna Luna spender needs test gas."}
+                    </p>
+                    <ActionButton
+                        $variant="white"
+                        disabled={!!progress}
+                        onClick={() => visit.fund(!low)}
+                    >
+                        {low ? "Fund my wallet" : "Fund test gas"}
+                    </ActionButton>
+                </>
             );
         return (
             <>
@@ -343,7 +378,14 @@ export function CheckoutPanel({
                                 </p>
                             </section>
                         )}
-                        {choosing && (
+                        {choosing && !wallet && (
+                            <p>
+                                Keep test dollars in your wallet. Set a Luna
+                                Luna limit after connecting. Unused allowance
+                                stays available here on this browser.
+                            </p>
+                        )}
+                        {choosing && wallet && (
                             <SpendingLimit
                                 cents={item.cents}
                                 limit={limit}
@@ -364,9 +406,9 @@ export function CheckoutPanel({
                                 )}
                                 {funds.unexpectedApproval ? (
                                     <p role="alert">
-                                        Purchases blocked. The wallet approval
-                                        exceeds your limit. Remove it before
-                                        continuing.
+                                        Purchases blocked. The limit changed or
+                                        a payment is unconfirmed. Check your
+                                        wallet and revoke before continuing.
                                     </p>
                                 ) : (
                                     item &&
@@ -390,9 +432,7 @@ export function CheckoutPanel({
                             <p>
                                 {!revoke
                                     ? "Your next purchase will need your approval."
-                                    : wallet?.external
-                                    ? "Remove the allowance before leaving to clear the remaining approval on chain."
-                                    : "The spending key is discarded when you leave this world."}
+                                    : "This limit applies only to Luna Luna on this browser. Revoke it before clearing site data."}
                             </p>
                         )}
                     </div>
@@ -408,19 +448,7 @@ export function CheckoutPanel({
                             {choosing && walletRow}
                             {view.error && <p role="alert">{view.error}</p>}
                             {progress && <p role="status">{progress}</p>}
-                            {choosing && !wallet && !progress && (
-                                <p className="verify">
-                                    Uses a temporary test wallet for this visit.
-                                </p>
-                            )}
                             {actions()}
-                            {choosing && !wallet && !progress && (
-                                <ActionButton
-                                    onClick={() => visit.connect(true)}
-                                >
-                                    Connect external wallet
-                                </ActionButton>
-                            )}
                         </>
                     )}
                     <div className="network">
