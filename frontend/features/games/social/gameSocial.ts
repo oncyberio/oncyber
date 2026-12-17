@@ -571,6 +571,33 @@ export class GameSocial {
         return voiceGain(this.poses, id);
     }
 
+    private planKey = "";
+    /**
+     * The room's voice plan changed: tells the game the visitor's voice
+     * area and who they hear now (`voice-plan`), when either changed.
+     */
+    setVoicePlan(plan: {
+        area: { id: string; mode: string; count: number } | null;
+        peers: Map<string, { hear: boolean }>;
+    }) {
+        const hearing: string[] = [];
+        plan.peers.forEach((peer, id) => {
+            if (peer.hear) hearing.push(id);
+        });
+        hearing.sort();
+        const area = plan.area
+            ? {
+                  id: plan.area.id,
+                  mode: plan.area.mode,
+                  count: plan.area.count,
+              }
+            : null;
+        const key = JSON.stringify([area, hearing]);
+        if (key === this.planKey) return;
+        this.planKey = key;
+        this.toGame("voice-plan", { area, hearing });
+    }
+
     /** Call a few times a second: updates who is talking and tells the game. */
     tick() {
         const room = this.room;

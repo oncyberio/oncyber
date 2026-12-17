@@ -98,20 +98,26 @@ meanwhile. Before the start a drop is simply a leave.
 
 ## Options
 
-| Option      | Default | Meaning                                              |
-| ----------- | ------- | ---------------------------------------------------- |
-| `activity`  | `""`    | The part of the game; lowercase letters, digits, `-` |
-| `min`       | 2       | Fewest players a match starts with (1 allows solo)   |
-| `max`       | 8       | Most players at the table, up to 8                   |
-| `countdown` | 15      | Seconds from the first join to the start             |
-| `parallel`  | false   | Let another table gather while one plays             |
-| `open`      | false   | Wait for `min` players with no time limit            |
+| Option      | Default | Meaning                                                               |
+| ----------- | ------- | --------------------------------------------------------------------- |
+| `activity`  | `""`    | The part of the game; lowercase letters, digits, `-`                  |
+| `min`       | 2       | Fewest players a match starts with (1 allows solo)                    |
+| `max`       | 8       | Most players at the table, up to 8                                    |
+| `countdown` | 15      | Seconds from the first join to the start                              |
+| `parallel`  | false   | Let another table gather while one plays                              |
+| `open`      | false   | Wait for `min` players with no time limit                             |
+| `voice`     | none    | `"group"` or `"private"`: players share a voice group while they play |
 
 With `open`, there is no countdown: the table waits until `min` players
 are in, however long that takes, then starts three seconds later. Use it
 for a seat someone takes and waits in, like a chess board: the first
 player sees `state.open`, everyone else sees `state.waiting` with their
 name ("Play against Ada"). Leaving the seat closes the table.
+
+With `voice: "group"`, the players of a match hear each other clearly
+wherever they are while it plays (a boat's crew across the river), and
+hear everyone else as a murmur; `"private"` hears nobody else. They go
+back to the room's usual voice when it ends ([voice-chat.md](voice-chat.md)).
 
 Without `parallel`, one match of an activity runs at a time and others
 see `busy` until it ends. Turn it on when two groups can play side by

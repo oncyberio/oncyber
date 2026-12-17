@@ -39,6 +39,8 @@ export function useGameSocial(options: {
 }) {
     const { game, send, room } = options;
     const fromGame = useRef(options.fromGame);
+    /** The room the page is in now, for the game's voice areas. */
+    const roomRef = useRef<GameRoom | null>(null);
     fromGame.current = options.fromGame;
     const social = useRef<GameSocial>();
     social.current ||= new GameSocial({
@@ -82,14 +84,21 @@ export function useGameSocial(options: {
         };
     }, []);
 
-    // Poses for spatial voice, from the game.
+    // Poses for spatial voice, and the game's voice areas and groups.
     useEffect(() => {
         const receive = (event: MessageEvent) => {
-            if (
-                fromGame.current(event) &&
-                readGameMessage(event.data?.type, game)?.kind === "voice"
-            )
-                social.current.setVoicePoses(event.data);
+            if (!fromGame.current(event)) return;
+            const kind = readGameMessage(event.data?.type, game)?.kind;
+            if (kind === "voice") social.current.setVoicePoses(event.data);
+            else if (kind === "voice-areas")
+                roomRef.current?.setVoiceAreas(
+                    Array.isArray(event.data?.areas) ? event.data.areas : []
+                );
+            else if (kind === "voice-group")
+                roomRef.current?.joinVoiceArea(
+                    typeof event.data?.id === "string" ? event.data.id : null,
+                    event.data?.mode === "private" ? "private" : "group"
+                );
         };
         window.addEventListener("message", receive);
         return () => window.removeEventListener("message", receive);
@@ -97,11 +106,15 @@ export function useGameSocial(options: {
 
     useEffect(() => {
         if (!room) return;
+        roomRef.current = room;
         room.social = social.current;
+        room.onVoicePlan = (plan) => social.current.setVoicePlan(plan);
         social.current.attach(room);
         const timer = setInterval(() => social.current.tick(), TICK_MS);
         return () => {
             clearInterval(timer);
+            if (roomRef.current === room) roomRef.current = null;
+            room.onVoicePlan = null;
             room.social = null;
             social.current.attach(null);
         };
