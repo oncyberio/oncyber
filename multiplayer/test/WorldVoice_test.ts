@@ -17,6 +17,10 @@ async function fixture(count: number, { speakers = [] as number[], limit = undef
             stage.leave(message.id);
             for (const gateway of gateways) gateway.remove(message.id);
         }
+        if (message.type === "stage-action" && message.data.kind === "travel") {
+            if (stage.role(message.actor)) for (const gateway of gateways) gateway.travelAll(message.actor, message.data.destination);
+            return;
+        }
         if (message.type === "stage-action" && message.data.kind === "summon") {
             if (stage.role(message.actor)) for (const gateway of gateways) gateway.summon(message.actor);
             return;
@@ -388,6 +392,25 @@ describe("shared-world voice selection", () => {
             assert.equal(f.last(3, "lobby-summon"), undefined, "already within 10 m");
             f.send(2, "lobby-teleport", { sessionId: "1", radius: 10 });
             assert(Math.abs(near(2, 1) - 10) < 1e-6);
+        } finally {
+            f.stop();
+        }
+    });
+
+    it("lets an admin move everyone in the lobby to one world", async () => {
+        const f = await fixture(3);
+        try {
+            f.advance();
+            const world = { href: "/games/luna-luna-1987", title: "Luna Luna", id: "luna-luna-1987" };
+            f.send(2, "lobby-travel-all", world);
+            assert.equal(f.last(3, "lobby-travel-all"), undefined, "only admins move everyone");
+            assert.equal(f.last(2, "lobby-admin-result").ok, false);
+            for (const href of ["https://evil.example/", "//evil.example/x", "/\\evil", "javascript:alert(1)", "/a b"]) f.send(1, "lobby-travel-all", { href, title: "x" });
+            assert.equal(f.last(3, "lobby-travel-all"), undefined, "only paths on this site");
+            f.send(1, "lobby-travel-all", world);
+            assert.deepEqual(f.last(3, "lobby-travel-all").destination, world);
+            assert.equal(f.last(2, "lobby-travel-all").sessionId, "1");
+            assert.equal(f.last(1, "lobby-travel-all"), undefined, "the admin goes on their own");
         } finally {
             f.stop();
         }
