@@ -96,7 +96,12 @@ export default function Profile({
 
     const [currentWalletId, setCurrentWalletId] = useState(defaultWallet);
 
-    const [avatar, setAvatar] = useState({
+    // Uploaded photos use the numeric sentinel 1 in both save paths.
+    const [avatar, setAvatar] = useState<{
+        img: string;
+        contract_address: string;
+        token_id: string | 1;
+    }>({
         img: userData?.avatar,
         contract_address: userData?.avatarContractAddress || "",
         token_id: userData?.avatarTokenId || "",

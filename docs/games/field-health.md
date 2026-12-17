@@ -38,6 +38,35 @@ Only the account that published a game (or a site admin) can read its
 field health. The numbers come from the last seven days of real visits;
 frame times are a sample of them (one visit in five).
 
+### Dev multiplayer reports
+
+In PostHog open **Game health · Dev multiplayer** and export **Multiplayer
+by release · CLI export** as CSV. In this checkout run
+
+```sh
+node games/cli/bin/oncyber.mjs health my-game --from report.csv --json
+```
+
+An agent can also pass a JSON array of table rows or the query's
+`{columns, results}` JSON. The command runs offline, filters by game and
+checks all included releases. The export covers the past seven days, up to
+500 releases. It cannot tell which one is live. It exits 1 for a finding or
+an invalid or missing sample. The regular signed-in command is unchanged.
+Keep private query keys out of previews.
+
+-   `FIELD_MP_DELIVERY` needs 20 measured windows and 1,000 active intervals.
+    More than 5% arrived over 150 ms later than their server spacing implied.
+    Compare builds for similar rooms and devices. Check slow frames before
+    changing movement prediction.
+-   `FIELD_MP_DROPS` needs at least 20 sampled windows. Five or more and at
+    least 20% contained a retry. Reproduce a reconnect mid-round with two
+    clients and check both the current state and the returning avatar.
+
+These are initial investigation thresholds. A window can come from the
+same visit as another. Reproduce a finding, add a regression check, then
+compare the next release under similar conditions. Only turn a fix into
+a shared SDK rule once the evidence generalizes to another game.
+
 ## Rules for a game (coding agents: do these)
 
 1. Call `reportHealth()` from `@oncyber/game-runtime/health` **once, as
@@ -86,6 +115,7 @@ id, the release id (`release.json`), the device type (`phone`, `tablet`,
 | `error`        | `message`, `where` (`file.js:line`), `afterReady` | A game that throws for visitors but not in its check.          |
 | `stage-failed` | `stage`, `message`, `where`                       | Which lifecycle stage broke: `prepare`, `enter`, `update`, ... |
 | `load-failed`  | `reason`: `error` (the game said so) or `timeout` | Visitors who never saw the game (the page waits two minutes).  |
+| `multiplayer`  | Room kind, occupancy band, intervals, late count, timing variation, drops and recoveries | Sampled shared play on dev |
 
 How it is collected:
 
@@ -110,12 +140,31 @@ How it is collected:
     (`FRAME_SAMPLE_RATE`); failures and the first frame for every visit.
     Frame windows that began before the first frame are dropped.
 
+The game-only preview sender requires a preview build, the public branch
+ref `dev` and the public game health setting. Other previews, including
+`dev-commerce`, neither contribute to the dev sample nor read it through
+the field report. They can still inspect an aggregate export offline.
+Isolated version previews are excluded on every branch. The page
+sends the release, device, host build and a random visit ID.
+It omits exception text and locations, disables person profiles and
+geolocation, and sends no peer IDs or coordinates. The page samples 5% of
+visits for multiplayer after the game is ready, using existing room updates
+for up to twenty 30-second windows per room. A local development server
+samples all visits in memory. Solo play starts no multiplayer windows.
+
+Timing compares adjacent changed poses of at most 32 nearby peers.
+The p95 is the 95th percentile of absolute spacing differences rounded
+to 5 ms. The late percentage weights each active interval equally. Idle
+gaps over 500 ms on the server or 2 s locally are excluded. Scheduling and
+render stalls affect delivery. This cannot measure ping, packet loss or
+whether avatars face the right way. Hidden tabs and exits discard partial
+windows. Failed uploads and early departures can undercount drops.
+
 What is never sent: account ids, names, wallet addresses, avatars, saved
 values, chat, room or party ids, input, or URLs beyond a file name. The
-events go through `amplitude_logAnalyticsEvent`, the same path as load
+standard analytics events go through `amplitude_logAnalyticsEvent`, the same path as load
 timings, so PostHog attaches what it attaches to every event of the app
-(its own visitor id and screen size). With no `NEXT_PUBLIC_POSTHOG_KEY`
-nothing leaves the browser.
+(its own visitor id and screen size). With neither public ingest setting active, no game health data goes to PostHog.
 
 ## Reading it
 

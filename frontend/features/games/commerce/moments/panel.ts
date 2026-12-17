@@ -1,3 +1,4 @@
+import { commerceTokens as commerce } from "../../../../styles/tokens/commerce";
 import { creator, oncyber } from "./sepolia/payouts";
 import { exampleVisitor, routeMoment } from "./routing";
 import { printTicket } from "../../../../../games/runtime/src/momentPrint";
@@ -31,7 +32,7 @@ export const css =
 }
 .oc-moment .actions button:hover { background: var(--oc-surface); }
 .oc-moment .actions button.primary { color: var(--oc-panel); background: var(--oc-ink); }
-.oc-moment .actions button.primary:hover { background: #ddd; }
+.oc-moment .actions button.primary:hover { background: ${commerce.primaryHover}; }
 `;
 
 export function showMoment(

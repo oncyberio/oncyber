@@ -39,7 +39,7 @@ export function commerceSidebar(s: string) {
         background: var(--oc-panel);
         border: 1px solid var(--oc-line-strong);
         border-radius: ${base.radius.panel}px;
-        box-shadow: 8px 12px 40px #0003;
+        box-shadow: 8px 12px 40px ${landing.sidebar.shadow};
         overflow: hidden;
         overscroll-behavior: contain;
         text-align: left;
@@ -52,7 +52,7 @@ export function commerceSidebar(s: string) {
         display: grid;
         grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
     }
-    ${s}::backdrop { background: #0005; }
+    ${s}::backdrop { background: ${landing.sidebar.shade}; }
     ${s}, ${s} * { box-sizing: border-box; }
     ${s} [hidden] { display: none !important; }
     ${s} header, ${s} .row {

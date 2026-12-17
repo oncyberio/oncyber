@@ -1,3 +1,4 @@
+import { commerceTokens as commerce } from "../../../styles/tokens/commerce";
 import styled from "styled-components";
 import {
     darkDialogColors,
@@ -25,7 +26,7 @@ export const Panel = styled.dialog`
         animation: none;
     }
     > aside {
-        box-shadow: -6px 8px 30px rgb(0 0 0 / 20%);
+        box-shadow: -6px 8px 30px ${commerce.panelShadow};
         grid-template-rows: auto minmax(0, 1fr) auto;
     }
     &[data-guest] {
@@ -72,9 +73,9 @@ export const Panel = styled.dialog`
         max-height: clamp(82px, 24dvh, 192px);
         background: radial-gradient(
             ellipse at 42% 30%,
-            #f8f3cf 0%,
-            #e9e4ba 42%,
-            #b5af82 110%
+            ${commerce.paperHighlight} 0%,
+            ${commerce.paper} 42%,
+            ${commerce.paperEdge} 110%
         );
         overflow: hidden;
         border-radius: var(--oc-radius-inset);
@@ -84,7 +85,7 @@ export const Panel = styled.dialog`
         min-height: 0;
         height: 100%;
         object-fit: contain;
-        filter: drop-shadow(0 8px 7px #2a241b40);
+        filter: drop-shadow(0 8px 7px ${commerce.printShadow});
     }
     &:focus-visible {
         outline: none;

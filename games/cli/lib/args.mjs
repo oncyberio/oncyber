@@ -240,11 +240,15 @@ export const COMMANDS = {
         help: { site: SITE_HELP },
     },
     health: {
-        usage: "health [id] [--json] [--site <site>]",
+        usage: "health [id] [--json] [--site <site> | --from <report.csv>]",
         about: "How a published game starts and runs for real visitors, by device, with what to fix. Exits 1 while the release on show has something to fix.",
         max: 1,
-        flags: { json: false, site: true },
-        help: { json: "as JSON", site: SITE_HELP },
+        flags: { json: false, site: true, from: true },
+        help: {
+            json: "as JSON",
+            site: SITE_HELP,
+            from: "read a dev multiplayer export (CSV or JSON) offline, checking all listed releases for this game",
+        },
         more: "field-health",
     },
     link: {

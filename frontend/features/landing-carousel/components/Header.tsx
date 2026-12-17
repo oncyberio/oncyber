@@ -403,8 +403,8 @@ const Container = styled.header`
             background: radial-gradient(
                 ellipse 90% 91% at 77% 11%,
                 ${lobby.glass.tint} 36%,
-                rgba(40, 38, 36, 0.52) 54%,
-                rgba(40, 38, 36, 0.16) 79%,
+                ${lobby.glass.profileWash} 54%,
+                ${lobby.glass.profileFade} 79%,
                 transparent 100%
             );
             -webkit-mask-image: ${lobby.chat.scrimMask};

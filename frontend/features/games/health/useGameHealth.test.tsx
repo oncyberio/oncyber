@@ -21,10 +21,11 @@ afterEach(() => {
     mockLog.mockClear();
 });
 
-async function mount(game: string) {
+async function mount(game: string | null, roomType?: "social") {
+    let monitor: ReturnType<typeof useGameHealth>;
     const frame = createRef<HTMLIFrameElement>();
     function Probe() {
-        useGameHealth(game, frame);
+        monitor = useGameHealth(game, frame, undefined, roomType);
         return <iframe ref={frame} />;
     }
     const container = document.body.appendChild(document.createElement("div"));
@@ -36,7 +37,7 @@ async function mount(game: string) {
                 new MessageEvent("message", { data, origin: "null", source })
             );
         });
-    return { say, unmount: () => act(() => root.unmount()) };
+    return { say, monitor, unmount: () => act(() => root.unmount()) };
 }
 const events = () => mockLog.mock.calls.map(([, event]) => event);
 
@@ -131,4 +132,99 @@ test("nothing is sent without an analytics key", async () => {
     });
     expect(mockLog).not.toHaveBeenCalled();
     await ace.unmount();
+});
+
+test("dev monitors only the sampled visit, discards hidden time and ignores spoofed room reports", async () => {
+    const fetch = global.fetch;
+    const original = { ...process.env };
+    const uuid = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    const send = jest.fn().mockResolvedValue({});
+    const now = jest.spyOn(performance, "now");
+    const random = jest.spyOn(Math, "random");
+    const hidden = jest.spyOn(document, "hidden", "get");
+    try {
+        Object.defineProperty(globalThis, "crypto", {
+            value: { randomUUID: () => "random-visit" },
+            configurable: true,
+        });
+        env.NEXT_PUBLIC_GAME_HEALTH_KEY = "mock";
+        env.NEXT_PUBLIC_VERCEL_ENV = "preview";
+        env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF = "dev";
+        global.fetch = send;
+        hidden.mockReturnValue(false);
+        random.mockReturnValue(0.05);
+        const other = await mount("ace", "social");
+        expect(other.monitor.current).toBeNull();
+        await other.unmount();
+        random.mockReturnValue(0.049);
+        now.mockReturnValue(0);
+        const game = await mount("ace", "social");
+        await game.say({ type: "oncyber:game:ready" });
+        await game.say({
+            type: "oncyber:game:health",
+            kind: "multiplayer",
+            intervals: 99,
+        });
+        const pose = (moveMs: number) =>
+            game.monitor.current.sample(
+                [{ id: "private-peer", moveMs, fresh: true }],
+                2
+            );
+        pose(0);
+        now.mockReturnValue(29000);
+        hidden.mockReturnValue(true);
+        document.dispatchEvent(new Event("visibilitychange"));
+        expect(game.monitor.current).toBeNull();
+        now.mockReturnValue(45000);
+        hidden.mockReturnValue(false);
+        document.dispatchEvent(new Event("visibilitychange"));
+        pose(0);
+        now.mockReturnValue(45100);
+        pose(100);
+        expect(send).not.toHaveBeenCalled();
+        now.mockReturnValue(75000);
+        pose(200);
+        expect(send).toHaveBeenCalledTimes(1);
+        const { body } = send.mock.calls[0][1];
+        expect(body).not.toContain("private-peer");
+        expect(JSON.parse(body).properties).toMatchObject({
+            game: "ace",
+            release: "rel1",
+            kind: "multiplayer",
+            intervals: 1,
+            roomType: "social",
+            distinct_id: "random-visit",
+            gameEnvironment: "dev",
+        });
+        expect(mockLog).not.toHaveBeenCalled();
+        await game.unmount();
+        expect(game.monitor.current).toBeNull();
+    } finally {
+        global.fetch = fetch;
+        for (const prop of [
+            "NEXT_PUBLIC_GAME_HEALTH_KEY",
+            "NEXT_PUBLIC_VERCEL_ENV",
+            "NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF",
+        ]) {
+            if (original[prop] === undefined) delete env[prop];
+            else env[prop] = original[prop];
+        }
+        if (uuid) Object.defineProperty(globalThis, "crypto", uuid);
+        else Reflect.deleteProperty(globalThis, "crypto");
+        jest.restoreAllMocks();
+    }
+});
+
+test("private version reviews contribute no visits or room measurements", async () => {
+    env.NEXT_PUBLIC_POSTHOG_KEY = "test";
+    const review = await mount(null, "social");
+    await review.say({
+        type: "oncyber:game:first-frame",
+        ms: 200,
+        width: 16,
+        height: 9,
+    });
+    expect(review.monitor.current).toBeNull();
+    expect(mockLog).not.toHaveBeenCalled();
+    await review.unmount();
 });

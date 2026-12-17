@@ -1,10 +1,10 @@
 /** @jest-environment node */
 import { limitScope, worldLimit, worldPayer, type Limit } from "./worldLimit";
 import stand from "./lemonade.json";
-import { webcrypto } from "node:crypto";
 if (!globalThis.crypto?.subtle)
     Object.defineProperty(globalThis, "crypto", {
-        value: webcrypto,
+        // Jest may lack Web Crypto. Our Node 15 typings predate this export.
+        value: require("node:crypto").webcrypto,
         configurable: true,
     });
 const token = "alpha";

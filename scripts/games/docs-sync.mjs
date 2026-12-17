@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// Keep the in-app copies of the games docs equal to their sources: "What a
-// good game does" (docs/games/good-game.md, served at /docs/good-game) and
-// the agent's guide (games/llms.txt, served at /docs/build-a-game). Both are
-// listed in /llms.txt.
+// Keep the agent guide, world design and game rules in sync with the
+// SDK sources. The in-app pages also appear in /llms.txt.
 //
 //   node scripts/games/docs-sync.mjs           write the copies in frontend/content/docs/
 //   node scripts/games/docs-sync.mjs --check   exit 1 when it is out of date
@@ -62,6 +60,17 @@ export const guidePage = (source) => GUIDE_FRONT + source;
 
 /** Each in-app copy: where it is written and what it should say. */
 export const pages = () => [
+    {
+        target: "frontend/content/docs/world-design.md",
+        page:
+            `---
+title: World design
+description: Six short guides from Luna Luna on sightlines, lighting, terrain, rides and interaction, with web performance checks for instancing, textures and procedural scenery.
+order: 6.5
+---
+
+` + readFileSync(join(repo, "docs/games/world-design.md"), "utf8"),
+    },
     {
         target: TARGET,
         page: inAppPage(readFileSync(join(repo, SOURCE), "utf8")),

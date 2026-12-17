@@ -31,6 +31,7 @@ test("the package can be made: every file the check tool loads comes along", (t)
         "contract/gameContract.ts",
         "contract/gameInput.ts",
         "health/gameDisabled.ts",
+        "health/healthFindings.ts",
         "publish/networkPolicy.js",
         "room/gameParty.ts",
         "catalog.generated.ts",

@@ -367,6 +367,29 @@ test("the page client ignores other windows, other origins and old prefixes", as
     page.dispose();
 });
 
+test("the game receives wrapping room time alongside legacy and untimed peers", () => {
+    const f = frame();
+    const page = connectPage({ ...options, window: f.win });
+    let peers;
+    page.on("peers", (rows) => (peers = rows));
+    f.deliver({
+        type: GAME_MESSAGE_PREFIX + "peers",
+        players: [
+            { id: "a", moveMs: 65535, fresh: true },
+            { id: "b", moveMs: 0 },
+            { id: "c", x: 2 },
+            { id: "d", moveMs: 65536 },
+        ],
+    });
+    assert.deepEqual(
+        peers.map((p) => p.moveMs),
+        [65535, 0, undefined, undefined]
+    );
+    assert.equal(peers[0].fresh, true);
+    assert.equal(peers[2].x, 2);
+    page.dispose();
+});
+
 test("the room's self id and roster updates reach party listeners", () => {
     const f = frame();
     const page = connectPage({ ...options, window: f.win });

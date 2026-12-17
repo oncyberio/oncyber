@@ -79,6 +79,8 @@ export interface AvatarKitOptions extends NameTagOptions {
     height?: number;
     /** Added to a peer pose's `h` so that 0 faces +z, for games whose forward is another way. */
     heading?: number;
+    /** Walk facing travel by default. Choose pose for strafing or backwards movement. */
+    peerFacing?: "travel" | "pose";
     /** Give the visitor a stand-in body until their avatar loads. Off when the game has its own. */
     standIn?: boolean;
     /** Avatars loading at once. */
@@ -414,7 +416,13 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             const t = now() - PEER_DELAY;
             for (const player of others.values()) {
                 player.drawn = player.avatar.takeDrawn();
-                const pose = samplePose(player.samples, t);
+                const pose = samplePose(
+                    player.samples,
+                    t,
+                    options.peerFacing === "pose"
+                        ? undefined
+                        : options.heading ?? 0
+                );
                 if (!pose) continue;
                 const root = player.avatar.root;
                 root.visible = true;

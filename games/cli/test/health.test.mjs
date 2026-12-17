@@ -112,3 +112,34 @@ test("only the release on show, and only something to fix, asks for work", () =>
     );
     assert.equal(needsWork(report({ releases: [] })), false);
 });
+
+test("shows interval-weighted multiplayer samples and unknowns separately", () => {
+    const mp = { windows: 10, drops: 1, recoveries: 1, recoveryMaxMs: 812 };
+    const print = (values = {}) =>
+        healthLines(
+            report({
+                releases: [
+                    release({
+                        multiplayer: { ...mp, ...values },
+                        findings: [],
+                    }),
+                ],
+            }),
+            "https://oncyber.io"
+        ).join("\n");
+    const output = print({
+        lateIntervals: 3,
+        intervals: 200,
+        lateShare: 0.015,
+        medianWindowP95Ms: 60,
+    });
+    assert.match(
+        output,
+        /10 sampled windows .*3\/200 active intervals late \(1\.5%\)/
+    );
+    assert.match(output, /median of window p95 variation 60 ms/);
+    assert.match(output, /longest recovery 812 ms/);
+    const empty = print({ lateShare: null, medianWindowP95Ms: null });
+    assert.match(empty, /no measured movement intervals/);
+    assert.doesNotMatch(empty, /variation|0%\)|null ms/);
+});

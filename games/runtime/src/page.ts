@@ -34,6 +34,8 @@ export interface PageIdentity {
 export interface PagePeer {
     id: string;
     name: string;
+    /** Optional wrapping server receipt time in ms. Use only for short deltas. */
+    moveMs?: number;
     [key: string]: unknown;
 }
 export interface PageOptions {
@@ -132,11 +134,21 @@ export function connectPage(options: PageOptions = {}) {
                     // for (200 at most); this only guards against a flood.
                     .slice(0, 256)
                     .filter((p: any) => p && typeof p.id === "string" && p.id)
-                    .map((p: any) => ({
-                        ...p,
-                        id: p.id.slice(0, 64),
-                        name: text(p.name, NAME_MAX) || "Player",
-                    }))
+                    .map((p: any) => {
+                        const row = {
+                            ...p,
+                            id: p.id.slice(0, 64),
+                            name: text(p.name, NAME_MAX) || "Player",
+                        };
+                        if (
+                            row.moveMs !== undefined &&
+                            (!Number.isInteger(row.moveMs) ||
+                                row.moveMs < 0 ||
+                                row.moveMs > 65535)
+                        )
+                            delete row.moveMs;
+                        return row;
+                    })
             );
         } else if (kind === "net") {
             if (typeof data.from === "string")

@@ -19,6 +19,9 @@
         "module": "ESNext",
         "baseUrl": ".",
         "paths": {
+            "ox/tempo/*": [
+                "features/games/commerce/moments/sepolia/node_modules/viem/node_modules/ox/tempo/*/"
+            ],
             "three/webgpu": [
                 "../node_modules/@types/three/build/three.webgpu.d.ts"
             ],
