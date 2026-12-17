@@ -13,12 +13,15 @@ export const config = { api: { bodyParser: false, responseLimit: "5mb" } };
 function policy({ origin, root }) {
     const files = origin + root;
     const media = files + " blob: data: https://cyber.mypinata.cloud";
+    // The host vouches for built-in avatars and their picker thumbnails.
+    // Keep script, worker, audio and navigation scopes unchanged.
+    const regulars = " " + origin + "/models/regulars/";
     return "default-src 'none'; base-uri 'none'; form-action 'none'; " +
         "object-src 'none'; style-src " + files + " 'unsafe-inline'; " +
         "frame-ancestors " + origin + "; sandbox allow-scripts allow-pointer-lock; " +
         "script-src " + files + " 'wasm-unsafe-eval'; worker-src " + files + " blob:; " +
-        "img-src " + media + "; media-src " + media + "; " +
-        "font-src " + files + " data:; connect-src " + media;
+        "img-src " + media + regulars + "; media-src " + media + "; " +
+        "font-src " + files + " data:; connect-src " + media + regulars;
 }
 
 // No request parameter ever participates in a filesystem path. Verify the
@@ -69,9 +72,9 @@ export default async function parkAsset(req, res) {
     res.setHeader("Referrer-Policy", "no-referrer");
     const build = parkDeployment(req.headers);
     if (!build ||
-        inventory.checkpoint !== "e2f307f1df39800da9e891d0c40ace32dd7bc299607118da6c2fb019fbc144ef" ||
-        inventory.release !== "00ffd774152b63740b5139f85a95658c719f87f8a6a8a71183ade2c350d5edab" ||
-        inventory.sha256 !== "3c15f443cdfee75fcc1c67754b0d6a9e83411790268227e18e8c97c644190da9" ||
+        inventory.checkpoint !== "ca21d67a3a7c5d3e872754bb5112aa19a3d3f43b1f2c6fab8ce626eaa3ab2908" ||
+        inventory.release !== "22d19cb8e084b98501b642714cbf3d0456dc119d9912bf275d3d591cc7ec47f5" ||
+        inventory.sha256 !== "32e3fbb751f81168fe3678d8cd173566fa51633e016f6d2986e339e63aac2ced" ||
         killSwitchForRelease(gameKillSwitch("luna-luna-1987"), build.release).paused
     ) return stop(404);
     const { deployment, release, root } = build;
