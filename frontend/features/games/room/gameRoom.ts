@@ -2,10 +2,16 @@ import type { Room } from "colyseus.js";
 import { requestSeat, takeSeat } from "@utils/arena/join";
 import { RoomVoice, type VoiceState } from "../../frame/roomVoice";
 import {
+    planPan,
+    planVolume,
+    type VoicePlan,
+} from "@utils/voiceChat/voicePlan";
+import {
     isPagePacket,
     voiceVolume,
     type GameSocial,
     type SocialRoom,
+    type VoicePlace,
 } from "../social/gameSocial";
 import {
     KICK_COMMAND,
@@ -133,6 +139,9 @@ export class GameRoom implements SocialRoom {
     /** The page's chat and voice layer: chat on this room goes to it. */
     social: GameSocial | null = null;
     private voiceGain: ((id: string) => number | null) | null = null;
+    private voicePlace: ((id: string) => VoicePlace | null) | null = null;
+    /** The room's voice plan changed: who you hear, the area you are in. */
+    onVoicePlan: ((plan: VoicePlan) => void) | null = null;
     /** Voice in the room the page is in now (./roomVoice). */
     private voice: RoomVoice | null = null;
     private room: Room | null = null;
@@ -160,6 +169,7 @@ export class GameRoom implements SocialRoom {
     }
     private last = new Map<string, string>();
     private distances = new Map<string, number>();
+    private positions = new Map<string, { x: number; z: number }>();
     private visible = new Set<string>();
     state: GameRoomState = {
         status: "connecting",
@@ -190,14 +200,40 @@ export class GameRoom implements SocialRoom {
     }
 
     private voiceIn(room: Room) {
-        return new RoomVoice(room, {
+        const voice: RoomVoice = new RoomVoice(room, {
             // Where the game placed this player, else their room pose.
-            volume: (id) =>
-                this.voiceGain?.(id) ??
-                voiceVolume(this.distances.get(id) ?? Infinity),
+            volume: (id) => {
+                const plan = voice.plan;
+                if (!plan)
+                    return (
+                        this.voiceGain?.(id) ??
+                        voiceVolume(this.distances.get(id) ?? Infinity)
+                    );
+                const placed = this.voicePlace?.(id);
+                return planVolume(
+                    plan,
+                    id,
+                    placed?.meters ??
+                        (this.distances.get(id) ?? Infinity) /
+                            plan.unitsPerMeter
+                );
+            },
+            pan: (id) => {
+                const placed = this.voicePlace?.(id);
+                if (placed) return placed.pan;
+                const at = this.positions.get(id);
+                return at && this.pose
+                    ? planPan(
+                          { x: this.pose.x, z: this.pose.z, h: this.pose.h },
+                          at
+                      )
+                    : 0;
+            },
             onChange: (voiceState, voiceError) =>
                 this.update({ voiceState, voiceError }),
+            onPlan: (plan) => this.onVoicePlan?.(plan),
         });
+        return voice;
     }
 
     async connect() {
@@ -511,6 +547,7 @@ export class GameRoom implements SocialRoom {
             if (placed) {
                 seen.add(id);
                 this.last.set(id, key);
+                this.positions.set(id, { x: pose.x, z: pose.z });
                 this.distances.set(
                     id,
                     Math.hypot(
@@ -539,6 +576,7 @@ export class GameRoom implements SocialRoom {
             if (!seen.has(id)) {
                 this.last.delete(id);
                 this.distances.delete(id);
+                this.positions.delete(id);
             }
         // Reuse the existing room sample, before the game limits it to
         // nearby avatars. Movement alone must not re-render the chat.
@@ -620,6 +658,27 @@ export class GameRoom implements SocialRoom {
     setVoiceGain(gain: ((id: string) => number | null) | null) {
         this.voiceGain = gain;
         this.voice?.updateVolumes();
+    }
+    /** Where the game placed each voice, for the voice plan's volume and pan. */
+    setVoicePlace(place: ((id: string) => VoicePlace | null) | null) {
+        this.voicePlace = place;
+        this.voice?.updateVolumes();
+    }
+    /** The room's voice plan, or null in a room without one. */
+    voicePlan() {
+        return this.voice?.plan ?? null;
+    }
+    /** Join (or leave, with null) a voice group: a crew, a table. */
+    joinVoiceArea(id: string | null, mode: "group" | "private" = "group") {
+        try {
+            this.room?.send("voice-area", id ? { id, mode } : null);
+        } catch {}
+    }
+    /** The voice areas the game marks (multiplayer/src/voice/plan.ts). */
+    setVoiceAreas(areas: unknown[]) {
+        try {
+            this.room?.send("voice-areas", areas);
+        } catch {}
     }
 
     /** Join the voice mesh without a microphone, so you hear people nearby. */
