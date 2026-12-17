@@ -1,5 +1,6 @@
 import React from "react";
 import {
+    KICK_COMMAND,
     SUMMON_COMMAND,
     useMultiplayer,
 } from "@components/_3DExhibit-v2/context/MultiplayerProvider";
@@ -19,10 +20,13 @@ import { spacePeople } from "./spacePeople";
 export default function SpacePeoplePanel({
     status,
     onClose,
+    onTravelAll,
     returnFocusRef,
 }: {
     status: string;
     onClose(): void;
+    /** Moderators: choose a world to take everyone to. */
+    onTravelAll?(): void;
     returnFocusRef?: { current: HTMLElement | null };
 }) {
     const { chat, room, MultiplayerService } = useMultiplayer();
@@ -53,6 +57,23 @@ export default function SpacePeoplePanel({
                     chat.pushMessage(response.message, CHAT_TYPES.ALERT.label);
                 else onClose();
             }}
+            onTravelAll={room.isMod ? onTravelAll : undefined}
+            moderation={
+                room.isMod
+                    ? {
+                          // Voice tools stay in Admin controls, where a
+                          // space's voice roles are.
+                          onRemove: (id) => {
+                              const userId = find(id)?.userId;
+                              if (userId)
+                                  MultiplayerService.current?.sendCommand(
+                                      KICK_COMMAND,
+                                      { userId }
+                                  );
+                          },
+                      }
+                    : null
+            }
             onSummonAll={
                 room.isMod
                     ? () => {

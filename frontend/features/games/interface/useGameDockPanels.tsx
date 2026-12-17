@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import styled from "styled-components";
 import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
+import LobbyPeoplePanel from "@features/lobby/LobbyPeoplePanel";
+import {
+    TRAVEL_ALL_LEAD_MS,
+    travelDestinationOf,
+    type TravelDestination,
+} from "@features/social/travelAll";
 import type { LobbyDestination } from "@features/lobby/sceneTypes";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import type { ExperienceShellAction } from "@features/content-host/ExperienceShell";
@@ -11,13 +17,28 @@ import {
 } from "@features/content-host/DockMorePanel";
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
-import { GameUsers, type GameRoster } from "./GameUsers";
+import type { GameRoomState } from "../room/gameRoom";
 import { moveMenuFocus } from "./gameControls";
 import type { GameMenuItem } from "../contract/gameMenu";
 import { isGamePhoto } from "./gamePhoto";
 import { gamePickId } from "./staffPickCards";
 
-export type GameDockPanel = "search" | "more" | null;
+export type GameDockPanel = "search" | "more" | "people" | null;
+
+/** Who is in the game's room, for the People panel. */
+export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
+    self: GameRoomState["contacts"][number];
+    talking: string[];
+    /**
+     * Given to a moderator only: the tools a space's moderator has. False
+     * from a tool means the room did not take it.
+     */
+    moderation?: {
+        mute(id: string): boolean;
+        remove(id: string): boolean;
+        travelAll(destination: TravelDestination): boolean;
+    } | null;
+};
 
 /**
  * Search worlds and More on a game's dock, as a space has them
@@ -51,6 +72,13 @@ export function useGameDockPanels({
     const searchButton = useRef<HTMLButtonElement>(null);
     const moreButton = useRef<HTMLButtonElement>(null);
     const searchPanel = useRef<HTMLDivElement>(null);
+    const peoplePanel = useRef<HTMLDivElement>(null);
+    // Search, opened by a moderator to choose where everyone goes.
+    const [forEveryone, setForEveryone] = useState(false);
+    const moderation = users?.moderation || null;
+    useEffect(() => {
+        if (panel !== "search" || !moderation) setForEveryone(false);
+    }, [panel, moderation]);
     const selection = useRef<string | null>(null);
     const morePanel = useRef<HTMLElement>(null);
     const [fullscreen, setFullscreen] = useState(false);
@@ -75,7 +103,12 @@ export function useGameDockPanels({
     // A press anywhere else closes the open panel, as in a space.
     useEffect(() => {
         if (!panel) return;
-        const own = panel === "search" ? searchPanel : morePanel;
+        const own =
+            panel === "search"
+                ? searchPanel
+                : panel === "people"
+                ? peoplePanel
+                : morePanel;
         const button = panel === "search" ? searchButton : moreButton;
         const dismiss = (event: PointerEvent) => {
             const target = event.target as Node;
@@ -115,10 +148,45 @@ export function useGameDockPanels({
     };
     const selectDestination = (destination: LobbyDestination) => {
         setPanel(null);
+        const everyone = forEveryone && travelDestinationOf(destination);
+        if (everyone) {
+            if (!moderation?.travelAll(everyone)) return;
+            // The moderator goes along, once the room has the message.
+            setTimeout(
+                () =>
+                    goToExperience(destination.href, (href) =>
+                        router.push(href)
+                    ),
+                TRAVEL_ALL_LEAD_MS
+            );
+            return;
+        }
         // In a party, the lobby takes the trip and asks the party along.
         if (requestLobbyPartyTravel(destination)) return;
         goToExperience(destination.href, (href) => router.push(href));
     };
+
+    // Everyone in the room as the People panel lists them, you first.
+    const listed = ({ id, name, avatar }: GameRoster["self"]) => ({
+        id,
+        name,
+        avatar: /^(https:\/\/|\/(?!\/))/i.test(avatar) ? avatar : undefined,
+    });
+    const admin = "admin" as const;
+    const people =
+        users?.status === "connected"
+            ? [
+                  {
+                      ...listed(users.self),
+                      isLocal: true,
+                      role: moderation ? admin : undefined,
+                  },
+                  ...users.contacts.map((person) => ({
+                      ...listed(person),
+                      role: person.mod ? admin : undefined,
+                  })),
+              ]
+            : [];
 
     const actions: ExperienceShellAction[] = [
         {
@@ -154,10 +222,53 @@ export function useGameDockPanels({
                         active={panel === "search"}
                         context="space"
                         cards={[]}
+                        heading={
+                            forEveryone
+                                ? "Take everyone to another world"
+                                : undefined
+                        }
                         onClose={() => close("search")}
                         onSelect={selectDestination}
                     />
                 </SearchPosition>
+            )}
+            {panel === "people" && users && (
+                <div ref={peoplePanel} style={{ display: "contents" }}>
+                    <LobbyPeoplePanel
+                        place="world"
+                        players={people}
+                        population={
+                            users.status === "connected"
+                                ? users.contacts.length + 1
+                                : 0
+                        }
+                        status={
+                            users.status === "error"
+                                ? "offline"
+                                : users.status === "connected"
+                                ? "connected"
+                                : "connecting"
+                        }
+                        talking={users.talking}
+                        returnFocusRef={moreButton}
+                        onClose={() => close("people")}
+                        moderation={
+                            moderation && {
+                                onMute: (id) => void moderation.mute(id),
+                                onRemove: (id) => void moderation.remove(id),
+                            }
+                        }
+                        onTravelAll={
+                            moderation
+                                ? () => {
+                                      setSearchMounted(true);
+                                      setForEveryone(true);
+                                      setPanel("search");
+                                  }
+                                : undefined
+                        }
+                    />
+                </div>
             )}
             {panel === "more" && (
                 <GameMorePanel
@@ -178,7 +289,13 @@ export function useGameDockPanels({
                     </div>
                     <div className="more-panel-body" onKeyDown={moveMenuFocus}>
                         <div className="more-actions">
-                            {users && <GameUsers {...users} />}
+                            {users && (
+                                <DockMoreAction
+                                    icon="users"
+                                    label="Users list"
+                                    onClick={() => setPanel("people")}
+                                />
+                            )}
                             {canFullscreen && (
                                 <DockMoreAction
                                     icon={fullscreen ? "minimize" : "maximize"}

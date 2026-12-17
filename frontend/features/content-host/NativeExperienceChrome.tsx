@@ -40,6 +40,12 @@ import {
     DockMorePanel as MorePanel,
 } from "./DockMorePanel";
 import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
+import {
+    TRAVEL_ALL_COMMAND,
+    TRAVEL_ALL_LEAD_MS,
+    travelDestinationOf,
+} from "@features/social/travelAll";
+import SpaceTravelAll from "./SpaceTravelAll";
 import type { LobbyDestination } from "@features/lobby/sceneTypes";
 import NativeVisitorPanel, { nativePanelTitles } from "./NativeVisitorPanel";
 import {
@@ -101,8 +107,16 @@ export default function NativeExperienceChrome({
     const compactControls = useMediaQuery(nativeCompactControlsQuery);
     const phoneControls = useMediaQuery(nativePhoneControlsQuery);
     const world = useWorld();
-    const { voice, room, chat, onConnect, connection, rejoin, enterPassword } =
-        useMultiplayer();
+    const {
+        voice,
+        room,
+        chat,
+        onConnect,
+        connection,
+        rejoin,
+        enterPassword,
+        MultiplayerService,
+    } = useMultiplayer();
     const {
         currentTab,
         setCurrentTab,
@@ -180,6 +194,15 @@ export default function NativeExperienceChrome({
         closePhoneChat();
         dispatchSpacePanel({ type: "close" });
     }, [worldScripts.panelOpen]);
+    // Search, opened by a moderator to choose where everyone goes.
+    const [searchForEveryone, setSearchForEveryone] = useState(false);
+    useEffect(() => {
+        if (!searchOpen) setSearchForEveryone(false);
+    }, [searchOpen]);
+    const openSearchForEveryone = () => {
+        openSearch();
+        setSearchForEveryone(true);
+    };
     const openSearch = () => {
         closePhoneChat();
         document.exitPointerLock?.();
@@ -199,6 +222,22 @@ export default function NativeExperienceChrome({
     }, [searchOpen]);
     const selectDestination = (destination: LobbyDestination) => {
         setSearchOpen(false);
+        const everyone =
+            searchForEveryone && room.isMod && travelDestinationOf(destination);
+        if (everyone) {
+            MultiplayerService.current?.sendCommand(TRAVEL_ALL_COMMAND, {
+                destination: everyone,
+            });
+            // The moderator goes along, once the room has the message.
+            setTimeout(
+                () =>
+                    goToExperience(destination.href, (href) =>
+                        router.push(href)
+                    ),
+                TRAVEL_ALL_LEAD_MS
+            );
+            return;
+        }
         // In a party, the lobby takes the trip and asks the party along.
         if (requestLobbyPartyTravel(destination)) return;
         goToExperience(destination.href, (href) => router.push(href));
@@ -647,8 +686,10 @@ export default function NativeExperienceChrome({
                             phoneControls ? moreButton : peopleButton
                         }
                         onClose={() => setPeopleOpen(false)}
+                        onTravelAll={openSearchForEveryone}
                     />
                 )}
+                {multiplayer && <SpaceTravelAll />}
                 {voiceDebug && (
                     <VoiceLevelDebug voiceService={voice?.voiceService} />
                 )}
@@ -662,6 +703,11 @@ export default function NativeExperienceChrome({
                             active={searchOpen}
                             context="space"
                             cards={[]}
+                            heading={
+                                searchForEveryone
+                                    ? "Take everyone to another world"
+                                    : undefined
+                            }
                             onClose={closeSearch}
                             onSelect={selectDestination}
                         />

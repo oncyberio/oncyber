@@ -69,6 +69,15 @@ receipt and room intervals. It is null without usable stamps. Neither
 measures ping. Compare these with render frame times and matching
 simulation ticks before blaming the network.
 
+## Moderators
+
+The page's Users list is the People panel a gallery has, and a game does
+nothing for it. In a game's room the moderators are Oncyber's own, named
+by the room's server from the signed-in account. From a person's menu a
+moderator can mute or remove them, and from their own row take everyone
+to another world: each visitor gets five seconds to stay. The game is not
+told; a removed visitor's frame is closed like any other exit.
+
 ## A match with a single decision maker
 
 Use the starter's `bridge.link`. Choose active player IDs from the roster,
