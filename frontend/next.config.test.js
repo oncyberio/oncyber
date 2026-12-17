@@ -162,11 +162,11 @@ describe("which arena a preview plays on", () => {
     });
 
     test.each(["dev", "dev-commerce", "games-dev"])(
-        "a %s preview uses the preview arena",
+        "a %s preview uses the Paris arena",
         (branch) => {
             expect(
                 arena({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: branch })
-            ).toBe("https://oncyber-arena-games.fly.dev");
+            ).toBe("https://oncyber-arena.fly.dev");
         }
     );
 
