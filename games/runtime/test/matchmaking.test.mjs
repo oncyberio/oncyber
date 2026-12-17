@@ -42,6 +42,7 @@ test("what a game asks for is held to the limits", () => {
         max: 8,
         countdownMs: 15_000,
         parallel: false,
+        open: false,
     });
     assert.deepEqual(
         readTableOptions({
@@ -57,8 +58,11 @@ test("what a game asks for is held to the limits", () => {
             max: 5,
             countdownMs: 3000,
             parallel: true,
+            open: false,
         }
     );
+    assert.equal(readTableOptions({ open: true }).open, true);
+    assert.equal(readTableOptions({ open: "yes" }).open, false);
     assert.equal(readTableOptions({ countdown: 600 }).countdownMs, 60_000);
     assert.equal(readTableOptions({ max: 40 }).max, 8);
     for (const activity of ["Boats", "a b", "-x", "x".repeat(33), 4])
@@ -191,6 +195,41 @@ test("a room holds a bounded number of tables, and one seat a player", () => {
     assert.equal(t.join("p0", { activity: "No" }, 0).refused.why, "invalid");
 });
 
+test("an open table waits as long as it takes, then starts", () => {
+    const t = room(["a", "b", "c"]);
+    const ask = { activity: "chess", min: 2, max: 2, open: true };
+    const table = t.join("a", ask, 0).changed[0];
+    assert.equal(t.view(table, 0).open, true);
+    assert.equal(t.view(table, 0).startsIn, 0);
+    assert.deepEqual(t.notice("chess", 0).waiting, {
+        count: 1,
+        max: 2,
+        startsIn: 0,
+        open: true,
+        names: ["a"],
+    });
+    // An hour later it is still there: no countdown, no "alone".
+    assert.deepEqual(t.tick(3_600_000), { changed: [], ended: [] });
+    // A challenger sits: it starts after the grace.
+    t.join("b", ask, 3_600_000);
+    assert.equal(t.view(table, 3_600_000).open, false);
+    assert.equal(t.view(table, 3_600_000).startsIn, TABLE_GRACE_MS);
+    assert.equal(t.join("c", ask, 3_600_100).refused.why, "full");
+    // They get up before the start: back to waiting, as long as it takes.
+    t.leave("b", 3_601_000);
+    assert.equal(t.view(table, 3_601_000).open, true);
+    assert.deepEqual(t.tick(9_000_000), { changed: [], ended: [] });
+    t.join("c", ask, 9_000_000);
+    assert.equal(
+        t.tick(9_000_000 + TABLE_GRACE_MS).changed[0].phase,
+        "playing"
+    );
+    // The one waiting leaves: the table is gone.
+    const alone = room(["a"]);
+    alone.join("a", ask, 0);
+    assert.equal(alone.leave("a", 10).ended[0].why, "empty");
+});
+
 test("parallel tables: a second race gathers while the first runs", () => {
     const t = room(["a", "b", "c", "d"]);
     const ask = { activity: "boats", parallel: true };
@@ -223,6 +262,7 @@ test("players hear their table, everyone else hears who is waiting", () => {
         count: 1,
         max: 8,
         startsIn: 15_000,
+        open: false,
         names: ["a"],
     });
     // Someone looking at another part of the game is told about that part.
@@ -350,6 +390,37 @@ test("two players: join, count down together, race, finish", () => {
         assert.equal(end.members.length, 2);
     }
     assert.equal(cy.maker.state.busy, false);
+});
+
+test("a seat at a board: wait for a challenger, then play", () => {
+    const { players, advance } = party(["ada", "bo"], {
+        activity: "chess",
+        min: 2,
+        max: 2,
+        open: true,
+    });
+    const [ada, bo] = players;
+    ada.maker.join();
+    advance(60_000);
+    assert.equal(ada.maker.state.phase, "gathering");
+    assert.equal(ada.maker.state.open, true);
+    assert.equal(ada.maker.secondsLeft(), 0);
+    assert.deepEqual(ada.seen, []);
+    assert.equal(bo.maker.state.waiting.open, true);
+    assert.deepEqual(bo.maker.state.waiting.names, ["ada"]);
+    bo.maker.join();
+    assert.equal(ada.maker.state.open, false);
+    assert.equal(ada.maker.secondsLeft(), 3);
+    advance(3000);
+    assert.equal(ada.maker.state.phase, "playing");
+    assert.equal(bo.maker.state.phase, "playing");
+    assert.deepEqual(
+        bo.maker.state.members.map((m) => [m.name, m.order]),
+        [
+            ["ada", 1],
+            ["bo", 2],
+        ]
+    );
 });
 
 test("nobody else comes: the match ends alone, the cue to play solo", () => {

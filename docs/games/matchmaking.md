@@ -49,7 +49,8 @@ boats.update();
 | `members`                | Who is at your table: `{ id, session, name, pfp, avatarUrl, state }`  |
 | `self`, `host`, `isHost` | Your id, the host's, and whether that is you                          |
 | `seed`                   | The match's shared number; 0 before the start                         |
-| `waiting`                | While idle: `{ count, max, names }` of the table others are at        |
+| `open`                   | Gathering with no countdown, until enough players are in              |
+| `waiting`                | While idle: `{ count, max, names, open }` of the table others are at  |
 | `playing`, `busy`        | While idle: how many are in a match, and that no table can open yet   |
 | `online`                 | False until the room has answered                                     |
 
@@ -96,6 +97,13 @@ meanwhile. Before the start a drop is simply a leave.
 | `max`       | 8       | Most players at the table, up to 8                   |
 | `countdown` | 15      | Seconds from the first join to the start             |
 | `parallel`  | false   | Let another table gather while one plays             |
+| `open`      | false   | Wait for `min` players with no time limit            |
+
+With `open`, there is no countdown: the table waits until `min` players
+are in, however long that takes, then starts three seconds later. Use it
+for a seat someone takes and waits in, like a chess board: the first
+player sees `state.open`, everyone else sees `state.waiting` with their
+name ("Play against Ada"). Leaving the seat closes the table.
 
 Without `parallel`, one match of an activity runs at a time and others
 see `busy` until it ends. Turn it on when two groups can play side by

@@ -48,6 +48,7 @@ export function readTableRequest(message: any): Record<string, unknown> | null {
         for (const key of ["min", "max", "countdown"])
             if (Number.isFinite(message[key])) out[key] = message[key];
         if (message.parallel === true) out.parallel = true;
+        if (message.open === true) out.open = true;
     }
     if (op === "end" && message.result !== undefined) {
         try {

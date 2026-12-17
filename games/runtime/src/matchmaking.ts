@@ -48,6 +48,11 @@ export interface MatchmakerOptions {
     countdown?: number;
     /** Let another table gather while one plays. Default false. */
     parallel?: boolean;
+    /**
+     * Wait for `min` players with no time limit, then start: a seat at a
+     * chess board. `countdown` is not used. Default false.
+     */
+    open?: boolean;
     /** How long to wait for the page before playing on alone, ms. */
     patience?: number;
     /** Where requests go; the page by default, or a local room. */
@@ -71,6 +76,8 @@ export interface MatchWaiting {
     names: string[];
     /** Local time (the matchmaker's clock, ms) the countdown ends. */
     startsAt: number;
+    /** They are waiting for players, with no countdown running. */
+    open: boolean;
 }
 export interface MatchmakerState {
     /** "idle": not at a table. "gathering": counting down. "playing". */
@@ -88,6 +95,8 @@ export interface MatchmakerState {
     seed: number;
     /** Local time (ms) the countdown ends; 0 unless gathering. */
     startsAt: number;
+    /** Gathering with no countdown: waiting until enough players sit. */
+    open: boolean;
     /** Local time (ms) the match started; 0 unless playing. */
     startedAt: number;
     /** While idle: the table others are gathering at, if any. */
@@ -157,6 +166,7 @@ const IDLE: MatchmakerState = {
     max: 8,
     seed: 0,
     startsAt: 0,
+    open: false,
     startedAt: 0,
     waiting: null,
     playing: 0,
@@ -286,6 +296,7 @@ export function createMatchmaker(
         max: asked.max,
         countdown: asked.countdownMs / 1000,
         parallel: asked.parallel,
+        ...(asked.open ? { open: true } : {}),
     };
     const patience = options.patience ?? 2500;
     const paged =
@@ -376,7 +387,11 @@ export function createMatchmaker(
                 min: count(message.min) || asked.min,
                 max: count(message.max) || asked.max,
                 seed: playing ? count(message.seed) : 0,
-                startsAt: playing ? 0 : time + count(message.startsIn),
+                startsAt:
+                    playing || message.open === true
+                        ? 0
+                        : time + count(message.startsIn),
+                open: !playing && message.open === true,
                 // Keep the first reading: later states only repeat it.
                 startedAt: !playing
                     ? 0
@@ -432,7 +447,11 @@ export function createMatchmaker(
                                     .slice(0, 8)
                                     .map((n: unknown) => text(n, 24))
                               : [],
-                          startsAt: time + count(waiting.startsIn),
+                          startsAt:
+                              waiting.open === true
+                                  ? 0
+                                  : time + count(waiting.startsIn),
+                          open: waiting.open === true,
                       }
                     : null,
             playing: count(message.playing),
