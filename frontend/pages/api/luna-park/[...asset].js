@@ -72,9 +72,9 @@ export default async function parkAsset(req, res) {
     res.setHeader("Referrer-Policy", "no-referrer");
     const build = parkDeployment(req.headers);
     if (!build ||
-        inventory.checkpoint !== "ca21d67a3a7c5d3e872754bb5112aa19a3d3f43b1f2c6fab8ce626eaa3ab2908" ||
-        inventory.release !== "22d19cb8e084b98501b642714cbf3d0456dc119d9912bf275d3d591cc7ec47f5" ||
-        inventory.sha256 !== "32e3fbb751f81168fe3678d8cd173566fa51633e016f6d2986e339e63aac2ced" ||
+        inventory.checkpoint !== "13782c31f9c84cadda5fdaccf33e2759746740c7f2a81949e97b8f9474c77b59" ||
+        inventory.release !== "72fbda2b4a3cb49e9f7855fe81f8132d4eabe39f45db199575fc5756bd1669b5" ||
+        inventory.sha256 !== "cd46d2ceaeff25b2d397d3b12925c4ceb6a4861c044ca4ed608feb90f62fb840" ||
         killSwitchForRelease(gameKillSwitch("luna-luna-1987"), build.release).paused
     ) return stop(404);
     const { deployment, release, root } = build;
