@@ -29,7 +29,12 @@ import {
     type VisitorIdentity as GameIdentity,
 } from "../frame/gameIdentity";
 import { accountIdentity } from "../frame/accountIdentity";
-import { GameRoom, type GamePose, type GameRoomState } from "./room/gameRoom";
+import {
+    GameRoom,
+    voiceAreaName,
+    type GamePose,
+    type GameRoomState,
+} from "./room/gameRoom";
 import type { GameEntry } from "./catalog";
 import { useGameCredits } from "./interface/GameCreditsPanel";
 import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
@@ -937,6 +942,13 @@ export default function GamePage({
             : voiceLive
             ? ("live" as const)
             : ("off" as const);
+    // The voice area the visitor is in, beside the head count.
+    const areaName = roomState?.voiceArea
+        ? voiceAreaName(roomState.voiceArea.id)
+        : "";
+    const areaLabel = areaName
+        ? ` · ${areaName} (${roomState.voiceArea.count})`
+        : "";
     const backToGame = () => frame.current?.focus();
     // On a phone the chat is a dock button already (ExperienceShell).
     const phone = useMediaQuery(nativePhoneControlsQuery);
@@ -1212,7 +1224,7 @@ export default function GamePage({
                                                 party
                                                     ? "in your party"
                                                     : crowdLabel
-                                            }`
+                                            }${areaLabel}`
                                           : undefined,
                                   }
                                 : undefined
