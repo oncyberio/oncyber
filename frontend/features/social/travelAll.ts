@@ -15,6 +15,9 @@ export const TRAVEL_ALL_COMMAND = "TRAVEL_ALL_COMMAND";
 /** Same as a summon: five seconds to stay put, then you go. */
 export const TRAVEL_ALL_COUNTDOWN_S = 5;
 
+/** How long the moderator's own trip waits, so the room has the message. */
+export const TRAVEL_ALL_LEAD_MS = 400;
+
 export type TravelDestination = { href: string; title: string; id?: string };
 
 export type TravelAll = {

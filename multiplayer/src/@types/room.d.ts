@@ -11,6 +11,8 @@ interface JoinParams {
     avatar: string;
     userId: string;
     token: string;
+    /** Game rooms: the session token, read only to name a moderator. */
+    proof?: string;
     currentSpace: string;
     position: { x: number; y: number; z: number };
     rotationY: number;

@@ -7,6 +7,15 @@ import {
     type GameSocial,
     type SocialRoom,
 } from "../social/gameSocial";
+import {
+    KICK_COMMAND,
+    MUTE_MIC,
+    VOICE_STATE_COMMAND,
+    commandForVisitor,
+    readRoomCommand,
+    roomCommand,
+    type RoomCommand,
+} from "./gameModeration";
 
 export type RoomIdentity = {
     userId: string;
@@ -14,6 +23,12 @@ export type RoomIdentity = {
     pfp: string;
     avatarUrl: string;
     token?: string;
+    /**
+     * A signed-in account's session token, read by the room only to name a
+     * moderator. Not sent as `token`, which would put the account's other
+     * window out of the room.
+     */
+    proof?: string;
     /** Party rooms: lets this page take its seat back after a drop. */
     matchKey?: string;
 };
@@ -46,9 +61,13 @@ export type GameRoomState = {
     status: "connecting" | "connected" | "error";
     players: number;
     /** Stable until a member joins, leaves or changes profile. */
-    contacts: { id: string; name: string; avatar: string }[];
+    contacts: { id: string; name: string; avatar: string; mod?: boolean }[];
     voiceState: VoiceState;
     voiceError: string;
+    /** The room's server counts this visitor as a moderator here. */
+    moderator: boolean;
+    /** A moderator removed this visitor: the room is closed for good. */
+    removed: boolean;
 };
 
 /**
@@ -146,7 +165,14 @@ export class GameRoom implements SocialRoom {
         contacts: [],
         voiceState: "off",
         voiceError: "",
+        moderator: false,
+        removed: false,
     };
+    /**
+     * A moderator's command the room does not act on itself (for example
+     * "take everyone to another world"). Only a moderator's reach this.
+     */
+    onCommand: ((from: string, command: RoomCommand) => void) | null = null;
 
     constructor(
         private identity: RoomIdentity,
@@ -183,6 +209,9 @@ export class GameRoom implements SocialRoom {
                     avatar: this.identity.pfp,
                     VRM: this.identity.avatarUrl,
                     token: this.identity.token || "",
+                    ...(this.identity.proof
+                        ? { proof: this.identity.proof }
+                        : {}),
                     matchKey: this.identity.matchKey,
                     position: {
                         x: String(this.pose?.x ?? 0),
@@ -203,6 +232,9 @@ export class GameRoom implements SocialRoom {
                 if (!this.closed && this.room === room) this.onPatch?.();
             });
             room.onMessage("chat-channel", (message: any) => {
+                if (room !== this.room) return;
+                const command = readRoomCommand(message?.data);
+                if (command) return this.command(message?.from, command);
                 // Chat and room commands are the page's, never the game's.
                 if (
                     this.social
@@ -223,6 +255,12 @@ export class GameRoom implements SocialRoom {
             });
             room.onMessage("chat-peer", (message: any) => {
                 if (room !== this.room) return;
+                const command = readRoomCommand(message?.data);
+                if (command) {
+                    if (message?.to === room.sessionId)
+                        this.command(message?.from, command);
+                    return;
+                }
                 this.social?.receiveDirect(
                     message?.from,
                     message?.to,
@@ -319,6 +357,59 @@ export class GameRoom implements SocialRoom {
         return this.room?.sessionId || "";
     }
 
+    /** The server's word on who moderates: clients can't set this flag. */
+    private moderates(id: string) {
+        return (
+            !!id &&
+            (this.room?.state as any)?.players?.get?.(id)?.isAdmin === true
+        );
+    }
+
+    /** A room command arrived. Anyone's but a moderator's is dropped. */
+    private command(from: unknown, command: RoomCommand) {
+        const room = this.room;
+        if (!room || typeof from !== "string" || !this.moderates(from)) return;
+        const asked = commandForVisitor(command, {
+            sessionId: room.sessionId,
+            userId: this.identity.userId,
+            moderator: this.moderates(room.sessionId),
+        });
+        if (asked === "removed") {
+            this.update({
+                removed: true,
+                status: "error",
+                players: 0,
+                contacts: [],
+            });
+            this.onRoom?.(null);
+            void this.close();
+        } else if (asked === "muted") {
+            if (this.state.voiceState === "live") void this.toggleVoice();
+        } else if (from !== room.sessionId) this.onCommand?.(from, command);
+    }
+
+    /** Moderators: remove someone from the room. False when not sent. */
+    remove(sessionId: string) {
+        if (!this.moderates(this.sessionId) || this.moderates(sessionId))
+            return false;
+        return this.sendChat(roomCommand(KICK_COMMAND, { sessionId }));
+    }
+
+    /** Moderators: turn someone's microphone off. They can turn it on again. */
+    mute(sessionId: string) {
+        if (!this.moderates(this.sessionId) || this.moderates(sessionId))
+            return false;
+        return this.sendDirect(
+            sessionId,
+            roomCommand(VOICE_STATE_COMMAND, { sessionId, action: MUTE_MIC })
+        );
+    }
+
+    /** Moderators: a command for everyone in the room. */
+    broadcast(packet: object) {
+        return this.moderates(this.sessionId) && this.sendChat(packet);
+    }
+
     onRelay(handler: GameRelayHandler | null) {
         this.relayHandler = handler;
     }
@@ -389,9 +480,11 @@ export class GameRoom implements SocialRoom {
             return this.arrivals;
         }
         const peers: GamePeer[] = [];
+        const mods = new Set<string>();
         const seen = new Set<string>();
         let unplaced = false;
         players.forEach((player: any, id: string) => {
+            if (player.isAdmin === true) mods.add(id);
             if (id === room.sessionId) return;
             const pose = {
                 x: finite(player.positionX),
@@ -443,21 +536,26 @@ export class GameRoom implements SocialRoom {
         // Reuse the existing room sample, before the game limits it to
         // nearby avatars. Movement alone must not re-render the chat.
         const { contacts } = this.state;
+        const moderator = mods.has(room.sessionId);
         if (
             peers.length + 1 !== this.state.players ||
+            moderator !== this.state.moderator ||
             peers.some(
                 (peer, i) =>
                     peer.id !== contacts[i]?.id ||
                     peer.name !== contacts[i].name ||
-                    peer.pfp !== contacts[i].avatar
+                    peer.pfp !== contacts[i].avatar ||
+                    mods.has(peer.id) !== !!contacts[i].mod
             )
         )
             this.update({
+                moderator,
                 players: peers.length + 1,
                 contacts: peers.map(({ id, name, pfp }) => ({
                     id,
                     name,
                     avatar: pfp,
+                    ...(mods.has(id) ? { mod: true } : {}),
                 })),
             });
         this.voice?.updateVolumes();

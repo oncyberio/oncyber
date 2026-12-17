@@ -3,13 +3,32 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useGameDockPanels } from "./useGameDockPanels";
 import { gamePauseHeld } from "../contract/gamePause";
+import { goToExperience } from "@utils/experienceNavigation";
 
 jest.mock("next/router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@features/lobby/LobbyExplorePanel", () => ({
     __esModule: true,
-    default: ({ active }: { active: boolean }) => (
-        <div data-testid="search" data-active={active || undefined} />
+    default: ({
+        active,
+        heading,
+        onSelect,
+    }: {
+        active: boolean;
+        heading?: string;
+        onSelect(destination: object): void;
+    }) => (
+        <div
+            data-testid="search"
+            data-active={active || undefined}
+            data-heading={heading}
+            onClick={() =>
+                onSelect({ id: "gallery", title: "Gallery", href: "/gallery" })
+            }
+        />
     ),
+}));
+jest.mock("@utils/experienceNavigation", () => ({
+    goToExperience: jest.fn(),
 }));
 jest.mock("@utils/lobbyDestinationBridge", () => ({
     requestLobbyPartyTravel: jest.fn(() => false),
@@ -116,13 +135,20 @@ test("the game's group leaves page rows intact and sends the choice after closin
     expect(select).toHaveBeenCalledTimes(1);
 });
 
-test("Users list follows the room while More stays open and the world keeps running", () => {
-    const self = { id: "me", name: "Rayan", avatar: "" };
-    const peer = {
-        id: "friend",
-        name: "Ada",
-        avatar: "https://example.org/a.png",
-    };
+const self = { id: "me", name: "Rayan", avatar: "" };
+const peer = {
+    id: "friend",
+    name: "Ada",
+    avatar: "https://example.org/a.png",
+};
+const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const menuItem = (text: string) =>
+    [
+        ...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((item) => item.textContent === text);
+
+test("Users list opens the People panel a space has, and follows the room", () => {
     function Room({ alone = false }) {
         dock = useGameDockPanels({
             users: {
@@ -136,22 +162,105 @@ test("Users list follows the room while More stays open and the world keeps runn
     }
     act(() => root.render(<Room />));
     act(() => dock.actions[1].onClick());
-    const users = container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Users list"]'
-    );
-    expect(users.getAttribute("aria-expanded")).toBe("false");
-    act(() => users.click());
-    expect(container.querySelectorAll("li")).toHaveLength(2);
+    act(() => button("Users list").click());
+    expect(dock.panel).toBe("people");
+    expect(container.querySelector("#lobby-people")).not.toBeNull();
+    expect(container.textContent).toContain("2 in this world");
+    expect(container.querySelectorAll(".people-list li")).toHaveLength(2);
     expect(
         container.querySelector('[aria-label="Speaking"]').closest("li")
             .textContent
     ).toContain("Ada");
+    // A visitor has nothing to manage.
+    expect(container.querySelector(".person-more")).toBeNull();
     expect(gamePauseHeld()).toBe(false);
     act(() => root.render(<Room alone />));
-    expect(container.querySelectorAll("li")).toHaveLength(1);
-    expect(container.querySelector("li").textContent).toContain("Rayan");
-    expect(container.querySelector('[aria-label="Speaking"]')).toBeNull();
-    act(() => users.click());
-    expect(container.querySelector("ul")).toBeNull();
-    expect(dock.panel).toBe("more");
+    expect(container.querySelectorAll(".people-list li")).toHaveLength(1);
+    expect(container.querySelector(".people-list").textContent).toContain(
+        "Rayan"
+    );
+    act(() => button("Close people").click());
+    expect(dock.panel).toBeNull();
+});
+
+test("a moderator mutes and removes from a person's menu, never another moderator", () => {
+    const moderation = {
+        mute: jest.fn(() => true),
+        remove: jest.fn(() => true),
+        travelAll: jest.fn(() => true),
+    };
+    const other = { id: "mod-2", name: "Grace", avatar: "", mod: true };
+    function Room() {
+        dock = useGameDockPanels({
+            users: {
+                self,
+                status: "connected",
+                contacts: [peer, other],
+                talking: [],
+                moderation,
+            },
+        });
+        return dock.node;
+    }
+    act(() => root.render(<Room />));
+    act(() => dock.actions[1].onClick());
+    act(() => button("Users list").click());
+    expect(button("Manage Grace")).toBeNull();
+    act(() => button("Manage Ada").click());
+    act(() => menuItem("Mute").click());
+    expect(moderation.mute).toHaveBeenCalledWith("friend");
+    act(() => button("Manage Ada").click());
+    act(() => menuItem("Remove from world").click());
+    expect(moderation.remove).toHaveBeenCalledWith("friend");
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+});
+
+test("a moderator takes everyone to the world they choose in Search", () => {
+    jest.useFakeTimers();
+    const moderation = {
+        mute: jest.fn(() => true),
+        remove: jest.fn(() => true),
+        travelAll: jest.fn(() => true),
+    };
+    function Room() {
+        dock = useGameDockPanels({
+            users: {
+                self,
+                status: "connected",
+                contacts: [peer],
+                talking: [],
+                moderation,
+            },
+        });
+        return dock.node;
+    }
+    act(() => root.render(<Room />));
+    act(() => dock.actions[1].onClick());
+    act(() => button("Users list").click());
+    act(() => button("Manage Rayan").click());
+    act(() => menuItem("Take everyone to another world").click());
+    expect(dock.panel).toBe("search");
+    const search = container.querySelector<HTMLElement>(
+        '[data-testid="search"]'
+    );
+    expect(search.dataset.heading).toBe("Take everyone to another world");
+    act(() => search.click());
+    expect(moderation.travelAll).toHaveBeenCalledWith({
+        href: "/gallery",
+        title: "Gallery",
+        id: "gallery",
+    });
+    expect(goToExperience).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(500));
+    expect(goToExperience).toHaveBeenCalledWith(
+        "/gallery",
+        expect.any(Function)
+    );
+    // Search opened the ordinary way is a visit of one's own again.
+    act(() => dock.actions[0].onClick());
+    expect(
+        container.querySelector<HTMLElement>('[data-testid="search"]').dataset
+            .heading
+    ).toBeUndefined();
+    jest.useRealTimers();
 });
