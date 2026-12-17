@@ -114,7 +114,7 @@ const GAMES_BRANCHES = [
     "claude/project-thread-e57q1r",
 ];
 
-// Branches whose previews use the preview arena instead of the fallback.
+// Branches whose previews use the Paris arena instead of the fallback.
 const ARENA_PREVIEW_BRANCHES = [
     ...GAMES_BRANCHES,
     "dev",
@@ -159,17 +159,16 @@ const nextConfig = {
         NEXT_PUBLIC_LOAD_STAGES:
             process.env.NEXT_PUBLIC_LOAD_STAGES ||
             (process.env.VERCEL_ENV === "preview" ? "1" : ""),
-        // A games preview plays on a server running the branch's own
-        // multiplayer code (party match channel, server physics, fast
-        // patches for small game rooms), not the production arena: Fly
-        // app oncyber-arena-games, in Paris. Without this a preview falls
-        // back to the old arena VM in Iowa, which patches five times a
-        // second.
+        // A games preview plays on the arena in Paris (Fly app
+        // oncyber-arena), which runs this branch's multiplayer code (party
+        // match channel, server physics, fast patches for small game
+        // rooms) and holds the voice relay keys. Without this a preview
+        // falls back to the old arena VM in Iowa.
         NEXT_PUBLIC_ARENA_URL:
             process.env.NEXT_PUBLIC_ARENA_URL ||
             (process.env.VERCEL_ENV === "preview" &&
             ARENA_PREVIEW_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
-                ? "https://oncyber-arena-games.fly.dev"
+                ? "https://oncyber-arena.fly.dev"
                 : ""),
         // Café Terrace leads the staff picks on previews; production
         // only once NEXT_PUBLIC_FEATURED_WORLDS=1 is set there.
