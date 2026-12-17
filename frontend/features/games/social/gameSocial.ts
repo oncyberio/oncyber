@@ -205,6 +205,42 @@ export function voiceVolume(distance: number) {
     );
 }
 
+/** How far a voice the game placed is (metres) and where it sits, left to right. */
+export interface VoicePlace {
+    meters: number;
+    pan: number;
+}
+
+/** Where a player the game placed is heard from; null leaves the room's rule. */
+export function voicePlace(
+    poses: VoicePoses | null,
+    id: string
+): VoicePlace | null {
+    const at = poses?.players.get(id);
+    if (!poses || !at) return null;
+    return {
+        meters: Math.hypot(
+            at.x - poses.listener.x,
+            at.y - poses.listener.y,
+            at.z - poses.listener.z
+        ),
+        pan: sidePan(poses.listener, at),
+    };
+}
+
+/** Same rule as utils/voiceChat/voicePlan.ts planPan (this file imports nothing). */
+function sidePan(
+    listener: { x: number; z: number; h: number },
+    speaker: { x: number; z: number }
+) {
+    const dx = speaker.x - listener.x,
+        dz = speaker.z - listener.z;
+    const length = Math.hypot(dx, dz);
+    if (!(length > 0.01)) return 0;
+    const right = Math.cos(listener.h) * dx - Math.sin(listener.h) * dz;
+    return Math.max(-1, Math.min(1, right / length)) * 0.6;
+}
+
 /** A player the game placed is heard from there; null leaves the room's rule. */
 export function voiceGain(poses: VoicePoses | null, id: string) {
     const at = poses?.players.get(id);
@@ -283,6 +319,8 @@ export interface SocialRoom {
     voiceLevels(): Iterable<[string, number]>;
     /** Volume per room id from the game's poses; null: the room's own rule. */
     setVoiceGain(gain: ((id: string) => number | null) | null): void;
+    /** Distance and side per room id from the game's poses, for the voice plan. */
+    setVoicePlace?(place: ((id: string) => VoicePlace | null) | null): void;
 }
 
 export interface GameSocialState {
@@ -377,8 +415,12 @@ export class GameSocial {
     /** The room the page joined for this game or party; null when it left. */
     attach(room: SocialRoom | null) {
         this.room?.setVoiceGain(null);
+        this.room?.setVoicePlace?.(null);
         this.room = room;
         room?.setVoiceGain(this.poses ? (id) => this.gain(id) : null);
+        room?.setVoicePlace?.(
+            this.poses ? (id) => voicePlace(this.poses, id) : null
+        );
         this.syncChatSession();
         if (!room && this.tracker.clear()) {
             this.update({ talking: [] });
@@ -519,7 +561,10 @@ export class GameSocial {
         if (!poses) return false;
         const first = !this.poses;
         this.poses = poses;
-        if (first) this.room?.setVoiceGain((id) => this.gain(id));
+        if (first) {
+            this.room?.setVoiceGain((id) => this.gain(id));
+            this.room?.setVoicePlace?.((id) => voicePlace(this.poses, id));
+        }
         return true;
     }
     private gain(id: string) {

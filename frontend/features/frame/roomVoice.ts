@@ -4,6 +4,7 @@ import { ColyseusSignaling } from "@utils/voiceChat/ColyseusSignaling";
 import type { WebRTCClient } from "@utils/voiceChat/WebRTCClient";
 import { VoiceLevels } from "./voiceLevels";
 import { TalkingMeter } from "./gameTalking";
+import { isPhone, wantsPan, type VoicePlan } from "@utils/voiceChat/voicePlan";
 
 const PLAYBACK = "Tap or press a key to hear nearby visitors.";
 const RETRYING = "Reconnecting voice…";
@@ -42,10 +43,20 @@ export class RoomVoice {
             onChange(state: VoiceState, error: string): void;
             /** A room member's microphone came on, or went off. */
             onPublished?(id: string, published: boolean): void;
+            /** Left (-1) to right (1), when the room plans voice. */
+            pan?(id: string): number;
+            /** The room's voice plan changed (who you hear, your area). */
+            onPlan?(plan: VoicePlan): void;
         }
     ) {}
 
+    /** The room's voice plan; null in a room without one. */
+    plan: VoicePlan | null = null;
+    private panning = false;
+
     private update(next: { state?: VoiceState; error?: string }) {
+        if (next.state && next.state !== this.state)
+            this.signaling?.setFlags({ mic: next.state === "live" });
         this.state = next.state ?? this.state;
         this.error = next.error ?? this.error;
         if (!this.closed) this.options.onChange(this.state, this.error);
@@ -55,9 +66,30 @@ export class RoomVoice {
     updateVolumes() {
         this.audio.forEach((audio, id) => {
             const volume = this.options.volume(id);
+            // Desktop with the plan: through the audio graph, left or right.
+            if (
+                this.panning &&
+                this.levels.spatial(id, volume, this.options.pan?.(id) ?? 0)
+            ) {
+                if (!audio.muted) audio.muted = true;
+                return;
+            }
             if (!this.levels.remoteVolume(id, volume)) audio.volume = volume;
         });
     }
+
+    private receivePlan = (plan: VoicePlan) => {
+        if (this.closed || !this.voice) return;
+        // Warm peers keep a silent sender: walking closer is a track swap.
+        this.voice.prewarmMic = true;
+        plan.peers.forEach((peer) =>
+            this.voice?.setMicGated(peer.id, !peer.send)
+        );
+        if (!this.plan) this.panning = wantsPan();
+        this.plan = plan;
+        this.updateVolumes();
+        this.options.onPlan?.(plan);
+    };
 
     private removeAudio(id: string) {
         const audio = this.audio.get(id);
@@ -120,6 +152,11 @@ export class RoomVoice {
         });
         voice.on("user-left", (user) => this.removeAudio(user.uid));
         this.signaling = new ColyseusSignaling(this.room);
+        this.signaling.onPlan(this.receivePlan);
+        this.signaling.setFlags({
+            mic: this.state === "live",
+            phone: isPhone(),
+        });
         await voice.init({
             transport: this.signaling,
             userId: this.room.sessionId,

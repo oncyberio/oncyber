@@ -22,6 +22,10 @@ import { LOGS } from "../../utils/Logs";
 import { provesUser } from "../../identity/oncyberToken";
 import { checkIsMod, isSiteAdmin } from "../../utils/isMod";
 import { admitToWorld } from "../../identity/worldAccess";
+import { VoiceDirector, VOICE_PLAN_MS } from "./voice/VoiceDirector";
+
+/** Gallery rooms count about 1.9 units a metre; game rooms count metres. */
+const GALLERY_UNITS_PER_METER = 1.9;
 
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS);
 
@@ -50,6 +54,9 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
     // Game rooms, public or a party's: matchmaking tables.
     public matchTables: MatchTablesHandler | null = null;
+
+    // Who connects to whom for voice (docs/voice-crowded-worlds.md).
+    public voice: VoiceDirector;
 
     onCreate(options: any) {
         let lastServerTime = 0;
@@ -82,6 +89,9 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         });
 
         this.setPatchRate(1000 / patchHz);
+
+        this.voice = new VoiceDirector(this, isGameRoom(options?.label) ? 1 : GALLERY_UNITS_PER_METER);
+        this.clock.setInterval(() => this.voice.tick(), VOICE_PLAN_MS);
 
         const cyberState = new CyberState();
 
@@ -220,6 +230,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.userAttributes.delete(client.sessionId);
         this.chatRate.delete(client.sessionId);
         this.rtcRate.delete(client.sessionId);
+        this.voice?.leave(client.sessionId);
 
         if (this.state.players.has(client.sessionId)) {
             const player = this.state.players.get(client.sessionId);
