@@ -8,6 +8,7 @@ import type {
     LobbyGroupLocation,
 } from "../../../multiplayer/protocol/lobby-groups";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { TravelDestination } from "@features/social/travelAll";
 import { randomLobbySpawn } from "./lobbySpawn";
 import {
     initialLobbySnapshot,
@@ -213,6 +214,15 @@ export default function useLobbySocial({
         []
     );
     const summonAll = useCallback(() => connection.current?.summonAll(), []);
+    const dismissTravelAll = useCallback(
+        () => connection.current?.dismissTravelAll(),
+        []
+    );
+    const travelAll = useCallback(
+        (destination: TravelDestination) =>
+            connection.current?.travelAll(destination) ?? false,
+        []
+    );
     const leave = useCallback(async () => {
         flashRef.current = null;
         const client = connection.current;
@@ -272,6 +282,8 @@ export default function useLobbySocial({
         teleportTo,
         dismissSummon,
         summonAll,
+        dismissTravelAll,
+        sendTravelAll: travelAll,
         leave,
         retry,
     };
