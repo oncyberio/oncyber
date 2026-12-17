@@ -20,11 +20,16 @@ export const isPartyRoom = (label: unknown) => typeof label === "string" && /^on
 
 export const isGameRoom = (label: unknown) => isPartyRoom(label) || (typeof label === "string" && /^oncyber-[a-z0-9][a-z0-9-]{0,62}-social-v1$/.test(label));
 
-/** Taper the boost instead of tripling the interval at the ninth visitor.
- * Budget as if everyone moves every patch and everyone sees everyone.
- * This is a cap on boosted pose deliveries, not a bandwidth guarantee. */
+/** Small game rooms patch faster than a walker sends (about 21 poses a
+ * second), so each pose leaves on the next patch instead of waiting for it:
+ * at 15 Hz a 20 Hz walker arrived as uneven 50 and 100 ms steps, and a ball
+ * carried in a referee's pose waited up to 67 ms at each of its two hops.
+ * Taper instead of tripling the interval at the next visitor. Budget as if
+ * everyone moves every patch and everyone sees everyone. This is a cap on
+ * boosted pose deliveries, not a bandwidth guarantee. */
+export const ROOM_PATCH_MAX_HZ = 30;
+export const ROOM_PATCH_BUDGET = 1200;
 export function roomPatchHz(label: unknown, occupants: number) {
     if (occupants < 2 || !isGameRoom(label)) return 5;
-    const budget = 15 * 8 * 8;
-    return Math.max(5, Math.min(15, Math.floor(budget / (occupants * occupants))));
+    return Math.max(5, Math.min(ROOM_PATCH_MAX_HZ, Math.floor(ROOM_PATCH_BUDGET / (occupants * occupants))));
 }
