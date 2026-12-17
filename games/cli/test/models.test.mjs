@@ -2,7 +2,15 @@
 // the same file names. Needs this package's own dependencies (npm ci).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+    copyFileSync,
+    linkSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
@@ -17,18 +25,20 @@ import {
     imageSize,
     lightModels,
     optimizeModels,
-    toBlocks,
 } from "../lib/models.mjs";
 
 function png(size, seed, height = size) {
     const image = new PNG({ width: size, height });
-    for (let i = 0; i < image.data.length; i++)
-        image.data[i] = (i * seed + (i >> 9)) & 255;
+    const colour = seed === 3 ? [128, 128, 255, 255] : [seed * 16, 64, 96, 255];
+    image.data.fill(Buffer.from(colour));
     return PNG.sync.write(image);
 }
 
 /** A cube-ish model with a colour texture and a normal map. */
-async function model(path) {
+async function model(
+    path,
+    { colour = png(256, 7), normal = png(128, 3), mixed } = {}
+) {
     const doc = new Document();
     const buffer = doc.createBuffer();
     const positions = new Float32Array(3 * 300).map((_, i) => Math.sin(i));
@@ -64,16 +74,26 @@ async function model(path) {
                 .setBaseColorTexture(
                     doc
                         .createTexture("colour")
-                        .setImage(png(256, 7))
+                        .setImage(colour)
                         .setMimeType("image/png")
                 )
                 .setNormalTexture(
                     doc
                         .createTexture("normal")
-                        .setImage(png(128, 3))
+                        .setImage(normal)
                         .setMimeType("image/png")
                 )
         );
+    prim.getMaterial()
+        .getBaseColorTextureInfo()
+        .setWrapS(33071)
+        .setWrapT(33648)
+        .setMinFilter(9729)
+        .setMagFilter(9728);
+    if (mixed) {
+        const material = prim.getMaterial();
+        material.setOcclusionTexture(material.getBaseColorTexture());
+    }
     doc.createScene().addChild(
         doc.createNode("thing").setMesh(doc.createMesh().addPrimitive(prim))
     );
@@ -100,21 +120,40 @@ test("a build's models get KTX2 textures and compressed meshes, under the same n
     const json = glbJson(readFileSync(file));
     assert.deepEqual(
         json.extensionsRequired.sort(),
+        ["EXT_meshopt_compression", "KHR_mesh_quantization"].sort()
+    );
+    assert.ok(json.extensionsUsed.includes("KHR_texture_basisu"));
+    const bytes = readFileSync(file);
+    assert.equal(bytes.readUInt32LE(8), bytes.length);
+    const original = { colour: png(256, 7), normal: png(128, 3) };
+    for (const texture of json.textures) {
+        const fallback = json.images[texture.source];
+        const compressed =
+            json.images[texture.extensions.KHR_texture_basisu.source];
+        assert.equal(fallback.mimeType, "image/png");
+        assert.deepEqual(imageBytes(bytes, fallback), original[fallback.name]);
+        assert.equal(compressed.mimeType, "image/ktx2");
+        assert.equal(ktx2Format(imageBytes(bytes, compressed)).model, "UASTC");
+    }
+    const back = await readBack(file);
+    const stone = back.getRoot().listMaterials()[0];
+    assert.equal(stone.getName(), "stone");
+    const info = stone.getBaseColorTextureInfo();
+    assert.deepEqual(
         [
-            "EXT_meshopt_compression",
-            "KHR_mesh_quantization",
-            "KHR_texture_basisu",
-        ].sort()
+            info.getWrapS(),
+            info.getWrapT(),
+            info.getMinFilter(),
+            info.getMagFilter(),
+        ],
+        [33071, 33648, 9729, 9728]
     );
-    assert.ok(json.images.every((image) => image.mimeType === "image/ktx2"));
-    assert.ok(
-        json.textures.every((texture) => texture.extensions?.KHR_texture_basisu)
-    );
+    assert.equal(stone.getBaseColorTexture().getMimeType(), "image/ktx2");
 
     // A second build leaves it as it is.
     const before = readFileSync(file);
     const [again] = await optimizeModels(dist, { log: () => {} });
-    assert.equal(again.skipped, "already light");
+    assert.match(again.skipped, /already/);
     assert.deepEqual(readFileSync(file), before);
 });
 
@@ -153,6 +192,7 @@ function ktx2Format(bytes) {
         transfer: { 1: "linear", 2: "sRGB" }[b[dfd + 14]] ?? b[dfd + 14],
         width: b.readUInt32LE(20),
         height: b.readUInt32LE(24),
+        levels: b.readUInt32LE(40),
     };
 }
 
@@ -189,15 +229,12 @@ test("a .gltf is kept as it is, with a warning", async () => {
     assert.equal(readFileSync(file, "utf8"), gltf);
 });
 
-test("a Draco-compressed model fails the build, saying to export without Draco", async () => {
-    const dist = mkdtempSync(join(tmpdir(), "oncyber-models-"));
-    const doc = new Document();
-    doc.createScene().addChild(doc.createNode("thing"));
-    const glb = Buffer.from(await new NodeIO().writeBinary(doc));
-    // Mark it as Draco-compressed in its JSON chunk.
-    const length = glb.readUInt32LE(12);
-    const json = JSON.parse(glb.subarray(20, 20 + length).toString("utf8"));
-    json.extensionsUsed = ["KHR_draco_mesh_compression"];
+function modelWithExtension(extension) {
+    const json = {
+        asset: { version: "2.0" },
+        extensionsUsed: [extension],
+        nodes: [{ name: "thing", extensions: { [extension]: {} } }],
+    };
     let text = JSON.stringify(json);
     text += " ".repeat((4 - (text.length % 4)) % 4);
     const header = Buffer.alloc(20);
@@ -206,9 +243,27 @@ test("a Draco-compressed model fails the build, saying to export without Draco",
     header.writeUInt32LE(20 + text.length, 8);
     header.writeUInt32LE(text.length, 12);
     header.writeUInt32LE(0x4e4f534a, 16);
+    return Buffer.concat([header, Buffer.from(text)]);
+}
+
+test("unknown optional extensions are retained without rewriting the GLB", async () => {
+    const dist = mkdtempSync(join(tmpdir(), "oncyber-models-"));
+    const file = join(dist, "extended.glb");
+    const input = modelWithExtension("VENDOR_special_material");
+    writeFileSync(file, input);
+    const [result] = await optimizeModels(dist, { log: () => {} });
+    assert.match(
+        result.skipped,
+        /unsupported extension VENDOR_special_material/
+    );
+    assert.deepEqual(readFileSync(file), input);
+});
+
+test("a Draco-compressed model fails the build, saying to export without Draco", async () => {
+    const dist = mkdtempSync(join(tmpdir(), "oncyber-models-"));
     writeFileSync(
         join(dist, "squashed.glb"),
-        Buffer.concat([header, Buffer.from(text)])
+        modelWithExtension("KHR_draco_mesh_compression")
     );
     await assert.rejects(optimizeModels(dist, { log: () => {} }), (error) => {
         assert.match(error.message, /squashed\.glb is Draco-compressed/);
@@ -264,15 +319,18 @@ test("empty nodes, every attribute and named materials survive the build", async
         ]);
 });
 
-test("colour maps are sRGB ETC1S; data maps are linear UASTC; sizes become a multiple of 4", async () => {
+test("map alternatives preserve sRGB, linear data, mipmaps and dimensions", async () => {
     const dist = mkdtempSync(join(tmpdir(), "oncyber-models-"));
     const file = join(dist, "maps.glb");
     const doc = new Document();
     const buffer = doc.createBuffer();
+    // AO and emissive have identical source bytes but require different
+    // transfer functions. Keep both uses even during mesh deduplication.
+    const seeds = { normal: 3, glow: 4, ao: 4 };
     const texture = (name, size, height) =>
         doc
             .createTexture(name)
-            .setImage(png(size, name.length, height))
+            .setImage(png(size, seeds[name] ?? name.length, height))
             .setMimeType("image/png");
     const clearcoat = doc
         .createExtension(KHRMaterialsClearcoat)
@@ -281,7 +339,7 @@ test("colour maps are sRGB ETC1S; data maps are linear UASTC; sizes become a mul
         .setClearcoatRoughnessTexture(texture("coatRough", 16));
     const material = doc
         .createMaterial("metal")
-        .setBaseColorTexture(texture("colour", 30, 18))
+        .setBaseColorTexture(texture("colour", 32, 16))
         .setEmissiveTexture(texture("glow", 16))
         .setNormalTexture(texture("normal", 16))
         .setMetallicRoughnessTexture(texture("metalRough", 16))
@@ -306,32 +364,86 @@ test("colour maps are sRGB ETC1S; data maps are linear UASTC; sizes become a mul
 
     const [result] = await optimizeModels(dist, { log: () => {} });
     assert.equal(result.textures, 6);
-    const back = (await readBack(file)).getRoot();
+    const bytes = readFileSync(file);
     const formats = Object.fromEntries(
-        back.listTextures().map((t) => [t.getName(), ktx2Format(t.getImage())])
+        glbJson(bytes)
+            .images.filter((image) => image.mimeType === "image/ktx2")
+            .map((image) => [image.name, ktx2Format(imageBytes(bytes, image))])
     );
     for (const name of ["colour", "glow"]) {
-        assert.equal(formats[name].model, "ETC1S", name);
+        assert.equal(formats[name].model, "UASTC", name);
         assert.equal(formats[name].transfer, "sRGB", name);
     }
     for (const name of ["normal", "metalRough", "ao", "coatRough"]) {
         assert.equal(formats[name].model, "UASTC", name);
         assert.equal(formats[name].transfer, "linear", name);
     }
-    // 30 x 18 is resampled to 32 x 20 before it is encoded.
     assert.equal(formats.colour.width, 32);
-    assert.equal(formats.colour.height, 20);
+    assert.equal(formats.colour.height, 16);
+    assert.equal(formats.colour.levels, 6);
 });
 
-test("resampling to a multiple of 4 keeps a flat colour flat", () => {
-    const data = new Uint8Array(6 * 5 * 4).fill(90);
-    const out = toBlocks({ data, width: 6, height: 5 });
-    assert.equal(out.width, 8);
-    assert.equal(out.height, 8);
-    assert.ok(out.data.every((v) => v === 90));
-    const same = toBlocks({ data, width: 8, height: 4 });
-    assert.equal(same.data, data);
+test("one rejected map keeps all textures and the original mesh byte-identical", async () => {
+    const dist = mkdtempSync(join(tmpdir(), "oncyber-models-"));
+    const file = join(dist, "unsafe.glb");
+    const noise = new PNG({ width: 32, height: 32 });
+    let state = 55;
+    for (let i = 0; i < noise.data.length; i++) {
+        state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+        noise.data[i] = state >>> 24;
+    }
+    for (const options of [
+        { colour: png(30, 7, 18) },
+        { mixed: true },
+        { normal: PNG.sync.write(noise) },
+    ]) {
+        await model(file, options);
+        const input = readFileSync(file);
+        const [result] = await optimizeModels(dist, { log: () => {} });
+        assert.ok(result.warn && result.skipped);
+        if (options.mixed) assert.match(result.skipped, /mixed texture usage/);
+        if (options.normal) assert.match(result.skipped, /normal/);
+        assert.equal(result.textures, 0);
+        assert.equal(result.meshes, false);
+        assert.deepEqual(readFileSync(file), input);
+    }
 });
+
+test("a Vite build caches GLB maps outside dist and leaves source files and links untouched", async () => {
+    const root = mkdtempSync(join(tmpdir(), "oncyber-models-"));
+    const dist = join(root, "dist");
+    mkdirSync(dist);
+    const source = join(root, "source.glb");
+    const file = join(dist, "asset.glb");
+    await model(source);
+    const original = readFileSync(source);
+    copyFileSync(source, file);
+    linkSync(source, join(dist, "hardlink.glb"));
+    symlinkSync(source, join(dist, "symlink.glb"));
+    const plugin = lightModels();
+    plugin.configResolved({ root, build: { outDir: "dist" } });
+    await plugin.closeBundle();
+    assert.deepEqual(readFileSync(source), original);
+    const firstBuild = readFileSync(file);
+    assert.notDeepEqual(firstBuild, original);
+    copyFileSync(source, file);
+    const [again] = await optimizeModels(dist, {
+        cacheDir: join(root, ".oncyber", "ktx2"),
+        log: () => {},
+    });
+    assert.equal(again.cached, 2);
+    assert.deepEqual(readFileSync(file), firstBuild);
+    assert.deepEqual(readFileSync(source), original);
+});
+
+// Simulate an existing KTX2-only asset by dropping the unused PNG
+// alternatives left on the document after reading with the extension.
+function removeFallbacks(document) {
+    const textures = document.getRoot().listTextures();
+    for (const texture of textures) {
+        if (texture.getMimeType() === "image/png") texture.dispose();
+    }
+}
 
 test("a model with KTX2 textures still gets its meshes compressed", async () => {
     const dist = mkdtempSync(join(tmpdir(), "oncyber-models-"));
@@ -340,6 +452,7 @@ test("a model with KTX2 textures still gets its meshes compressed", async () => 
     // Make only the textures light: build once, then undo the meshes.
     await optimizeModels(dist, { log: () => {} });
     const document = await readBack(file);
+    removeFallbacks(document);
     document
         .getRoot()
         .listExtensionsUsed()
@@ -375,6 +488,7 @@ test("a model with meshopt meshes still gets its PNG textures to KTX2", async ()
     await optimizeModels(dist, { log: () => {} });
     // Put a PNG back, keeping the meshopt meshes.
     const document = await readBack(file);
+    removeFallbacks(document);
     const texture = document.getRoot().listTextures()[0];
     texture.setImage(png(64, 5)).setMimeType("image/png");
     await MeshoptEncoder.ready;
@@ -391,7 +505,14 @@ test("a model with meshopt meshes still gets its PNG textures to KTX2", async ()
     assert.equal(result.meshes, false);
     const json = glbJson(readFileSync(file));
     assert.ok(json.extensionsUsed.includes("EXT_meshopt_compression"));
-    assert.ok(json.images.every((image) => image.mimeType === "image/ktx2"));
+    assert.equal(
+        json.images.filter((i) => i.mimeType === "image/ktx2").length,
+        2
+    );
+    assert.equal(
+        json.images.filter((i) => i.mimeType === "image/png").length,
+        1
+    );
     const back = (await readBack(file)).getRoot();
     assert.equal(
         back
@@ -403,12 +524,30 @@ test("a model with meshopt meshes still gets its PNG textures to KTX2", async ()
     );
 });
 
+test("the plugin rejects source and symlink destinations and ignores write:false", async () => {
+    const root = mkdtempSync(join(tmpdir(), "oncyber-models-"));
+    const original = join(root, "assets");
+    mkdirSync(original);
+    symlinkSync(original, join(root, "build"), "dir");
+    for (const outDir of [".", "assets", "build", "../dist"]) {
+        const plugin = lightModels();
+        plugin.configResolved({ root, build: { outDir } });
+        await assert.rejects(plugin.closeBundle(), /refusing to rewrite/);
+    }
+    const dry = lightModels();
+    dry.configResolved({ root, build: { outDir: ".", write: false } });
+    await dry.closeBundle();
+});
+
 test("the plugin resolves an absolute outDir as it is", () => {
     const plugin = lightModels();
     const outDir = join(tmpdir(), "elsewhere", "dist");
     // Nothing is built: closeBundle on a missing folder would throw, so
     // only the resolution is checked, through the error it gives.
-    plugin.configResolved({ root: "/game", build: { outDir } });
+    plugin.configResolved({
+        root: join(tmpdir(), "elsewhere"),
+        build: { outDir },
+    });
     return assert.rejects(plugin.closeBundle(), (error) => {
         assert.ok(String(error.message).includes(`'${outDir}'`), error.message);
         return true;
@@ -418,4 +557,10 @@ test("the plugin resolves an absolute outDir as it is", () => {
 function glbJson(bytes) {
     const length = bytes.readUInt32LE(12);
     return JSON.parse(bytes.subarray(20, 20 + length).toString("utf8"));
+}
+
+function imageBytes(bytes, image) {
+    const view = glbJson(bytes).bufferViews[image.bufferView];
+    const start = 28 + bytes.readUInt32LE(12) + (view.byteOffset ?? 0);
+    return bytes.subarray(start, start + view.byteLength);
 }

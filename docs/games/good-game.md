@@ -118,6 +118,11 @@ within 15% on distance, 0.2 avatar heights on height and 2 degrees on the
 lens. The avatar stage checks the same pose with a party of two
 (`AVATAR_ARRIVAL`, `AVATAR_ENTERED`).
 
+**Use the runtime's phone controls.** Bind `jump` and `run` to
+`button:Jump` and `button:Run`. The SDK supplies their dock icons and
+names. Keep room for these buttons when displaying a game action.
+See [Phones and gamepads](devices.md).
+
 **An Oncyber avatar moves with the lobby's own animations.** The walk, run,
 jump, wave and emotes are Oncyber's files; the page hands them to the game
 (`services.motion`, [avatar-kit.md](avatar-kit.md), "Animations"), so the

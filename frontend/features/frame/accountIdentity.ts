@@ -1,5 +1,5 @@
 import {
-    DEFAULT_LOBBY_AVATAR_URL,
+    GUEST_AVATAR_URL,
     resolveLobbyAvatar,
     type LobbyAvatarIdentity,
     type LobbyAvatarSource,
@@ -14,7 +14,7 @@ export type VisitorAccount =
     | undefined;
 
 export const GUEST_IDENTITY: VisitorIdentity = {
-    avatarUrl: DEFAULT_LOBBY_AVATAR_URL,
+    avatarUrl: GUEST_AVATAR_URL,
     name: "Guest",
     pfp: LOBBY_GUEST_PORTRAIT,
 };
@@ -38,7 +38,7 @@ export async function presentAccount(
         () => null
     );
     const identity = readVisitorIdentity({
-        avatarUrl: avatar?.url ?? DEFAULT_LOBBY_AVATAR_URL,
+        avatarUrl: avatar?.url ?? GUEST_AVATAR_URL,
         name:
             typeof account?.username === "string" && account.username.trim()
                 ? account.username.slice(0, 120)

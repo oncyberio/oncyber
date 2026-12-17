@@ -7,16 +7,42 @@ to carry one, how it is loaded, and what the build does to it.
 
 ## What the build makes light, and what it does not
 
-Every build (so `oncyber check` and `oncyber publish` too) makes each
-`.glb` light on your machine, before anything is uploaded: textures become
-KTX2 and meshes are compressed, and a line is printed for each model.
-Nothing is compressed on Oncyber's side after a publish, so what the check
-measured is what visitors get.
+The Vite build used by the CLI runs texture preparation locally before
+checks and upload. Visitors get the files identified by that checked
+release. No server-side conversion is necessary.
 
-Loose files are shipped as they are: a picture, a sound, a video. Keep
-them small yourself; the check names each heavy one with the way to make
-it light (`SCENE_HEAVY_FILE`, [scene-profile.md](scene-profile.md)). A
-texture is lightest on its model, where the build makes it KTX2.
+## Static textures outside models
+
+Mark a static texture with its intended use, then ask the models kit to
+load the returned descriptor. Keep the original image in the project.
+Use a single model loader for all these textures.
+
+```js
+import { createModelLoader } from "@oncyber/kit-models";
+import wood from "./wood.png?texture=color";
+
+const models = createModelLoader(renderer);
+const map = await models.loadTexture(wood);
+map.wrapS = map.wrapT = THREE.RepeatWrapping;
+// When the game closes, dispose of the map and the loader.
+```
+
+Choose `color` or `art` for sRGB, and `normal` or `data` for linear
+maps. The loader keeps the usual TextureLoader orientation. A build
+flips only the compressed pixels. In development or with
+`oncyberGame({ textures: false })`, it loads the original. A missing
+worker, unsupported compressed format, timeout or invalid variant also
+selects the original. New optional variants target ASTC 4×4 and BC7.
+ETC-only and S3TC-only devices keep the source image. Include both
+output patterns in your credits.
+
+Ordinary URLs and imports, interface images, videos, VRMs, canvases,
+render targets and existing KTX2 files stay on their existing paths.
+Do not mark those with the texture query. Projects with custom streaming
+or baked art can call `bakeTexture` from `oncyber/vite` in a build plugin.
+It takes `{ bytes, mime, usage, flipY, root, cacheDir }` and returns
+`{ encoded, width, height, metrics, cached, key }` on success or a
+`reason` without variant bytes. Keep the original available in both cases.
 
 ## The short version
 
@@ -43,15 +69,9 @@ world.add(fountain);
 models.dispose(); // in dispose()
 ```
 
--   **The build makes it light.** `oncyber build` (so `check` and
-    `publish` too) rewrites every `.glb` in the build in place: colour
-    textures become KTX2 ETC1S, data maps (normal, roughness, occlusion)
-    KTX2 UASTC, sizes padded to a multiple of 4; meshes are quantized and
-    compressed with meshopt. Node names and attributes are kept. It
-    prints a line per model (`models: models/fountain.glb 139 KB -> 24 KB
-(1 texture to KTX2, meshes compressed)`). Only the models kit (or a
-    GLTFLoader with the same KTX2 loader and meshopt decoder) can read
-    the result.
+-   Eligible models keep their original images and receive optional KTX2
+    alternatives. This can increase download size even when it reduces
+    GPU memory. The kit also supports meshopt compression.
 -   Export `.glb`, uncompressed: a `.gltf` is kept as it is with a
     warning, and a Draco model fails the build (the frame cannot run a
     Draco decoder). Textures over 4096 on a side get a warning.
@@ -110,49 +130,45 @@ The kit carries three's KTX2 transcoder into the game's build: a game's
 frame runs no script from anywhere else, so a transcoder on a CDN would be
 refused.
 
-## What the build does to it
+## Eligibility and verification
 
-`oncyber build`, and so `oncyber check` and `oncyber publish`, rewrites every
-`.glb` in `dist/` in place, under the same name:
+Only embedded PNG and JPEG maps in a GLB are candidates. The build reads
+material slots and keeps glTF UV orientation. Mixed or unknown uses,
+unrecognized extensions, a changed image association or a failed pixel
+check preserve the **whole original model**. Existing optional KTX2 pairs
+pass through. Meshopt remains the normal mesh optimization for eligible
+models. The plugin only rewrites separate `dist/` or `build/` outputs.
+Use `models: false` for custom destinations or to disable GLB processing.
+Draco still fails the build. External `.gltf` resources stay as authored.
 
-| Part     | Becomes                                                                    | Why                                                                     |
-| -------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Textures | KTX2 with mipmaps, each side a multiple of 4 (resampled if it was not)     | A fraction of the bytes on the graphics card, no stutter as they upload |
-| Meshes   | Copies merged, unused data dropped, vertices quantized, meshopt-compressed | Smaller to download, decoded in a few milliseconds                      |
+For marked loose maps the build accepts ordinary 8-bit PNG and JPEG
+images and static WebP when the project already supplies `sharp`.
+It requires whole 4×4 blocks and a maximum of 4096 pixels per side.
+It skips animation, unsupported metadata, formats and profiles.
+No cropping, padding, resizing or approximate role detection occurs.
 
-Colour maps (base colour, emissive, sheen colour, specular colour) become
-ETC1S, stored sRGB. Every other map holds data, not colour (normal,
-metallic-roughness, occlusion, clearcoat, sheen roughness, transmission,
-thickness): it becomes UASTC, stored linear, so three reads its values as
-they were.
+The build makes UASTC with full mips and no RDO. It checks the transfer
+function and decodes every level to RGBA with the shipped Basis decoder.
+It compares with the original and a CPU mip reference in linear light.
+Alpha must match exactly at every level. Art, normal and data require exact
+RGB. Color allows at most 3 out of 255 on any channel and mean absolute
+error at most 1 per level. This conservative test can reject many detailed
+images. A pass still needs device review on the actual GPU formats.
+Always inspect lettering, cutouts, normal maps and distant surfaces.
 
-What the build keeps, because a game may look it up by name: empty nodes
-(spawn points, markers), every vertex attribute (a second UV set, vertex
-colours), and every material, even two that look the same.
+The build logs rejected inputs. Local reports live under `.oncyber/`
+in `texture-report.json` and `model-textures.json`. The private
+`ktx2/` cache includes rejected candidates to save encoding work.
+It keys bytes by input and settings and repeats pixel verification
+on reuse. Deleting the cache is safe. Neither reports nor cached bytes
+enter snapshots or releases. Generated assets and their original fallback
+files do enter the release hash.
 
-It prints one line per model:
+A guarded push snapshots source before the build and verifies it afterward.
+For a nested game with parent inputs include `--root ..`. A previously
+checked texture build gets a fresh build and check on ordinary publish.
+Use a retained, previously live revision for rollback. It restores the old
+files without re-encoding. Turning conversion off and rebuilding produces
+a separate release.
 
-```
-models: models/statue.glb 3.4 MB -> 610 KB (4 textures to KTX2, meshes compressed)
-```
-
--   What a model already has is kept: meshopt meshes stay as they are,
-    KTX2 textures too, and only the rest is made light. Building twice
-    changes nothing.
--   A `.gltf` is kept as it is, with a warning: export `.glb` to have it
-    made light. (Rewriting a `.gltf` would split it into files the game
-    does not list.)
--   A Draco-compressed model fails the build: a game's frame cannot run a
-    Draco decoder. Export it again without Draco compression and let the
-    build compress it.
--   A texture over 4096 pixels on a side gets a warning: phones may refuse
-    it. Scale it down before you export.
--   Only a loader with the KTX2 and meshopt decoders reads the result: the
-    models kit, or your own GLTFLoader given `models.ktx2` and three's
-    `MeshoptDecoder`.
--   To keep the files exactly as they are, build with
-    `oncyberGame({ models: false })` in `vite.config.js`, and say why in
-    `BRIEF.md`.
-
-The scene profile ([scene-profile.md](scene-profile.md)) reports what the
-textures cost on the graphics card once the game runs.
+See [scene-profile.md](scene-profile.md) for GPU memory estimates.

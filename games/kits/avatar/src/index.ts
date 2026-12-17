@@ -169,7 +169,8 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
         selfDrawn = false,
         disposed = false;
     // The avatar each body is wearing, by its ref; and the visitor's swaps.
-    const worn = new Map<Avatar, string>();
+    // Remember the fit without keeping a departed player alive.
+    const worn = new WeakMap<Avatar, string>();
     let wearing = 0,
         changes = 0;
 

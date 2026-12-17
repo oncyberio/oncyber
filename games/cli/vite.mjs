@@ -21,7 +21,9 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { SDK } from "./lib/paths.mjs";
+import { looseTextures } from "./lib/looseTextures.mjs";
 import { lightModels } from "./lib/models.mjs";
+export { bakeTexture, cacheFolder, writeReport } from "./lib/textureBake.mjs";
 
 const runtime = `${SDK}/games/runtime/src`;
 const kits = `${SDK}/games/kits`;
@@ -145,7 +147,7 @@ export function keepMaps() {
  * build's .glb and .gltf files as they are instead of making them light
  * (lib/models.mjs, docs/games/models.md).
  */
-export function oncyberGame({ models = true, ...extra } = {}) {
+export function oncyberGame({ models = true, textures = true, ...extra } = {}) {
     const { alias, ...resolveExtra } = extra.resolve ?? {};
     // The game's own aliases first, in either of Vite's two forms.
     const own = Array.isArray(alias)
@@ -198,7 +200,11 @@ export function oncyberGame({ models = true, ...extra } = {}) {
                 // from it; kept out of the build (keepMaps).
                 sourcemap: "hidden",
             },
-            plugins: [keepMaps(), ...(models ? [lightModels()] : [])],
+            plugins: [
+                keepMaps(),
+                looseTextures(textures),
+                ...(models ? [lightModels()] : []),
+            ],
         },
         { ...extra, resolve: resolveExtra }
     );

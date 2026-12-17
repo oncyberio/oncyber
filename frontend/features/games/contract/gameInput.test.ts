@@ -133,6 +133,58 @@ test("page keys work when the page, not the game, has focus", () => {
     expect(intents).toEqual(["mute", "chat"]);
 });
 
+test("plain Tab opens chat only from an opted-in world with page focus", () => {
+    const intent = jest.fn();
+    let allow = false;
+    const host = createGameInputHost({
+        game: "park",
+        send: jest.fn(),
+        focusGame: jest.fn(),
+        intent,
+        tabToChat: () => allow,
+    });
+    document.body.innerHTML = "<input data-game-chat><button>Menu</button>";
+    const stop = host.watch(document);
+    try {
+        expect(press(document.body, "Tab").defaultPrevented).toBe(false);
+        allow = true;
+        expect(press(document.body, "Tab").defaultPrevented).toBe(true);
+        expect(intent).toHaveBeenCalledWith("chat");
+        for (const flag of [
+            "altKey",
+            "shiftKey",
+            "metaKey",
+            "ctrlKey",
+            "repeat",
+            "isComposing",
+        ])
+            expect(
+                press(document.body, "Tab", { [flag]: true }).defaultPrevented
+            ).toBe(false);
+        for (const control of Array.from(document.body.children))
+            expect(press(control, "Tab").defaultPrevented).toBe(false);
+        document.documentElement.setAttribute("data-party-chat-open", "");
+        try {
+            expect(press(document.body, "Tab").defaultPrevented).toBe(false);
+        } finally {
+            document.documentElement.removeAttribute("data-party-chat-open");
+        }
+        const button = document.querySelector("button")!;
+        const child = button.appendChild(document.createElement("span"));
+        expect(press(child, "Enter").defaultPrevented).toBe(false);
+        host.hold("menu");
+        expect(press(document.body, "Tab").defaultPrevented).toBe(false);
+        host.release("menu");
+        document.body
+            .appendChild(document.createElement("dialog"))
+            .setAttribute("open", "");
+        expect(press(document.body, "Tab").defaultPrevented).toBe(false);
+        expect(intent).toHaveBeenCalledTimes(1);
+    } finally {
+        stop();
+    }
+});
+
 test("sound state is sent on change and again on sync", () => {
     const { host, sent } = setup(true);
     expect(host.muted).toBe(true);

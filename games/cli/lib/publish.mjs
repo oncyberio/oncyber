@@ -175,7 +175,17 @@ export async function passedCheckStands(project) {
             readFileSync(join(project.reports, "check.json"), "utf8")
         );
         if (report.status !== "passed") return false;
-        const { release, thumbnail } = await describeRelease(project);
+        const { release, thumbnail, files } = await describeRelease(project);
+        // Older checks predate conversion. Inputs can also live outside the
+        // game directory. Rebuild texture projects on publish, even when a
+        // previously skipped variant left only the fallback in the release.
+        if (
+            files.some(({ path }) => /\.(?:glb|ktx2)$/i.test(path)) ||
+            existsSync(join(project.reports, "texture-report.json")) ||
+            readdirSync(project.reports).some((name) =>
+                name.endsWith("-textures.json")
+            )
+        ) return false;
         if (!thumbnail || report.hosted?.release !== release) return false;
         return newestSourceChange(project.dir) < Date.parse(report.checkedAt);
     } catch {

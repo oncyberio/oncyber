@@ -1,3 +1,4 @@
+import { bindTag, tagMode } from "./labels/scene.ts";
 import * as THREE from "three";
 import { domCanvas, tagStyle, type NameTagOptions } from "./tag.ts";
 
@@ -99,6 +100,8 @@ export function createCharacterTag(
     name: string,
     options: CharacterTagOptions = {}
 ) {
+    const mode = tagMode(options);
+    let disconnect: (() => void) | undefined;
     const object = new THREE.Group();
     object.name = "character-tag";
     object.visible = false;
@@ -106,7 +109,7 @@ export function createCharacterTag(
     let touch = options.touch ?? false;
     let controls = marks(touch);
     const sprite =
-        options.nameTagMode === "custom"
+        mode !== "sprite"
             ? null
             : new THREE.Sprite(
                   new THREE.SpriteMaterial({
@@ -144,7 +147,7 @@ export function createCharacterTag(
     }
     // Reuse the point. Read it synchronously when offering the character.
     const hit = { x: 0, y: 0, em: 0, talkWidth: 0, pixelsPerMetre: 0 };
-    return {
+    const tag = {
         name,
         object,
         compact,
@@ -228,6 +231,7 @@ export function createCharacterTag(
         dispose() {
             if (disposed) return;
             disposed = true;
+            disconnect?.();
             object.visible = false;
             object.removeFromParent();
             sprite?.material.map?.dispose();
@@ -236,6 +240,8 @@ export function createCharacterTag(
             shortcut?.material.dispose();
         },
     };
+    if (mode === "batch") disconnect = bindTag(tag, true, options.portrait);
+    return tag;
 }
 
 export type CharacterTag = ReturnType<typeof createCharacterTag>;

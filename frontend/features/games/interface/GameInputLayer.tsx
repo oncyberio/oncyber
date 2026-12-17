@@ -6,6 +6,7 @@ import {
 } from "../contract/gameInput";
 import { readGameMessage } from "../contract/gameContract";
 import { soundStore } from "../contract/gameAudio";
+import { gamePauseHeld } from "../contract/gamePause";
 
 /** The dock owns navigation and audio. Escape stays with the browser. */
 export default function GameInputLayer({
@@ -15,9 +16,11 @@ export default function GameInputLayer({
     fromGame,
     onChat,
     choosingAvatar,
+    tabToChat,
     panelOpen,
 }: {
     choosingAvatar?: boolean;
+    tabToChat?: boolean;
     panelOpen?: boolean;
     game: string;
     frame: RefObject<HTMLIFrameElement>;
@@ -27,11 +30,14 @@ export default function GameInputLayer({
     onChat?: () => void;
 }) {
     const intent = useRef<(intent: GameKeyIntent) => void>(() => {});
+    const allowTab = useRef(false);
+    allowTab.current = !!tabToChat && !choosingAvatar && !panelOpen;
     const host = useMemo(
         () =>
             createGameInputHost({
                 game,
                 send,
+                tabToChat: () => allowTab.current && !gamePauseHeld(),
                 // Only when nothing else on the page took the focus.
                 focusGame: () => {
                     const active = document.activeElement;
@@ -58,7 +64,12 @@ export default function GameInputLayer({
         if (next === "mute") {
             const sound = soundStore();
             void sound.set({ muted: !sound.get().muted });
-        } else {
+        } else if (
+            !choosingAvatar &&
+            !panelOpen &&
+            !gamePauseHeld() &&
+            !document.querySelector('dialog[open], [aria-modal="true"]')
+        ) {
             onChat?.();
             focusGameChat(document);
         }

@@ -27,6 +27,9 @@ export interface PageKeysOptions {
     prefix?: string;
     /** The declared actions (game.json `runtime.input`, or `input`). */
     input: KeyBindings;
+    /** Optional plain Tab shortcut on the game surface. Return undefined
+     * for native traversal or "action" to use the declared Tab binding. */
+    tabShortcut?(): "chat" | "action" | undefined;
     /** A declared action went down (1) or up (0). Never called while paused. */
     action(name: string, value: number): void;
     /** Input paused: every held action was already released with `action(name, 0)`. */
@@ -99,8 +102,38 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         },
     });
     const key = (event: KeyboardEvent) => {
-        if (typing(event.target) || event.isComposing) return;
         const pressed = event.type === "keydown";
+        // Focus or the selected action can change before Tab is released.
+        if (event.code === "Tab" && !pressed) {
+            for (const [action, value] of held.key(event.code, false))
+                options.action(action, value);
+            return;
+        }
+        if (typing(event.target) || event.isComposing) return;
+        if (event.code === "Tab") {
+            const target = event.target as HTMLElement | null;
+            if (
+                gate.paused ||
+                event.defaultPrevented ||
+                event.keyCode === 229 ||
+                event.shiftKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.metaKey ||
+                !/^(BODY|HTML|CANVAS)$/.test(target?.tagName ?? "") ||
+                doc.querySelector?.('dialog[open], [aria-modal="true"]')
+            )
+                return;
+            // Keep existing declared bindings when no routing hook is supplied.
+            const to = options.tabShortcut ? options.tabShortcut() : "action";
+            if (to === "chat") {
+                event.preventDefault();
+                if (!event.repeat)
+                    post({ type: prefix + KEY_MESSAGES.key, code: "Enter" });
+                return;
+            }
+            if (to !== "action") return;
+        }
         if (isPageChord(event)) {
             // The page's control panel: Cmd or Ctrl with one of its keys.
             event.preventDefault();
@@ -119,6 +152,15 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             return;
         }
         if (Object.hasOwn(RESERVED_KEYS, event.code)) {
+            // Leave activation of focused controls and dialogs to the browser.
+            if (
+                event.defaultPrevented ||
+                event.keyCode === 229 ||
+                (event.target as Element | null)?.closest?.(
+                    'button, a[href], summary, [role="button"], dialog[open], [aria-modal="true"]'
+                )
+            )
+                return;
             // The page decides what its keys do, paused or not.
             event.preventDefault();
             if (pressed && !event.repeat)

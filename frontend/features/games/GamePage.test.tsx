@@ -748,6 +748,82 @@ test.each([
     expect(chat.textContent).not.toMatch(/talking/i);
 });
 
+test("a photo gets a fresh port, canceled on replacement, load or menu removal", async () => {
+    await mount();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({ type: "oncyber:game:ready" });
+    const register = (label: string) =>
+        fromGame({ type: "oncyber:game:menu", items: [{ id: "photo", label }] });
+    const action = { type: "oncyber:game:menu-action", id: "photo" };
+    const original = {
+        MessageChannel: globalThis.MessageChannel,
+        ImageBitmap: globalThis.ImageBitmap,
+    };
+    const ports: {
+        reply: object;
+        close: jest.Mock;
+        postMessage: jest.Mock;
+    }[] = [];
+    try {
+        Object.assign(globalThis, {
+            ImageBitmap: class {},
+            MessageChannel: class {
+                port1 = { close: jest.fn(), postMessage: jest.fn() };
+                port2 = {};
+                constructor() {
+                    ports.push({ ...this.port1, reply: this.port2 });
+                }
+            },
+        });
+        await register("Photo album");
+        mockDock.menu.select("photo");
+        expect(frameWindow().postMessage).toHaveBeenLastCalledWith(action, "*");
+        expect(ports).toHaveLength(0);
+        await register("Take a photo");
+        mockDock.menu.select("photo");
+        expect(frameWindow().postMessage).toHaveBeenLastCalledWith(
+            action, "*", [ports[0].reply]
+        );
+        mockDock.menu.select("photo");
+        expect(ports[1].reply).not.toBe(ports[0].reply);
+        expect(ports[0].close).toHaveBeenCalledTimes(1);
+        host.querySelector("iframe")!.dispatchEvent(new Event("load"));
+        expect(ports[1].close).toHaveBeenCalledTimes(1);
+        await register("Take a photo");
+        mockDock.menu.select("photo");
+        await fromGame({ type: "oncyber:game:menu", items: [] });
+        expect(ports).toHaveLength(3);
+        for (const port of ports) {
+            expect(port.postMessage).toHaveBeenCalledWith(false);
+            expect(port.close).toHaveBeenCalledTimes(1);
+        }
+    } finally {
+        Object.assign(globalThis, original);
+    }
+});
+
+test("plain Tab opens chat only on the ready park surface outside pauses", async () => {
+    await mount(PARK);
+    const tab = () => {
+        const event = new KeyboardEvent("keydown", {
+            code: "Tab", bubbles: true, cancelable: true,
+        });
+        act(() => { document.body.dispatchEvent(event); });
+        return event.defaultPrevented;
+    };
+    expect(tab()).toBe(false);
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({ type: "oncyber:game:ready" });
+    const release = jest.requireActual("./contract/gamePause").holdGamePause();
+    try {
+        expect(tab()).toBe(false);
+    } finally {
+        release();
+    }
+    expect(tab()).toBe(true);
+    expect(tab()).toBe(false);
+});
+
 test("only the greeted sandbox can register More rows and receive actions", async () => {
     await mount();
     const items = [

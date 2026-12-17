@@ -37,6 +37,12 @@ test("the package can be made: every file the check tool loads comes along", (t)
         "catalog.generated.ts",
     ])
         assert.ok(existsSync(join(page, file)), file);
+    for (const file of [
+        "styles/tokens/dock.ts",
+        "public/icons/arrow-up.svg",
+        "public/icons/run.svg",
+    ])
+        assert.ok(existsSync(join(out, "frontend", file)), file);
     // Ship the shared phone controls along with the figure's material.
     assert.deepEqual(readdirSync(join(out, "frontend/features/lobby")).sort(), [
         "touchPad.ts",

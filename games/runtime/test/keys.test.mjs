@@ -176,6 +176,79 @@ test("declared keys become actions; reserved keys go to the page", () => {
     assert.equal(actions.length, 2);
 });
 
+test("Tab opts into chat or an action and releases even after focus changes", () => {
+    const f = fakeFrame();
+    const actions = [];
+    let destination = "chat";
+    const keys = bindPageKeys({
+        game: "park",
+        input: { ...input, desk: { keyboard: ["Tab"] } },
+        action: (name, value) => actions.push([name, value]),
+        tabShortcut: () => destination,
+        window: f.window,
+    });
+    const target = { tagName: "BODY" };
+    const tab = (more = {}) => f.key("keydown", "Tab", { target, ...more });
+    assert.equal(tab().prevented, true);
+    tab({ repeat: true });
+    f.key("keyup", "Tab", { target });
+    for (const flag of [
+        "shiftKey", "altKey", "ctrlKey", "metaKey", "isComposing", "defaultPrevented",
+    ])
+        assert.equal(tab({ [flag]: true }).prevented, false);
+    for (const tagName of ["INPUT", "SELECT", "TEXTAREA", "BUTTON", "A"])
+        assert.equal(tab({ target: { tagName } }).prevented, false);
+    assert.equal(tab({ keyCode: 229 }).prevented, false);
+    assert.equal(
+        tab({ target: { ...target, isContentEditable: true } }).prevented,
+        false
+    );
+    f.document.querySelector = () => ({ open: true });
+    assert.equal(tab().prevented, false);
+    f.document.querySelector = () => null;
+    assert.equal(
+        f.key("keydown", "Enter", { target: { closest: () => ({}) } })
+            .prevented,
+        false
+    );
+    keys.hold("menu");
+    assert.equal(tab().prevented, false);
+    keys.release("menu");
+    destination = "action";
+    assert.equal(tab({ target: { tagName: "CANVAS" } }).prevented, true);
+    tab({ repeat: true });
+    destination = undefined;
+    f.key("keyup", "Tab", { target: { tagName: "INPUT" } });
+    assert.equal(tab().prevented, false);
+    assert.deepEqual(actions, [
+        ["desk", 1],
+        ["desk", 0],
+    ]);
+    assert.deepEqual(f.posted, [{ type: "park:key", code: "Enter" }]);
+    keys.dispose();
+});
+
+test("Tab stays native by default and a declared action respects Shift and dialogs", () => {
+    for (const bound of [false, true]) {
+        const f = fakeFrame();
+        const keys = bindPageKeys({
+            game: "park",
+            input: bound ? { desk: { keyboard: ["Tab"] } } : {},
+            action() {},
+            window: f.window,
+        });
+        const target = { tagName: "CANVAS" };
+        const tab = (more = {}) => f.key("keydown", "Tab", { target, ...more });
+        assert.equal(tab({ shiftKey: true }).prevented, false);
+        f.document.querySelector = () => ({ open: true });
+        assert.equal(tab().prevented, false);
+        f.document.querySelector = () => null;
+        assert.equal(tab().prevented, bound);
+        assert.deepEqual(f.posted, []);
+        keys.dispose();
+    }
+});
+
 test("a game on the one contract speaks its prefix, not its id", () => {
     const f = fakeFrame(),
         log = [];

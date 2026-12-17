@@ -367,7 +367,10 @@ export function createNameTags(
         };
         image.onerror = () => {
             const fallback = options.fallbackPhoto;
-            if (fallback && image.src !== fallback) image.src = fallback;
+            if (fallback && url !== fallback) {
+                image.onerror = null;
+                image.src = fallback;
+            }
         };
         image.src = url;
         return photo;

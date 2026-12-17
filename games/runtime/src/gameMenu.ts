@@ -7,7 +7,8 @@ export type GameMenuItem = { id: string; label: string };
  * until the page confirms the complete list (old pages will never reply). */
 export function connectGameMenu(options: {
     items: readonly GameMenuItem[];
-    onAction(id: string): void;
+    /** A page may offer one reply port for a requested photo. */
+    onAction(id: string, reply?: MessagePort): void;
     onReady?(ids: string[]): void;
     window?: Window;
 }) {
@@ -41,7 +42,7 @@ export function connectGameMenu(options: {
             data?.type === GAME_MESSAGE_PREFIX + "menu-action" &&
             ids.includes(data.id)
         )
-            options.onAction(data.id);
+            options.onAction(data.id, event.ports?.[0]);
     };
     if (win.parent !== win) {
         win.addEventListener("message", receive);

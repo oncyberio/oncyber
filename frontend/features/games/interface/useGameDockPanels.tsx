@@ -14,6 +14,7 @@ import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
 import { GameUsers, type GameRoster } from "./GameUsers";
 import { moveMenuFocus } from "./gameControls";
 import type { GameMenuItem } from "../contract/gameMenu";
+import { isGamePhoto } from "./gamePhoto";
 import { gamePickId } from "./staffPickCards";
 
 export type GameDockPanel = "search" | "more" | null;
@@ -265,7 +266,11 @@ export function useGameDockPanels({
                                 {menu.items.map(({ id, label }) => (
                                     <DockMoreAction
                                         key={id}
-                                        icon="chevron-right"
+                                        icon={
+                                            isGamePhoto({ id, label })
+                                                ? "camera"
+                                                : "chevron-right"
+                                        }
                                         label={label}
                                         onClick={() => {
                                             selection.current = id;

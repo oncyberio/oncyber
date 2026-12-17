@@ -142,6 +142,8 @@ exports first, since earlier SDK builds may lack these helpers.
 -   For phones, declare the four `stick-*` directions and `button:Jump`,
     `button:Run` in `runtime.input`. Keep the starter's `bindDeviceControls`
     and `bridge.touchTurn` for the lobby thumbpad and camera steering.
+    The runtime supplies the Run and Jump icons and accessible names.
+    Reserve space for ride prompts by moving the button group as needed.
     Dragging the view takes priority. Never draw a second stick or reset
     the SDK buttons with global CSS. See `docs/games/devices.md`.
 -   Use `graphics.pixelRatio` once, without another automatic scale.

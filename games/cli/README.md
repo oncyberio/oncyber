@@ -10,6 +10,15 @@ The site's half of publishing is described in
 [docs/games/publishing.md](../../docs/games/publishing.md); this package is
 the command's half.
 
+## Static texture variants
+
+Marked imports such as `import rock from "./rock.png?texture=color"`
+work with `await models.loadTexture(rock)` from the models kit. Builds
+automatically try KTX2, compare every decoded mip with the source and
+include the original as fallback. GLBs use material slots. Leave ordinary
+UI and canvas imports unchanged. See [models](../../docs/games/models.md)
+for roles, local reports, exceptions and rollback.
+
 ## Versioned games on a development host
 
 This checkout has [private source and version history](../../docs/games/versions.md).
