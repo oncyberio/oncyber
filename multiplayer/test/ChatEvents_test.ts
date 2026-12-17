@@ -287,13 +287,14 @@ describe("moderator-only RTM commands", () => {
         };
     }
 
-    it("restricts the summon, kick and moderator voice commands, and nothing else", () => {
+    it("restricts the summon, kick, travel-all and moderator voice commands, and nothing else", () => {
         assert.deepStrictEqual(Array.from(MOD_ONLY_RTM_COMMANDS).sort(), [
             "ADMIN_ANSWER_VOICE_PERMISSION",
             "ADMIN_SET_USER_VOICE_STATE",
             "KICK_COMMAND",
             "SET_VOICE_RANGE",
             "SUMMON_COMMAND",
+            "TRAVEL_ALL_COMMAND",
         ]);
         VISITOR_VOICE_COMMANDS.forEach((name) =>
             assert.ok(!MOD_ONLY_RTM_COMMANDS.has(name), name)
@@ -328,7 +329,7 @@ describe("moderator-only RTM commands", () => {
 
         const source = readFileSync(provider, "utf8");
         assert.ok(source.includes('const RTM_COMMAND = "RTM_COMMAND"'));
-        ["SUMMON_COMMAND", "KICK_COMMAND"].forEach((name) => {
+        ["SUMMON_COMMAND", "KICK_COMMAND", "TRAVEL_ALL_COMMAND"].forEach((name) => {
             assert.ok(source.includes(`export const ${name} = "${name}"`), name);
             assert.ok(MOD_ONLY_RTM_COMMANDS.has(name), name);
         });

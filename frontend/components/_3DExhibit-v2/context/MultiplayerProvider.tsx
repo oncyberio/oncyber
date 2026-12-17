@@ -186,6 +186,11 @@ export const KICK_COMMAND = "KICK_COMMAND";
 // as KICK_COMMAND. Payload: { sessionId, username, radius }.
 export const SUMMON_COMMAND = "SUMMON_COMMAND";
 
+// Mod broadcast: send everyone in the room to another world (a path on this
+// site). Receivers get a short countdown and can stay. Mod-only on the
+// server like SUMMON_COMMAND. Rules: features/social/travelAll.ts.
+export const TRAVEL_ALL_COMMAND = "TRAVEL_ALL_COMMAND";
+
 export default function MultiplayerProvider({
     children,
     exhibit,
