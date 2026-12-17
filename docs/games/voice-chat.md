@@ -60,20 +60,61 @@ voice.isTalking(id); // or ask per frame
 ```
 
 Without `setPoses`, a voice's volume follows the room poses the game already
-sends with `pose` (full within 4 m, silent past 60 m). Send poses when the
-visitor hears from somewhere else (a camera far from the avatar, a seat, a
-court) or when players stand where the room doesn't know. A player left out
-of `players` keeps the room's rule. Volume follows distance today; `h` is
-kept for left and right.
+sends with `pose`. Send poses when the visitor hears from somewhere else (a
+camera far from the avatar, a seat, a court) or when players stand where the
+room doesn't know. A player left out of `players` keeps the room's rule. On
+desktop, `h` sets left and right.
+
+### Who hears whom in a crowd
+
+The room decides ([voice in crowded worlds](../voice-crowded-worlds.md)).
+Each visitor hears the people inside a hearing circle that grows until it
+holds about eight voices: with two players in a world they hear each other
+anywhere (up to 100 m), in a crowd the circle shrinks to 20 m. A voice is
+full within 3 m and fades to the circle's edge. People just past the circle
+stay connected with their microphone paused, so walking closer brings a
+voice back at once.
+
+A game can change that in two ways, both optional:
+
+```js
+// 3. Areas: everyone at the bench hears each other at full volume, people
+//    outside hear them as a murmur. Send the same list from every visitor.
+voice.setAreas([
+    {
+        id: "chess",
+        mode: "group",
+        shape: { kind: "circle", x: 4, z: -2, r: 2.5 },
+    },
+    {
+        id: "bandstand",
+        mode: "stage",
+        shape: { kind: "box", x: 0, z: 30, w: 20, d: 14 },
+    },
+]);
+
+// 4. Groups with no place: a boat's crew, a team. "private" hears nobody else.
+voice.joinGroup("boat-3"); // voice.joinGroup(null) to leave
+
+// Where the visitor is and who they hear, to show it in the game.
+voice.onPlan(({ area, hearing }) => {});
+```
+
+A match can do the group for you: `createMatchmaker({ voice: "group" })`
+puts its players in one group while it plays ([matchmaking.md](matchmaking.md)).
+On a stage, a moderator picks who speaks; everyone inside hears them.
 
 Add the alias to the game's `vite.config.js` next to the other runtime
 aliases (see `games/lantern-tag/vite.config.js`). Without the runtime, the same
 two messages work directly:
 
-| From | Kind      | Meaning                                                         |
-| ---- | --------- | --------------------------------------------------------------- |
-| game | `voice`   | `{ listener: { x, y, z, h }, players: [{ id, x, y, z }] }`      |
-| page | `talking` | `{ ids, self }`: room ids of everyone talking, and whether you. |
+| From | Kind          | Meaning                                                                  |
+| ---- | ------------- | ------------------------------------------------------------------------ |
+| game | `voice`       | `{ listener: { x, y, z, h }, players: [{ id, x, y, z }] }`               |
+| page | `talking`     | `{ ids, self }`: room ids of everyone talking, and whether you.          |
+| game | `voice-areas` | `{ areas: [{ id, mode, shape }] }`: group, stage or open areas, up to 32 |
+| game | `voice-group` | `{ id, mode }`: join a group (`group` or `private`); `id: null` leaves   |
+| page | `voice-plan`  | `{ area, hearing }`: the visitor's area and the room ids they hear       |
 
 ## What the page does
 
@@ -134,7 +175,7 @@ finding `STAGE_SOCIAL`.
 -   Party chat: the lobby's party conversation still opens over the game
     (and hides this panel while it is open) rather than being this chat.
 -   A visit that doesn't start in the lobby has no history to carry.
--   Left and right panning from the listener's heading.
+-   Left and right is desktop only: on a phone speaker it risks echo.
 
 ## Talking with a character
 

@@ -527,3 +527,41 @@ test("with no page at all the same rules run for one player", () => {
     assert.equal(maker.state.phase, "playing");
     assert.deepEqual(seen, [1]);
 });
+
+test("a match with voice puts its players in one voice group while it plays", () => {
+    const { players, advance } = party(["ada", "bo"], {
+        activity: "chess",
+        min: 2,
+        max: 2,
+        open: true,
+        voice: "group",
+    });
+    const sent = [];
+    for (const p of players) {
+        const send = p.transport.send.bind(p.transport);
+        p.transport.send = (kind, data) => {
+            if (kind === "voice-group") sent.push([p.name, data]);
+            return send(kind, data);
+        };
+    }
+    const [ada, bo] = players;
+    ada.maker.join();
+    bo.maker.join();
+    advance(3000);
+    assert.equal(ada.maker.state.phase, "playing");
+    const id = `table:chess:${ada.maker.state.table}`;
+    assert.deepEqual(sent, [
+        ["ada", { id, mode: "group" }],
+        ["bo", { id, mode: "group" }],
+    ]);
+    assert.match(id, /^[\w:.-]{1,64}$/);
+    sent.length = 0;
+    ada.maker.end({ winner: "ada" });
+    assert.deepEqual(
+        sent.map(([name, data]) => [name, data.id]),
+        [
+            ["ada", null],
+            ["bo", null],
+        ]
+    );
+});

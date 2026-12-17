@@ -53,6 +53,12 @@ export interface MatchmakerOptions {
      * chess board. `countdown` is not used. Default false.
      */
     open?: boolean;
+    /**
+     * Put the players of a match in one voice group while it plays: they
+     * hear each other clearly wherever they are, others as a murmur
+     * (`"group"`), or nobody else at all (`"private"`). Default: none.
+     */
+    voice?: "group" | "private";
     /** How long to wait for the page before playing on alone, ms. */
     patience?: number;
     /** Where requests go; the page by default, or a local room. */
@@ -332,6 +338,18 @@ export function createMatchmaker(
         state = next;
         if (JSON.stringify(previous) !== JSON.stringify(next))
             fire("change", next);
+        if (options.voice) {
+            const was = previous.phase === "playing",
+                is = next.phase === "playing";
+            if (is && (!was || previous.table !== next.table))
+                transport.send("voice-group", {
+                    id: `table:${asked.activity || "game"}:${next.table}`
+                        .replace(/[^\w:.-]/g, "-")
+                        .slice(0, 64),
+                    mode: options.voice,
+                });
+            else if (was && !is) transport.send("voice-group", { id: null });
+        }
         if (previous.phase !== "playing" && next.phase === "playing")
             fire("start", next);
     }
