@@ -89,7 +89,7 @@ function Portrait({ name, avatar }: { name: string; avatar?: string }) {
                     onError={(event) => {
                         const img = event.currentTarget;
                         // Show the guest portrait, then the initial if that fails too.
-                        if (img.src !== LOBBY_GUEST_PORTRAIT)
+                        if (img.getAttribute("src") !== LOBBY_GUEST_PORTRAIT)
                             img.src = LOBBY_GUEST_PORTRAIT;
                         else img.style.display = "none";
                     }}

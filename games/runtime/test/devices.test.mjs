@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+    TOUCH,
+    touchFollowTurn,
+} from "../../../frontend/features/lobby/touchPad.ts";
 import { RuntimeSession, runScenario } from "../src/index.ts";
 import {
     describeDevices,
@@ -376,18 +380,21 @@ test("a gamepad sends nothing while the page has paused input, and a button stil
     }
 });
 
-test("a phone steers with the lobby pad and gives the other finger the camera", async (t) => {
-    const { bindDeviceControls } = await import("../src/deviceControls.ts");
-    const { TOUCH, touchFollowTurn } = await import(
-        "../../../frontend/features/lobby/touchPad.ts"
-    );
+function phoneDom(t) {
+    let css;
     const nodes = new Map();
+    const buttons = new Map();
     class Control extends EventTarget {
         style = {};
+        attributes = new Map();
         setAttribute(name, value) {
             nodes.set(name, this);
+            this.attributes.set(name, value);
+            if (name === "data-oncyber-action") buttons.set(value, this);
         }
-        removeAttribute() {}
+        removeAttribute(name) {
+            this.attributes.delete(name);
+        }
         append() {}
         remove() {}
         setPointerCapture() {}
@@ -403,7 +410,11 @@ test("a phone steers with the lobby pad and gives the other finger the camera", 
     const globals = {
         window: new EventTarget(),
         document: {
-            head: { prepend() {} },
+            head: {
+                prepend(style) {
+                    css = style.textContent;
+                },
+            },
             body: new Control(),
             createElement: () => new Control(),
         },
@@ -417,6 +428,12 @@ test("a phone steers with the lobby pad and gives the other finger the camera", 
             else delete globalThis[key];
         });
     }
+    return { nodes, buttons, styles: () => css };
+}
+
+test("a phone steers with the lobby pad and gives the other finger the camera", async (t) => {
+    const { bindDeviceControls } = await import("../src/deviceControls.ts");
+    const { nodes, buttons } = phoneDom(t);
     const held = {};
     const sink = {
         action(name, value) {
@@ -459,5 +476,69 @@ test("a phone steers with the lobby pad and gives the other finger the camera", 
     assert.equal(held.moveX, -1);
     fire(pad, "lostpointercapture", 3);
     assert.equal(held.moveX, 0);
+    assert.equal(
+        buttons.get("jump").attributes.get("data-oncyber-movement"),
+        "jump"
+    );
     controls.dispose();
+});
+
+test("standard movement actions get icons, custom captions stay text", async (t) => {
+    const { bindDeviceControls } = await import("../src/deviceControls.ts");
+    const { nodes, buttons, styles } = phoneDom(t);
+    const held = {};
+    const sink = {
+        action(name, value) {
+            held[name] = value;
+        },
+    };
+    const actions = {
+        jump: { touch: "button:Jump" },
+        run: { touch: "button" },
+    };
+    const controls = bindDeviceControls(sink, actions);
+    controls.showTouch();
+    assert.ok(
+        nodes
+            .get("data-oncyber-buttons")
+            .attributes.has("data-oncyber-movement-row")
+    );
+    assert.match(styles(), /arrow-up\.svg/);
+    assert.match(styles(), /run\.svg/);
+    for (const [action, caption] of [
+        ["jump", "Jump"],
+        ["run", "Run"],
+    ]) {
+        const button = buttons.get(action);
+        assert.equal(button.attributes.get("data-oncyber-movement"), action);
+        assert.equal(button.attributes.get("aria-label"), caption);
+        assert.equal(button.attributes.get("data-hud"), "control-" + action);
+        assert.equal(button.textContent, caption);
+        button.dispatchEvent(new Event("pointerdown"));
+    }
+    assert.deepEqual(held, { jump: 1, run: 1 });
+    buttons.get("run").dispatchEvent(new Event("pointercancel"));
+    assert.deepEqual(held, { jump: 1, run: 0 });
+    controls.dispose();
+    assert.deepEqual(held, { jump: 0, run: 0 });
+
+    const mixed = bindDeviceControls(sink, {
+        go: { touch: "button:Go" },
+        ...actions,
+        jump: { touch: "button:Vault" },
+    });
+    mixed.showTouch();
+    assert.ok(
+        !nodes
+            .get("data-oncyber-buttons")
+            .attributes.has("data-oncyber-movement-row")
+    );
+    assert.ok(!buttons.get("go").attributes.has("data-oncyber-movement"));
+    assert.ok(!buttons.get("jump").attributes.has("data-oncyber-movement"));
+    assert.equal(buttons.get("jump").textContent, "Vault");
+    assert.equal(
+        buttons.get("run").attributes.get("data-oncyber-movement"),
+        "run"
+    );
+    mixed.dispose();
 });

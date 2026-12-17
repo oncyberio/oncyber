@@ -15,6 +15,7 @@ import {
     type ParkTurn,
 } from "./parkCast";
 import { addressesWorker, type Worker } from "./address";
+import { guideAnswer, repeats } from "./guide";
 import { localReply } from "./localReply";
 import { listenOnce, recognizer, sayLine } from "./speech";
 import { WorkerSpeech, phrases, type Answer } from "./WorkerSpeech";
@@ -276,8 +277,10 @@ export function useWorkerTalk(props: Host) {
     ) {
         const abort = new AbortController();
         cancel.current = () => abort.abort();
-        let line: string | undefined;
-        if (host.current.account) {
+        // Answer park questions locally. Leave the host's existing fallback
+        // and the current in-world chat anchor intact for other questions.
+        let line = guideAnswer(person, turns);
+        if (!line && host.current.account) {
             try {
                 const api = (await import("@api/townsfolk/_api")).default;
                 if (id !== generation.current) return;
@@ -292,7 +295,9 @@ export function useWorkerTalk(props: Host) {
             }
         }
         if (id !== generation.current) return;
+        if (line && repeats(turns, line)) line = undefined;
         if (!line) line = await localReply(person, turns, seen, abort.signal);
+        if (line && repeats(turns, line)) line = undefined;
         if (id !== generation.current) return;
         const text = line || parkLine(person, turns, seen);
         const lang = /^Moin, ich/.test(text)

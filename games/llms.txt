@@ -108,8 +108,9 @@ Every detail of these steps (the sign-in with no browser or no person,
     The avatar kit animates them. A custom tag renderer can use
     `nameTagMode: "custom"` and read `tag.wave` after the kit updates.
 -   For an approved nearby character, use `createCharacterTag` from
-    `@oncyber/avatar-kit` with `connectTownsfolk`. The same 3D pill holds the
-    portrait, name and desktop T key. The page handles input. See
+    `@oncyber/avatar-kit` with `connectTownsfolk`. The portrait and name
+    share a pill with a separate T key beside it on desktop. The page
+    handles input for both. See
     `docs/games/voice-chat.md` for the position and visibility contract.
 -   Apply page avatar choices with `kit.wear(ref)`. The picker holds input
     through `bindSessionKeys` with reason `avatar`. Keep sound, the game clock
@@ -124,6 +125,8 @@ Every detail of these steps (the sign-in with no browser or no person,
 -   For phones, declare the four `stick-*` directions and `button:Jump`,
     `button:Run` in `runtime.input`. Keep the starter's `bindDeviceControls`
     and `bridge.touchTurn` for the lobby thumbpad and camera steering.
+    The runtime supplies the Run and Jump icons and accessible names.
+    Reserve space for ride prompts by moving the button group as needed.
     Dragging the view takes priority. Never draw a second stick or reset
     the SDK buttons with global CSS. See `docs/games/devices.md`.
 -   Use `graphics.pixelRatio` once, without another automatic scale.

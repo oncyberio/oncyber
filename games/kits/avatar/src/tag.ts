@@ -1,3 +1,4 @@
+import { bindTag, tagMode } from "./labels/scene.ts";
 import * as THREE from "three";
 
 /** A 2D canvas: the browser's by default, or the host's in a page without a DOM. */
@@ -64,12 +65,18 @@ function voiceWave() {
 
 // One depth-tested sprite. Leave transparent space for the extension and
 // redraw only the end cap. The name is rasterised once per name change.
-function plate(name: string, make: CanvasFactory, label: THREE.Sprite) {
+function plate(
+    name: string,
+    make: CanvasFactory,
+    label: THREE.Sprite,
+    portrait?: CanvasImageSource
+) {
     const probe = make(8, 8).getContext("2d");
     probe.font = FONT;
     const pad = RADIUS + 2;
+    const start = portrait ? 90 : pad;
     const width = Math.ceil(
-        Math.min(640, Math.max(96, probe.measureText(name).width + 2 * pad))
+        Math.min(640, Math.max(96, probe.measureText(name).width + pad + start))
     );
     const canvas = make(width + Math.ceil(EM * SLOT), 96);
     const c = canvas.getContext("2d");
@@ -96,7 +103,15 @@ function plate(name: string, make: CanvasFactory, label: THREE.Sprite) {
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.fillStyle = tagStyle.ink;
-    c.fillText(name, width / 2, 50, width - 2 * pad);
+    c.fillText(name, (width + start - pad) / 2, 50, width - start - pad);
+    if (portrait) {
+        c.save();
+        c.beginPath();
+        c.arc(40, 48, 34, 0, 2 * Math.PI);
+        c.clip();
+        c.drawImage(portrait, 6, 14, 68, 68);
+        c.restore();
+    }
     c.beginPath();
     c.rect(width - RADIUS, 0, canvas.width - width + RADIUS, 96);
     c.clip();
@@ -124,7 +139,7 @@ function plate(name: string, make: CanvasFactory, label: THREE.Sprite) {
 }
 
 export interface NameTag {
-    /** Add this above the avatar's head. Sprites face the camera on their own. */
+    /** Add this above the avatar's head. The label faces the camera. */
     readonly object: THREE.Group;
     readonly name: string;
     readonly talking: boolean;
@@ -139,20 +154,23 @@ export interface NameTag {
 /** With custom rendering, keep the anchor and wave but skip all sprite work. */
 export interface NameTagOptions {
     canvas?: CanvasFactory;
-    nameTagMode?: "sprite" | "custom";
+    /** Batches automatically in a browser. Pass sprite for individual billboards. */
+    nameTagMode?: "batch" | "sprite" | "custom";
 }
 
 /** A camera-facing name pill with an inline indicator, hidden by scenery. */
 export function createNameTag(
     name: string,
-    options: NameTagOptions = {}
+    options: NameTagOptions & { portrait?: CanvasImageSource } = {}
 ): NameTag {
+    const mode = tagMode(options);
+    let disconnect: (() => void) | undefined;
     const object = new THREE.Group();
     object.name = "name-tag";
     const { wave, advance } = voiceWave();
     let label: THREE.Sprite | undefined;
     let paint: ((state: NameTagWave) => void) | undefined;
-    if (options.nameTagMode !== "custom") {
+    if (mode === "sprite") {
         label = new THREE.Sprite(
             new THREE.SpriteMaterial({ transparent: true, depthWrite: false })
         );
@@ -175,7 +193,12 @@ export function createNameTag(
             if (text === current) return;
             current = text;
             if (!label) return;
-            paint = plate(text, options.canvas ?? domCanvas, label);
+            paint = plate(
+                text,
+                options.canvas ?? domCanvas,
+                label,
+                options.portrait
+            );
             if (wave.width) paint(wave);
         },
         setTalking(next) {
@@ -185,11 +208,13 @@ export function createNameTag(
             if (advance(talking, seconds)) paint?.(wave);
         },
         dispose() {
+            disconnect?.();
             label?.material.map?.dispose();
             label?.material.dispose();
             object.parent?.remove(object);
         },
     };
     tag.setName(name);
+    if (mode === "batch") disconnect = bindTag(tag, false, options.portrait);
     return tag;
 }

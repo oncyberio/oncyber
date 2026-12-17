@@ -1,3 +1,4 @@
+import { dockControl } from "../../../frontend/styles/tokens/dock.ts";
 import {
     TOUCH,
     stickVector,
@@ -29,6 +30,17 @@ import {
  * what is still held when input resumes counts as pressed again.
  */
 
+// Vite embeds both icons, including in games with assetsInlineLimit: 0.
+// Use the original SVGs so a released game never needs the site's /icons.
+const jumpIcon = new URL(
+    "../../../frontend/public/icons/arrow-up.svg?inline",
+    import.meta.url
+).href;
+const runIcon = new URL(
+    "../../../frontend/public/icons/run.svg?inline",
+    import.meta.url
+).href;
+
 // Reserve room for chat and the dock. Short screens put the pad just
 // above the reserved area to leave the middle free for dragging the view.
 const STYLE = `
@@ -55,6 +67,31 @@ const STYLE = `
   font-size:13px;overflow-wrap:anywhere;overflow:hidden}
 :where(.oncyber-controls [data-oncyber-action]:first-child){width:72px;height:72px;font-size:15px}
 :where(.oncyber-controls [data-oncyber-action][data-oncyber-down]){background:rgba(255,255,255,.85);color:#14161e;transform:scale(.94)}
+:where(.oncyber-controls [data-oncyber-movement-row]){
+  gap:${dockControl.dockPhoneGap}px;
+  right:max(24px,env(safe-area-inset-right),calc(var(--oncyber-safe-right,0px) + 8px));
+  bottom:max(90px,calc(env(safe-area-inset-bottom) + 78px),calc(var(--oncyber-safe-bottom,0px) + 20px))}
+:where(.oncyber-controls [data-oncyber-movement="jump"]){--oncyber-symbol:url("${jumpIcon}")}
+:where(.oncyber-controls [data-oncyber-movement="run"]){--oncyber-symbol:url("${runIcon}")}
+:where(.oncyber-controls [data-oncyber-movement]){
+  width:${dockControl.jumpSize}px;height:${dockControl.jumpSize}px;padding:0;display:grid;place-content:center;
+  border-radius:${dockControl.dockRadius};border:1px solid #ffffff18;background:${dockControl.background};color:#fff;
+  transition:background 180ms ease,border-color 180ms ease;cursor:pointer;transform:none}
+@supports (mask-image:none) or (-webkit-mask-image:none){
+  :where(.oncyber-controls [data-oncyber-movement]){font-size:0}
+  :where(.oncyber-controls [data-oncyber-movement])::before{
+    content:"";width:${dockControl.jumpIcon}px;height:${dockControl.jumpIcon}px;pointer-events:none;background:currentColor;
+    -webkit-mask:var(--oncyber-symbol) center / contain no-repeat;mask:var(--oncyber-symbol) center / contain no-repeat}
+}
+@media (hover:hover){
+  :where(.oncyber-controls [data-oncyber-movement]:hover){background:${dockControl.hover}}
+}
+:where(.oncyber-controls [data-oncyber-movement][data-oncyber-down]){
+  background:${dockControl.pressed};border-color:${dockControl.pressedBorder}}
+:where(.oncyber-controls [data-oncyber-movement]:focus-visible){outline:2px solid currentColor;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){
+  :where(.oncyber-controls [data-oncyber-movement]){transition:none}
+}
 `;
 
 export interface DeviceControls {
@@ -210,6 +247,8 @@ export function bindDeviceControls(
         if (layout.buttons.length) {
             const group = document.createElement("div");
             group.setAttribute("data-oncyber-buttons", "");
+            // A mixed row (e.g. Go, Jump, Run) keeps the original layout.
+            let movementOnly = true;
             for (const { action, label } of layout.buttons) {
                 const button = document.createElement("button");
                 button.type = "button";
@@ -218,6 +257,13 @@ export function bindDeviceControls(
                 button.setAttribute("data-hud", `control-${action}`);
                 button.setAttribute("aria-label", label);
                 button.textContent = label;
+                // Preserve a game-specific caption like "Vault" on jump.
+                if (
+                    (action === "jump" || action === "run") &&
+                    label.toLowerCase() === action
+                )
+                    button.setAttribute("data-oncyber-movement", action);
+                else movementOnly = false;
                 const held = new Set<number>();
                 resetTouch.push(() => {
                     held.clear();
@@ -248,6 +294,8 @@ export function bindDeviceControls(
                     on(button, type, up);
                 group.append(button);
             }
+            if (movementOnly)
+                group.setAttribute("data-oncyber-movement-row", "");
             container.append(group);
         }
         (options.root ?? document.body).append(container);

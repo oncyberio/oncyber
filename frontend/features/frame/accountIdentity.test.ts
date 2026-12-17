@@ -1,10 +1,10 @@
 import { accountIdentity, GUEST_IDENTITY } from "./accountIdentity";
 
 jest.mock("@features/lobby/avatarSelection", () => ({
-    DEFAULT_LOBBY_AVATAR_URL: "/avatars/square.vrm",
+    GUEST_AVATAR_URL: "/models/regulars/summer.vrm",
     resolveLobbyAvatar: jest.fn(async (account?: { vrmUrl?: string }) => {
         if (account?.vrmUrl === "broken") throw new Error("unavailable");
-        return { url: account?.vrmUrl ?? "/avatars/square.vrm" };
+        return { url: account?.vrmUrl ?? "/models/regulars/summer.vrm" };
     }),
 }));
 

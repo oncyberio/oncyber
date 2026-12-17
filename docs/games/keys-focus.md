@@ -52,6 +52,12 @@ The table lives in `games/runtime/src/keys.ts` (`RESERVED_KEYS`,
 them equal. A reserved key in `game.json` fails the check. Use other keys:
 Space or J to confirm, Backspace to go back, P for a pause of your own.
 
+Keep Tab available for focus traversal. An embedded world can opt in
+with `tabShortcut` on `bindSessionKeys` or `bindPageKeys`. Return `"chat"`
+when page chat is available, `"action"` for a declared Tab binding or
+`undefined` for native focus. Only plain Tab on the world surface takes
+the shortcut. Keep Shift+Tab, dialogs and focused controls native.
+
 ## Do
 
 1. Declare every action and its keys in `game.json`: `runtime.input` for a

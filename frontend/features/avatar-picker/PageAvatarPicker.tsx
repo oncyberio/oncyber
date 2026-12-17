@@ -11,6 +11,7 @@ import {
     rememberTravelAvatar,
     type TravelAvatar,
 } from "@utils/travelAvatar";
+import { GUEST_AVATAR_ID } from "@utils/defaultAvatar";
 import { settingsWithAvatar } from "./pageAvatar";
 
 /**
@@ -52,10 +53,13 @@ export default function PageAvatarPicker({
         [owned.items]
     );
     // What the visitor is wearing: what the frame says, else this visit's
-    // choice, else the saved one.
+    // choice, the saved one or the guest default.
     const [chosen, setChosen] = useState(
         () =>
-            wearing || readTravelAvatar(userData)?.id || userData?.settings?.vrm
+            wearing ||
+            readTravelAvatar(userData)?.id ||
+            userData?.settings?.vrm ||
+            (signedIn ? undefined : GUEST_AVATAR_ID)
     );
     return (
         <AvatarCarousel

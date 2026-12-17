@@ -6,6 +6,9 @@ The lifecycle and the page bridge: [../games.md](../games.md).
 ## The short version
 
 Draw the visitor and other players as the avatars they arrived with.
+On hosts using the Regulars guest default, a new guest may arrive as
+Summer (`regulars-summer`). Use the supplied avatar reference, including
+any existing account, travel or picker choice. Keep a stand-in while it loads.
 
 ```js
 import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
@@ -252,6 +255,16 @@ What it does:
     The animation follows speech activity and holds across short pauses.
     For a local tag, call `tag.setTalking(voice.selfTalking)` and then
     `tag.update(seconds)` once per frame. The kit updates peer tags.
+-   **Shared 3D labels.** In a browser, the default Three.js WebGL renderer
+    draws visible player and character tags together in one instanced draw
+    per scene. Attach each `tag.object` to its rig and call `tag.dispose()`
+    on removal. The kit shares the text and portrait textures. Motion and
+    speech change the instance data. A standalone `createNameTag(name, { portrait })`
+    accepts a decoded square image. The kit never fetches portraits from peers.
+    Set `nameTagMode: "sprite"` for independent sprites, for example with a
+    non-WebGL renderer. A supplied canvas factory selects sprites unless
+    you explicitly request `"batch"` in the browser. Set up scene render
+    callbacks before attaching tags so the kit can chain them.
     To draw your own pills, pass `nameTagMode: "custom"` to both
     `createAvatarKit` and `createNameTag`. The anchor remains and the kit
     skips its sprite. After each update, add `tag.wave.width` ems to the
@@ -261,7 +274,7 @@ What it does:
     of radius `tag.wave.radius`, all in ems.
 -   **Character labels.** Use `createCharacterTag(name, { portrait })` with
     [townsfolk](voice-chat.md#talking-with-a-character). The optional
-    portrait is a decoded square image. The sprite shows a T key on desktop
+    portrait is a decoded square image. The tag shows a T key on desktop
     and just the name and portrait on touch. For a crowded scene use
     `compact: true`. For a renderer that batches portraits, pass
     `nameTagMode: "custom"` and supply your own portrait texture. Use
@@ -273,6 +286,16 @@ What it does:
     Call `tag.setPillWidth(widthInEms)` with the pill alone. The kit includes
     the shortcut and gap in the returned chat target. Refresh the layout
     when `tag.controls` changes.
+-   **Post-processing.** For a separate display pass, import
+    `createNameTagBatch` from `@oncyber/avatar-kit/labels`. Use custom
+    anchors and keep one entry per tag with `{ tag, name, photo }` and
+    `worker: true` for characters. Set `photo` to `null` to omit the image,
+    or set `updated: true` when its pixels change. Call
+    `batch.project(scene, camera, entries, cssWidth, cssHeight)` before
+    rendering and `batch.draw(renderer, sceneTarget, exposure)` after the
+    colour pass. The original target needs a depth texture. A game can
+    provide a `workerPlate` callback to draw individual physical signs
+    with the same atlases. Call `batch.dispose()` on teardown.
 -   **Arrival pose.** `kit.arrival` holds the crouch until `entered`, then
     stands the avatar up in 0.7 s. Call `kit.arrival.fillHands()` when the
     game hands the visitor something.

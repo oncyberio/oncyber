@@ -545,7 +545,7 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
                     // avatar when signed in (see utils/defaultAvatar).
                     return (
                         item?.id ==
-                        (isAnon ? "sunshine" : defaultAvatarId(userData))
+                        defaultAvatarId(isAnon ? undefined : userData)
                     );
                 });
             }

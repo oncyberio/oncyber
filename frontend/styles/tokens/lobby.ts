@@ -1,4 +1,5 @@
 import { baseTokens as base } from "./base";
+import { dockControl } from "./dock";
 
 /**
  * Lobby UI that floats over the 3D scene: glass panels, the experience dock,
@@ -107,19 +108,11 @@ export const lobbyTokens = {
          */
         dockPhoneMax: 50,
         dockPhoneIcon: 22,
-        dockPhoneGap: 12,
-        /** The phone's jump button, the same circle as the dock's. */
-        jumpSize: 50,
+        ...dockControl,
         radius: base.radius.control,
-        /** The dock's buttons are circles (Rayan, 2026-12-02). */
-        dockRadius: "50%",
-        background: "#282624a6",
-        hover: "#383532bf",
-        pressed: "#43403dd9",
-        dockPressed: "#43403dd9",
+        dockPressed: dockControl.pressed,
         border: base.color.line.soft,
         hoverBorder: "#ffffff2b",
-        pressedBorder: "#ffffff38",
         dockPressedBorder: "#ffffff45",
         tooltip: "#282624f2",
         chip: "#282624b3",

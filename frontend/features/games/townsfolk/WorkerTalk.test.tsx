@@ -127,6 +127,15 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
         expect(staff.social.messages.map((m) => m.text)).not.toContain(
             "Too late"
         );
+        // A signed-in visitor gets known guide facts without any provider
+        // request, public room traffic or answer text in the 3D cue.
+        await send("Where is the gallery?", "townsfolk:luna-boats");
+        act(() => {
+            jest.advanceTimersByTime(500);
+        });
+        expect(staff.social.messages.at(-1)?.text).toMatch(/west walk/);
+        expect(mockSay).toHaveBeenCalledTimes(3);
+        expect(JSON.stringify(post.mock.calls)).not.toContain("west walk");
         expect(sendMessage).toHaveBeenCalledTimes(3);
     } finally {
         act(() => root.unmount());
@@ -139,6 +148,7 @@ test("the entire in-world pill opens chat, even with dictation available", () =>
     const container = document.createElement("div");
     const root = createRoot(container);
     const showChat = jest.fn();
+    const counterRef = jest.fn();
     const previous = Object.getOwnPropertyDescriptor(
         window,
         "SpeechRecognition"
@@ -159,6 +169,7 @@ test("the entire in-world pill opens chat, even with dictation available", () =>
                 sendMessage: jest.fn(),
             },
             showChat,
+            counterRef,
             speaking: jest.fn(),
             roomMic: false,
             chatOpen: false,
@@ -166,14 +177,15 @@ test("the entire in-world pill opens chat, even with dictation available", () =>
             post: jest.fn(),
         }).node;
     }
-    function offer(talkWidth?: number) {
+    function offer(talkWidth?: number, cast = "luna-gate", facing = true) {
         act(() => {
             window.dispatchEvent(
                 new MessageEvent("message", {
                     source: window,
                     data: {
                         type: "oncyber:game:character-near",
-                        cast: "luna-gate",
+                        cast,
+                        facing,
                         x: 0.5,
                         y: 0.25,
                         inWorldTag: true,
@@ -199,6 +211,16 @@ test("the entire in-world pill opens chat, even with dictation available", () =>
         expect(anchor.querySelectorAll("button")).toHaveLength(1);
         act(() => talk.click());
         expect(showChat).toHaveBeenCalledTimes(1);
+        expect(counterRef).not.toHaveBeenCalled();
+        offer(6, "luna-chairs");
+        expect(counterRef).toHaveBeenLastCalledWith(expect.any(HTMLDivElement));
+        expect(container.querySelectorAll("[data-worker] button")).toHaveLength(
+            1
+        );
+        offer(6, "luna-chairs", false);
+        expect(counterRef).toHaveBeenLastCalledWith(null);
+        offer(6, "luna-boats");
+        expect(counterRef).toHaveBeenLastCalledWith(null);
     } finally {
         act(() => root.unmount());
         if (previous)

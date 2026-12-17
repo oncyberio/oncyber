@@ -269,6 +269,14 @@ const menu = connectGameMenu({
     Selecting an item dismisses More and sends `menu-action` with `{ id }`.
     The helper accepts only the registered IDs from the expected parent
     window and origin. Handlers run in the game frame.
+-   To offer a picture in More, register `{ id: "photo", label: "Take a photo" }`.
+    In `onAction(id, reply)`, capture one game frame with labels hidden.
+    When the port is present, send only an `ImageBitmap` with
+    `reply.postMessage(bitmap, [bitmap])`. The page accepts up to 8192 pixels
+    per side and 33,554,432 pixels total, then encodes a PNG. The port
+    expires after six seconds. `true` means the page requested a download.
+    The browser decides whether to save it. Offer a manual preview if the
+    port is missing, returns `false` or times out. Keep the sandbox unchanged.
 -   The page owns navigation, sound, fullscreen, avatar selection and
     attribution. Keep those controls out of the game's list.
 

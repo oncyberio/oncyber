@@ -6,7 +6,7 @@ const items = [
     { id: "map", label: "Park map" },
     { id: "camera", label: "Switch camera" },
 ];
-function setup({ embedded = true } = {}) {
+function setup({ embedded = true, onAction } = {}) {
     const sent = [],
         ready = [],
         actions = [];
@@ -36,7 +36,7 @@ function setup({ embedded = true } = {}) {
         window: win,
         items,
         onReady: (ids) => ready.push(ids),
-        onAction: (id) => actions.push(id),
+        onAction: onAction ?? ((id) => actions.push(id)),
     });
     const receive = (kind, data, extra) =>
         handle?.({
@@ -82,4 +82,23 @@ test("a standalone game keeps its own controls", () => {
     const { menu, sent, ready, actions } = setup({ embedded: false });
     menu.dispose();
     assert.deepEqual([sent, ready, actions], [[], [], []]);
+});
+
+test("reply ports travel only on confirmed parent menu actions", () => {
+    const received = [];
+    const { receive } = setup({
+        onAction: (id, port) => received.push([id, port]),
+    });
+    const port = {};
+    const action = { id: "camera" };
+    receive("menu-action", action, { ports: [port] });
+    receive("menu-ready", { ids: ["map", "camera"] });
+    receive("menu-action", action, { ports: [port], source: {} });
+    receive("menu-action", action, { ports: [port], origin: "null" });
+    receive("menu-action", action, { ports: [port] });
+    receive("menu-action", action);
+    assert.deepEqual(received, [
+        ["camera", port],
+        ["camera", undefined],
+    ]);
 });

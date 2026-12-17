@@ -1,9 +1,8 @@
 // Load a game's own models (.glb, .gltf) in three.js.
 //
-// `oncyber build` (and so `check` and `publish`) rewrites every .glb in the
-// build: textures become KTX2 (smaller to download, far smaller on the
-// graphics card, no upload stutter) and meshes are compressed with
-// meshopt. Loading those needs three's KTX2 and meshopt decoders; this kit
+// `oncyber build` (and so `check` and `publish`) can optimize eligible
+// textures with KTX2 and meshes with meshopt. Loading those needs three's
+// KTX2 and meshopt decoders. This kit
 // sets both up, with a KTX2 transcoder bundled into the game's own build
 // (a game's frame may load no script from anywhere else, and may not build
 // code at runtime, which three's own transcoder does). A model that was
@@ -19,7 +18,16 @@
 //
 // The avatar kit takes the same KTX2 loader: `loadVRM(bytes, { ktx2:
 // models.ktx2 })`.
-import { LoadingManager } from "three";
+import {
+    LoadingManager,
+    TextureLoader,
+    SRGBColorSpace,
+    LinearSRGBColorSpace,
+    NoColorSpace,
+    RGBA_ASTC_4x4_Format,
+    RGBA_BPTC_Format,
+} from "three";
+import { createTexturePolicy } from "./loose.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -63,14 +71,37 @@ export function createKTX2Loader(renderer, { workers = 1 } = {}) {
  */
 export function createModelLoader(renderer, options = {}) {
     const ktx2 = createKTX2Loader(renderer, options);
+    const lifetime = new AbortController();
+    const { loadTexture, basisuFallback } = createTexturePolicy({
+        renderer,
+        ktx2,
+        images: new TextureLoader(),
+        signal: lifetime.signal,
+        constants: {
+            SRGBColorSpace,
+            LinearSRGBColorSpace,
+            NoColorSpace,
+            RGBA_ASTC_4x4_Format,
+            RGBA_BPTC_Format,
+        },
+    });
     const gltf = new GLTFLoader()
         .setKTX2Loader(ktx2)
-        .setMeshoptDecoder(MeshoptDecoder);
+        .setMeshoptDecoder(MeshoptDecoder)
+        .register(basisuFallback);
     return {
         /** The KTX2 loader, for the avatar kit's `loadVRM` or a .ktx2 file. */
         ktx2,
         /** The GLTFLoader itself, for plugins of your own. */
         gltf,
+        /**
+         * Load an explicit build texture descriptor. The optional KTX2
+         * variant is vertically flipped offline for TextureLoader parity.
+         * The caller owns and disposes the returned texture.
+         * @param {{src: string, ktx2?: string, usage: "color" | "art" | "normal" | "data", width?: number, height?: number}} descriptor
+         * @returns {Promise<import("three").Texture>}
+         */
+        loadTexture,
         /**
          * A model from its bytes (`services.asset(path)`).
          * @param {ArrayBuffer} bytes
@@ -78,6 +109,9 @@ export function createModelLoader(renderer, options = {}) {
          */
         parse: (bytes) => gltf.parseAsync(bytes, ""),
         /** Stops the transcoder's workers. */
-        dispose: () => ktx2.dispose(),
+        dispose: () => {
+            lifetime.abort();
+            ktx2.dispose();
+        },
     };
 }

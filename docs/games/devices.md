@@ -34,7 +34,7 @@ portrait, 412 x 839) and `gamepad`. Claim only what the check passes.
 | Binding    | Values                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `keyboard` | A list of `KeyboardEvent.code` values.                                                                                                                                                                                                                                                                                                                                               |
-| `touch`    | `stick-up`, `stick-down`, `stick-left`, `stick-right` (0 to 1); `stick-x`, `stick-y` (-1 to 1, right and up positive); `button` or `button:Label` (label up to 12 characters). The first button declared is the large one in the corner.                                                                                                                                             |
+| `touch`    | `stick-up`, `stick-down`, `stick-left`, `stick-right` (0 to 1); `stick-x`, `stick-y` (-1 to 1, right and up positive); `button` or `button:Label` (label up to 12 characters). The first button sits on the right. Standard Run and Jump use dock icons.                                                                                                                                             |
 | `gamepad`  | One name or a list. Buttons: `button-a`, `button-b`, `button-x`, `button-y`, `left-bumper`, `right-bumper`, `left-trigger`, `right-trigger`, `button-select`, `button-start`, `left-stick-press`, `right-stick-press`, `dpad-up`, `dpad-down`, `dpad-left`, `dpad-right`. Sticks: `left-stick-` or `right-stick-` plus `up`, `down`, `left`, `right` (0 to 1) or `x`, `y` (-1 to 1). |
 
 Any other `touch` string names a control your own UI page provides through
@@ -94,6 +94,14 @@ The runtime and lobby share the thumbpad geometry, tilt and turn curve.
 Use `stick-up`, `stick-down`, `stick-left`, `stick-right` for walking,
 and declare actions such as `button:Jump` and `button:Run`. The SDK places
 the controls above chat and respects the safe area when the phone rotates.
+
+The standard `jump` and `run` actions with `button`, `button:Jump` and
+`button:Run` use the dock's 50 px circles and 24 px arrow and runner
+icons. The names stay available to screen readers and as text when CSS
+masks are unavailable. A different label such as `button:Vault` stays
+visible as text. Other actions keep their captions and a mixed row keeps
+its original placement. A game with ride prompts can reposition
+`[data-oncyber-buttons]` above them without drawing new buttons.
 
 Both starters already steer from the thumbpad. In an existing custom host,
 keep one `bindDeviceControls` call and make the turn available through
@@ -179,6 +187,7 @@ Common findings:
 | ------------------------------------- | --------------------------------------------------------------------------- |
 | `DEVICES_UNDECLARED`                  | Add `devices` to `game.json`.                                               |
 | `NO_TOUCH_CONTROL:<action>`           | The scenario uses an action with no `stick-*` or `button` binding. Add one. |
+| `TOUCH_MOVEMENT_LABEL`                | Keep the accessible name and a visible movement icon or caption.             |
 | `TOUCH_CONTROL_HIDDEN:<action>`       | Your CSS hides the controls while the scenario needs them.                  |
 | `NO_GAMEPAD_BINDING:<action>`         | Add a `gamepad` binding.                                                    |
 | `DEVICE_INPUT_LOST`, `CONTROL_DEAD`   | The control was pressed but the game never saw it; something covers it.     |

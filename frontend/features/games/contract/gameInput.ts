@@ -69,6 +69,8 @@ export interface GameInputHostOptions {
     focusGame(): void;
     /** A page key was pressed, in the game or in the page. */
     intent(intent: GameKeyIntent): void;
+    /** Opt in while the world is ready and the page has no panel open. */
+    tabToChat?(): boolean;
     muted?: boolean;
 }
 
@@ -169,6 +171,33 @@ export function createGameInputHost(
             };
             const key = (event: KeyboardEvent) => {
                 if (event.repeat || event.isComposing) return;
+                if (event.code === "Tab") {
+                    // A click on empty chrome can leave focus on the page.
+                    // Keep Tab native on every control, including chat itself.
+                    if (
+                        event.defaultPrevented ||
+                        event.keyCode === 229 ||
+                        event.shiftKey ||
+                        event.ctrlKey ||
+                        event.altKey ||
+                        event.metaKey ||
+                        host.paused ||
+                        document.documentElement.hasAttribute(
+                            "data-party-chat-open"
+                        ) ||
+                        (event.target !== document.body &&
+                            event.target !== document.documentElement) ||
+                        isTypingTarget(event.target) ||
+                        !options.tabToChat?.() ||
+                        document.querySelector(
+                            'dialog[open], [aria-modal="true"]'
+                        )
+                    )
+                        return;
+                    event.preventDefault();
+                    options.intent("chat");
+                    return;
+                }
                 const chord =
                     (event.metaKey || event.ctrlKey) &&
                     !event.altKey &&
@@ -193,9 +222,11 @@ export function createGameInputHost(
                 // Enter on a focused button presses that button.
                 if (
                     intent === "chat" &&
-                    /^(BUTTON|A|SUMMARY)$/.test(
-                        String((event.target as HTMLElement)?.tagName)
-                    )
+                    (event.defaultPrevented ||
+                        event.keyCode === 229 ||
+                        (event.target as Element | null)?.closest?.(
+                            'button, input, textarea, select, a, summary, [role="button"], dialog[open], [aria-modal="true"]'
+                        ))
                 )
                     return;
                 event.preventDefault();

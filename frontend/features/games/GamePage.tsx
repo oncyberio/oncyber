@@ -27,6 +27,7 @@ import { GameRoom, type GamePose, type GameRoomState } from "./room/gameRoom";
 import type { GameEntry } from "./catalog";
 import { useGameCredits } from "./interface/GameCreditsPanel";
 import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
+import { isGamePhoto, photoRequest } from "./interface/gamePhoto";
 import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
     committedFrame,
@@ -155,6 +156,7 @@ export default function GamePage({
     profile.current = { userData, user, authenticated, isAnonymous };
     const frame = useRef<HTMLIFrameElement>(null);
     const documentGeneration = useRef(0);
+    const cancelPhoto = useRef<(() => void) | null>(null);
     const accountId = signedInAccount(profile.current);
     const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
     const [ready, setReady] = useState(false);
@@ -186,13 +188,16 @@ export default function GamePage({
     // The one way out to the game. A message typed `<id>:<kind>` (how the
     // page's helpers name kinds) goes out in the form the game speaks, so a
     // contract game only ever hears `oncyber:game:<kind>`.
-    const send = useRef((message: object) => {
+    const send = useRef((message: object, reply?: MessagePort) => {
         const target = frame.current?.contentWindow;
         if (!target) return;
         const kind = readGameMessage((message as any)?.type, GAME)?.kind;
         if (!kind) return target.postMessage(message, "*");
-        for (const type of gameMessageTypes(GAME, kind, dialect.current))
-            target.postMessage({ ...message, type }, "*");
+        for (const type of gameMessageTypes(GAME, kind, dialect.current)) {
+            if (reply && dialect.current === "contract")
+                target.postMessage({ ...message, type }, "*", [reply]);
+            else target.postMessage({ ...message, type }, "*");
+        }
     });
     const postGame = useRef((kind: string, data: object = {}) =>
         send.current({ type: `${GAME}:${kind}`, ...data })
@@ -561,8 +566,10 @@ export default function GamePage({
                     }
                     walkable = declared.walkable;
                 }
-                if (greeted && dialect.current !== message.dialect)
+                if (greeted && dialect.current !== message.dialect) {
+                    cancelPhoto.current?.();
                     setMenuItems([]);
+                }
                 greeted = true;
                 dialect.current = message.dialect;
                 deliverIdentity();
@@ -575,6 +582,7 @@ export default function GamePage({
             ) {
                 const items = readGameMenu(event.data.items);
                 if (!items) return;
+                if (!items.some(isGamePhoto)) cancelPhoto.current?.();
                 setMenuItems(items);
                 post("menu-ready", { ids: items.map(({ id }) => id) });
             } else if (type === "ready" && !prepared && !failed) {
@@ -820,7 +828,36 @@ export default function GamePage({
             : undefined,
         menu: {
             items: menuItems,
-            select: (id) => postGame.current("menu-action", { id }),
+            select: (id) => {
+                if (
+                    id !== "photo" ||
+                    !menuItems.some(isGamePhoto) ||
+                    dialect.current !== "contract" ||
+                    typeof MessageChannel === "undefined" ||
+                    typeof ImageBitmap === "undefined"
+                )
+                    return postGame.current("menu-action", { id });
+                if (
+                    !ready ||
+                    error ||
+                    departure.leaving ||
+                    !frame.current?.contentWindow
+                )
+                    return;
+                if (checkoutActive.current) return;
+                cancelPhoto.current?.();
+                const request = photoRequest(gameName);
+                cancelPhoto.current = request.cancel;
+                try {
+                    send.current(
+                        { type: GAME + ":menu-action", id },
+                        request.reply
+                    );
+                } catch {
+                    request.cancel();
+                    postGame.current("menu-action", { id });
+                }
+            },
         },
         onCredits: credits.show,
         chat:
@@ -951,6 +988,10 @@ export default function GamePage({
     const frameSrc = legacy
         ? `/game-builds/${postcard.folder}/index.html`
         : gameFrame?.src ?? committedFrame(GAME).src;
+    useEffect(
+        () => () => cancelPhoto.current?.(),
+        [GAME, frameSrc, checkoutBusy, error, departure.leaving]
+    );
     const collecting = hasPostcard && selling;
     const checkoutEnabled =
         selling &&
@@ -1062,6 +1103,7 @@ export default function GamePage({
                 title={title}
                 sandbox={CONTENT_SANDBOX}
                 onLoad={() => {
+                    cancelPhoto.current?.();
                     documentGeneration.current++;
                 }}
                 referrerPolicy="no-referrer"
@@ -1158,6 +1200,15 @@ export default function GamePage({
             {!error && (
                 <GameInputLayer
                     choosingAvatar={avatarPicker.isOpen}
+                    tabToChat={
+                        GAME === PARK &&
+                        !!chat &&
+                        !chat.open &&
+                        !preview &&
+                        !checkoutBusy &&
+                        !results.card &&
+                        !departure.leaving
+                    }
                     panelOpen={
                         checkoutBusy ||
                         !!dockPanels.panel ||

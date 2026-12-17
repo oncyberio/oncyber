@@ -88,15 +88,32 @@ const readControls = () => {
             rootEl && rootEl.querySelector("[data-oncyber-stick-base]")
         ),
         reach: devices.reach,
-        buttons: devices.layout.buttons.map((b) => ({
-            ...b,
-            box: box(
-                rootEl &&
-                    rootEl.querySelector(
-                        '[data-oncyber-action="' + b.action + '"]'
-                    )
-            ),
-        })),
+        buttons: devices.layout.buttons.map((b) => {
+            const el = rootEl?.querySelector(
+                '[data-oncyber-action="' + CSS.escape(b.action) + '"]'
+            );
+            const bounds = box(el);
+            const result = { ...b, box: bounds };
+            if (
+                bounds?.shown &&
+                (b.action === "jump" || b.action === "run") &&
+                b.label?.toLowerCase() === b.action
+            ) {
+                const mark = getComputedStyle(el, "::before");
+                const icon =
+                    mark.content !== "none" &&
+                    /^url\(/.test(mark.maskImage || mark.webkitMaskImage || "") &&
+                    parseFloat(mark.width) > 0 &&
+                    parseFloat(mark.height) > 0;
+                const text =
+                    el.textContent.trim() &&
+                    parseFloat(getComputedStyle(el).fontSize) > 0;
+                result.unlabelled =
+                    el.getAttribute("aria-label") !== b.label ||
+                    !(icon || text);
+            }
+            return result;
+        }),
         pads: devices.pads,
         log: JSON.parse(JSON.stringify(devices.log)),
     };
@@ -152,6 +169,13 @@ function touchDriver(cdp) {
 function geometry(controls) {
     const findings = [];
     const { width, height } = controls.viewport;
+    for (const button of controls.buttons) {
+        if (button.unlabelled)
+            findings.push({
+                code: "TOUCH_MOVEMENT_LABEL",
+                message: `${button.action} needs its accessible name and a visible icon or caption`,
+            });
+    }
     const items = [
         ...(controls.stickZone
             ? [{ name: "stick", box: controls.stickZone }]

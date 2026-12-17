@@ -1,12 +1,11 @@
 {
-    "sunshine": {
-        "id": "sunshine",
+    "regulars-summer": {
+        "id": "regulars-summer",
         "name": "Summer",
-        "url": "https://cyber.mypinata.cloud/ipfs/QmQdEGgHE75rtiC3rppPnbmPauVG7qMiaB6wFdu9aobp9R?filename=sunshine.glb",
-        "preview_image": "https://cyber.mypinata.cloud/ipfs/QmdjrN7H1bxvc4pUZknYUQabg6MGP3M3cZskz91Gm9yCaZ?filename=summer_dck59g.png",
-        "image": "https://cyber.mypinata.cloud/ipfs/QmdjrN7H1bxvc4pUZknYUQabg6MGP3M3cZskz91Gm9yCaZ?filename=summer_dck59g.png",
-        "description": "The first oncyber vrm avatar. Created by XCOPY, collected by 6529, made into a VRM by NeonGlitch.",
-        "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmPX6su2ExcPHiC1dKfpJk5aG94sZq7WogBd8Mp4LJ26Ck?filename=1684325990803.vrm"
+        "url": "/models/regulars/summer.vrm",
+        "image": "/models/regulars/summer.webp",
+        "description": "Summer from The Regulars.",
+        "urlCompressed": "/models/regulars/summer.vrm"
     },
     "regulars-haze": {
         "id": "regulars-haze",
@@ -80,13 +79,14 @@
         "description": "Luna from The Regulars, built on Summer’s rig.",
         "urlCompressed": "/models/regulars/luna.vrm"
     },
-    "regulars-summer": {
-        "id": "regulars-summer",
+    "sunshine": {
+        "id": "sunshine",
         "name": "Summer Classic",
-        "url": "/models/regulars/summer.vrm",
-        "image": "/models/regulars/summer.webp",
-        "description": "Summer Classic from The Regulars, built on Summer’s rig.",
-        "urlCompressed": "/models/regulars/summer.vrm"
+        "url": "https://cyber.mypinata.cloud/ipfs/QmQdEGgHE75rtiC3rppPnbmPauVG7qMiaB6wFdu9aobp9R?filename=sunshine.glb",
+        "preview_image": "https://cyber.mypinata.cloud/ipfs/QmdjrN7H1bxvc4pUZknYUQabg6MGP3M3cZskz91Gm9yCaZ?filename=summer_dck59g.png",
+        "image": "https://cyber.mypinata.cloud/ipfs/QmdjrN7H1bxvc4pUZknYUQabg6MGP3M3cZskz91Gm9yCaZ?filename=summer_dck59g.png",
+        "description": "The first oncyber vrm avatar. Created by XCOPY, collected by 6529, made into a VRM by NeonGlitch.",
+        "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmPX6su2ExcPHiC1dKfpJk5aG94sZq7WogBd8Mp4LJ26Ck?filename=1684325990803.vrm"
     },
     "regulars-luna-entrance": {
         "id": "regulars-luna-entrance",
@@ -111,6 +111,14 @@
         "image": "/models/regulars/luna-boats.webp",
         "description": "Luna · Boats from The Regulars, built on Summer’s rig.",
         "urlCompressed": "/models/regulars/luna-boats.vrm"
+    },
+    "regulars-pip": {
+        "id": "regulars-pip",
+        "name": "Pip",
+        "url": "/models/regulars/pip.vrm",
+        "image": "/models/regulars/pip.webp",
+        "description": "Pip, Luna Luna’s pink tour guide from The Regulars.",
+        "urlCompressed": "/models/regulars/pip.vrm"
     },
     "pepe": {
         "id": "pepe",
