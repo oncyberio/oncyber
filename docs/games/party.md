@@ -25,7 +25,9 @@ link.on("host", ({ self }) => {}); // one member simulates; it can change
     five packets a second) is for turn state only.
 -   The match channel and `net` exist only in a party's room. Visitors who
     are not one party (everyone at a shared experience's link) share only
-    their poses (`page.pose`, and the `peers` the page sends).
+    their poses (`page.pose`, and the `peers` the page sends), until they
+    sit at a matchmaking table together (`docs/games/matchmaking.md`),
+    which works in any game room and for one part of a game.
 -   A published game has no lobby card yet, so visitors reach it by its
     link (and from the homepage, if Oncyber's staff pick it). Someone who
     opens the link plays alone, unless the game is one shared place

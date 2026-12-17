@@ -9,6 +9,7 @@ different places.
 | Walking and gestures | Each visitor controls their own avatar. | Keep the starter's pose sender and avatar kit. |
 | Seats, turns, timers and scores in a party | One active member runs the rules. | Send requests to that member and compact snapshots to everyone. |
 | A party's rolling ball or colliding bodies | The room steps a physics scene. | Send player inputs and draw the room's bodies with the physics kit. |
+| A match between whoever is here (a race, a round) | The room gathers players and starts them together. | Use `createMatchmaker` ([matchmaking.md](matchmaking.md)); it works for independent visitors too. |
 
 The SDK in this checkout includes `createPoseSender`, `peerTiming` and
 `followPartyPhysics`. Check your installed SDK's exports before using them.
@@ -25,7 +26,9 @@ margin keeps models from swapping repeatedly at the boundary. This saves
 rendering work on the client. The room still broadcasts poses to everyone.
 The standard public room does **not** grant the party match or physics
 channels. Do not promise shared objects between independent guests on the
-strength of seeing each other's avatars.
+strength of seeing each other's avatars. Independent guests can still play
+each other: a matchmaking table ([matchmaking.md](matchmaking.md)) gathers
+whoever joins and gives them a channel of their own for that match.
 
 Both starters already have this wiring. Keep one sender per local visitor.
 Use the actual body after movement and collision resolution. Cosmetic

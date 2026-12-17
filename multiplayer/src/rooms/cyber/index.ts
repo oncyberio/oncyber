@@ -13,6 +13,7 @@ import { ChatEventHandlers } from "./events/ChatEventsHandler";
 
 import { MatchChannel } from "./events/MatchChannelHandler";
 
+import { MatchTablesHandler } from "./events/MatchTablesHandler";
 import { MATCH_ROSTER_MAX, isGameRoom, isPartyRoom, roomPatchHz } from "./match/limits";
 
 import { PlayersCount } from "../../shared/events/PlayersCount";
@@ -46,6 +47,9 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
     // Party rooms only: the roster and the real-time match channel.
     public matchChannel: MatchChannel | null = null;
+
+    // Game rooms, public or a party's: matchmaking tables.
+    public matchTables: MatchTablesHandler | null = null;
 
     onCreate(options: any) {
         let lastServerTime = 0;
@@ -87,6 +91,8 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         ChatEventHandlers(this);
 
         this.matchChannel = MatchChannel.for(this, options?.label);
+
+        this.matchTables = MatchTablesHandler.for(this, options?.label);
 
         this.setState(cyberState);
 
@@ -193,6 +199,8 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
         this.matchChannel?.join(client, options);
 
+        this.matchTables?.join(client, options);
+
         LOGS.roomOnJoin(player, "cyber");
     }
 
@@ -202,6 +210,8 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.broadcast("rtc-leave", { sessionId: client.sessionId }, { except: client });
 
         this.matchChannel?.leave(client, consented);
+
+        this.matchTables?.leave(client, consented);
 
         // Session-keyed realtime data is not part of the schema player.
         this.userAttributes.delete(client.sessionId);
@@ -230,6 +240,12 @@ export class CyberRoom extends Room<CyberState, Metadata> {
             this.matchChannel?.dispose();
         } catch (err) {
             console.log("matchChannel dispose failed", err);
+        }
+
+        try {
+            this.matchTables?.dispose();
+        } catch (err) {
+            console.log("matchTables dispose failed", err);
         }
 
         try {

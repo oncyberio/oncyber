@@ -101,7 +101,10 @@ source history in the dev checkout, see `docs/games/versions.md`.
 Read `npx oncyber docs multiplayer` (`docs/games/multiplayer.md`) before
 building shared play. Keep
 `createPoseSender` and `kit.setPeers` from the starter. A social world
-shares nearby poses. A party adds a roster and match channel. Pick one
+shares nearby poses. A party adds a roster and match channel. To let
+whoever is in the room start a match together (the game, or one part of
+it such as a race), use `createMatchmaker` (`docs/games/matchmaking.md`):
+it gathers players, counts down and gives the table its own channel. Pick one
 authority for seats and scores, send complete snapshots for rejoin, and
 use `followPartyPhysics` for bodies stepped by the party room. Start a
 physics scene once per round. A host change continues it. Verify turns,
@@ -209,19 +212,19 @@ and sound ship as they are, so keep them small (`docs/games/models.md`).
 The starter already does each of these and the check enforces them. Keep
 them true as you change it (the full table: `docs/games/contract.md`).
 
-| What                 | In one line                                                                                                                                   | Page                                |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| The lifecycle        | The host owns the clock: no `requestAnimationFrame` or timers for gameplay, count `update(seconds)`                                           | `docs/games/contract.md`            |
-| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`)                                                                  | `docs/games/contract.md`            |
+| What                 | In one line                                                                                                   | Page                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| The lifecycle        | The host owns the clock: no `requestAnimationFrame` or timers for gameplay, count `update(seconds)`           | `docs/games/contract.md`            |
+| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`)                                  | `docs/games/contract.md`            |
 | Declared input       | `game.json` → `runtime.input`. Use the SDK. Escape only unlocks the cursor. Enter focuses chat. Use `keys.unlockPointer()` for in-game tools. | `docs/games/keys-focus.md`          |
-| Devices              | `game.json` → `devices` lists only what passes: `desktop`, `phone`, `gamepad`                                                                 | `docs/games/devices.md`             |
-| Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                                                        | `docs/games/loading-and-pausing.md` |
-| Sound                | All sound through the SDK's one output; the page owns volume and mute                                                                         | `docs/games/sound.md`               |
-| Screen space         | Keep the HUD inside `--oncyber-safe-*`                                                                                                        | `docs/games/safe-area.md`           |
-| Chat and voice       | The host provides lobby chat (Global and direct messages) and voice. Leave Enter to the SDK.                                                  | `docs/games/voice-chat.md`          |
-| A party statement    | `game.json` → `party`: what 1 to 8 people are offered, and late, dropped and extra players                                                    | `docs/games/party.md`               |
-| A bot                | `scenario.json` and `bot.json` play it with nobody at the keyboard, reading `inspect()`                                                       | `docs/games/good-game.md`           |
-| Credits              | Every bundled file is in `game.json` → `credits`, yours or someone else's                                                                     | `docs/games/credits.md`             |
+| Devices              | `game.json` → `devices` lists only what passes: `desktop`, `phone`, `gamepad`                                 | `docs/games/devices.md`             |
+| Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                        | `docs/games/loading-and-pausing.md` |
+| Sound                | All sound through the SDK's one output; the page owns volume and mute                                         | `docs/games/sound.md`               |
+| Screen space         | Keep the HUD inside `--oncyber-safe-*`                                                                        | `docs/games/safe-area.md`           |
+| Chat and voice       | The host provides lobby chat (Global and direct messages) and voice. Leave Enter to the SDK.                  | `docs/games/voice-chat.md`          |
+| A party statement    | `game.json` → `party`: what 1 to 8 people are offered, and late, dropped and extra players                    | `docs/games/party.md`               |
+| A bot                | `scenario.json` and `bot.json` play it with nobody at the keyboard, reading `inspect()`                       | `docs/games/good-game.md`           |
+| Credits              | Every bundled file is in `game.json` → `credits`, yours or someone else's                                     | `docs/games/credits.md`             |
 
 ## Areas: open the page when you use one
 
@@ -232,9 +235,10 @@ before the page.
 | ----------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------- |
 | Arriving and leaving    | Land standing in the world from the lobby's last view; leave through one matched exit         | `@oncyber/game-runtime/departure` | `docs/games/departure.md`                         |
 | Avatars and animations  | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                   | `@oncyber/avatar-kit`             | `docs/games/avatar-kit.md`                        |
-| First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls                 | `@oncyber/game-runtime/page`      | `docs/games/keys-focus.md`                        |
+| First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls               | `@oncyber/game-runtime/page`      | `docs/games/keys-focus.md`                        |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
 | Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
+| Matchmaking             | Gather whoever is in the room for the game or one part of it, count down, start together      | `@oncyber/game-runtime/matchmaking` | `docs/games/matchmaking.md`                     |
 | Physics                 | Things that fall, roll and stack, the same in every browser; never an engine of your own      | `@oncyber/kit-physics`            | `docs/games/physics.md`                           |
 | Talking to a character  | Offer a nearby approved character to the page and animate the acting cues it sends back       | `@oncyber/game-runtime/townsfolk` | `docs/games/voice-chat.md`                        |
 | Voice and chat          | They already work with no code; optionally place voices in space and show who talks           | `@oncyber/game-runtime/voice`     | `docs/games/voice-chat.md`                        |
