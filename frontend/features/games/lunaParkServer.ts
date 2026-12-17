@@ -6,8 +6,10 @@ export type ParkHeaders = Record<string, string | string[] | undefined>;
 
 // Deployment-only. Both the page and the asset API require the same alias.
 // Only the two named branch builds may use this pack, never a PR or production.
-const branch = "dev";
-const host = "oncyber-git-" + branch + "-oncyber.vercel.app";
+// TEMP, this branch only: the lag work's own preview and rooms. Never
+// merge this hunk: dev keeps `branch = "dev"`.
+const branch = "claude/project-thread-w2jhut";
+const host = "oncyber-git-claude-project-thread-w2jhut-oncyber.vercel.app";
 const origin = "https://" + host;
 const park = "luna-luna-1987";
 const release = "22d19cb8e084b985";
@@ -51,7 +53,7 @@ export function previewPark(
     if (!build) return null;
     // Double dashes are reserved from game registration. The native public
     // and party rooms still use Arena's supported social and party grammar.
-    const branchRoom = park + "--" + branch + "-" + release;
+    const branchRoom = park + "--lag-" + release;
     const best = { scope: "visitor", stateVersion: 1, maxBytes: 128 } as const;
     return {
         game: {
