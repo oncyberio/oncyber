@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
     KICK_COMMAND,
     SUMMON_COMMAND,
@@ -11,6 +11,9 @@ import {
     TELEPORT_TO_USER,
 } from "@components/_3DExhibit-v2/three/factory/multiplayer/constants";
 import LobbyPeoplePanel from "@features/lobby/LobbyPeoplePanel";
+import { Events } from "@utils/voiceChat/types";
+import type { AgoraVoiceChatProvider } from "@utils/voiceChat/AgoraVoiceChatProvider";
+import type { VoicePlan } from "@utils/voiceChat/voicePlan";
 import { spacePeople } from "./spacePeople";
 
 /**
@@ -30,6 +33,17 @@ export default function SpacePeoplePanel({
     returnFocusRef?: { current: HTMLElement | null };
 }) {
     const { chat, room, MultiplayerService } = useMultiplayer();
+    // Who you hear, while the room plans voice (older rooms don't).
+    const voice = MultiplayerService.current?.roomService?.voiceChat as
+        | AgoraVoiceChatProvider
+        | undefined;
+    const [plan, setPlan] = useState<VoicePlan | null>(voice?.plan ?? null);
+    useEffect(() => {
+        if (!voice?.on) return;
+        setPlan(voice.plan ?? null);
+        voice.on(Events.VOICE_PLAN, setPlan);
+        return () => voice.off(Events.VOICE_PLAN, setPlan);
+    }, [voice]);
     const world = useWorld();
     const players = spacePeople(chat.admins, chat.users, room.sessionId);
     const find = (id: string) =>
@@ -44,6 +58,15 @@ export default function SpacePeoplePanel({
             status={status}
             onClose={onClose}
             returnFocusRef={returnFocusRef}
+            hearing={
+                plan
+                    ? {
+                          people: Array.from(plan.peers.values())
+                              .filter((peer) => peer.hear)
+                              .map((peer) => peer.id),
+                      }
+                    : null
+            }
             onGoTo={(id) => {
                 const player = find(id);
                 const response = world.current?.handleCommand({

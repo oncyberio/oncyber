@@ -900,6 +900,10 @@ export default function GamePage({
                   },
                   contacts: roomState?.contacts ?? [],
                   talking: social.state?.talking ?? [],
+                  // Only once the room plans voice; older rooms connect everyone.
+                  hearing: roomState?.voiceHeard
+                      ? { people: roomState.voiceHeard, area: areaName }
+                      : null,
                   moderation:
                       room && roomState?.moderator
                           ? {
