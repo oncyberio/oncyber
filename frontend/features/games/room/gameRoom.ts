@@ -76,7 +76,16 @@ export type GameRoomState = {
     removed: boolean;
     /** The voice area the visitor is in (a bench, a match), from the room's plan. */
     voiceArea?: { id: string; mode: string; count: number } | null;
+    /** Who the visitor hears now (their microphones reach them), from the plan. */
+    voiceHeard?: string[];
 };
+
+/** The people whose voices reach this visitor, in the plan's order. */
+export function heardIn(plan: VoicePlan) {
+    const ids: string[] = [];
+    for (const peer of plan.peers.values()) if (peer.hear) ids.push(peer.id);
+    return ids;
+}
 
 /** How an area reads to a visitor: "chess-bench" is "Chess bench"; a match is "your match". */
 export function voiceAreaName(id: string) {
@@ -251,6 +260,9 @@ export class GameRoom implements SocialRoom {
                     (area?.count ?? 0) !== (before?.count ?? 0)
                 )
                     this.update({ voiceArea: area });
+                const heard = heardIn(plan);
+                if (heard.join() !== (this.state.voiceHeard ?? []).join())
+                    this.update({ voiceHeard: heard });
                 this.onVoicePlan?.(plan);
             },
         });

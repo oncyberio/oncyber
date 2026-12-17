@@ -206,6 +206,7 @@ export class AgoraVoiceChatProvider extends TypedEmitter {
                 plan.peers.forEach((peer) =>
                     this.setMicGated(peer.id, !peer.send)
                 );
+                this.emit(Events.VOICE_PLAN, plan);
             });
             transport.setFlags({
                 mic:
@@ -243,7 +244,10 @@ export class AgoraVoiceChatProvider extends TypedEmitter {
         this.session = null;
         this.joining = null;
         this.transport = null;
-        this.plan = null;
+        if (this.plan) {
+            this.plan = null;
+            this.emit(Events.VOICE_PLAN, null);
+        }
         this.state = VoiceChatState.Disconnected;
         this.role = "audience";
         return Promise.all(this._channels.map((ch) => ch.leave()));

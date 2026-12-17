@@ -293,3 +293,53 @@ it("offers no menu where there is nothing to do for that person", () => {
     );
     expect(container.querySelector(".person-more")).toBeNull();
 });
+
+it("shows who you hear as faces, rings whoever is speaking, and counts the rest", () => {
+    const many = Array.from({ length: 11 }, (_, i) => ({
+        id: `p${i}`,
+        name: `Person ${i}`,
+        avatar: i === 0 ? "https://example.test/p0.png" : undefined,
+    }));
+    act(() =>
+        root.render(
+            <LobbyPeoplePanel
+                players={[players[0], ...many]}
+                population={12}
+                status="connected"
+                onClose={onClose}
+                talking={["p1"]}
+                hearing={{
+                    people: many.map((p) => p.id),
+                    area: "Chess bench",
+                }}
+            />
+        )
+    );
+    const section = container.querySelector('[aria-label="Who you hear"]');
+    expect(section.querySelector("h3").textContent).toBe(
+        "You hear 11 people · Chess bench"
+    );
+    const faces = section.querySelectorAll("li");
+    expect(faces).toHaveLength(9);
+    expect(faces[0].querySelector("img")).not.toBeNull();
+    expect(faces[1].className).toBe("speaking");
+    expect(faces[1].textContent).toContain("Person 1, speaking");
+    expect(faces[8].textContent).toBe("+3");
+});
+
+it("says how to be heard when nobody is close enough", () => {
+    act(() =>
+        root.render(
+            <LobbyPeoplePanel
+                players={players}
+                population={2}
+                status="connected"
+                onClose={onClose}
+                hearing={{ people: [] }}
+            />
+        )
+    );
+    expect(
+        container.querySelector('[aria-label="Who you hear"]').textContent
+    ).toContain("Nobody is close enough to hear");
+});

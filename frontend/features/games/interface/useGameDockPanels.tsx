@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import styled from "styled-components";
 import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
-import LobbyPeoplePanel from "@features/lobby/LobbyPeoplePanel";
+import LobbyPeoplePanel, {
+    type VoiceHearing,
+} from "@features/lobby/LobbyPeoplePanel";
 import {
     TRAVEL_ALL_LEAD_MS,
     travelDestinationOf,
@@ -32,6 +34,8 @@ export type GameDockPanel = "search" | "more" | "people" | "settings" | null;
 export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
     self: GameRoomState["contacts"][number];
     talking: string[];
+    /** Who the visitor hears, once the room plans voice. */
+    hearing?: VoiceHearing | null;
     /**
      * Given to a moderator only: the tools a space's moderator has. False
      * from a tool means the room did not take it.
@@ -271,6 +275,7 @@ export function useGameDockPanels({
                                 : "connecting"
                         }
                         talking={users.talking}
+                        hearing={users.hearing}
                         returnFocusRef={moreButton}
                         onClose={() => close("people")}
                         moderation={
