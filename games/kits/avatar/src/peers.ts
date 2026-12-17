@@ -126,17 +126,26 @@ function pace(samples: PeerSample[], next: PeerSample) {
     const step = Math.hypot(next.x - last.x, next.z - last.z);
     let start = last,
         distance = step,
-        count = 1;
+        count = 1,
+        longest = next.t - last.t;
     for (let i = samples.length - 2; i >= 0 && next.t - start.t < 0.45; i--) {
         const p = samples[i];
         if (p.anchor) continue;
         if (p.a !== next.a || start.t - p.t > 0.35) break;
+        longest = Math.max(longest, start.t - p.t);
         distance += Math.hypot(start.x - p.x, start.z - p.z);
         start = p;
         count++;
     }
     const span = next.t - start.t;
-    const delay = clamp(0.035 + (span / count) * 0.85, 0.095, PEER_DELAY);
+    const cadence = span / count;
+    // Sparse (5 Hz) rooms keep the original reserve: shortening it there
+    // costs more in stalls than it saves. Faster rooms buffer about one
+    // interval, never less than the longest recent receipt gap allows.
+    const delay =
+        cadence > 0.15
+            ? clamp(0.035 + cadence * 0.85, 0.095, PEER_DELAY)
+            : clamp(Math.max(cadence - 0.03, longest - 0.05), 0.06, 0.14);
     const target = next.t - PEER_DELAY + delay;
     const stamped = interval(last, next);
     // Fall back to recent travel on older pages. Discard implausible
