@@ -65,6 +65,7 @@ import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
+import { TablesBridge } from "./room/gameTables";
 import { useGameResults } from "./results/useGameResults";
 import { releaseAssetResponder } from "./loading/releaseAssets";
 import { watchGameStartup } from "./loading/watchGameStartup";
@@ -689,7 +690,9 @@ export default function GamePage({
                 name: identity.name,
                 pfp: identity.pfp,
                 avatarUrl: wornAvatar.current ?? identity.avatarUrl,
-                matchKey: party ? matchSeatKey() : undefined,
+                // A seat held through a drop: a party's roster, and any
+                // room's matchmaking tables.
+                matchKey: matchSeatKey(),
             },
             (state) => {
                 roomHealth?.current?.connection(state.status);
@@ -726,7 +729,14 @@ export default function GamePage({
                   announceTrip.current();
               })
             : null;
-        gameRoom.onRoom = (joined) => match?.attach(joined);
+        // Matchmaking works in any game room, public or a party's.
+        const tables = new TablesBridge((kind, data) =>
+            postGame.current(kind, data)
+        );
+        gameRoom.onRoom = (joined) => {
+            match?.attach(joined);
+            tables.attach(joined);
+        };
         roomNow.current = gameRoom;
         setRoom(gameRoom);
         void gameRoom.connect();
@@ -739,6 +749,14 @@ export default function GamePage({
             }
             if (match && kind === "physics") {
                 match.physics(event.data);
+                return;
+            }
+            if (kind === "table") {
+                tables.request(event.data);
+                return;
+            }
+            if (kind === "table-data") {
+                tables.data(event.data);
                 return;
             }
             if (relay && kind === "net") {
