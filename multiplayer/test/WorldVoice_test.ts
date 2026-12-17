@@ -265,13 +265,13 @@ describe("shared-world voice selection", () => {
         }
     });
 
-    it("serves 200 listeners across workers beyond visual interest and replaces a departed listener", async () => {
+    it("serves 100 listeners across workers beyond visual interest and replaces a departed listener", async () => {
         const f = await fixture(210, { speakers: [1] });
         try {
             f.advance();
             const speaker = f.connection(1);
-            assert.equal(speaker.voice.length, 200);
-            assert.equal(f.last(1, "lobby-voice").speakOnly.length, 200);
+            assert.equal(speaker.voice.length, 100);
+            assert.equal(f.last(1, "lobby-voice").speakOnly.length, 100);
             const outsideView = speaker.voice.find((id) => !speaker.visible.includes(id))!;
             assert(outsideView, "audio must reach listeners beyond the visible crowd");
             assert.deepStrictEqual(f.last(outsideView, "lobby-voice").listenOnly, ["1"]);
@@ -295,7 +295,7 @@ describe("shared-world voice selection", () => {
             assert.deepStrictEqual(f.connection(waiting).voice, []);
             f.send(outsideView, "rtc-ready", { enabled: false });
             f.advance();
-            assert.equal(speaker.voice.length, 200);
+            assert.equal(speaker.voice.length, 100);
             assert(!speaker.voice.includes(outsideView));
             assert(speaker.voice.includes(waiting), "the next listener takes the freed audio slot");
             assert.deepStrictEqual(f.last(waiting, "lobby-voice").listenOnly, ["1"]);
@@ -305,6 +305,23 @@ describe("shared-world voice selection", () => {
         }
     });
 
+    it("reaches 30 listeners from a phone and fewer when the upload is slow, like stages elsewhere", async () => {
+        const f = await fixture(120, { speakers: [1] });
+        try {
+            f.send(1, "rtc-ready", { enabled: true, phone: true });
+            f.advance();
+            assert.equal(f.connection(1).voice.length, 30);
+            f.send(1, "voice-flags", { phone: false, upload: 1500 });
+            f.advance();
+            // 80% of 1500 kbps at 24 kbps a copy.
+            assert.equal(f.connection(1).voice.length, 50);
+            f.send(1, "voice-flags", { upload: 100000 });
+            f.advance();
+            assert.equal(f.connection(1).voice.length, 100);
+        } finally {
+            f.stop();
+        }
+    });
     it("bounds signaling per approved peer, keeps unrelated traffic bounded and releases peer budgets", async () => {
         const f = await fixture(3, { speakers: [1] });
         const realNow = Date.now;

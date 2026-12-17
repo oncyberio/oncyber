@@ -144,6 +144,17 @@ export interface VoiceMemory {
     pending: Map<string, { area: string | null; since: number }>;
 }
 
+/**
+ * How many listeners one stage speaker's upload can carry: a copy of the
+ * microphone per listener, 80% of the measured upload, never below the
+ * phone reach. Shared by every room server that runs a stage.
+ */
+export function stageReach(person: { phone?: boolean; uploadKbps?: number }, rules: VoiceRules = VOICE_RULES) {
+    const reach = person.phone ? rules.phoneStageReach : rules.stageReach;
+    if (!person.uploadKbps || !(person.uploadKbps > 0)) return reach;
+    return Math.min(reach, Math.max(rules.phoneStageReach, Math.floor((person.uploadKbps * 0.8) / MIC_KBPS)));
+}
+
 export function voiceMemory(): VoiceMemory {
     return { radius: new Map(), hears: new Map(), links: new Map(), area: new Map(), pending: new Map() };
 }
@@ -305,8 +316,7 @@ export function planVoice(
     for (const s of list) {
         if (!isStageSpeaker(s) || s.p.muted) continue;
         const stage = stageOf(s)!;
-        let reach = s.p.phone ? rules.phoneStageReach : rules.stageReach;
-        if (s.p.uploadKbps && s.p.uploadKbps > 0) reach = Math.min(reach, Math.max(rules.phoneStageReach, Math.floor((s.p.uploadKbps * 0.8) / MIC_KBPS)));
+        const reach = stageReach(s.p, rules);
         // Fellow speakers first: they hear each other whatever the reach.
         const fellows = (x: Entry) => (isStageSpeaker(x) ? 0 : 1);
         const listeners = list.filter((l) => l !== s && stageOf(l) === stage).sort((a, b) => fellows(a) - fellows(b) || dist(s, a) - dist(s, b) || (a.p.id < b.p.id ? -1 : 1));
