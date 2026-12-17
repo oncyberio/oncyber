@@ -225,6 +225,23 @@ describe("matchmaking tables in a game's room", () => {
         assert.strictEqual(alone.activity, "cans");
     });
 
+    it("holds an open seat until a challenger sits, then starts", async function () {
+        this.timeout(12_000);
+        const { clients, tables } = await visitors(PARK, "a", "b");
+        const [a, b] = clients;
+        b.send("game-table", { op: "sync", activity: "chess" });
+        a.send("game-table", { op: "join", activity: "chess", min: 2, max: 2, open: true });
+        // Longer than the shortest countdown: still waiting, nothing ended.
+        await tick(3400);
+        assert.strictEqual(tables[0].at(-1).phase, "gathering");
+        assert.strictEqual(tables[0].at(-1).open, true);
+        assert.ok(!tables[0].some((m) => m.phase === "ended"));
+        assert.deepStrictEqual(tables[1].at(-1).waiting, { count: 1, max: 2, startsIn: 0, open: true, names: ["Player a"] });
+        b.send("game-table", { op: "join", activity: "chess", min: 2, max: 2, open: true });
+        await tick(3500);
+        for (const seen of [tables[0], tables[1]]) assert.strictEqual(seen.at(-1).phase, "playing");
+    });
+
     it("keeps a flood of requests from one visitor from reaching the rules", async () => {
         const { clients, tables } = await visitors(PARK, "a");
         for (let i = 0; i < 60; i++) clients[0].send("game-table", { op: "sync", activity: "boats" });

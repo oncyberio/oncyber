@@ -43,6 +43,9 @@ it("passes on only what the room could take", () => {
         countdown: 15,
         parallel: true,
     });
+    expect(
+        readTableRequest({ op: "join", activity: "chess", open: true })
+    ).toEqual({ op: "join", activity: "chess", open: true });
     // No activity is the game itself.
     expect(readTableRequest({ op: "sync" })).toEqual({
         op: "sync",

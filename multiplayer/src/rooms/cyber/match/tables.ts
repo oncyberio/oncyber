@@ -56,8 +56,11 @@ export interface Table {
     max: number;
     /** Another table may gather for this activity while this one plays. */
     parallel: boolean;
+    /** Waits for `min` players with no time limit, then starts. */
+    open: boolean;
     members: TableMember[];
     host: string;
+    /** 0 while an open table is still waiting for players. */
     startsAt: number;
     startedAt: number;
     endsAt: number;
@@ -87,6 +90,7 @@ export interface TableOptions {
     max: number;
     countdownMs: number;
     parallel: boolean;
+    open: boolean;
 }
 
 const whole = (value: unknown, low: number, high: number, fallback: number) =>
@@ -116,6 +120,7 @@ export function readTableOptions(value: any): TableOptions | null {
             TABLE_COUNTDOWN_MS
         ),
         parallel: value?.parallel === true,
+        open: value?.open === true,
     };
 }
 
@@ -224,9 +229,10 @@ export class MatchTables {
                 min: options.min,
                 max: options.max,
                 parallel: options.parallel,
+                open: options.open,
                 members: [],
                 host: "",
-                startsAt: now + options.countdownMs,
+                startsAt: options.open ? 0 : now + options.countdownMs,
                 startedAt: 0,
                 endsAt: 0,
                 seed: 0,
@@ -242,11 +248,18 @@ export class MatchTables {
             order: table.nextOrder++,
             awayUntil: 0,
         });
-        // A full table starts after the grace; a late joiner still gets it.
-        table.startsAt =
-            table.members.length >= table.max
-                ? Math.min(table.startsAt, now + TABLE_GRACE_MS)
-                : Math.max(table.startsAt, now + TABLE_GRACE_MS);
+        if (table.open) {
+            // An open table starts a moment after it has enough players.
+            if (!table.startsAt && table.members.length >= table.min)
+                table.startsAt = now + TABLE_GRACE_MS;
+        }
+        // A full table starts after the grace; a late joiner still
+        // gets it.
+        else
+            table.startsAt =
+                table.members.length >= table.max
+                    ? Math.min(table.startsAt, now + TABLE_GRACE_MS)
+                    : Math.max(table.startsAt, now + TABLE_GRACE_MS);
         this.settle(table);
         out.changed.push(table);
         return out;
@@ -296,7 +309,7 @@ export class MatchTables {
         const out: TableChanges = { changed: [], ended: [] };
         for (const table of [...this.tables]) {
             if (table.phase === "gathering") {
-                if (now < table.startsAt) continue;
+                if (!table.startsAt || now < table.startsAt) continue;
                 if (table.members.length >= table.min) {
                     this.begin(table, now);
                     out.changed.push(table);
@@ -329,9 +342,11 @@ export class MatchTables {
             min: table.min,
             max: table.max,
             startsIn:
-                table.phase === "gathering"
+                table.phase === "gathering" && table.startsAt
                     ? Math.max(0, table.startsAt - now)
                     : 0,
+            // Waiting for players with no countdown running.
+            open: table.phase === "gathering" && !table.startsAt,
             elapsed: table.phase === "playing" ? now - table.startedAt : 0,
             seed: table.seed,
             members: table.members.map(
@@ -363,7 +378,10 @@ export class MatchTables {
                 ? {
                       count: open.members.length,
                       max: open.max,
-                      startsIn: Math.max(0, open.startsAt - now),
+                      startsIn: open.startsAt
+                          ? Math.max(0, open.startsAt - now)
+                          : 0,
+                      open: !open.startsAt,
                       names: open.members.map((m) => m.name).slice(0, 8),
                   }
                 : null,
@@ -538,6 +556,13 @@ export class MatchTables {
         if (!table.members.length)
             out.ended.push(this.close(table, "empty", null));
         else {
+            // An open table short of players again goes back to waiting.
+            if (
+                table.open &&
+                table.phase === "gathering" &&
+                table.members.length < table.min
+            )
+                table.startsAt = 0;
             this.settle(table);
             out.changed.push(table);
         }
