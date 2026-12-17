@@ -3,6 +3,7 @@
  * (GameRoute.tsx): /games/<id>, and /<slug> for a game with a slug
  * (gameSlug.ts). Nothing here answers while games are hidden.
  */
+import { previewPark, type ParkHeaders } from "./lunaParkServer";
 import { searchUrl } from "@utils/siteUrl";
 import { findGame, type GameEntry } from "./catalog";
 import { gameKillSwitch, killSwitchForRelease } from "./health/gameDisabled";
@@ -12,7 +13,7 @@ import {
     type GameFrame,
 } from "./publish/gameRelease";
 import { loadGameFrame } from "./publish/gameReleaseServer";
-import type { GameRouteProps } from "./gameRoute";
+import type { GameRouteProps } from "./gameRouteProps";
 import { GAME_SLUG, catalogGameBySlug, gamePath } from "./gameSlug";
 import { gamesPreviewEnabled } from "./gamesPreview";
 
@@ -25,8 +26,16 @@ const route = (game: GameEntry, frame: GameFrame): GameRouteProps => ({
     canonical: searchUrl(gamePath(game)),
 });
 
+function registeredRoute(game: GameEntry, frame: GameFrame, ask: FrameAsk) {
+    const alternate = ask.version === undefined && !ask.draft && ask.dev === undefined
+        ? previewPark(game, frame, ask.parkHeaders)
+        : null;
+    return alternate ? route(alternate.game, alternate.frame) : route(game, frame);
+}
+
 /** How a visit asked for its game's frame. */
 export interface FrameAsk {
+    parkHeaders?: ParkHeaders;
     version?: unknown;
     /** `?draft`: the working build. */
     draft?: boolean;
@@ -79,7 +88,7 @@ export async function loadGameRoute(
     // Its development server, where this site allows one and the visit
     // asked, as for a catalogued game (docs/games/live-dev.md).
     const fromDev = devFramesAllowed() ? devFrame(ask.dev, ask.origin) : null;
-    return route(registered.game, fromDev ?? registered.frame);
+    return registeredRoute(registered.game, fromDev ?? registered.frame, ask);
 }
 
 /**
@@ -103,7 +112,7 @@ export async function loadGameRouteBySlug(
             "./publish/publishedGamesServer"
         );
         const registered = await loadRegisteredGameBySlug(slug);
-        if (registered) found = route(registered.game, registered.frame);
+        if (registered) found = registeredRoute(registered.game, registered.frame, ask);
     }
     if (!found) return null;
     return slug === name ? { props: found } : { redirect: `/${slug}` };

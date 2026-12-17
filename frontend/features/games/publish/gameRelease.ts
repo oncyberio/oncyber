@@ -30,7 +30,9 @@ export interface GameFrame {
      * the working build. dev: the game's own development server on the
      * visitor's machine (`devFrame`).
      */
-    source: "hosted" | "committed" | "draft" | "dev";
+    source: "hosted" | "committed" | "draft" | "dev" | "branch";
+    /** Private to the review build, never selected by a game message. */
+    branchRoom?: string;
 }
 
 export interface HostedRelease {

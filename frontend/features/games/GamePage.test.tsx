@@ -147,6 +147,7 @@ jest.mock("./room/gameMatch", () => ({
     matchSeatKey: () => "seat-key-0123456789abcdef",
 }));
 // The party's room: connects at once as "room-me" with whoever `mockPeers` holds.
+let mockRoomLabel: string;
 let mockPeers: any[] = [];
 let mockPatch: (() => void) | null = null;
 // Its roster and match channel, as the page's match bridge sees the room.
@@ -161,7 +162,8 @@ jest.mock("./room/gameRoom", () => ({
     GameRoom: class {
         sessionId = "room-me";
         mockState: (state: any) => void;
-        constructor(_who: unknown, mockState: (state: any) => void) {
+        constructor(_who: unknown, mockState: (state: any) => void, label: string) {
+            mockRoomLabel = label;
             this.mockState = mockState;
             // The page's other layers (chat, voice, results...) call room
             // methods this test doesn't care about: they do nothing here.
@@ -237,12 +239,13 @@ const last = (type: string) =>
 
 async function mount(
     id = "ace",
-    frame?: React.ComponentProps<typeof GamePage>["frame"]
+    frame?: React.ComponentProps<typeof GamePage>["frame"],
+    entry?: React.ComponentProps<typeof GamePage>["game"]
 ) {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    const game = id === PARK ? { ...GAMES.garden, id: PARK } : GAMES[id];
+    const game = entry ?? (id === PARK ? { ...GAMES.garden, id: PARK } : GAMES[id]);
     await act(async () => root.render(<GamePage game={game} frame={frame} />));
     sent = [];
     jest.spyOn(frameWindow(), "postMessage").mockImplementation(
@@ -253,6 +256,7 @@ async function mount(
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     mockTalking = [];
+    mockRoomLabel = "";
     mockPeers = [];
     mockPicker.opened = 0;
     mockSetAvatar.mockClear();
@@ -998,3 +1002,39 @@ test.each([undefined, 5])(
         if (preview) expect(host.textContent).toContain("Preview · v5");
     }
 );
+
+test.each([false, true])("the branch park plays in its own room (party %s)", async (party) => {
+    if (party) (readLobbyGroupCohort as jest.Mock).mockReturnValue(cohort);
+    const release = "00ffd774152b6374";
+    const branchRoom = PARK + "--dev-" + release;
+    const socialRoom = "oncyber-" + branchRoom + "-social-v1";
+    const src = "/api/luna-park/dpl_1234567890/" + release + "/index.html";
+    await mount(PARK, { source: "branch", branchRoom, src, release }, {
+        ...GAMES.garden, id: PARK, registered: true, together: true,
+        room: null, socialRoom,
+        saved: { river: { scope: "visitor", stateVersion: 1, maxBytes: 128 } },
+    });
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    expect(host.querySelector("iframe")?.getAttribute("src")).toBe(src);
+    const expected = party ? "oncyber-" + branchRoom + "-party-" + cohort : socialRoom;
+    expect(mockRoomLabel).toBe(expected);
+    if (party) expect(last("oncyber:game:enter").trip.room).toBe(expected);
+    mockPeers = [{ id: "other", x: 2, y: 0, z: 0, a: 1, h: 0, fresh: true }];
+    mockPatch!();
+    expect(last("oncyber:game:peers").players).toEqual(mockPeers);
+    expect(types()).not.toContain("oncyber:game:commerce-ready");
+    expect(types()).not.toContain("oncyber:game:moments-ready");
+
+    const score = { score: 1300 };
+    const save = { type: "oncyber:game:saved", op: "set", stateVersion: 1, value: score };
+    await fromGame({ ...save, key: "river", request: 11 });
+    expect(last("oncyber:game:saved-result")).toMatchObject({ request: 11, ok: true });
+    const key = "oncyber:game:" + branchRoom + ":saved:visitor:guest:river";
+    expect(JSON.parse(localStorage.getItem(key)!).value).toEqual(score);
+    localStorage.removeItem(key);
+    await fromGame({ ...save, key: "river-finish", request: 12 });
+    expect(last("oncyber:game:saved-result")).toMatchObject({ request: 12, ok: false });
+});

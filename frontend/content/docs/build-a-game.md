@@ -132,9 +132,11 @@ exports first, since earlier SDK builds may lack these helpers.
     `nameTagMode: "custom"` and read `tag.wave` after the kit updates.
 -   For an approved nearby character, use `createCharacterTag` from
     `@oncyber/avatar-kit` with `connectTownsfolk`. The portrait and name
-    share a pill with a separate T key beside it on desktop. The page
-    handles input for both. See
-    `docs/games/voice-chat.md` for the position and visibility contract.
+    share a pill with a T icon beside it on desktop. The page handles
+    clicks and taps through one target covering the pill and the T icon
+    when shown. For the physical T key, bind `KeyT` to a talk action in
+    your game and call `talk.open()` on press.
+    See `docs/games/voice-chat.md` for the position and visibility contract.
 -   Apply page avatar choices with `kit.wear(ref)`. The picker holds input
     through `bindSessionKeys` with reason `avatar`. Keep sound, the game clock
     and the current camera running. Use `onWear` for an immediate redraw
@@ -148,6 +150,8 @@ exports first, since earlier SDK builds may lack these helpers.
 -   For phones, declare the four `stick-*` directions and `button:Jump`,
     `button:Run` in `runtime.input`. Keep the starter's `bindDeviceControls`
     and `bridge.touchTurn` for the lobby thumbpad and camera steering.
+    The runtime supplies the Run and Jump icons and accessible names.
+    Reserve space for ride prompts by moving the button group as needed.
     Dragging the view takes priority. Never draw a second stick or reset
     the SDK buttons with global CSS. See `docs/games/devices.md`.
 -   Use `graphics.pixelRatio` once, without another automatic scale.

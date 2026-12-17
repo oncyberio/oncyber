@@ -142,6 +142,8 @@ export function declaredForGame(
  * came from the frame; `send` posts to it. Returns the detach function.
  */
 export function attachSavedData(options: {
+    /** Keep a branch build's local slots separate without changing its wire id. */
+    localNamespace?: string;
     game: string;
     /** A published game's own keys, from its page entry (`GameEntry.saved`). */
     published?: unknown;
@@ -157,13 +159,13 @@ export function attachSavedData(options: {
 }) {
     const { game, target = window } = options;
     const handle = createSavedDataBridge({
-        game,
+        game: options.localNamespace ?? game,
         declared: declaredForGame(game, options.published, options.house),
         local: createLocalSavedStore(),
-        remote: options.remote,
+        remote: options.localNamespace ? null : options.remote,
         account: options.account,
         party: options.party,
-        localShared: process.env.NODE_ENV === "development",
+        localShared: !options.localNamespace && process.env.NODE_ENV === "development",
     });
     let active = true;
     const receive = (event: MessageEvent) => {

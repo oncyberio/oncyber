@@ -104,12 +104,17 @@ export default function CustomLinkExhibit({
  * game's (or games are hidden). `lobbyWorld` is what a game's own page sets
  * (pages/games/[game].tsx): the game owns the lobby bridge.
  */
-async function gameAtSlug(slug: unknown, draft: boolean, resolvedUrl: string) {
+async function gameAtSlug(
+    slug: unknown,
+    draft: boolean,
+    resolvedUrl: string,
+    parkHeaders?: GetServerSidePropsContext["req"]["headers"]
+) {
     if (!gamesPreviewEnabled()) return null;
     const { loadGameRouteBySlug } = await import(
         "@features/games/gameRouteServer"
     );
-    const found = await loadGameRouteBySlug(slug, { draft });
+    const found = await loadGameRouteBySlug(slug, { draft, parkHeaders });
     if (!found) return null;
     if ("redirect" in found) {
         const search = resolvedUrl.includes("?")
@@ -176,8 +181,10 @@ export const getServerSideProps = BasicServerSideProps(
         // and costs nothing for any other name. Nothing while games are
         // hidden (features/games/gameRouteServer.ts).
         const draft = "draft" in query;
+        const parkHeaders = "park" in query || "version" in query || "dev" in query
+            ? undefined : req?.headers;
         if (catalogGameBySlug(String(params.slug).toLowerCase())) {
-            const game = await gameAtSlug(params.slug, draft, resolvedUrl);
+            const game = await gameAtSlug(params.slug, draft, resolvedUrl, parkHeaders);
             if (game) return game;
         }
 
@@ -213,7 +220,7 @@ export const getServerSideProps = BasicServerSideProps(
             // Not a space: a game published on the site may hold the name
             // as its slug. Looked up only now, so a space's link resolves
             // exactly as it did, and only where games are on.
-            const game = await gameAtSlug(params.slug, draft, resolvedUrl);
+            const game = await gameAtSlug(params.slug, draft, resolvedUrl, parkHeaders);
             if (game) return game;
             // No such space: a real 404, showing the landing with the link's
             // words in the search.

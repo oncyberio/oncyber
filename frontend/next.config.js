@@ -125,6 +125,7 @@ if (worldOrigin && looksSameSite(siteOrigin(), worldOrigin))
     );
 
 const nextConfig = {
+    outputFileTracingIncludes: { "/api/luna-park/*": ["./luna-park.bin"] },
     // Lets a dev server run beside a production build (NEXT_DIST_DIR=.next-dev).
     distDir: process.env.NEXT_DIST_DIR || ".next",
     poweredByHeader: false,

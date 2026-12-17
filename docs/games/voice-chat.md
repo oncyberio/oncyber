@@ -127,7 +127,7 @@ The stage runs the page's own `gameSocial.ts`. Rooms and audio are stand-ins
 voice is a level. The result is `social` in `check.json`; a failure is the
 finding `STAGE_SOCIAL`.
 
-## Not built yet
+## Room chat and voice limitations
 
 -   Voice state on the way back: returning to the lobby starts with voice
     off, as before.
@@ -136,7 +136,7 @@ finding `STAGE_SOCIAL`.
 -   A visit that doesn't start in the lobby has no history to carry.
 -   Left and right panning from the listener's heading.
 
-### Talking with a character
+## Talking with a character
 
 A page with a registered cast can offer a private conversation. The current
 cast belongs to Luna Luna 1987. Unregistered games keep their usual controls.
@@ -145,9 +145,10 @@ Call `offer(cast, x, y)` while the worker is in view and in reach, using a
 point above the head in fractions of the viewport from the upper left.
 Call `offer()` when out of reach or entering another activity, `open()`
 for a bound talk action and `dispose()` on exit. This sends `character-near`.
-A request to open only offers typing. Only the visitor on the page can
-enable dictation. The page sends `character-cue`, which updates `phase`
-(idle, listening, thinking or speaking) and `beat` (word accents).
+The page sends `character-cue` with the character's `phase` (idle, listening,
+thinking or speaking) and `beat` (word accents). Use these cues for animation.
+An open text conversation can trigger `listening` even with the microphone
+off. Calling `open()` never starts microphone capture.
 
 Use the same avatar kit for a label above the selected character. Attach
 the label to a world-scale parent and set its height to clear the head.
@@ -179,8 +180,10 @@ function frame(inReach, facing, x, y, scale, dt) {
 }
 ```
 
-The full pill opens the private conversation. The desktop T key does the
-same. On touch the portrait and name fill the pill. The page clamps
+The full pill opens the private conversation. To enable the **T** shortcut
+on desktop, bind the key to `talk.open()`.
+
+On touch the portrait and name fill the pill. The page clamps
 `talkWidth` to 4–14 ems and uses 5.5 ems when the field is omitted.
 
 Call `tag.dispose()` when removing the character. The point returned by
@@ -188,26 +191,51 @@ Call `tag.dispose()` when removing the character. The point returned by
 conversation and draft across room reconnects and clears them on account
 changes.
 
-The page owns the cast, visitor input, replies, speech and sound setting.
-It sends no audio, text, credential or model instructions to the frame or
-the multiplayer room. A visitor can type without a microphone. Signed-in
-visitors can use the hosted dialogue service. For guests or when that
-service is unavailable, the page can use an already available on-device
-language model. It never requests a model download. If neither can answer,
-attendants use local written replies that follow the recent conversation.
-
-In Luna Luna the visitor can press **T**, tap a nearby name, or address the
-worker by name at the start of their own message. This opens a local DM in
-the usual lobby chat. A salutation is never inferred from incoming messages.
-If a visitor has the same name, use the dedicated talk action instead.
-Replies use the lobby's speech bubbles and the worker's portrait.
-The in-world label opens chat only. Where the page supplies its own card,
-its Speak action can start one-shot dictation. Room voice and ambient
-sound are never transcribed by the game.
-
 The optional fourth argument of `offer` accepts `facing`, `pixelsPerMetre`
 and `activity`. A glance can keep a thread in range without starting a new
-one. The host resolves activity codes against its own observations, such as
-a recent ride. It discards unknown codes. A change of character cancels
-the outgoing voice and any outstanding reply. Calling `offer()` ends an
-interaction. The private history stays readable for this visit.
+one. The page accepts only known activity codes from the game, such as
+a recent ride. Changing characters cancels speech and any pending reply.
+Calling `offer()` ends the interaction. The visitor can still read the
+private conversation during the visit.
+
+In Luna Luna, face a nearby worker and click or tap the label above their
+head. Check that the chat has switched to **Direct message**. A visitor
+with the same name can have the same heading. If you're unsure who will
+receive your message, reopen the chat from the worker's own label before
+sending. Replies use the lobby's speech bubbles and the worker's portrait.
+
+In **Global**, a recognized greeting can open a private conversation with
+the worker you're facing. **Everyone in the room may see your message**
+if you look away, another visitor shares the worker's name, or the page
+doesn't recognize the greeting. Incoming messages never trigger this
+shortcut.
+
+### How attendants answer
+
+The page owns the cast, conversation and sound settings. It sends no
+conversation text, audio, credentials or model instructions to the game
+frame or multiplayer room.
+
+The page checks the local park guide first. If the guide has no answer
+and the visitor is signed in, the page can send the question and recent
+turns to the hosted text service. Guests skip that step.
+
+If the answer is missing or repetitive, the page tries an on-device language
+model only if one is already available. It never requests a model download.
+If that also fails or repeats a reply, the attendant uses a written line.
+
+### Spoken replies and dictation
+
+-   **Playback.** With sound on, the page can use browser speech synthesis
+    to read a reply aloud, even to a typed question. Playback uses the
+    visitor's volume setting and needs no microphone. The text remains
+    available if the browser cannot speak.
+-   **Dictation.** Luna Luna's in-world label opens text chat only. Where
+    the page renders its own character card and the browser supports speech
+    recognition, the visitor can choose **Speak** with the room mic muted.
+    The browser listens for one utterance. The final transcript becomes a
+    question and follows the same reply path as typed text. The page does
+    not require on-device recognition. If access is denied, the visitor
+    can type instead.
+
+The game never captures speech or transcribes room voice.

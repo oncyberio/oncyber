@@ -133,6 +133,8 @@ export default function GamePage({
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
     const preview = gameFrame?.preview;
+    const branchRoom = gameFrame?.source === "branch" ? gameFrame.branchRoom : undefined;
+    const isolated = !!preview || !!branchRoom;
     const title = `${game.title} · ${game.tagline}`;
     const { userData, user, authenticated, isAnonymous } =
         useContext(UserContext);
@@ -157,7 +159,7 @@ export default function GamePage({
     const roomLabel = preview
         ? null
         : party
-        ? partyRoomLabel(GAME, party.id)
+        ? partyRoomLabel(branchRoom ?? GAME, party.id)
         : sharedRoom ?? game.socialRoom ?? null;
     // An experience that is one place for everyone (`together`) hears who
     // is in its social room too, so visitors outside a party see each other.
@@ -205,7 +207,7 @@ export default function GamePage({
     const tripNow = () =>
         gameTrip(
             partyRef.current,
-            partyRef.current ? partyRoomLabel(GAME, partyRef.current.id) : "",
+            partyRef.current ? partyRoomLabel(branchRoom ?? GAME, partyRef.current.id) : "",
             roomFacts.current.self,
             roomFacts.current.arrived,
             roomFacts.current.roster
@@ -228,7 +230,7 @@ export default function GamePage({
         game: GAME,
         // A registered game's results are not recorded yet, unless it is
         // one of the site's own.
-        recorded: !preview && (!game.registered || game.house === true),
+        recorded: !isolated && (!game.registered || game.house === true),
         fromGame,
         send: (message) => send.current(message),
         signedIn: () =>
@@ -244,7 +246,7 @@ export default function GamePage({
     // What breaks and how fast it runs on real visits (gameHealth.ts): it
     // only listens, and times the first frame by the loading signal above.
     const roomHealth = useGameHealth(
-        preview ? null : GAME,
+        isolated ? null : GAME,
         frame,
         gameFrame?.release,
         ready && !error && playsInRoom
@@ -338,7 +340,7 @@ export default function GamePage({
         game: GAME,
         frame,
         fromGame,
-        signedIn: !preview && !!accountId,
+        signedIn: !isolated && !!accountId,
     });
 
     // The game keeps its HUD clear of whatever this page floats over it.
@@ -656,7 +658,8 @@ export default function GamePage({
                 // game's are the page's own list.
                 published: preview ? undefined : game.saved,
                 house: game.house === true,
-                remote: preview ? null : createRemoteSavedStore(),
+                remote: isolated ? null : createRemoteSavedStore(),
+                localNamespace: branchRoom,
                 documentId: () => documentGeneration.current,
                 fromGame,
                 send: (message) => send.current(message),
@@ -665,7 +668,7 @@ export default function GamePage({
                 // id the game reads from the trip in `enter` and `party`.
                 party: () => tripNow()?.id ?? null,
             }),
-        [GAME, accountId, gameFrame?.src]
+        [GAME, accountId, gameFrame?.src, branchRoom]
     );
 
     // One shared room per visit, joined with the identity the game shows.
