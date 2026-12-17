@@ -218,3 +218,78 @@ it("matches the people list in spaces: go to anyone, admins also manage", () => 
     );
     expect(onSummonAll).toHaveBeenCalled();
 });
+
+it("gives a moderator outside the lobby the same menu: mute, remove, take everyone", () => {
+    const onMute = jest.fn(),
+        onRemove = jest.fn(),
+        onTravelAll = jest.fn();
+    act(() =>
+        root.render(
+            <LobbyPeoplePanel
+                place="world"
+                players={[
+                    { id: "self", name: "Me", isLocal: true, role: "admin" },
+                    { id: "ada", name: "Ada" },
+                    { id: "mod", name: "Grace", role: "admin" },
+                ]}
+                population={3}
+                status="connected"
+                onClose={onClose}
+                talking={["ada"]}
+                moderation={{ onMute, onRemove }}
+                onTravelAll={onTravelAll}
+            />
+        )
+    );
+    const press = (label: string) =>
+        act(() =>
+            container
+                .querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
+                .click()
+        );
+    const items = () =>
+        [
+            ...container.querySelectorAll<HTMLButtonElement>(
+                '[role="menuitem"]'
+            ),
+        ].map((item) => item.textContent);
+    expect(
+        container.querySelector('[aria-label="Speaking"]').closest("li")
+            .textContent
+    ).toContain("Ada");
+    // Moderators don't manage each other.
+    expect(container.querySelector('[aria-label="Manage Grace"]')).toBeNull();
+    press("Manage Ada");
+    expect(items()).toEqual(["Mute", "Remove from world"]);
+    act(() =>
+        container
+            .querySelector<HTMLButtonElement>('[role="menuitem"].danger')
+            .click()
+    );
+    expect(onRemove).toHaveBeenCalledWith("ada");
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    press("Manage Me");
+    expect(items()).toEqual(["Take everyone to another world"]);
+    act(() =>
+        container.querySelector<HTMLButtonElement>('[role="menuitem"]').click()
+    );
+    expect(onTravelAll).toHaveBeenCalledTimes(1);
+});
+
+it("offers no menu where there is nothing to do for that person", () => {
+    act(() =>
+        root.render(
+            <LobbyPeoplePanel
+                place="world"
+                players={[
+                    { id: "self", name: "Me", isLocal: true },
+                    { id: "ada", name: "Ada" },
+                ]}
+                population={2}
+                status="connected"
+                onClose={onClose}
+            />
+        )
+    );
+    expect(container.querySelector(".person-more")).toBeNull();
+});

@@ -67,20 +67,28 @@ export default function TravelAllNotice({
     left,
     onGo,
     onStay,
+    inline = false,
 }: {
     travel: TravelAll | null;
     left: number;
     onGo(): void;
     onStay(): void;
+    /** Among the lobby's notices, in their look, instead of a card of
+     * its own over the world. */
+    inline?: boolean;
 }) {
     if (!travel) return null;
+    const Notice = inline ? "article" : Card;
     return (
-        <Card
+        <Notice
+            className={inline ? "group-notice voice-request-notice" : undefined}
             role="alertdialog"
             aria-label={`${travel.name} is taking everyone to ${travel.destination.title}`}
             data-travel-all
         >
-            <small>MODERATOR · GOING IN {left}S</small>
+            <small>
+                {inline ? "ADMIN" : "MODERATOR"} · GOING IN {left}S
+            </small>
             <p>
                 {travel.avatar && (
                     <img
@@ -96,14 +104,18 @@ export default function TravelAllNotice({
                 </span>
             </p>
             <div>
-                <button type="button" className="primary" onClick={onGo}>
+                <button
+                    type="button"
+                    className="primary notice-primary"
+                    onClick={onGo}
+                >
                     Go now
                 </button>
                 <button type="button" onClick={onStay}>
                     Stay here
                 </button>
             </div>
-        </Card>
+        </Notice>
     );
 }
 
