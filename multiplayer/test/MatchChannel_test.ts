@@ -44,10 +44,10 @@ const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 describe("party roster rules", () => {
     it("reserves faster movement for small active game rooms", () => {
         for (const label of [PARTY, "oncyber-luna-luna-1987-social-v1"]) {
-            assert.deepStrictEqual([0, 1, 2, 8, 9, 10, 11, 12, 13, 30, 500].map(n => roomPatchHz(label, n)), [5, 5, 15, 15, 11, 9, 7, 6, 5, 5, 5]);
+            assert.deepStrictEqual([0, 1, 2, 6, 7, 8, 9, 10, 12, 14, 15, 16, 30, 500].map(n => roomPatchHz(label, n)), [5, 5, 30, 30, 24, 18, 14, 12, 8, 6, 5, 5, 5, 5]);
             for (let n = 2; n <= 500; n++) {
                 const hz = roomPatchHz(label, n);
-                if (hz > 5) assert.ok(n * n * hz <= 960);
+                if (hz > 5) assert.ok(n * n * hz <= 1200);
             }
         }
         for (const label of ["space1", "x-oncyber-garden-social-v1", undefined]) assert.strictEqual(roomPatchHz(label, 3), 5);
@@ -366,7 +366,7 @@ describe("party room: roster and match channel", () => {
         const b = await colyseus.connectTo(room, joinOpts("b", label));
         collect(a, "rtc-join");
         await tick(1200);
-        assert.strictEqual(room.patchRate, 1000 / 15);
+        assert.strictEqual(room.patchRate, 1000 / 30);
         const received = new Set<number>();
         const stamps = new Set<number>();
         b.onStateChange((state: any) => {
