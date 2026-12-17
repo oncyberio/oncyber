@@ -4,6 +4,7 @@ import {
     MAX_PAGE_PEERS,
     nearest,
     reconnectAfterLeave,
+    voiceAreaName,
 } from "./gameRoom";
 
 function fakeRoom(players: Record<string, object>) {
@@ -497,4 +498,10 @@ describe("moderator commands", () => {
         expect(heard).not.toHaveBeenCalled();
         await mine.game.close();
     });
+});
+
+test("a voice area reads as a place, and a match as yours", () => {
+    expect(voiceAreaName("chess-bench")).toBe("Chess bench");
+    expect(voiceAreaName("table:boats:t1")).toBe("your match");
+    expect(voiceAreaName("--")).toBe("");
 });

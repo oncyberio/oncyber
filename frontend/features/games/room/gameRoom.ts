@@ -74,7 +74,19 @@ export type GameRoomState = {
     moderator: boolean;
     /** A moderator removed this visitor: the room is closed for good. */
     removed: boolean;
+    /** The voice area the visitor is in (a bench, a match), from the room's plan. */
+    voiceArea?: { id: string; mode: string; count: number } | null;
 };
+
+/** How an area reads to a visitor: "chess-bench" is "Chess bench"; a match is "your match". */
+export function voiceAreaName(id: string) {
+    if (id.startsWith("table:")) return "your match";
+    const words = id
+        .replace(/[_.:-]+/g, " ")
+        .trim()
+        .toLowerCase();
+    return words ? words[0].toUpperCase() + words.slice(1) : "";
+}
 
 /**
  * The avatar kit renders the first 32 even if a game requests a larger
@@ -229,7 +241,16 @@ export class GameRoom implements SocialRoom {
             },
             onChange: (voiceState, voiceError) =>
                 this.update({ voiceState, voiceError }),
-            onPlan: (plan) => this.onVoicePlan?.(plan),
+            onPlan: (plan) => {
+                const area = plan.area;
+                const before = this.state.voiceArea;
+                if (
+                    (area?.id ?? null) !== (before?.id ?? null) ||
+                    (area?.count ?? 0) !== (before?.count ?? 0)
+                )
+                    this.update({ voiceArea: area });
+                this.onVoicePlan?.(plan);
+            },
         });
         return voice;
     }
