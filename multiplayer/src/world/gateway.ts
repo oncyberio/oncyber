@@ -11,6 +11,19 @@ import { InterestIndex } from "./interest";
 import { decodeMovement, encodeMotionPose, encodePose, encodeSnapshotParts } from "../../protocol/lobby-v2";
 /** Same ring as "teleport all here" in spaces. */
 export const SUMMON_RADIUS = 10;
+
+/**
+ * Where an admin sends everyone: a path on this site (a space, a game, a
+ * world), never another origin, and a short title for the notice.
+ */
+export type TravelDestination = { href: string; title: string; id?: string };
+export function readTravelDestination(data: any): TravelDestination | null {
+    const href = data?.href,
+        title = typeof data?.title === "string" ? data.title.trim().slice(0, 80) : "",
+        id = typeof data?.id === "string" && /^[\w:.@-]{1,128}$/.test(data.id) ? data.id : undefined;
+    if (typeof href !== "string" || href.length > 512 || !/^\/(?![\/\\])[\x21-\x7e]*$/.test(href) || href.includes("\\")) return null;
+    return { href, title: title || "another world", ...(id ? { id } : {}) };
+}
 export interface Endpoint {
     sendControl(type: string, data: any): boolean;
     sendDatagram(bytes: Uint8Array): boolean;
@@ -332,6 +345,15 @@ export class WorldGateway {
         } else if (type === "lobby-summon") {
             if (!this.roles.has(c.id)) return;
             this.options.post({ type: "stage-action", actor: c.id, data: { kind: "summon" } });
+        } else if (type === "lobby-travel-all") {
+            // An admin sends everyone in the lobby to one world.
+            const destination = readTravelDestination(data);
+            if (!destination) return;
+            if (!this.roles.has(c.id)) {
+                this.control(c, "lobby-admin-result", { action: "travel-all", sessionId: String(c.id), ok: false, error: "You’re not an admin here." });
+                return;
+            }
+            this.options.post({ type: "stage-action", actor: c.id, data: { kind: "travel", destination } });
         } else if (type === "lobby-voice-request") {
             this.options.post({ type: "stage-action", actor: c.id, data: { kind: "request", cancel: data?.cancel === true } });
         } else if (type === "lobby-stage-leave") {
@@ -426,6 +448,13 @@ export class WorldGateway {
         if (!member || !origin) return;
         const data = { sessionId: String(from), username: member.profile.username, avatar: member.profile.avatar, radius: SUMMON_RADIUS };
         for (const c of this.sessions.values()) if (c.ready && c.id !== from && !c.activeWorld && !c.groupHold && Math.hypot(c.pose.x - origin.x, c.pose.z - origin.z) > SUMMON_RADIUS) this.control(c, "lobby-summon", data);
+    }
+    /** An admin's "move everyone to a world": every lobby visitor but those already in one. */
+    travelAll(from: number, destination: TravelDestination) {
+        const member = this.members.get(from);
+        if (!member) return;
+        const data = { sessionId: String(from), username: member.profile.username, avatar: member.profile.avatar, destination };
+        for (const c of this.sessions.values()) if (c.ready && c.id !== from && !c.activeWorld) this.control(c, "lobby-travel-all", data);
     }
     /** The main thread's moderation state; every worker holds the same copy. */
     setStage(stage: StageSnapshot) {

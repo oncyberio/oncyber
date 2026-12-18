@@ -68,6 +68,8 @@ test("the starter has every file a game is held to, and none of the template's l
 });
 
 test("the starter is named as asked, and speaks as itself", () => {
+    assert.match(read("src/game.js"), /createPoseSender\(/);
+    assert.match(read("README.md"), /oncyber docs multiplayer/);
     const manifest = JSON.parse(read("game.json"));
     assert.equal(manifest.name, "Sky Run");
     // The site sets a published game's rooms itself.
@@ -292,6 +294,11 @@ test("--experience writes a place: format world, one shared party, no rounds", (
         /^\/\/ STARTER: the place/
     );
     assert.match(readFileSync(at("README.md"), "utf8"), /--experience/);
+    assert.match(
+        readFileSync(at("README.md"), "utf8"),
+        /oncyber docs multiplayer/
+    );
+    assert.match(readFileSync(at("src/game.js"), "utf8"), /createPoseSender\(/);
     assert.match(
         readFileSync(at("BRIEF.md"), "utf8"),
         /\*\*Starter brief\.\*\*/

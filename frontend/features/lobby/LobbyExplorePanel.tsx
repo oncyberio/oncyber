@@ -41,6 +41,7 @@ export default function LobbyExplorePanel({
     partyTrips,
     active = true,
     context = "lobby",
+    heading,
     onClose,
     onSelect,
 }: {
@@ -51,6 +52,9 @@ export default function LobbyExplorePanel({
     active?: boolean;
     /** Where the panel lives; spaces also offer a way into the lobby. */
     context?: "lobby" | "space";
+    /** Says what choosing a world does here, when it isn't a visit of
+     * your own ("Take everyone to…"). */
+    heading?: string;
     onClose: () => void;
     onSelect: (destination: LobbyDestination) => void;
 }) {
@@ -487,7 +491,9 @@ export default function LobbyExplorePanel({
         >
             <div className="explore-heading">
                 <h2 id="lobby-explore-title">
-                    {groupName
+                    {heading
+                        ? heading
+                        : groupName
                         ? `Explore with ${groupName}`
                         : filters.q
                         ? "Search results"

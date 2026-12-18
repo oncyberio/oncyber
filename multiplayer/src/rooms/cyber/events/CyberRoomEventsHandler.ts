@@ -12,11 +12,11 @@ type RtcRateRoom = Room<CyberState> & {
     rtcRate: Map<string, { tokens: number; last: number }>;
 };
 
-export function PlayersEventHandlers(room: Room<CyberState>) {
+export function PlayersEventHandlers(room: Room<CyberState>, game = false) {
     // Messages can race a leave/kick: the sender's player may already be gone
     // from the state map, so every handler has to tolerate a missing player.
     room.onMessage("move", (client, data) => {
-        room.state.players.get(client.sessionId)?._onMoveMessage(data);
+        room.state.players.get(client.sessionId)?._onMoveMessage(data, game);
     });
 
     room.onMessage("init", (client, data) => {

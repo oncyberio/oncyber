@@ -75,7 +75,9 @@ function replay(hz, speed, timed, turn, fps = 60) {
         const h = turn && sent > 10.2 ? Math.PI / 2 : -Math.PI / 2;
         const raw = { id: "p", ...pose(x, 2, h) };
         if (timed) raw.moveMs = (65000 + Math.round(sent * 1000)) & 65535;
-        events.push({ at, pose: readPeer(raw).pose });
+        // A patch carries a pose only when it changed since the last one.
+        if (events.length && events[events.length - 1].sent === sent) continue;
+        events.push({ at, sent, pose: readPeer(raw).pose });
     }
     const samples = [];
     let prior = 0,
@@ -105,7 +107,9 @@ function replay(hz, speed, timed, turn, fps = 60) {
     return { reverse, rms: Math.sqrt(squared / frames), delay: delay / frames };
 }
 
-for (const hz of [5, 10, 11, 15])
+// Rooms of a few visitors patch at 30 Hz: the buffer shrinks with the
+// interval, so the walker is drawn closer to where they really are.
+for (const hz of [5, 10, 11, 15, 20, 30])
     test(
         hz + " Hz room handles uneven arrivals with and without stamps",
         () => {
@@ -117,7 +121,7 @@ for (const hz of [5, 10, 11, 15])
                         JSON.stringify(jog)
                     );
                     assert.ok(
-                        jog.delay < (hz === 15 ? 0.19 : 0.22),
+                        jog.delay < (hz >= 20 ? 0.15 : hz === 15 ? 0.17 : 0.22),
                         JSON.stringify(jog)
                     );
                     for (const fps of [30, 60, 120])

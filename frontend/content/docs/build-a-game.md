@@ -93,7 +93,24 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
 
 Every detail of these steps (the sign-in with no browser or no person,
 `--site`, `look`, `games`, `link`, `unpublish`): `docs/games/start.md`,
-`docs/games/publishing.md`.
+`docs/games/publishing.md`. For private version previews and shared
+source history in the dev checkout, see `docs/games/versions.md`.
+
+## Multiplayer decisions
+
+Read `npx oncyber docs multiplayer` (`docs/games/multiplayer.md`) before
+building shared play. Keep
+`createPoseSender` and `kit.setPeers` from the starter. A social world
+shares nearby poses. A party adds a roster and match channel. To let
+whoever is in the room start a match together (the game, or one part of
+it such as a race), use `createMatchmaker` (`docs/games/matchmaking.md`):
+it gathers players, counts down and gives the table its own channel. Pick one
+authority for seats and scores, send complete snapshots for rejoin, and
+use `followPartyPhysics` for bodies stepped by the party room. Start a
+physics scene once per round. A host change continues it. Verify turns,
+stops, a late join and a disconnect with two independent clients. Report
+simulated party checks separately from real network tests. Check installed
+exports first, since earlier SDK builds may lack these helpers.
 
 A version preview opens an isolated session. Anyone with the link can play
 while the game is published and the build is retained. Only the game owner
@@ -227,6 +244,7 @@ before the page.
 | First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls               | `@oncyber/game-runtime/page`      | `docs/games/keys-focus.md`                        |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
 | Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
+| Matchmaking             | Gather whoever is in the room for the game or one part of it, count down, start together      | `@oncyber/game-runtime/matchmaking` | `docs/games/matchmaking.md`                     |
 | Physics                 | Things that fall, roll and stack, the same in every browser; never an engine of your own      | `@oncyber/kit-physics`            | `docs/games/physics.md`                           |
 | Talking to a character  | Offer a nearby approved character to the page and animate the acting cues it sends back       | `@oncyber/game-runtime/townsfolk` | `docs/games/voice-chat.md`                        |
 | Voice and chat          | They already work with no code; optionally place voices in space and show who talks           | `@oncyber/game-runtime/voice`     | `docs/games/voice-chat.md`                        |

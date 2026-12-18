@@ -13,13 +13,14 @@ import { ChatEventHandlers } from "./events/ChatEventsHandler";
 
 import { MatchChannel } from "./events/MatchChannelHandler";
 
-import { MATCH_ROSTER_MAX, isPartyRoom, roomPatchHz } from "./match/limits";
+import { MatchTablesHandler } from "./events/MatchTablesHandler";
+import { MATCH_ROSTER_MAX, isGameRoom, isPartyRoom, roomPatchHz } from "./match/limits";
 
 import { PlayersCount } from "../../shared/events/PlayersCount";
 
 import { LOGS } from "../../utils/Logs";
 import { provesUser } from "../../identity/oncyberToken";
-import { checkIsMod } from "../../utils/isMod";
+import { checkIsMod, isSiteAdmin } from "../../utils/isMod";
 import { admitToWorld } from "../../identity/worldAccess";
 
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS);
@@ -46,6 +47,9 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
     // Party rooms only: the roster and the real-time match channel.
     public matchChannel: MatchChannel | null = null;
+
+    // Game rooms, public or a party's: matchmaking tables.
+    public matchTables: MatchTablesHandler | null = null;
 
     onCreate(options: any) {
         let lastServerTime = 0;
@@ -82,11 +86,13 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         const cyberState = new CyberState();
 
         // message listeners and handlers
-        PlayersEventHandlers(this);
+        PlayersEventHandlers(this, isGameRoom(options?.label));
 
         ChatEventHandlers(this);
 
         this.matchChannel = MatchChannel.for(this, options?.label);
+
+        this.matchTables = MatchTablesHandler.for(this, options?.label);
 
         this.setState(cyberState);
 
@@ -143,7 +149,10 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         let isMod = false;
 
         try {
-            isMod = await checkIsMod(options.userId, this.metadata.exhibitId, options.token);
+            // A game's room takes the proof as `proof`: it names a moderator
+            // and leaves the account's other window in the room, which is how
+            // a game gets tried with two windows.
+            isMod = isGameRoom(this.metadata.spaceId) ? isSiteAdmin(options.userId, options.proof) : await checkIsMod(options.userId, this.metadata.exhibitId, options.token);
         } catch (err) {
             console.log("checkIsMod failed onJoin", err);
         }
@@ -193,6 +202,8 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
         this.matchChannel?.join(client, options);
 
+        this.matchTables?.join(client, options);
+
         LOGS.roomOnJoin(player, "cyber");
     }
 
@@ -202,6 +213,8 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.broadcast("rtc-leave", { sessionId: client.sessionId }, { except: client });
 
         this.matchChannel?.leave(client, consented);
+
+        this.matchTables?.leave(client, consented);
 
         // Session-keyed realtime data is not part of the schema player.
         this.userAttributes.delete(client.sessionId);
@@ -230,6 +243,12 @@ export class CyberRoom extends Room<CyberState, Metadata> {
             this.matchChannel?.dispose();
         } catch (err) {
             console.log("matchChannel dispose failed", err);
+        }
+
+        try {
+            this.matchTables?.dispose();
+        } catch (err) {
+            console.log("matchTables dispose failed", err);
         }
 
         try {

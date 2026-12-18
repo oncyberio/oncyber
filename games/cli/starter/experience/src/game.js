@@ -3,7 +3,12 @@
 // hour run down. There are no rounds and no results ("format": "world").
 import * as THREE from "three";
 import { createModelLoader } from "@oncyber/kit-models";
-import { createAvatarKit, loadVRM, poseCode } from "@oncyber/avatar-kit";
+import {
+    createAvatarKit,
+    createPoseSender,
+    loadVRM,
+    poseCode,
+} from "@oncyber/avatar-kit";
 import {
     CAMERA,
     GAMEPAD,
@@ -85,6 +90,7 @@ export default function createGame(context) {
         { scale: HEIGHT / 1.8, constrain: keepOnRoof }
     );
     const jump = createJumpInput();
+    const sendPose = createPoseSender((pose) => bridge.pose?.(pose));
     const state = {
         screen: "boot",
         came: "direct",
@@ -92,8 +98,6 @@ export default function createGame(context) {
         inputPaused: false,
         clock: 0,
         epoch: Date.now(),
-        poseAt: 0,
-        lastPose: -1,
         firstPerson: false,
         night: false,
     };
@@ -358,19 +362,7 @@ export default function createGame(context) {
         figure.root.visible = kit.self.kind !== "vrm";
         figure.update(kit.arrival.crouch, kit.self.motion, seconds);
 
-        const at = performance.now();
-        // Send launches immediately, even between normal position samples.
-        const action = poseCode(kit.self.motion);
-        if (
-            bridge.pose &&
-            (action !== state.lastPose || at - state.poseAt > 100)
-        ) {
-            state.lastPose = action;
-            state.poseAt = at;
-            bridge.pose(
-                kit.pose({ x: pose.x, y: pose.y, z: pose.z }, pose.rotation)
-            );
-        }
+        sendPose(kit.pose(pose, pose.rotation));
         render();
     }
 

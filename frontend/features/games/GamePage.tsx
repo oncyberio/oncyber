@@ -9,6 +9,16 @@ import {
     CONTENT_SANDBOX,
 } from "@features/content-host/security";
 import { UserContext } from "@components/context/UserContext";
+import { useRouter } from "next/router";
+import { goToExperience } from "@utils/experienceNavigation";
+import TravelAllNotice, {
+    useTravelAll,
+} from "@features/social/TravelAllNotice";
+import {
+    TRAVEL_ALL_COMMAND,
+    readTravelAll,
+    travelAllCommand,
+} from "@features/social/travelAll";
 import {
     failLobbyDestination,
     isLobbyDestination,
@@ -71,6 +81,7 @@ import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
+import { TablesBridge, tableActivity } from "./room/gameTables";
 import { useGameResults } from "./results/useGameResults";
 import { releaseAssetResponder } from "./loading/releaseAssets";
 import { watchGameStartup } from "./loading/watchGameStartup";
@@ -99,6 +110,8 @@ import { gameChrome } from "./interface/gameChrome";
 import { ActionButton, GameNotice } from "./interface/gameControls";
 
 const PEER_INTERVAL = 100;
+/** How long "a moderator removed you" stays up before leaving. */
+const REMOVED_NOTICE_MS = 2500;
 
 // Per-page guest id: duplicate ids evict each other's sessions in the room.
 let guestId: string;
@@ -143,7 +156,8 @@ export default function GamePage({
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
     const preview = gameFrame?.preview;
-    const branchRoom = gameFrame?.source === "branch" ? gameFrame.branchRoom : undefined;
+    const branchRoom =
+        gameFrame?.source === "branch" ? gameFrame.branchRoom : undefined;
     const isolated = !!preview || !!branchRoom;
     const title = `${game.title} · ${game.tagline}`;
     const {
@@ -153,9 +167,23 @@ export default function GamePage({
         isAnonymous,
         isSignedIn,
         walletConnection,
+        token,
     } = useContext(UserContext);
-    const profile = useRef({ userData, user, authenticated, isAnonymous });
-    profile.current = { userData, user, authenticated, isAnonymous };
+    const profile = useRef({
+        userData,
+        user,
+        authenticated,
+        isAnonymous,
+        token,
+    });
+    profile.current = { userData, user, authenticated, isAnonymous, token };
+    const router = useRouter();
+    // A moderator can take everyone in the room to another world.
+    const travelAll = useTravelAll((destination) =>
+        goToExperience(destination.href, (href) => router.push(href))
+    );
+    const offerTravel = useRef(travelAll.offer);
+    offerTravel.current = travelAll.offer;
     const frame = useRef<HTMLIFrameElement>(null);
     const documentGeneration = useRef(0);
     const cancelPhoto = useRef<(() => void) | null>(null);
@@ -223,7 +251,9 @@ export default function GamePage({
     const tripNow = () =>
         gameTrip(
             partyRef.current,
-            partyRef.current ? partyRoomLabel(branchRoom ?? GAME, partyRef.current.id) : "",
+            partyRef.current
+                ? partyRoomLabel(branchRoom ?? GAME, partyRef.current.id)
+                : "",
             roomFacts.current.self,
             roomFacts.current.arrived,
             roomFacts.current.roster
@@ -317,6 +347,10 @@ export default function GamePage({
         name: identity?.name || "Someone",
     });
     const leave = useRef(departure.leave);
+    useEffect(
+        () => () => cancelPhoto.current?.(),
+        [GAME, gameFrame?.src, error, departure.leaving]
+    );
     // Changing avatar is the page's (docs/games/avatar-kit.md): the game
     // asks for the picker, the page shows the lobby's, saves the choice
     // and tells the game, which wears it and plays on.
@@ -695,6 +729,22 @@ export default function GamePage({
         [GAME, accountId, gameFrame?.src, branchRoom]
     );
 
+    // A game can ask about its tables before the room below exists (it
+    // loads ahead of the visitor's identity): what it asked about is kept
+    // from the start, and the room answers it on connecting.
+    const askedTables = useRef(new Set<string>());
+    useEffect(() => {
+        const asked = askedTables.current;
+        asked.clear();
+        const receive = (event: MessageEvent) => {
+            if (!fromGame(event) || kindOf(event) !== "table") return;
+            const activity = tableActivity(event.data);
+            if (activity !== null && asked.size < 16) asked.add(activity);
+        };
+        window.addEventListener("message", receive);
+        return () => window.removeEventListener("message", receive);
+    }, [GAME]);
+
     // One shared room per visit, joined with the identity the game shows.
     useEffect(() => {
         if (!identity || !roomLabel) return;
@@ -702,6 +752,7 @@ export default function GamePage({
             user: account,
             authenticated: signedIn,
             isAnonymous: anon,
+            token: session,
         } = profile.current;
         let introduced = "";
         const gameRoom = new GameRoom(
@@ -713,7 +764,14 @@ export default function GamePage({
                 name: identity.name,
                 pfp: identity.pfp,
                 avatarUrl: wornAvatar.current ?? identity.avatarUrl,
-                matchKey: party ? matchSeatKey() : undefined,
+                // A seat held through a drop: a party's roster, and any
+                // room's matchmaking tables.
+                matchKey: matchSeatKey(),
+                // Lets the room name this account a moderator.
+                proof:
+                    signedIn && !anon && account?.id && session
+                        ? session
+                        : undefined,
             },
             (state) => {
                 roomHealth?.current?.connection(state.status);
@@ -750,7 +808,29 @@ export default function GamePage({
                   announceTrip.current();
               })
             : null;
-        gameRoom.onRoom = (joined) => match?.attach(joined);
+        // Matchmaking works in any game room, public or a party's.
+        const tables = new TablesBridge((kind, data) =>
+            postGame.current(kind, data)
+        );
+        tables.watch(askedTables.current);
+        gameRoom.onRoom = (joined) => {
+            match?.attach(joined);
+            tables.attach(joined);
+        };
+        // The room passes on a moderator's commands only.
+        gameRoom.onCommand = (from, command) => {
+            if (command.type !== TRAVEL_ALL_COMMAND) return;
+            const sender = gameRoom.state.contacts.find(
+                (contact) => contact.id === from
+            );
+            const travel = readTravelAll(
+                command.data,
+                { sessionId: from, self: gameRoom.sessionId, moderator: true },
+                { name: sender?.name || "", avatar: sender?.avatar || "" },
+                window.location.pathname
+            );
+            if (travel) offerTravel.current(travel);
+        };
         roomNow.current = gameRoom;
         setRoom(gameRoom);
         void gameRoom.connect();
@@ -763,6 +843,14 @@ export default function GamePage({
             }
             if (match && kind === "physics") {
                 match.physics(event.data);
+                return;
+            }
+            if (kind === "table") {
+                tables.request(event.data);
+                return;
+            }
+            if (kind === "table-data") {
+                tables.data(event.data);
                 return;
             }
             if (relay && kind === "net") {
@@ -809,6 +897,13 @@ export default function GamePage({
         };
     }, [identity, roomLabel, relay, playsInRoom]);
 
+    // Removed by a moderator: say so, then back to where they came from.
+    const removed = !!roomState?.removed;
+    useEffect(() => {
+        if (!removed) return;
+        const timer = setTimeout(() => leave.current(), REMOVED_NOTICE_MS);
+        return () => clearTimeout(timer);
+    }, [removed]);
     const voiceLive = roomState?.voiceState === "live";
     const connected = roomState?.status === "connected";
     const voiceConnecting = roomState?.voiceState === "connecting";
@@ -839,6 +934,17 @@ export default function GamePage({
                   },
                   contacts: roomState?.contacts ?? [],
                   talking: social.state?.talking ?? [],
+                  moderation:
+                      room && roomState?.moderator
+                          ? {
+                                mute: (id) => room.mute(id),
+                                remove: (id) => room.remove(id),
+                                travelAll: (destination) =>
+                                    room.broadcast(
+                                        travelAllCommand(destination)
+                                    ),
+                            }
+                          : null,
               }
             : undefined,
         menu: {
@@ -1202,7 +1308,12 @@ export default function GamePage({
                         actions={ready && !error ? actions : []}
                         chat={chat}
                         notice={
-                            roomState?.voiceError && ready && !error
+                            removed
+                                ? {
+                                      message:
+                                          "A moderator removed you from this world.",
+                                  }
+                                : roomState?.voiceError && ready && !error
                                 ? { message: roomState.voiceError }
                                 : undefined
                         }
@@ -1212,6 +1323,12 @@ export default function GamePage({
                 </PhoneDock>
             )}
             {ready && !error && credits.panel}
+            <TravelAllNotice
+                travel={travelAll.travel}
+                left={travelAll.left}
+                onGo={travelAll.go}
+                onStay={travelAll.stay}
+            />
             {!error && (
                 <GameInputLayer
                     choosingAvatar={avatarPicker.isOpen}

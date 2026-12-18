@@ -167,6 +167,24 @@
             "page": "room/gameMatch.ts",
             "doc": "docs/games/contract.md"
         },
+        "table": {
+            "from": "both",
+            "sdk": "matchmaking.ts",
+            "page": "room/gameTables.ts",
+            "doc": "docs/games/matchmaking.md"
+        },
+        "table-data": {
+            "from": "both",
+            "sdk": "matchmaking.ts",
+            "page": "room/gameTables.ts",
+            "doc": "docs/games/matchmaking.md"
+        },
+        "table-limit": {
+            "from": "page",
+            "sdk": "matchmaking.ts",
+            "page": "room/gameTables.ts",
+            "doc": "docs/games/matchmaking.md"
+        },
         "progress": {
             "from": "game",
             "sdk": "loading.ts",

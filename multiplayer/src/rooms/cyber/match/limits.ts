@@ -18,8 +18,18 @@ export const MATCH_AWAY_MS = 20_000;
 /** Party rooms are the only rooms with a roster and a match channel. */
 export const isPartyRoom = (label: unknown) => typeof label === "string" && /^oncyber-[a-z0-9][a-z0-9-]{0,62}-party-[A-Za-z0-9_-]{16,80}$/.test(label);
 
-/** Bound the cost of all-to-all patches. Regular spaces keep their existing cadence. */
+export const isGameRoom = (label: unknown) => isPartyRoom(label) || (typeof label === "string" && /^oncyber-[a-z0-9][a-z0-9-]{0,62}-social-v1$/.test(label));
+
+/** Small game rooms patch faster than a walker sends (about 21 poses a
+ * second), so each pose leaves on the next patch instead of waiting for it:
+ * at 15 Hz a 20 Hz walker arrived as uneven 50 and 100 ms steps, and a ball
+ * carried in a referee's pose waited up to 67 ms at each of its two hops.
+ * Taper instead of tripling the interval at the next visitor. Budget as if
+ * everyone moves every patch and everyone sees everyone. This is a cap on
+ * boosted pose deliveries, not a bandwidth guarantee. */
+export const ROOM_PATCH_MAX_HZ = 30;
+export const ROOM_PATCH_BUDGET = 1200;
 export function roomPatchHz(label: unknown, occupants: number) {
-    if (occupants < 2 || occupants > MATCH_PLAYER_SEATS || typeof label !== "string") return 5;
-    return isPartyRoom(label) || /^oncyber-[a-z0-9][a-z0-9-]{0,62}-social-v1$/.test(label) ? 15 : 5;
+    if (occupants < 2 || !isGameRoom(label)) return 5;
+    return Math.max(5, Math.min(ROOM_PATCH_MAX_HZ, Math.floor(ROOM_PATCH_BUDGET / (occupants * occupants))));
 }

@@ -25,7 +25,9 @@ link.on("host", ({ self }) => {}); // one member simulates; it can change
     five packets a second) is for turn state only.
 -   The match channel and `net` exist only in a party's room. Visitors who
     are not one party (everyone at a shared experience's link) share only
-    their poses (`page.pose`, and the `peers` the page sends).
+    their poses (`page.pose`, and the `peers` the page sends), until they
+    sit at a matchmaking table together (`docs/games/matchmaking.md`),
+    which works in any game room and for one part of a game.
 -   A published game has no lobby card yet, so visitors reach it by its
     link (and from the homepage, if Oncyber's staff pick it). Someone who
     opens the link plays alone, unless the game is one shared place
@@ -170,6 +172,10 @@ then builds the same bracket without sending it.
 
 ### The match channel
 
+See [multiplayer.md](multiplayer.md) for request IDs, recovery snapshots
+and the distinction between social presence and party play. An event can
+be lost on disconnect or overflow. Always include the result in state.
+
 About thirty packets a second per member, relayed by the party's room to
 the other members (or to one, with `to`). The server enforces, per sender:
 32 packets a second with a burst of 16, and 1200 characters of JSON a
@@ -177,7 +183,7 @@ packet. What exceeds that is dropped and you are told (`match-limit`).
 
 ```js
 link.channel.state(snapshot); // newest wins: a late snapshot is dropped
-link.channel.event({ t: "hit" }); // each one arrives, in order
+link.channel.event({ t: "hit" }); // ordered, subject to the queue and room limits
 link.channel.pump(); // once per frame; sends at the channel's pace
 link.on("match", ({ from, kind, data }) => { ... });
 ```
@@ -212,7 +218,8 @@ and write it in `party.dropped`:
     nothing. Tell them their match is still on and offer their side back
     ("Rejoin your match").
 -   **A tab is hidden**: it draws no frames. Treat it as a drop: say so on
-    the channel (`channel.flush()` sends it at once) and ask to rejoin
+    the channel (`channel.flush()` sends waiting events and the newest
+    state at once) and ask to rejoin
     when shown. The game's pausing calls `away(true)` and `away(false)`
     for exactly this ([loading-and-pausing.md](loading-and-pausing.md)); the
     match is not suspended meanwhile.

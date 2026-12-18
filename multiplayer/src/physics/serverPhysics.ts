@@ -105,7 +105,9 @@ export class ServerPhysics {
     private lastTime = 0;
     private lastSent = 0;
     private steps = 0;
-    private building: Promise<unknown> | null = null;
+    // A pending request can be superseded or lose its host. Only a scene
+    // that actually starts changes the version on live snapshots.
+    private pendingScene: { sessionId: string } | null = null;
     private sceneBudget: PacketBudget;
     private slowFrames = 0;
 
@@ -142,11 +144,10 @@ export class ServerPhysics {
 
     leave(client: Client) {
         this.budgets.delete(client.sessionId);
+        if (this.pendingScene?.sessionId === client.sessionId) this.pendingScene = null;
     }
 
     dispose() {
-        // A scene still loading the engine is not built after this.
-        this.version++;
         this.stop(false);
     }
 
@@ -176,32 +177,37 @@ export class ServerPhysics {
         const copy = JSON.parse(text);
         const problems = checkScene(copy);
         if (problems.length) return this.refuse(client, problems.slice(0, 5).join("; "));
-        const version = ++this.version;
+        const request = { sessionId: client.sessionId };
+        this.pendingScene = request;
         let tumble: Tumble;
         try {
-            tumble = await (this.building = loadEngine());
+            tumble = await loadEngine();
+            if (this.pendingScene !== request || !this.seats.isHost(client.sessionId)) return;
         } catch (err) {
             console.warn("physics: the engine did not load:", (err as Error)?.message ?? err);
-            if (version === this.version) this.refuse(client, "physics on the server is unavailable");
+            if (this.pendingScene === request && this.seats.isHost(client.sessionId)) this.refuse(client, "physics on the server is unavailable");
             return;
+        } finally {
+            if (this.pendingScene === request) this.pendingScene = null;
         }
-        // A newer scene, or the room closed, while the engine loaded.
-        if (version !== this.version) return;
         // Another room may have taken the last world while the engine loaded.
         if (!this.world && liveWorlds >= physicsMaxWorlds()) return this.refuse(client, busy(physicsMaxWorlds()));
-        this.stop(false);
-        const world = createPhysicsWorld(tumble);
-        liveWorlds++;
-        this.world = world;
+        // Build before retiring the live world so a refused replacement
+        // leaves its clock, bodies and unread contacts intact.
+        let world: PhysicsWorld | null = null;
         try {
+            world = createPhysicsWorld(tumble);
             buildScene(world, copy);
         } catch (err) {
             console.warn("physics: a checked scene failed to build:", (err as Error)?.message ?? err);
-            this.stop(true);
+            world?.dispose();
             return this.refuse(client, "the scene could not be built");
         }
+        this.stop(false);
+        liveWorlds++;
+        this.world = world;
         this.scene = copy;
-        this.version = version;
+        this.version++;
         this.world.onContact((c) => {
             if (this.contacts.length < 64) this.contacts.push([c.idA ?? String(c.a), c.idB ?? String(c.b), Math.round(c.speed * 100) / 100]);
         });
@@ -210,10 +216,12 @@ export class ServerPhysics {
         this.steps = 0;
         this.slowFrames = 0;
         this.loop = this.room.clock.setInterval(() => this.frame(), 1000 / PHYSICS_RATE);
-        for (const member of this.room.clients) member.send("game-physics-state", this.sceneMessage());
+        const message = this.sceneMessage();
+        for (const member of this.room.clients) member.send("game-physics-state", message);
     }
 
     private stop(tell: boolean, why?: string) {
+        this.pendingScene = null;
         this.loop?.clear();
         this.loop = null;
         if (this.world) {
@@ -270,27 +278,26 @@ export class ServerPhysics {
         const quiet = world.awake() === 0 && this.contacts.length === 0;
         if (quiet && now - this.lastSent < PHYSICS_IDLE_MS) return;
         this.lastSent = now;
-        const message = this.stateMessage();
+        // Only a regular room broadcast consumes the contact queue. A
+        // member receiving a private catch-up between ticks must not drain it.
+        const message = { op: "state", ...this.snapshot(), contacts: this.contacts };
+        this.contacts = [];
         for (const member of this.room.clients) member.send("game-physics-state", message);
     }
 
-    private stateMessage() {
+    private snapshot() {
         const world = this.world!;
         const { tick, handles, state } = world.snapshot(world.moving());
-        const contacts = this.contacts;
-        this.contacts = [];
         return {
-            op: "state",
             version: this.version,
             tick,
             handles,
             state: Buffer.from(state.buffer, state.byteOffset, state.byteLength),
-            contacts,
         };
     }
 
     private sceneMessage() {
-        return { ...this.stateMessage(), op: "scene", scene: this.scene, contacts: [] as unknown[] };
+        return { op: "scene", ...this.snapshot(), scene: this.scene, contacts: [] as [string, string, number][] };
     }
 
     private handleOf(message: any) {

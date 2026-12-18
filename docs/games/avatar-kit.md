@@ -30,13 +30,16 @@ page.on("revealed", () => kit.arrival.enter()); // the page's `entered`: stand u
 kit.update(seconds, camera); // every frame
 ```
 
--   The host sends `page.pose(kit.pose(position, heading))` through
-    `bridge.pose` in the starter. The experience sends positions at 10 Hz
-    and motion changes immediately. `page.on("peers")` brings the others.
-    The page forwards room patches immediately and keeps a quiet-room
-    heartbeat for voice and membership. The kit buffers 145 ms and can
-    carry a walking or running stride up to 80 ms (at most 36 cm) across
-    a late packet. Jumps, seats and emotes use the reported positions.
+-   Both starters use `createPoseSender`. Call it each frame. It sends changed
+    poses up to 20 times per second, action changes immediately and a quiet
+    refresh once a second. The page coalesces repeats and resends on rejoin.
+    The room chooses the patch rate: up to 30 a second with a few
+    visitors, 5 in a crowd. The kit buffers strides for about one update
+    interval, from 60 ms in a fast room to 145 ms in a slow one, uses
+    optional room timestamps and coasts up to 45 cm on a confirmed walk or
+    run. Jumps, seats and emotes use reported positions.
+    Use `peerFacing: "pose"` when walking sideways or backwards is intentional.
+    See [multiplayer.md](multiplayer.md) for heading and timing examples.
 -   `oncyber dev` and the check have no account, so they draw stand-ins,
     not real avatars. Real ones show on the published game's page
     (`<site>/games/<id>`, or a live draft there).
@@ -193,7 +196,7 @@ with `dedupe: ["three", "@pixiv/three-vrm"]` so the game and the kit share
 one copy of each (a game made with `oncyber new`: nothing to alias).
 
 ```js
-import { createAvatarKit, arrivalFraming, loadVRM } from "@oncyber/avatar-kit";
+import { createAvatarKit, createPoseSender, arrivalFraming, loadVRM } from "@oncyber/avatar-kit";
 import { createKTX2Loader } from "@oncyber/kit-models";
 
 const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
@@ -217,12 +220,15 @@ function enter(continuity) {
 }
 page.on("revealed", () => kit.arrival.enter()); // the page's `entered`: stand up
 
-// Every frame, before rendering
-kit.self.motion = { speed }; // or { air: true }, { wave: true }
-kit.update(seconds, camera);
+const sendPose = createPoseSender((pose) => page.pose(pose));
 
-kit.emote("HIPHOP"); // a lobby emote; kit.emote("") ends it
-page.pose(kit.pose(position, heading)); // from the host, each frame: others see you move
+// Every frame after movement, before rendering
+function updateAvatar(seconds, position, heading, motion) {
+    if (motion.emote) kit.emote(motion.emote);
+    else kit.self.motion = motion; // e.g. { speed }, { air: true } or { wave: true }
+    sendPose(kit.pose(position, heading));
+    kit.update(seconds, camera);
+}
 inspect: () => ({ ...kit.inspect() /* , the game's own facts */ });
 ```
 

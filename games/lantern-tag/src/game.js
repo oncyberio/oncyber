@@ -7,7 +7,11 @@
 // never touches the page itself.
 import * as THREE from "three";
 import { createKTX2Loader } from "@oncyber/kit-models";
-import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
+import {
+    createAvatarKit,
+    createPoseSender,
+    loadVRM,
+} from "@oncyber/avatar-kit";
 import {
     CAMERA,
     GAMEPAD,
@@ -107,6 +111,7 @@ export default function createGame(context) {
         { scale: HEIGHT / 1.8, constrain: keepInYard }
     );
     const jump = createJumpInput();
+    const sendPose = createPoseSender((pose) => bridge.pose?.(pose));
     const state = {
         screen: "boot",
         came: "direct",
@@ -117,7 +122,6 @@ export default function createGame(context) {
         autopilot: false,
         inputPaused: false,
         clock: 0,
-        poseAt: 0,
         lastSecond: -1,
     };
     const leaving = { active: false, t: 0, done: null, marked: false };
@@ -661,14 +665,7 @@ export default function createGame(context) {
         const round = state.screen === "match" ? match.round : null;
         world.update(seconds, round?.lit ?? null, round?.elapsed ?? 0);
 
-        // Tell the room where the visitor stands, ten times a second.
-        const at = performance.now();
-        if (bridge.pose && at - state.poseAt > 100) {
-            state.poseAt = at;
-            bridge.pose(
-                kit.pose({ x: pose.x, y: pose.y, z: pose.z }, pose.rotation)
-            );
-        }
+        sendPose(kit.pose(pose, pose.rotation));
         render();
     }
 

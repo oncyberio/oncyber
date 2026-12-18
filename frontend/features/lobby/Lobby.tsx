@@ -61,6 +61,13 @@ import LobbyGroupNotices from "./LobbyGroupNotices";
 import LobbyVoiceRequests from "./LobbyVoiceRequests";
 import { useLobbySocialHandoff } from "@features/games/social/lobbySocialHandoff";
 import LobbySummonNotice from "./LobbySummonNotice";
+import TravelAllNotice, {
+    useTravelAll,
+} from "@features/social/TravelAllNotice";
+import {
+    TRAVEL_ALL_LEAD_MS,
+    travelDestinationOf,
+} from "@features/social/travelAll";
 import useLobbyGroupJourney from "./useLobbyGroupJourney";
 import { conversationStyles } from "./conversationStyles";
 import LobbyDockIcon from "./LobbyDockIcon";
@@ -685,6 +692,29 @@ export default function Lobby({
             journey.go(destination, options);
         }
     };
+    // An admin is taking everyone in the lobby to a world: count down, then
+    // go, each on their own trip (a party is not asked a second time).
+    const travelAll = useTravelAll((destination) => {
+        setExploreOpen(false);
+        journey.go({
+            id: destination.id || destination.href,
+            title: destination.title,
+            href: destination.href,
+        });
+    });
+    useEffect(() => {
+        if (!social.travelAll) return;
+        travelAll.offer(social.travelAll);
+        social.dismissTravelAll();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [social.travelAll]);
+    const takeEveryone = (destination: LobbyDestination) => {
+        setExploreOpen(false);
+        const everyone = travelDestinationOf(destination);
+        if (!everyone || !social.sendTravelAll(everyone)) return;
+        // The admin goes along, once the lobby has the message.
+        setTimeout(() => journey.go(destination), TRAVEL_ALL_LEAD_MS);
+    };
     // The party a trip chosen inside a world is proposed to: the one in the
     // chat, or the only one there is.
     const travelParty =
@@ -853,6 +883,11 @@ export default function Lobby({
         setFlashOpen(false);
         setPeopleOpen(false);
     }, []);
+    // Explore, opened by an admin to choose where everyone goes.
+    const [exploreForEveryone, setExploreForEveryone] = useState(false);
+    useEffect(() => {
+        if (!exploreOpen) setExploreForEveryone(false);
+    }, [exploreOpen]);
     const closeExplore = useCallback(() => {
         restoreExploreFocus.current = true;
         setExploreOpen(false);
@@ -1662,8 +1697,17 @@ export default function Lobby({
                                 partyTrips={groups.flatMap((group) =>
                                     group.travel ? [group.travel.id] : []
                                 )}
+                                heading={
+                                    exploreForEveryone
+                                        ? "Take everyone to another world"
+                                        : undefined
+                                }
                                 onClose={closeExplore}
-                                onSelect={openPortal}
+                                onSelect={
+                                    exploreForEveryone
+                                        ? takeEveryone
+                                        : openPortal
+                                }
                             />
                         )}
                     </div>
@@ -1786,6 +1830,14 @@ export default function Lobby({
                         onSummonAll={
                             social.protocol === "v2"
                                 ? social.summonAll
+                                : undefined
+                        }
+                        onTravelAll={
+                            social.protocol === "v2" && social.stage?.role
+                                ? () => {
+                                      openExplore();
+                                      setExploreForEveryone(true);
+                                  }
                                 : undefined
                         }
                     >
@@ -2020,6 +2072,13 @@ export default function Lobby({
                                 summon={social.summon}
                                 onGo={(id) => social.teleportTo(id, true)}
                                 onStay={social.dismissSummon}
+                            />
+                            <TravelAllNotice
+                                inline
+                                travel={travelAll.travel}
+                                left={travelAll.left}
+                                onGo={travelAll.go}
+                                onStay={travelAll.stay}
                             />
                             <LobbyVoiceRequests
                                 stage={social.stage}

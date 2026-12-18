@@ -135,6 +135,15 @@ const GAMES_BRANCHES = [
     "claude/project-thread-e57q1r",
 ];
 
+// Branches whose previews use the Paris arena instead of the fallback.
+const ARENA_PREVIEW_BRANCHES = [
+    ...GAMES_BRANCHES,
+    "dev",
+    "dev-commerce",
+    // The multiplayer lag work; remove when the branch merges.
+    "claude/project-thread-w2jhut",
+];
+
 /** @type {import('next').NextConfig} */
 // The world host must be another site, not another name under this one.
 const worldOrigin =
@@ -156,6 +165,8 @@ const nextConfig = {
         // Which Vercel deployment this is, for the code that reads it
         // (dev frames and live drafts run on previews only), whether or not
         // the project exposes Vercel's own variables to the build.
+        NEXT_PUBLIC_GAME_HEALTH_BUILD:
+            process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || "",
         NEXT_PUBLIC_VERCEL_ENV:
             process.env.NEXT_PUBLIC_VERCEL_ENV || process.env.VERCEL_ENV || "",
         // Set in the environment, these are as set. A preview of the trial
@@ -180,14 +191,16 @@ const nextConfig = {
                 : process.env.NODE_ENV === "development"
                 ? process.env.NEXT_PUBLIC_GAME_COMMERCE || ""
                 : "",
-        // A games-dev preview plays on a server running games-dev's own
-        // multiplayer code (party match channel, server physics), not the
-        // production arena: Fly app oncyber-arena-games.
+        // A games preview plays on the arena in Paris (Fly app
+        // oncyber-arena), which runs this branch's multiplayer code (party
+        // match channel, server physics, fast patches for small game
+        // rooms) and holds the voice relay keys. Without this a preview
+        // falls back to the old arena VM in Iowa.
         NEXT_PUBLIC_ARENA_URL:
             process.env.NEXT_PUBLIC_ARENA_URL ||
             (process.env.VERCEL_ENV === "preview" &&
-            GAMES_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
-                ? "https://oncyber-arena-games.fly.dev"
+            ARENA_PREVIEW_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
+                ? "https://oncyber-arena.fly.dev"
                 : ""),
         // Café Terrace leads the staff picks on previews; production
         // only once NEXT_PUBLIC_FEATURED_WORLDS=1 is set there.

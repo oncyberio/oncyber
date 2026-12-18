@@ -340,3 +340,161 @@ describe("voice after a room socket interruption", () => {
         await replaced.game.close();
     });
 });
+
+describe("moderator commands", () => {
+    const command = (type: string, data: object) => ({
+        type: "RTM_COMMAND",
+        command: { type, data },
+    });
+    async function joined(players: Record<string, object>, proof?: string) {
+        const handlers = new Map<string, (message: any) => void>();
+        const room = {
+            ...fakeRoom(players),
+            id: "room",
+            onMessage: jest.fn((type: string, handler: any) =>
+                handlers.set(type, handler)
+            ),
+            onLeave: jest.fn(),
+            leave: jest.fn(),
+        };
+        const seat = jest
+            .spyOn(seats, "requestSeat")
+            .mockResolvedValue({ reservation: {} });
+        jest.spyOn(seats, "takeSeat").mockResolvedValue(room as any);
+        const onChange = jest.fn();
+        const game = new GameRoom(
+            { userId: "u", name: "Me", pfp: "", avatarUrl: "", proof },
+            onChange,
+            "oncyber-test-social-v1"
+        );
+        const voice = {
+            listen: jest.fn(),
+            close: jest.fn(),
+            toggle: jest.fn(),
+            talking: { talking: () => false },
+            updateVolumes: jest.fn(),
+        };
+        jest.spyOn(game as any, "voiceIn").mockReturnValue(voice);
+        await game.connect();
+        game.samplePeers();
+        return { game, room, seat, onChange, voice, handlers };
+    }
+    // Leaving a room waits on a timer at most; none is left running here.
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => {
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+
+    it("joins with the proof under its own name, never as the token", async () => {
+        const { seat, game } = await joined({}, "session-token");
+        expect(seat.mock.calls[0][0]).toMatchObject({
+            token: "",
+            proof: "session-token",
+        });
+        await game.close();
+        const guest = await joined({});
+        expect(guest.seat.mock.calls[1][0]).not.toHaveProperty("proof");
+        await guest.game.close();
+    });
+
+    it("leaves for good when a moderator removes this visitor, and ignores anyone else", async () => {
+        const { game, room, handlers, onChange } = await joined({
+            me: {},
+            mod: { isAdmin: true },
+            visitor: {},
+        });
+        const kick = command("KICK_COMMAND", { sessionId: "me" });
+        handlers.get("chat-channel")({ from: "visitor", data: kick });
+        handlers.get("chat-channel")({
+            from: "mod",
+            data: command("KICK_COMMAND", { sessionId: "visitor" }),
+        });
+        expect(game.state.removed).toBe(false);
+        expect(room.leave).not.toHaveBeenCalled();
+        handlers.get("chat-channel")({ from: "mod", data: kick });
+        expect(onChange).toHaveBeenLastCalledWith(
+            expect.objectContaining({ removed: true, status: "error" })
+        );
+        expect(room.leave).toHaveBeenCalledWith(true);
+    });
+
+    it("turns the microphone off when a moderator mutes this visitor", async () => {
+        const { game, handlers, voice } = await joined({
+            me: {},
+            mod: { isAdmin: true },
+        });
+        (game as any).update({ voiceState: "live" });
+        const mute = JSON.stringify(
+            command("ADMIN_SET_USER_VOICE_STATE", {
+                sessionId: "me",
+                action: "MUTE_MIC",
+            })
+        );
+        handlers.get("chat-peer")({ from: "mod", to: "other", data: mute });
+        expect(voice.toggle).not.toHaveBeenCalled();
+        handlers.get("chat-peer")({ from: "mod", to: "me", data: mute });
+        expect(voice.toggle).toHaveBeenCalledTimes(1);
+        await game.close();
+    });
+
+    it("passes a moderator's other commands on, and lets only a moderator send", async () => {
+        const { game, room, handlers, onChange } = await joined({
+            me: {},
+            mod: { isAdmin: true },
+            visitor: {},
+        });
+        const heard = jest.fn();
+        game.onCommand = heard;
+        const travel = command("TRAVEL_ALL_COMMAND", {
+            destination: { href: "/lobby", title: "Lobby" },
+        });
+        handlers.get("chat-channel")({ from: "visitor", data: travel });
+        expect(heard).not.toHaveBeenCalled();
+        handlers.get("chat-channel")({ from: "mod", data: travel });
+        expect(heard).toHaveBeenCalledWith("mod", travel.command);
+        expect(onChange).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                moderator: false,
+                contacts: [
+                    expect.objectContaining({ id: "mod", mod: true }),
+                    expect.not.objectContaining({ mod: true }),
+                ],
+            })
+        );
+        room.send.mockClear();
+        expect(game.remove("visitor")).toBe(false);
+        expect(game.mute("visitor")).toBe(false);
+        expect(game.broadcast(travel)).toBe(false);
+        expect(room.send).not.toHaveBeenCalled();
+        await game.close();
+
+        const mine = await joined({
+            me: { isAdmin: true },
+            mod: { isAdmin: true },
+            visitor: {},
+        });
+        expect(mine.game.state.moderator).toBe(true);
+        mine.room.send.mockClear();
+        expect(mine.game.remove("mod")).toBe(false);
+        expect(mine.game.remove("visitor")).toBe(true);
+        expect(mine.room.send).toHaveBeenCalledWith(
+            "chat-channel",
+            command("KICK_COMMAND", { sessionId: "visitor" })
+        );
+        expect(mine.game.mute("visitor")).toBe(true);
+        expect(mine.room.send).toHaveBeenLastCalledWith("chat-peer", {
+            to: "visitor",
+            data: command("ADMIN_SET_USER_VOICE_STATE", {
+                sessionId: "visitor",
+                action: "MUTE_MIC",
+            }),
+        });
+        // Their own echo of a broadcast is not news to them.
+        mine.game.onCommand = heard;
+        heard.mockClear();
+        mine.handlers.get("chat-channel")({ from: "me", data: travel });
+        expect(heard).not.toHaveBeenCalled();
+        await mine.game.close();
+    });
+});

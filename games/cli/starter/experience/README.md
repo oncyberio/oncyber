@@ -31,6 +31,10 @@ helper for each thing; its section "An experience, not a game" is this
 starter), then `npx oncyber docs models` (your own .glb files),
 `npx oncyber docs interface` and `npx oncyber docs good-game`.
 
+For multiplayer changes, read `npx oncyber docs multiplayer`. Keep the
+starter's pose sender. Test with two independent visits before claiming
+that a shared action works. The party check simulates membership.
+
 ## Exploring
 
 Walk with WASD or the left stick and drag or use the right stick to look.
