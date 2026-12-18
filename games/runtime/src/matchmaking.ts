@@ -154,6 +154,10 @@ function readPlayers(value: unknown): MatchPlayer[] {
     return out.sort((a, b) => a.order - b.order);
 }
 
+/** How soon an unanswered first question is asked again, and the slowest. */
+const SYNC_RETRY_MS = 1000;
+const SYNC_RETRY_MAX_MS = 4000;
+
 const IDLE: MatchmakerState = {
     phase: "idle",
     online: false,
@@ -326,6 +330,11 @@ export function createMatchmaker(
     // table left behind is not this player's, and a new join waits.
     let leaving = false;
     let rejoin = false;
+    // Until the room answers once, the first question is asked again: a
+    // page still loading may not have been listening for it.
+    let answered = false;
+    let syncAt = now();
+    let syncEvery = SYNC_RETRY_MS;
 
     function set(next: MatchmakerState) {
         const previous = state;
@@ -348,6 +357,7 @@ export function createMatchmaker(
         if (kind !== "table") return;
         const message = data.state;
         if (!message || text(message.activity, 32) !== asked.activity) return;
+        answered = true;
         const time = now();
         if (message.offline === true) {
             const was = state;
@@ -507,6 +517,8 @@ export function createMatchmaker(
             askedAt = null;
             rejoin = false;
             if (leaving || (state.phase === "idle" && !asking)) return;
+            // Last words reach the table before the seat is given up.
+            if (state.phase === "playing") channel.flush();
             leaving = true;
             set({
                 ...IDLE,
@@ -523,13 +535,24 @@ export function createMatchmaker(
         },
         /** The host ends the match for everyone with a small result. */
         end(result?: unknown) {
-            if (state.phase === "playing" && state.isHost)
-                transport.send("table", { op: "end", result });
+            if (state.phase !== "playing" || !state.isHost) return;
+            // What the host said this frame goes out first: the room
+            // carries nothing for a table that has ended.
+            channel.flush();
+            transport.send("table", { op: "end", result });
         },
         /** Call once per frame: paces the channel and keeps time. */
         update() {
             transport.tick?.();
             if (state.phase !== "idle") channel.pump();
+            if (!answered && now() - syncAt >= syncEvery) {
+                syncAt = now();
+                syncEvery = Math.min(syncEvery * 2, SYNC_RETRY_MAX_MS);
+                transport.send("table", {
+                    op: "sync",
+                    activity: asked.activity,
+                });
+            }
             // A page or room that never answers: play on alone.
             if (askedAt !== null && now() - askedAt > patience) {
                 askedAt = null;
@@ -543,6 +566,7 @@ export function createMatchmaker(
             }
         },
         dispose() {
+            if (state.phase === "playing") channel.flush();
             if (state.phase !== "idle")
                 transport.send("table", { op: "leave" });
             stop();

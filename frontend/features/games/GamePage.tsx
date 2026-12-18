@@ -75,7 +75,7 @@ import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
-import { TablesBridge } from "./room/gameTables";
+import { TablesBridge, tableActivity } from "./room/gameTables";
 import { useGameResults } from "./results/useGameResults";
 import { releaseAssetResponder } from "./loading/releaseAssets";
 import { watchGameStartup } from "./loading/watchGameStartup";
@@ -700,6 +700,22 @@ export default function GamePage({
         [GAME, accountId, gameFrame?.src, branchRoom]
     );
 
+    // A game can ask about its tables before the room below exists (it
+    // loads ahead of the visitor's identity): what it asked about is kept
+    // from the start, and the room answers it on connecting.
+    const askedTables = useRef(new Set<string>());
+    useEffect(() => {
+        const asked = askedTables.current;
+        asked.clear();
+        const receive = (event: MessageEvent) => {
+            if (!fromGame(event) || kindOf(event) !== "table") return;
+            const activity = tableActivity(event.data);
+            if (activity !== null && asked.size < 16) asked.add(activity);
+        };
+        window.addEventListener("message", receive);
+        return () => window.removeEventListener("message", receive);
+    }, [GAME]);
+
     // One shared room per visit, joined with the identity the game shows.
     useEffect(() => {
         if (!identity || !roomLabel) return;
@@ -767,6 +783,7 @@ export default function GamePage({
         const tables = new TablesBridge((kind, data) =>
             postGame.current(kind, data)
         );
+        tables.watch(askedTables.current);
         gameRoom.onRoom = (joined) => {
             match?.attach(joined);
             tables.attach(joined);
