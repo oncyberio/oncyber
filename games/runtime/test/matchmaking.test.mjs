@@ -563,11 +563,33 @@ test("an answer for another activity is no answer", () => {
     time = 1000;
     maker.update();
     assert.deepEqual(sent, ["sync", "sync"]);
-    // "No room yet" is an answer: the page asks the room itself later.
+    // "No room yet" is the page's answer, not the room's: the asking
+    // goes on, slowly, until the room itself has spoken.
     hear("table", { state: { activity: "boats", offline: true } });
-    time = 9000;
+    time = 3000;
     maker.update();
     assert.deepEqual(sent, ["sync", "sync"]);
+    time = 5000;
+    maker.update();
+    assert.deepEqual(sent, ["sync", "sync", "sync"]);
+    hear("table", { state: { activity: "boats", phase: "idle" } });
+    assert.equal(maker.state.online, true);
+    time = 60_000;
+    maker.update();
+    assert.equal(sent.length, 3);
+    // The room drops: the page says so, and the asking starts again, so
+    // a lost answer after the reconnect cannot leave the game offline.
+    hear("table", { state: { activity: "boats", offline: true } });
+    assert.equal(maker.state.online, false);
+    time = 64_000;
+    maker.update();
+    assert.equal(sent.length, 4);
+    time = 66_000;
+    maker.update();
+    assert.equal(sent.length, 4);
+    time = 68_000;
+    maker.update();
+    assert.equal(sent.length, 5);
 });
 
 test("a page that never answers: the game goes on alone", () => {
