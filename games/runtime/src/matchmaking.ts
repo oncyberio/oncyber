@@ -357,8 +357,17 @@ export function createMatchmaker(
         if (kind !== "table") return;
         const message = data.state;
         if (!message || text(message.activity, 32) !== asked.activity) return;
-        answered = true;
         const time = now();
+        // "No room yet" answers for the page, not for the room: keep
+        // asking, slowly, until the room itself says where things stand.
+        // The page asks again too when the room connects, but the room
+        // drops requests past its rate, and nothing else would retry.
+        if (message.offline !== true) answered = true;
+        else if (answered || syncEvery < SYNC_RETRY_MAX_MS) {
+            answered = false;
+            syncAt = time;
+            syncEvery = SYNC_RETRY_MAX_MS;
+        }
         if (message.offline === true) {
             const was = state;
             set({ ...IDLE, min: asked.min, max: asked.max });
