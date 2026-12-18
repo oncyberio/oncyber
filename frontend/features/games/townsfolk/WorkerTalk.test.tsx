@@ -216,3 +216,89 @@ test("the entire in-world pill opens chat, even with dictation available", () =>
         delete (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
     }
 });
+
+test("Pip speaks a tour stop through the shared bubble, one line at a time", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const post = jest.fn();
+    function Page() {
+        return useWorkerTalk({
+            active: true,
+            blocked: false,
+            conversation: {
+                sessionId: "me",
+                status: "connected",
+                players: [],
+                messages: [],
+                sendMessage: jest.fn(),
+            },
+            showChat: jest.fn(),
+            speaking: jest.fn(),
+            roomMic: false,
+            chatOpen: false,
+            fromGame: (e) => e.source === window,
+            post,
+        }).node;
+    }
+    function offer(activity?: string, cast = "luna-pip") {
+        act(() => {
+            window.dispatchEvent(
+                new MessageEvent("message", {
+                    source: window,
+                    data: {
+                        type: "oncyber:game:character-near",
+                        cast,
+                        x: 0.5,
+                        y: 0.25,
+                        inWorldTag: true,
+                        activity,
+                    },
+                })
+            );
+        });
+    }
+    const cues = () =>
+        post.mock.calls
+            .filter(([kind]) => kind === "character-cue")
+            .map(([, cue]) => [cue.phase, cue.beat, cue.bubble]);
+    const speech = () => container.querySelector("[data-worker-speech]");
+    jest.useFakeTimers();
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+        act(() => root.render(<Page />));
+        offer();
+        expect(speech()).toBeNull();
+        // He arrives at the swing boats: the first line, and a beat.
+        offer("tour-boats");
+        expect(speech()?.getAttribute("data-worker-speech")).toBe("luna-pip");
+        expect(cues().at(-1)).toEqual(["speaking", true, true]);
+        const spoken = cues().length;
+        // The game keeps offering the same stop: nothing starts again.
+        offer("tour-boats");
+        expect(cues()).toHaveLength(spoken);
+        // The second line gets its own beat, then he is quiet again.
+        act(() => jest.advanceTimersByTime(6000));
+        expect(cues()).toHaveLength(spoken + 1);
+        expect(cues().at(-1)).toEqual(["speaking", true, true]);
+        act(() => jest.advanceTimersByTime(6000));
+        expect(cues().at(-1)).toEqual(["idle", false, false]);
+        expect(speech()).toBeNull();
+        // Walking on mid-line cuts it short; the next stop starts fresh.
+        offer("tour-tree");
+        expect(speech()).not.toBeNull();
+        offer("");
+        expect(speech()).toBeNull();
+        expect(cues().at(-1)).toEqual(["idle", false, false]);
+        offer("tour-haring");
+        expect(cues().at(-1)).toEqual(["speaking", true, true]);
+        // Another member of staff at a tour cue says nothing.
+        offer("tour-boats", "luna-gate");
+        expect(speech()).toBeNull();
+    } finally {
+        act(() => root.unmount());
+        container.remove();
+        jest.useRealTimers();
+        delete (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+    }
+});

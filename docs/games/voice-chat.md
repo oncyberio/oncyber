@@ -204,6 +204,14 @@ with the same name can have the same heading. If you're unsure who will
 receive your message, reopen the chat from the worker's own label before
 sending. Replies use the lobby's speech bubbles and the worker's portrait.
 
+Pip, the park's guide, speaks his tour the same way. The game offers him
+with an `activity` of the stop he is standing at (`tour-arch`,
+`tour-boats`, ...), and the page shows that stop's lines one bubble at a
+time (`townsfolk/parkTour.ts`). The game gets `character-cue` back:
+`speaking` with a `beat` as each line appears, then `idle` when the last
+has gone. The game sends no text. A line for a character is never drawn by
+the game itself: text above anyone's head is this one bubble.
+
 In **Global**, a recognized greeting can open a private conversation with
 the worker you're facing. **Everyone in the room may see your message**
 if you look away, another visitor shares the worker's name, or the page

@@ -19,6 +19,7 @@ import { guideAnswer, repeats } from "./guide";
 import { localReply } from "./localReply";
 import { listenOnce, recognizer, sayLine } from "./speech";
 import { WorkerSpeech, phrases, type Answer } from "./WorkerSpeech";
+import { tourLines } from "./parkTour";
 
 type Phase = "idle" | "listening" | "thinking" | "speaking";
 type Host = {
@@ -64,6 +65,9 @@ export function useWorkerTalk(props: Host) {
     const focused = useRef(false);
     const [facing, setFacing] = useState(false);
     const activity = useRef("");
+    // The tour stop the guide last spoke at, so a repeated offer of the
+    // same stop does not start the lines again.
+    const toured = useRef("");
     const cancel = useRef<() => void>();
     const hide = useRef<ReturnType<typeof setTimeout>>();
     const [recording, setRecording] = useState(false);
@@ -114,9 +118,37 @@ export function useWorkerTalk(props: Host) {
     }
     function leave() {
         stop();
+        toured.current = "";
         current.current = undefined;
         setWorker(undefined);
         setRequest(undefined);
+    }
+    // The guide's lines at a tour stop: one bubble each, a beat to the
+    // game as each appears, and idle again once the last has gone.
+    function guide(person: Worker, lines: readonly string[]) {
+        if (
+            host.current.blocked ||
+            document.hidden ||
+            mode.current === "thinking" ||
+            mode.current === "listening"
+        )
+            return false;
+        stop();
+        const id = generation.current;
+        setAnswer({ person, text: lines.join(" "), lines, at: Date.now() });
+        acting("speaking", true, true);
+        const beats = lines.slice(1).map((_, page) =>
+            setTimeout(() => {
+                if (id === generation.current) acting("speaking", true);
+            }, (page + 1) * SPEECH_SHOW_MS)
+        );
+        cancel.current = () => beats.forEach(clearTimeout);
+        hide.current = setTimeout(() => {
+            if (id !== generation.current) return;
+            setAnswer(undefined);
+            acting("idle", false, false);
+        }, lines.length * SPEECH_SHOW_MS);
+        return true;
     }
     function open(person: Worker) {
         if (host.current.blocked || document.hidden) return;
@@ -183,6 +215,17 @@ export function useWorkerTalk(props: Host) {
                     : 5.5,
             };
             place();
+            const lines = tourLines(person.cast, cue);
+            const stopAt = lines ? (cue as string) : "";
+            if (stopAt !== toured.current) {
+                const was = toured.current;
+                toured.current = stopAt;
+                if (lines) {
+                    // Mid-conversation the tour waits its turn: the game
+                    // carries on when no cue comes back.
+                    if (!guide(person, lines)) toured.current = "";
+                } else if (was) stop();
+            }
             if (open === true) type();
         };
         const background = () => {
