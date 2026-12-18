@@ -67,6 +67,26 @@ test("state keeps only the newest value; events all go, in order, ahead of state
     );
 });
 
+test("flush sends the waiting events and the newest state at once", () => {
+    const { c, sent } = channel();
+    c.state({ score: 1 });
+    c.state({ score: 2 });
+    c.event("hit");
+    c.event("point");
+    assert.equal(c.flush(), 3);
+    assert.deepEqual(
+        sent.map((s) => s.packet.slice(1)),
+        [
+            [1, "hit"],
+            [1, "point"],
+            [0, { score: 2 }],
+        ]
+    );
+    // Nothing is left for the next frame to send twice.
+    assert.equal(c.flush(), 0);
+    assert.equal(c.pump(), 0);
+});
+
 test("a packet over the size limit is never sent", () => {
     const { c, sent } = channel();
     c.state("x".repeat(MATCH_MAX_BYTES));

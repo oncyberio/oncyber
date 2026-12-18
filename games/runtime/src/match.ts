@@ -123,15 +123,22 @@ export function createMatchChannel(options: MatchChannelOptions) {
             return sent;
         },
         /**
-         * Send up to four waiting events now, ahead of the pace: for the
-         * last words before a tab is hidden or a game leaves, when no
-         * later frame will come to pump them.
+         * Send up to four waiting events and the newest state now, ahead
+         * of the pace: for the last words before a tab is hidden, a game
+         * leaves or a match ends, when no later frame will come to pump
+         * them.
          */
         flush() {
             let sent = 0;
             while (events.length && sent < 4) {
                 const event = events.shift()!;
                 send(1, event.data, event.to);
+                nextAt = Math.max(nextAt, now()) + interval;
+                sent++;
+            }
+            if (pending) {
+                send(0, pending.data);
+                pending = null;
                 nextAt = Math.max(nextAt, now()) + interval;
                 sent++;
             }

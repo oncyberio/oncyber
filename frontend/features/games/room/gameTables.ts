@@ -30,6 +30,15 @@ const TABLE_OPS = ["join", "leave", "start", "end", "sync"];
 const ACTIVITY = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const RESULT_BYTES = 1000;
 
+/**
+ * The activity a `table` message from the frame asks about, or null. The
+ * page keeps these from the moment the frame can speak (GamePage.tsx).
+ */
+export function tableActivity(message: unknown): string | null {
+    const activity = readTableRequest(message)?.activity;
+    return typeof activity === "string" ? activity : null;
+}
+
 /** A `table` message from the frame as the room takes it, or null. */
 export function readTableRequest(message: any): Record<string, unknown> | null {
     const op = message?.op;
@@ -122,6 +131,20 @@ export class TablesBridge {
         // (a seat held through a drop comes back with it).
         for (const activity of this.watched)
             this.forward({ op: "sync", activity });
+    }
+
+    /**
+     * What the game asked about before this bridge was there to hear it
+     * (a game can load ahead of its room): the room is asked where each
+     * stands as soon as it connects, so that first question is answered.
+     */
+    watch(activities: Iterable<string>) {
+        for (const activity of activities) {
+            if (this.watched.size >= WATCHED_MAX) return;
+            if (this.watched.has(activity)) continue;
+            this.watched.add(activity);
+            if (this.room) this.forward({ op: "sync", activity });
+        }
     }
 
     /** A `table` message from the game's frame. True when it was sent on. */
