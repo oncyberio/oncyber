@@ -12,8 +12,11 @@ export const TOUR_GUIDE = "luna-pip";
 
 const stops: Record<string, readonly string[]> = {
     "tour-arch": [
-        "This park was put together by André Heller in Hamburg in 1987.",
-        "More than thirty artists made its rides, pavilions and signs.",
+        "Hey, I'm Pip, and I'll be your tour guide today.",
+        "So, André Heller. In 1987 he talked the great artists of his day into building a fairground in Hamburg.",
+        "It lasted one summer. Then it was packed into 44 shipping containers and forgotten for 35 years.",
+        "Drake's company bought the collection and showed it in Los Angeles and New York. But nobody got to ride the rides again.",
+        "Until today.",
         "This arch, for example, is by Sonia Delaunay. Look up at her circles.",
         "We have added things of our own: mini games, and rides that do more.",
         "I will point out what is new as we go.",
