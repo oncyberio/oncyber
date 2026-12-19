@@ -1,8 +1,13 @@
 /**
- * The "Mute Sound [M]" label: shown the first time a visitor hears sound in
- * a place (a video or audio artwork in range, a game that starts playing),
- * once per place in this browser, so people learn the key where it helps.
+ * The sound label: shown the first time a visitor hears sound in a place
+ * (a video or audio artwork in range, a game that starts playing), once
+ * per place in this browser, so people learn the M key where it helps.
  * Pressing M shows the new state for a moment ("Sound off" / "Sound on").
+ *
+ * This file only says when and what. Where the dock has a sound button,
+ * the label is that button's own tooltip, opened by itself
+ * (features/content-host/ExperienceShell.tsx); where it has none, it is
+ * the small "Mute Sound [M]" label above the dock (./SoundHint.tsx).
  */
 import { soundStore } from "@features/games/contract/gameAudio";
 
@@ -81,6 +86,15 @@ export function flashSoundState(muted: boolean) {
 
 export function soundHintState() {
     return state;
+}
+
+/** What a press of M just did, in words; null for the first-time label. */
+export function soundStateWords(state: SoundHintState) {
+    return state?.kind === "state"
+        ? state.muted
+            ? "Sound off"
+            : "Sound on"
+        : null;
 }
 
 export function subscribeSoundHint(watch: () => void) {

@@ -104,6 +104,7 @@ import { useGameLoading } from "./loading/GameLoadingCover";
 import { gamePauseHeld, useGamePause } from "./contract/gamePause";
 import { useGameAudio } from "./interface/GameSound";
 import { soundStore } from "./contract/gameAudio";
+import { MUTE_SOUND_KEY } from "@features/sound/soundKey";
 import { MOTION_OFFER, useGameMotion } from "./motion/useGameMotion";
 import { attachSavedData, signedInAccount } from "./saved/savedDataBridge";
 import { createRemoteSavedStore } from "./saved/savedDataRemote";
@@ -1127,6 +1128,9 @@ export default function GamePage({
             label: muted ? "Turn sound on" : "Turn sound off",
             icon: muted ? "volume-x" : "volume-2",
             active: !muted,
+            // M: its label names the key, and opens by itself to say what
+            // a press did (ExperienceShell).
+            reservedKey: MUTE_SOUND_KEY,
             onClick: () => {
                 soundStore().set({ muted: !muted });
                 backToGame();

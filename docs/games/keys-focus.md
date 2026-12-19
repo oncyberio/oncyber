@@ -45,8 +45,9 @@ declared bindings.
 
 M is Oncyber's sound key everywhere: in galleries, in the lobby and in
 every game, so a visitor learns it once. The first time a visitor hears a
-game, the page shows "Mute Sound" with the M key, once per place
-([sound.md](sound.md)). A game that had a map or anything else on M moves
+game, the page opens its sound button's own label, which names the M key,
+once per place ([sound.md](sound.md)); pressing M opens it again for a
+moment to say "Sound off" or "Sound on". A game that had a map or anything else on M moves
 it to another key.
 
 The table lives in `games/runtime/src/keys.ts` (`RESERVED_KEYS`,

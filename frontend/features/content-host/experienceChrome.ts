@@ -26,6 +26,19 @@ export const nativeChatBottom =
 export const aboveDockBottom =
     "max(82px, calc(env(safe-area-inset-bottom) + 74px))";
 
+/** How far a dock button's label (its tooltip) stands above the button. */
+export const dockLabelGap = 12;
+/**
+ * A dock label that is open by itself (the sound button's, the first time
+ * a place is heard and when M is pressed) reaches above the line where
+ * panels, notices and pointer prompts sit. What sits on that line steps up
+ * by this much, to stand on top of the label with 8 px between: the dock's
+ * 20 px inset, its button, the gap and the label's 28 px (a 16 px line,
+ * 5 px of padding and a 1 px border on each side), less the 82 px line.
+ */
+export const dockLabelRise =
+    20 + lobby.control.size + dockLabelGap + (16 + 2 * 5 + 2 * 1) - 82 + 8;
+
 /**
  * A dock button on a phone held upright: six share the width between the
  * gutters, each up to the phone size.

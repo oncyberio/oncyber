@@ -841,12 +841,17 @@ The active dock icon becomes a close cross; only one panel is open at a time.
 Animations use a four-column vertical tap grid on phones, with Stop in the footer;
 keyboard assignment and the horizontal shortcut rail stay on desktop.
 
-A short label about a dock control sits centred right above the dock, on the
-line where the dock's panels and notices sit: the sound label ("Mute Sound",
-"Sound off", "Sound on") is about the dock's sound button, so it never floats
-higher with empty space under it. When a pointer prompt ("Click to look around
-freely", "Press Esc to regain control of your mouse") shows at the same moment,
-the label keeps its place and the prompt stands on top of it.
+A word about a dock control is said by that control's own tooltip, never by a
+second label beside it. The sound button's tooltip names its key ("Turn sound
+off · M"); it opens by itself the first time a place is heard, and for a moment
+when M is pressed, to say what the press did ("Sound off · M", "Sound on · M").
+Give a dock action the key it answers to (`reservedKey`) and the shell does
+this. Only a dock with no button for the thing (a gallery has no sound button)
+shows a short label instead, centred right above the dock on the line where the
+dock's panels and notices sit, so it never floats higher with empty space under
+it. When a pointer prompt ("Click to look around freely", "Press Esc to regain
+control of your mouse") shows at the same moment, the tooltip or the label keeps
+its place and the prompt stands on top of it.
 
 In-world artwork details remain over the live 3D view at desktop and mobile
 sizes. Do not switch ordinary artwork details into a centered full modal. Keep a

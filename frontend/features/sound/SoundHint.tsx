@@ -2,15 +2,23 @@ import { useSyncExternalStore } from "react";
 import styled from "styled-components";
 import { gameTokens } from "@styles/tokens";
 import { aboveDockBottom } from "@features/content-host/experienceChrome";
-import { soundHintState, subscribeSoundHint } from "./soundHint";
+import {
+    soundHintState,
+    soundStateWords,
+    subscribeSoundHint,
+} from "./soundHint";
 
 /**
  * "Mute Sound [M]" over the world, in the look of the artwork prompt (a
- * key disc and a title on a soft halo, no panel). It is about the dock's
- * sound button, so it sits centred right above the dock and never floats
- * higher with empty space under it (Rayan, 2026-12-19); a pointer prompt
- * showing at the same moment stands on top of it (the shell lifts it by
- * `SOUND_HINT_RISE`). Touch screens have no M key: nothing shows.
+ * key disc and a title on a soft halo, no panel), for a place whose dock
+ * has no sound button (a gallery). Where the dock has one, the shell
+ * shows these words as that button's own tooltip instead and never
+ * mounts this (Rayan, 2026-12-19: not a separate thing).
+ *
+ * It sits centred right above the dock and never floats higher with
+ * empty space under it; a pointer prompt showing at the same moment
+ * stands on top of it (the shell lifts it by `SOUND_HINT_RISE`). Touch
+ * screens have no M key: nothing shows.
  */
 export default function SoundHint() {
     const state = useSyncExternalStore(
@@ -19,12 +27,7 @@ export default function SoundHint() {
         () => null
     );
     if (!state) return null;
-    const title =
-        state.kind === "hint"
-            ? "Mute Sound"
-            : state.muted
-            ? "Sound off"
-            : "Sound on";
+    const title = soundStateWords(state) ?? "Mute Sound";
     return (
         <Prompt
             role="status"

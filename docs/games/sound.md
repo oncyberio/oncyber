@@ -105,7 +105,7 @@ The facts (`audioState`, `audioRouted`, `audioBypass`, `audioMuted`,
 | ---- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | page | `audio`       | Any of `{ volume, muted, speaking, gesture, probe }`. Sent after `hello`, on every change, and on a trusted gesture on the page (`gesture: true`).  |
 | game | `audio`       | `{ hello: true }` when the output is created, or `{ muted }` when the game's own control asks. The page saves the setting and answers with `audio`. |
-| game | `audio`       | `{ sounding: true }` the first time the game is heard (see below). The page shows "Mute Sound" with the M key, once per place.                      |
+| game | `audio`       | `{ sounding: true }` the first time the game is heard (see below). The page opens its sound button's label (the M key), once per place.             |
 | game | `audio-state` | The output's facts, in answer to `probe: true`.                                                                                                     |
 
 -   Game side: `games/runtime/src/audio.ts` (the output, no DOM) and

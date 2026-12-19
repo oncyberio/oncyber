@@ -1,5 +1,11 @@
 import ImmersiveViewportStyle from "./ImmersiveViewportStyle";
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, {
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
 import LobbyChat from "@features/lobby/LobbyChat";
@@ -22,6 +28,8 @@ import { useWorldDock } from "@features/worlds/useWorldDock";
 import { isTypingTarget } from "@features/games/contract/gameInput";
 import {
     aboveDockBottom,
+    dockLabelGap,
+    dockLabelRise,
     experienceControl,
     experienceDockControl,
     experienceDockLabel,
@@ -32,7 +40,12 @@ import {
 } from "./experienceChrome";
 import PointerLockHint, { usePointerLocked } from "./PointerLockHint";
 import SoundHint, { SOUND_HINT_RISE } from "@features/sound/SoundHint";
-import { watchMuteSoundKey } from "@features/sound/soundKey";
+import { MUTE_SOUND_KEY, watchMuteSoundKey } from "@features/sound/soundKey";
+import {
+    soundHintState,
+    soundStateWords,
+    subscribeSoundHint,
+} from "@features/sound/soundHint";
 // The site's header, with its account menu. It is drawn by the page: in a
 // framed world it is never rendered, and so never fetched.
 const Header = dynamic(
@@ -62,6 +75,14 @@ export interface ExperienceShellAction {
      * action. Only ever with the modifier: a key on its own is the world's.
      */
     shortcut?: string;
+    /**
+     * One of Oncyber's own keys (`KeyboardEvent.code`) that does what this
+     * button does when pressed by itself: M for sound. The shell names it
+     * in the label; the page listens for it (features/sound/soundKey.ts).
+     * The button that carries the sound key is also where the sound label
+     * shows: its own tooltip, opened by itself.
+     */
+    reservedKey?: string;
     onClick(): void;
     buttonRef?: React.Ref<HTMLButtonElement>;
 }
@@ -259,6 +280,26 @@ export default function ExperienceShell({
         () => (soundKey === false ? undefined : watchMuteSoundKey()),
         [soundKey]
     );
+    // The sound label ("Sound off", "Sound on" after M, and the button's
+    // own words the first time the place is heard) is the sound button's
+    // tooltip, opened by itself: the same label a hover shows, never a
+    // second thing above the dock (Rayan, 2026-12-19). A dock with no
+    // sound button, or one the page draws (a framed world), keeps the
+    // small label.
+    const soundHint = useSyncExternalStore(
+        subscribeSoundHint,
+        soundHintState,
+        () => null
+    );
+    const soundAction = framedWorld
+        ? undefined
+        : actions.find((action) => action.reservedKey === MUTE_SOUND_KEY);
+    /** The sound label, while it is open on this action's button. */
+    const saidOn = (action: ExperienceShellAction) =>
+        // Not while the button is away: there is nothing to hang it on.
+        action === soundAction && !action.concealed && !dockAway
+            ? soundHint
+            : null;
     return (
         <Shell
             data-experience-chrome
@@ -394,28 +435,45 @@ export default function ExperienceShell({
                             className="experience-dock-item"
                             key={action.id}
                             data-experience-action={action.id}
+                            data-sound-hint={saidOn(action)?.kind}
                             aria-hidden={action.concealed || undefined}
                         >
+                            {/* Open by itself, the label is measured for
+                                a game like anything else over its frame
+                                (features/games/contract/safeArea.ts). */}
                             <span
                                 className="experience-tooltip"
                                 aria-hidden="true"
+                                data-game-overlay={
+                                    saidOn(action) ? "sound-hint" : undefined
+                                }
+                                data-game-overlay-edge={
+                                    saidOn(action) ? "bottom" : undefined
+                                }
                             >
-                                {action.label}
-                                {/* On a Mac the key shown is Control:
-                                    with Command, some letters are the
-                                    system's own (⌘M puts the window
-                                    away) and never reach the page. */}
-                                {action.shortcut &&
-                                    ` · ${mac ? "⌃" : "Ctrl+"}${shortcutKey(
-                                        action.shortcut
-                                    )}`}
+                                {soundStateWords(saidOn(action)) ??
+                                    action.label}
+                                {/* One of Oncyber's own keys is pressed
+                                    by itself. A shortcut takes Control,
+                                    on a Mac too: with Command, some
+                                    letters are the system's own (⌘M
+                                    puts the window away) and never
+                                    reach the page. */}
+                                {action.reservedKey
+                                    ? ` · ${shortcutKey(action.reservedKey)}`
+                                    : action.shortcut &&
+                                      ` · ${mac ? "⌃" : "Ctrl+"}${shortcutKey(
+                                          action.shortcut
+                                      )}`}
                             </span>
                             <button
                                 type="button"
                                 ref={action.buttonRef}
                                 aria-label={action.label}
                                 aria-keyshortcuts={
-                                    action.shortcut
+                                    action.reservedKey
+                                        ? shortcutKey(action.reservedKey)
+                                        : action.shortcut
                                         ? `Control+${shortcutKey(
                                               action.shortcut
                                           )}`
@@ -475,7 +533,18 @@ export default function ExperienceShell({
                     !!chat?.open || actions.some((action) => action.expanded)
                 }
             />
-            <SoundHint />
+            {soundAction ? (
+                // Said for a visitor who does not see the label open.
+                <span className="experience-sound-status" role="status">
+                    {soundHint &&
+                        (soundStateWords(soundHint) ??
+                            `Press ${shortcutKey(
+                                MUTE_SOUND_KEY
+                            )} to turn the sound off.`)}
+                </span>
+            ) : (
+                <SoundHint />
+            )}
             {children}
         </Shell>
     );
@@ -582,6 +651,13 @@ const Shell = styled.div`
     &:has([data-sound-hint]) [data-game-overlay="pointer-hint"],
     &:has([data-sound-hint]) [data-game-overlay="look-hint"] {
         bottom: calc(${aboveDockBottom} + ${SOUND_HINT_RISE}px);
+    }
+    /* As the sound button's own label it is lower: a shorter step up. */
+    &:has(.experience-dock-item[data-sound-hint])
+        [data-game-overlay="pointer-hint"],
+    &:has(.experience-dock-item[data-sound-hint])
+        [data-game-overlay="look-hint"] {
+        bottom: calc(${aboveDockBottom} + ${dockLabelRise}px);
     }
     /* While looking around, the top bar steps aside until Esc. */
     > header,
@@ -745,7 +821,7 @@ const Shell = styled.div`
     .experience-tooltip {
         ${experienceDockLabel}
         position: absolute;
-        bottom: calc(100% + 12px);
+        bottom: calc(100% + ${dockLabelGap}px);
         left: 50%;
         transform: translateX(-50%);
         opacity: 0;
@@ -770,6 +846,29 @@ const Shell = styled.div`
         100% {
             opacity: 0;
             visibility: hidden;
+        }
+    }
+    /* The sound button's label opens by itself the first time the place
+       is heard and when M is pressed, for as long as
+       features/sound/soundHint.ts holds it: a hover does not end it early.
+       Touch screens have no M key, so there it stays closed. */
+    .experience-dock-item[data-sound-hint] .experience-tooltip {
+        animation: none;
+        opacity: 1;
+        visibility: visible;
+        @media (hover: none) and (pointer: coarse) {
+            display: none;
+        }
+    }
+    .experience-sound-status {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        @media (hover: none) and (pointer: coarse) {
+            display: none;
         }
     }
     /* An open panel stands on the dock, right where the labels appear, so
