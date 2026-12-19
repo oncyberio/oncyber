@@ -150,15 +150,25 @@ export function useGameSocial(options: {
     const sessionId = room?.sessionId || "";
     const contacts = options.roomState?.contacts;
     const selfAvatar = options.selfAvatar || "";
+    // The room counts everyone; its player list is only those nearby.
+    const liveCount = options.roomState?.players || 0;
     const conversation = useMemo<ConversationSocial>(
         () => ({
             sessionId,
             status: state.connected ? "connected" : "connecting",
             players: contacts || [],
+            liveCount,
             messages: chatLines(state.messages, sessionId, selfAvatar),
             sendMessage: (text, to) => social.current.send(text, to),
         }),
-        [sessionId, contacts, selfAvatar, state.messages, state.connected]
+        [
+            sessionId,
+            contacts,
+            liveCount,
+            selfAvatar,
+            state.messages,
+            state.connected,
+        ]
     );
 
     return {

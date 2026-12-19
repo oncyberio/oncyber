@@ -19,6 +19,8 @@ export const lobbyTokens = {
         noticeAction: "#e9edf5",
         noticeMuted: "#a4adbb",
         micOn: "#46e99a",
+        /** The dot beside how many people are here now. */
+        live: "#46e99a",
         micOff: "#ff6161",
         micPending: "#ffc554",
         meta: "#969daa",
