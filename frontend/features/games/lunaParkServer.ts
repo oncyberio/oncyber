@@ -67,7 +67,9 @@ export function previewPark(
             socialRoom: "oncyber-" + branchRoom + "-social-v1",
             together: true,
             relay: false,
-            saved: { cans: best, river: best, inflatable: best, boards, settings },
+            // breath: the phone's last loading stage and memory, written every
+            // 1.5 s, so a visit after a crash can show where the last one died.
+            saved: { cans: best, river: best, inflatable: best, boards, settings, breath: settings },
         },
         // Build from scratch. Never inherit checkout or live-release grants.
         frame: {
