@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { worldDocument } from "@features/worlds/worldDocument";
 import { useFramedWorldLock } from "@features/worlds/worldPointer";
 import styled from "styled-components";
+import { baseTokens } from "@styles/tokens";
 import { promptGlass } from "@ui/components/PromptGlass";
 
 /** True while this document holds pointer lock. */
@@ -146,6 +147,12 @@ const Hint = styled.div`
     line-height: 16px;
     text-align: center;
     overflow-wrap: anywhere;
+    /* The shell lifts it while the sound label holds the place under it. */
+    transition: bottom ${baseTokens.motion.standard}ms ${baseTokens.motion.ease};
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
+    }
 
     kbd {
         margin: 0 3px;

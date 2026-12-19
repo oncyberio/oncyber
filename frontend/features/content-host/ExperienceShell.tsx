@@ -31,7 +31,7 @@ import {
     phoneHeaderRight,
 } from "./experienceChrome";
 import PointerLockHint, { usePointerLocked } from "./PointerLockHint";
-import SoundHint from "@features/sound/SoundHint";
+import SoundHint, { SOUND_HINT_RISE } from "@features/sound/SoundHint";
 import { watchMuteSoundKey } from "@features/sound/soundKey";
 // The site's header, with its account menu. It is drawn by the page: in a
 // framed world it is never rendered, and so never fetched.
@@ -576,6 +576,12 @@ const Shell = styled.div`
     > header {
         margin: 0 24px;
         pointer-events: none;
+    }
+    /* The sound label keeps the place right above the dock. A pointer
+       prompt showing at the same moment stands on top of it. */
+    &:has([data-sound-hint]) [data-game-overlay="pointer-hint"],
+    &:has([data-sound-hint]) [data-game-overlay="look-hint"] {
+        bottom: calc(${aboveDockBottom} + ${SOUND_HINT_RISE}px);
     }
     /* While looking around, the top bar steps aside until Esc. */
     > header,

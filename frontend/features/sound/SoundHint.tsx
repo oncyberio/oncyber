@@ -6,8 +6,11 @@ import { soundHintState, subscribeSoundHint } from "./soundHint";
 
 /**
  * "Mute Sound [M]" over the world, in the look of the artwork prompt (a
- * key disc and a title on a soft halo, no panel). Centered above the dock,
- * clear of the pointer hint. Touch screens have no M key: nothing shows.
+ * key disc and a title on a soft halo, no panel). It is about the dock's
+ * sound button, so it sits centred right above the dock and never floats
+ * higher with empty space under it (Rayan, 2026-12-19); a pointer prompt
+ * showing at the same moment stands on top of it (the shell lifts it by
+ * `SOUND_HINT_RISE`). Touch screens have no M key: nothing shows.
  */
 export default function SoundHint() {
     const state = useSyncExternalStore(
@@ -41,17 +44,20 @@ export default function SoundHint() {
 }
 
 const P = gameTokens.prompt;
+const PAD = 6;
+/** The room the label takes above the dock, for what stands on top of it. */
+export const SOUND_HINT_RISE = P.keySize + 2 * PAD + 8;
 
 const Prompt = styled.div`
     position: fixed;
     z-index: 5;
     left: 50%;
-    bottom: calc(${aboveDockBottom} + 56px);
+    bottom: ${aboveDockBottom};
     transform: translateX(-50%);
     display: flex;
     align-items: center;
     gap: ${P.gap}px;
-    padding: 6px 10px;
+    padding: ${PAD}px 10px;
     color: ${gameTokens.color.ink};
     font-family: ${gameTokens.font.sans};
     text-shadow: ${P.textShadow};
