@@ -115,6 +115,13 @@ game) plays the same departure where the visitor stands, without the lobby
     lifts the cover on `arrival-ready`
     (`frontend/features/games/room/worldArrival.ts`). The game sees
     `arrival.from: "lobby"`.
+-   A destination is drawn while it stages its reveal. From the lobby, the
+    destination's frame is barely there (opacity 0.01, `data-staging` in
+    `Lobby.tsx`) from `stage-reveal` until it is shown: a fully transparent
+    frame is not drawn, and a game inside it, in a frame of its own, then
+    gets no animation frames and appears for a frame with the picture it
+    drew before. A game posts `arrival-ready` once its arrival frame has
+    really been drawn.
 -   Reduced motion keeps the plain exit.
 
 Known limits: a visitor who presses Stay is still drawn leaving on the

@@ -1981,6 +1981,7 @@ export default function Lobby({
                     data-visible={
                         entered || revealing || preparingReturn || undefined
                     }
+                    data-staging={journey.stagingReveal || undefined}
                     data-portal-live={
                         (portalActivated && journey.admitted && !entered) ||
                         undefined
@@ -2805,6 +2806,14 @@ const DestinationFrame = styled.iframe`
     background: #050607;
     opacity: 0;
     pointer-events: none;
+    /* While the destination stands the visitor for its reveal it has to be
+       drawn. A fully transparent frame is not, and a game inside it (a
+       frame of its own) then gets no animation frames: it appears showing
+       the picture it drew before, for a frame. Barely there is enough for
+       it to draw, and nothing of it is seen. */
+    &[data-staging] {
+        opacity: 0.01;
+    }
     &[data-visible] {
         opacity: 1;
     }
