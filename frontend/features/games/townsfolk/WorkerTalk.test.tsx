@@ -277,9 +277,12 @@ test("Pip speaks a tour stop through the shared bubble, one line at a time", () 
         // The game keeps offering the same stop: nothing starts again.
         offer("tour-boats");
         expect(cues()).toHaveLength(spoken);
-        // The second line gets its own beat, then he is quiet again.
+        // Each further line gets its own beat, then he is quiet again.
         act(() => jest.advanceTimersByTime(6000));
         expect(cues()).toHaveLength(spoken + 1);
+        expect(cues().at(-1)).toEqual(["speaking", true, true]);
+        act(() => jest.advanceTimersByTime(6000));
+        expect(cues()).toHaveLength(spoken + 2);
         expect(cues().at(-1)).toEqual(["speaking", true, true]);
         act(() => jest.advanceTimersByTime(6000));
         expect(cues().at(-1)).toEqual(["idle", false, false]);
