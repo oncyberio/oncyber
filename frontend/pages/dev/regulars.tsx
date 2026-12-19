@@ -13,7 +13,7 @@ import type {
     LobbyRenderStats,
 } from "@features/lobby/sceneTypes";
 import { REGULAR_FILES } from "@features/regulars/recipes";
-import { regularsFromKit } from "@features/regulars/switch";
+import { regularsDraw, regularsFromKit } from "@features/regulars/switch";
 
 const LobbyScene = dynamic(() => import("@features/lobby/LobbyRenderer"), {
     ssr: false,
@@ -28,6 +28,14 @@ const title = (file: string) =>
         .split("-")
         .map((word) => word[0].toUpperCase() + word.slice(1))
         .join(" ");
+
+/**
+ * Everyone plays the one emote that ends (a fall) and stays on its last
+ * frame. Nothing moves after that, so two pictures of the page, drawn in
+ * two ways, can be compared pixel for pixel.
+ */
+const HOLD = -5;
+const FALL = 8;
 
 function visitor(
     index: number,
@@ -47,7 +55,14 @@ function visitor(
         vrmUrl,
         avatar: LOBBY_GUEST_PORTRAIT,
         scale: 1,
-        animation: animation < 0 ? -1 : index % 2 === 0 ? animation : -1,
+        animation:
+            animation === HOLD
+                ? FALL
+                : animation < 0
+                ? -1
+                : index % 2 === 0
+                ? animation
+                : -1,
         floor: true,
     };
 }
@@ -120,11 +135,31 @@ function crowd(count: number, files: readonly string[], animation: number) {
     return result;
 }
 
+/** How the Regulars are drawn, and what the page says of each way. */
+const WAYS = [
+    [
+        "looks",
+        "One draw per look",
+        "The kit draws one batch for each look on screen, from a mesh of only what that look wears.",
+    ],
+    [
+        "one",
+        "One draw for all",
+        "The kit draws every Regular in one batch: each visitor submits the whole kit and folds away what it does not wear.",
+    ],
+    [
+        "files",
+        "From files",
+        "The kit is off: every Regular is drawn from its own file.",
+    ],
+] as const;
+
 const MOTIONS = [
-    [-1, "Idle"],
-    [0, "Wave"],
-    [-2, "Walk and run"],
-    [-4, "Move around"],
+    [-1, "Idle", "idle"],
+    [0, "Wave", "wave"],
+    [-2, "Walk and run", "walk"],
+    [-4, "Move around", "move"],
+    [HOLD, "Fall and hold", "hold"],
 ] as const;
 
 /**
@@ -148,12 +183,15 @@ export default function RegularsTogether() {
     )
         ? (String(query.renderer) as "webgpu" | "webgl2" | "webgl2-modern")
         : "auto";
-    const fromKit = regularsFromKit(
-        typeof query.regulars === "string" ? `?regulars=${query.regulars}` : ""
-    );
+    const asked =
+        typeof query.regulars === "string" ? `?regulars=${query.regulars}` : "";
+    const way = regularsFromKit(asked) ? regularsDraw(asked) : "files";
     const [stats, setStats] = useState<LobbyRenderStats>(null);
     const [error, setError] = useState("");
-    const [motion, setMotion] = useState(-1);
+    // `?motion=hold` and the like open the page on that animation.
+    const [motion, setMotion] = useState<number>(
+        () => MOTIONS.find(([, , name]) => name === query.motion)?.[0] ?? -1
+    );
     // The panel folds to its title, so nothing stands behind it on a
     // phone or a small window.
     const [open, setOpen] = useState(true);
@@ -169,7 +207,7 @@ export default function RegularsTogether() {
         [show, count, files.join(), motion]
     );
     const sampleParticipants = useMemo(() => {
-        if (motion > -2) return undefined;
+        if (motion !== -2 && motion !== -4) return undefined;
         const samples = participants.map((person) => ({ ...person }));
         let started: number;
         return (now = performance.now()) => {
@@ -210,16 +248,18 @@ export default function RegularsTogether() {
             ...(show === "crowd" ? { count: String(count) } : {}),
             ...(only.length ? { only: only.join(",") } : {}),
             ...(renderer !== "auto" ? { renderer } : {}),
-            ...(fromKit ? {} : { regulars: "files" }),
+            ...(motion !== -1
+                ? { motion: MOTIONS.find(([value]) => value === motion)[2] }
+                : {}),
+            regulars: way,
             ...change,
         };
-        if (next.regulars === "kit") delete next.regulars;
         return `?${new URLSearchParams(next).toString()}`;
     };
     return (
         <Page>
             <LobbyScene
-                key={`${show}-${count}-${files.join()}-${renderer}-${fromKit}-${motion}`}
+                key={`${show}-${count}-${files.join()}-${renderer}-${way}-${motion}`}
                 renderer={renderer}
                 active
                 initialPosition={{ x: 0, z: 0 }}
@@ -258,9 +298,7 @@ export default function RegularsTogether() {
                         {show === "pairs"
                             ? "Each pair is one Regular twice: on the left from its avatar file, on the right from the shared kit."
                             : `${count.toLocaleString()} visitors, cycling through every Regular.`}{" "}
-                        {fromKit
-                            ? "The kit draws every Regular in one batch."
-                            : "The kit is off: every Regular is drawn from its own file."}
+                        {WAYS.find(([value]) => value === way)[2]}
                     </p>
                     <dl>
                         <dt>Avatar batches</dt>
@@ -304,9 +342,19 @@ export default function RegularsTogether() {
                                 Crowd of {value.toLocaleString()}
                             </a>
                         ))}
-                        <a href={href({ regulars: fromKit ? "files" : "kit" })}>
-                            {fromKit ? "Draw from files" : "Draw from the kit"}
-                        </a>
+                    </nav>
+                    <nav aria-label="How to draw them">
+                        {WAYS.map(([value, label]) => (
+                            <a
+                                key={value}
+                                href={href({ regulars: value })}
+                                aria-current={
+                                    way === value ? "page" : undefined
+                                }
+                            >
+                                {label}
+                            </a>
+                        ))}
                     </nav>
                     <div role="group" aria-label="Animation">
                         {MOTIONS.map(([value, label]) => (

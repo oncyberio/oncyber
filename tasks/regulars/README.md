@@ -76,13 +76,16 @@ it, so the two agree to the texel.
 
 `frontend/features/regulars/` is that format in the app: the recipes and
 their dyes (`recipes.ts`, `dyes.ts`), the kit's table (`kit.ts`), one row
-per look on screen (`looks.ts`) and the material that folds away what a
-look does not wear and colours the rest (`material.ts`). Its tests rebuild
+per look on screen (`looks.ts`), the mesh of one look (`wear.ts`) and
+the material that colours it (`material.ts`). Its tests rebuild
 every avatar file from the kit, vertex for vertex and texel for texel, so
 a kit and the files beside it cannot drift apart unnoticed.
 
-The lobby draws every Regular from the kit in one batch, whatever they
-wear ([docs/lobby-scale.md](../../docs/lobby-scale.md)). The avatar files
-stay: they are what every other reader loads, and what the lobby falls
-back to if the kit does not load. `/dev/regulars` shows each file beside
-the same Regular drawn from the kit.
+The lobby draws the Regulars from the kit in one batch for each set of
+parts on screen, from a mesh cut to those parts (`wear.ts`). It can also
+draw them all in one batch, whatever they wear, folding away what each
+does not; [docs/lobby-scale.md](../../docs/lobby-scale.md) says what each
+costs. The avatar files stay: they are what every other reader loads, and
+what the lobby falls back to if the kit does not load. `/dev/regulars`
+shows each file beside the same Regular drawn from the kit, and the kit
+drawn both ways.

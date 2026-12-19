@@ -7,7 +7,13 @@ import {
     fitCrowdMotion,
 } from "./avatarCrowd";
 import { readGlb } from "../../regulars/avatarFiles.jest";
-import { REGULARS_KIT_URL, type RegularsKit } from "../../regulars/kit";
+import {
+    REGULARS_KIT_URL,
+    regularChoices,
+    regularParts,
+    type RegularsKit,
+} from "../../regulars/kit";
+import { REGULAR_FILES } from "../../regulars/recipes";
 import { loadRegularsSheets } from "../../regulars/sheets";
 import { createLobbyLocomotion, type LobbyMotionInput } from "../locomotion";
 import {
@@ -1169,18 +1175,26 @@ function serveKit(table = kitTable) {
 }
 const asked = () =>
     (createAvatar as jest.Mock).mock.calls.map(([url]) => url as string);
+/** A crowd on a page that asks for every Regular in one draw. */
+function inOneDraw() {
+    window.history.replaceState({}, "", "/?regulars=one");
+    const one = new LobbyAvatarCrowd(scene, renderer as any);
+    window.history.replaceState({}, "", "/");
+    return one;
+}
 
-test("every Regular draws from one shared kit: one source, one batch, a row per look", async () => {
+test("asked for one draw, every Regular draws from the kit together: one source, one batch, a row per look", async () => {
     serveKit();
+    const one = inOneDraw();
     const urls = ["summer", "haze", "luna-entrance", "summer", "pip"].map(
         regular
     );
-    const visitors = await Promise.all(urls.map((url) => crowd.create(url)));
+    const visitors = await Promise.all(urls.map((url) => one.create(url)));
     visitors.forEach((visitor, index) => place(visitor, index - 2));
-    crowd.flush(camera);
+    one.flush(camera);
     expect(asked()).toEqual([REGULARS_KIT_URL]);
     expect(loadRegularsSheets).toHaveBeenCalledTimes(1);
-    expect(crowd.stats).toMatchObject({
+    expect(one.stats).toMatchObject({
         instances: 5,
         visible: 5,
         batches: 1,
@@ -1215,11 +1229,13 @@ test("every Regular draws from one shared kit: one source, one batch, a row per 
     // Each answers to its own address, as if it had a file to itself.
     expect(visitors.map((visitor) => visitor.sourceUrl)).toEqual(urls);
     // And all of them count as one model, which other avatars do not join.
-    expect(new Set(urls.map((url) => crowd.modelOf(url))).size).toBe(1);
-    expect(crowd.modelOf(URL)).toBe(URL);
-    expect(crowd.modelOf(regular("summer") + "?file")).toBe(
+    expect(new Set(urls.map((url) => one.modelOf(url))).size).toBe(1);
+    expect(one.modelOf(URL)).toBe(URL);
+    expect(one.modelOf(regular("summer") + "?file")).toBe(
         regular("summer") + "?file"
     );
+    visitors.forEach((visitor) => visitor.dispose());
+    one.dispose();
 });
 
 test("each Regular stands as tall as its own file made it, at the visitor's size", async () => {
@@ -1461,17 +1477,18 @@ test("a gait's ground speed follows the body's size, within the gait's own limit
     expect(fitted.NOTHING).toBeUndefined();
 });
 
-test("the kit's shader reads each visitor's look, folds what is not worn and stays within eight vertex buffers", async () => {
+test("in one draw the kit's shader reads each visitor's look, folds what is not worn and stays within eight vertex buffers", async () => {
     // Node cache keys use generated UUIDs, as in the WGSL test above.
     (Math.random as jest.Mock).mockRestore();
     serveKit();
+    const one = inOneDraw();
     const visitors = await Promise.all(
         ["summer", "luna-entrance", "pip"].map((name) =>
-            crowd.create(regular(name))
+            one.create(regular(name))
         )
     );
     visitors.forEach((visitor, index) => place(visitor, index));
-    crowd.flush(camera);
+    one.flush(camera);
     const [mesh] = batches();
     const builder = buildWgsl(mesh);
     const vertex = builder.vertexShader.split("\n").map((line) => line.trim());
@@ -1526,4 +1543,281 @@ test("the kit's shader reads each visitor's look, folds what is not worn and sta
     expect(builder.vertexShader).toMatch(
         /vec3<f32>\( f32\( _part\.z \), f32\( _part\.w \), lobbyLook \)/
     );
+    visitors.forEach((visitor) => visitor.dispose());
+    one.dispose();
+});
+
+/**
+ * The kit's stand-in with a mesh that knows its parts: one triangle for
+ * each part of the real kit, tagged as the kit tags its vertices.
+ */
+function makeTaggedKit(table: RegularsKit) {
+    const source = makeKit(table);
+    const corners = table.parts.length * 3;
+    const position = new Float32Array(corners * 3);
+    const tags = new Uint8Array(corners * 4);
+    const weights = new Float32Array(corners * 4);
+    table.parts.forEach((part, index) => {
+        for (let corner = 0; corner < 3; corner++) {
+            const vertex = index * 3 + corner;
+            position.set([index, corner, corner * corner], vertex * 3);
+            tags.set([part.slot, part.variant, 0, 0], vertex * 4);
+            weights[vertex * 4] = 1;
+        }
+    });
+    const mesh = new THREE.BufferGeometry();
+    mesh.setAttribute("position", new THREE.BufferAttribute(position, 3));
+    mesh.setAttribute(
+        "normal",
+        new THREE.BufferAttribute(new Float32Array(corners * 3), 3)
+    );
+    mesh.setAttribute(
+        "uv",
+        new THREE.BufferAttribute(new Float32Array(corners * 2), 2)
+    );
+    mesh.setAttribute(
+        "skinIndex",
+        new THREE.Uint16BufferAttribute(new Uint16Array(corners * 4), 4)
+    );
+    mesh.setAttribute("skinWeight", new THREE.BufferAttribute(weights, 4));
+    mesh.setAttribute("_part", new THREE.BufferAttribute(tags, 4));
+    mesh.setIndex(
+        new THREE.BufferAttribute(
+            Uint16Array.from({ length: corners }, (_, corner) => corner),
+            1
+        )
+    );
+    mesh.userData.regulars = table;
+    source.bakeParts[0].geometry = mesh;
+    return source;
+}
+
+/**
+ * A crowd on a page that does not say how to draw the Regulars, which is
+ * one draw for each look, over a kit whose mesh knows its parts.
+ */
+function byLook(table = kitTable) {
+    serveKit(table);
+    (createAvatar as jest.Mock).mockImplementation(async (url: string) =>
+        url === REGULARS_KIT_URL ? makeTaggedKit(table) : makeSource(url)
+    );
+    return new LobbyAvatarCrowd(scene, renderer as any);
+}
+/** How many parts of the kit the Regular of this name wears. */
+const partsOf = (name: string) =>
+    regularParts(regularChoices(REGULAR_FILES[name], kitTable), kitTable)
+        .length;
+
+test("the kit draws each set of parts on screen from a mesh of its own: one draw for each look", async () => {
+    const looks = byLook();
+    const urls = ["summer", "haze", "luna-entrance", "summer", "pip"].map(
+        regular
+    );
+    const visitors = await Promise.all(urls.map((url) => looks.create(url)));
+    visitors.forEach((visitor, index) => place(visitor, index - 2));
+    looks.flush(camera);
+    // Still one kit, one set of sheets, one baked animation and one model.
+    expect(asked()).toEqual([REGULARS_KIT_URL]);
+    expect(loadRegularsSheets).toHaveBeenCalledTimes(1);
+    expect(sources[0].bakeClip).toHaveBeenCalledTimes(1);
+    expect(looks.stats).toMatchObject({
+        instances: 5,
+        visible: 5,
+        batches: 4,
+        models: 1,
+        regulars: 5,
+        looks: 4,
+    });
+    expect(new Set(urls.map((url) => looks.modelOf(url))).size).toBe(1);
+    // Both Summers are in one draw; everyone else has a draw to themself.
+    expect(batches().map((mesh) => mesh.count)).toEqual([2, 1, 1, 1]);
+    // Each mesh holds what its look wears and nothing else: a triangle a
+    // part here, against the kit's sixty-five.
+    expect(kitTable.parts).toHaveLength(65);
+    expect(batches().map((mesh) => mesh.geometry.index.count / 3)).toEqual(
+        ["summer", "haze", "luna-entrance", "pip"].map(partsOf)
+    );
+    expect(partsOf("pip")).toBe(1);
+    for (const mesh of batches()) {
+        const { geometry } = mesh;
+        expect(geometry.getAttribute("position").count).toBe(
+            geometry.index.count
+        );
+        // The kit's own buffers are copied, never shared: a look that
+        // leaves frees its mesh without touching anyone else's.
+        expect(geometry.getAttribute("position")).not.toBe(
+            sources[0].bakeParts[0].geometry.getAttribute("position")
+        );
+        expect(geometry.getAttribute("normal")).toBeUndefined();
+        const buffers = new Set(
+            Object.values(geometry.attributes).map(
+                (attribute) =>
+                    (attribute as THREE.InterleavedBufferAttribute).data ||
+                    attribute
+            )
+        );
+        expect(buffers.size).toBeLessThanOrEqual(8);
+    }
+    // The colours still ride in each visitor's row: the Summers share one.
+    const rows = batches().map((mesh) =>
+        mesh.geometry.getAttribute("lobbyLook").getX(0)
+    );
+    expect(new Set(rows).size).toBe(4);
+    expect(batches()[0].geometry.getAttribute("lobbyLook").getX(1)).toBe(
+        rows[0]
+    );
+    // Each stands as tall as its own file made it, as in one draw.
+    expect(visitors[0].root.scale.y).toBe(1.8 / standing("summer"));
+    expect(visitors.map((visitor) => visitor.sourceUrl)).toEqual(urls);
+    // The kit's own mesh is whole for the next look.
+    expect(sources[0].bakeParts[0].geometry.index.count).toBe(65 * 3);
+
+    // The last wearer of a look takes its mesh along, and nobody else's.
+    const freed = batches()[1].geometry;
+    const onFreed = jest.fn();
+    freed.addEventListener("dispose", onFreed);
+    visitors[1].dispose();
+    looks.flush(camera);
+    expect(onFreed).toHaveBeenCalledTimes(1);
+    expect(batches().map((mesh) => mesh.count)).toEqual([2, 1, 1]);
+    expect(looks.stats).toMatchObject({ batches: 3, looks: 3, regulars: 4 });
+    visitors[0].dispose();
+    looks.flush(camera);
+    expect(batches().map((mesh) => mesh.count)).toEqual([1, 1, 1]);
+    // A look that comes back gets a mesh again.
+    place(await looks.create(regular("haze")));
+    looks.flush(camera);
+    expect(looks.stats).toMatchObject({ batches: 4, looks: 4, models: 1 });
+    expect(asked()).toEqual([REGULARS_KIT_URL]);
+    looks.dispose();
+    expect(batches()).toHaveLength(0);
+});
+
+test("a page of one look fills before the next page of that look opens", async () => {
+    const looks = byLook();
+    const visitors = await Promise.all([
+        ...Array.from({ length: 257 }, () => looks.create(regular("summer"))),
+        looks.create(regular("haze")),
+    ]);
+    visitors.forEach((visitor) => place(visitor));
+    looks.flush(camera);
+    expect(batches().map((mesh) => mesh.count)).toEqual([256, 1, 1]);
+    expect(looks.stats).toMatchObject({
+        instances: 258,
+        batches: 3,
+        models: 1,
+        looks: 2,
+    });
+    // The two pages of Summers hold the same parts; Haze holds others.
+    const [first, second, other] = batches().map(
+        (mesh) => mesh.geometry.index.count / 3
+    );
+    expect(second).toBe(first);
+    expect(first).toBe(partsOf("summer"));
+    expect(other).toBe(partsOf("haze"));
+    looks.dispose();
+});
+
+test("a look whose parts the kit's mesh lacks draws from its file, and the kit stays on", async () => {
+    const looks = byLook();
+    // The table lists Pip, but this mesh has no vertex of it.
+    (createAvatar as jest.Mock).mockImplementation(async (url: string) => {
+        if (url !== REGULARS_KIT_URL) return makeSource(url);
+        const kit = makeTaggedKit(kitTable);
+        const tags = kit.bakeParts[0].geometry.getAttribute("_part");
+        for (let vertex = 0; vertex < tags.count; vertex++)
+            if (tags.getX(vertex) === 6) tags.setY(vertex, 9);
+        return kit;
+    });
+    const summer = await looks.create(regular("summer"));
+    const pip = await looks.create(regular("pip"));
+    const haze = await looks.create(regular("haze"));
+    expect(asked()).toEqual([REGULARS_KIT_URL, regular("pip")]);
+    [summer, pip, haze].forEach((visitor) => place(visitor));
+    looks.flush(camera);
+    expect(looks.stats).toMatchObject({
+        instances: 3,
+        models: 2,
+        regulars: 2,
+        looks: 2,
+    });
+    expect(pip.sourceUrl).toBe(regular("pip"));
+    looks.dispose();
+});
+
+test("a mesh of one look has nothing to fold: its shader reads the look only for colour", async () => {
+    // Node cache keys use generated UUIDs, as in the WGSL test above.
+    (Math.random as jest.Mock).mockRestore();
+    const looks = byLook();
+    const visitors = await Promise.all(
+        ["summer", "pip"].map((name) => looks.create(regular(name)))
+    );
+    visitors.forEach((visitor, index) => place(visitor, index));
+    looks.flush(camera);
+    const [mesh] = batches();
+    const builder = buildWgsl(mesh);
+    const vertex = builder.vertexShader.split("\n").map((line) => line.trim());
+    // No row is read in the vertex stage, and no matrix of zeros is kept
+    // for a part that is not worn: every vertex here is worn.
+    expect(builder.vertexShader).not.toMatch(/16u \+ _part\.x/);
+    expect(
+        vertex.some((text) => /mat4x4<f32>\( 0\.0(, 0\.0){15} \)/.test(text))
+    ).toBe(false);
+    expect(vertex.some((text) => /^if \( .*_part\.y.* \) \{$/.test(text))).toBe(
+        false
+    );
+    // The bones are read for every vertex, and the instance placed after.
+    expect(builder.vertexShader).toMatch(/skinIndex\.x/);
+    const positions = vertex.filter((text) =>
+        text.startsWith("positionLocal =")
+    );
+    expect(positions).toHaveLength(3);
+    expect(positions[2]).toMatch(
+        /\[ instanceIndex \] \* vec4<f32>\( positionLocal, 1\.0 \)/
+    );
+    // The colour is still the visitor's own row of dyes.
+    expect(builder.fragmentShader).toMatch(/textureLoad\( \w+, vec2<i32>/);
+    expect(builder.vertexShader).toMatch(
+        /vec3<f32>\( f32\( _part\.z \), f32\( _part\.w \), lobbyLook \)/
+    );
+    expect(builder.vertexShader).not.toMatch(/@location\( \d+ \) normal\b/);
+    const buffers = new Set(
+        builder.getAttributesArray().map((used) => {
+            const attribute =
+                used.node?.attribute || mesh.geometry.getAttribute(used.name);
+            return (
+                (attribute as THREE.InterleavedBufferAttribute).data ||
+                attribute
+            );
+        })
+    );
+    expect(buffers.size).toBe(6);
+    looks.dispose();
+});
+
+test("an avatar with no head screen loads no portrait, however it is drawn", async () => {
+    const looks = byLook();
+    const haze = await looks.create(regular("haze"), {
+        profilePhoto: "/bob.png",
+    });
+    const one = inOneDraw();
+    const summer = await one.create(regular("summer"), {
+        profilePhoto: "/alice.png",
+    });
+    place(summer);
+    place(haze, 1);
+    one.flush(camera);
+    looks.flush(camera);
+    expect(images).toHaveLength(0);
+    // One blank tile a page, never a sheet that grows with the crowd.
+    expect(one.stats.portraitBytes).toBe(128 * 128 * 4);
+    expect(looks.stats.portraitBytes).toBe(128 * 128 * 4);
+    summer.dispose();
+    haze.dispose();
+    one.dispose();
+    // An avatar that has a screen still shows its visitor's picture.
+    const screen = await crowd.create(URL, { profilePhoto: "/carol.png" });
+    expect(images.map((image) => image.src)).toEqual(["/carol.png"]);
+    screen.dispose();
+    looks.dispose();
 });

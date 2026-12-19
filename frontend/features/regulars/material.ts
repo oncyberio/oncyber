@@ -4,8 +4,10 @@
  * Two pieces, used by whatever draws the kit's mesh with instances:
  *
  * - `regularWorn`, for the vertex stage: whether this vertex belongs to a
- *   part the instance's look wears. The caller folds the vertices that are
- *   not worn to one point, so their triangles vanish.
+ *   part the instance's look wears. Where the kit's whole mesh is drawn
+ *   for every look, the caller folds the vertices that are not worn to one
+ *   point, so their triangles vanish. A mesh cut to one look (`wear.ts`)
+ *   has nothing to fold and does not ask.
  * - `regularColor`, for the fragment stage: the colour of the surface.
  *   No avatar has a picture of its own: a dyed surface is its look's dye
  *   under the shade of the shared fabric sheet, exactly the rule the avatar

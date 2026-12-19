@@ -31,13 +31,26 @@ The Regulars (Summer, Haze, Orbit and the rest, the park's staff and Pip) are
 one source model between them. A kit holds every head, top, bottom, shoe and
 uniform on their one skeleton (`frontend/features/regulars/`; the format is in
 [tasks/regulars/README.md](../tasks/regulars/README.md)). A visitor's look is one
-row of a small texture: sixteen dyes and what is worn. The vertex stage folds
-away the parts a look does not wear, and the fragment stage colours the kit's
-shared grey fabric with the look's dyes. So any mix of Regulars is one avatar
-batch per page and one of the sixteen source models, and each is sized by its
-own look's height, as its avatar file is. The files stay where they are: when
-the kit does not load, or with `?regulars=files`, each Regular is drawn from
-its own file as any other avatar.
+row of a small texture: sixteen dyes and what is worn. The fragment stage
+colours the kit's shared grey fabric with the look's dyes. So any mix of
+Regulars is one of the sixteen source models, one set of sheets and one baked
+animation, and each is sized by its own look's height, as its avatar file is.
+The files stay where they are: when the kit does not load, or with
+`?regulars=files`, each Regular is drawn from its own file as any other
+avatar.
+
+A page draws the kit once for each set of parts on screen
+(`frontend/features/regulars/wear.ts`): each look has a mesh of only what it
+wears, which is the mesh of its own avatar file, so a visitor costs the 4,500
+to 5,000 triangles it shows. Thirteen Regulars and Pip are at most fourteen
+such batches a page, and looks that wear the same parts in other colours share
+one. The kit can also draw every look in one batch (`?regulars=one`): the
+vertex stage then folds away the parts a look does not wear, and each visitor
+submits the whole kit, 29,821 triangles, to show its own. Thirty visitors are
+899,568 triangles a frame that way against 149,554 a look, which is why a draw
+for each look is what a page gets when it does not ask (`REGULARS_DRAW` in
+`switch.ts`). `/dev/regulars` shows both, and its "Fall and hold" leaves
+nothing moving, so two pictures can be compared pixel for pixel.
 
 These limits have visible tradeoffs: when model/mixer limits are exceeded, a
 shared default body keeps the visitor's name and portrait until a slot is free.
@@ -163,7 +176,8 @@ NEXT_PUBLIC_LOBBY_REGIONS='[{"id":"local","httpUrl":"http://127.0.0.1:2568"}]'
   Production returns 404 for both development pages.
 - `/dev/regulars`: every Regular from its avatar file beside the same Regular from
   the kit, and mixed crowds of 100 to 1,000 (`?show=crowd&count=500`), with the
-  batch and model counts. It makes no multiplayer connection, and like the other
+  batch, triangle and model counts, drawn in one batch a look, in one batch or
+  from the files. It makes no multiplayer connection, and like the other
   development pages it is not found in production.
 
 Renderer measurements exclude loading and a three-second warmup; they sample 300

@@ -46,7 +46,8 @@ import {
 } from "../../regulars/material";
 import { regularLookOf, type RegularLook } from "../../regulars/recipes";
 import { loadRegularsSheets, type RegularsSheets } from "../../regulars/sheets";
-import { regularsFromKit } from "../../regulars/switch";
+import { regularsDraw, regularsFromKit } from "../../regulars/switch";
+import { regularWearGeometry, regularWearKey } from "../../regulars/wear";
 
 export const CROWD_PAGE_CAPACITY = 256;
 const CAPACITY = CROWD_PAGE_CAPACITY;
@@ -136,6 +137,11 @@ interface Page {
     portraits: Map<string, Portrait>;
     portraitSlots: Set<number>;
     portraitLoads: Map<number, HTMLImageElement>;
+    /**
+     * For Regulars drawn one look at a time: the parts this page's mesh
+     * holds (`regularWearKey`). Everyone on the page wears exactly those.
+     */
+    wear?: string;
     disposed: boolean;
 }
 interface PartAtlas {
@@ -154,6 +160,8 @@ interface Model {
     frameCount: number;
     disposed: boolean;
     family?: Family;
+    /** Whether any part shows the visitor's portrait (a head screen). */
+    portraits: boolean;
 }
 interface Entry {
     model?: Model;
@@ -370,8 +378,13 @@ export class LobbyAvatarCrowd {
     private projection = new THREE.Matrix4();
     private sphere = new THREE.Sphere();
     private worldScale = new THREE.Vector3();
-    /** Draw the Regulars from their shared kit, all together. */
+    /** Draw the Regulars from their shared kit, not each from its file. */
     private regulars = regularsFromKit();
+    /**
+     * Draw the kit once for each set of parts on screen, from a mesh of
+     * those parts alone, instead of once for everyone from the whole kit.
+     */
+    private perLook = regularsDraw() === "looks";
     readonly stats = {
         instances: 0,
         visible: 0,
@@ -555,6 +568,7 @@ export class LobbyAvatarCrowd {
             atlases: [],
             frameCount: 0,
             disposed: false,
+            portraits: source.bakeParts.some((part) => part.isPfp),
         };
         onModel(model);
         try {
@@ -670,7 +684,11 @@ export class LobbyAvatarCrowd {
         return work;
     }
 
-    private newPage(model: Model): Page {
+    /**
+     * `choices`, for the Regulars drawn one look at a time: what the page's
+     * visitors wear. Its mesh is then those parts of the kit and no others.
+     */
+    private newPage(model: Model, choices?: readonly number[]): Page {
         // WebGPU guarantees eight vertex buffers. Pack all per-visitor fields
         // together so avatar geometry and the portrait tile fit that baseline.
         const data = new THREE.InstancedInterleavedBuffer(
@@ -714,11 +732,18 @@ export class LobbyAvatarCrowd {
             portraits: new Map(),
             portraitSlots: new Set(),
             portraitLoads: new Map(),
+            wear: choices && regularWearKey(choices),
             disposed: false,
         };
         try {
             model.source.bakeParts.forEach((part, index) => {
-                const geometry = part.geometry.clone();
+                const geometry = choices
+                    ? regularWearGeometry(part.geometry, choices)
+                    : part.geometry.clone();
+                if (choices && !geometry.index.count) {
+                    geometry.dispose();
+                    throw new LookUnavailable("The kit has no such look");
+                }
                 if (!geometry.getAttribute("skinIndex")) {
                     geometry.setAttribute(
                         "skinIndex",
@@ -782,7 +807,10 @@ export class LobbyAvatarCrowd {
                     geometry,
                     model.atlases[index],
                     part.boneCount,
-                    family ? regularWorn(family.nodes.looks, look) : undefined
+                    // A mesh of one look's parts has nothing to fold away.
+                    family && !choices
+                        ? regularWorn(family.nodes.looks, look)
+                        : undefined
                 );
                 configureCrowdReveal(material);
                 const mesh = new THREE.InstancedMesh(
@@ -935,6 +963,8 @@ export class LobbyAvatarCrowd {
         let fit = model.source.root.scale.y;
         let motionClips = model.source.motionClips || {};
         let lift = 0;
+        /** For a Regular drawn one look at a time: the parts it wears. */
+        let wear: readonly number[] | undefined;
         if (regular) {
             const choices = family && regularChoices(regular.look, family.kit);
             const body = choices && regularHeight(choices, family.kit);
@@ -957,13 +987,17 @@ export class LobbyAvatarCrowd {
             }
             look = family.looks.acquire(regular.look);
             if (look < 0) throw new LookUnavailable("The kit has no such look");
+            if (this.perLook) wear = choices;
         }
+        const worn = wear && regularWearKey(wear);
         let page: Page;
         try {
             page =
                 model.pages.find(
-                    (candidate) => candidate.instances.size < CAPACITY
-                ) || this.newPage(model);
+                    (candidate) =>
+                        candidate.wear === worn &&
+                        candidate.instances.size < CAPACITY
+                ) || this.newPage(model, wear);
         } catch (error) {
             if (regular) family.looks.release(regular.look);
             throw error;
@@ -994,15 +1028,17 @@ export class LobbyAvatarCrowd {
             warmMotionClip(name);
             return model.clips.has(name);
         });
+        // A model with no head screen shows no portrait: none is loaded,
+        // and the page's portrait sheet stays one blank tile.
+        const portraitUrl = (model.portraits && options.profilePhoto) || "";
         const instance: Instance = {
             root,
             page,
             slot,
-            portraitSlot: this.acquirePortrait(
-                page,
-                options.profilePhoto || ""
-            ),
-            portraitUrl: options.profilePhoto || "",
+            portraitSlot: model.portraits
+                ? this.acquirePortrait(page, portraitUrl)
+                : 0,
+            portraitUrl,
             current: idle,
             previous: idle,
             currentTime: phase,
@@ -1178,7 +1214,8 @@ export class LobbyAvatarCrowd {
                 root.removeFromParent();
                 page.instances.delete(instance);
                 page.slots.delete(slot);
-                this.releasePortrait(page, instance.portraitUrl);
+                if (model.portraits)
+                    this.releasePortrait(page, instance.portraitUrl);
                 if (regular) family.looks.release(regular.look);
                 if (!page.instances.size) {
                     this.disposePage(page);
