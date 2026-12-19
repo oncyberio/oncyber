@@ -1,4 +1,8 @@
 import { accountIdentity, GUEST_IDENTITY } from "./accountIdentity";
+import { guestId, guestName } from "@utils/guestIdentity";
+
+// A guest goes by this browser's number, "Guest #234" (utils/guestIdentity).
+const guest = () => ({ ...GUEST_IDENTITY, name: guestName(guestId()) });
 
 jest.mock("@features/lobby/avatarSelection", () => ({
     GUEST_AVATAR_URL: "/models/regulars/summer.vrm",
@@ -24,14 +28,13 @@ describe("accountIdentity", () => {
     });
 
     test("no account is the guest", async () => {
-        expect(await accountIdentity(null)).toEqual(GUEST_IDENTITY);
-        expect(await accountIdentity(undefined)).toEqual(GUEST_IDENTITY);
+        expect(await accountIdentity(null)).toEqual(guest());
+        expect(await accountIdentity(undefined)).toEqual(guest());
+        expect(guest().name).toMatch(/^Guest #\d+$/);
     });
 
     test("a missing name or portrait takes the guest's", async () => {
-        expect(await accountIdentity({ username: "  " })).toEqual(
-            GUEST_IDENTITY
-        );
+        expect(await accountIdentity({ username: "  " })).toEqual(guest());
     });
 
     test("an avatar that cannot be resolved takes the default", async () => {

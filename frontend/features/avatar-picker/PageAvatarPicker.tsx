@@ -23,11 +23,14 @@ import { settingsWithAvatar } from "./pageAvatar";
  */
 export default function PageAvatarPicker({
     wearing,
+    hides,
     onChosen,
     onClose,
 }: {
     /** The avatar the frame says it is wearing now, if it said. */
     wearing?: string;
+    /** Catalogue avatars this page leaves out (a game's own rule). */
+    hides?: (id: string) => boolean;
     onChosen(avatar: TravelAvatar): void;
     onClose(): void;
 }) {
@@ -44,7 +47,7 @@ export default function PageAvatarPicker({
             ownedFirst(
                 owned.items,
                 Object.values(VRMS)
-                    .filter((item) => !(item as { hidden?: boolean }).hidden)
+                    .filter((item) => !hides?.(item.id))
                     .map((item) => ({
                         id: item.id,
                         name: item.name,
@@ -52,7 +55,7 @@ export default function PageAvatarPicker({
                         img: item.image,
                     }))
             ),
-        [owned.items]
+        [owned.items, hides]
     );
     // What the visitor is wearing: what the frame says, else this visit's
     // choice, the saved one or the guest default.

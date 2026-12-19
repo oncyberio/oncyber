@@ -278,14 +278,12 @@ export default function Lobby({
         () =>
             ownedFirst(
                 ownedAvatars.items,
-                Object.values(VRMS)
-                    .filter((item) => !(item as { hidden?: boolean }).hidden)
-                    .map((item) => ({
-                        id: item.id,
-                        name: item.name,
-                        url: item.url,
-                        img: item.image,
-                    }))
+                Object.values(VRMS).map((item) => ({
+                    id: item.id,
+                    name: item.name,
+                    url: item.url,
+                    img: item.image,
+                }))
             ),
         [ownedAvatars.items]
     );

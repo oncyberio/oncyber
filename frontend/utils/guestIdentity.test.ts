@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import {
     adoptGuestId,
+    guestNumber,
     guestId,
     guestName,
     isGuestId,
@@ -75,4 +76,28 @@ test("a page of the site framed by another takes that page's guest", () => {
     } finally {
         spy.mockRestore();
     }
+});
+
+test("a guest is Guest and a number that outlives a reload", () => {
+    const kept = new Map<string, string>();
+    const storage = {
+        getItem: (key: string) => kept.get(key) ?? null,
+        setItem: (key: string, value: string) => void kept.set(key, value),
+    };
+    const first = guestNumber(storage, () => 0.0234);
+    expect(first).toBe(234);
+    expect(guestNumber(storage, () => 0.9)).toBe(234);
+    expect(guestNumber(null, () => 0)).toBe(1);
+    expect(guestName("Anon-234-0b1c2d3e-aaaa")).toBe("Guest #234");
+    expect(shownName("Anon-7-x1y2")).toBe("Guest #7");
+});
+
+test("a new page's guest id carries this browser's number", () => {
+    localStorage.setItem("oncyber:guest-number", "4821");
+    const id = guestId();
+    expect(id.startsWith("Anon-4821-")).toBe(true);
+    expect(isGuestId(id)).toBe(true);
+    expect(adoptGuestId(id)).toBe(true);
+    expect(guestName(id)).toBe("Guest #4821");
+    localStorage.removeItem("oncyber:guest-number");
 });

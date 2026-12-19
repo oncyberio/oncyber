@@ -4,11 +4,40 @@
  * same id, so a guest is the same guest through every trip between them.
  *
  * The id lives for as long as the page does and is not saved anywhere:
- * two tabs with one id would put each other out of a room.
+ * two tabs with one id would put each other out of a room. Its number is
+ * saved: a guest is "Guest #234" again after a reload, until the browser
+ * forgets its storage (a private window).
  */
 const GUEST_ID = /^Anon-[A-Za-z0-9_-]{4,64}$/;
 
 let id = "";
+
+const NUMBER_KEY = "oncyber:guest-number";
+const NUMBERED = /^Anon-(\d{1,4})-/;
+
+/** This browser's guest number, 1 to 9999, kept between visits. */
+export function guestNumber(
+    storage: Pick<Storage, "getItem" | "setItem"> | null = localStore(),
+    random: () => number = Math.random
+): number {
+    try {
+        const kept = Number(storage?.getItem(NUMBER_KEY));
+        if (Number.isInteger(kept) && kept >= 1 && kept <= 9999) return kept;
+    } catch {}
+    const number = 1 + Math.floor(random() * 9999);
+    try {
+        storage?.setItem(NUMBER_KEY, String(number));
+    } catch {}
+    return number;
+}
+
+function localStore(): Storage | null {
+    try {
+        return typeof window === "undefined" ? null : window.localStorage;
+    } catch {
+        return null;
+    }
+}
 
 // Where a page keeps its guest id for the site's own frames inside it.
 const SHARED = "__oncyberGuestId";
@@ -40,7 +69,7 @@ export function guestId(): string {
     if (!id) {
         id =
             framingGuestId() ||
-            `Anon-${
+            `Anon-${guestNumber()}-${
                 globalThis.crypto?.randomUUID?.() ||
                 Math.random().toString(36).slice(2).padEnd(8, "0")
             }`;
@@ -64,8 +93,13 @@ export function isGuestId(value: unknown): value is string {
     return typeof value === "string" && value.startsWith("Anon-");
 }
 
-/** The name a guest goes by: "Guest" and the end of their id. */
+/**
+ * The name a guest goes by: "Guest #234", the number their id carries. An
+ * id from an older page has none: "Guest" and the end of the id.
+ */
 export function guestName(guest: string): string {
+    const number = NUMBERED.exec(guest)?.[1];
+    if (number) return `Guest #${Number(number)}`;
     const tail = guest
         .replace(/[^a-z0-9]/gi, "")
         .slice(-4)

@@ -683,6 +683,34 @@
             "name": "nothing at all names no avatar",
             "message": null,
             "expect": null
+        },
+        {
+            "name": "a change the page made keeps its collision transition",
+            "message": {
+                "avatarUrl": "/models/regulars/haze.vrm",
+                "avatarId": "regulars-haze",
+                "avatarName": "Haze",
+                "transition": "collision"
+            },
+            "expect": {
+                "id": "regulars-haze",
+                "name": "Haze",
+                "url": "https://oncyber.test/models/regulars/haze.vrm",
+                "transition": "collision"
+            }
+        },
+        {
+            "name": "an unknown transition is dropped",
+            "message": {
+                "avatarUrl": "/a.vrm",
+                "avatarId": "a",
+                "transition": "explode"
+            },
+            "expect": {
+                "id": "a",
+                "name": "Avatar",
+                "url": "https://oncyber.test/a.vrm"
+            }
         }
     ],
     "avatarOrigin": "https://oncyber.test"

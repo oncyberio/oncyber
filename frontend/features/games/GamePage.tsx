@@ -63,6 +63,12 @@ import {
 } from "./contract/gameContract";
 import { useWorkerTalk } from "./townsfolk/WorkerTalk";
 import { PARK } from "./townsfolk/parkCast";
+import {
+    LUNA_TURN_DELAY_MS,
+    lunaArrivalAvatar,
+    lunaPickerHides,
+} from "./lunaAvatars";
+import { AVATAR_KIND, avatarMessage } from "@features/avatar-picker/pageAvatar";
 import { useGameSocial } from "./social/useGameSocial";
 import { CHAT_TEXT_MAX } from "./social/gameSocial";
 import ExperienceShell from "@features/content-host/ExperienceShell";
@@ -347,6 +353,7 @@ export default function GamePage({
         fromGame,
         post: (kind, data) => postGame.current(kind, data),
         allowed: () => sentIdentityRef.current && !error,
+        pickerHides: GAME === PARK ? lunaPickerHides : undefined,
         onChosen: (avatarUrl) => {
             wornAvatar.current = avatarUrl;
             // Everyone else in the room sees it too.
@@ -468,6 +475,7 @@ export default function GamePage({
                     frame.current?.focus();
                 sendEnter();
                 post("entered");
+                if (GAME === PARK) turnIntoRegular();
                 if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
                     hints = movementHints(
                         GAME,
@@ -478,8 +486,29 @@ export default function GamePage({
                 }
             });
         };
+        // Luna Luna: a visitor who arrives as anything but one of the
+        // Regulars turns into one, a moment after they are seen
+        // (lunaAvatars.ts). The game plays the change with the
+        // camera-collision fade where it knows `transition`.
+        let regularTimer: ReturnType<typeof setTimeout> | undefined;
+        const turnIntoRegular = () => {
+            const regular = lunaArrivalAvatar(
+                wornAvatar.current ?? approved?.avatarUrl
+            );
+            if (!regular) return;
+            regularTimer = setTimeout(() => {
+                if (disposed || failed || wornAvatar.current) return;
+                wornAvatar.current = regular.url;
+                roomNow.current?.setAvatar(regular.url);
+                post(AVATAR_KIND, {
+                    ...avatarMessage(regular),
+                    transition: "collision",
+                });
+            }, LUNA_TURN_DELAY_MS);
+        };
         const disposeGame = () => {
             if (disposed) return;
+            clearTimeout(regularTimer);
             disposed = true;
             entryLifetime.abort();
             cancelAnimationFrame(focusFrame);

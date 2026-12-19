@@ -13,7 +13,10 @@ const PageAvatarPicker = dynamic(() => import("./PageAvatarPicker"), {
  * `open` is what the page does when its frame asks for the picker;
  * `picker` is drawn by the page; `onChosen` tells the frame.
  */
-export function usePageAvatarPicker(onChosen: (avatar: TravelAvatar) => void) {
+export function usePageAvatarPicker(
+    onChosen: (avatar: TravelAvatar) => void,
+    hides?: (id: string) => boolean
+) {
     const [open, setOpen] = useState(false);
     const [wearing, setWearing] = useState<string>();
     return {
@@ -27,6 +30,7 @@ export function usePageAvatarPicker(onChosen: (avatar: TravelAvatar) => void) {
         picker: open ? (
             <PageAvatarPicker
                 wearing={wearing}
+                hides={hides}
                 onChosen={onChosen}
                 onClose={() => setOpen(false)}
             />
