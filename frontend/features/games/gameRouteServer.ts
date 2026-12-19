@@ -117,3 +117,28 @@ export async function loadGameRouteBySlug(
     if (!found) return null;
     return slug === name ? { props: found } : { redirect: `/${slug}` };
 }
+
+/**
+ * The owner's rule for addresses (2026-12-19): a game is at /games/<id> and
+ * a space at /spaces/<id>; once either has a short address it is at
+ * /<slug>, and /games/<slug> and /spaces/<slug> lead there too. This is
+ * the game half of the question "does anything hold this name": the slug
+ * as it is written (lower case) when a game holds it, else null. Null for
+ * every name while games are hidden.
+ */
+export async function gameHoldingSlug(name: unknown): Promise<string | null> {
+    if (!gamesPreviewEnabled() || typeof name !== "string") return null;
+    const slug = name.toLowerCase();
+    if (!GAME_SLUG.test(slug)) return null;
+    if (catalogGameBySlug(slug)) return slug;
+    const { loadRegisteredGameBySlug } = await import(
+        "./publish/publishedGamesServer"
+    );
+    return (await loadRegisteredGameBySlug(slug)) ? slug : null;
+}
+
+/** `/<slug>` with the visit's query kept, for a redirect from a longer address. */
+export function slugAddress(slug: string, resolvedUrl = ""): string {
+    const at = resolvedUrl.indexOf("?");
+    return `/${encodeURIComponent(slug)}${at < 0 ? "" : resolvedUrl.slice(at)}`;
+}

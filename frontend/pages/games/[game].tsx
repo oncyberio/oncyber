@@ -1,6 +1,26 @@
 import type { GetServerSideProps } from "next";
 import GameRoute from "@features/games/GameRoute";
-import { loadGameRoute } from "@features/games/gameRouteServer";
+import {
+    gameHoldingSlug,
+    loadGameRoute,
+    slugAddress,
+} from "@features/games/gameRouteServer";
+import { gamesPreviewEnabled } from "@features/games/gamesPreview";
+
+/** The link of a space that holds this name, where games are shown. */
+const spaceHoldingSlug = async (name: string): Promise<string | null> => {
+    if (!gamesPreviewEnabled() || !/^[\w-]{1,80}$/.test(name)) return null;
+    try {
+        const { fetchExhibitData } = await import("@utils/ssr");
+        for (const slug of new Set([name, name.toLowerCase()])) {
+            const found = await fetchExhibitData(slug, "slug");
+            if (found?.experience?.editors) return slug;
+        }
+    } catch {
+        // A failed lookup reads as no such space.
+    }
+    return null;
+};
 
 /** This page's origin, as the browser that asked for it sees it. */
 const pageOriginOf = (req?: {
@@ -18,7 +38,7 @@ const pageOriginOf = (req?: {
  * /games/<id>: a catalogued game, or one published from outside the
  * repository (docs/games/publishing.md). Hidden until games launch. A game
  * with a slug is also at /<slug> (pages/[slug].tsx), from the same
- * component and the same props.
+ * component and the same props; /games/<slug> leads there.
  */
 export default GameRoute;
 
@@ -52,6 +72,20 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
         }),
         visitorProps(context),
     ]);
-    if (!route) return { notFound: true };
+    if (!route) {
+        // Not a game's id: a short address typed after /games/ leads to
+        // /<slug>, whether a game or a space holds it (gameRouteServer.ts).
+        const name = String(params?.game ?? "");
+        const held =
+            (await gameHoldingSlug(name)) ?? (await spaceHoldingSlug(name));
+        if (held)
+            return {
+                redirect: {
+                    destination: slugAddress(held, context.resolvedUrl),
+                    permanent: false,
+                },
+            };
+        return { notFound: true };
+    }
     return { props: { ...visitor, ...route, lobbyWorld: true } };
 };
