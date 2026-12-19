@@ -632,8 +632,7 @@ export const conversationStyles = css`
     }
     .send-error {
         margin: 0;
-        padding: 6px 10px 8px;
-        border-top: 1px solid ${base.color.line.subtle};
+        padding: 0 10px 6px;
         color: #e6c9cd;
         font-size: ${base.font.size.xs}px;
     }
