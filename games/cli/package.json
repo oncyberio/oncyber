@@ -53,5 +53,8 @@
         "type": "git",
         "url": "git+https://github.com/oncyberio/oncyber.git",
         "directory": "games/cli"
+    },
+    "devDependencies": {
+        "vite": "6.4.6"
     }
 }
