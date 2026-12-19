@@ -10,7 +10,7 @@ const branch = "dev";
 const host = "oncyber-git-" + branch + "-oncyber.vercel.app";
 const origin = "https://" + host;
 const park = "luna-luna-1987";
-const release = "e1c048d844c1bb43";
+const release = "cf167f619a555f53";
 
 export function parkDeployment(headers?: ParkHeaders) {
     const deployment = process.env.VERCEL_DEPLOYMENT_ID;
