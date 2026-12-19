@@ -6,6 +6,7 @@ type Meter = {
     source: MediaStreamAudioSourceNode;
     analyser: AnalyserNode;
     output?: GainNode;
+    panner?: StereoPannerNode;
 };
 
 /**
@@ -28,6 +29,7 @@ export class VoiceLevels {
             try {
                 current.source.disconnect();
                 current.output?.disconnect();
+                current.panner?.disconnect();
             } catch {}
             this.meters.delete(id);
         }
@@ -70,6 +72,42 @@ export class VoiceLevels {
             meter.output = output;
         }
         return true;
+    }
+
+    /**
+     * Plays a remote voice through the audio graph at `volume`, `pan` left
+     * (-1) to right (1). False when it can't (no running context): the
+     * caller keeps the audio element.
+     */
+    spatial(id: string, volume: number, pan: number) {
+        const meter = this.meters.get(id);
+        const context = this.context;
+        if (
+            !meter ||
+            !context ||
+            context.state !== "running" ||
+            typeof context.createStereoPanner !== "function"
+        )
+            return false;
+        try {
+            if (!meter.output) {
+                meter.output = context.createGain();
+                meter.source.connect(meter.output);
+            }
+            if (!meter.panner) {
+                meter.panner = context.createStereoPanner();
+                meter.output.disconnect();
+                meter.output.connect(meter.panner);
+                meter.panner.connect(context.destination);
+            }
+            // A short glide, so a voice fades in or out instead of jumping.
+            const at = context.currentTime;
+            meter.output.gain.setTargetAtTime(volume, at, 0.1);
+            meter.panner.pan.setTargetAtTime(pan, at, 0.1);
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     remoteVolume(id: string, volume: number) {
@@ -119,6 +157,7 @@ export class VoiceLevels {
             try {
                 meter.source.disconnect();
                 meter.output?.disconnect();
+                meter.panner?.disconnect();
             } catch {}
         });
         this.meters.clear();

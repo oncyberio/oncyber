@@ -60,20 +60,61 @@ voice.isTalking(id); // or ask per frame
 ```
 
 Without `setPoses`, a voice's volume follows the room poses the game already
-sends with `pose` (full within 4 m, silent past 60 m). Send poses when the
-visitor hears from somewhere else (a camera far from the avatar, a seat, a
-court) or when players stand where the room doesn't know. A player left out
-of `players` keeps the room's rule. Volume follows distance today; `h` is
-kept for left and right.
+sends with `pose`. Send poses when the visitor hears from somewhere else (a
+camera far from the avatar, a seat, a court) or when players stand where the
+room doesn't know. A player left out of `players` keeps the room's rule. On
+desktop, `h` sets left and right.
+
+### Who hears whom in a crowd
+
+The room decides ([voice in crowded worlds](../voice-crowded-worlds.md)).
+Each visitor hears the people inside a hearing circle that grows until it
+holds about eight voices: with two players in a world they hear each other
+anywhere (up to 100 m), in a crowd the circle shrinks to 20 m. A voice is
+full within 3 m and fades to the circle's edge. People just past the circle
+stay connected with their microphone paused, so walking closer brings a
+voice back at once.
+
+A game can change that in two ways, both optional:
+
+```js
+// 3. Areas: everyone at the bench hears each other at full volume, people
+//    outside hear them as a murmur. Send the same list from every visitor.
+voice.setAreas([
+    {
+        id: "chess",
+        mode: "group",
+        shape: { kind: "circle", x: 4, z: -2, r: 2.5 },
+    },
+    {
+        id: "bandstand",
+        mode: "stage",
+        shape: { kind: "box", x: 0, z: 30, w: 20, d: 14 },
+    },
+]);
+
+// 4. Groups with no place: a boat's crew, a team. "private" hears nobody else.
+voice.joinGroup("boat-3"); // voice.joinGroup(null) to leave
+
+// Where the visitor is and who they hear, to show it in the game.
+voice.onPlan(({ area, hearing }) => {});
+```
+
+A match can do the group for you: `createMatchmaker({ voice: "group" })`
+puts its players in one group while it plays ([matchmaking.md](matchmaking.md)).
+On a stage, a moderator picks who speaks; everyone inside hears them.
 
 Add the alias to the game's `vite.config.js` next to the other runtime
 aliases (see `games/lantern-tag/vite.config.js`). Without the runtime, the same
 two messages work directly:
 
-| From | Kind      | Meaning                                                         |
-| ---- | --------- | --------------------------------------------------------------- |
-| game | `voice`   | `{ listener: { x, y, z, h }, players: [{ id, x, y, z }] }`      |
-| page | `talking` | `{ ids, self }`: room ids of everyone talking, and whether you. |
+| From | Kind          | Meaning                                                                  |
+| ---- | ------------- | ------------------------------------------------------------------------ |
+| game | `voice`       | `{ listener: { x, y, z, h }, players: [{ id, x, y, z }] }`               |
+| page | `talking`     | `{ ids, self }`: room ids of everyone talking, and whether you.          |
+| game | `voice-areas` | `{ areas: [{ id, mode, shape }] }`: group, stage or open areas, up to 32 |
+| game | `voice-group` | `{ id, mode }`: join a group (`group` or `private`); `id: null` leaves   |
+| page | `voice-plan`  | `{ area, hearing }`: the visitor's area and the room ids they hear       |
 
 ## What the page does
 
@@ -107,6 +148,49 @@ for a party, else the game's `room`, else its `socialRoom` (both from
 Chat uses the same message as spaces and the lobby (`chat-channel`,
 `{ type: "MESSAGE", text }`), at most one a second.
 
+## Chat lines over avatars
+
+In the lobby, what someone writes stands over their avatar for a few
+seconds, in place of their name tag. A game gets the same with one helper,
+and still never sees the text: the page says only **who** has a line on
+screen (`speech`, room ids), the game answers with where those people's name
+tags are drawn (`speech-at`), and the page draws the line there with the
+lobby's own transition.
+
+```js
+import { connectSpeech } from "@oncyber/game-runtime/speech";
+
+const speech = connectSpeech({ redraw });
+
+// In the pass that draws name tags, every drawn frame:
+const at = [];
+for (const p of everyone) {
+    // everyone: the peers and, in third person, the visitor's own body
+    const said = speech.speaking(p.id) && p.tagOnScreen;
+    p.tag.visible = p.tagOnScreen && !said; // the page stands in for it
+    if (said)
+        at.push({ id: p.id, x: p.tagX, y: p.tagY, scale: p.pixelsPerMetre });
+}
+speech.place(at);
+```
+
+-   `x` and `y` are the centre of the name tag as fractions of the game's
+    viewport from the upper left; `scale` is CSS pixels per metre at the
+    tag, so the line starts at the tag's size.
+-   Report a person only while their tag would be drawn: in front of the
+    camera, not hidden behind a wall, not the visitor's own body in first
+    person. Leave them out and the page draws nothing for them.
+-   Hide your own tag for a person you report. The page draws its twin and
+    pushes it out with the line, then brings it back.
+-   `place()` is cheap to call every frame: an unchanged frame is not sent
+    again, and nothing is sent while nobody is speaking (`speech.any`).
+-   Ids are room ids, the ones in `peers` and `self`. The page ignores a
+    place for anyone who has no line on screen, so a game cannot put words
+    over a visitor.
+
+A game with name tags that skips this still has the chat panel; the lines
+just don't appear in the world.
+
 ## The check
 
 `pnpm games:check <id>` runs a `social` stage for every game
@@ -134,7 +218,7 @@ finding `STAGE_SOCIAL`.
 -   Party chat: the lobby's party conversation still opens over the game
     (and hides this panel while it is open) rather than being this chat.
 -   A visit that doesn't start in the lobby has no history to carry.
--   Left and right panning from the listener's heading.
+-   Left and right is desktop only: on a phone speaker it risks echo.
 
 ## Talking with a character
 

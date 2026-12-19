@@ -87,3 +87,32 @@ test("blank deployment placeholders use the daily allowance, explicit zero stays
     expect(dailyLimit({ TOWNSFOLK_DAILY_LIMIT: "0" })).toBe(0);
     expect(dailyLimit({ TOWNSFOLK_DAILY_LIMIT: "12" })).toBe(12);
 });
+
+test("a park worker's reply carries its gesture, without the tag", async () => {
+    const worker = parkWorker("luna-boats")!;
+    const mock = jest.fn(async (_url: string, options: RequestInit) => {
+        const { messages } = JSON.parse(String(options.body));
+        expect(messages[0].content).toContain("[shrug]");
+        return {
+            ok: true,
+            json: async () => ({
+                choices: [
+                    {
+                        message: {
+                            content:
+                                "[point] Past the concert shell, on the left.",
+                        },
+                    },
+                ],
+            }),
+        };
+    });
+    const answer = await askTownsperson(
+        worker,
+        [{ from: "visitor", text: "Where are the boats?" }],
+        mock as any,
+        { OPENROUTER_API_KEY: "test" }
+    );
+    expect(answer.text).toBe("Past the concert shell, on the left.");
+    expect(answer.gesture).toBe("point");
+});

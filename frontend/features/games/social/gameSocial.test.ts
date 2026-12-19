@@ -349,3 +349,23 @@ describe("who is talking", () => {
         expect(layer.state.talking).toEqual([]);
     });
 });
+
+test("tells the game its voice area and who it hears, only when that changes", () => {
+    const { layer, toGame } = social();
+    const plan = (hear: string[], area: any = null) => ({
+        area,
+        peers: new Map(
+            ["a", "b", "c"].map((id) => [id, { hear: hear.includes(id) }])
+        ),
+    });
+    layer.setVoicePlan(plan(["b", "a"]));
+    layer.setVoicePlan(plan(["a", "b"]));
+    expect(toGame.mock.calls.filter(([k]) => k === "voice-plan")).toEqual([
+        ["voice-plan", { area: null, hearing: ["a", "b"] }],
+    ]);
+    layer.setVoicePlan(plan(["a"], { id: "boat-1", mode: "group", count: 2 }));
+    expect(toGame).toHaveBeenLastCalledWith("voice-plan", {
+        area: { id: "boat-1", mode: "group", count: 2 },
+        hearing: ["a"],
+    });
+});

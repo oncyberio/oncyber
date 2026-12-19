@@ -1,9 +1,11 @@
 import * as seats from "@utils/arena/join";
 import {
     GameRoom,
+    heardIn,
     MAX_PAGE_PEERS,
     nearest,
     reconnectAfterLeave,
+    voiceAreaName,
 } from "./gameRoom";
 
 function fakeRoom(players: Record<string, object>) {
@@ -558,4 +560,21 @@ describe("moderator commands", () => {
         expect(heard).not.toHaveBeenCalled();
         await mine.game.close();
     });
+});
+
+test("a voice area reads as a place, and a match as yours", () => {
+    expect(voiceAreaName("chess-bench")).toBe("Chess bench");
+    expect(voiceAreaName("table:boats:t1")).toBe("your match");
+    expect(voiceAreaName("--")).toBe("");
+});
+
+test("the people you hear are the plan's heard peers, not the warm ones", () => {
+    const peers = new Map([
+        ["a", { id: "a", hear: true, send: true, mode: "near" as const }],
+        ["b", { id: "b", hear: false, send: false, mode: "near" as const }],
+        ["c", { id: "c", hear: true, send: false, mode: "stage" as const }],
+    ]);
+    expect(
+        heardIn({ radius: 20, floor: 0, unitsPerMeter: 1, area: null, peers })
+    ).toEqual(["a", "c"]);
 });

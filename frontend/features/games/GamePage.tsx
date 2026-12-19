@@ -8,6 +8,7 @@ import {
 import { UserContext } from "@components/context/UserContext";
 import { useRouter } from "next/router";
 import { goToExperience } from "@utils/experienceNavigation";
+import TravelChoiceNotice from "@features/social/TravelChoice";
 import TravelAllNotice, {
     useTravelAll,
 } from "@features/social/TravelAllNotice";
@@ -29,7 +30,12 @@ import {
     type VisitorIdentity as GameIdentity,
 } from "../frame/gameIdentity";
 import { accountIdentity } from "../frame/accountIdentity";
-import { GameRoom, type GamePose, type GameRoomState } from "./room/gameRoom";
+import {
+    GameRoom,
+    voiceAreaName,
+    type GamePose,
+    type GameRoomState,
+} from "./room/gameRoom";
 import type { GameEntry } from "./catalog";
 import { useGameCredits } from "./interface/GameCreditsPanel";
 import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
@@ -62,7 +68,15 @@ import {
     type GameRoomMember,
 } from "./contract/gameContract";
 import { useWorkerTalk } from "./townsfolk/WorkerTalk";
+import { VisitorSpeech } from "./social/VisitorSpeech";
 import { PARK } from "./townsfolk/parkCast";
+import {
+    LUNA_TURN_DELAY_MS,
+    LUNA_TURN_ON,
+    lunaArrivalAvatar,
+    lunaPickerHides,
+} from "./lunaAvatars";
+import { AVATAR_KIND, avatarMessage } from "@features/avatar-picker/pageAvatar";
 import { useGameSocial } from "./social/useGameSocial";
 import { CHAT_TEXT_MAX } from "./social/gameSocial";
 import ExperienceShell from "@features/content-host/ExperienceShell";
@@ -299,6 +313,7 @@ export default function GamePage({
         send,
         fromGame,
         selfName: identity?.name,
+        selfAvatar: identity?.pfp,
         room,
         roomState,
     });
@@ -348,6 +363,7 @@ export default function GamePage({
         fromGame,
         post: (kind, data) => postGame.current(kind, data),
         allowed: () => sentIdentityRef.current && !error,
+        pickerHides: GAME === PARK ? lunaPickerHides : undefined,
         onChosen: (avatarUrl) => {
             wornAvatar.current = avatarUrl;
             // Everyone else in the room sees it too.
@@ -476,6 +492,7 @@ export default function GamePage({
                     frame.current?.focus();
                 sendEnter();
                 post("entered");
+                if (GAME === PARK && LUNA_TURN_ON) turnIntoRegular();
                 if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
                     hints = movementHints(
                         GAME,
@@ -486,8 +503,29 @@ export default function GamePage({
                 }
             });
         };
+        // Luna Luna: a visitor who arrives as anything but one of the
+        // Regulars turns into one, a moment after they are seen
+        // (lunaAvatars.ts). The game plays the change with the
+        // camera-collision fade where it knows `transition`.
+        let regularTimer: ReturnType<typeof setTimeout> | undefined;
+        const turnIntoRegular = () => {
+            const regular = lunaArrivalAvatar(
+                wornAvatar.current ?? approved?.avatarUrl
+            );
+            if (!regular) return;
+            regularTimer = setTimeout(() => {
+                if (disposed || failed || wornAvatar.current) return;
+                wornAvatar.current = regular.url;
+                roomNow.current?.setAvatar(regular.url);
+                post(AVATAR_KIND, {
+                    ...avatarMessage(regular),
+                    transition: "collision",
+                });
+            }, LUNA_TURN_DELAY_MS);
+        };
         const disposeGame = () => {
             if (disposed) return;
+            clearTimeout(regularTimer);
             disposed = true;
             entryLifetime.abort();
             cancelAnimationFrame(focusFrame);
@@ -928,6 +966,13 @@ export default function GamePage({
             : voiceLive
             ? ("live" as const)
             : ("off" as const);
+    // The voice area the visitor is in, beside the head count.
+    const areaName = roomState?.voiceArea
+        ? voiceAreaName(roomState.voiceArea.id)
+        : "";
+    const areaLabel = areaName
+        ? ` · ${areaName} (${roomState.voiceArea.count})`
+        : "";
     const backToGame = () => frame.current?.focus();
     // On a phone the chat is a dock button already (ExperienceShell).
     const phone = useMediaQuery(nativePhoneControlsQuery);
@@ -948,6 +993,10 @@ export default function GamePage({
                   },
                   contacts: roomState?.contacts ?? [],
                   talking: social.state?.talking ?? [],
+                  // Only once the room plans voice; older rooms connect everyone.
+                  hearing: roomState?.voiceHeard
+                      ? { people: roomState.voiceHeard, area: areaName }
+                      : null,
                   moderation:
                       room && roomState?.moderator
                           ? {
@@ -1099,7 +1148,12 @@ export default function GamePage({
                   spaceLabel: party ? "party" : "game",
                   maxMessageLength: CHAT_TEXT_MAX,
                   // The game already shows voice activity on avatar badges.
-                  notices: staff.notice,
+                  notices: (
+                      <>
+                          <TravelChoiceNotice />
+                          {staff.notice}
+                      </>
+                  ),
                   inputRef: chatInput,
                   inputAttributes: { [GAME_CHAT_ATTRIBUTE]: "" },
                   returnFocusRef: frame,
@@ -1172,10 +1226,25 @@ export default function GamePage({
                 !media.prompting &&
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
+            {/* What visitors write, over their avatars (voice-chat.md). */}
+            <VisitorSpeech
+                game={GAME}
+                active={ready && !error && !departure.leaving}
+                messages={social.conversation.messages}
+                self={room?.sessionId || ""}
+                selfName={identity?.name}
+                selfPhoto={identity?.pfp}
+                contacts={roomState?.contacts ?? []}
+                frame={frame}
+                fromGame={fromGame}
+                post={postGame.current}
+            />
             {departure.offer}
             {!departure.leaving && (
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>
                     <ExperienceShell
+                        // M comes through the game's input layer here.
+                        soundKey={false}
                         // The avatar picker owns the bottom of the screen
                         // while it is open, as over a space.
                         dockAway={avatarPicker.isOpen}
@@ -1203,7 +1272,7 @@ export default function GamePage({
                                                 party
                                                     ? "in your party"
                                                     : crowdLabel
-                                            }`
+                                            }${areaLabel}`
                                           : undefined,
                                   }
                                 : undefined

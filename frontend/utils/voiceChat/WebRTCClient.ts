@@ -362,9 +362,11 @@ export class WebRTCClient {
         let peer = this._peers[userId];
 
         if (!peer) {
+            const gated = this._pendingGates.get(userId);
+            this._pendingGates.delete(userId);
             peer = this._peers[userId] = {
                 user: { uid: userId },
-                micGated: false,
+                micGated: gated ?? false,
                 remoteStreams: Object.create(null),
                 pendingCandidates: [],
                 operations: {
@@ -978,6 +980,15 @@ export class WebRTCClient {
      * stage listeners). Checked before a connection is first offered. */
     micAllowed: ((userId: string) => boolean) | null = null;
 
+    /**
+     * Warm connections (the voice plan): a peer we may not send to yet still
+     * gets a microphone sender with no track, so ungating is a track swap,
+     * not a renegotiation.
+     */
+    prewarmMic = false;
+
+    private _pendingGates = new Map<string, boolean>();
+
     private _shouldSendMicTo(userId: string) {
         //
         return (
@@ -992,7 +1003,9 @@ export class WebRTCClient {
             const type = this._streamMap[s.id];
             return (
                 type === "stream" ||
-                (type === "mic" && this._shouldSendMicTo(userId))
+                (type === "mic" &&
+                    (this._shouldSendMicTo(userId) ||
+                        (this.prewarmMic && this.micAllowed == null)))
             );
         });
     }
@@ -1009,7 +1022,21 @@ export class WebRTCClient {
 
         // The single correctness gate for mic media: every attach path
         // (_publish, _syncUserStream, ungating) funnels through here.
-        if (isMic && !this._shouldSendMicTo(userId)) return;
+        if (isMic && !this._shouldSendMicTo(userId)) {
+            if (!this.prewarmMic || this.micAllowed != null || !peer) return;
+            if (peer.micSender) return;
+            const track = stream?.getAudioTracks()[0];
+            if (!track) return;
+            // Added with its track for the right description, then muted
+            // before any media can flow (the connection isn't up yet).
+            const sender = pc.addTrack(track, stream);
+            peer.micSender = sender;
+            this._capMicBitrate(sender);
+            try {
+                sender.replaceTrack(null)?.catch?.(() => {});
+            } catch {}
+            return;
+        }
 
         stream?.getTracks().forEach((track) => {
             if (pc.getSenders().some((s) => s.track === track)) return;
@@ -1082,10 +1109,17 @@ export class WebRTCClient {
 
     setMicGated(uid: string, gated: boolean) {
         //
-        if (this.state !== "connected") return;
-
         const peer = this._peers[uid];
-        if (!peer) return;
+        // A gate set before the peer joins (the voice plan gates first) is
+        // kept for when it does.
+        if (!peer || this.state !== "connected") {
+            if (this._validPeerId(uid)) this._pendingGates.set(uid, gated);
+            if (!peer) return;
+            if (this.state !== "connected") {
+                peer.micGated = gated;
+                return;
+            }
+        }
 
         peer.micGated = gated;
 
@@ -1260,6 +1294,8 @@ export class WebRTCClient {
         // Invalidate continuations before stopping tracks or closing PCs.
         this._generation++;
         this.state = "idle";
+        this._pendingGates.clear();
+        this.prewarmMic = false;
 
         this._localStreams.forEach((stream) => {
             stream?.getTracks().forEach((track) => {

@@ -224,6 +224,21 @@ describe("world to world travel", () => {
             expect(sampleWorldTravelCamera(start, framing, mix)).toEqual(start);
     });
 
+    it("leaves a camera high overhead where it is, looking down", () => {
+        // Nearly above the avatar, but metres from it: it sees the avatar,
+        // so it is no first-person view and must not swing level.
+        const start = {
+            cameraOffset: { x: 0.3, y: 6, z: -0.4 },
+            cameraTargetOffset: { x: 0, y: 1, z: 0 },
+        };
+        const framing = worldTravelFraming(travelLineup(1), {
+            fov: 50,
+            aspect: 16 / 9,
+        });
+        for (const mix of [0, 0.5, 1])
+            expect(sampleWorldTravelCamera(start, framing, mix)).toEqual(start);
+    });
+
     it("backs away from a party in a straight line, never turning", () => {
         const start = {
             cameraOffset: { x: 2.5, y: 1.9, z: -1.5 },

@@ -9,6 +9,7 @@ import { db } from "@utils/firebaseAdmin";
 import { personaBrief, type Persona } from "@features/cafeTerrace/townsfolk";
 
 import { parkBrief, parkWorker } from "@features/games/townsfolk/parkCast";
+import { readGestureTag } from "@features/games/townsfolk/gestures";
 
 export const TOWNSFOLK_FEATURE = "townsfolk";
 const DEFAULT_MODEL = "anthropic/claude-haiku-4.5";
@@ -124,9 +125,11 @@ export async function askTownsperson(
             }),
         });
         const body = await response.json().catch((): any => null);
-        const text = cleanLine(
+        // A park worker's reply opens with a gesture tag (gestures.ts).
+        const { text: said, gesture } = readGestureTag(
             String(body?.choices?.[0]?.message?.content || "")
         );
+        const text = cleanLine(said);
         const usage = {
             model:
                 typeof body?.model === "string"
@@ -138,7 +141,11 @@ export async function askTownsperson(
                 ? Number(body.usage.cost)
                 : null,
         };
-        return { text: response.ok ? text : "", usage };
+        return {
+            text: response.ok ? text : "",
+            gesture: response.ok && text ? gesture : undefined,
+            usage,
+        };
     } finally {
         clearTimeout(timer);
     }

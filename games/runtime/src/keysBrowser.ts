@@ -151,7 +151,14 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             if (pressed && doc.pointerLockElement) doc.exitPointerLock?.();
             return;
         }
-        if (Object.hasOwn(RESERVED_KEYS, event.code)) {
+        if (
+            Object.hasOwn(RESERVED_KEYS, event.code) &&
+            // M with another modifier is the system's.
+            !(
+                RESERVED_KEYS[event.code] === "mute" &&
+                (event.ctrlKey || event.metaKey || event.altKey)
+            )
+        ) {
             // Leave activation of focused controls and dialogs to the browser.
             if (
                 event.defaultPrevented ||
@@ -371,7 +378,7 @@ export function relayPageKeys(
             else if (
                 mod !== true &&
                 Object.hasOwn(RESERVED_KEYS, code) &&
-                RESERVED_KEYS[code] === "chat"
+                RESERVED_KEYS[code] !== "unlock"
             )
                 win.parent.postMessage({ type, code }, "*");
         } else if (

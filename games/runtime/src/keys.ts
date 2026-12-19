@@ -15,18 +15,21 @@ export type KeyBindings = Record<string, KeyBinding>;
 
 /**
  * Keys the page owns, by `KeyboardEvent.code`. A game never binds these.
- * Enter focuses chat. Escape is reserved for releasing pointer lock.
+ * Enter focuses chat. Escape is reserved for releasing pointer lock. M
+ * turns the sound off and on, everywhere on Oncyber.
  */
-export const RESERVED_KEYS: Readonly<Record<string, "unlock" | "chat">> =
-    Object.freeze({
-        Escape: "unlock",
-        Enter: "chat",
-        NumpadEnter: "chat",
-    });
+export const RESERVED_KEYS: Readonly<
+    Record<string, "unlock" | "chat" | "mute">
+> = Object.freeze({
+    Escape: "unlock",
+    Enter: "chat",
+    NumpadEnter: "chat",
+    KeyM: "mute",
+});
 /**
  * With Cmd or Ctrl held, these are the page's too: the shortcuts of its
  * control panel (Cmd+M, sound). They take nothing from a game, which never
- * sees a key pressed with a modifier; the key on its own stays the game's.
+ * sees a key pressed with a modifier.
  */
 export const PAGE_CHORDS: Readonly<Record<string, "mute">> = Object.freeze({
     KeyM: "mute",

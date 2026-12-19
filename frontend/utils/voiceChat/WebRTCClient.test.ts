@@ -529,6 +529,38 @@ describe("WebRTCClient", () => {
         expect((client as any)._peers["B"].micSender).toBeTruthy();
     });
 
+    test("a gate set before the peer joins holds when it does", async () => {
+        const t = await connect(client);
+        client.setMicGated("B", true);
+        const { stream } = micStream();
+        client.publish(stream as any, "mic");
+        t.peerJoin("B");
+        await flush();
+        expect((client as any)._peers["B"].micGated).toBe(true);
+        expect(FakePC.instances.length).toBe(0);
+    });
+
+    test("warm connections (prewarmMic): a gated peer is connected with a silent mic sender, and ungating is a track swap", async () => {
+        const t = await connect(client);
+        client.prewarmMic = true;
+        client.setMicGated("B", true);
+        const { track, stream } = micStream();
+        client.publish(stream as any, "mic");
+        t.peerJoin("B");
+        await flush();
+
+        expect(FakePC.instances.length).toBe(1);
+        const sender = (client as any)._peers["B"].micSender;
+        expect(sender).toBeTruthy();
+        expect(sender.track).toBe(null);
+
+        const offersBefore = sentOfKind(t, "offer").length;
+        client.setMicGated("B", false);
+        expect(sender.track).toBe(track);
+        await flush();
+        expect(sentOfKind(t, "offer").length).toBe(offersBefore);
+    });
+
     test("re-announce recovery rebuilds a stuck have-local-offer PC", async () => {
         const t = await connect(client);
 

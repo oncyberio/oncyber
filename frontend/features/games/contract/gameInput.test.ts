@@ -36,11 +36,12 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => (document.body.innerHTML = ""));
 
-test("the page reserves Escape and Enter, and M only with Cmd or Ctrl", () => {
+test("the page reserves Escape, Enter and M (sound), and Cmd or Ctrl with M", () => {
     expect(GAME_RESERVED_KEYS).toEqual({
         Escape: "unlock",
         Enter: "chat",
         NumpadEnter: "chat",
+        KeyM: "mute",
     });
     expect(GAME_PAGE_CHORDS).toEqual({ KeyM: "mute" });
 });
@@ -73,8 +74,7 @@ test("only reserved keys from the game become intents", () => {
         host.receive(readGameMessage(type, "ace")?.kind, data);
     expect(receive("oncyber:game:key", { code: "Escape" })).toBe(true);
     expect(receive("ace:key", { code: "NumpadEnter" })).toBe(true);
-    // M on its own is the game's: a build from when it was the page's
-    // still hands it over, and the page does nothing.
+    // M is the page's sound key, on its own or with Cmd or Ctrl.
     expect(receive("oncyber:game:key", { code: "KeyM" })).toBe(true);
     expect(receive("oncyber:game:key", { code: "KeyM", mod: true })).toBe(true);
     expect(receive("oncyber:game:key", { code: "Escape", mod: true })).toBe(
@@ -85,7 +85,7 @@ test("only reserved keys from the game become intents", () => {
     expect(receive("garden:key", { code: "Escape" })).toBe(false);
     expect(receive("oncyber:game:ready")).toBe(false);
     expect(host.receive(null, null)).toBe(false);
-    expect(intents).toEqual(["chat", "mute"]);
+    expect(intents).toEqual(["chat", "mute", "mute"]);
 });
 
 test("typing in any page text field pauses the game; leaving it resumes", async () => {
@@ -119,8 +119,8 @@ test("page keys work when the page, not the game, has focus", () => {
     document.body.innerHTML = `<button id="b">x</button>`;
     host.watch(document);
     expect(press(document.body, "Escape").defaultPrevented).toBe(false);
-    // M on its own is left alone; with Cmd or Ctrl it is the page's.
-    expect(press(document.body, "KeyM").defaultPrevented).toBe(false);
+    // M is the page's, on its own or with Cmd or Ctrl.
+    expect(press(document.body, "KeyM").defaultPrevented).toBe(true);
     expect(
         press(document.body, "KeyM", { metaKey: true }).defaultPrevented
     ).toBe(true);
@@ -130,7 +130,7 @@ test("page keys work when the page, not the game, has focus", () => {
     press(document.body, "KeyW");
     // Enter on a button presses the button.
     press(document.getElementById("b")!, "Enter");
-    expect(intents).toEqual(["mute", "chat"]);
+    expect(intents).toEqual(["mute", "mute", "chat"]);
 });
 
 test("plain Tab opens chat only from an opted-in world with page focus", () => {

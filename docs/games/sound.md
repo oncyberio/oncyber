@@ -105,6 +105,7 @@ The facts (`audioState`, `audioRouted`, `audioBypass`, `audioMuted`,
 | ---- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | page | `audio`       | Any of `{ volume, muted, speaking, gesture, probe }`. Sent after `hello`, on every change, and on a trusted gesture on the page (`gesture: true`).  |
 | game | `audio`       | `{ hello: true }` when the output is created, or `{ muted }` when the game's own control asks. The page saves the setting and answers with `audio`. |
+| game | `audio`       | `{ sounding: true }` the first time the game is heard (see below). The page shows "Mute Sound" with the M key, once per place.                      |
 | game | `audio-state` | The output's facts, in answer to `probe: true`.                                                                                                     |
 
 -   Game side: `games/runtime/src/audio.ts` (the output, no DOM) and
@@ -112,7 +113,13 @@ The facts (`audioState`, `audioRouted`, `audioBypass`, `audioMuted`,
 -   Page side: `frontend/features/games/contract/gameAudio.ts` (the setting and the
     bridge) and `interface/GameSound.tsx` beside it (the hook `GamePage` uses and the page's
     sound button). The hook sends through `GamePage`'s `send`, so a game
-    hears `oncyber:game:audio`. Cmd+M and the dock’s sound button change the same setting.
+    hears `oncyber:game:audio`. M (with or without Cmd or Ctrl) and the dock’s sound button change the same setting, the one galleries and the lobby use too.
+-   The first time the game's output peaks above 0.02 for half a second,
+    `connectGameAudio` sends `{ sounding: true }` by itself. A game whose
+    sound goes around `output`, or that wants the label when the player
+    walks into a loud place, calls `audio.announceSound()`. A game that
+    doesn't use the SDK's audio posts `oncyber:game:audio` with
+    `sounding: true` itself.
 -   The game frame has `allow="autoplay"`. Without it the browser ignores a
     gesture made on the page, and sound would wait for one inside the game.
 -   Voice gives the page one thing: whether someone else in the room is

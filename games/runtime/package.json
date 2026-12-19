@@ -41,6 +41,7 @@
         "./bot": "./src/bot.ts",
         "./arrival": "./src/arrival.ts",
         "./townsfolk": "./src/townsfolk.ts",
+        "./speech": "./src/speech.ts",
         "./game-menu": "./src/gameMenu.ts",
         "./game-settings": "./src/gameSettings.ts"
     },

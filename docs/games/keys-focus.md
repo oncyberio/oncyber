@@ -7,7 +7,7 @@ The rule, for anyone (person or coding agent) writing a game:
 
 The page around a game has chat and a sound switch. If a game
 reads the keyboard itself, typing "wasd" in chat walks the player and Enter
-starts a match. So the page owns two keys, and tells the game when the
+starts a match. So the page owns a few keys, and tells the game when the
 visitor's attention is elsewhere. It takes no more than that: every other
 key is the game's.
 
@@ -37,15 +37,17 @@ declared bindings.
 
 ## Keys the page reserves
 
-| Key (`KeyboardEvent.code`) | The page does                     |
-| -------------------------- | --------------------------------- |
-| `Escape`                   | Releases pointer lock             |
-| `Enter`, `NumpadEnter`     | Focuses chat                      |
-| Cmd or Ctrl + `KeyM`       | Turns the game's sound off and on |
+| Key (`KeyboardEvent.code`)          | The page does              |
+| ----------------------------------- | -------------------------- |
+| `Escape`                            | Releases pointer lock      |
+| `Enter`, `NumpadEnter`              | Focuses chat               |
+| `KeyM`, with or without Cmd or Ctrl | Turns the sound off and on |
 
-The last row is a chord: the page's control panel takes its shortcuts only
-with Cmd or Ctrl held, which a game never sees. `KeyM` on its own is the
-game's to bind, like any other key.
+M is Oncyber's sound key everywhere: in galleries, in the lobby and in
+every game, so a visitor learns it once. The first time a visitor hears a
+game, the page shows "Mute Sound" with the M key, once per place
+([sound.md](sound.md)). A game that had a map or anything else on M moves
+it to another key.
 
 The table lives in `games/runtime/src/keys.ts` (`RESERVED_KEYS`,
 `PAGE_CHORDS`) and `frontend/features/games/contract/gameInput.ts`; a test keeps

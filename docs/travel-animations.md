@@ -98,7 +98,9 @@ game) plays the same departure where the visitor stands, without the lobby
 -   The camera never turns. The trip is watched from where the visitor's
     camera already was, behind their avatar. It moves only when it has to,
     straight back along its own line of sight: out of first person, or away
-    from a party until everyone fits, and it is in place on the clap.
+    from a party until everyone fits, and it is in place on the clap. First
+    person means within a metre of the avatar's body, feet to head: a camera
+    high overhead looking down sees the avatar and stays where it is.
 -   The clips and their timing are the lobby's (`sampleTravelDeparture`):
     settle, attack with its clap, crouch. The next world's arrival starts
     from that crouch, so its stand-up follows without a cut.
@@ -113,6 +115,13 @@ game) plays the same departure where the visitor stands, without the lobby
     lifts the cover on `arrival-ready`
     (`frontend/features/games/room/worldArrival.ts`). The game sees
     `arrival.from: "lobby"`.
+-   A destination is drawn while it stages its reveal. From the lobby, the
+    destination's frame is barely there (opacity 0.01, `data-staging` in
+    `Lobby.tsx`) from `stage-reveal` until it is shown: a fully transparent
+    frame is not drawn, and a game inside it, in a frame of its own, then
+    gets no animation frames and appears for a frame with the picture it
+    drew before. A game posts `arrival-ready` once its arrival frame has
+    really been drawn.
 -   Reduced motion keeps the plain exit.
 
 Known limits: a visitor who presses Stay is still drawn leaving on the

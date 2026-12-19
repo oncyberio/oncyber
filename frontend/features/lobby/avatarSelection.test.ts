@@ -20,7 +20,11 @@ test("a new guest gets the same Summer model in the lobby and a framed game", as
     );
     const guest = await presentAccount(null);
     expect(guest.avatar).toMatchObject(summer);
-    expect(guest.identity).toEqual(GUEST_IDENTITY);
+    // Guests carry their number (1b0cb229): "Guest #234".
+    expect(guest.identity).toEqual({
+        ...GUEST_IDENTITY,
+        name: expect.stringMatching(/^Guest #\d+$/),
+    });
     expect(guest.identity.avatarUrl).toBe(summer.url);
     expect(guest.identity.pfp).toBe("/models/regulars/summer.webp");
 });

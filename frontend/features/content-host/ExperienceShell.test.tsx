@@ -124,7 +124,7 @@ test("exposes only supplied runtime actions and preserves disabled/active state"
     expect(exit).toHaveBeenCalledTimes(1);
 });
 
-test("the microphone dot tracks voice without replacing its accessible button", () => {
+test("only a live microphone shows a dot, without replacing its accessible button", () => {
     for (const micStatus of ["off", "pending", "live"] as const) {
         render({
             actions: [
@@ -138,8 +138,10 @@ test("the microphone dot tracks voice without replacing its accessible button", 
             ],
         });
         const dot = button("Microphone").querySelector("[data-mic-status]");
-        expect(dot?.getAttribute("data-mic-status")).toBe(micStatus);
-        expect(dot?.getAttribute("aria-hidden")).toBe("true");
+        if (micStatus === "live") {
+            expect(dot?.getAttribute("data-mic-status")).toBe("live");
+            expect(dot?.getAttribute("aria-hidden")).toBe("true");
+        } else expect(dot).toBeNull();
         expect(button("Microphone").getAttribute("aria-pressed")).toBe(
             String(micStatus === "live")
         );
