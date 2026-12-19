@@ -66,39 +66,30 @@ describe("worldAvatarSize", () => {
         expect(
             worldAvatarSize({
                 exhibit: { params: { avatarSize: 0.5 } },
-                roomParameters: { avatarSize: 0.23, user_height: 2.3 },
+                roomParameters: { avatarSize: 0.23 },
             })
         ).toBe(0.5);
         expect(
             worldAvatarSize({
                 exhibit: { params: {} },
-                roomParameters: { avatarSize: 0.23, user_height: 2.3 },
+                roomParameters: { avatarSize: 0.23 },
             })
         ).toBe(0.23);
     });
 
-    test("an older destination stands avatars with their eyes at its own height", () => {
+    test("an older destination's eye height leaves the visitor's size alone", () => {
         // The Starry Night dome: user_height 2.3, no avatar size anywhere.
-        const size = worldAvatarSize({
-            exhibit: { params: {} },
-            roomParameters: { user_height: 2.3 },
-        });
-
-        expect(avatarSizeToHeight(size)).toBeCloseTo(2.47, 2);
-        expect(avatarSizeToHeight(size) * 0.93).toBeCloseTo(2.3, 1);
-    });
-
-    test("a destination built very large stops at the tallest avatar", () => {
-        expect(worldAvatarSize({ roomParameters: { user_height: 17 } })).toBe(
-            1
-        );
+        // Production keeps the visitor's standard size there.
+        expect(
+            worldAvatarSize({
+                exhibit: { params: {} },
+                roomParameters: { user_height: 2.3 } as any,
+            })
+        ).toBeNull();
     });
 
     test("with nothing to go by the visitor keeps their own size", () => {
         expect(worldAvatarSize({ roomParameters: {} })).toBeNull();
-        expect(
-            worldAvatarSize({ roomParameters: { user_height: 0 } })
-        ).toBeNull();
         expect(worldAvatarSize(null)).toBeNull();
     });
 });
