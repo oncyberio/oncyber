@@ -1,4 +1,5 @@
-/** One utterance at a time. Audio never passes through the game frame. */
+/** One utterance at a time, heard on the page: audio never passes through
+ * the game frame. What the staff answer is read, not spoken (`readLine`). */
 type Recognition = {
     lang: string;
     continuous: boolean;
@@ -76,66 +77,30 @@ export function listenOnce(
     return stop;
 }
 
-export function sayLine(
-    text: string,
-    lang: string,
-    pitch: number,
-    rate: number,
-    volume: number,
-    beat: () => void,
-    done: () => void
-) {
-    let active = true;
-    const synth = window.speechSynthesis;
-    let line: SpeechSynthesisUtterance | undefined;
-    const duration = Math.min(
-        25000,
-        Math.max(3000, text.split(/\s+/).length * 385 + 500)
-    );
-    let timeout = setTimeout(finish, duration);
-    function stop() {
-        if (!active) return;
-        active = false;
-        clearTimeout(timeout);
-        if (line) synth.cancel();
-    }
-    function finish() {
-        if (!active) return;
-        stop();
+/** How long one word of a line takes to read, as it used to be spoken. */
+export const WORD_MS = 385;
+
+/**
+ * Time a line as it is read. The staff have no voice: a line is read in its
+ * bubbles and in the chat (Rayan, 2026-12-19: "dont do the tts its not
+ * needed"). `beat` comes once for each word after the first, which is the
+ * caller's own, so the worker's hands still mark the words, and `done`
+ * when the line is over. Returns how to call it off.
+ */
+export function readLine(text: string, beat: () => void, done: () => void) {
+    const words = text.trim().split(/\s+/).filter(Boolean).length;
+    const duration = Math.min(25000, Math.max(3000, words * WORD_MS + 500));
+    let word = 1;
+    const pulse = setInterval(() => {
+        if (++word > words) clearInterval(pulse);
+        else beat();
+    }, WORD_MS);
+    const end = setTimeout(() => {
+        clearInterval(pulse);
         done();
-    }
-    if (volume && synth && window.SpeechSynthesisUtterance) {
-        try {
-            line = new SpeechSynthesisUtterance(text);
-            line.lang = lang;
-            line.rate = rate;
-            line.pitch = pitch;
-            line.volume = volume;
-            const voices = synth
-                .getVoices()
-                .filter((v) => v.lang.split("-")[0] === lang.split("-")[0]);
-            const local = voices.filter((v) => v.localService);
-            const suitable = local.length ? local : voices;
-            if (suitable.length)
-                line.voice = suitable[pitch < 1 && suitable.length > 1 ? 1 : 0];
-            line.onboundary = (e) => {
-                if (active && e.name === "word") beat();
-            };
-            line.onstart = () => {
-                if (!active) return;
-                clearTimeout(timeout);
-                timeout = setTimeout(finish, duration + 5000);
-                beat();
-            };
-            line.onend = finish;
-            // No voices installed: time the acting and captions as a read.
-            line.onerror = () => {
-                line = undefined;
-            };
-            synth.speak(line);
-        } catch {
-            line = undefined;
-        }
-    }
-    return stop;
+    }, duration);
+    return () => {
+        clearInterval(pulse);
+        clearTimeout(end);
+    };
 }

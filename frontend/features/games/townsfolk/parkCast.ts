@@ -12,9 +12,7 @@ function worker(
     name: string,
     role: string,
     voice: string,
-    lines: string[],
-    pitch: number,
-    rate: number
+    lines: string[]
 ) {
     const uniform =
         id === "gate"
@@ -32,8 +30,6 @@ function worker(
         role,
         voice,
         lines,
-        pitch,
-        rate,
     };
 }
 
@@ -47,9 +43,7 @@ const staff = [
             "Moin! I saved you the ticket with two moons. First time here?",
             "I'd start with the painted chairs on the left. You can pick out your next ride from up there.",
             "Look down the long walk for the white wheel. Try to get up there before the light goes.",
-        ],
-        1.08,
-        0.95
+        ]
     ),
     worker(
         "orchard",
@@ -60,9 +54,7 @@ const staff = [
             "Cold lemonade? The sharp one's mine. I can make yours a little sweeter.",
             "I count lemons by the sack and customers by their smiles. How's yours?",
             "See that red crown up the west side? Those spikes are much softer than they look.",
-        ],
-        0.9,
-        0.93
+        ]
     ),
     worker(
         "mirror",
@@ -73,9 +65,7 @@ const staff = [
             "Two lemonades? Oh, sorry. That mirror's caught me again.",
             "Try the mirrors just down the path. See if your reflection can keep up.",
             "I pour these myself. My reflection refuses to do a lick of work.",
-        ],
-        1.04,
-        1
+        ]
     ),
     worker(
         "chairs",
@@ -86,9 +76,7 @@ const staff = [
             "You caught me watching the chains. Which colour chair would you pick?",
             "My advice? Ride the chairs first, drink the lemonade after.",
             "When the chairs lift, look back towards the gate. Even the letters look tiny.",
-        ],
-        0.94,
-        1.04
+        ]
     ),
     worker(
         "music",
@@ -99,9 +87,7 @@ const staff = [
             "I hang the little suns up high so you can see the gold can.",
             "That little band by the entrance needs a conductor. Fancy a turn?",
             "Have you seen the birds at the Carousel of Dreams? Which one would you fly?",
-        ],
-        1.12,
-        1.03
+        ]
     ),
     worker(
         "boats",
@@ -112,9 +98,7 @@ const staff = [
             "Moin, skipper. Ever steered a boat with a single paddle?",
             "Eyes downstream. Start turning before the bend and let the current help you.",
             "Keep a little room between your bow and those rocks. Ready for the first swing?",
-        ],
-        0.84,
-        0.91
+        ]
     ),
     worker(
         "pip",
@@ -125,9 +109,7 @@ const staff = [
             "Moin! I'm Pip. Shall I walk you round and tell you who made what?",
             "André Heller opened Luna Luna in Hamburg in 1987, with more than thirty artists.",
             "Some pieces here are as they were. Others we changed, and I'll always say which.",
-        ],
-        1.02,
-        0.96
+        ]
     ),
 ];
 

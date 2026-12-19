@@ -6,7 +6,6 @@ import { SPEECH_SHOW_MS } from "@features/lobby/speechBubbles";
 import { GameControl, GameGlass } from "../interface/gameControls";
 import { gameChrome } from "../interface/gameChrome";
 import { readGameMessage } from "../contract/gameContract";
-import { soundStore } from "../contract/gameAudio";
 import {
     PARK,
     parkLine,
@@ -18,7 +17,7 @@ import { addressesWorker, type Worker } from "./address";
 import { guideAnswer, repeats, stopOf } from "./guide";
 import { gestureCue, type Gesture, type GestureCue } from "./gestures";
 import { localReply } from "./localReply";
-import { listenOnce, recognizer, sayLine } from "./speech";
+import { listenOnce, recognizer, readLine } from "./speech";
 import { WorkerSpeech, phrases, type Answer } from "./WorkerSpeech";
 import { tourLines } from "./parkTour";
 
@@ -241,22 +240,10 @@ export function useWorkerTalk(props: Host) {
         const background = () => {
             if (document.hidden) stop();
         };
-        const sound = () => {
-            const setting = soundStore().get();
-            if (
-                (setting.muted || !setting.volume) &&
-                mode.current === "speaking"
-            ) {
-                cancel.current?.();
-                acting("idle");
-            }
-        };
-        const unsubscribe = soundStore().subscribe(sound);
         window.addEventListener("message", receive);
         window.addEventListener("resize", place);
         document.addEventListener("visibilitychange", background);
         return () => {
-            unsubscribe();
             window.removeEventListener("message", receive);
             window.removeEventListener("resize", place);
             document.removeEventListener("visibilitychange", background);
@@ -290,7 +277,7 @@ export function useWorkerTalk(props: Host) {
         };
         setHistory((rows) => [...rows.slice(-119), turn]);
     }
-    function startTurn(raw: string, voice = false) {
+    function startTurn(raw: string) {
         const person = current.current;
         const text = raw.trim().slice(0, 500);
         if (
@@ -310,14 +297,13 @@ export function useWorkerTalk(props: Host) {
         turns.push({ from: "visitor", text });
         append(person, "visitor", text);
         acting("thinking");
-        void reply(person, turns, id, voice, activity.current);
+        void reply(person, turns, id, activity.current);
         return true;
     }
     async function reply(
         person: Worker,
         turns: ParkTurn[],
         id: number,
-        voice: boolean,
         seen: string
     ) {
         const abort = new AbortController();
@@ -351,23 +337,14 @@ export function useWorkerTalk(props: Host) {
         const text = line || parkLine(person, turns, seen);
         // The model's gesture goes with the model's own line only.
         if (text !== modelLine) given = undefined;
-        const lang = /^Moin, ich/.test(text)
-            ? "de"
-            : voice
-            ? navigator.language
-            : "en";
         const start = setTimeout(() => {
             if (id !== generation.current) return;
             append(person, "townsperson", text);
             setAnswer({ person, text, at: Date.now() });
             acting("speaking", true, true, gestureCue(text, given, stopOf));
-            const setting = soundStore().get();
-            cancel.current = sayLine(
+            // Read, never spoken: a beat a word for the hands, idle after.
+            cancel.current = readLine(
                 text,
-                lang,
-                person.pitch,
-                person.rate,
-                setting.muted ? 0 : setting.volume,
                 () => acting("speaking", true),
                 () => {
                     if (id === generation.current) acting("idle");
@@ -403,7 +380,7 @@ export function useWorkerTalk(props: Host) {
                 if (id !== generation.current) return;
                 if (final) {
                     const person = current.current;
-                    if (startTurn(text, true)) open(person);
+                    if (startTurn(text)) open(person);
                 } else setNotice(text);
             },
             (message) => {

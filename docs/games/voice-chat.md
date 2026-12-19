@@ -334,12 +334,13 @@ If the answer is missing or repetitive, the page tries an on-device language
 model only if one is already available. It never requests a model download.
 If that also fails or repeats a reply, the attendant uses a written line.
 
-### Spoken replies and dictation
+### Replies are read, not spoken, and dictation
 
--   **Playback.** With sound on, the page can use browser speech synthesis
-    to read a reply aloud, even to a typed question. Playback uses the
-    visitor's volume setting and needs no microphone. The text remains
-    available if the browser cannot speak.
+-   **No voice.** A character's reply is read, never spoken: it appears in
+    the character's bubbles and in the chat, and the page asks the browser
+    for no speech synthesis. `character-cue` still carries a `beat` for each
+    word at reading pace, so the character's hands can mark the words, then
+    `idle` when the line is over.
 -   **Dictation.** Luna Luna's in-world label opens text chat only. Where
     the page renders its own character card and the browser supports speech
     recognition, the visitor can choose **Speak** with the room mic muted.
