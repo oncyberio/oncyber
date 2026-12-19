@@ -1039,7 +1039,11 @@ test("a pasted world link becomes the first card and travels there", async () =>
         expect(pasted.textContent).toBe("Luna Luna 1987");
         act(() => {
             pasted.dispatchEvent(
-                new MouseEvent("click", { bubbles: true, button: 0 })
+                new MouseEvent("click", {
+                    bubbles: true,
+                    cancelable: true,
+                    button: 0,
+                })
             );
         });
         expect(onSelect).toHaveBeenCalledWith(
@@ -1048,6 +1052,35 @@ test("a pasted world link becomes the first card and travels there", async () =>
                 title: "Luna Luna 1987",
             })
         );
+    } finally {
+        (globalThis as any).fetch = realFetch;
+    }
+});
+
+test("a pasted bare game id finds the game", async () => {
+    const realFetch = globalThis.fetch;
+    const fetchMock = jest.fn(async (path: string) =>
+        path === "/games/luna-luna-1987"
+            ? {
+                  ok: true,
+                  text: async () =>
+                      '<meta property="og:title" content="Luna Luna 1987" />',
+              }
+            : { ok: false, text: async () => "" }
+    );
+    (globalThis as any).fetch = fetchMock;
+    try {
+        discovery.filters = { ...DEFAULT_FILTERS, q: "/luna-luna-1987" };
+        discovery.cards = [];
+        render();
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        const pasted = container.querySelector<HTMLAnchorElement>(
+            '[data-card-id="pasted-/games/luna-luna-1987"]'
+        );
+        expect(pasted.getAttribute("href")).toBe("/games/luna-luna-1987");
+        expect(pasted.textContent).toBe("Luna Luna 1987");
     } finally {
         (globalThis as any).fetch = realFetch;
     }

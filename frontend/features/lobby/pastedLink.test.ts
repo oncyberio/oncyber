@@ -3,6 +3,7 @@ import {
     pastedLinkQuery,
     pastedWorldCard,
     pastedWorldHref,
+    worldCandidates,
 } from "./pastedLink";
 
 const preview =
@@ -94,4 +95,13 @@ it("a page with only the site's title is named by its address", () => {
         pastedWorldCard("/games/luna-luna-1987", { title: "oncyber: forever" })
             .title
     ).toBe("luna-luna-1987");
+});
+
+it("a bare name is also tried as a game id", () => {
+    expect(worldCandidates("/luna-luna-1987")).toEqual([
+        "/luna-luna-1987",
+        "/games/luna-luna-1987",
+    ]);
+    expect(worldCandidates("/ace?x=1")).toEqual(["/ace?x=1", "/games/ace?x=1"]);
+    expect(worldCandidates("/games/ace")).toEqual(["/games/ace"]);
 });

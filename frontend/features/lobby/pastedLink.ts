@@ -89,6 +89,18 @@ export function pastedWorldHref(text: string, here: string): string | null {
     return href;
 }
 
+/**
+ * Where a pasted path may be: itself, and for one bare name that isn't a
+ * page, the game with that id ("/luna-luna-1987" is /games/luna-luna-1987).
+ */
+export function worldCandidates(href: string): string[] {
+    const [path, query] = href.split("?");
+    const single = /^\/[^/]+$/.test(path);
+    return single
+        ? [href, `/games${path}${query === undefined ? "" : `?${query}`}`]
+        : [href];
+}
+
 /** Title and cover from a page's own link preview tags. */
 export function pagePreview(html: string): { title?: string; image?: string } {
     const meta = (property: string) => {
@@ -162,15 +174,25 @@ export function usePastedWorldCard(query: string): {
     useEffect(() => {
         if (!href || typeof fetch !== "function") return;
         const controller = new AbortController();
-        fetch(href, {
-            headers: { accept: "text/html" },
-            credentials: "same-origin",
-            signal: controller.signal,
-        })
-            .then(async (response) => {
-                const card = response.ok
-                    ? pastedWorldCard(href, pagePreview(await response.text()))
-                    : null;
+        const page = async (path: string) => {
+            const response = await fetch(path, {
+                headers: { accept: "text/html" },
+                credentials: "same-origin",
+                signal: controller.signal,
+            });
+            return response.ok
+                ? pastedWorldCard(path, pagePreview(await response.text()))
+                : null;
+        };
+        (async () => {
+            let card: LandingCard | null = null;
+            for (const path of worldCandidates(href)) {
+                card = await page(path);
+                if (card) break;
+            }
+            return card;
+        })()
+            .then((card) => {
                 if (!controller.signal.aborted) setFound({ href, card });
             })
             .catch(() => {
