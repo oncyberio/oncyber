@@ -78,9 +78,9 @@ export default async function parkAsset(req, res) {
         res.setHeader("Access-Control-Allow-Origin", "null");
     const build = parkDeployment(req.headers);
     if (!build ||
-        inventory.checkpoint !== "c9a5c965970c4fbf85b8133f9186d14890a51e3a90c8dd4098d44a5b275f9610" ||
-        inventory.release !== "e2da2699de659ba4e80fb300733a0d3de9c8313b6e3a355d51e9ca7c14b0a8f8" ||
-        inventory.sha256 !== "53c31769f35ab89b747daa906e27067cdf19cc1300051a295758ce5d79845868" ||
+        inventory.checkpoint !== "9813c9540b13f96285b6700a35597ddd1835776c769ce18c00b0842c34ca65b1" ||
+        inventory.release !== "e7b7d9d5d09caa463ea159ee8bb2015fa8b12cd9ebdd05ccc07138a48f6131e6" ||
+        inventory.sha256 !== "fbbca0ccce98d1144f801f4292e0a68d3d0c8fbf6c4c71651ae3670a2949684b" ||
         killSwitchForRelease(gameKillSwitch("luna-luna-1987"), build.release).paused
     ) return stop(404);
     const { deployment, release, root } = build;
