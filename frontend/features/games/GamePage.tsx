@@ -1207,6 +1207,8 @@ export default function GamePage({
             {!departure.leaving && (
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>
                     <ExperienceShell
+                        // M comes through the game's input layer here.
+                        soundKey={false}
                         // The avatar picker owns the bottom of the screen
                         // while it is open, as over a space.
                         dockAway={avatarPicker.isOpen}

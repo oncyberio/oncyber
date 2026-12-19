@@ -6,6 +6,7 @@ import {
 } from "../contract/gameInput";
 import { readGameMessage } from "../contract/gameContract";
 import { soundStore } from "../contract/gameAudio";
+import { toggleSound } from "@features/sound/soundKey";
 import { gamePauseHeld } from "../contract/gamePause";
 
 /** The dock owns navigation and audio. Escape stays with the browser. */
@@ -62,8 +63,7 @@ export default function GameInputLayer({
 
     intent.current = (next) => {
         if (next === "mute") {
-            const sound = soundStore();
-            void sound.set({ muted: !sound.get().muted });
+            toggleSound();
         } else if (
             !choosingAvatar &&
             !panelOpen &&

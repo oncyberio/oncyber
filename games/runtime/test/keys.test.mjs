@@ -33,7 +33,7 @@ function fakeFrame() {
             removeEventListener(type, f) {
                 listeners.set(
                     type,
-                    (listeners.get(type) ?? []).filter((g) => g !== f)
+                    (listeners.get(type) ?? []).filter((g) => g !== f),
                 );
             },
             fire(type, event = {}) {
@@ -72,19 +72,19 @@ function fakeFrame() {
 }
 
 test("the page and the runtime reserve the same keys", async () => {
-    const page = await import(
-        "../../../frontend/features/games/contract/gameInput.ts"
-    );
+    const page =
+        await import("../../../frontend/features/games/contract/gameInput.ts");
     assert.deepEqual({ ...page.GAME_RESERVED_KEYS }, { ...RESERVED_KEYS });
     assert.deepEqual({ ...page.GAME_PAGE_CHORDS }, { ...PAGE_CHORDS });
 });
 
 test("reserved keys cannot be bound and never map to an action", () => {
-    // M on its own is a game's to bind: the page takes it only as a chord.
+    // M is Oncyber's sound key everywhere: no game binds it.
     assert.deepEqual(Object.keys(RESERVED_KEYS), [
         "Escape",
         "Enter",
         "NumpadEnter",
+        "KeyM",
     ]);
     assert.deepEqual(Object.keys(PAGE_CHORDS), ["KeyM"]);
     assert.deepEqual(checkBindings(input), []);
@@ -96,12 +96,18 @@ test("reserved keys cannot be bound and never map to an action", () => {
     });
     assert.deepEqual(
         findings.map((f) => f.code),
-        ["KEY_RESERVED", "KEY_RESERVED", "ACTION_INVALID", "KEY_INVALID"]
+        [
+            "KEY_RESERVED",
+            "KEY_RESERVED",
+            "KEY_RESERVED",
+            "ACTION_INVALID",
+            "KEY_INVALID",
+        ],
     );
     assert.equal(checkBindings(undefined)[0].code, "ACTION_INVALID");
     assert.deepEqual(
         [...keyMap({ pause: { keyboard: ["Escape", "KeyP"] } })],
-        [["KeyP", ["pause"]]]
+        [["KeyP", ["pause"]]],
     );
 });
 
@@ -158,9 +164,8 @@ test("declared keys become actions; reserved keys go to the page", () => {
     ]);
     assert.equal(f.key("keydown", "Escape").prevented, false);
     assert.equal(f.key("keydown", "Enter").prevented, true);
-    // M on its own is nobody's here (this game did not bind it); with Cmd
-    // or Ctrl it is the page's control panel.
-    assert.equal(f.key("keydown", "KeyM").prevented, false);
+    // M is the page's sound key, on its own or with Cmd or Ctrl.
+    assert.equal(f.key("keydown", "KeyM").prevented, true);
     assert.equal(f.key("keydown", "KeyM", { metaKey: true }).prevented, true);
     f.key("keydown", "KeyM", { ctrlKey: true, repeat: true });
     f.key("keydown", "KeyM", { ctrlKey: true, altKey: true });
@@ -168,6 +173,7 @@ test("declared keys become actions; reserved keys go to the page", () => {
     f.key("keyup", "Escape");
     assert.deepEqual(f.posted, [
         { type: "ace:key", code: "Enter" },
+        { type: "ace:key", code: "KeyM" },
         { type: "ace:key", code: "KeyM", mod: true },
     ]);
     assert.deepEqual(actions.length, 2);
@@ -193,7 +199,12 @@ test("Tab opts into chat or an action and releases even after focus changes", ()
     tab({ repeat: true });
     f.key("keyup", "Tab", { target });
     for (const flag of [
-        "shiftKey", "altKey", "ctrlKey", "metaKey", "isComposing", "defaultPrevented",
+        "shiftKey",
+        "altKey",
+        "ctrlKey",
+        "metaKey",
+        "isComposing",
+        "defaultPrevented",
     ])
         assert.equal(tab({ [flag]: true }).prevented, false);
     for (const tagName of ["INPUT", "SELECT", "TEXTAREA", "BUTTON", "A"])
@@ -201,7 +212,7 @@ test("Tab opts into chat or an action and releases even after focus changes", ()
     assert.equal(tab({ keyCode: 229 }).prevented, false);
     assert.equal(
         tab({ target: { ...target, isContentEditable: true } }).prevented,
-        false
+        false,
     );
     f.document.querySelector = () => ({ open: true });
     assert.equal(tab().prevented, false);
@@ -209,7 +220,7 @@ test("Tab opts into chat or an action and releases even after focus changes", ()
     assert.equal(
         f.key("keydown", "Enter", { target: { closest: () => ({}) } })
             .prevented,
-        false
+        false,
     );
     keys.hold("menu");
     assert.equal(tab().prevented, false);
@@ -437,7 +448,7 @@ test("a session takes no input while paused and tells the game", async () => {
                 call: async () => null,
             },
             sendUI() {},
-        }
+        },
     );
     await session.prepare();
     await session.enter({

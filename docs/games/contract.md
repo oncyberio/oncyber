@@ -375,8 +375,10 @@ Raise the version when a message or the enter data changes shape or
 meaning, in both halves at once, and say what changed:
 
 -   **2** One prefix for every game; `enter` carries the visit.
--   **3** Keys: M on its own is the game's, and the page's chords arrive as
-    `key` with `mod: true` ([keys-focus.md](keys-focus.md)). The `storage`
+-   **3** Keys: the page's chords arrive as `key` with `mod: true`
+    ([keys-focus.md](keys-focus.md)). Since 2026-12-19 M on its own is the
+    page's again (sound, everywhere on Oncyber), an addition that older
+    pages ignore. The `storage`
     message and the values in `identity` are gone: saved data is
     [saved-data.md](saved-data.md).
 

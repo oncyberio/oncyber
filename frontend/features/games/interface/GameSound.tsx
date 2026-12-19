@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createGameAudioBridge, soundStore } from "../contract/gameAudio";
 import { readGameMessage } from "../contract/gameContract";
 import { GameControl } from "./gameControls";
+import { heardSound } from "@features/sound/soundHint";
 
 /**
  * Connects the game frame to the page's sound: the shared setting, the first
@@ -34,7 +35,11 @@ export function useGameAudio({
             const kind = readGameMessage(event.data?.type, game)?.kind;
             // The game's output asks as soon as it exists (`hello: true`),
             // or its own sound control asks for mute.
-            if (kind === "audio") bridge.receive(event.data);
+            if (kind === "audio") {
+                // The game is heard for the first time: the M label, once.
+                if (event.data?.sounding === true) return heardSound();
+                bridge.receive(event.data);
+            }
             // Again once the game is up, in the form it greeted in.
             else if (kind === "ready") bridge.sync();
         };

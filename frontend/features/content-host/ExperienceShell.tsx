@@ -31,6 +31,8 @@ import {
     phoneHeaderRight,
 } from "./experienceChrome";
 import PointerLockHint, { usePointerLocked } from "./PointerLockHint";
+import SoundHint from "@features/sound/SoundHint";
+import { watchMuteSoundKey } from "@features/sound/soundKey";
 // The site's header, with its account menu. It is drawn by the page: in a
 // framed world it is never rendered, and so never fetched.
 const Header = dynamic(
@@ -116,6 +118,11 @@ export interface ExperienceShellProps {
     children?: React.ReactNode;
     showHeader?: boolean;
     /**
+     * M turns the place's sound off and on (features/sound). A page that
+     * takes M through its own key handling (a game) passes false.
+     */
+    soundKey?: boolean;
+    /**
      * The space connection machine's own state (multiplayerConnection.ts),
      * shown as `data-state` for browser tests and agents to wait on.
      */
@@ -180,6 +187,7 @@ export default function ExperienceShell({
     chat,
     children,
     showHeader = true,
+    soundKey,
     connectionState,
     spaceId,
     onTitleClick,
@@ -247,6 +255,10 @@ export default function ExperienceShell({
     // and a press comes back here. The world's own stays laid out, unseen,
     // so what opens from a button still opens beside it.
     useWorldDock(framedWorld ? actions : null, connection);
+    useEffect(
+        () => (soundKey === false ? undefined : watchMuteSoundKey()),
+        [soundKey]
+    );
     return (
         <Shell
             data-experience-chrome
@@ -460,6 +472,7 @@ export default function ExperienceShell({
                     !!chat?.open || actions.some((action) => action.expanded)
                 }
             />
+            <SoundHint />
             {children}
         </Shell>
     );
