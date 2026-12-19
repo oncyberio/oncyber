@@ -45,6 +45,10 @@ credit:
 | `regulars/luna-lemonade.vrm` | Luna Lemonade | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/luna-boats.vrm` | Luna Boats | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/pip.vrm` | Pip | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/kit.glb` | Regulars kit: every part of every Regular, and Pip | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/fabric.ktx2` | Regulars fabric sheet | Oncyber Regulars | CC0 |
+| `regulars/prints.ktx2` | Regulars uniform prints | Oncyber Regulars | CC0 |
+| `regulars/paint.ktx2` | Pip's painted sheet | Oncyber Regulars | CC0 |
 
 ## Used by Oncyber with permission
 

@@ -1,0 +1,13 @@
+{
+    "name": "regulars-kit",
+    "private": true,
+    "type": "module",
+    "description": "Builds the shared Regulars kit (parts, fabric sheet, uniform prints) from the wardrobe page",
+    "scripts": {
+        "export": "node export-kit.mjs",
+        "check": "node export-kit.mjs --check"
+    },
+    "dependencies": {
+        "playwright": ">=1.45"
+    }
+}
