@@ -476,7 +476,6 @@ export default function GamePage({
                     frame.current?.focus();
                 sendEnter();
                 post("entered");
-                // Off while the upside-down park bug is found (2026-12-19).
                 if (GAME === PARK && LUNA_TURN_ON) turnIntoRegular();
                 if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
                     hints = movementHints(
@@ -502,10 +501,10 @@ export default function GamePage({
                 if (disposed || failed || wornAvatar.current) return;
                 wornAvatar.current = regular.url;
                 roomNow.current?.setAvatar(regular.url);
-                // Without `transition` for now: the park's dissolve turned
-                // a visitor upside down on dev (2026-12-19), so the change
-                // is the plain swap until that is fixed.
-                post(AVATAR_KIND, avatarMessage(regular));
+                post(AVATAR_KIND, {
+                    ...avatarMessage(regular),
+                    transition: "collision",
+                });
             }, LUNA_TURN_DELAY_MS);
         };
         const disposeGame = () => {
