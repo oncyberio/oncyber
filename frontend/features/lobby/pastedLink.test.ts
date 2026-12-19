@@ -88,3 +88,10 @@ it("pastedLinkQuery spots web addresses", () => {
     expect(pastedLinkQuery("oncyber.io/a")).toBe(true);
     expect(pastedLinkQuery("luna")).toBe(false);
 });
+
+it("a page with only the site's title is named by its address", () => {
+    expect(
+        pastedWorldCard("/games/luna-luna-1987", { title: "oncyber: forever" })
+            .title
+    ).toBe("luna-luna-1987");
+});

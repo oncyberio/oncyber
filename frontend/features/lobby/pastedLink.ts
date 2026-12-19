@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import type { LandingCard } from "../landing-carousel/types";
+import { SITE_TITLE } from "@utils/siteMeta";
 
 /** First path segments that are pages, not worlds you can travel into. */
 const NOT_WORLDS = new Set([
@@ -118,8 +119,10 @@ export function pastedWorldCard(
     preview: { title?: string; image?: string } = {}
 ): LandingCard {
     const path = href.split("?")[0];
+    // The site's own title means the page has none of its own.
+    const own = preview.title === SITE_TITLE ? undefined : preview.title;
     const title =
-        preview.title?.replace(/\s*[|·–-]\s*oncyber\b.*$/i, "").trim() ||
+        own?.replace(/\s*[|·–-]\s*oncyber\b.*$/i, "").trim() ||
         decodeURIComponent(path.split("/").pop() || path);
     return {
         id: `pasted-${href}`,
