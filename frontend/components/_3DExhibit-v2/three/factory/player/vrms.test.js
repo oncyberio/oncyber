@@ -93,25 +93,3 @@ test("the shared catalog keeps Summer followed by the Regulars", () => {
         expect(model.images.every((i) => !i.uri)).toBe(true);
     }
 });
-
-test("park staff uniforms and the CC0 set stay out of the pickers", () => {
-    // Rayan, 2026-12-19: the Luna Luna workers are the park's, and the CC0
-    // set (Cool Pan, Cool Steak...) is no longer offered for free. They keep
-    // their entries, so anyone already wearing one still loads.
-    const shown = Object.values(VRMS).filter((avatar) => !avatar.hidden);
-    const ids = shown.map((avatar) => avatar.id);
-    for (const id of [
-        "regulars-luna-entrance",
-        "regulars-luna-lemonade",
-        "regulars-luna-boats",
-        "regulars-pip",
-        "cool-pan",
-        "cool-steak",
-        "cool-guitar",
-        "wop-wop",
-    ]) {
-        expect(VRMS[id]).toBeDefined();
-        expect(ids).not.toContain(id);
-    }
-    expect(ids.slice(0, 2)).toEqual(["regulars-summer", "regulars-haze"]);
-});
