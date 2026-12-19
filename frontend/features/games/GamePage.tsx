@@ -313,6 +313,7 @@ export default function GamePage({
         send,
         fromGame,
         selfName: identity?.name,
+        selfAvatar: identity?.pfp,
         room,
         roomState,
     });

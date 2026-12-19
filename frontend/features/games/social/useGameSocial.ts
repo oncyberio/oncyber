@@ -23,6 +23,31 @@ import { readGameMessage } from "../contract/gameContract";
 const TICK_MS = 100;
 
 /**
+ * The room's chat as the page's chat panel reads it. The room's player
+ * list holds everyone but the visitor, so the visitor's own lines carry
+ * their profile picture here.
+ */
+export function chatLines(
+    messages: GameSocialState["messages"],
+    sessionId: string,
+    selfAvatar = ""
+): ConversationSocial["messages"] {
+    return messages.map(
+        ({ id, from, self, name, text, sentAt, recipientId }) => ({
+            id,
+            // The public lobby handoff has no room ids. Do not let an
+            // empty sender match our own id while the room is connecting.
+            sessionId: self ? sessionId : from || "lobby",
+            name,
+            ...(self && selfAvatar ? { avatar: selfAvatar } : {}),
+            text,
+            sentAt,
+            recipientId,
+        })
+    );
+}
+
+/**
  * Chat and voice for one visit to a game page: carried over from the lobby,
  * running in whichever room the page is in, and outliving a change of room.
  * The game frame hears `<id>:talking` and may send `<id>:voice`.
@@ -34,6 +59,8 @@ export function useGameSocial(options: {
     /** True for messages that came from the game frame. */
     fromGame(event: MessageEvent): boolean;
     selfName: string | undefined;
+    /** The visitor's own profile picture, for their own chat lines. */
+    selfAvatar?: string;
     room: GameRoom | null;
     roomState: GameRoomState | null;
 }) {
@@ -122,26 +149,16 @@ export function useGameSocial(options: {
 
     const sessionId = room?.sessionId || "";
     const contacts = options.roomState?.contacts;
+    const selfAvatar = options.selfAvatar || "";
     const conversation = useMemo<ConversationSocial>(
         () => ({
             sessionId,
             status: state.connected ? "connected" : "connecting",
             players: contacts || [],
-            messages: state.messages.map(
-                ({ id, from, self, name, text, sentAt, recipientId }) => ({
-                    id,
-                    // The public lobby handoff has no room ids. Do not let an
-                    // empty sender match our own id while the room is connecting.
-                    sessionId: self ? sessionId : from || "lobby",
-                    name,
-                    text,
-                    sentAt,
-                    recipientId,
-                })
-            ),
+            messages: chatLines(state.messages, sessionId, selfAvatar),
             sendMessage: (text, to) => social.current.send(text, to),
         }),
-        [sessionId, contacts, state.messages, state.connected]
+        [sessionId, contacts, selfAvatar, state.messages, state.connected]
     );
 
     return {
