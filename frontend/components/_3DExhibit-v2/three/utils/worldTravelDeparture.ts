@@ -2,12 +2,18 @@ import * as THREE from "three";
 import {
     WORLD_TRAVEL_CAMERA_MS,
     WORLD_TRAVEL_DEPARTURE_MS,
+    WORLD_TRAVEL_MAX_TRAVELLERS,
+    lineupOffset,
     sampleWorldTravelCamera,
     travelLineup,
     worldTravelCameraMix,
     worldTravelFraming,
+    worldTravelHeading,
 } from "@features/lobby/worldToWorldTravel";
-import type { LobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
+import type {
+    LobbyTravelPeer,
+    LobbyTravelView,
+} from "@features/lobby/lobbyJourneyProtocol";
 
 type Point = { x: number; y: number; z: number };
 
@@ -24,6 +30,26 @@ export interface WorldTravelRig {
         },
         elapsedMs: number
     ): void;
+    dispose(): void;
+}
+
+/** Someone leaving with the visitor (worldTravelParty.ts). */
+export type WorldTravelCompanion = Pick<
+    LobbyTravelPeer,
+    "id" | "name" | "avatar" | "vrmUrl"
+>;
+
+/**
+ * The people leaving together, as temporary rigs drawn only on this
+ * visitor's screen (lobbyTravelPeers.ts). They stand in the line-up around
+ * the visitor and play the trip on the visitor's clock: one clap.
+ */
+export interface WorldTravelCompanions {
+    /** Those still in the room, nearest the visitor first. */
+    members(): readonly WorldTravelCompanion[];
+    /** Stand them in their slots, as offsets from `origin`. */
+    place(peers: readonly LobbyTravelPeer[], origin: Point): void;
+    depart(elapsedMs: number, origin: Point): void;
     dispose(): void;
 }
 
@@ -84,6 +110,8 @@ export function createWorldTravelDeparture(options: {
     avatarRotation: number;
     avatarHeight?: number;
     createRig(): Promise<WorldTravelRig>;
+    /** A party leaving together ("take everyone"); none for a trip alone. */
+    companions?: WorldTravelCompanions;
     now(): number;
 }) {
     const { scene, player, avatar, camera } = options;
@@ -92,17 +120,41 @@ export function createWorldTravelDeparture(options: {
         Number.isFinite(options.avatarHeight) && options.avatarHeight >= 0.2
             ? options.avatarHeight
             : 1.8;
+    // The party stands along the camera's own heading, the visitor first
+    // and in the middle, so the camera sees every back without turning.
+    const companions = options.companions;
+    const members = (companions?.members() ?? []).slice(
+        0,
+        WORLD_TRAVEL_MAX_TRAVELLERS - 1
+    );
+    const slots = travelLineup(1 + members.length);
+    const heading = worldTravelHeading(options.start);
+    const size = height / 1.8;
+    const party: LobbyTravelPeer[] = members.map((member, index) => {
+        const offset = lineupOffset(slots[index + 1], heading);
+        return {
+            ...member,
+            scale: Math.min(2, Math.max(0.5, size)),
+            offset: { x: offset.x * size, y: 0, z: offset.z * size },
+            // Everyone faces the way the visitor faces.
+            rotation: options.avatarRotation,
+        };
+    });
     const framing = worldTravelFraming(
-        travelLineup(1),
+        slots,
         { fov: camera.fov, aspect: camera.aspect },
         height
     );
+    const sample = (mix: number) =>
+        sampleWorldTravelCamera(options.start, framing, mix, slots.length);
     const savedBackground = scene.background,
         savedFog = scene.fog;
     const black = new THREE.Color(0, 0, 0);
     const lighten = darkenWorld(scene, [player]);
     scene.background = black;
     scene.fog = null;
+    // After the dark: the party's rigs are added to the scene as they load.
+    if (party.length) companions.place(party, player.position);
 
     let rig: WorldTravelRig | undefined;
     /** The trip's own clock starts when the rig can play it. */
@@ -110,7 +162,7 @@ export function createWorldTravelDeparture(options: {
     let withoutRig = false;
     let disposed = false;
     let mix = 0;
-    let last = sampleWorldTravelCamera(options.start, framing, 0);
+    let last = sample(0);
     const heldOthers = new Map<
         any,
         { visible: boolean; avatar?: boolean; name?: boolean }
@@ -167,7 +219,7 @@ export function createWorldTravelDeparture(options: {
                         WORLD_TRAVEL_CAMERA_MS
                 )
             );
-            last = sampleWorldTravelCamera(options.start, framing, mix);
+            last = sample(mix);
             const feet = player.position;
             camera.position.set(
                 feet.x + last.cameraOffset.x,
@@ -181,6 +233,10 @@ export function createWorldTravelDeparture(options: {
             );
             camera.updateMatrixWorld(true);
             const playing = rig?.active && rigAt !== undefined && !withoutRig;
+            // On the visitor's clock; idle until it starts, or throughout
+            // when no rig could be made (nobody claps without the visitor).
+            if (party.length)
+                companions.depart(playing ? now - rigAt : 0, feet);
             if (playing) {
                 rig.depart(
                     {
@@ -217,6 +273,15 @@ export function createWorldTravelDeparture(options: {
                     : {}),
                 cameraMode: "third-person",
                 fov: camera.fov,
+                // Whom the next world crouches around the visitor.
+                ...(party.length
+                    ? {
+                          peers: party.map((peer) => ({
+                              ...peer,
+                              offset: { ...peer.offset },
+                          })),
+                      }
+                    : {}),
             };
         },
         /** Put the world back, unless another space already owns the scene. */
@@ -225,6 +290,7 @@ export function createWorldTravelDeparture(options: {
             disposed = true;
             rig?.dispose();
             rig = undefined;
+            companions?.dispose();
             // People first: one the darkening itself hid is put back by it.
             for (const [other, saved] of heldOthers) {
                 other.visible = saved.visible;

@@ -315,4 +315,76 @@ describe("leaving a world for another", () => {
         trip.undo(true);
         expect(w.scene.background).toBe(next);
     });
+
+    it("stands a party around the visitor, backs away to fit it and claps on one clock", async () => {
+        const w = world();
+        const { instance } = rig();
+        let now = 0;
+        const calls: any[] = [];
+        const members = Array.from({ length: 50 }, (_, index) => ({
+            id: `p${index}`,
+            name: `P ${index}`,
+            vrmUrl: "/a.vrm",
+        }));
+        const trip = createWorldTravelDeparture({
+            scene: w.scene,
+            player: w.player,
+            camera: w.camera,
+            others: () => [],
+            start,
+            avatarRotation: 0.5,
+            avatarHeight: 1.8,
+            createRig: async () => instance,
+            companions: {
+                members: () => members,
+                place: (peers, origin) => calls.push(["place", peers, origin]),
+                depart: (elapsed) => calls.push(["depart", elapsed]),
+                dispose: () => calls.push(["dispose"]),
+            },
+            now: () => now,
+        });
+        // Placed at once, after the dark: 39 around the visitor.
+        expect(w.room.visible).toBe(false);
+        expect(calls[0][0]).toBe("place");
+        const placed = calls[0][1];
+        expect(placed).toHaveLength(39);
+        expect(placed.every((peer: any) => peer.rotation === 0.5)).toBe(true);
+        const spots = new Set(
+            placed.map(
+                (peer: any) =>
+                    `${peer.offset.x.toFixed(2)},${peer.offset.z.toFixed(2)}`
+            )
+        );
+        expect(spots.size).toBe(39);
+        expect(spots.has("0.00,0.00")).toBe(false);
+        // Idle until the visitor's own clock starts.
+        trip.update(now);
+        expect(calls[calls.length - 1]).toEqual(["depart", 0]);
+        await flush();
+        now = 200;
+        trip.update(now);
+        expect(calls[calls.length - 1]).toEqual(["depart", 200]);
+        // The camera backs straight away along its own line of sight.
+        const heading = Math.atan2(
+            -start.cameraOffset.x,
+            -start.cameraOffset.z
+        );
+        now = WORLD_TRAVEL_CAMERA_MS;
+        trip.update(now);
+        const back = new THREE.Vector3(
+            w.camera.position.x - w.player.position.x,
+            0,
+            w.camera.position.z - w.player.position.z
+        );
+        expect(back.length()).toBeGreaterThan(10);
+        back.normalize();
+        expect(back.x).toBeCloseTo(-Math.sin(heading));
+        expect(back.z).toBeCloseTo(-Math.cos(heading));
+        // The next world is told whom to crouch around the visitor.
+        const view = readLobbyTravelView(trip.view());
+        expect(view.peers).toHaveLength(39);
+        expect(view.peers[0].offset).toEqual(placed[0].offset);
+        trip.undo(false);
+        expect(calls[calls.length - 1]).toEqual(["dispose"]);
+    });
 });

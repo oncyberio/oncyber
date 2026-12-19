@@ -48,6 +48,7 @@ import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
 import {
     TRAVEL_ALL_COMMAND,
     TRAVEL_ALL_LEAD_MS,
+    TRAVEL_ALL_OWN_EVENT,
     travelDestinationOf,
     type TravelDestination,
 } from "@features/social/travelAll";
@@ -236,11 +237,23 @@ export default function NativeExperienceChrome({
         MultiplayerService.current?.sendCommand(TRAVEL_ALL_COMMAND, {
             destination: everyone,
         });
-        // The moderator goes along, once the room has the message.
-        setTimeout(
-            () => goToExperience(destination.href, (href) => router.push(href)),
-            TRAVEL_ALL_LEAD_MS
+        // The moderator counts down with the room, so every trip starts
+        // together (SpaceTravelAll answers by cancelling the event).
+        // Unanswered, they go along once the room has the message.
+        const counting = !window.dispatchEvent(
+            new CustomEvent(TRAVEL_ALL_OWN_EVENT, {
+                detail: everyone,
+                cancelable: true,
+            })
         );
+        if (!counting)
+            setTimeout(
+                () =>
+                    goToExperience(destination.href, (href) =>
+                        router.push(href)
+                    ),
+                TRAVEL_ALL_LEAD_MS
+            );
     };
     const travelAlone = (destination: LobbyDestination) => {
         // In a party, the lobby takes the trip and asks the party along.

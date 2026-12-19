@@ -20,7 +20,17 @@ export const TRAVEL_ALL_LEAD_MS = 400;
 
 export type TravelDestination = { href: string; title: string; id?: string };
 
+/**
+ * In a space the moderator counts down with the room instead of leaving
+ * first, so everyone's trip starts together (one clap for the whole room,
+ * features/lobby/worldToWorldTravel.ts). The space's notice answers this
+ * event by cancelling it; unanswered, the moderator leaves after the lead.
+ */
+export const TRAVEL_ALL_OWN_EVENT = "oncyber:travel-all-own";
+
 export type TravelAll = {
+    /** The moderator's own countdown, on their screen. */
+    own?: boolean;
     /** The moderator who sent it. */
     sessionId: string;
     name: string;

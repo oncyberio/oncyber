@@ -7,6 +7,11 @@ import SpaceTravelAll from "./SpaceTravelAll";
 import SpacePeoplePanel from "./SpacePeoplePanel";
 
 jest.mock("next/router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockParty = {
+    prepareWorldTravelParty: jest.fn(async (_keepMs: number) => {}),
+    cancelWorldTravelParty: jest.fn(),
+};
+jest.mock("@3/three/utils/worldTravelParty", () => mockParty);
 jest.mock("@utils/experienceNavigation", () => ({
     goToExperience: jest.fn(),
 }));
@@ -92,6 +97,67 @@ test("a visitor follows a moderator's take-everyone, and nobody else's", () => {
         receive
     );
     root = createRoot(container);
+});
+
+test("the room is loaded as companions while the countdown runs, and let go by a visitor who stays", async () => {
+    (useMultiplayer as jest.Mock).mockReturnValue(social("ada", false));
+    act(() => root.render(<SpaceTravelAll />));
+    await act(async () => {
+        handlers.get("TRAVEL_ALL_COMMAND")({ destination }, "mod");
+    });
+    expect(mockParty.prepareWorldTravelParty).toHaveBeenCalledWith(5000);
+    expect(mockParty.cancelWorldTravelParty).not.toHaveBeenCalled();
+    const stay = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Stay here"
+    );
+    await act(async () => stay.click());
+    expect(mockParty.cancelWorldTravelParty).toHaveBeenCalledTimes(1);
+    act(() => jest.advanceTimersByTime(6000));
+    expect(goToExperience).not.toHaveBeenCalled();
+});
+
+test("the moderator counts down with the room instead of leaving first", async () => {
+    (useMultiplayer as jest.Mock).mockReturnValue(social("mod", true));
+    // Nobody to count down with: the sender keeps its own short lead.
+    expect(
+        window.dispatchEvent(
+            new CustomEvent("oncyber:travel-all-own", {
+                detail: destination,
+                cancelable: true,
+            })
+        )
+    ).toBe(true);
+    act(() => root.render(<SpaceTravelAll />));
+    let unanswered = true;
+    await act(async () => {
+        unanswered = window.dispatchEvent(
+            new CustomEvent("oncyber:travel-all-own", {
+                detail: destination,
+                cancelable: true,
+            })
+        );
+    });
+    expect(unanswered).toBe(false);
+    expect(container.textContent).toContain(
+        "You are taking everyone to The Gallery."
+    );
+    expect(mockParty.prepareWorldTravelParty).toHaveBeenCalledTimes(1);
+    act(() => jest.advanceTimersByTime(4000));
+    expect(goToExperience).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(1300));
+    expect(goToExperience).toHaveBeenCalledWith(
+        "/gallery",
+        expect.any(Function)
+    );
+    // A destination off the site is never counted down to.
+    expect(
+        window.dispatchEvent(
+            new CustomEvent("oncyber:travel-all-own", {
+                detail: { href: "https://x.test" },
+                cancelable: true,
+            })
+        )
+    ).toBe(true);
 });
 
 test("a space's moderator removes a visitor and takes everyone from the people menu", () => {
