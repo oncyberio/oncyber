@@ -65,7 +65,8 @@ export async function reserveLine(
 export function townsfolkMessages(
     persona: Persona,
     turns: Turn[],
-    activity?: string
+    activity?: string,
+    fact?: string
 ) {
     const attendant = parkWorker(persona.cast);
     const recent = turns
@@ -79,11 +80,21 @@ export function townsfolkMessages(
         {
             role: "system",
             content: attendant
-                ? parkBrief(persona, activity)
+                ? parkBrief(persona, activity) + factNote(fact)
                 : personaBrief(persona),
         },
         ...recent,
     ];
+}
+
+/** The guide's answer, for the model to use only if it fits. */
+function factNote(fact?: string) {
+    const text = fact?.replace(/\s+/g, " ").trim().slice(0, 400);
+    return text
+        ? "\n\nThe park guide's answer to the visitor's latest words, accurate for keys, places and rules: \"" +
+              text +
+              '" Use its facts if they answer what the visitor actually asked, in your own words and voice, joined to the conversation. Ignore it if it misses their point.'
+        : "";
 }
 
 /** One spoken line, cleaned: no quotes round it, no stage directions. */
@@ -102,9 +113,11 @@ export async function askTownsperson(
     turns: Turn[],
     fetcher: typeof fetch = fetch,
     env: Env = process.env,
-    activity?: string
+    activity?: string,
+    fact?: string
 ) {
     const model = townsfolkModel(env);
+    const gestures = !!parkWorker(persona.cast);
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), 15_000);
     try {
@@ -121,13 +134,21 @@ export async function askTownsperson(
                 temperature: 0.8,
                 max_tokens: 160,
                 usage: { include: true },
-                messages: townsfolkMessages(persona, turns, activity),
+                messages: [
+                    ...townsfolkMessages(persona, turns, activity, fact),
+                    // The reply starts as the tag's bracket, so the model
+                    // always picks a gesture (it skipped the tag otherwise).
+                    ...(gestures ? [{ role: "assistant", content: "[" }] : []),
+                ],
             }),
         });
         const body = await response.json().catch((): any => null);
         // A park worker's reply opens with a gesture tag (gestures.ts).
+        let content = String(body?.choices?.[0]?.message?.content || "");
+        if (gestures && content && !content.trimStart().startsWith("["))
+            content = "[" + content;
         const { text: said, gesture } = readGestureTag(
-            String(body?.choices?.[0]?.message?.content || "")
+            content.replace(/^\s*\[(?![a-z]+\s*\])/i, "")
         );
         const text = cleanLine(said);
         const usage = {

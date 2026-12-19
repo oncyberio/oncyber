@@ -127,14 +127,16 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
         expect(staff.social.messages.map((m) => m.text)).not.toContain(
             "Too late"
         );
-        // A signed-in visitor gets known guide facts without any provider
-        // request, public room traffic or answer text in the 3D cue.
+        // A signed-in visitor's model gets the guide's answer as a fact;
+        // with no model answer the guide's own line is said. No public room
+        // traffic and no answer text in the 3D cue.
         await send("Where is the gallery?", "townsfolk:luna-boats");
         act(() => {
             jest.advanceTimersByTime(500);
         });
         expect(staff.social.messages.at(-1)?.text).toMatch(/west walk/);
-        expect(mockSay).toHaveBeenCalledTimes(3);
+        expect(mockSay).toHaveBeenCalledTimes(4);
+        expect(mockSay.mock.calls[3][0].fact).toMatch(/west walk/);
         expect(JSON.stringify(post.mock.calls)).not.toContain("west walk");
         expect(sendMessage).toHaveBeenCalledTimes(3);
     } finally {

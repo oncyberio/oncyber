@@ -18,6 +18,9 @@ export const say = proc({
     schema: z.object({
         cast: z.string().max(40),
         activity: z.string().max(16).optional(),
+        // The park guide's answer to the latest question, for the model to
+        // use in its own words.
+        fact: z.string().max(400).optional(),
         turns: z
             .array(
                 z.object({
@@ -28,7 +31,7 @@ export const say = proc({
             .min(1)
             .max(20),
     }),
-    async handler({ cast, turns, activity }) {
+    async handler({ cast, turns, activity, fact }) {
         const attendant = parkWorker(cast);
         const persona =
             attendant ??
@@ -49,7 +52,8 @@ export const say = proc({
                 turns,
                 fetch,
                 process.env,
-                activity
+                activity,
+                fact
             );
             await recordLine(this.userId, usage, !!text);
             return text ? { text, gesture, written: false } : written();

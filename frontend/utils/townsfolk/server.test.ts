@@ -116,3 +116,38 @@ test("a park worker's reply carries its gesture, without the tag", async () => {
     expect(answer.text).toBe("Past the concert shell, on the left.");
     expect(answer.gesture).toBe("point");
 });
+
+test("the guide's answer reaches the model as a fact to use in its own words", () => {
+    const worker = parkWorker("luna-gate")!;
+    const [system] = townsfolkMessages(
+        worker,
+        [{ from: "visitor", text: "where is the wheel?" }],
+        undefined,
+        "Walk to the white wheel at the far end of the main path."
+    );
+    expect(system.content).toContain("far end of the main path");
+    expect(system.content).toContain("in your own words");
+    expect(
+        townsfolkMessages(worker, [{ from: "visitor", text: "hi" }])[0].content
+    ).not.toContain("park guide's answer");
+});
+
+test("the model continues the opening bracket into a gesture tag", async () => {
+    const mock = jest.fn(async (_url: string, options: RequestInit) => {
+        const { messages } = JSON.parse(String(options.body));
+        expect(messages.at(-1)).toEqual({ role: "assistant", content: "[" });
+        return {
+            ok: true,
+            json: async () => ({
+                choices: [{ message: { content: "shrug] Who can say?" } }],
+            }),
+        };
+    });
+    const answer = await askTownsperson(
+        parkWorker("luna-gate")!,
+        [{ from: "visitor", text: "Will it rain?" }],
+        mock as any,
+        { OPENROUTER_API_KEY: "test" }
+    );
+    expect(answer).toMatchObject({ text: "Who can say?", gesture: "shrug" });
+});

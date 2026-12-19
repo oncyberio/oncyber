@@ -322,18 +322,26 @@ export function useWorkerTalk(props: Host) {
     ) {
         const abort = new AbortController();
         cancel.current = () => abort.abort();
-        // Answer park questions locally. Leave the host's existing fallback
-        // and the current in-world chat anchor intact for other questions.
-        let line = guideAnswer(person, turns);
+        // A signed-in visitor talks with the model, which gets the guide's
+        // answer as a fact to use in its own words, so directions stay right
+        // and the conversation stays one conversation (Rayan, 2026-12-19:
+        // canned lines broke it). Guests, or no model, hear the guide.
+        const fact = guideAnswer(person, turns);
+        let line: string | undefined;
         let given: Gesture | undefined,
             modelLine = "";
-        if (!line && host.current.account) {
+        if (host.current.account) {
             try {
                 const api = (await import("@api/townsfolk/_api")).default;
                 if (id !== generation.current) return;
                 const reply = await api
                     .opts({ timeout: 16500, signal: abort.signal })
-                    .say({ cast: person.cast, turns, activity: seen });
+                    .say({
+                        cast: person.cast,
+                        turns,
+                        activity: seen,
+                        ...(fact ? { fact: fact.slice(0, 400) } : {}),
+                    });
                 if (reply?.text && !reply.written) {
                     line = reply.text;
                     given = reply.gesture;
@@ -343,6 +351,7 @@ export function useWorkerTalk(props: Host) {
                 /* A visitor can still talk to this worker offline. */
             }
         }
+        if (!line) line = fact;
         if (id !== generation.current) return;
         if (line && repeats(turns, line)) line = undefined;
         if (!line) line = await localReply(person, turns, seen, abort.signal);
