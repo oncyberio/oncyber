@@ -460,6 +460,19 @@ const nextConfig = {
                 destination: "/",
                 permanent: true,
             },
+            // The old templates grid and feed still drew the previous site's
+            // header and look. Create and the landing replace them. Not
+            // permanent, so the old pages can come back.
+            {
+                source: "/templates",
+                destination: "/?create=gallery",
+                permanent: false,
+            },
+            {
+                source: "/feed",
+                destination: "/",
+                permanent: false,
+            },
             ...Object.entries(PAGE_REDIRECTS).map(([from, destination]) => ({
                 source: `/${from}`,
                 destination,

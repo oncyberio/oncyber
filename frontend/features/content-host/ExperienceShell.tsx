@@ -627,6 +627,7 @@ const Shell = styled.div`
     }
     .experience-title {
         min-width: 0;
+        text-shadow: ${lobbyTokens.header.textShadow};
         font-size: 14px;
         font-weight: 400;
         /* Even line boxes stay on whole pixels beside the 40/44px controls. */
