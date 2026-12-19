@@ -17,6 +17,7 @@ import {
     hostDeclared,
     readInlineScripts,
     readNetwork,
+    withOwnOrigin,
 } from "./networkPolicy";
 
 const directive = (policy: string, name: string) =>
@@ -284,5 +285,32 @@ describe("game file headers", () => {
             readFileSync: () => '{"hosts":[]}',
         });
         expect(rules).toHaveLength(1);
+    });
+});
+
+describe("own origin beside 'self'", () => {
+    it("adds the origin after every 'self' and nothing else", () => {
+        const policy = withOwnOrigin(
+            gameContentSecurityPolicy([]),
+            "https://oncyber.com"
+        );
+        expect(directive(policy, "script-src")).toEqual([
+            "'self'",
+            "https://oncyber.com",
+            "'wasm-unsafe-eval'",
+        ]);
+        expect(directive(policy, "default-src")).toEqual(["'none'"]);
+    });
+    it("ignores anything that is not a plain origin", () => {
+        const policy = gameContentSecurityPolicy([]);
+        for (const origin of [
+            null,
+            "",
+            "oncyber.com",
+            "https://oncyber.com/path",
+            "https://a.com 'unsafe-eval'",
+            "javascript:alert(1)",
+        ])
+            expect(withOwnOrigin(policy, origin)).toBe(policy);
     });
 });
