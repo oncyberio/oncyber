@@ -29,7 +29,9 @@ class BakerWorker {
 		// for this message then); prepare() loads them before any job.
 		this.clipSource = null
 
-		this.wPool = new WorkerPool(WorkerSource, IS_MOBILE ? 4 : 8 , false, () => this.workerInit() )
+		// Every baker worker holds its own copy of three.js and of all the
+		// clips (~15 MB each): phones keep two.
+		this.wPool = new WorkerPool(WorkerSource, IS_MOBILE ? 2 : 8 , false, () => this.workerInit() )
 	}
 
 	/**

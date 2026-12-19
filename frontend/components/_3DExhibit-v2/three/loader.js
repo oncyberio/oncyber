@@ -177,6 +177,10 @@ class Loader {
 
         this.dracoLoader.setDecoderPath("/draco/")
 
+        // Each decoder worker keeps its own WebAssembly heap (16-19 MB); a
+        // phone shares one page process with the whole scene.
+        this.dracoLoader.setWorkerLimit(IS_MOBILE ? 1 : 4)
+
         this.gltfLoader.setDRACOLoader(this.dracoLoader)
 
 
@@ -294,6 +298,7 @@ class Loader {
 
         this.ktxLoader
                      .setTranscoderPath( '/basis/' )
+                     .setWorkerLimit( IS_MOBILE ? 2 : 4 )
                      .detectSupport( await this.getRenderer() )
 
 
