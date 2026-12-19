@@ -55,6 +55,9 @@ export function isLunaRegular(url: string | null | undefined): boolean {
 /** How long a visitor is seen as they came before they turn. */
 export const LUNA_TURN_DELAY_MS = 900;
 
+/** Off while the upside-down park bug on dev is found (2026-12-19). */
+export const LUNA_TURN_ON = false;
+
 const KEPT = "oncyber:luna-regular";
 type Store = Pick<Storage, "getItem" | "setItem">;
 

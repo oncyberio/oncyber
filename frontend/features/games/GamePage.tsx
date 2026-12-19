@@ -65,6 +65,7 @@ import { useWorkerTalk } from "./townsfolk/WorkerTalk";
 import { PARK } from "./townsfolk/parkCast";
 import {
     LUNA_TURN_DELAY_MS,
+    LUNA_TURN_ON,
     lunaArrivalAvatar,
     lunaPickerHides,
 } from "./lunaAvatars";
@@ -475,7 +476,8 @@ export default function GamePage({
                     frame.current?.focus();
                 sendEnter();
                 post("entered");
-                if (GAME === PARK) turnIntoRegular();
+                // Off while the upside-down park bug is found (2026-12-19).
+                if (GAME === PARK && LUNA_TURN_ON) turnIntoRegular();
                 if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
                     hints = movementHints(
                         GAME,
