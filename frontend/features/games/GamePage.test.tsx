@@ -1009,7 +1009,9 @@ test.each([false, true])("the branch park plays in its own room (party %s)", asy
     const branchRoom = PARK + "--dev-" + release;
     const socialRoom = "oncyber-" + branchRoom + "-social-v1";
     const src = "/api/luna-park/dpl_1234567890/" + release + "/index.html";
-    await mount(PARK, { source: "branch", branchRoom, src, release }, {
+    // Saves are the branch's, not the release's: the next build reads them.
+    const savedNamespace = PARK + "--dev";
+    await mount(PARK, { source: "branch", branchRoom, savedNamespace, src, release }, {
         ...GAMES.garden, id: PARK, registered: true, together: true,
         room: null, socialRoom,
         saved: { river: { scope: "visitor", stateVersion: 1, maxBytes: 128 } },
@@ -1032,8 +1034,9 @@ test.each([false, true])("the branch park plays in its own room (party %s)", asy
     const save = { type: "oncyber:game:saved", op: "set", stateVersion: 1, value: score };
     await fromGame({ ...save, key: "river", request: 11 });
     expect(last("oncyber:game:saved-result")).toMatchObject({ request: 11, ok: true });
-    const key = "oncyber:game:" + branchRoom + ":saved:visitor:guest:river";
+    const key = "oncyber:game:" + savedNamespace + ":saved:visitor:guest:river";
     expect(JSON.parse(localStorage.getItem(key)!).value).toEqual(score);
+    expect(localStorage.getItem(key.replace(savedNamespace, branchRoom))).toBeNull();
     localStorage.removeItem(key);
     await fromGame({ ...save, key: "river-finish", request: 12 });
     expect(last("oncyber:game:saved-result")).toMatchObject({ request: 12, ok: false });

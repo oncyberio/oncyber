@@ -149,6 +149,11 @@ export default function GamePage({
     const branchRoom =
         gameFrame?.source === "branch" ? gameFrame.branchRoom : undefined;
     const isolated = !!preview || !!branchRoom;
+    // A branch build keeps its saves in this browser, under the branch's
+    // name so the next build of the branch reads them.
+    const savedNamespace = branchRoom
+        ? gameFrame?.savedNamespace ?? branchRoom
+        : undefined;
     const title = `${game.title} · ${game.tagline}`;
     const { userData, user, authenticated, isAnonymous, token } =
         useContext(UserContext);
@@ -688,7 +693,7 @@ export default function GamePage({
                 published: preview ? undefined : game.saved,
                 house: game.house === true,
                 remote: isolated ? null : createRemoteSavedStore(),
-                localNamespace: branchRoom,
+                localNamespace: savedNamespace,
                 documentId: () => documentGeneration.current,
                 fromGame,
                 send: (message) => send.current(message),
@@ -697,7 +702,7 @@ export default function GamePage({
                 // id the game reads from the trip in `enter` and `party`.
                 party: () => tripNow()?.id ?? null,
             }),
-        [GAME, accountId, gameFrame?.src, branchRoom]
+        [GAME, accountId, gameFrame?.src, savedNamespace]
     );
 
     // A game can ask about its tables before the room below exists (it

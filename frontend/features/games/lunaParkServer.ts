@@ -55,6 +55,9 @@ export function previewPark(
     // and party rooms still use Arena's supported social and party grammar.
     const branchRoom = park + "--lag-" + release;
     const best = { scope: "visitor", stateVersion: 1, maxBytes: 128 } as const;
+    // A visitor's record against each opponent at the chess and checkers
+    // tables. Theirs alone, like the bests.
+    const boards = { scope: "visitor", stateVersion: 1, maxBytes: 8192 } as const;
     return {
         game: {
             ...game,
@@ -62,13 +65,16 @@ export function previewPark(
             socialRoom: "oncyber-" + branchRoom + "-social-v1",
             together: true,
             relay: false,
-            saved: { cans: best, river: best, inflatable: best },
+            saved: { cans: best, river: best, inflatable: best, boards },
         },
         // Build from scratch. Never inherit checkout or live-release grants.
         frame: {
             source: "branch",
             src: build.root + "index.html",
             branchRoom,
+            // Saves outlive a release: the room is new with each build, a
+            // visitor's bests and records are not.
+            savedNamespace: park + "--" + branch,
             release,
         },
     };
