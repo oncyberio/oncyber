@@ -167,6 +167,14 @@ the controls in the site's interface, the same in every world. A game
 draws no settings panel of its own, except as the fallback until the page
 confirms.
 
+Place a game's own panels in two spots only. A presentation, meaning a
+card with a title and something to press (Play together, Join, Enter
+solo, a gathering count with its buttons), sits centred above the
+page's control panel. Passive status with nothing to press (a score,
+lives, a timer, "Waiting for a challenger") sits bottom right, its
+bottom edge level with the control panel and the chat input. Nothing of
+the game's covers the chat, bottom left.
+
 ### 3. Respect the party
 
 Use the [multiplayer guide](multiplayer.md) to choose who controls each
