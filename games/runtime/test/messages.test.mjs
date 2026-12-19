@@ -67,8 +67,15 @@ test("the runtime sends and hears no kind the list leaves out", () => {
         /\$\{gameId\}:([a-z][a-z-]*)/g,
     ];
     // `kind ===` on something that is not a message: a touch control's
-    // kind (devices.ts) and a result's player kind (results.ts).
-    const notMessages = new Set(["button", "stick", "self:results.ts"]);
+    // kind (devices.ts), a result's player kind (results.ts) and a
+    // setting's kind (gameSettings.ts).
+    const notMessages = new Set([
+        "button",
+        "stick",
+        "self:results.ts",
+        "toggle:gameSettings.ts",
+        "choice:gameSettings.ts",
+    ]);
     const used = new Map();
     for (const file of readdirSync(src).filter((f) => f.endsWith(".ts"))) {
         const text = readFileSync(new URL(file, src), "utf8");

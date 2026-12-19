@@ -429,6 +429,24 @@
             "sdk": "gameMenu.ts",
             "page": "GamePage.tsx",
             "doc": "docs/games/contract.md"
+        },
+        "settings": {
+            "from": "game",
+            "sdk": "gameSettings.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
+        },
+        "settings-ready": {
+            "from": "page",
+            "sdk": "gameSettings.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
+        },
+        "setting-change": {
+            "from": "page",
+            "sdk": "gameSettings.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
         }
     }
 }

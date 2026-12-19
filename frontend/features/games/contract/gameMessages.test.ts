@@ -68,6 +68,10 @@ test("the page sends and hears no kind the list leaves out", () => {
         "load-failed",
         // Who a result's player is.
         "cpu",
+        // What a game's setting is (gameSettings.ts).
+        "toggle",
+        "choice",
+        "range",
     ]);
     const used = new Map<string, string>();
     for (const file of [

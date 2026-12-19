@@ -291,6 +291,73 @@ const menu = connectGameMenu({
 -   The page owns navigation, sound, fullscreen, avatar selection and
     attribution. Keep those controls out of the game's list.
 
+### Game settings in More
+
+What a visitor can set in a game (graphics, look sensitivity, effects)
+lives in the page's Settings: the first row of More, drawn in the site's
+interface like a space's. The game names each setting and applies each
+change; it draws no settings panel of its own, except as the fallback
+until the page confirms.
+
+```ts
+import { connectGameSettings } from "@oncyber/game-runtime/game-settings";
+
+const settings = connectGameSettings({
+    settings: [
+        { id: "edges", label: "Smooth edges", kind: "toggle", value: true },
+        {
+            id: "graphics",
+            label: "Graphics",
+            kind: "choice",
+            value: "auto",
+            options: [
+                { id: "auto", label: "Auto" },
+                { id: "high", label: "High" },
+                { id: "low", label: "Low" },
+            ],
+        },
+        {
+            id: "sensitivity",
+            label: "Look sensitivity",
+            kind: "range",
+            value: 1,
+            min: 0.3,
+            max: 2.5,
+            step: 0.1,
+        },
+    ],
+    onReady() {
+        localSettingsButton.hidden = true;
+    },
+    onChange(id, value) {
+        apply(id, value); // and save it, if it should last (saved-data.md)
+    },
+});
+// settings.set("edges", false) when the game changes one itself (a key).
+// settings.update(list) to relabel or replace the list.
+// Call settings.dispose() on teardown.
+```
+
+-   The game sends `settings` with `{ settings: [...] }`. Each valid list
+    replaces the previous one, values included: the game's list is the
+    truth. An empty list removes the Settings row.
+-   Up to twelve entries, each with a unique `id` (as a menu item's), a
+    plain-text `label` of 1–32 characters and a `kind`: `toggle` (a
+    boolean `value`), `choice` (2–6 `options` of `{ id, label }`, labels
+    up to 24 characters, `value` one of their ids) or `range` (`min`,
+    `max`, `step`, a `value` between them, at most 400 steps, and an
+    optional `unit` of up to 6 characters shown after the number). One
+    malformed entry refuses the whole list.
+-   The page answers `settings-ready` with `{ ids }` in order. When the
+    visitor changes one it sends `setting-change` with `{ id, value }`.
+    The helper accepts it only from the expected parent window and
+    origin, only for a registered id, and only when the value fits the
+    setting; a range value arrives on the setting's own steps.
+-   The page does not keep the values. Read them from saved data before
+    you register, and write them in `onChange`
+    ([saved-data.md](saved-data.md)).
+-   Actions are not settings: "Take a photo" stays a menu action above.
+
 ## Versions
 
 `hello` carries the contract a build was made for (`CONTRACT_VERSION`), and
