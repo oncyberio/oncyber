@@ -7,6 +7,7 @@ import {
     lineupExtent,
     lineupOffset,
     sampleWorldTravelCamera,
+    worldTravelHeading,
     travelLineup,
     worldTravelCameraMix,
     worldTravelFraming,
@@ -172,17 +173,20 @@ describe("world to world travel", () => {
             for (const count of [1, 2, 6, 7, 8, 13, 24, 40]) {
                 const slots = travelLineup(count);
                 const framing = worldTravelFraming(slots, lens);
+                // The visitor's own camera, off to one side behind them.
+                const start = {
+                    cameraOffset: { x: 3, y: 2, z: -3 },
+                    cameraTargetOffset: { x: 0, y: 1, z: 0 },
+                };
                 const view = sampleWorldTravelCamera(
-                    {
-                        cameraOffset: { x: 3, y: 2, z: 3 },
-                        cameraTargetOffset: { x: 0, y: 1, z: 0 },
-                    },
-                    0,
+                    start,
                     framing,
-                    1
+                    1,
+                    Math.max(2, count)
                 );
+                const heading = worldTravelHeading(start);
                 for (const slot of slots) {
-                    const feet = lineupOffset(slot, 0);
+                    const feet = lineupOffset(slot, heading);
                     for (const point of [feet, { ...feet, y: 1.8 }]) {
                         const at = project(
                             view.cameraOffset,
@@ -207,61 +211,57 @@ describe("world to world travel", () => {
             }
     });
 
-    it("orbits from the visitor's view to behind them without cutting through", () => {
+    it("never moves the camera of a visitor alone in third person", () => {
         const start = {
             cameraOffset: { x: 2.5, y: 1.9, z: -1.5 },
             cameraTargetOffset: { x: 0.2, y: 1.2, z: 0.4 },
         };
-        const rotation = 0.6;
-        const framing = worldTravelFraming(travelLineup(3), {
+        const framing = worldTravelFraming(travelLineup(1), {
             fov: 50,
             aspect: 16 / 9,
         });
-        const first = sampleWorldTravelCamera(start, rotation, framing, 0);
-        expect(first.cameraOffset.x).toBeCloseTo(start.cameraOffset.x);
-        expect(first.cameraOffset.y).toBeCloseTo(start.cameraOffset.y);
-        expect(first.cameraOffset.z).toBeCloseTo(start.cameraOffset.z);
-        expect(first.cameraTargetOffset).toEqual(start.cameraTargetOffset);
-        const last = sampleWorldTravelCamera(start, rotation, framing, 1);
+        for (const mix of [0, 0.3, 1])
+            expect(sampleWorldTravelCamera(start, framing, mix)).toEqual(start);
+    });
+
+    it("backs away from a party in a straight line, never turning", () => {
+        const start = {
+            cameraOffset: { x: 2.5, y: 1.9, z: -1.5 },
+            cameraTargetOffset: { x: 0.2, y: 1.2, z: 0.4 },
+        };
+        const framing = worldTravelFraming(travelLineup(24), {
+            fov: 50,
+            aspect: 16 / 9,
+        });
+        const heading = worldTravelHeading(start);
+        expect(sampleWorldTravelCamera(start, framing, 0, 24)).toEqual(start);
+        const last = sampleWorldTravelCamera(start, framing, 1, 24);
         expect(last.cameraOffset.x).toBeCloseTo(
-            -Math.sin(rotation) * framing.distance
+            -Math.sin(heading) * framing.distance
         );
         expect(last.cameraOffset.z).toBeCloseTo(
-            -Math.cos(rotation) * framing.distance
+            -Math.cos(heading) * framing.distance
         );
         expect(last.cameraOffset.y).toBeCloseTo(framing.height);
         expect(last.cameraTargetOffset.y).toBeCloseTo(framing.focusHeight);
-        const startRadius = Math.hypot(
-            start.cameraOffset.x,
-            start.cameraOffset.z
-        );
-        let turned = 0,
-            previousYaw = Math.atan2(
-                start.cameraOffset.x,
-                start.cameraOffset.z
-            );
+        let previous = start.cameraOffset;
         for (let step = 1; step <= 50; step++) {
-            const view = sampleWorldTravelCamera(
-                start,
-                rotation,
-                framing,
-                step / 50
-            );
-            const radius = Math.hypot(view.cameraOffset.x, view.cameraOffset.z);
-            expect(radius).toBeGreaterThanOrEqual(
-                Math.min(startRadius, framing.distance) - 1e-9
-            );
-            const yaw = Math.atan2(view.cameraOffset.x, view.cameraOffset.z);
-            turned += Math.abs(
-                Math.atan2(
-                    Math.sin(yaw - previousYaw),
-                    Math.cos(yaw - previousYaw)
-                )
-            );
-            previousYaw = yaw;
+            const view = sampleWorldTravelCamera(start, framing, step / 50, 24);
+            // The same heading at every step: no swing, only a slide.
+            expect(worldTravelHeading(view)).toBeCloseTo(heading, 6);
+            // And every step goes the same way, away from the party.
+            const moved = {
+                x: view.cameraOffset.x - previous.x,
+                z: view.cameraOffset.z - previous.z,
+            };
+            const whole = {
+                x: last.cameraOffset.x - start.cameraOffset.x,
+                z: last.cameraOffset.z - start.cameraOffset.z,
+            };
+            expect(moved.x * whole.x + moved.z * whole.z).toBeGreaterThan(0);
+            expect(moved.x * whole.z - moved.z * whole.x).toBeCloseTo(0, 6);
+            previous = view.cameraOffset;
         }
-        // The short way round: never more than half a turn.
-        expect(turned).toBeLessThanOrEqual(Math.PI + 1e-6);
     });
 
     it("pulls straight back from a first-person view", () => {
@@ -274,11 +274,11 @@ describe("world to world travel", () => {
                 cameraOffset: { x: 0, y: 1.6, z: 0 },
                 cameraTargetOffset: { x: 0, y: 1.6, z: 5 },
             },
-            0,
             framing,
             0.5
         );
         expect(view.cameraOffset.x).toBeCloseTo(0);
         expect(view.cameraOffset.z).toBeLessThan(0);
+        expect(worldTravelHeading(view)).toBeCloseTo(0);
     });
 });

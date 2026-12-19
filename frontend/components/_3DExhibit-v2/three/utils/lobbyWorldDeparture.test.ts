@@ -734,7 +734,7 @@ test("artwork beyond the room bounds cannot give nearby artwork a later departur
     );
 });
 
-test("travel to another world goes dark at once, builds no dissolve and hands on the lobby's framing", async () => {
+test("travel to another world goes dark at once, builds no dissolve and hands on the view it had", async () => {
     const {
         WORLD_TRAVEL_CAMERA_MS,
     } = require("@features/lobby/worldToWorldTravel");
@@ -769,13 +769,17 @@ test("travel to another world goes dark at once, builds no dissolve and hands on
     const view = await pending;
     expect(view.cameraMode).toBe("third-person");
     expect(view.avatarTravelPose).toBe("idle");
-    // Behind the visitor (who faces (sin, cos) of the travel rotation).
-    const distance = Math.hypot(view.cameraOffset.x, view.cameraOffset.z);
-    expect(view.cameraOffset.x / distance).toBeCloseTo(
-        -Math.sin(view.avatarRotation)
+    // The camera never turned: the view handed on is the one the visitor
+    // had, measured from their feet.
+    const camera = mockCamera.current;
+    expect(view.cameraOffset.x).toBeCloseTo(
+        camera.position.x - player.position.x
     );
-    expect(view.cameraOffset.z / distance).toBeCloseTo(
-        -Math.cos(view.avatarRotation)
+    expect(view.cameraOffset.y).toBeCloseTo(
+        camera.position.y - player.position.y
+    );
+    expect(view.cameraOffset.z).toBeCloseTo(
+        camera.position.z - player.position.z
     );
     expect(
         require("@utils/nativeWorldTravel").captureWorldTravelFrame

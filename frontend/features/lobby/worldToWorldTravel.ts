@@ -8,15 +8,16 @@ import {
  * world): the lobby's trip, played where the visitor stands.
  *
  * The world goes dark at once. The avatar settles, winds up and claps as it
- * does in the lobby (`sampleTravelDeparture`), and while it does the camera
- * comes round to the lobby's travel framing, centred behind the travellers,
- * and stops there on the clap. The crouch that follows is the pose the next
- * world's arrival starts from.
+ * does in the lobby (`sampleTravelDeparture`), watched from where the
+ * visitor's camera already was: it never turns. It only backs straight away
+ * when it must (first person, or a party to fit), and is in place on the
+ * clap. The crouch that follows is the pose the next world's arrival starts
+ * from.
  *
  * Pure rules only: the engine and the page read them, tests hold them.
  */
 
-/** The camera reaches its place on the clap, never after it. */
+/** A camera that has to move is in place on the clap, never after it. */
 export const WORLD_TRAVEL_CAMERA_MS = TRAVEL_DISSOLVE_AT_MS;
 /** Settle, attack and crouch-down, in full: the lobby's own length. */
 export const WORLD_TRAVEL_DEPARTURE_MS = TRAVEL_DEPARTURE_MS;
@@ -163,50 +164,76 @@ export function worldTravelFraming(
     };
 }
 
+/** Closer than this along the ground, the camera cannot see the avatar
+ * (first person, or pressed against a wall): it backs away. */
+export const WORLD_TRAVEL_NEAR = 1;
+
+type View = { cameraOffset: Point; cameraTargetOffset: Point };
+
 /**
- * The camera on its way from the view the visitor had (offsets from their
- * feet) to the framing above, at `mix` (0 to 1). It orbits the visitor the
- * short way round instead of cutting through them, as the lobby's does.
+ * The way the visitor's camera looks along the ground, as a rotation in the
+ * line-up's convention (turned by it, an avatar faces (sin, cos)). A party
+ * lines up along it, so the camera sees every back without turning.
+ */
+export function worldTravelHeading(start: View): number {
+    const x = start.cameraTargetOffset.x - start.cameraOffset.x,
+        z = start.cameraTargetOffset.z - start.cameraOffset.z;
+    if (Math.hypot(x, z) > 1e-6) return Math.atan2(x, z);
+    // Looking straight down: toward the avatar it stands over.
+    return Math.hypot(start.cameraOffset.x, start.cameraOffset.z) > 1e-6
+        ? Math.atan2(-start.cameraOffset.x, -start.cameraOffset.z)
+        : 0;
+}
+
+/**
+ * The camera at `mix` (0 as the world goes dark, 1 on the clap). It never
+ * turns (the owner's rule, 2026-12-19: the trip is watched from behind, as
+ * the visitor already stood). Alone and in third person it stays exactly
+ * where it was. It moves only when it has to, and then straight back along
+ * its own line of sight: out of a first-person view, or away from a party
+ * until the whole line-up fits.
  */
 export function sampleWorldTravelCamera(
-    start: { cameraOffset: Point; cameraTargetOffset: Point },
-    avatarRotation: number,
+    start: View,
     framing: WorldTravelFraming,
-    mix: number
-): { cameraOffset: Point; cameraTargetOffset: Point } {
-    const t = clamp(mix);
-    const startYaw = Math.atan2(start.cameraOffset.x, start.cameraOffset.z);
+    mix: number,
+    travellers = 1
+): View {
+    const copy = (): View => ({
+        cameraOffset: { ...start.cameraOffset },
+        cameraTargetOffset: { ...start.cameraTargetOffset },
+    });
     const startRadius = Math.hypot(start.cameraOffset.x, start.cameraOffset.z);
-    // Behind an avatar that faces (sin, cos).
-    const endYaw = avatarRotation - Math.PI;
-    // First person starts on the avatar: no orbit to keep, only a pull back.
-    const turn =
-        startRadius < 1e-3
-            ? 0
-            : Math.atan2(
-                  Math.sin(endYaw - startYaw),
-                  Math.cos(endYaw - startYaw)
-              );
-    const yaw = startRadius < 1e-3 ? endYaw : startYaw + turn * t;
-    const radius = startRadius + (framing.distance - startRadius) * t;
-    const sin = Math.sin(avatarRotation),
-        cos = Math.cos(avatarRotation);
-    const end = {
-        x: sin * framing.focusAhead,
-        y: framing.focusHeight,
-        z: cos * framing.focusAhead,
-    };
-    const lerp = (a: number, b: number) => a + (b - a) * t;
-    return {
+    if (travellers <= 1 && startRadius >= WORLD_TRAVEL_NEAR) return copy();
+    const t = clamp(mix);
+    const heading = worldTravelHeading(start);
+    const sin = Math.sin(heading),
+        cos = Math.cos(heading);
+    const end: View = {
         cameraOffset: {
-            x: Math.sin(yaw) * radius,
-            y: lerp(start.cameraOffset.y, framing.height),
-            z: Math.cos(yaw) * radius,
+            x: -sin * framing.distance,
+            y: framing.height,
+            z: -cos * framing.distance,
         },
         cameraTargetOffset: {
-            x: lerp(start.cameraTargetOffset.x, end.x),
-            y: lerp(start.cameraTargetOffset.y, end.y),
-            z: lerp(start.cameraTargetOffset.z, end.z),
+            x: sin * framing.focusAhead,
+            y: framing.focusHeight,
+            z: cos * framing.focusAhead,
         },
+    };
+    const lerp = (a: number, b: number) => a + (b - a) * t;
+    const between = (a: Point, b: Point): Point => ({
+        x: lerp(a.x, b.x),
+        y: lerp(a.y, b.y),
+        z: lerp(a.z, b.z),
+    });
+    // Both ends look along the same heading, so every step between does:
+    // the picture slides back and tilts, and never swings.
+    return {
+        cameraOffset: between(start.cameraOffset, end.cameraOffset),
+        cameraTargetOffset: between(
+            start.cameraTargetOffset,
+            end.cameraTargetOffset
+        ),
     };
 }
