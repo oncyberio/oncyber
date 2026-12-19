@@ -33,7 +33,7 @@ function fakeFrame() {
             removeEventListener(type, f) {
                 listeners.set(
                     type,
-                    (listeners.get(type) ?? []).filter((g) => g !== f),
+                    (listeners.get(type) ?? []).filter((g) => g !== f)
                 );
             },
             fire(type, event = {}) {
@@ -72,8 +72,9 @@ function fakeFrame() {
 }
 
 test("the page and the runtime reserve the same keys", async () => {
-    const page =
-        await import("../../../frontend/features/games/contract/gameInput.ts");
+    const page = await import(
+        "../../../frontend/features/games/contract/gameInput.ts"
+    );
     assert.deepEqual({ ...page.GAME_RESERVED_KEYS }, { ...RESERVED_KEYS });
     assert.deepEqual({ ...page.GAME_PAGE_CHORDS }, { ...PAGE_CHORDS });
 });
@@ -102,12 +103,12 @@ test("reserved keys cannot be bound and never map to an action", () => {
             "KEY_RESERVED",
             "ACTION_INVALID",
             "KEY_INVALID",
-        ],
+        ]
     );
     assert.equal(checkBindings(undefined)[0].code, "ACTION_INVALID");
     assert.deepEqual(
         [...keyMap({ pause: { keyboard: ["Escape", "KeyP"] } })],
-        [["KeyP", ["pause"]]],
+        [["KeyP", ["pause"]]]
     );
 });
 
@@ -212,7 +213,7 @@ test("Tab opts into chat or an action and releases even after focus changes", ()
     assert.equal(tab({ keyCode: 229 }).prevented, false);
     assert.equal(
         tab({ target: { ...target, isContentEditable: true } }).prevented,
-        false,
+        false
     );
     f.document.querySelector = () => ({ open: true });
     assert.equal(tab().prevented, false);
@@ -220,7 +221,7 @@ test("Tab opts into chat or an action and releases even after focus changes", ()
     assert.equal(
         f.key("keydown", "Enter", { target: { closest: () => ({}) } })
             .prevented,
-        false,
+        false
     );
     keys.hold("menu");
     assert.equal(tab().prevented, false);
@@ -416,6 +417,82 @@ test("a game that locks the pointer from its own pointerdown asks once, and a lo
     keys.dispose();
 });
 
+test("a lock lost to a hidden tab comes back when the visitor returns, Escape's does not", async () => {
+    const f = fakeFrame();
+    let requests = 0;
+    let focused = true;
+    f.document.hidden = false;
+    f.document.hasFocus = () => focused;
+    const canvas = {
+        requestPointerLock() {
+            requests++;
+            f.document.pointerLockElement = canvas;
+            return Promise.resolve();
+        },
+    };
+    const answered = () => new Promise((done) => setTimeout(done, 0));
+    const keys = bindPageKeys({
+        game: "ace",
+        input,
+        window: f.window,
+        action() {},
+    });
+    keys.lockPointer(canvas);
+    await answered();
+    assert.equal(requests, 1);
+    // The browser drops the lock, then the frame blurs and the tab hides.
+    const away = () => {
+        f.document.pointerLockElement = null;
+        f.document.fire("pointerlockchange");
+        focused = false;
+        f.window.fire("blur");
+        f.document.hidden = true;
+        f.document.fire("visibilitychange");
+    };
+    const returns = () => {
+        f.document.hidden = false;
+        f.document.fire("visibilitychange");
+        // Shown, but the frame has no focus yet: no request.
+        assert.equal(requests, before);
+        focused = true;
+        f.window.fire("focus");
+    };
+    away();
+    let before = requests;
+    returns();
+    assert.equal(requests, 2);
+    await answered();
+    // Only once: a later focus asks nothing.
+    f.window.fire("focus");
+    assert.equal(requests, 2);
+    // Escape, then the tab hides much later: the visitor let go on purpose.
+    f.document.pointerLockElement = null;
+    f.document.fire("pointerlockchange");
+    const realNow = Date.now;
+    Date.now = () => realNow() + 5000;
+    try {
+        focused = false;
+        f.document.hidden = true;
+        f.document.fire("visibilitychange");
+        before = requests;
+        returns();
+        assert.equal(requests, 2);
+    } finally {
+        Date.now = realNow;
+    }
+    // A pause while away (a page menu) cancels it too.
+    keys.lockPointer(canvas);
+    await answered();
+    assert.equal(requests, 3);
+    away();
+    f.page({ type: "ace:input", paused: true, reason: "menu" });
+    f.page({ type: "ace:input", paused: false });
+    before = requests;
+    returns();
+    assert.equal(requests, 3);
+    keys.dispose();
+});
+
 test("a session takes no input while paused and tells the game", async () => {
     const calls = [];
     const session = new RuntimeSession(
@@ -448,7 +525,7 @@ test("a session takes no input while paused and tells the game", async () => {
                 call: async () => null,
             },
             sendUI() {},
-        },
+        }
     );
     await session.prepare();
     await session.enter({
