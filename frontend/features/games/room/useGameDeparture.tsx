@@ -17,6 +17,13 @@ import { ActionButton, GameGlass } from "../interface/gameControls";
 
 const OFFER_MS = 30_000;
 /**
+ * The game's last frame is the avatar alone on black. A trip that has not
+ * left this page by now is made by the browser itself, so a route change
+ * that never answers cannot strand the visitor there. Shorter than a
+ * game holds its last frame (`DEPARTURE_HOLD_MS` in the runtime).
+ */
+export const LEAVE_FORCE_MS = 8000;
+/**
  * Leaving for GamePage: the departure handshake with the game, the trip
  * back to the lobby, and the party's offer to follow. See
  * docs/games/departure.md.
@@ -37,10 +44,20 @@ export function useGameDeparture(options: {
     const [leaving, setLeaving] = useState(false);
     const [offer, setOffer] = useState<PartyLeaveOffer | null>(null);
     const reason = useRef<DepartureReason>("self");
+    const mounted = useRef(false);
+    const force = useRef<ReturnType<typeof setTimeout>>();
+    // The trip is off and the visitor is in the game again: the page's own
+    // controls come back, and the keys go to the game.
+    const stay = useRef(() => {
+        clearTimeout(force.current);
+        setLeaving(false);
+        latest.current.frame.current?.focus();
+    });
     const departure = useRef<ReturnType<typeof createGameDeparture>>();
     departure.current ||= createGameDeparture({
         post: (kind, data = {}) => latest.current.post(kind, data),
         ready: () => latest.current.ready,
+        resumed: () => stay.current(),
     });
 
     useEffect(() => {
@@ -50,9 +67,12 @@ export function useGameDeparture(options: {
             const kind = readGameMessage(event.data?.type, game)?.kind;
             if (kind) departure.current.receive(kind, event.data);
         };
+        mounted.current = true;
         window.addEventListener("message", receive);
         return () => {
+            mounted.current = false;
             window.removeEventListener("message", receive);
+            clearTimeout(force.current);
             departure.current.cancel();
         };
     }, []);
@@ -75,7 +95,27 @@ export function useGameDeparture(options: {
             announcePartyLeave((data) => room.relay(data), name);
         // In a lobby trip the bridge runs `depart` below, then goes back.
         if (requestLobbyDestinationBack()) return;
-        void departure.current.stage(why).then(() => router.push("/?lobby=1"));
+        const trip = departure.current;
+        void trip
+            .stage(why)
+            .then(() => {
+                // The game took its last frame back meanwhile: no trip.
+                if (!trip.started) return;
+                force.current = setTimeout(
+                    () => window.location.assign("/?lobby=1"),
+                    LEAVE_FORCE_MS
+                );
+                return router.push("/?lobby=1");
+            })
+            .catch(() => {
+                // The route change was given up for another one. If that
+                // one keeps this page, the visitor is in the game again.
+                setTimeout(() => {
+                    if (!mounted.current || !trip.started) return;
+                    trip.callOff();
+                    stay.current();
+                }, 0);
+            });
     });
 
     return {

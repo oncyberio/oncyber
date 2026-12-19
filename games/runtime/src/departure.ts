@@ -198,11 +198,33 @@ export interface DepartureOptions {
     stage(
         reason: DepartureReason
     ): DepartureShot | TravelView | Promise<DepartureShot | TravelView>;
+    /**
+     * Undo the stage: the world and the interface come back and the visitor
+     * plays on where they stood. Called when the page calls the trip off
+     * (`departure-cancelled`), or has not taken the game away `holdMs` after
+     * the answer. Without it a staged game holds its last frame for as long
+     * as the page keeps it, so give one: a trip that never happens must
+     * not leave the visitor on a black screen.
+     */
+    resume?(): void;
+    /**
+     * How long the last frame is held before `resume`. The default is
+     * longer than any trip the page still has under way. 0 holds for ever.
+     */
+    holdMs?: number;
     /** Resolves once the next frame is drawn. Defaults to requestAnimationFrame. */
     frame?(): Promise<unknown>;
     /** Frames drawn in the final view before the page is told. Default 2. */
     settleFrames?: number;
+    /** For tests: the clock the hold runs on. */
+    timer?: {
+        set(run: () => void, ms: number): unknown;
+        clear(id: unknown): void;
+    };
 }
+
+/** The page forces its navigation after 8 s; the game waits past that. */
+export const DEPARTURE_HOLD_MS = 12_000;
 
 const nextFrame = () =>
     new Promise<unknown>((resolve) => {
@@ -224,13 +246,46 @@ const nextFrame = () =>
  * page then sends `departure`; the game says `departure-staging` at once,
  * stages its last frame and answers `departure-ready` with the view. The page waits for that answer, then
  * returns the visitor to the lobby where they left.
+ *
+ * The last frame is never a dead end. With `resume`, the game takes the
+ * stage back when the page calls the trip off (`departure-cancelled`) or
+ * has not taken the game away `holdMs` after the answer, and says so
+ * (`departure-resumed`), so the page shows its own controls again.
  */
 export function createDeparture(options: DepartureOptions) {
     const frame = options.frame ?? nextFrame;
+    const timer = options.timer ?? {
+        set: (run: () => void, ms: number): unknown => setTimeout(run, ms),
+        clear: (id: unknown) =>
+            clearTimeout(id as ReturnType<typeof setTimeout>),
+    };
     let phase: "playing" | "asked" | "staging" | "staged" = "playing";
     let view: TravelView | null = null;
+    let held: unknown = null;
+    // The page called the trip off while the stage was still being set.
+    let calledOff = false;
+    const release = () => {
+        if (held !== null) timer.clear(held);
+        held = null;
+    };
+    /** Back to the game. False when the game has no way back. */
+    const resume = () => {
+        release();
+        if (!options.resume || phase !== "staged") return false;
+        phase = "playing";
+        view = null;
+        options.resume();
+        options.post("departure-resumed");
+        return true;
+    };
+    const hold = () => {
+        release();
+        const ms = options.holdMs ?? DEPARTURE_HOLD_MS;
+        if (options.resume && ms > 0) held = timer.set(resume, ms);
+    };
     const run = async (reason: DepartureReason) => {
         phase = "staging";
+        calledOff = false;
         // At once, so the page knows to wait: a game that doesn't know
         // `departure` says nothing and is left without the wait.
         options.post("departure-staging");
@@ -248,12 +303,15 @@ export function createDeparture(options: DepartureOptions) {
             problem = String((error as Error)?.message ?? error).slice(0, 120);
         }
         phase = "staged";
+        // Called off meanwhile: the page waits for no answer.
+        if (calledOff && resume()) return;
         // A view the lobby can't use is not sent: the page then returns
         // without a matched frame instead of with a wrong one.
         options.post(
             "departure-ready",
             problem ? { view: null, problem } : { view }
         );
+        hold();
     };
     return {
         get phase() {
@@ -271,12 +329,26 @@ export function createDeparture(options: DepartureOptions) {
         },
         /** Feed page messages here. True when the message was a departure message. */
         receive(kind: string, data?: { reason?: unknown }) {
+            if (kind === "departure-cancelled") {
+                // The trip is off and the visitor stays.
+                if (phase === "staging") calledOff = true;
+                else if (phase === "asked") phase = "playing";
+                else resume();
+                return true;
+            }
             if (kind !== "departure") return false;
-            // Asked again (a retry): answer again from the same staged frame.
-            if (phase === "staged") options.post("departure-ready", { view });
-            else if (phase !== "staging")
+            // Asked again (a retry): answer again from the same staged
+            // frame, and hold it as long again.
+            if (phase === "staged") {
+                options.post("departure-ready", { view });
+                hold();
+            } else if (phase !== "staging")
                 void run(data?.reason === "party" ? "party" : "self");
             return true;
+        },
+        /** The page is taking the game away (`dispose`): nothing to undo. */
+        stop() {
+            release();
         },
     };
 }

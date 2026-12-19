@@ -306,6 +306,30 @@
             "page": "room/gameDeparture.ts",
             "doc": "docs/games/departure.md"
         },
+        "departure-cancelled": {
+            "from": "page",
+            "sdk": "departure.ts",
+            "page": "room/gameDeparture.ts",
+            "doc": "docs/games/departure.md"
+        },
+        "departure-resumed": {
+            "from": "game",
+            "sdk": "departure.ts",
+            "page": "room/gameDeparture.ts",
+            "doc": "docs/games/departure.md"
+        },
+        "scene": {
+            "from": "game",
+            "sdk": "scene.ts",
+            "page": "room/gameScene.ts",
+            "doc": "docs/games/departure.md"
+        },
+        "scene-exit": {
+            "from": "page",
+            "sdk": "scene.ts",
+            "page": "room/gameScene.ts",
+            "doc": "docs/games/departure.md"
+        },
         "voice": {
             "from": "game",
             "sdk": "voice.ts",

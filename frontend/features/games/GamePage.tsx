@@ -88,6 +88,11 @@ import { GAME_CHAT_ATTRIBUTE } from "./contract/gameInput";
 import GameInputLayer from "./interface/GameInputLayer";
 import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
+import {
+    createGameScenes,
+    sceneExitLabel,
+    type GameScene,
+} from "./room/gameScene";
 import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
@@ -350,6 +355,13 @@ export default function GamePage({
         name: identity?.name || "Someone",
     });
     const leave = useRef(departure.leave);
+    // A place inside the game with its own way out (a film, a river run):
+    // while the visitor is in one, the back arrow leaves it, not the game.
+    const [scene, setScene] = useState<GameScene | null>(null);
+    const scenes = useRef<ReturnType<typeof createGameScenes>>();
+    scenes.current ||= createGameScenes({
+        post: (kind, data) => postGame.current(kind, data),
+    });
     useEffect(
         () => () => cancelPhoto.current?.(),
         [GAME, gameFrame?.src, error, departure.leaving]
@@ -605,6 +617,11 @@ export default function GamePage({
                     hints?.show(mode, moved === true);
                 return;
             }
+            if (type === "scene") {
+                if (greeted && scenes.current.receive(type, event.data))
+                    setScene(scenes.current.scene);
+                return;
+            }
             if (
                 type === "pose" &&
                 GAME === PARK &&
@@ -651,6 +668,9 @@ export default function GamePage({
                 }
                 greeted = true;
                 dialect.current = message.dialect;
+                // A game that starts over has the visitor in no scene.
+                scenes.current.reset();
+                setScene(null);
                 deliverIdentity();
             } else if (
                 type === "menu" &&
@@ -1250,7 +1270,12 @@ export default function GamePage({
                         dockAway={avatarPicker.isOpen}
                         title={gameName}
                         onExit={() => leave.current()}
-                        onBack={() => leave.current()}
+                        // Back goes one step: out of the scene the visitor
+                        // is in, and out of the game from the game itself.
+                        onBack={() => {
+                            if (!scenes.current.back()) leave.current();
+                        }}
+                        exitLabel={sceneExitLabel(scene)}
                         status={
                             error
                                 ? "Could not load"

@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import React, { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { useGameDeparture } from "./useGameDeparture";
+import { LEAVE_FORCE_MS, useGameDeparture } from "./useGameDeparture";
 import { partyLeavePacket } from "./gamePartyLeave";
 
 const mockPush = jest.fn();
@@ -181,4 +181,106 @@ test("messages that are not the game's are ignored", async () => {
     });
     await act(async () => {});
     expect(push).not.toHaveBeenCalled();
+});
+
+// The game's last frame is the avatar alone on black: no trip may end there.
+describe("a trip that does not happen", () => {
+    const real = window.location;
+    const assign = jest.fn();
+    beforeEach(() => {
+        assign.mockClear();
+        push.mockReset();
+        delete (window as any).location;
+        (window as any).location = { ...real, assign };
+    });
+    afterEach(() => {
+        push.mockReset();
+        (window as any).location = real;
+    });
+
+    test("a route change that never answers is made by the browser", async () => {
+        push.mockReturnValue(new Promise(() => {}));
+        const { fromGame, api } = mount(false);
+        act(() => api().leave());
+        fromGame("departure-ready", { view });
+        await act(async () => {});
+        expect(push).toHaveBeenCalledWith("/?lobby=1");
+        act(() => void jest.advanceTimersByTime(LEAVE_FORCE_MS - 1));
+        expect(assign).not.toHaveBeenCalled();
+        act(() => void jest.advanceTimersByTime(1));
+        expect(assign).toHaveBeenCalledWith("/?lobby=1");
+    });
+
+    test("a page that went away forces nothing", async () => {
+        push.mockReturnValue(new Promise(() => {}));
+        const { fromGame, api } = mount(false);
+        act(() => api().leave());
+        fromGame("departure-ready", { view });
+        await act(async () => {});
+        act(() => root?.unmount());
+        root = undefined;
+        act(() => void jest.advanceTimersByTime(LEAVE_FORCE_MS * 2));
+        expect(assign).not.toHaveBeenCalled();
+    });
+
+    test("a game that takes its last frame back gets the page's controls back", async () => {
+        push.mockReturnValue(new Promise(() => {}));
+        const { posted, fromGame, api } = mount(false);
+        act(() => api().leave());
+        fromGame("departure-ready", { view });
+        await act(async () => {});
+        expect(screen.getByText("leaving")).toBeTruthy();
+        // Held too long: the game is playing again and says so.
+        fromGame("departure-resumed");
+        expect(screen.queryByText("leaving")).toBeNull();
+        // Nothing is forced afterwards, and the visitor can leave again.
+        act(() => void jest.advanceTimersByTime(LEAVE_FORCE_MS * 2));
+        expect(assign).not.toHaveBeenCalled();
+        act(() => api().leave());
+        expect(screen.getByText("leaving")).toBeTruthy();
+        expect(posted.map((m) => m.type)).toEqual([
+            "ace:departure",
+            "ace:departure",
+        ]);
+    });
+
+    test("a game that resumes while staging is not followed by a trip", async () => {
+        const { fromGame, api } = mount(false);
+        act(() => api().leave());
+        fromGame("departure-staging");
+        fromGame("departure-resumed");
+        await act(async () => {});
+        expect(push).not.toHaveBeenCalled();
+        expect(screen.queryByText("leaving")).toBeNull();
+        act(() => void jest.advanceTimersByTime(LEAVE_FORCE_MS * 2));
+        expect(assign).not.toHaveBeenCalled();
+    });
+
+    test("a route change given up for one that keeps this page calls the trip off", async () => {
+        push.mockReturnValue(Promise.reject(new Error("Route Cancelled")));
+        const { posted, fromGame, api } = mount(false);
+        act(() => api().leave());
+        fromGame("departure-ready", { view });
+        await act(async () => {});
+        await act(async () => void jest.advanceTimersByTime(0));
+        expect(posted.map((m) => m.type)).toEqual([
+            "ace:departure",
+            "ace:departure-cancelled",
+        ]);
+        expect(screen.queryByText("leaving")).toBeNull();
+        act(() => void jest.advanceTimersByTime(LEAVE_FORCE_MS * 2));
+        expect(assign).not.toHaveBeenCalled();
+    });
+
+    test("a route change given up for one that takes the page away changes nothing", async () => {
+        push.mockReturnValue(Promise.reject(new Error("Route Cancelled")));
+        const { posted, fromGame, api } = mount(false);
+        act(() => api().leave());
+        fromGame("departure-ready", { view });
+        await act(async () => {});
+        act(() => root?.unmount());
+        root = undefined;
+        await act(async () => void jest.advanceTimersByTime(0));
+        expect(posted.map((m) => m.type)).toEqual(["ace:departure"]);
+    });
 });

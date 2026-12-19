@@ -102,3 +102,65 @@ test("a game that never drew a frame is not asked", async () => {
     expect(sent).toEqual([]);
     expect(departure.started).toBe(false);
 });
+
+test("a trip the page calls off hands the game its last frame back", async () => {
+    const { departure, sent } = page();
+    const staged = departure.stage("self");
+    departure.receive("departure-ready", { view });
+    await staged;
+    expect(departure.started).toBe(true);
+    departure.callOff();
+    expect(sent.map((m) => m.kind)).toEqual([
+        "departure",
+        "departure-cancelled",
+    ]);
+    // The trip is over: the next exit asks the game again.
+    expect(departure.started).toBe(false);
+    const again = departure.stage("self");
+    expect(again).not.toBe(staged);
+    expect(sent.map((m) => m.kind)).toEqual([
+        "departure",
+        "departure-cancelled",
+        "departure",
+    ]);
+    // Nothing to call off before any exit.
+    const idle = page();
+    idle.departure.callOff();
+    expect(idle.sent).toEqual([]);
+});
+
+test("called off while the game is still staging, nobody is left waiting", async () => {
+    const { departure } = page();
+    const staged = departure.stage("self");
+    departure.receive("departure-staging", {});
+    departure.callOff();
+    await expect(staged).resolves.toBeUndefined();
+    expect(departure.started).toBe(false);
+    // The timers of the abandoned wait are gone with it.
+    expect(jest.getTimerCount()).toBe(0);
+});
+
+test("a game that takes its last frame back ends the trip, and says so once", async () => {
+    const sent: string[] = [];
+    let resumed = 0;
+    const departure = createGameDeparture({
+        post: (kind) => sent.push(kind),
+        ready: () => true,
+        resumed: () => resumed++,
+    });
+    // Not leaving: a stray message changes nothing.
+    expect(departure.receive("departure-resumed", {})).toBe(true);
+    expect(resumed).toBe(0);
+    const staged = departure.stage("self");
+    departure.receive("departure-ready", { view });
+    await staged;
+    expect(departure.receive("departure-resumed", {})).toBe(true);
+    expect(resumed).toBe(1);
+    expect(departure.started).toBe(false);
+    // The game answering the page's own call-off is not a second resume.
+    departure.stage("self");
+    departure.callOff();
+    departure.receive("departure-resumed", {});
+    expect(resumed).toBe(1);
+    expect(sent).toEqual(["departure", "departure", "departure-cancelled"]);
+});

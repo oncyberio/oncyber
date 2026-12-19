@@ -47,6 +47,17 @@ For a coding agent building or changing a game, that means:
    height is the height on screen.
 6. **Be quick and hold still.** The page waits 1.5 s. After answering, keep
    drawing the same frame until the page disposes the game.
+7. **The last frame is never where the visitor ends up.** Give
+   `createDeparture` a `resume` that undoes the stage: the world lit, the
+   interface and the controls back, the visitor where they stood. The
+   runtime calls it when the page calls the trip off, or has not taken the
+   game away 12 s after the answer. A trip that does not happen must not
+   leave anyone alone on a black screen.
+8. **Back goes one step.** A film, a river run, a room the visitor stepped
+   into: a place inside the game with its own way out is a scene. Tell the
+   page while the visitor is in one (`createScenes`), and the page's back
+   arrow leaves the scene, not the game. A visitor who pressed back to get
+   out of a film must not find themselves out of the world.
 
 ## In the game
 
@@ -66,8 +77,15 @@ const departure = createDeparture({
             avatar: { feet, yaw, height }, // yaw 0 faces -z, or give `facing`
         };
     },
+    resume() {
+        // rule 7: the trip is off, undo the stage
+        showWorld();
+        showInterface();
+    },
 });
 page.on("departure", (reason) => departure.receive("departure", { reason }));
+page.on("departure-cancelled", () => departure.receive("departure-cancelled"));
+page.on("dispose", () => departure.stop());
 lobbyButton.onclick = () => departure.leave();
 ```
 
@@ -83,14 +101,69 @@ arrival state (`kit.arrival`, the arrival framing, `kit.pose`), the same
 state its arrival uses, so the two can't drift apart
 ([avatar-kit.md](avatar-kit.md)).
 
+## A trip that does not happen
+
+The last frame is the avatar alone on black with every control hidden, the
+game's and the page's. That is right for the second it takes the lobby to
+open, and a trap if the lobby never does. Three things keep it from being
+one:
+
+-   The page forces the trip: a route change that has not left the game's
+    page after 8 s is made by the browser itself (`LEAVE_FORCE_MS` in
+    `useGameDeparture.tsx`).
+-   The page calls a trip off when it knows there will be none (its route
+    change was given up for one that keeps the page): it sends
+    `departure-cancelled` and shows its own controls again.
+-   The game takes the stage back by itself when nobody takes it away:
+    `createDeparture` calls `resume` 12 s after `departure-ready`
+    (`DEPARTURE_HOLD_MS`, longer than the page's 8 s) and sends
+    `departure-resumed`, on which the page shows its controls again and a
+    later exit starts afresh.
+
+A game without `resume` holds its last frame as before.
+
+## Inside a scene
+
+A scene is a place inside the game with its own way out: a film that takes
+over the screen, a river run, a room with a door. On a phone the control a
+visitor reaches for to get out of one is the back arrow at the top of the
+page, and that arrow used to mean "leave the game": a visitor left a film
+and stood in the lobby, wondering where the world went.
+
+```js
+import { createScenes } from "@oncyber/game-runtime/scene";
+
+const scenes = createScenes({
+    post: (kind, data) => page.post(kind, data),
+    exit: () => film.leave(), // exactly what the scene's own Exit does
+});
+page.on("scene-exit", () => scenes.receive("scene-exit"));
+page.on("revealed", () => scenes.announce());
+film.onStart = () => scenes.enter("Flower Dial"); // its name for a visitor
+film.onEnd = () => scenes.leave();
+```
+
+While the game says the visitor is in a scene, the page's back arrow reads
+"Leave Flower Dial", and a press sends `scene-exit` in place of starting
+the trip back. The game ends the scene as its own Exit control would and
+says so (`scene` with `inside: false`); the next press leaves the game. A
+scene that has not ended 1.5 s after it was asked does not hold the visitor:
+the next press leaves the game (`gameScene.ts`). The page's home button
+still leaves at once. A scene keeps its own Exit control: the arrow is a
+second way out, not the only one.
+
 ## Messages
 
-| From | Kind                | Meaning                                                                                        |
-| ---- | ------------------- | ---------------------------------------------------------------------------------------------- |
-| game | `exit`              | The visitor chose to leave (`departure.leave()`).                                              |
-| page | `departure`         | `{ reason: "self" \| "party" }`: stage your last frame. Sent for every exit, however it began. |
-| game | `departure-staging` | At once: "I know this message, wait for me." Without it the page leaves after 0.6 s.           |
-| game | `departure-ready`   | `{ view }`: the last frame is on screen. `{ view: null, problem }` when there is none.         |
+| From | Kind                  | Meaning                                                                                        |
+| ---- | --------------------- | ---------------------------------------------------------------------------------------------- |
+| game | `exit`                | The visitor chose to leave (`departure.leave()`).                                              |
+| page | `departure`           | `{ reason: "self" \| "party" }`: stage your last frame. Sent for every exit, however it began. |
+| game | `departure-staging`   | At once: "I know this message, wait for me." Without it the page leaves after 0.6 s.           |
+| game | `departure-ready`     | `{ view }`: the last frame is on screen. `{ view: null, problem }` when there is none.         |
+| page | `departure-cancelled` | The trip is off: undo the stage (`resume`) and play on.                                        |
+| game | `departure-resumed`   | The stage is undone, called off or held too long: the page shows its controls again.           |
+| game | `scene`               | `{ inside, label }`: the visitor is in a place with its own way out, or back out of it.        |
+| page | `scene-exit`          | The back arrow was pressed inside a scene: do what the scene's own Exit does.                  |
 
 The page (`frontend/features/games/room/gameDeparture.ts`, `useGameDeparture.tsx`)
 turns the view into the lobby's return view (planted, idle, third person) and
@@ -146,6 +219,12 @@ Tolerances: 4 % of the frame for position (6 % for the head), 15 % for size.
 
 ## Not built yet
 
+-   The check does not call a trip off yet, and does not walk into a scene:
+    `resume` and `createScenes` are held by their unit tests
+    (`games/runtime/test/departure.test.mjs`, `scene.test.mjs`) and the
+    page's (`gameDeparture.test.ts`, `useGameDeparture.test.tsx`,
+    `gameScene.test.ts`), not by `pnpm games:check`. The starter has no
+    `resume` and no scene yet.
 -   Bloom Garden still leaves with a cut: it needs the fade in its WebGPU
     post-processing chain and a stage in its game module.
 -   The idle pose is not matched across the seam, only position and size.
