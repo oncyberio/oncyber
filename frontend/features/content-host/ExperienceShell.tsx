@@ -683,6 +683,10 @@ const Shell = styled.div`
     .experience-title .presence-reason {
         line-height: 16px;
     }
+    /* Lighter than elsewhere: this line sits straight on the world. */
+    .experience-title .presence-status {
+        color: ${lobbyTokens.color.tooltipInk};
+    }
     .experience-dock {
         position: absolute;
         left: 50%;

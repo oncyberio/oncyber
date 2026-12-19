@@ -47,7 +47,7 @@ export const lobbyTokens = {
         phoneGutter: 10,
         /** The place's name and head count sit straight on the world;
          * this keeps them readable over bright sky. */
-        textShadow: "0 1px 2px #00000099, 0 0 10px #00000066",
+        textShadow: "0 1px 3px #000000b3, 0 0 12px #00000080",
     },
     /** Chat floats over the world without a panel behind it. */
     chat: {
