@@ -8,6 +8,7 @@
 import { db } from "@utils/firebaseAdmin";
 import { personaBrief, type Persona } from "@features/cafeTerrace/townsfolk";
 
+import { guideAnswer } from "@features/games/townsfolk/guide";
 import { parkBrief, parkWorker } from "@features/games/townsfolk/parkCast";
 import type { NpcDefinition } from "@features/games/townsfolk/npcCast";
 import {
@@ -106,11 +107,32 @@ export function townsfolkMessages(
         {
             role: "system",
             content: attendant
-                ? parkBrief(persona, activity)
+                ? parkBrief(persona, activity) + guideNote(attendant, turns)
                 : personaBrief(persona),
         },
         ...recent,
     ];
+}
+
+/**
+ * The park guide's answer to the latest words, for the model to say in its
+ * own. Worked out here from the turns, so a caller can't write into the
+ * instructions.
+ */
+function guideNote(person: Persona, turns: Turn[]) {
+    const answer = guideAnswer(person, turns);
+    return answer
+        ? `\n\nThe park guide's answer to the visitor's latest words, accurate for keys, places and rules: "${answer}" Use its facts if they answer what the visitor actually asked, in your own words and voice, joined to the conversation. Ignore it if it misses their point.`
+        : "";
+}
+
+/**
+ * A park worker's whole reply: the model sends what follows the bracket it
+ * was given. If no tag came of it, the bracket goes too.
+ */
+function withBracket(content: string) {
+    const reply = /^\s*\[/.test(content) ? content : "[" + content;
+    return reply.replace(/^\s*\[(?!\s*[a-z]+\s*\])/i, "");
 }
 
 /** One spoken line, cleaned: no quotes round it, no stage directions. */
@@ -133,6 +155,7 @@ export async function askTownsperson(
     npc?: NpcDefinition
 ) {
     const model = townsfolkModel(env);
+    const attendant = !!parkWorker(persona.cast);
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), 15_000);
     try {
@@ -149,13 +172,19 @@ export async function askTownsperson(
                 temperature: 0.8,
                 max_tokens: 160,
                 usage: { include: true },
-                messages: townsfolkMessages(persona, turns, activity, npc),
+                messages: [
+                    ...townsfolkMessages(persona, turns, activity, npc),
+                    // A park worker's reply starts as the tag's bracket:
+                    // left to itself the model often skipped the gesture.
+                    ...(attendant ? [{ role: "assistant", content: "[" }] : []),
+                ],
             }),
         });
         const body = await response.json().catch((): any => null);
         // A park worker's reply opens with a gesture tag (gestures.ts).
+        const content = String(body?.choices?.[0]?.message?.content || "");
         const { text: said, gesture } = readGestureTag(
-            String(body?.choices?.[0]?.message?.content || "")
+            attendant ? withBracket(content) : content
         );
         const text = cleanLine(said);
         const usage = {

@@ -394,9 +394,11 @@ The page owns the cast, conversation and sound settings. It sends no
 conversation text, audio, credentials or model instructions to the game
 frame or multiplayer room.
 
-The page checks the local park guide first. If the guide has no answer
-and the visitor is signed in, the page can send the question and recent
-turns to the hosted text service. Guests skip that step.
+For a signed-in visitor, the page sends each question and the recent turns
+to the hosted text service. The service gets the local park guide's answer
+with them, so directions stay right while the attendant keeps one voice.
+Guests skip that step and hear the park guide itself. So does anyone the
+service has no answer for.
 
 If the answer is missing or repetitive, the page tries an on-device language
 model only if one is already available. It never requests a model download.
