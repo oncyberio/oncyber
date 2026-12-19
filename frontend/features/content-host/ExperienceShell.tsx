@@ -439,7 +439,10 @@ export default function ExperienceShell({
                                         {action.label.slice(0, 1)}
                                     </span>
                                 )}
-                                {action.micStatus && (
+                                {/* Only a live mic gets a dot (green);
+                                    off or waiting shows none (Rayan,
+                                    2026-12-19). */}
+                                {action.micStatus === "live" && (
                                     <span
                                         aria-hidden="true"
                                         data-mic-status={action.micStatus}
@@ -779,14 +782,8 @@ const Shell = styled.div`
         border-radius: 50%;
         box-sizing: content-box;
         border: 2px solid ${baseTokens.color.paperInk};
-        background: ${lobbyTokens.color.micOff};
-        pointer-events: none;
-    }
-    .experience-dock-item > button > [data-mic-status="live"] {
         background: ${lobbyTokens.color.micOn};
-    }
-    .experience-dock-item > button > [data-mic-status="pending"] {
-        background: ${lobbyTokens.color.micPending};
+        pointer-events: none;
     }
     /* The lobby's count: a live dot and the number, under the button's
        corner. */
