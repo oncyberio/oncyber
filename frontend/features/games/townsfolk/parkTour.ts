@@ -29,6 +29,7 @@ const stops: Record<string, readonly string[]> = {
     "tour-boats": [
         "Christian Ludwig Attersee, a keen sailor, designed this swinging ship.",
         "We turned it into a game: swing high to reach the river, then race to the finish line.",
+        "Eight boats race. Whoever isn't a visitor is one of our computer rowers.",
     ],
     "tour-tree": [
         "David Hockney's Enchanted Tree played Strauss waltzes in 1987.",

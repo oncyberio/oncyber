@@ -3,7 +3,7 @@ import { TOUR_GUIDE, TOUR_STOPS, tourLines } from "./parkTour";
 
 test("Pip is on the staff, and only he gives the tour", () => {
     expect(parkWorker(TOUR_GUIDE)?.name).toBe("Pip");
-    expect(tourLines(TOUR_GUIDE, "tour-boats")).toHaveLength(2);
+    expect(tourLines(TOUR_GUIDE, "tour-boats")).toHaveLength(3);
     expect(tourLines("luna-gate", "tour-boats")).toBeNull();
     expect(tourLines(TOUR_GUIDE, "boats")).toBeNull();
     expect(tourLines(TOUR_GUIDE, "constructor")).toBeNull();
