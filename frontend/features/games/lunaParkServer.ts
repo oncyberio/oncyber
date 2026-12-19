@@ -60,6 +60,7 @@ export function previewPark(
     const boards = { scope: "visitor", stateVersion: 1, maxBytes: 8192 } as const;
     // What the visitor chose under Settings in More (graphics, exposure...).
     const settings = { scope: "visitor", stateVersion: 1, maxBytes: 512 } as const;
+    const breath = { scope: "visitor", stateVersion: 1, maxBytes: 2048 } as const;
     return {
         game: {
             ...game,
@@ -69,7 +70,7 @@ export function previewPark(
             relay: false,
             // breath: the phone's last loading stage and memory, written every
             // 1.5 s, so a visit after a crash can show where the last one died.
-            saved: { cans: best, river: best, inflatable: best, boards, settings, breath: settings },
+            saved: { cans: best, river: best, inflatable: best, boards, settings, breath },
         },
         // Build from scratch. Never inherit checkout or live-release grants.
         frame: {
