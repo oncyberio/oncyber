@@ -107,7 +107,7 @@ describe("darkening a world", () => {
 });
 
 describe("leaving a world for another", () => {
-    it("goes dark at once, plays the trip on the rig and stops the camera on the clap", async () => {
+    it("goes dark at once and plays the trip on the rig, the camera where it was", async () => {
         const w = world();
         const avatar: any = { visible: true };
         const { instance, calls } = rig();
@@ -150,25 +150,19 @@ describe("leaving a world for another", () => {
         expect(w.other.visible).toBe(false);
         expect(w.other.avatar3D.visible).toBe(false);
         expect(w.other.username.wrapper.visible).toBe(false);
-        // Just before the clap the camera is still moving; on it, it has stopped.
-        now = 1000 + WORLD_TRAVEL_CAMERA_MS - 60;
-        trip.update(now);
-        const before = w.camera.position.clone();
-        now = 1000 + WORLD_TRAVEL_CAMERA_MS;
-        trip.update(now);
-        const onClap = w.camera.position.clone();
-        expect(before.distanceTo(onClap)).toBeGreaterThan(0);
-        now += 400;
-        expect(trip.update(now)).toBe(false);
-        expect(w.camera.position.distanceTo(onClap)).toBeCloseTo(0);
-        // Behind an avatar that faces (sin, cos), and centred on it.
-        const back = new THREE.Vector3(
-            onClap.x - w.player.position.x,
-            0,
-            onClap.z - w.player.position.z
-        ).normalize();
-        expect(back.x).toBeCloseTo(-Math.sin(0.5));
-        expect(back.z).toBeCloseTo(-Math.cos(0.5));
+        // The camera never turns or moves: the trip is watched from where
+        // the visitor already stood, through the clap and after it.
+        for (const at of [
+            1000 + WORLD_TRAVEL_CAMERA_MS - 60,
+            1000 + WORLD_TRAVEL_CAMERA_MS,
+            1000 + WORLD_TRAVEL_CAMERA_MS + 400,
+        ]) {
+            now = at;
+            expect(trip.update(now)).toBe(false);
+            expect(w.camera.position.x).toBeCloseTo(12);
+            expect(w.camera.position.y).toBeCloseTo(3);
+            expect(w.camera.position.z).toBeCloseTo(-1);
+        }
         // Done once the crouch-down has played in full.
         now = 1000 + WORLD_TRAVEL_DEPARTURE_MS - 1;
         expect(trip.update(now)).toBe(false);
@@ -182,8 +176,12 @@ describe("leaving a world for another", () => {
         expect(view.avatarHeight).toBe(1.7);
     });
 
-    it("never moves the camera back when the rig is late", async () => {
+    it("backs out of first person once, even when the rig is late", async () => {
         const w = world();
+        const start = {
+            cameraOffset: { x: 0, y: 1.6, z: 0 },
+            cameraTargetOffset: { x: 0, y: 1.6, z: 5 },
+        };
         let release = () => {};
         const { instance } = rig(new Promise((resolve) => (release = resolve)));
         let now = 0;
@@ -199,9 +197,9 @@ describe("leaving a world for another", () => {
         });
         const progress = () =>
             Math.hypot(
-                w.camera.position.x - 12,
-                w.camera.position.y - 3,
-                w.camera.position.z + 1
+                w.camera.position.x - 10,
+                w.camera.position.y - 2.6,
+                w.camera.position.z + 4
             );
         let previous = 0;
         for (now = 0; now <= 900; now += 50) {
@@ -216,8 +214,10 @@ describe("leaving a world for another", () => {
             expect(progress()).toBeGreaterThanOrEqual(previous - 1e-9);
             previous = progress();
         }
-        // In place on the clap of the late rig.
+        // In place on the clap of the late rig, straight behind the view.
         const end = w.camera.position.clone();
+        expect(end.x).toBeCloseTo(10);
+        expect(end.z).toBeLessThan(-4 - 4);
         trip.update(now + 500);
         expect(w.camera.position.distanceTo(end)).toBeCloseTo(0);
     });

@@ -64,9 +64,9 @@ export function darkenWorld(root: any, own: readonly any[]) {
 
 /**
  * Leaving a native world for another world: dark at once, the lobby's
- * departure on a temporary rig where the visitor stands, the camera coming
- * round to the lobby's travel framing and stopping on the clap
- * (features/lobby/worldToWorldTravel.ts).
+ * departure on a temporary rig where the visitor stands, watched from where
+ * the camera already was. It never turns, and backs away only out of first
+ * person, in place on the clap (features/lobby/worldToWorldTravel.ts).
  *
  * The caller keeps the visitor's pose locked and calls `update` after each
  * lock. Nothing here touches the network, the physics body or the route.
@@ -110,12 +110,7 @@ export function createWorldTravelDeparture(options: {
     let withoutRig = false;
     let disposed = false;
     let mix = 0;
-    let last = sampleWorldTravelCamera(
-        options.start,
-        options.avatarRotation,
-        framing,
-        0
-    );
+    let last = sampleWorldTravelCamera(options.start, framing, 0);
     const heldOthers = new Map<
         any,
         { visible: boolean; avatar?: boolean; name?: boolean }
@@ -172,12 +167,7 @@ export function createWorldTravelDeparture(options: {
                         WORLD_TRAVEL_CAMERA_MS
                 )
             );
-            last = sampleWorldTravelCamera(
-                options.start,
-                options.avatarRotation,
-                framing,
-                mix
-            );
+            last = sampleWorldTravelCamera(options.start, framing, mix);
             const feet = player.position;
             camera.position.set(
                 feet.x + last.cameraOffset.x,
