@@ -49,6 +49,12 @@ export interface LobbyTravelPeer {
 export type LobbyRevealMode = "native" | "immediate";
 export interface LobbyDestinationEntryOptions {
     reducedMotion: boolean;
+    /**
+     * On departure only: the visitor leaves for another world, not for the
+     * lobby. The world goes dark at once and the avatar plays the lobby's
+     * trip where it stands (features/lobby/worldToWorldTravel.ts).
+     */
+    worldTravel?: boolean;
     travelView?: LobbyTravelView;
     portalView?: import("./lobbyPortalPreview").LobbyPortalView;
 }
