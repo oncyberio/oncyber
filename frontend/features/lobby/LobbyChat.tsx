@@ -1165,6 +1165,14 @@ export default function LobbyChat({
                     )}
                 </div>
             </div>
+            {/* Only while the log is closed; otherwise it's a line in it.
+                Always above the input, so the bar under it never moves
+                (Rayan, 2026-12-19). */}
+            {chatNotice && !(open && !pickerOpen) && (
+                <p className="send-error" role="status">
+                    {chatNotice}
+                </p>
+            )}
             <form
                 className="chat-composer"
                 data-mode={pickerOpen ? "search" : "message"}
@@ -1412,12 +1420,6 @@ export default function LobbyChat({
                     </button>
                 )}
             </form>
-            {/* Only while the log is closed; otherwise it's a line in it. */}
-            {chatNotice && !(open && !pickerOpen) && (
-                <p className="send-error" role="status">
-                    {chatNotice}
-                </p>
-            )}
         </section>
     );
 }

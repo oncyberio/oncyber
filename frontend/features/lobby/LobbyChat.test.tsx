@@ -1430,3 +1430,17 @@ test("a direct request opens that person's conversation, once per nonce", () => 
     render();
     expect(selector().getAttribute("aria-label")).toContain("Alice");
 });
+
+test("with the log closed, a notice sits above the input, never below it", () => {
+    render();
+    openConversation("Alice");
+    social.players = social.players.filter((player) => player.id !== "alice");
+    render();
+    act(() => setOpen(false));
+    const notice = container.querySelector(".send-error");
+    expect(notice?.textContent).toContain("Alice is no longer nearby");
+    const form = container.querySelector("form.chat-composer");
+    expect(
+        notice.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+});
