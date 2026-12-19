@@ -12,7 +12,7 @@ const branch = "claude/project-thread-w2jhut";
 const host = "oncyber-git-claude-project-thread-w2jhut-oncyber.vercel.app";
 const origin = "https://" + host;
 const park = "luna-luna-1987";
-const release = "fc89265131f22a3a";
+const release = "119d08a59e74e195";
 
 export function parkDeployment(headers?: ParkHeaders) {
     const deployment = process.env.VERCEL_DEPLOYMENT_ID;
