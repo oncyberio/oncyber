@@ -498,6 +498,40 @@ test("messages for another game, or from another window, are ignored", async () 
     expect(sent).toEqual([]);
 });
 
+test("a trip from another world is staged under its last frame, as the lobby's is", async () => {
+    const travel = jest.requireActual("@utils/nativeWorldTravel");
+    travel.beginWorldTravel(view);
+    const cover = () => document.querySelector("[data-world-travel]");
+    expect(cover()).not.toBeNull();
+    await mount();
+    await fromGame({
+        type: "oncyber:game:hello",
+        contract: 3,
+        arrival: { walkable: true },
+    });
+    await wait(300);
+    // As on a lobby trip, enter waits for the trip's view.
+    expect(types()).toContain("oncyber:game:identity");
+    expect(types()).not.toContain("oncyber:game:enter");
+    await fromGame({ type: "oncyber:game:ready" });
+    const enter = last("oncyber:game:enter");
+    expect(enter.arrival).toMatchObject({
+        from: "lobby",
+        view: {
+            cameraOffset: view.cameraOffset,
+            cameraTargetOffset: view.cameraTargetOffset,
+        },
+    });
+    // The cover stays until the game has drawn the visitor in that view.
+    expect(cover()).not.toBeNull();
+    expect(types()).not.toContain("oncyber:game:entered");
+    await fromGame({ type: "oncyber:game:arrival-ready" });
+    await wait();
+    expect(cover()).toBeNull();
+    expect(types()).toContain("oncyber:game:entered");
+    expect(travel.pendingWorldTravel()).toBeUndefined();
+});
+
 test("a lobby trip enters with the lobby's view and the party, then hears who arrived", async () => {
     (isLobbyDestination as jest.Mock).mockReturnValue(true);
     (readLobbyGroupCohort as jest.Mock).mockReturnValue(cohort);
