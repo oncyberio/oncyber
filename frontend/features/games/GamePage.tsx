@@ -500,10 +500,10 @@ export default function GamePage({
                 if (disposed || failed || wornAvatar.current) return;
                 wornAvatar.current = regular.url;
                 roomNow.current?.setAvatar(regular.url);
-                post(AVATAR_KIND, {
-                    ...avatarMessage(regular),
-                    transition: "collision",
-                });
+                // Without `transition` for now: the park's dissolve turned
+                // a visitor upside down on dev (2026-12-19), so the change
+                // is the plain swap until that is fixed.
+                post(AVATAR_KIND, avatarMessage(regular));
             }, LUNA_TURN_DELAY_MS);
         };
         const disposeGame = () => {
