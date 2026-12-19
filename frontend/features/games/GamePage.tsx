@@ -74,6 +74,7 @@ import { GAME_CHAT_ATTRIBUTE } from "./contract/gameInput";
 import GameInputLayer from "./interface/GameInputLayer";
 import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
+import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { TablesBridge, tableActivity } from "./room/gameTables";
@@ -403,7 +404,14 @@ export default function GamePage({
         let contractReported = false;
         let approved: GameIdentity | null = null;
         const inJourney = isLobbyDestination();
-        let revealed = !inJourney;
+        // Arriving from another world (a gallery's search, a portal): the
+        // trip's last frame covers the page (utils/nativeWorldTravel.ts)
+        // and its view is the one the visitor crouched in. The game is
+        // staged in that view under the cover, exactly as the lobby stages
+        // it, and the cover lifts on the game standing them up.
+        const worldTrip = claimWorldArrival(inJourney);
+        const onTrip = inJourney || !!worldTrip;
+        let revealed = !onTrip;
         let announcedEntry = false;
         let hints: ReturnType<typeof movementHints> | undefined;
         let focusFrame = 0;
@@ -429,7 +437,7 @@ export default function GamePage({
             if (sentEnter || !sentIdentity || dialect.current === "legacy")
                 return;
             sentEnter = true;
-            post("enter", enterMessage(inJourney, view, tripNow()));
+            post("enter", enterMessage(onTrip, view, tripNow()));
         };
         announceParty(
             gameParty(readLobbyGroupCohort()) ??
@@ -449,7 +457,7 @@ export default function GamePage({
                     ...MOTION_OFFER,
                 });
                 announceTrip.current(true);
-                if (!inJourney) sendEnter();
+                if (!onTrip) sendEnter();
                 setIdentity(approved);
             }
         };
@@ -529,6 +537,7 @@ export default function GamePage({
         }
         const fail = (message: string, code: string) => {
             failed = true;
+            worldTrip?.lift(true);
             watchdog.stop();
             setStalled(false);
             setError(message);
@@ -637,7 +646,17 @@ export default function GamePage({
                 setError("");
                 setReady(true);
                 lobbyDestinationPrepared();
-                announceEntry();
+                if (worldTrip && !revealed) {
+                    // The lobby would ask for this once the game is ready.
+                    void stageArrival({ travelView: worldTrip.view }).then(
+                        () => {
+                            if (disposed) return;
+                            revealed = true;
+                            worldTrip.lift();
+                            announceEntry();
+                        }
+                    );
+                } else announceEntry();
             } else if (type === "exit" && greeted) {
                 leave.current();
             } else if (type === "error" && greeted && !prepared) {
@@ -685,6 +704,7 @@ export default function GamePage({
                 }
                 // A direct visit has no lobby trip to cancel. Accept a late
                 // ready from this frame until the visitor chooses to retry.
+                worldTrip?.lift(true);
                 setStalled(true);
                 setError(
                     message || `${gameName} is taking longer than expected.`
@@ -693,6 +713,7 @@ export default function GamePage({
         );
         return () => {
             disposeGame();
+            worldTrip?.lift(true);
             clearTimeout(fallback);
             watchdog.stop();
             window.removeEventListener("message", receive);

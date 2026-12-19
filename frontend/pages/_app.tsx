@@ -3,7 +3,10 @@ import {
     isLobbyDestinationPreparing,
 } from "@utils/lobbyDestinationBridge";
 import { trackExperienceNavigation } from "@utils/experienceNavigation";
-import { finishWorldTravel } from "@utils/nativeWorldTravel";
+import {
+    finishWorldTravel,
+    pendingWorldTravel,
+} from "@utils/nativeWorldTravel";
 import { finishSpaceEntrance } from "@utils/spaceEntrance";
 import { useEffect, useRef, useState } from "react";
 
@@ -128,7 +131,17 @@ const MyApp = ({ Component, pageProps }: AppProps) => {
             (pageProps.gatingError && pageProps.gatingError.type !== "success")
         ) {
             finishSpaceEntrance();
-            finishWorldTravel();
+            // A game's page claims the trip it is the destination of and
+            // ends it itself (features/games/room/worldArrival.ts). Its
+            // code may still be on the way: it gets a moment to claim.
+            if (!pageProps.game && !pageProps.gameRoute) finishWorldTravel();
+            else {
+                const trip = pendingWorldTravel();
+                const unclaimed = setTimeout(() => {
+                    if (trip && !trip.claimed) finishWorldTravel(trip);
+                }, 4000);
+                return () => clearTimeout(unclaimed);
+            }
         }
     }, [pageProps]);
 
