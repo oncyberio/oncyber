@@ -20,6 +20,9 @@ interface Voice {
 
 type VoiceRoom = Room<any> & { clients: Client[] };
 
+/** The stage that mod-approved voice puts the whole room on. */
+export const MOD_VOICE_AREA = "mod-voice";
+
 const pair = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /**
@@ -38,6 +41,11 @@ export class VoiceDirector {
     private closed = new Map<string, number>();
     private last = 0;
     private rules: VoiceRules;
+    /**
+     * Mod-approved voice: while on, only moderators and the people they
+     * approved talk, and they reach the whole room as a stage does.
+     */
+    private mod = { on: false, approved: new Set<string>(), asking: new Set<string>() };
 
     constructor(private room: VoiceRoom, unitsPerMeter: number, private now: () => number = Date.now) {
         this.rules = { ...VOICE_RULES, unitsPerMeter };
@@ -59,6 +67,7 @@ export class VoiceDirector {
         if (data?.plan === 1) voice.plan = true;
         this.flags(client, data);
         this.sent.delete(client.sessionId);
+        if (this.mod.on) client.send("voice-mod", this.modState());
     }
 
     /** `voice-flags`: microphone, phone, sharing, measured upload. */
@@ -105,7 +114,54 @@ export class VoiceDirector {
         else this.stages.delete(data.id);
     }
 
+    /** `voice-mod`, moderators only: the switch, and who may talk. */
+    moderate(data: any) {
+        if (!data || typeof data !== "object") return;
+        if (typeof data.on === "boolean" && data.on !== this.mod.on) {
+            this.mod.on = data.on;
+            this.mod.approved.clear();
+            this.mod.asking.clear();
+        }
+        if (this.mod.on && typeof data.allow === "string" && this.voices.has(data.allow)) {
+            if (this.mod.approved.size < MAX_STAGE_SPEAKERS) this.mod.approved.add(data.allow);
+            this.mod.asking.delete(data.allow);
+        }
+        if (typeof data.deny === "string") {
+            this.mod.approved.delete(data.deny);
+            this.mod.asking.delete(data.deny);
+        }
+        this.announce();
+    }
+
+    /** `voice-mod-ask`: a visitor asks to talk (or takes it back). */
+    ask(sessionId: string, asking: boolean) {
+        if (!this.mod.on || this.mod.approved.has(sessionId) || this.isModerator(sessionId)) return;
+        if (asking === this.mod.asking.has(sessionId)) return;
+        if (asking) this.mod.asking.add(sessionId);
+        else this.mod.asking.delete(sessionId);
+        this.announce();
+    }
+
+    modState() {
+        return { on: this.mod.on, speakers: [...this.mod.approved], asking: [...this.mod.asking] };
+    }
+
+    private announce() {
+        this.room.broadcast?.("voice-mod", this.modState());
+    }
+
+    private isModerator(sessionId: string) {
+        return this.room.state?.players?.get?.(sessionId)?.isAdmin === true;
+    }
+
+    /** Who talks while mod-approved voice is on: moderators first, then the approved. */
+    private modSpeakers(ids: string[]) {
+        const mods = ids.filter((id) => this.isModerator(id));
+        return [...mods, ...ids.filter((id) => this.mod.approved.has(id) && !mods.includes(id))].slice(0, MAX_STAGE_SPEAKERS);
+    }
+
     leave(sessionId: string) {
+        if (this.mod.approved.delete(sessionId) || this.mod.asking.delete(sessionId)) this.announce();
         this.voices.delete(sessionId);
         this.sent.delete(sessionId);
         for (const key of this.links) if (key.split("|").includes(sessionId)) this.links.delete(key);
@@ -125,10 +181,15 @@ export class VoiceDirector {
         return until !== undefined && until > this.now();
     }
 
-    private areas(): VoiceArea[] {
+    private areas(people: VoicePerson[] = []): VoiceArea[] {
         const members = new Map<string, string[]>();
         for (const [id, voice] of this.voices) if (voice.area) members.set(voice.area, [...(members.get(voice.area) || []), id]);
         const list: VoiceArea[] = [];
+        // Mod-approved voice: everyone on one stage, listed first so it wins.
+        if (this.mod.on) {
+            const ids = people.map((p) => p.id);
+            list.push({ id: MOD_VOICE_AREA, mode: "stage", members: ids, speakers: this.modSpeakers(ids) });
+        }
         for (const area of this.logical.values()) list.push({ ...area, members: members.get(area.id) || [] });
         for (const area of this.shapes.values()) list.push(area.mode === "stage" ? { ...area, speakers: this.stages.get(area.id) || [] } : area);
         return list.slice(0, MAX_AREAS);
@@ -148,7 +209,12 @@ export class VoiceDirector {
             if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
             people.push({ id, x, z, ready: true, muted: voice.muted, phone: voice.phone, sharing: voice.sharing, uploadKbps: voice.uploadKbps });
         }
-        const views = planVoice(people, this.areas(), this.memory, now, dt, this.rules);
+        // Mod-approved voice: whoever may not talk counts as muted.
+        if (this.mod.on) {
+            const speakers = new Set(this.modSpeakers(people.map((p) => p.id)));
+            for (const p of people) if (!speakers.has(p.id)) p.muted = true;
+        }
+        const views = planVoice(people, this.areas(people), this.memory, now, dt, this.rules);
 
         const links = new Set<string>();
         for (const [id, view] of views) for (const peer of view.peers) links.add(pair(id, peer.id));

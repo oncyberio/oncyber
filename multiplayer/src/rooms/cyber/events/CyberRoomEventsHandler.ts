@@ -197,6 +197,19 @@ export function PlayersEventHandlers(room: Room<CyberState>, game = false) {
         (room as VoiceRoom).voice?.join(client, data);
     });
 
+    // Mod-approved voice: a moderator's switch, and who may talk.
+    room.onMessage("voice-mod", (client, data) => {
+        if (!room.state.players.get(client.sessionId)?.isAdmin) return;
+        if (!takeRtcToken(room as RtcRateRoom, client.sessionId, RTC_BURST, RTC_REFILL_PER_SEC)) return;
+        (room as VoiceRoom).voice?.moderate(data);
+    });
+
+    // A visitor asks to talk while mod-approved voice is on.
+    room.onMessage("voice-mod-ask", (client, data) => {
+        if (!takeRtcToken(room as RtcRateRoom, client.sessionId, RTC_BURST, RTC_REFILL_PER_SEC)) return;
+        (room as VoiceRoom).voice?.ask(client.sessionId, data?.ask !== false);
+    });
+
     // Who speaks on a stage: moderators only.
     room.onMessage("voice-stage", (client, data) => {
         if (!room.state.players.get(client.sessionId)?.isAdmin) return;

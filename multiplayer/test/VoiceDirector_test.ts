@@ -129,6 +129,46 @@ describe("voice plan in an arena room", () => {
         assert.deepStrictEqual(plans[1].at(-1).p, [[clients[0].sessionId, PEER_HEAR | PEER_SEND]]);
     });
 
+    it("mod-approved voice: only moderators and the approved talk, to the whole room", async () => {
+        // m moderates; a and b stand 400 m apart, far past any hearing circle
+        const { room, clients, plans } = await visitors(GAME, ["m", 0], ["a", 400], ["b", 800]);
+        const [m, a, b] = clients;
+        room.state.players.get(m.sessionId).isAdmin = true;
+        const mods = [collect(a, "voice-mod"), collect(b, "voice-mod")];
+        await tick();
+        // Visitors can't move the switch.
+        a.send("voice-mod", { on: true });
+        await tick();
+        assert.strictEqual(mods[0].length, 0);
+        m.send("voice-mod", { on: true });
+        await tick();
+        assert.deepStrictEqual(mods[0].at(-1), { on: true, speakers: [], asking: [] });
+        // Everyone hears the moderator however far; nobody hears a or b.
+        const heard = (i: number) => plans[i].at(-1).p.filter(([, bits]: [string, number]) => bits & PEER_HEAR).map(([id]: [string]) => id);
+        assert.deepStrictEqual(heard(1), [m.sessionId]);
+        assert.deepStrictEqual(heard(2), [m.sessionId]);
+        assert.deepStrictEqual(heard(0), []);
+        // a asks, the moderator lets a talk: now b hears a from 400 m.
+        a.send("voice-mod-ask", { ask: true });
+        await tick();
+        assert.deepStrictEqual(mods[1].at(-1).asking, [a.sessionId]);
+        m.send("voice-mod", { allow: a.sessionId });
+        await tick();
+        assert.deepStrictEqual(mods[1].at(-1), { on: true, speakers: [a.sessionId], asking: [] });
+        assert.deepStrictEqual(heard(2).sort(), [m.sessionId, a.sessionId].sort());
+        // A late visitor is told at once.
+        const late = await colyseus.connectTo(room, joinOpts("c", 10));
+        const told = collect(late, "voice-mod");
+        late.send("rtc-ready", { plan: 1, mic: true });
+        await tick(120);
+        assert.strictEqual(told[0]?.on, true);
+        // Off: back to hearing circles, approvals forgotten.
+        m.send("voice-mod", { on: false });
+        await tick();
+        assert.deepStrictEqual(mods[1].at(-1), { on: false, speakers: [], asking: [] });
+        assert.deepStrictEqual(heard(2), []);
+    });
+
     it("galleries count 1.9 units a metre", async () => {
         const { plans } = await visitors("some-gallery", ["a", 0], ["b", 10]);
         await tick();
