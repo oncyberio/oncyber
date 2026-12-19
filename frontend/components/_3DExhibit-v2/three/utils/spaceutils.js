@@ -13,6 +13,7 @@ import { CAPSULE_RADIUS, CURRENT_SPACE, DEF_VOICE_RANGE, USER_HEIGHT } from '../
 import { getCameraLocalDirection } from "./three";
 
 import { DEFAULTS } from "./spacecoords";
+import { MOD_VOICE_RANGE, modVoiceOn } from "@utils/voiceChat/modVoice";
 
 // The three-free helpers live in spacecoords.js (the app shell imports that
 // file directly); re-exported here so engine imports keep working.
@@ -87,6 +88,8 @@ export function artworkSize(width, height, roomParameters) {
 }
 
 export function getCurrentSpaceVoiceRange(exhibit = CURRENT_SPACE?.exhibit) {
+    // Mod-approved voice: an approved speaker carries across the space.
+    if (modVoiceOn()) return MOD_VOICE_RANGE
     // @ts-ignore
     return exhibit?.options?.voice_range || DEF_VOICE_RANGE
 }

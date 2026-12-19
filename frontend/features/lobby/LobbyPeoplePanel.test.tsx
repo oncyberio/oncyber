@@ -276,6 +276,49 @@ it("gives a moderator outside the lobby the same menu: mute, remove, take everyo
     expect(onTravelAll).toHaveBeenCalledTimes(1);
 });
 
+it("gives a space's moderator the mod-approved voice switch, checked when on", () => {
+    const onToggle = jest.fn();
+    const show = (on: boolean) =>
+        act(() =>
+            root.render(
+                <LobbyPeoplePanel
+                    place="space"
+                    players={[
+                        { id: "self", name: "Me", isLocal: true },
+                        { id: "ada", name: "Ada" },
+                    ]}
+                    population={2}
+                    status="connected"
+                    onClose={onClose}
+                    moderation={{
+                        onRemove: jest.fn(),
+                        modVoice: { on, onToggle },
+                    }}
+                />
+            )
+        );
+    const item = () =>
+        container.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]');
+    show(false);
+    act(() =>
+        container
+            .querySelector<HTMLButtonElement>('[aria-label="Manage Me"]')
+            .click()
+    );
+    expect(item().textContent).toBe("Mod-approved voice");
+    expect(item().getAttribute("aria-checked")).toBe("false");
+    act(() => item().click());
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    show(true);
+    act(() =>
+        container
+            .querySelector<HTMLButtonElement>('[aria-label="Manage Me"]')
+            .click()
+    );
+    expect(item().getAttribute("aria-checked")).toBe("true");
+    expect(item().textContent).toContain("✓");
+});
+
 it("offers no menu where there is nothing to do for that person", () => {
     act(() =>
         root.render(

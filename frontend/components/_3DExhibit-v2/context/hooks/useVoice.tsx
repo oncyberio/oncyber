@@ -1,4 +1,12 @@
 import { useEventCallback } from "@components/hooks/useEventCallback";
+import {
+    MOD_VOICE_COMMAND,
+    modVoiceChange,
+    modVoiceOn,
+    onModVoice,
+    readModVoice,
+    setModVoice,
+} from "@utils/voiceChat/modVoice";
 
 import { useWorld } from "@components/_3DExhibit-v2/hooks/useWorld";
 
@@ -111,6 +119,10 @@ export interface VoiceReturn {
         sessionId: string,
         action: AdminVoiceCommand
     ) => Promise<boolean>;
+    /** Mod-approved voice is on in this room (utils/voiceChat/modVoice.ts). */
+    modVoice: boolean;
+    /** Moderators: move the room's mod-approved voice switch. */
+    admin_setModVoice: (on: boolean) => Promise<void>;
     refreshIfMod: (
         isMod: boolean,
         room: { roomId: string; label: string }
@@ -235,6 +247,12 @@ export default function useVoice({
     // close over the initial voiceState — read our live state through a ref.
     const voiceStateRef = useStateRef(voiceState);
 
+    // Mod-approved voice (utils/voiceChat/modVoice.ts): the room's switch,
+    // mirrored here for the People list.
+    const [modVoice, setModVoiceShown] = useState(modVoiceOn());
+
+    useEffect(() => onModVoice(setModVoiceShown), []);
+
     // Set while this visitor's own request waits for a moderator: the timer
     // that withdraws it. Read synchronously, so an answer that arrives after
     // a cancel is recognised as late even before React re-renders.
@@ -305,8 +323,7 @@ export default function useVoice({
 
             handleAbort();
 
-            const colyseusRoom =
-                MultiplayerService.current?.roomService?.room;
+            const colyseusRoom = MultiplayerService.current?.roomService?.room;
 
             if (!colyseusRoom) {
                 throw new Error("voice init without a multiplayer room");
@@ -378,6 +395,18 @@ export default function useVoice({
                 VOICE_REQUESTS.SET_VOICE_RANGE,
                 handleSetVoiceRangeRequest
             );
+
+            MultiplayerService.current.onCommand(
+                MOD_VOICE_COMMAND,
+                handleModVoiceCommand
+            );
+
+            // A visitor arriving after the switch moved asks; a moderator
+            // whose switch is on answers them alone.
+            if (!isMod)
+                void MultiplayerService.current
+                    .sendCommand(MOD_VOICE_COMMAND, { ask: true })
+                    ?.catch?.(() => {});
 
             handleAbort();
 
@@ -662,6 +691,13 @@ export default function useVoice({
             handleSetVoiceRangeRequest
         );
 
+        MultiplayerService.current.offCommand(
+            MOD_VOICE_COMMAND,
+            handleModVoiceCommand
+        );
+
+        setModVoice(false);
+
         dispatchVoice({ type: "closed" });
 
         setVoiceUsers({});
@@ -941,6 +977,76 @@ export default function useVoice({
         []
     );
 
+    // The room says who moderates: a switch from anyone else is ignored.
+    const fromModerator = (sessionId: string) => {
+        const players =
+            MultiplayerService.current?.roomService?.room?.state?.players;
+        return !!players?.get?.(sessionId)?.isAdmin;
+    };
+
+    // This visitor's own voice follows the switch (modVoiceChange).
+    const applyModVoice = useEventCallback(async (on: boolean) => {
+        if (!setModVoice(on)) return;
+
+        const desc = roomDesc.current;
+
+        if (!desc) return;
+
+        const change = modVoiceChange({
+            on,
+            isMod: desc.isMod,
+            needsHostPermission: desc.needsHostPermission,
+            voice: voiceStateRef.current.type,
+        });
+
+        try {
+            if (change === "disable") await voiceChat().disableVoice();
+            else if (change === "enable")
+                await voiceChat().enableVoice({ mic: "", stream: "" } as any);
+            else return;
+
+            dispatchVoice({ type: "synced", voice: getVoiceState() });
+        } catch (err) {
+            console.error(err);
+        }
+    }, []);
+
+    const handleModVoiceCommand = useEventCallback(
+        (data, sessionId: string) => {
+            if (sessionId === roomDesc.current?.sessionId) return;
+
+            if (data?.ask) {
+                if (roomDesc.current?.isMod && modVoiceOn())
+                    void MultiplayerService.current
+                        .sendPeerCommand(
+                            MOD_VOICE_COMMAND,
+                            { on: true },
+                            sessionId
+                        )
+                        ?.catch?.(() => {});
+                return;
+            }
+
+            const on = readModVoice(data);
+
+            if (on == null || !fromModerator(sessionId)) return;
+
+            void applyModVoice(on);
+        },
+        []
+    );
+
+    // A moderator moves the switch for the whole room.
+    const admin_setModVoice = useEventCallback(async (on: boolean) => {
+        if (!roomDesc.current?.isMod) return;
+
+        await MultiplayerService.current.sendCommand(MOD_VOICE_COMMAND, {
+            on,
+        });
+
+        await applyModVoice(on);
+    }, []);
+
     const handleSetVoiceRangeRequest = useEventCallback(({ range }) => {
         // world.current.handleCommand({
         //     type: SET_VOICE_RANGE,
@@ -1043,8 +1149,7 @@ export default function useVoice({
 
     const unmutedCount = (users: VoiceUsers) => {
         //
-        return Object.values(users).filter((u) => u?.isMuted === false)
-            .length;
+        return Object.values(users).filter((u) => u?.isMuted === false).length;
     };
 
     const toggleMuted = useEventCallback(async (b?: boolean) => {
@@ -1596,6 +1701,8 @@ export default function useVoice({
         admin_acceptUserVoicePermissionRequest,
         admin_rejectUserVoicePermissionRequest,
         admin_setUserVoice,
+        admin_setModVoice,
+        modVoice,
 
         leaveAsSpeaker,
 

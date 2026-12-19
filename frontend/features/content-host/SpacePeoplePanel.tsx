@@ -32,7 +32,12 @@ export default function SpacePeoplePanel({
     onTravelAll?(): void;
     returnFocusRef?: { current: HTMLElement | null };
 }) {
-    const { chat, room, MultiplayerService } = useMultiplayer();
+    const {
+        chat,
+        room,
+        MultiplayerService,
+        voice: voiceRoles,
+    } = useMultiplayer();
     // Who you hear, while the room plans voice (older rooms don't).
     const voice = MultiplayerService.current?.roomService?.voiceChat as
         | AgoraVoiceChatProvider
@@ -85,7 +90,23 @@ export default function SpacePeoplePanel({
                 room.isMod
                     ? {
                           // Voice tools stay in Admin controls, where a
-                          // space's voice roles are.
+                          // space's voice roles are; the room-wide switch
+                          // sits with the moderator's own row.
+                          modVoice: voiceRoles?.admin_setModVoice
+                              ? {
+                                    on: !!voiceRoles.modVoice,
+                                    onToggle: () => {
+                                        const on = !voiceRoles.modVoice;
+                                        void voiceRoles.admin_setModVoice(on);
+                                        chat.pushMessage(
+                                            on
+                                                ? "Mod-approved voice is on: people ask to speak, and whoever you let talk is heard across the space."
+                                                : "Mod-approved voice is off: voice is back to normal.",
+                                            CHAT_TYPES.INFO.label
+                                        );
+                                    },
+                                }
+                              : undefined,
                           onRemove: (id) => {
                               const userId = find(id)?.userId;
                               if (userId)

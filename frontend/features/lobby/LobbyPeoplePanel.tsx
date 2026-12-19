@@ -148,6 +148,11 @@ export type PeopleModeration = {
     /** Turn their microphone off; they can turn it on again. */
     onMute?(id: string): void;
     onRemove?(id: string): void;
+    /**
+     * Mod-approved voice in a busy space: on, nobody talks until a
+     * moderator lets them, and who does is heard across the space.
+     */
+    modVoice?: { on: boolean; onToggle(): void };
 };
 
 const roleLabel = (role?: LobbyRole) =>
@@ -347,6 +352,21 @@ function PersonActions({
                     Take everyone to another world
                 </button>
             )}
+            {person.isLocal && moderation?.modVoice && (
+                <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={moderation.modVoice.on}
+                    onClick={moderation.modVoice.onToggle}
+                >
+                    Mod-approved voice
+                    {moderation.modVoice.on && (
+                        <span className="person-check" aria-hidden="true">
+                            ✓
+                        </span>
+                    )}
+                </button>
+            )}
             {moderation && !person.isLocal && !person.role && (
                 <>
                     {moderation.onMute && (
@@ -491,7 +511,8 @@ export default function LobbyPeoplePanel({
         admin ||
         (!player.isLocal && !!onGoTo) ||
         (player.isLocal
-            ? !!moderation && !!(onSummonAll || onTravelAll)
+            ? !!moderation &&
+              !!(onSummonAll || onTravelAll || moderation.modVoice)
             : !!moderation &&
               !player.role &&
               !!(moderation.onMute || moderation.onRemove));
@@ -750,6 +771,13 @@ export default function LobbyPeoplePanel({
                                     setOpen(null);
                                     moderation.onRemove(id);
                                 }),
+                            modVoice: moderation.modVoice && {
+                                on: moderation.modVoice.on,
+                                onToggle: () => {
+                                    setOpen(null);
+                                    moderation.modVoice.onToggle();
+                                },
+                            },
                         }
                     }
                     place={place}
@@ -1120,6 +1148,10 @@ const Panel = styled.section`
         }
         &.danger {
             color: #ff8a80;
+        }
+        .person-check {
+            margin-left: auto;
+            padding-left: 12px;
         }
     }
     .person-dot.live {

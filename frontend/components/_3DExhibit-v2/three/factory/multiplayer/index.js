@@ -78,6 +78,7 @@ import { CAMMAND_ERRORS, GET_USER_INFO, TELEPORT_TO_USER, SUMMON_TO_USER, DEFAUL
 import { idToCoords, matchArtworkByName, get2Distance, getCurrentSpaceVoiceRange } from "@3utils/spaceutils";
 
 import { parseLocation } from "@utils/js";
+import { onModVoice } from "@utils/voiceChat/modVoice";
 
 import GLTF from '@3gltf'
 
@@ -778,6 +779,25 @@ class Multiplayer extends Group {
 
     }
 
+    // Every voice back on the space's own range (getCurrentSpaceVoiceRange
+    // answers the whole space while mod-approved voice is on), volumes
+    // included, then the gates at once rather than on the next tick.
+    applySpaceVoiceRange = () => {
+
+        const players = [Players.main, ...Object.values(this.players)]
+
+        for (const player of players) {
+
+            if (!player?.setVoiceRange) continue
+
+            player.setVoiceRange()
+
+            player.voice?.setVolume?.(player.voiceRange)
+        }
+
+        this.updateVoiceGates()
+    }
+
     updateVoiceGates = () => {
 
         if (!this.voiceService?.setMicGated || !Players.main?.position) return
@@ -928,6 +948,9 @@ class Multiplayer extends Group {
         // intervals still fire)
         this.gateTimer = setInterval(this.updateVoiceGates, VOICE_GATE_TICK)
 
+        // Mod-approved voice widens every voice to the whole space, and back
+        this.offModVoice = onModVoice(this.applySpaceVoiceRange)
+
 
         const voiceEvents = this.voiceService.Events
 
@@ -961,6 +984,10 @@ class Multiplayer extends Group {
 
             this.gateTimer = null
         }
+
+        this.offModVoice?.()
+
+        this.offModVoice = null
 
         Emitter.off(Events.UPDATE, this.update)
 
