@@ -176,6 +176,8 @@ export class GameRoom implements SocialRoom {
     private relayAt = 0;
     private closed = false;
     private attempts = 0;
+    /** This visit has held a seat at least once. */
+    private joined = false;
     private retry: ReturnType<typeof setTimeout> | null = null;
     /** Told each time the room connects (and null when it is lost). */
     onRoom: ((room: Room | null) => void) | null = null;
@@ -343,6 +345,7 @@ export class GameRoom implements SocialRoom {
             if (this.held && this.held.roomId !== room.id) this.cancelResume();
             this.voice = this.voiceIn(room);
             this.attempts = 0;
+            this.joined = true;
             this.onRoom?.(room);
             this.sendPose();
             this.update({ status: "connected" });
@@ -366,9 +369,13 @@ export class GameRoom implements SocialRoom {
                 });
         } catch (error) {
             console.warn("[game room] room:", error);
-            // A first join that fails stays failed; a rejoin keeps trying.
-            if (this.attempts) this.lost(true);
-            else this.update({ status: "error" });
+            // Keep trying, on a first join too: a room server that is
+            // still waking, or one refused request, must not leave the
+            // visitor offline for the whole visit. After the quick
+            // retries the page says so, and the room goes on asking.
+            this.lost(true);
+            if (!this.joined && this.attempts > RECONNECT_DELAYS.length)
+                this.update({ status: "error" });
         }
     }
 

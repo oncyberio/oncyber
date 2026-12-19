@@ -475,6 +475,123 @@ test("a player who drops mid-race is marked away, then comes back", () => {
     assert.equal(ada.maker.state.members.length, 1);
 });
 
+test("the host's last packet arrives before the match ends", () => {
+    const { players, advance } = party(["ada", "bo"], { min: 2, max: 2 });
+    const [ada, bo] = players;
+    ada.maker.join();
+    bo.maker.join();
+    advance(4000);
+    assert.equal(ada.maker.state.phase, "playing");
+    // Same frame: the final score, then the end.
+    ada.maker.channel.event({ point: "ada" });
+    ada.maker.channel.state({ score: [3, 2] });
+    ada.maker.end({ winner: "ada" });
+    assert.deepEqual(
+        bo.seen.slice(-3).map(([type, value]) => [type, value.data ?? null]),
+        [
+            ["data", { point: "ada" }],
+            ["data", { score: [3, 2] }],
+            ["end", null],
+        ]
+    );
+    assert.equal(bo.maker.state.phase, "idle");
+});
+
+test("a player who gets up mid-match is heard one last time", () => {
+    const { players, advance } = party(["ada", "bo"], { min: 2, max: 2 });
+    const [ada, bo] = players;
+    ada.maker.join();
+    bo.maker.join();
+    advance(4000);
+    bo.maker.channel.state({ bye: true });
+    bo.maker.leave();
+    assert.ok(
+        ada.seen.some(([type, value]) => type === "data" && value.data.bye)
+    );
+});
+
+test("a page that answers late: the first question is asked again", () => {
+    let time = 0;
+    const sent = [];
+    let hear = () => {};
+    const maker = createMatchmaker({
+        activity: "boats",
+        now: () => time,
+        transport: {
+            send: (kind, data) => sent.push([time, kind, data.op]),
+            listen: (handler) => ((hear = handler), () => {}),
+        },
+    });
+    const run = (until) => {
+        for (; time < until; time += 100) maker.update();
+    };
+    run(12_000);
+    // Once at the start, then after 1, 2 and every 4 seconds.
+    assert.deepEqual(
+        sent.map(([at]) => at),
+        [0, 1000, 3000, 7000, 11_000]
+    );
+    assert.ok(sent.every(([, kind, op]) => kind === "table" && op === "sync"));
+    assert.equal(maker.state.online, false);
+    // The page is up: it answers, and the asking stops.
+    hear("table", {
+        state: {
+            activity: "boats",
+            phase: "idle",
+            waiting: { count: 1, max: 8, names: ["ada"], startsIn: 9000 },
+        },
+    });
+    assert.equal(maker.state.online, true);
+    assert.equal(maker.state.waiting.count, 1);
+    run(40_000);
+    assert.equal(sent.length, 5);
+});
+
+test("an answer for another activity is no answer", () => {
+    let time = 0;
+    const sent = [];
+    let hear = () => {};
+    const maker = createMatchmaker({
+        activity: "boats",
+        now: () => time,
+        transport: {
+            send: (kind, data) => sent.push(data.op),
+            listen: (handler) => ((hear = handler), () => {}),
+        },
+    });
+    hear("table", { state: { activity: "chess", phase: "idle" } });
+    time = 1000;
+    maker.update();
+    assert.deepEqual(sent, ["sync", "sync"]);
+    // "No room yet" is the page's answer, not the room's: the asking
+    // goes on, slowly, until the room itself has spoken.
+    hear("table", { state: { activity: "boats", offline: true } });
+    time = 3000;
+    maker.update();
+    assert.deepEqual(sent, ["sync", "sync"]);
+    time = 5000;
+    maker.update();
+    assert.deepEqual(sent, ["sync", "sync", "sync"]);
+    hear("table", { state: { activity: "boats", phase: "idle" } });
+    assert.equal(maker.state.online, true);
+    time = 60_000;
+    maker.update();
+    assert.equal(sent.length, 3);
+    // The room drops: the page says so, and the asking starts again, so
+    // a lost answer after the reconnect cannot leave the game offline.
+    hear("table", { state: { activity: "boats", offline: true } });
+    assert.equal(maker.state.online, false);
+    time = 64_000;
+    maker.update();
+    assert.equal(sent.length, 4);
+    time = 66_000;
+    maker.update();
+    assert.equal(sent.length, 4);
+    time = 68_000;
+    maker.update();
+    assert.equal(sent.length, 5);
+});
+
 test("a page that never answers: the game goes on alone", () => {
     let time = 0;
     const sent = [];

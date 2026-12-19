@@ -16,7 +16,13 @@ function worker(
     rate: number
 ) {
     const uniform =
-        id === "gate" ? "entrance" : id === "boats" ? "boats" : "lemonade";
+        id === "gate"
+            ? "entrance"
+            : id === "boats"
+            ? "boats"
+            : id === "pip"
+            ? "pip"
+            : "lemonade";
     return {
         cast: "luna-" + id,
         id: "townsfolk:luna-" + id,
@@ -108,6 +114,19 @@ const staff = [
         ],
         0.84,
         0.91
+    ),
+    worker(
+        "pip",
+        "Pip",
+        "guide who walks visitors round the park",
+        "You guide visitors round Luna Luna the way a museum guide would: who made each piece in 1987, what it was, and plainly what this park changed or added. Calm, warm and exact. One or two sentences. If you are unsure of a fact, say so.",
+        [
+            "Moin! I'm Pip. Shall I walk you round and tell you who made what?",
+            "André Heller opened Luna Luna in Hamburg in 1987, with more than thirty artists.",
+            "Some pieces here are as they were. Others we changed, and I'll always say which.",
+        ],
+        1.02,
+        0.96
     ),
 ];
 

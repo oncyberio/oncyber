@@ -1,5 +1,10 @@
 import { MATCH_BURST, MATCH_MAX_BYTES } from "./gameMatch";
-import { TABLE_OP_BURST, TablesBridge, readTableRequest } from "./gameTables";
+import {
+    TABLE_OP_BURST,
+    TablesBridge,
+    readTableRequest,
+    tableActivity,
+} from "./gameTables";
 
 function fakeRoom() {
     const handlers = new Map<string, (message: any) => void>();
@@ -120,6 +125,30 @@ it("answers for the room while there is none, and catches up after", () => {
     posted.length = 0;
     room.handlers.get("game-table")!({ activity: "boats", phase: "idle" });
     expect(posted).toEqual([]);
+});
+
+it("answers what the game asked before the room existed", () => {
+    // The frame spoke while the page had no bridge: the page kept what
+    // it asked about.
+    expect(tableActivity({ op: "sync", activity: "chess" })).toBe("chess");
+    expect(tableActivity({ op: "join" })).toBe("");
+    expect(tableActivity({ op: "leave" })).toBeNull();
+    expect(tableActivity({ op: "sync", activity: "No Good" })).toBeNull();
+    const { tables, posted } = bridge();
+    tables.watch(["chess", ""]);
+    // Nothing is said until the room can answer for itself.
+    expect(posted).toEqual([]);
+    const room = fakeRoom();
+    tables.attach(room);
+    expect(room.sent).toEqual([
+        ["game-table", { op: "sync", activity: "chess" }],
+        ["game-table", { op: "sync", activity: "" }],
+    ]);
+    // With a room already there, a new one is asked at once, and once.
+    tables.watch(["chess", "boats"]);
+    expect(room.sent.slice(2)).toEqual([
+        ["game-table", { op: "sync", activity: "boats" }],
+    ]);
 });
 
 it("keeps a flood from the frame off the room", () => {

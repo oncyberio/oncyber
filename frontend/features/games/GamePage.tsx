@@ -38,6 +38,7 @@ import {
 import type { GameEntry } from "./catalog";
 import { useGameCredits } from "./interface/GameCreditsPanel";
 import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
+import { readGameSettings, type GameSetting } from "./contract/gameSettings";
 import { isGamePhoto, photoRequest } from "./interface/gamePhoto";
 import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
@@ -80,7 +81,7 @@ import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
-import { TablesBridge } from "./room/gameTables";
+import { TablesBridge, tableActivity } from "./room/gameTables";
 import { useGameResults } from "./results/useGameResults";
 import { releaseAssetResponder } from "./loading/releaseAssets";
 import { watchGameStartup } from "./loading/watchGameStartup";
@@ -154,6 +155,11 @@ export default function GamePage({
     const branchRoom =
         gameFrame?.source === "branch" ? gameFrame.branchRoom : undefined;
     const isolated = !!preview || !!branchRoom;
+    // A branch build keeps its saves in this browser, under the branch's
+    // name so the next build of the branch reads them.
+    const savedNamespace = branchRoom
+        ? gameFrame?.savedNamespace ?? branchRoom
+        : undefined;
     const title = `${game.title} · ${game.tagline}`;
     const { userData, user, authenticated, isAnonymous, token } =
         useContext(UserContext);
@@ -177,6 +183,8 @@ export default function GamePage({
     const cancelPhoto = useRef<(() => void) | null>(null);
     const accountId = signedInAccount(profile.current);
     const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
+    // What the game lets a visitor set, shown under Settings in More.
+    const [gameSettings, setGameSettings] = useState<GameSetting[]>([]);
     const [ready, setReady] = useState(false);
     const [movement, setMovement] = useState<MovementMode | null>(null);
     const [error, setError] = useState("");
@@ -597,6 +605,7 @@ export default function GamePage({
                 if (greeted && dialect.current !== message.dialect) {
                     cancelPhoto.current?.();
                     setMenuItems([]);
+                    setGameSettings([]);
                 }
                 greeted = true;
                 dialect.current = message.dialect;
@@ -613,6 +622,19 @@ export default function GamePage({
                 if (!items.some(isGamePhoto)) cancelPhoto.current?.();
                 setMenuItems(items);
                 post("menu-ready", { ids: items.map(({ id }) => id) });
+            } else if (
+                type === "settings" &&
+                greeted &&
+                !failed &&
+                dialect.current === "contract" &&
+                message.dialect === "contract"
+            ) {
+                // The game's list is the truth: its values replace the
+                // panel's, so a change the game refused shows as refused.
+                const list = readGameSettings(event.data.settings);
+                if (!list) return;
+                setGameSettings(list);
+                post("settings-ready", { ids: list.map(({ id }) => id) });
             } else if (type === "ready" && !prepared && !failed) {
                 prepared = true;
                 watchdog.stop();
@@ -693,7 +715,7 @@ export default function GamePage({
                 published: preview ? undefined : game.saved,
                 house: game.house === true,
                 remote: isolated ? null : createRemoteSavedStore(),
-                localNamespace: branchRoom,
+                localNamespace: savedNamespace,
                 documentId: () => documentGeneration.current,
                 fromGame,
                 send: (message) => send.current(message),
@@ -702,8 +724,24 @@ export default function GamePage({
                 // id the game reads from the trip in `enter` and `party`.
                 party: () => tripNow()?.id ?? null,
             }),
-        [GAME, accountId, gameFrame?.src, branchRoom]
+        [GAME, accountId, gameFrame?.src, savedNamespace]
     );
+
+    // A game can ask about its tables before the room below exists (it
+    // loads ahead of the visitor's identity): what it asked about is kept
+    // from the start, and the room answers it on connecting.
+    const askedTables = useRef(new Set<string>());
+    useEffect(() => {
+        const asked = askedTables.current;
+        asked.clear();
+        const receive = (event: MessageEvent) => {
+            if (!fromGame(event) || kindOf(event) !== "table") return;
+            const activity = tableActivity(event.data);
+            if (activity !== null && asked.size < 16) asked.add(activity);
+        };
+        window.addEventListener("message", receive);
+        return () => window.removeEventListener("message", receive);
+    }, [GAME]);
 
     // One shared room per visit, joined with the identity the game shows.
     useEffect(() => {
@@ -772,6 +810,7 @@ export default function GamePage({
         const tables = new TablesBridge((kind, data) =>
             postGame.current(kind, data)
         );
+        tables.watch(askedTables.current);
         gameRoom.onRoom = (joined) => {
             match?.attach(joined);
             tables.attach(joined);
@@ -947,6 +986,21 @@ export default function GamePage({
                     request.cancel();
                     postGame.current("menu-action", { id });
                 }
+            },
+        },
+        settings: {
+            items: gameSettings,
+            change: (id, value) => {
+                // Show it at once; the game applies it and may answer
+                // with its own list.
+                setGameSettings((list) =>
+                    list.map((setting) =>
+                        setting.id === id
+                            ? ({ ...setting, value } as GameSetting)
+                            : setting
+                    )
+                );
+                postGame.current("setting-change", { id, value });
             },
         },
         onCredits: credits.show,

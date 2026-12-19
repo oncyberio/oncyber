@@ -158,7 +158,9 @@ export function registerExperienceDeparture(
     };
 }
 function departBeforeNavigation(
-    navigate: (view?: LobbyTravelView | void) => unknown
+    navigate: (view?: LobbyTravelView | void) => unknown,
+    /** To another world, not the lobby: the source plays the lobby's trip. */
+    worldTravel = false
 ) {
     if (pendingDeparture) return;
     // Coordinates update without routing; retain the latest shareable position.
@@ -196,7 +198,10 @@ function departBeforeNavigation(
     void (async () => {
         let view: LobbyTravelView | void;
         try {
-            view = await registration.depart({ reducedMotion });
+            view = await registration.depart({
+                reducedMotion,
+                ...(worldTravel ? { worldTravel } : {}),
+            });
         } catch {
             if (!current()) return;
             departure.restore();
@@ -212,7 +217,9 @@ function departBeforeNavigation(
     })();
 }
 
-/** Search travel uses the same cube exit/entrance as lobby travel. */
+/** Travel to another world leaves as the lobby's trips do: dark at once,
+ * the clap, the crouch (features/lobby/worldToWorldTravel.ts), and arrives
+ * through the same entrance as lobby travel. */
 export function goToExperience(
     href: string,
     navigate: (href: string) => Promise<boolean>
@@ -228,7 +235,7 @@ export function goToExperience(
         return departBeforeNavigation(async (view) => {
             const frame = await travelFrameBitmap(view);
             framed.travel(href, view || undefined, frame);
-        });
+        }, true);
     departBeforeNavigation(async (view) => {
         // Unsupported/non-native sources keep their ordinary navigation behavior.
         if (!view) return navigate(href);
@@ -241,7 +248,7 @@ export function goToExperience(
             finishWorldTravel(travel);
             throw error;
         }
-    });
+    }, true);
 }
 
 /** The departure's last frame, as something a message can carry. */
@@ -339,7 +346,7 @@ export function goToPreviousExperience(lobby: () => void, home?: () => void) {
                     }
                 );
             return window.history.back();
-        });
+        }, true);
         return;
     }
     if (requestLobbyDestinationBack()) return;

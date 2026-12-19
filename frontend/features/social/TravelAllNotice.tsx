@@ -83,7 +83,11 @@ export default function TravelAllNotice({
         <Notice
             className={inline ? "group-notice voice-request-notice" : undefined}
             role="alertdialog"
-            aria-label={`${travel.name} is taking everyone to ${travel.destination.title}`}
+            aria-label={
+                travel.own
+                    ? `You are taking everyone to ${travel.destination.title}`
+                    : `${travel.name} is taking everyone to ${travel.destination.title}`
+            }
             data-travel-all
         >
             <small>
@@ -99,7 +103,13 @@ export default function TravelAllNotice({
                     />
                 )}
                 <span>
-                    <strong>{travel.name}</strong> is taking everyone to{" "}
+                    {travel.own ? (
+                        "You are taking everyone to "
+                    ) : (
+                        <>
+                            <strong>{travel.name}</strong> is taking everyone to{" "}
+                        </>
+                    )}
                     <strong>{travel.destination.title}</strong>.
                 </span>
             </p>

@@ -871,6 +871,77 @@ test("only the greeted sandbox can register More rows and receive actions", asyn
     expect(types()).not.toContain("ace:menu-ready");
 });
 
+test("only the greeted sandbox can register settings, and it hears each change", async () => {
+    await mount();
+    const settings = [
+        { id: "edges", label: " Smooth edges ", kind: "toggle", value: true },
+        {
+            id: "exposure",
+            label: "Exposure",
+            kind: "range",
+            value: 0,
+            min: -1.5,
+            max: 1.5,
+            step: 0.1,
+        },
+    ];
+    const data = { type: "oncyber:game:settings", settings };
+    const ack = "oncyber:game:settings-ready";
+    await fromGame(data);
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({ ...data, type: "ace:settings" });
+    expect(mockDock.settings.items).toEqual([]);
+    expect(last(ack)).toBeUndefined();
+
+    await fromGame(data);
+    expect(last(ack)).toEqual({ type: ack, ids: ["edges", "exposure"] });
+    // One bad entry refuses the list and keeps the last good one.
+    await fromGame({ ...data, settings: [settings[0], settings[0]] });
+    expect(types().filter((type) => type === ack)).toHaveLength(1);
+    expect(mockDock.settings.items).toEqual([
+        { ...settings[0], label: "Smooth edges" },
+        settings[1],
+    ]);
+
+    await act(async () => mockDock.settings.change("edges", false));
+    expect(sent.at(-1)).toEqual({
+        type: "oncyber:game:setting-change",
+        id: "edges",
+        value: false,
+    });
+    // Shown at once, before the game answers.
+    expect(mockDock.settings.items[0].value).toBe(false);
+    // The game's own list is the truth: here it refused the change.
+    await fromGame(data);
+    expect(mockDock.settings.items[0].value).toBe(true);
+
+    await fromGame({ ...data, settings: [] });
+    expect(last(ack)).toEqual({ type: ack, ids: [] });
+    expect(mockDock.settings.items).toEqual([]);
+});
+
+test("a game may retire a More row once its settings are confirmed", async () => {
+    await mount();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    const row = (id: string, label: string) => ({ id, label });
+    const first = [row("map", "Park map"), row("view", "Switch camera"), row("photo", "Take a photo"), row("dance", "Dance"), row("settings", "Park settings")];
+    await fromGame({ type: "oncyber:game:menu", items: first });
+    expect(mockDock.menu.items.map(({ id }) => id)).toContain("settings");
+    await fromGame({
+        type: "oncyber:game:settings",
+        settings: [{ id: "edges", label: "Smooth edges", kind: "toggle", value: true }],
+    });
+    expect(last("oncyber:game:settings-ready")).toEqual({ type: "oncyber:game:settings-ready", ids: ["edges"] });
+    // What the SDK's menu sends when a game disposes it and registers anew.
+    await fromGame({ type: "oncyber:game:menu", items: [] });
+    await fromGame({
+        type: "oncyber:game:menu",
+        items: [...first.slice(0, 4), row("hdr", "Save HDR frame")],
+    });
+    expect(mockDock.menu.items.map(({ id }) => id)).toEqual(["map", "view", "photo", "dance", "hdr"]);
+    expect(last("oncyber:game:menu-ready").ids).toEqual(["map", "view", "photo", "dance", "hdr"]);
+});
+
 test("More opens the page's credits without reserving a floating chip", async () => {
     jest.mocked(loadGameCredits).mockResolvedValueOnce(
         parseGameCredits("ace", {
@@ -1009,7 +1080,9 @@ test.each([false, true])("the branch park plays in its own room (party %s)", asy
     const branchRoom = PARK + "--dev-" + release;
     const socialRoom = "oncyber-" + branchRoom + "-social-v1";
     const src = "/api/luna-park/dpl_1234567890/" + release + "/index.html";
-    await mount(PARK, { source: "branch", branchRoom, src, release }, {
+    // Saves are the branch's, not the release's: the next build reads them.
+    const savedNamespace = PARK + "--dev";
+    await mount(PARK, { source: "branch", branchRoom, savedNamespace, src, release }, {
         ...GAMES.garden, id: PARK, registered: true, together: true,
         room: null, socialRoom,
         saved: { river: { scope: "visitor", stateVersion: 1, maxBytes: 128 } },
@@ -1032,8 +1105,9 @@ test.each([false, true])("the branch park plays in its own room (party %s)", asy
     const save = { type: "oncyber:game:saved", op: "set", stateVersion: 1, value: score };
     await fromGame({ ...save, key: "river", request: 11 });
     expect(last("oncyber:game:saved-result")).toMatchObject({ request: 11, ok: true });
-    const key = "oncyber:game:" + branchRoom + ":saved:visitor:guest:river";
+    const key = "oncyber:game:" + savedNamespace + ":saved:visitor:guest:river";
     expect(JSON.parse(localStorage.getItem(key)!).value).toEqual(score);
+    expect(localStorage.getItem(key.replace(savedNamespace, branchRoom))).toBeNull();
     localStorage.removeItem(key);
     await fromGame({ ...save, key: "river-finish", request: 12 });
     expect(last("oncyber:game:saved-result")).toMatchObject({ request: 12, ok: false });

@@ -12,7 +12,7 @@ const branch = "claude/project-thread-w2jhut";
 const host = "oncyber-git-claude-project-thread-w2jhut-oncyber.vercel.app";
 const origin = "https://" + host;
 const park = "luna-luna-1987";
-const release = "70e9db1f0bfdfa8d";
+const release = "4d830067801948ea";
 
 export function parkDeployment(headers?: ParkHeaders) {
     const deployment = process.env.VERCEL_DEPLOYMENT_ID;
@@ -55,6 +55,11 @@ export function previewPark(
     // and party rooms still use Arena's supported social and party grammar.
     const branchRoom = park + "--lag-" + release;
     const best = { scope: "visitor", stateVersion: 1, maxBytes: 128 } as const;
+    // A visitor's record against each opponent at the chess and checkers
+    // tables. Theirs alone, like the bests.
+    const boards = { scope: "visitor", stateVersion: 1, maxBytes: 8192 } as const;
+    // What the visitor chose under Settings in More (graphics, exposure...).
+    const settings = { scope: "visitor", stateVersion: 1, maxBytes: 512 } as const;
     return {
         game: {
             ...game,
@@ -62,13 +67,16 @@ export function previewPark(
             socialRoom: "oncyber-" + branchRoom + "-social-v1",
             together: true,
             relay: false,
-            saved: { cans: best, river: best, inflatable: best },
+            saved: { cans: best, river: best, inflatable: best, boards, settings },
         },
         // Build from scratch. Never inherit checkout or live-release grants.
         frame: {
             source: "branch",
             src: build.root + "index.html",
             branchRoom,
+            // Saves outlive a release: the room is new with each build, a
+            // visitor's bests and records are not.
+            savedNamespace: park + "--" + branch,
             release,
         },
     };

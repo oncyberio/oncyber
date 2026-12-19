@@ -37,6 +37,10 @@ boats.update();
     separate, and a visitor sits at one at a time.
 -   It works in any game room: everyone at a shared world's link, or a
     party's own room. Nobody needs to have travelled together.
+-   Call `update()` every frame from the moment the matchmaker exists,
+    not only during a match. While the page is still loading it asks the
+    room again until it gets its first answer, so `state.online` and
+    `state.waiting` fill in by themselves: don't ask again on a timer.
 -   Don't build matchmaking, a countdown or a lobby protocol of your own.
 
 ## What the state says
@@ -79,7 +83,11 @@ One player is the host at a time (the earliest arrival still there);
 `change` fires when it moves on.
 
 The host ends the match for everyone with `boats.end(result)`: a small
-JSON value (1000 characters) every member gets in `end`. A match also
+JSON value (1000 characters) every member gets in `end`. Put the final
+scores in the result: it is what everyone is sure to get. What the host
+put on the channel in the same frame is sent first (`end` and `leave`
+send the waiting events and the newest state at once), but a packet is
+still a packet and may be lost. A match also
 ends when everyone has left (`"empty"`) or after 15 minutes
 (`"timeout"`). The host may start before the countdown ends with
 `boats.start()`, once `min` players are in.
