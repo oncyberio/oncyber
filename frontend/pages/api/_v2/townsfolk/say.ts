@@ -44,7 +44,7 @@ export const say = proc({
         if (!(await reserveLine(this.userId).catch(() => false)))
             return written();
         try {
-            const { text, usage } = await askTownsperson(
+            const { text, gesture, usage } = await askTownsperson(
                 persona,
                 turns,
                 fetch,
@@ -52,7 +52,7 @@ export const say = proc({
                 activity
             );
             await recordLine(this.userId, usage, !!text);
-            return text ? { text, written: false } : written();
+            return text ? { text, gesture, written: false } : written();
         } catch (error) {
             console.warn("[townsfolk]", (error as Error).message);
             return written();

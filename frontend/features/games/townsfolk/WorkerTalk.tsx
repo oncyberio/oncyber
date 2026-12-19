@@ -15,7 +15,8 @@ import {
     type ParkTurn,
 } from "./parkCast";
 import { addressesWorker, type Worker } from "./address";
-import { guideAnswer, repeats } from "./guide";
+import { guideAnswer, repeats, stopOf } from "./guide";
+import { gestureCue, type Gesture, type GestureCue } from "./gestures";
 import { localReply } from "./localReply";
 import { listenOnce, recognizer, sayLine } from "./speech";
 import { WorkerSpeech, phrases, type Answer } from "./WorkerSpeech";
@@ -87,7 +88,12 @@ export function useWorkerTalk(props: Host) {
         el.style.setProperty("--anchor-x", x * window.innerWidth + "px");
         el.style.setProperty("--anchor-y", y * window.innerHeight + "px");
     }
-    function acting(next: Phase, beat = false, visible = bubble.current) {
+    function acting(
+        next: Phase,
+        beat = false,
+        visible = bubble.current,
+        cue: GestureCue = {}
+    ) {
         const cast = current.current?.cast;
         if (!cast) return;
         if (next === mode.current && !beat && visible === bubble.current)
@@ -98,6 +104,8 @@ export function useWorkerTalk(props: Host) {
             phase: next,
             beat,
             bubble: visible,
+            // What the worker does with their body on this line or page.
+            ...(next === "speaking" ? cue : {}),
         });
         if (next === mode.current) return;
         mode.current = next;
@@ -136,10 +144,12 @@ export function useWorkerTalk(props: Host) {
         stop();
         const id = generation.current;
         setAnswer({ person, text: lines.join(" "), lines, at: Date.now() });
-        acting("speaking", true, true);
-        const beats = lines.slice(1).map((_, page) =>
+        const said = (line: string) => gestureCue(line, undefined, stopOf);
+        acting("speaking", true, true, said(lines[0]));
+        const beats = lines.slice(1).map((line, page) =>
             setTimeout(() => {
-                if (id === generation.current) acting("speaking", true);
+                if (id === generation.current)
+                    acting("speaking", true, bubble.current, said(line));
             }, (page + 1) * SPEECH_SHOW_MS)
         );
         cancel.current = () => beats.forEach(clearTimeout);
@@ -315,6 +325,8 @@ export function useWorkerTalk(props: Host) {
         // Answer park questions locally. Leave the host's existing fallback
         // and the current in-world chat anchor intact for other questions.
         let line = guideAnswer(person, turns);
+        let given: Gesture | undefined,
+            modelLine = "";
         if (!line && host.current.account) {
             try {
                 const api = (await import("@api/townsfolk/_api")).default;
@@ -324,6 +336,8 @@ export function useWorkerTalk(props: Host) {
                     .say({ cast: person.cast, turns, activity: seen });
                 if (reply?.text && !reply.written) {
                     line = reply.text;
+                    given = reply.gesture;
+                    modelLine = reply.text;
                 }
             } catch {
                 /* A visitor can still talk to this worker offline. */
@@ -335,6 +349,8 @@ export function useWorkerTalk(props: Host) {
         if (line && repeats(turns, line)) line = undefined;
         if (id !== generation.current) return;
         const text = line || parkLine(person, turns, seen);
+        // The model's gesture goes with the model's own line only.
+        if (text !== modelLine) given = undefined;
         const lang = /^Moin, ich/.test(text)
             ? "de"
             : voice
@@ -344,7 +360,7 @@ export function useWorkerTalk(props: Host) {
             if (id !== generation.current) return;
             append(person, "townsperson", text);
             setAnswer({ person, text, at: Date.now() });
-            acting("speaking", true, true);
+            acting("speaking", true, true, gestureCue(text, given, stopOf));
             const setting = soundStore().get();
             cancel.current = sayLine(
                 text,

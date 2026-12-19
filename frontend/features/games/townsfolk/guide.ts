@@ -129,6 +129,13 @@ function topic(text: string) {
         ] as const;
     return rides.find((row) => row[0].test(text));
 }
+/** The stop number a line is about ("03"), for a worker pointing toward it. */
+export function stopOf(line: string): string | undefined {
+    const text = line.toLowerCase();
+    const said = /\bstop (\d\d)\b/.exec(text);
+    if (said) return said[1];
+    return topic(text)?.[1] || undefined;
+}
 const music = [
     [
         /\b(por una cabeza|gardel|opening tango)\b/,
