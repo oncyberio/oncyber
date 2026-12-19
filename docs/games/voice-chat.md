@@ -148,6 +148,49 @@ for a party, else the game's `room`, else its `socialRoom` (both from
 Chat uses the same message as spaces and the lobby (`chat-channel`,
 `{ type: "MESSAGE", text }`), at most one a second.
 
+## Chat lines over avatars
+
+In the lobby, what someone writes stands over their avatar for a few
+seconds, in place of their name tag. A game gets the same with one helper,
+and still never sees the text: the page says only **who** has a line on
+screen (`speech`, room ids), the game answers with where those people's name
+tags are drawn (`speech-at`), and the page draws the line there with the
+lobby's own transition.
+
+```js
+import { connectSpeech } from "@oncyber/game-runtime/speech";
+
+const speech = connectSpeech({ redraw });
+
+// In the pass that draws name tags, every drawn frame:
+const at = [];
+for (const p of everyone) {
+    // everyone: the peers and, in third person, the visitor's own body
+    const said = speech.speaking(p.id) && p.tagOnScreen;
+    p.tag.visible = p.tagOnScreen && !said; // the page stands in for it
+    if (said)
+        at.push({ id: p.id, x: p.tagX, y: p.tagY, scale: p.pixelsPerMetre });
+}
+speech.place(at);
+```
+
+-   `x` and `y` are the centre of the name tag as fractions of the game's
+    viewport from the upper left; `scale` is CSS pixels per metre at the
+    tag, so the line starts at the tag's size.
+-   Report a person only while their tag would be drawn: in front of the
+    camera, not hidden behind a wall, not the visitor's own body in first
+    person. Leave them out and the page draws nothing for them.
+-   Hide your own tag for a person you report. The page draws its twin and
+    pushes it out with the line, then brings it back.
+-   `place()` is cheap to call every frame: an unchanged frame is not sent
+    again, and nothing is sent while nobody is speaking (`speech.any`).
+-   Ids are room ids, the ones in `peers` and `self`. The page ignores a
+    place for anyone who has no line on screen, so a game cannot put words
+    over a visitor.
+
+A game with name tags that skips this still has the chat panel; the lines
+just don't appear in the world.
+
 ## The check
 
 `pnpm games:check <id>` runs a `social` stage for every game

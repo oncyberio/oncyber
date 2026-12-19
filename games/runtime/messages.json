@@ -318,6 +318,18 @@
             "page": "social/gameSocial.ts",
             "doc": "docs/games/voice-chat.md"
         },
+        "speech": {
+            "from": "page",
+            "sdk": "speech.ts",
+            "page": "social/VisitorSpeech.tsx",
+            "doc": "docs/games/voice-chat.md"
+        },
+        "speech-at": {
+            "from": "game",
+            "sdk": "speech.ts",
+            "page": "social/VisitorSpeech.tsx",
+            "doc": "docs/games/voice-chat.md"
+        },
         "voice-areas": {
             "from": "game",
             "sdk": "voice.ts",

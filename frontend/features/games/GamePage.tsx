@@ -68,6 +68,7 @@ import {
     type GameRoomMember,
 } from "./contract/gameContract";
 import { useWorkerTalk } from "./townsfolk/WorkerTalk";
+import { VisitorSpeech } from "./social/VisitorSpeech";
 import { PARK } from "./townsfolk/parkCast";
 import {
     LUNA_TURN_DELAY_MS,
@@ -1224,6 +1225,19 @@ export default function GamePage({
                 !media.prompting &&
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
+            {/* What visitors write, over their avatars (voice-chat.md). */}
+            <VisitorSpeech
+                game={GAME}
+                active={ready && !error && !departure.leaving}
+                messages={social.conversation.messages}
+                self={room?.sessionId || ""}
+                selfName={identity?.name}
+                selfPhoto={identity?.pfp}
+                contacts={roomState?.contacts ?? []}
+                frame={frame}
+                fromGame={fromGame}
+                post={postGame.current}
+            />
             {departure.offer}
             {!departure.leaving && (
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>
