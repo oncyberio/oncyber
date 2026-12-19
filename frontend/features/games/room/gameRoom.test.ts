@@ -341,6 +341,67 @@ describe("voice after a room socket interruption", () => {
     });
 });
 
+describe("a first join that fails", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => {
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+
+    // Fire the due timers, then let the join they started settle.
+    const pass = async (ms: number) => {
+        jest.advanceTimersByTime(ms);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+    };
+
+    it("keeps asking for a seat, and says offline only after the quick retries", async () => {
+        jest.spyOn(console, "warn").mockImplementation(() => {});
+        const seat = jest
+            .spyOn(seats, "requestSeat")
+            .mockRejectedValue(new Error("The game room is unavailable."));
+        const onChange = jest.fn();
+        const game = new GameRoom(
+            { userId: "u", name: "Me", pfp: "", avatarUrl: "" },
+            onChange,
+            "oncyber-test-social-v1"
+        );
+        await game.connect();
+        // Still connecting: the next try is already on its way.
+        expect(game.state.status).toBe("connecting");
+        for (const delay of [500, 1000, 2000, 4000]) {
+            await pass(delay);
+            expect(game.state.status).toBe("connecting");
+        }
+        expect(seat).toHaveBeenCalledTimes(5);
+        // The quick retries are spent: offline, yet it goes on asking.
+        await pass(8000);
+        expect(seat).toHaveBeenCalledTimes(6);
+        expect(game.state.status).toBe("error");
+
+        // The room server answers at last: the visitor is in.
+        const room = {
+            ...fakeRoom({}),
+            id: "room",
+            onMessage: jest.fn(),
+            onLeave: jest.fn(),
+            leave: jest.fn(),
+        };
+        seat.mockResolvedValue({ reservation: {} });
+        jest.spyOn(seats, "takeSeat").mockResolvedValue(room as any);
+        jest.spyOn(game as any, "voiceIn").mockReturnValue({
+            listen: jest.fn(),
+            close: jest.fn(),
+        });
+        await pass(8000);
+        expect(game.state.status).toBe("connected");
+        await game.close();
+        // Closed for good: nothing asks again.
+        const asked = seat.mock.calls.length;
+        await pass(30_000);
+        expect(seat).toHaveBeenCalledTimes(asked);
+    });
+});
+
 describe("moderator commands", () => {
     const command = (type: string, data: object) => ({
         type: "RTM_COMMAND",
