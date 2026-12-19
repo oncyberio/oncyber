@@ -68,6 +68,15 @@ describe("ColyseusSignaling", () => {
         expect(room._has("rtc-leave")).toBe(true);
     });
 
+    test("plan: false asks for the old voice and joins everyone in the room", () => {
+        const room = makeRoom("me", ["A", "B"]);
+        const sig = new ColyseusSignaling(room, { plan: false });
+        const handlers = makeHandlers();
+        sig.start(handlers);
+        expect(room.sent).toEqual([{ type: "rtc-ready", payload: undefined }]);
+        expect(sig.initialPeers()).toEqual(["A", "B"]);
+    });
+
     test("send() puts {to, payload} on the wire under rtc-signal", () => {
         const room = makeRoom("me");
         const sig = new ColyseusSignaling(room);
