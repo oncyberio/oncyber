@@ -66,6 +66,7 @@ import {
 } from "@features/lobby/lobbyJourneyProtocol";
 import { createWorldTravelDeparture } from "./worldTravelDeparture";
 import { createNativeTravelAnimation } from "./nativeTravelAnimation";
+import { takeWorldTravelParty } from "./worldTravelParty";
 
 /** Holds a live native scene in the black departure frame until the host removes
  * it. Construction is inert; depart() snapshots the current pose, not spawn. */
@@ -390,6 +391,9 @@ export function createNativeLobbyDeparture(
                                         createAvatar
                                     );
                                 },
+                                // The room leaving together, when a "take
+                                // everyone" countdown prepared it.
+                                companions: takeWorldTravelParty(),
                                 now: () => performance.now(),
                             });
                             travelUndo = trip.undo;
