@@ -920,6 +920,28 @@ test("only the greeted sandbox can register settings, and it hears each change",
     expect(mockDock.settings.items).toEqual([]);
 });
 
+test("a game may retire a More row once its settings are confirmed", async () => {
+    await mount();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    const row = (id: string, label: string) => ({ id, label });
+    const first = [row("map", "Park map"), row("view", "Switch camera"), row("photo", "Take a photo"), row("dance", "Dance"), row("settings", "Park settings")];
+    await fromGame({ type: "oncyber:game:menu", items: first });
+    expect(mockDock.menu.items.map(({ id }) => id)).toContain("settings");
+    await fromGame({
+        type: "oncyber:game:settings",
+        settings: [{ id: "edges", label: "Smooth edges", kind: "toggle", value: true }],
+    });
+    expect(last("oncyber:game:settings-ready")).toEqual({ type: "oncyber:game:settings-ready", ids: ["edges"] });
+    // What the SDK's menu sends when a game disposes it and registers anew.
+    await fromGame({ type: "oncyber:game:menu", items: [] });
+    await fromGame({
+        type: "oncyber:game:menu",
+        items: [...first.slice(0, 4), row("hdr", "Save HDR frame")],
+    });
+    expect(mockDock.menu.items.map(({ id }) => id)).toEqual(["map", "view", "photo", "dance", "hdr"]);
+    expect(last("oncyber:game:menu-ready").ids).toEqual(["map", "view", "photo", "dance", "hdr"]);
+});
+
 test("More opens the page's credits without reserving a floating chip", async () => {
     jest.mocked(loadGameCredits).mockResolvedValueOnce(
         parseGameCredits("ace", {
