@@ -196,7 +196,11 @@ export class AgoraVoiceChatProvider extends TypedEmitter {
 
             // One transport for both channels (they share the WebRTCClient
             // singleton); started once on the first channel's init.
-            const transport = new ColyseusSignaling(room);
+            // Galleries keep the old voice for now: most visitors' pages
+            // don't report their microphone yet, so a plan would fill each
+            // listener's few places with silent neighbours and drop the
+            // speaker (26pov, 2026-12-19). Games and worlds use the plan.
+            const transport = new ColyseusSignaling(room, { plan: false });
             this.transport = transport;
             transport.onPlan((plan) => {
                 if (this.transport !== transport) return;

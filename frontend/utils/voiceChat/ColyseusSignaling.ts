@@ -47,7 +47,15 @@ export class ColyseusSignaling implements SignalingTransport {
 
     private _planListeners = new Set<(plan: VoicePlan) => void>();
 
-    constructor(private room: Room) {}
+    /**
+     * `plan: false` keeps the old voice (everyone in the room offered to
+     * everyone, the page gating its own microphone by distance) even on a
+     * room that plans voice.
+     */
+    constructor(
+        private room: Room,
+        private options: { plan?: boolean } = {}
+    ) {}
 
     get selfId() {
         return this.room.sessionId;
@@ -162,7 +170,8 @@ export class ColyseusSignaling implements SignalingTransport {
 
         try {
             // `plan: 1` asks for the voice plan; older rooms ignore it.
-            this.room.send("rtc-ready", { plan: 1 });
+            if (this.options.plan === false) this.room.send("rtc-ready");
+            else this.room.send("rtc-ready", { plan: 1 });
         } catch (err) {
             console.error("[ColyseusSignaling] rtc-ready failed", err);
         }
