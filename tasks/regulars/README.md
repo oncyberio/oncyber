@@ -64,3 +64,25 @@ a uniform, `prints.ktx2` names the dye that replaces the shirt's where it
 is not zero (rows 0 to 399 Entrance, 400 to 799 Lemonade, 800 to 1199
 Boats). The rules are the page's own; `export-kit.mjs` holds them in
 `tone` and `verify`.
+
+The last 64 rows of an avatar file's sheet are not fabric but a ramp: one
+band of four rows per dye, 96 texels wide, running from no shade at the
+left to 1.32 at the right (`shade = x * 1.32 / 95`). Each texel is
+`tone(dye, shade)` rounded. The kit's fabric sheet keeps the same rows, and
+code that colours from the kit computes the ramp there instead of reading
+it, so the two agree to the texel.
+
+## Drawing them together
+
+`frontend/features/regulars/` is that format in the app: the recipes and
+their dyes (`recipes.ts`, `dyes.ts`), the kit's table (`kit.ts`), one row
+per look on screen (`looks.ts`) and the material that folds away what a
+look does not wear and colours the rest (`material.ts`). Its tests rebuild
+every avatar file from the kit, vertex for vertex and texel for texel, so
+a kit and the files beside it cannot drift apart unnoticed.
+
+The lobby draws every Regular from the kit in one batch, whatever they
+wear ([docs/lobby-scale.md](../../docs/lobby-scale.md)). The avatar files
+stay: they are what every other reader loads, and what the lobby falls
+back to if the kit does not load. `/dev/regulars` shows each file beside
+the same Regular drawn from the kit.

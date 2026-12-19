@@ -1335,7 +1335,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             new Set(avatars.keys()),
                             budget,
                             DEFAULT_LOBBY_AVATAR_URL,
-                            new Set(admitted.map((item) => item.url))
+                            new Set(admitted.map((item) => item.url)),
+                            (url) => crowd.modelOf(url)
                         );
                         previousSource = rawSource;
                         lastAdmission = time;

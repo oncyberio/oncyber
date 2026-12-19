@@ -27,6 +27,18 @@ hysteresis; model slots retain their source while admitted users still need it.
 Near animations advance every frame, distant animations at 20 Hz. Labels update
 at 10 Hz and only while near. Departures cancel queued work and release sources.
 
+The Regulars (Summer, Haze, Orbit and the rest, the park's staff and Pip) are
+one source model between them. A kit holds every head, top, bottom, shoe and
+uniform on their one skeleton (`frontend/features/regulars/`; the format is in
+[tasks/regulars/README.md](../tasks/regulars/README.md)). A visitor's look is one
+row of a small texture: sixteen dyes and what is worn. The vertex stage folds
+away the parts a look does not wear, and the fragment stage colours the kit's
+shared grey fabric with the look's dyes. So any mix of Regulars is one avatar
+batch per page and one of the sixteen source models, and each is sized by its
+own look's height, as its avatar file is. The files stay where they are: when
+the kit does not load, or with `?regulars=files`, each Regular is drawn from
+its own file as any other avatar.
+
 These limits have visible tradeoffs: when model/mixer limits are exceeded, a
 shared default body keeps the visitor's name and portrait until a slot is free.
 If the device cannot batch even that body, remote native animation stays capped
@@ -149,6 +161,10 @@ NEXT_PUBLIC_LOBBY_REGIONS='[{"id":"local","httpUrl":"http://127.0.0.1:2568"}]'
   while rendering at most 256; that result must not be called 10,000 rendered avatars.
 - Native/modern WebGL/legacy WebGL comparisons remain explicit fixture controls.
   Production returns 404 for both development pages.
+- `/dev/regulars`: every Regular from its avatar file beside the same Regular from
+  the kit, and mixed crowds of 100 to 1,000 (`?show=crowd&count=500`), with the
+  batch and model counts. It makes no multiplayer connection, and like the other
+  development pages it is not found in production.
 
 Renderer measurements exclude loading and a three-second warmup; they sample 300
 settled frames and reset after pause/visibility changes. They are CPU submission

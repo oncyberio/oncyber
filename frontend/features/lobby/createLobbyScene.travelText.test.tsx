@@ -35,6 +35,7 @@ function backend() {
         }),
         createCrowd: () => ({
             create: jest.fn(),
+            modelOf: (url: string) => url,
             flush() {},
             dispose() {},
             stats: {},

@@ -39,6 +39,7 @@ function backend(overrides: Partial<LobbySceneBackend> = {}) {
         }),
         createCrowd: () => ({
             create: jest.fn(),
+            modelOf: (url: string) => url,
             flush() {},
             dispose() {},
             stats: {},
