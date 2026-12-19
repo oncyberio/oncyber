@@ -33,9 +33,10 @@ kit.update(seconds, camera); // every frame
 -   Both starters use `createPoseSender`. Call it each frame. It sends changed
     poses up to 20 times per second, action changes immediately and a quiet
     refresh once a second. The page coalesces repeats and resends on rejoin.
-    The room chooses the patch rate: up to 30 a second with a few
-    visitors, 5 in a crowd. The kit buffers strides for about one update
-    interval, from 60 ms in a fast room to 145 ms in a slow one, uses
+    The room chooses the patch rate: 30 a second up to twenty visitors,
+    then tapering (18 at 33, 10 at 60) to 5 in a crowd of 120. The kit
+    buffers strides for about one update interval, from 60 ms in a fast
+    room to 145 ms in a slow one, uses
     optional room timestamps and coasts up to 45 cm on a confirmed walk or
     run. Jumps, seats and emotes use reported positions.
     Use `peerFacing: "pose"` when walking sideways or backwards is intentional.
