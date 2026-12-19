@@ -112,13 +112,7 @@ const GAMES_BRANCHES = [
     "claude/loving-wozniak-rpwrgv",
     // The games-dev catch-up with main; remove when it merges.
     "claude/project-thread-e57q1r",
-    // Voice in crowded worlds; remove when the branch merges.
-    "claude/project-thread-ismatx",
 ];
-
-// Branches whose previews try multiplayer code before production has it,
-// on the preview arena in Paris (Fly app oncyber-arena-games).
-const ARENA_TRIAL_BRANCHES = ["claude/project-thread-ismatx"];
 
 // Branches whose previews use the Paris arena instead of the fallback.
 const ARENA_PREVIEW_BRANCHES = [
@@ -172,15 +166,8 @@ const nextConfig = {
         // falls back to the old arena VM in Iowa.
         NEXT_PUBLIC_ARENA_URL:
             process.env.NEXT_PUBLIC_ARENA_URL ||
-            (process.env.VERCEL_ENV !== "preview"
-                ? ""
-                : ARENA_TRIAL_BRANCHES.includes(
-                      process.env.VERCEL_GIT_COMMIT_REF
-                  )
-                ? "https://oncyber-arena-games.fly.dev"
-                : ARENA_PREVIEW_BRANCHES.includes(
-                      process.env.VERCEL_GIT_COMMIT_REF
-                  )
+            (process.env.VERCEL_ENV === "preview" &&
+            ARENA_PREVIEW_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
                 ? "https://oncyber-arena.fly.dev"
                 : ""),
         // Café Terrace leads the staff picks on previews; production
