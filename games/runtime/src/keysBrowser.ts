@@ -95,6 +95,9 @@ export interface PageKeys {
     dispose(): void;
 }
 
+/** How long after the lock goes a hidden tab still counts as taking it. */
+const RELOCK_GRACE_MS = 1000;
+
 const typing = (target: EventTarget | null) => {
     const el = target as HTMLElement | null;
     return (
@@ -119,8 +122,13 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
     const letGo = () => {
         for (const action of held.releaseAll()) options.action(action, 0);
     };
+    // The tab was hidden while the game held the lock: take it back when
+    // the visitor returns to this frame, without waiting for a click.
+    let relock = false;
+    let unlockedAt = -Infinity;
     const gate = new InputGate({
         paused(reason) {
+            relock = false;
             letGo();
             // The page needs the cursor for its menu or chat.
             if (doc.pointerLockElement) {
@@ -290,6 +298,7 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
     const lockChange = () => {
         // A request can briefly drop a previous lock before it succeeds.
         // Native unlock never changes pause, focus or navigation.
+        if (!doc.pointerLockElement) unlockedAt = Date.now();
         if (doc.pointerLockElement) {
             answered();
             // A control can take the cursor while a request is pending.
@@ -299,6 +308,7 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
     // Browsers only grant the lock on a gesture, so take it back on the
     // first click after input resumes.
     const pointerDown = () => {
+        relock = false;
         if (
             lockWanted &&
             !gate.paused &&
@@ -325,6 +335,33 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             /* not allowed right now; the next click asks again */
             answered();
         }
+    };
+    // Browsers drop the lock just before the tab hides, with no key event,
+    // so a lock held a moment ago counts. Escape never hides the tab.
+    const visibility = () => {
+        if (doc.hidden === true) {
+            relock =
+                !!lockWanted &&
+                !gate.paused &&
+                (!!doc.pointerLockElement ||
+                    Date.now() - unlockedAt < RELOCK_GRACE_MS);
+            return;
+        }
+        back();
+    };
+    // Chrome grants a request with no click when the frame gets focus back
+    // after the tab was shown again; one that is refused waits for a click.
+    const back = () => {
+        if (!relock || doc.hidden === true || doc.hasFocus?.() === false)
+            return;
+        relock = false;
+        if (
+            lockWanted &&
+            !gate.paused &&
+            !doc.pointerLockElement &&
+            lockWanted.isConnected !== false
+        )
+            request(lockWanted);
     };
     // The player's own buttons: the page keeps them, and draws the screen.
     const buttons = linkPadLayout({
@@ -387,6 +424,8 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         padFrame = win.requestAnimationFrame(watchPad);
     win.addEventListener("keydown", key);
     win.addEventListener("keyup", key);
+    win.addEventListener("focus", back);
+    doc.addEventListener("visibilitychange", visibility);
     win.addEventListener("blur", blur);
     win.addEventListener("message", message);
     win.addEventListener("pointerdown", pointerDown);
@@ -404,6 +443,7 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         },
         unlockPointer() {
             lockWanted = null;
+            relock = false;
             if (doc.pointerLockElement) {
                 doc.exitPointerLock?.();
             }
@@ -417,6 +457,8 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             win.cancelAnimationFrame?.(padFrame);
             win.removeEventListener("keydown", key);
             win.removeEventListener("keyup", key);
+            win.removeEventListener("focus", back);
+            doc.removeEventListener("visibilitychange", visibility);
             win.removeEventListener("blur", blur);
             win.removeEventListener("message", message);
             win.removeEventListener("pointerdown", pointerDown);

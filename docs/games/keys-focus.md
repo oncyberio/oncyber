@@ -132,7 +132,9 @@ the game leaves it free ([controllers.md](controllers.md#what-the-page-keeps)).
 
 4. Take the pointer lock with `keys.lockPointer(element)`. The binder gives
    the lock up when input pauses and takes it back on the visitor's next
-   click after it resumes. Escape releases capture and play continues.
+   click after it resumes. A lock the browser dropped because the visitor
+   went to another tab comes back when they return, without a click.
+   Escape releases capture and play continues.
    When entering a cursor-driven activity, call `keys.unlockPointer()`.
    This also cancels automatic recapture, even if the browser has already
    released the pointer. Use `keys.lockPointer(element)` on a fresh canvas
