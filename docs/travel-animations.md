@@ -98,7 +98,9 @@ game) plays the same departure where the visitor stands, without the lobby
 -   The camera never turns. The trip is watched from where the visitor's
     camera already was, behind their avatar. It moves only when it has to,
     straight back along its own line of sight: out of first person, or away
-    from a party until everyone fits, and it is in place on the clap.
+    from a party until everyone fits, and it is in place on the clap. First
+    person means within a metre of the avatar's body, feet to head: a camera
+    high overhead looking down sees the avatar and stays where it is.
 -   The clips and their timing are the lobby's (`sampleTravelDeparture`):
     settle, attack with its clap, crouch. The next world's arrival starts
     from that crouch, so its stand-up follows without a cut.

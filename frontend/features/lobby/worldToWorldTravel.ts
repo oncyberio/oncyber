@@ -164,9 +164,19 @@ export function worldTravelFraming(
     };
 }
 
-/** Closer than this along the ground, the camera cannot see the avatar
- * (first person, or pressed against a wall): it backs away. */
+/** Closer than this to the avatar's body, the camera cannot see it (first
+ * person, or pressed against a wall): it backs away. Measured to the body,
+ * feet to head, not along the ground: a camera high overhead looking down
+ * sees the avatar well, and stays where it is. */
 export const WORLD_TRAVEL_NEAR = 1;
+
+/** How far the camera is from the avatar's body: the upright line from its
+ * feet (the origin of a view) to the top of its head. */
+export function worldTravelCameraReach(camera: Point, bodyHeight = 1.8) {
+    const top = bodyHeight > 0.2 ? bodyHeight : 1.8;
+    const y = camera.y < 0 ? camera.y : camera.y > top ? camera.y - top : 0;
+    return Math.hypot(camera.x, y, camera.z);
+}
 
 type View = { cameraOffset: Point; cameraTargetOffset: Point };
 
@@ -203,8 +213,12 @@ export function sampleWorldTravelCamera(
         cameraOffset: { ...start.cameraOffset },
         cameraTargetOffset: { ...start.cameraTargetOffset },
     });
-    const startRadius = Math.hypot(start.cameraOffset.x, start.cameraOffset.z);
-    if (travellers <= 1 && startRadius >= WORLD_TRAVEL_NEAR) return copy();
+    // The framing looks at 1.05 m on a 1.8 m body, whatever its size.
+    const reach = worldTravelCameraReach(
+        start.cameraOffset,
+        (framing.focusHeight / 1.05) * 1.8
+    );
+    if (travellers <= 1 && reach >= WORLD_TRAVEL_NEAR) return copy();
     const t = clamp(mix);
     const heading = worldTravelHeading(start);
     const sin = Math.sin(heading),
