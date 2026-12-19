@@ -19,6 +19,11 @@ import {
 } from "@features/content-host/DockMorePanel";
 import NativeVisitorPanel from "@features/content-host/NativeVisitorPanel";
 import { goToExperience } from "@utils/experienceNavigation";
+import {
+    askTravelChoice,
+    asksTravelChoice,
+    clearTravelChoice,
+} from "@features/social/TravelChoice";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
 import type { GameRoomState } from "../room/gameRoom";
 import { moveMenuFocus } from "./gameControls";
@@ -171,24 +176,47 @@ export function useGameDockPanels({
         if (panel === which) close(which);
         else setPanel(which);
     };
-    const selectDestination = (destination: LobbyDestination) => {
-        setPanel(null);
-        const everyone = forEveryone && travelDestinationOf(destination);
-        if (everyone) {
-            if (!moderation?.travelAll(everyone)) return;
-            // The moderator goes along, once the room has the message.
-            setTimeout(
-                () =>
-                    goToExperience(destination.href, (href) =>
-                        router.push(href)
-                    ),
-                TRAVEL_ALL_LEAD_MS
-            );
-            return;
-        }
+    const travelEveryone = (
+        destination: LobbyDestination,
+        everyone: TravelDestination
+    ) => {
+        if (!moderation?.travelAll(everyone)) return;
+        // The moderator goes along, once the room has the message.
+        setTimeout(
+            () => goToExperience(destination.href, (href) => router.push(href)),
+            TRAVEL_ALL_LEAD_MS
+        );
+    };
+    const travelAlone = (destination: LobbyDestination) => {
         // In a party, the lobby takes the trip and asks the party along.
         if (requestLobbyPartyTravel(destination)) return;
         goToExperience(destination.href, (href) => router.push(href));
+    };
+    // A question left in the chat goes when this game does.
+    useEffect(() => clearTravelChoice, []);
+    const selectDestination = (destination: LobbyDestination) => {
+        setPanel(null);
+        clearTravelChoice();
+        const everyone = moderation ? travelDestinationOf(destination) : null;
+        if (forEveryone && everyone)
+            return travelEveryone(destination, everyone);
+        // A moderator with people here is asked in the chat first.
+        const others = users?.contacts.length ?? 0;
+        if (
+            asksTravelChoice({
+                moderator: !!moderation,
+                others,
+                destination: everyone,
+                forEveryone,
+            })
+        )
+            return askTravelChoice({
+                destination: everyone,
+                others,
+                onEveryone: () => travelEveryone(destination, everyone),
+                onAlone: () => travelAlone(destination),
+            });
+        travelAlone(destination);
     };
 
     // Everyone in the room as the People panel lists them, you first.
