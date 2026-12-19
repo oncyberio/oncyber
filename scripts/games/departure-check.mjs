@@ -16,6 +16,13 @@
 // hands over a view the lobby can't frame, shows a black or avatar-less
 // frame at any point, leaves its world or interface on screen, or draws the
 // avatar somewhere other than where the lobby will.
+//
+// Then the trip is called off, as the page does when it knows there will be
+// none (`departure-cancelled`): the last frame must not be where the visitor
+// ends up. The game has to say it took the frame back (`departure-resumed`),
+// show its world again, and stage a second departure when asked. And a game
+// whose scenario ends inside a scene is asked to end it first
+// (`scene-exit`), as the page's back arrow does.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -35,6 +42,15 @@ const MIN_LIT = 0.0015;
 const MAX_OUTSIDE = 0.01;
 /** Frames of slack when the check browser itself is slow. */
 const SLOW_FRAMES = 6;
+/** A game is given this long to take its last frame back when called off. */
+export const RESUME_WAIT_MS = 1500;
+/** What the page gives a scene to end after `scene-exit` (gameScene.ts). */
+export const SCENE_EXIT_WAIT_MS = 1500;
+/**
+ * Lit away from the avatar while playing: above this share the world or
+ * the interface is plainly on screen, and must be again after a resume.
+ */
+const MIN_WORLD = 2 * MAX_OUTSIDE;
 
 const finite = (n) => typeof n === "number" && Number.isFinite(n);
 const point = (p) =>
@@ -239,6 +255,80 @@ export function judgeDeparture({
     return { status: "passed", ...facts };
 }
 
+/** The time a step may take in a check browser that draws slowly. */
+const within = (ms, frameMs) =>
+    ms + SLOW_FRAMES * Math.max(0, frameMs - 1000 / 60);
+
+/**
+ * Judge a trip that was called off (rule 7): the game says it took its last
+ * frame back, shows more than the avatar again, and can still leave.
+ * `playing`, `staged` and `resumed` are frames read against the lobby's
+ * avatar box; `resumedMs` and `secondMs` are the game's answers, in the
+ * page's own time, or null when there was none.
+ */
+export function judgeCalledOff({
+    resumedMs,
+    playing,
+    staged,
+    resumed,
+    secondMs,
+    frameMs = 0,
+}) {
+    const fail = (code, error) => ({ status: "failed", code, error });
+    const pct = (n) => `${((n ?? 0) * 100).toFixed(1)} %`;
+    if (resumedMs == null || resumedMs > within(RESUME_WAIT_MS, frameMs))
+        return fail(
+            "DEPARTURE_DEAD_END",
+            resumedMs == null
+                ? "the trip was called off (`departure-cancelled`) and the game stayed on its last frame, the avatar alone on black: give `createDeparture` a `resume` that undoes the stage"
+                : `the game took ${Math.round(
+                      resumedMs
+                  )} ms to take its last frame back; a visitor is looking at a black screen meanwhile`
+        );
+    // Where the world or the interface was plainly lit while playing, a
+    // frame that still passes for "the avatar alone" is not a resume.
+    if (
+        (playing?.outside ?? 0) >= MIN_WORLD &&
+        !(resumed?.outside > Math.max(MAX_OUTSIDE, staged?.outside ?? 0))
+    )
+        return fail(
+            "DEPARTURE_DEAD_END",
+            `the game said \`departure-resumed\` and still shows its last frame: ${pct(
+                resumed?.outside
+            )} of the frame is lit away from the avatar (${pct(
+                playing.outside
+            )} while playing); light the world and show the interface again in \`resume\``
+        );
+    if (secondMs == null)
+        return fail(
+            "DEPARTURE_ONCE",
+            "after the trip was called off the game did not stage a second departure: a visitor sent back into the game could never leave it"
+        );
+    return { status: "passed" };
+}
+
+/**
+ * Judge the back arrow inside a scene (rule 8). `inside` is what the
+ * game's last `scene` message said when the stage began; `endedMs` is how
+ * long after `scene-exit` it said the visitor was out, or null.
+ */
+export function judgeSceneExit({ inside, label = "", endedMs, frameMs = 0 }) {
+    if (!inside) return { status: "skipped" };
+    const name = label ? `"${label}"` : "a scene";
+    if (endedMs == null || endedMs > within(SCENE_EXIT_WAIT_MS, frameMs))
+        return {
+            status: "failed",
+            code: "DEPARTURE_SCENE_NO_EXIT",
+            error:
+                endedMs == null
+                    ? `the visitor was in ${name} and \`scene-exit\` did not end it: the page's back arrow does nothing there. Give \`createScenes\` the scene's own exit, and call \`leave()\` when it ends`
+                    : `${name} took ${Math.round(
+                          endedMs
+                      )} ms to end after \`scene-exit\`; the page waits ${SCENE_EXIT_WAIT_MS} ms, then the next press leaves the game`,
+        };
+    return { status: "passed" };
+}
+
 /**
  * Judge a seam recorded from a running lobby: the game's last frames, then
  * the lobby's first, one animation frame apart, each `{ side, lit, box }`.
@@ -398,6 +488,105 @@ async function frameInterval(page) {
         .catch(() => 0);
 }
 
+/** Send the game a page message and note when, in the page's own time. */
+const send = (page, type, mark, data = {}) =>
+    page.evaluate(
+        ({ type, mark, data }) => {
+            window[mark] = performance.now();
+            document
+                .getElementById("game")
+                .contentWindow.postMessage({ type, ...data }, "*");
+        },
+        { type, mark, data }
+    );
+
+/**
+ * How long after `mark` the game's latest message of this kind came, once
+ * `accept` holds for it; null when none came in `ms`.
+ */
+async function answerSince(page, kind, mark, ms, accept = "any") {
+    const read = () =>
+        page.evaluate(
+            ({ kind, mark, accept }) => {
+                const message = window.__game?.[kind];
+                if (!message || message.at < window[mark]) return null;
+                if (accept === "outside" && message.data?.inside === true)
+                    return null;
+                return message.at - window[mark];
+            },
+            { kind, mark, accept }
+        );
+    const asked = Date.now();
+    let answer = await read();
+    while (answer == null && Date.now() - asked < ms) {
+        await page.waitForTimeout(100);
+        answer = await read();
+    }
+    return answer;
+}
+
+/**
+ * Rule 8: a visitor whose scenario ended inside a scene presses the page's
+ * back arrow first. The page sends `scene-exit`; the game ends the scene.
+ */
+async function leaveScene(page, prefix) {
+    const scene = await page.evaluate(() => {
+        const last = window.__game?.scene?.data;
+        return last?.inside === true
+            ? { label: String(last.label ?? "").slice(0, 40) }
+            : null;
+    });
+    if (!scene) return { inside: false };
+    await send(page, `${prefix}scene-exit`, "__sceneExitAt");
+    return {
+        inside: true,
+        label: scene.label,
+        endedMs: await answerSince(
+            page,
+            "scene",
+            "__sceneExitAt",
+            4000,
+            "outside"
+        ),
+    };
+}
+
+/**
+ * Rule 7: the trip is called off, as the page does when its route change
+ * was given up. The game takes its last frame back, and can leave again.
+ */
+async function callTripOff({ page, prefix, reader, projected, snap }) {
+    await send(page, `${prefix}departure-cancelled`, "__calledOffAt");
+    const resumedMs = await answerSince(
+        page,
+        "departure-resumed",
+        "__calledOffAt",
+        4000
+    );
+    if (resumedMs == null) return { resumedMs, resumed: null, secondMs: null };
+    // A world may fade back in: of a few frames, the most lit one counts.
+    let resumed = null,
+        png = null;
+    for (let i = 0; i < 4; i++) {
+        const shot = await snap("resumed");
+        const read = await reader.read(shot, projected);
+        if (!resumed || read.outside > resumed.outside) {
+            resumed = read;
+            png = shot;
+        }
+        if (read.outside >= MIN_WORLD) break;
+        await page.waitForTimeout(300);
+    }
+    await send(page, `${prefix}departure`, "__secondAt", { reason: "self" });
+    const secondMs = await answerSince(
+        page,
+        "departure-ready",
+        "__secondAt",
+        6000
+    );
+    return { resumedMs, resumed, png, secondMs };
+}
+
 /**
  * Run the stage on a check page whose game has booted. The check page keeps
  * the game's messages by kind in `window.__game` (see games.mjs).
@@ -424,8 +613,9 @@ export async function checkDeparture({
         return png;
     };
     try {
-        await snap("playing");
         const frameMs = await frameInterval(page);
+        const scene = await leaveScene(page, prefix);
+        const playingPng = await snap("playing");
         await page.evaluate((type) => {
             window.__departureAt = performance.now();
             document
@@ -467,6 +657,29 @@ export async function checkDeparture({
             aspect,
             frameMs,
         });
+        const sceneVerdict = judgeSceneExit({ ...scene, frameMs });
+        if (verdict.status === "passed" && sceneVerdict.status === "failed")
+            verdict = { ...verdict, ...sceneVerdict };
+        // The trip is called off: the last frame is not where anyone stays.
+        let calledOff = null;
+        if (verdict.status === "passed") {
+            const { png, ...off } = await callTripOff({
+                page,
+                prefix,
+                reader,
+                projected,
+                snap,
+            });
+            if (png)
+                writeFileSync(join(shots, "departure-resumed-frame.png"), png);
+            calledOff = {
+                ...off,
+                playing: await reader.read(playingPng, projected),
+                staged: held,
+            };
+            const judged = judgeCalledOff({ ...calledOff, frameMs });
+            if (judged.status === "failed") verdict = { ...verdict, ...judged };
+        }
         let seam = null;
         if (lobbyUrl && verdict.status === "passed") {
             // The same exit for real: lobby, game, and back.
@@ -532,6 +745,27 @@ export async function checkDeparture({
                 gameAvatar: verdict.gameAvatar ?? null,
                 lobbyAvatar: verdict.lobbyAvatar ?? null,
                 frames,
+                ...(scene.inside
+                    ? {
+                          scene: {
+                              label: scene.label,
+                              endedMs: scene.endedMs,
+                          },
+                      }
+                    : {}),
+                ...(calledOff
+                    ? {
+                          calledOff: {
+                              resumedMs: calledOff.resumedMs,
+                              secondMs: calledOff.secondMs,
+                              litAwayFromAvatar: {
+                                  playing: calledOff.playing.outside,
+                                  staged: calledOff.staged.outside,
+                                  resumed: calledOff.resumed?.outside ?? null,
+                              },
+                          },
+                      }
+                    : {}),
                 ...(seam ? { seam } : {}),
             }),
         };

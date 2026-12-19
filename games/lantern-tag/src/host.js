@@ -152,6 +152,12 @@ const departure = createDeparture({
         if (!bridge.stageDeparture) throw new Error("NOT_READY");
         return bridge.stageDeparture(reason);
     },
+    // The trip did not happen (the page called it off, or nobody took the
+    // game away): the last frame is undone and the visitor plays on.
+    resume() {
+        departing = false;
+        bridge.resumeDeparture?.();
+    },
 });
 let pausing = null;
 let departing = false;
@@ -161,6 +167,7 @@ page.on("departure", (reason) => {
     for (const held of PAUSE_REASONS) pausing?.release(held);
     departure.receive("departure", { reason });
 });
+page.on("departure-cancelled", () => departure.receive("departure-cancelled"));
 const loading = createLoading({ post: (kind, data) => page.post(kind, data) });
 // One result per finished round.
 const results = createResults((result) => page.post("result", { result }));
@@ -498,6 +505,7 @@ async function start() {
         stopPausing();
         stopRedraw();
         stopHud();
+        departure.stop();
         safeArea.dispose();
         keys.dispose();
         controls.dispose();

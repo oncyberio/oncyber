@@ -557,6 +557,22 @@ export default function createGame(context) {
         });
     }
 
+    /**
+     * The trip did not happen (docs/games/departure.md, rule 7): the world
+     * lit and the interface back, the visitor standing where the last frame
+     * left them, in the arrival state and free to walk. The next exit
+     * stages afresh, so an avatar chosen meanwhile is the one it shows.
+     */
+    function resumeDeparture() {
+        if (!leaving.active) return;
+        leaving.active = false;
+        leaving.t = 0;
+        leaving.done = null;
+        leaving.marked = false;
+        document.body.classList.remove("leaving");
+        render();
+    }
+
     function update(seconds) {
         state.clock += seconds;
         resize();
@@ -802,6 +818,7 @@ export default function createGame(context) {
     bridge.wear = (ref) => kit?.wear(ref);
     bridge.entered = () => kit?.arrival.enter();
     bridge.stageDeparture = stageDeparture;
+    bridge.resumeDeparture = resumeDeparture;
     bridge.redraw = () => {
         if (!booted) return;
         resize();
@@ -924,6 +941,7 @@ export default function createGame(context) {
             "peers",
             "entered",
             "stageDeparture",
+            "resumeDeparture",
             "redraw",
             "versus",
             "soloMatch",

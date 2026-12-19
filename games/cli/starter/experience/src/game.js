@@ -294,6 +294,20 @@ export default function createGame(context) {
             render();
         });
     }
+    /**
+     * The trip did not happen (rule 7 of leaving): the world lit and the
+     * interface back, the visitor standing where the last frame left them,
+     * free to walk. The next exit stages afresh.
+     */
+    function resumeDeparture() {
+        if (!leaving.active) return;
+        leaving.active = false;
+        leaving.t = 0;
+        leaving.done = null;
+        leaving.marked = false;
+        document.body.classList.remove("leaving");
+        render();
+    }
 
     function update(seconds) {
         state.clock += seconds;
@@ -466,6 +480,7 @@ export default function createGame(context) {
     bridge.menuReady = updateMenu;
     bridge.entered = () => kit?.arrival.enter();
     bridge.stageDeparture = stageDeparture;
+    bridge.resumeDeparture = resumeDeparture;
     bridge.redraw = () => {
         if (!booted) return;
         resize();
@@ -580,6 +595,7 @@ export default function createGame(context) {
             "wear",
             "entered",
             "stageDeparture",
+            "resumeDeparture",
             "redraw",
             "versus",
             "soloMatch",

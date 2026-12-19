@@ -92,9 +92,9 @@ lobbyButton.onclick = () => departure.leave();
 The runtime turns the shot into a view relative to the avatar's feet (the
 same shape as the `arrival` view), refuses one the lobby can't frame (camera
 inside the avatar, avatar off screen or behind the camera), waits two drawn
-frames and answers. The starter is the worked example: `departureShot` and
-the leaving section of `games/lantern-tag/src/game.js`, and
-`createDeparture` in `games/lantern-tag/src/host.js`. Ace fades in three
+frames and answers. The starter is the worked example: `departureShot`,
+`stageDeparture` and `resumeDeparture` in `games/lantern-tag/src/game.js`,
+and `createDeparture` in `games/lantern-tag/src/host.js`. Ace fades in three
 steps (the scene, a black veil, then the avatar alone on its own layer)
 and stages its last frame on the avatar kit's
 arrival state (`kit.arrival`, the arrival framing, `kit.pose`), the same
@@ -120,7 +120,8 @@ one:
     `departure-resumed`, on which the page shows its controls again and a
     later exit starts afresh.
 
-A game without `resume` holds its last frame as before.
+A game without `resume` holds its last frame as before, and fails the
+check (`DEPARTURE_DEAD_END`).
 
 ## Inside a scene
 
@@ -187,17 +188,20 @@ A game that declares `"departure": "matched"` in `game.json` gets a
 `departure` stage in `pnpm games:check` (`scripts/games/departure-check.mjs`).
 It plays the page's part and fails when:
 
-| Code                      | What happened                                                     |
-| ------------------------- | ----------------------------------------------------------------- |
-| `DEPARTURE_NO_ANSWER`     | No `departure-ready`.                                             |
-| `DEPARTURE_SLOW`          | The answer took longer than the page waits.                       |
-| `DEPARTURE_NO_VIEW`       | No view, or one the lobby can't frame.                            |
-| `DEPARTURE_BLACK_FRAME`   | A black, avatar-less frame at any point while leaving.            |
-| `DEPARTURE_NO_AVATAR`     | The last frame shows no avatar.                                   |
-| `DEPARTURE_WORLD_VISIBLE` | World or interface still lit in the last frame.                   |
-| `DEPARTURE_MISMATCH`      | The avatar is not where, or not the size, the lobby will draw it. |
-| `DEPARTURE_NOT_HELD`      | The frame changed after the game answered.                        |
-| `DEPARTURE_NO_SEAM`       | With `--lobby`: the trip through the running lobby failed.        |
+| Code                      | What happened                                                      |
+| ------------------------- | ------------------------------------------------------------------ |
+| `DEPARTURE_NO_ANSWER`     | No `departure-ready`.                                              |
+| `DEPARTURE_SLOW`          | The answer took longer than the page waits.                        |
+| `DEPARTURE_NO_VIEW`       | No view, or one the lobby can't frame.                             |
+| `DEPARTURE_BLACK_FRAME`   | A black, avatar-less frame at any point while leaving.             |
+| `DEPARTURE_NO_AVATAR`     | The last frame shows no avatar.                                    |
+| `DEPARTURE_WORLD_VISIBLE` | World or interface still lit in the last frame.                    |
+| `DEPARTURE_MISMATCH`      | The avatar is not where, or not the size, the lobby will draw it.  |
+| `DEPARTURE_NOT_HELD`      | The frame changed after the game answered.                         |
+| `DEPARTURE_DEAD_END`      | The trip was called off and the game stayed on its last frame.     |
+| `DEPARTURE_ONCE`          | Sent back into the game, it did not stage a second departure.      |
+| `DEPARTURE_SCENE_NO_EXIT` | The scenario ended inside a scene and `scene-exit` did not end it. |
+| `DEPARTURE_NO_SEAM`       | With `--lobby`: the trip through the running lobby failed.         |
 
 It measures the avatar in the last game frame (the lit pixels) and compares
 its centre, feet, head and height with the lobby's first frame. By default
@@ -217,14 +221,27 @@ and the last and first must agree. Frames are written to
 
 Tolerances: 4 % of the frame for position (6 % for the head), 15 % for size.
 
+Once the last frame has passed, the check calls the trip off, as the page
+does (`departure-cancelled`). The game has 1.5 s to say
+`departure-resumed`; the frame after that must show more than the avatar
+again (it is kept as `departure-resumed-frame.png`), and a second
+`departure` must be answered, so a visitor sent back into the game can
+still leave it. A game that is as dark while playing as its last frame is
+taken at its word.
+
+A scene is checked when the scenario ends inside one: the check then
+sends `scene-exit` before anything else, as the back arrow would, and the
+game has 1.5 s to say the visitor is out. To have a scene checked, end
+`scenario.json` in it.
+
 ## Not built yet
 
--   The check does not call a trip off yet, and does not walk into a scene:
-    `resume` and `createScenes` are held by their unit tests
-    (`games/runtime/test/departure.test.mjs`, `scene.test.mjs`) and the
-    page's (`gameDeparture.test.ts`, `useGameDeparture.test.tsx`,
-    `gameScene.test.ts`), not by `pnpm games:check`. The starter has no
-    `resume` and no scene yet.
+-   The check does not walk into a scene by itself: it presses back only in
+    the scene a scenario ends in, and a game with several scenes has one
+    scenario. The starter has no scene.
+-   The check does not wait the 12 s a game holds its last frame before it
+    comes back by itself; the runtime's tests hold that timer
+    (`games/runtime/test/departure.test.mjs`).
 -   Bloom Garden still leaves with a cut: it needs the fade in its WebGPU
     post-processing chain and a stage in its game module.
 -   The idle pose is not matched across the seam, only position and size.
