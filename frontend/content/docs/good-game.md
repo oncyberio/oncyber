@@ -155,11 +155,15 @@ For a nearby character (`docs/games/voice-chat.md#talking-with-a-character`), us
 pointer sizes. The label stays still when the visitor hovers or taps.
 Hide it while the character's reply bubble is visible.
 
-What a visitor writes in the chat stands over their avatar, as in the lobby.
-A game with name tags reports them with `connectSpeech` from
-`@oncyber/game-runtime/speech` and hides the tag of whoever is speaking; the
-page draws the line and never hands the game the text
-(chat lines over avatars (`docs/games/voice-chat.md#chat-lines-over-avatars`)).
+What a visitor writes in the chat stands over their avatar, as in the lobby,
+their own line over their own body too. Give the avatar kit `speech`
+(`connectSpeech` from `@oncyber/game-runtime/speech`) and `selfId`
+(`page.selfId`): it says where each speaker's name tag is and hides the tag
+meanwhile. A game with name tags of its own reports them with the same
+helper. The page draws the line and never hands the game the text
+(chat lines over avatars (`docs/games/voice-chat.md#chat-lines-over-avatars`)). The
+avatar check says both visitors have a line on screen and fails without a
+place for each (`AVATAR_SPEECH`).
 
 Use the host pixel ratio once. Avoid a second adaptive downscaler.
 If a large static shadow map makes the player's shadow blocky, use a

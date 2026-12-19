@@ -418,6 +418,10 @@ export default function createGame(context) {
             height: HEIGHT,
             heading: Math.PI,
             standIn: false,
+            // Chat lines over avatars: the kit says where each speaker's
+            // name tag is and the page draws the line there (host.js).
+            speech: bridge.speech,
+            selfId: () => bridge.self?.(),
             signal,
         });
         player.add(kit.self.root, figure.root);
@@ -485,6 +489,8 @@ export default function createGame(context) {
         if (!booted) return;
         resize();
         placeCamera();
+        // A paused game is redrawn when someone writes: say where they are.
+        kit.placeSpeech(camera);
         render();
     };
     bridge.versus = () => false;

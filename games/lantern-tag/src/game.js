@@ -50,8 +50,8 @@ import { LAMP_HEIGHT, createBearer, createWorld } from "./world.js";
 /**
  * What the host and the game hand each other outside the lifecycle, as Ace
  * does: the host sets `link` (the party link), `pose` (send the visitor's
- * pose to the room) and `config` before the game is made; the game sets
- * the rest. Kept for the frame (`kept`), so a live draft of this file
+ * pose to the room), `speech` and `self` (chat lines over avatars) and
+ * `config` before the game is made; the game sets the rest. Kept for the frame (`kept`), so a live draft of this file
  * (`oncyber live`, docs/games/live.md) talks to the same host.
  */
 export const bridge = kept("bridge", () => ({
@@ -732,6 +732,10 @@ export default function createGame(context) {
             heading: Math.PI,
             // A visitor with no avatar is the cloaked bearer, not the kit's stand-in.
             standIn: false,
+            // Chat lines over avatars: the kit says where each speaker's
+            // name tag is and the page draws the line there (host.js).
+            speech: bridge.speech,
+            selfId: () => bridge.self?.(),
             signal,
         });
         player.add(kit.self.root, bearer.root);
@@ -823,6 +827,8 @@ export default function createGame(context) {
         if (!booted) return;
         resize();
         placeCamera();
+        // A paused game is redrawn when someone writes: say where they are.
+        kit.placeSpeech(camera);
         render();
     };
     bridge.versus = () => match.versus;

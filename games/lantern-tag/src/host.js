@@ -38,6 +38,7 @@ import {
     hudRects,
     watchSafeArea,
 } from "@oncyber/game-runtime/safe-area";
+import { connectSpeech } from "@oncyber/game-runtime/speech";
 import { connectVoice } from "@oncyber/game-runtime/voice";
 import { connectAvatar } from "@oncyber/game-runtime/avatar";
 import { connectMotion } from "@oncyber/game-runtime/motion";
@@ -93,6 +94,10 @@ const stopHud = answerHudRequests(() => ({ hud: hud() }), {
 });
 // Who is talking comes from the page; the game builds no chat or voice.
 const voice = connectVoice(GAME_MESSAGE_PREFIX.slice(0, -1));
+// What a visitor writes stands over their avatar, as in the lobby
+// (docs/games/voice-chat.md): the page says whose line is on screen, never
+// what it says, and the avatar kit answers where their name tags are.
+const speech = connectSpeech({ redraw: () => bridge.redraw?.() });
 // The one sound output, before hello. Lowered while someone else talks.
 const sound = connectGameAudio();
 voice.onTalking((ids, self) => sound.setTalking(ids.length > (self ? 1 : 0)));
@@ -278,6 +283,9 @@ async function start() {
     const seconds = Number(params.get("round"));
     bridge.link = link;
     bridge.pose = (pose) => page.pose(pose);
+    bridge.speech = speech;
+    // The visitor's own room id, once the room is joined.
+    bridge.self = () => page.selfId;
     bridge.config = {
         embedded: page.embedded,
         check,
@@ -511,6 +519,7 @@ async function start() {
         controls.dispose();
         live.abort();
         voice.dispose();
+        speech.dispose();
         link.dispose();
         sound.dispose();
         page.dispose();

@@ -1,9 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { createNameTag, createCharacterTag } from "../src/index.ts";
+import {
+    createAvatarKit,
+    createNameTag,
+    createCharacterTag,
+} from "../src/index.ts";
 import {
     fitLetters,
+    speechScale,
     KIND_CHIP,
     KIND_KEY,
     KIND_PHOTO,
@@ -168,4 +173,67 @@ test("separate atlas glyphs use full letter advances for Lotte", () => {
     );
     assert.ok(text.positions[3] - text.positions[2] > 0.4);
     assert.ok(text.positions[4] - text.positions[3] > 0.4);
+});
+
+test("a speaker's tag leaves the batch, and the page is told the place the batch drew it at", (t) => {
+    browser(t);
+    let clock = 10;
+    const said = new Set();
+    const sent = [];
+    const kit = createAvatarKit({
+        services: { identity: {} },
+        onError() {},
+        now: () => clock,
+        viewport: () => ({ width: 800, height: 400 }),
+        // The page's part: `connectSpeech()` of the runtime.
+        speech: {
+            speaking: (id) => said.has(id),
+            get any() {
+                return said.size > 0;
+            },
+            place: (points) => sent.push([...points]),
+        },
+    });
+    const world = new THREE.Scene();
+    world.add(kit.group);
+    kit.setPeers([
+        { id: "ada", name: "Ada", x: 0.6, y: -1.6, z: -4 },
+        { id: "ben", name: "Ben", x: -0.8, y: -1.6, z: -5 },
+    ]);
+    const frame = () => {
+        clock += 1 / 30;
+        kit.update(1 / 30, camera);
+        return project(world);
+    };
+    frame();
+    const mesh = frame();
+    const { anchor } = mesh.geometry.attributes;
+    assert.equal(instances(mesh, KIND_CHIP).length, 2);
+    const chip = instances(mesh, KIND_CHIP).find((i) => anchor.getX(i) > 0);
+    const drawn = {
+        x: (anchor.getX(chip) + 1) / 2,
+        y: (1 - anchor.getY(chip)) / 2,
+        scale: speechScale(anchor.getW(chip)),
+    };
+
+    said.add("ada");
+    frame();
+    const [at] = sent.at(-1);
+    assert.equal(sent.at(-1).length, 1);
+    assert.equal(at.id, "ada");
+    for (const key of ["x", "y", "scale"])
+        assert.ok(
+            Math.abs(at[key] - drawn[key]) < 1e-4 * Math.max(1, drawn[key]),
+            `${key}: told ${at[key]}, drawn at ${drawn[key]}`
+        );
+    // Ada's tag is the page's now; Ben keeps his.
+    const chips = instances(mesh, KIND_CHIP);
+    assert.equal(chips.length, 1);
+    assert.ok(anchor.getX(chips[0]) < 0);
+
+    said.clear();
+    frame();
+    assert.deepEqual(sent.at(-1), []);
+    assert.equal(instances(mesh, KIND_CHIP).length, 2);
+    kit.dispose();
 });

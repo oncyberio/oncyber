@@ -25,6 +25,7 @@ import {
     motionProblems,
     othersProblems,
     readAvatarRule,
+    speechProblems,
     NO_AVATARS,
 } from "../src/facts.js";
 import {
@@ -225,6 +226,8 @@ test("game.json rule: avatars and the arrival pose unless the game says why not"
         change: false,
         motion: "lobby",
         motionWhy: "",
+        speech: "lines",
+        speechWhy: "",
         problems: [],
     });
     // A game that lets the visitor change avatar says so.
@@ -310,6 +313,61 @@ test("an Oncyber avatar moves with the lobby's clips, from the page", () => {
         readAvatarRule({ avatars: { motion: "mine" } }).problems[0],
         /"lobby" or "own"/
     );
+});
+
+test("chat lines stand over avatars unless the game says why not", () => {
+    assert.equal(readAvatarRule({}).speech, "lines");
+    const none = readAvatarRule({
+        avatars: {
+            speech: "none",
+            speechWhy: "Everyone is a paper boat here; nobody has a head.",
+        },
+    });
+    assert.equal(none.speech, "none");
+    assert.match(none.speechWhy, /paper boat/);
+    assert.deepEqual(none.problems, []);
+    assert.match(
+        readAvatarRule({ avatars: { speech: "none" } }).problems[0],
+        /speechWhy/
+    );
+    assert.match(
+        readAvatarRule({ avatars: { speech: "bubbles" } }).problems[0],
+        /"lines" or "none"/
+    );
+
+    const other = [{ id: "p2", who: "other" }];
+    const both = [...other, { id: "me", who: "self" }];
+    const at = (id, x = 0.6, y = 0.3, scale = 120) => ({ id, x, y, scale });
+    assert.deepEqual(speechProblems([at("p2")], other), []);
+    assert.deepEqual(speechProblems([at("me"), at("p2")], both), []);
+    // A place for someone the page did not ask about is the page's to drop.
+    assert.deepEqual(speechProblems([at("p2"), at("p9")], other), []);
+    // Just past an edge the page still draws part of the line.
+    assert.deepEqual(speechProblems([at("p2", 1.2, -0.2)], other), []);
+
+    // The game never answered: it does not listen for `speech` at all.
+    for (const silent of [null, undefined, "no"]) {
+        const [problem, ...rest] = speechProblems(silent, both);
+        assert.match(problem, /never said where their name tags are/);
+        assert.match(problem, /connectSpeech/);
+        assert.equal(rest.length, 0);
+    }
+    // It answered, with nobody: the tags are not reported.
+    assert.match(speechProblems([], other)[0], /other player's chat line/);
+    // The other player has a place, the visitor's own body has none.
+    const [mine] = speechProblems([at("p2")], both);
+    assert.match(mine, /visitor's own chat line/);
+    assert.match(mine, /selfId/);
+    // A place the page cannot draw at is no place.
+    for (const bad of [
+        at("p2", 3, 0.3),
+        at("p2", 0.5, -1),
+        at("p2", 0.5, 0.5, 0),
+        at("p2", NaN, 0.5),
+        { id: "p2" },
+    ])
+        assert.match(speechProblems([bad], other)[0], /not in the frame/);
+    assert.match(speechProblems([null, 4], other)[0], /other player/);
 });
 
 test("a changed avatar: the game wears it in place", () => {

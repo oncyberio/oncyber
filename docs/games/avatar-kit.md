@@ -168,6 +168,12 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
    It has no account to read a visitor's avatars from or to save a choice
    to. To let the visitor change avatar, ask the page for its picker and
    wear what comes back ("Changing avatar" below).
+4. **What someone writes in the chat stands over their avatar,** as in the
+   lobby, the visitor's own line over their own body too. The page draws
+   the line and never hands the game the text; the game says where the
+   speakers' name tags are. With the kit that is one option (`speech`,
+   below); the protocol is in
+   [voice-chat.md](voice-chat.md#chat-lines-over-avatars).
 
 `game.json` (both lines are the default; write them anyway):
 
@@ -186,6 +192,10 @@ instead of testing it:
     "arrivalWhy": "The board is seen from above, with no body to stand up."
 }
 ```
+
+A game that draws avatars and still has nowhere for a chat line to stand
+says so the same way: `"speech": "none"` with `"speechWhy"`. A game that
+does not draw other people as avatars is not asked.
 
 ## Use the kit
 
@@ -208,6 +218,10 @@ const kit = createAvatarKit({
     motion: async () => createMotion(), // stand-ins where a page hands none
     load: (bytes) => loadVRM(bytes, { ktx2 }),
     height: 1.75,
+    // Chat lines over avatars: connectSpeech() of @oncyber/game-runtime/speech,
+    // and the visitor's own room id for their own line
+    speech,
+    selfId: () => page.selfId,
 });
 scene.add(kit.self.root, kit.group); // the visitor, and everyone else
 await kit.loadSelf();
@@ -223,7 +237,7 @@ page.on("revealed", () => kit.arrival.enter()); // the page's `entered`: stand u
 
 const sendPose = createPoseSender((pose) => page.pose(pose));
 
-// Every frame after movement, before rendering
+// Every frame after movement and after the camera is placed, before rendering
 function updateAvatar(seconds, position, heading, motion) {
     if (motion.emote) kit.emote(motion.emote);
     else kit.self.motion = motion; // e.g. { speed }, { air: true } or { wave: true }
@@ -262,6 +276,22 @@ What it does:
     The animation follows speech activity and holds across short pauses.
     For a local tag, call `tag.setTalking(voice.selfTalking)` and then
     `tag.update(seconds)` once per frame. The kit updates peer tags.
+-   **Chat lines over avatars.** Give the kit `speech`, the runtime's
+    `connectSpeech({ redraw })`, and `selfId`, the visitor's room id
+    (`page.selfId`). While the page shows what someone wrote, `update()`
+    tells it where that person's name tag is drawn, at the tag's own size,
+    and leaves the tag out; the page draws the line there and the tag comes
+    back when the line goes. The visitor's own line stands over their own
+    body while it is drawn (not in first person, where the body is hidden
+    or out of the scene). The tag's own `visible` stays the game's: a tag
+    the game hides gets no line. A wall between the camera and a speaker
+    is the game's to know: pass `tagHidden(point, id)` and answer true
+    when scenery is in the way, or the line shows through it. A paused
+    game that redraws calls `kit.placeSpeech(camera)` before it renders,
+    as the starter's `redraw` does. With `nameTagMode: "custom"`, leave
+    out the tag of a player whose `said` is true, and a tag of your own
+    over the visitor while `kit.selfSaid`. A canvas that does not fill the
+    frame gives its size with `viewport`.
 -   **Shared 3D labels.** In a browser, the default Three.js WebGL renderer
     draws visible player and character tags together in one instanced draw
     per scene. Attach each `tag.object` to its rig and call `tag.dispose()`
@@ -410,6 +440,7 @@ gets the lobby's view and the party in `enter`), and asks the game for
 | with a second player | `avatarOthersDrawn >= 1` and `avatarOthersVrm >= 1`                                                                                  |
 | once it has loaded   | a visitor drawn as their avatar (`avatarSelf: "vrm"`) has `avatarMotion: "page"`: the lobby's clips, from the page (`AVATAR_MOTION`) |
 | after `avatar`       | with `"change": true`: `avatarSelfChanges` went up and `avatarSelf` is `vrm` (`AVATAR_CHANGE`)                                       |
+| after `speech`       | `speech-at` gives a place in the frame for the second player, and for the visitor while `avatarSelfInFrame` (`AVATAR_SPEECH`)        |
 
 "Drawn" means the renderer submitted the body's meshes in the last frame,
 not that an object exists. To answer the question, call
@@ -417,8 +448,17 @@ not that an object exists. To answer the question, call
 answers when the page was opened with `?check`). Findings are `AVATAR_*`
 in `check.json`; the frames are saved in `.check/` in the game's folder
 (`games/<id>/.check/` in this repository): `avatar-arrival.png`,
-`avatar-party.png` and `avatar-changed.png`. The check's page also answers a game's
+`avatar-party.png`, `avatar-speech.png` and `avatar-changed.png`. The check's page also answers a game's
 `avatar-picker` with a test avatar, as a visitor who chooses at once.
+
+For the chat lines the check's page says both visitors have a line on
+screen (`speech` with both room ids, again every second, as the site's
+page does) and waits five seconds for the places. Then it says the lines
+went (`speech` with no ids) and waits three seconds for the empty list
+that gives the name tags back. It marks each place it is given in
+`avatar-speech.png`, where the site's page would draw the line: look at it
+once, the marks should stand where the name tags stood in
+`avatar-party.png`. The check cannot see a wrong place, only a missing one.
 
 If the headless browser loses its graphics device the stage fails with
 `AVATAR_GPU_LOST`: run with `PW_CHANNEL=chrome`, or
