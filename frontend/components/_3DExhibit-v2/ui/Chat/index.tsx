@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import LobbyChat, { ConversationSocial } from "@features/lobby/LobbyChat";
 import { NativeChatBox as Container } from "./NativeChatBox";
 import SpaceVoiceRequests from "@features/content-host/SpaceVoiceRequests";
+import TravelChoiceNotice from "@features/social/TravelChoice";
 import { useMultiplayer } from "../../context/MultiplayerProvider";
 import { CHAT_TYPES } from "../../context/hooks/useChat";
 import { useWorld } from "../../hooks/useWorld";
@@ -163,6 +164,7 @@ export default function Chat({
                 hidden={hidden}
                 notices={
                     <>
+                        <TravelChoiceNotice />
                         <SpaceVoiceRequests />
                         {Notice && (
                             <div className="native-chat-notice" role="status">

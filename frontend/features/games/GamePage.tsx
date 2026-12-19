@@ -8,6 +8,7 @@ import {
 import { UserContext } from "@components/context/UserContext";
 import { useRouter } from "next/router";
 import { goToExperience } from "@utils/experienceNavigation";
+import TravelChoiceNotice from "@features/social/TravelChoice";
 import TravelAllNotice, {
     useTravelAll,
 } from "@features/social/TravelAllNotice";
@@ -1124,7 +1125,12 @@ export default function GamePage({
                   spaceLabel: party ? "party" : "game",
                   maxMessageLength: CHAT_TEXT_MAX,
                   // The game already shows voice activity on avatar badges.
-                  notices: staff.notice,
+                  notices: (
+                      <>
+                          <TravelChoiceNotice />
+                          {staff.notice}
+                      </>
+                  ),
                   inputRef: chatInput,
                   inputAttributes: { [GAME_CHAT_ATTRIBUTE]: "" },
                   returnFocusRef: frame,
