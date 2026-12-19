@@ -620,7 +620,9 @@ const Shell = styled.div`
         top: 24px;
         left: 24px;
         display: flex;
-        align-items: center;
+        /* The chip grows downwards when it has more to say (offline, with
+           its reason and the way back); the back button stays where it is. */
+        align-items: flex-start;
         gap: 12px;
         max-width: calc(50% - 110px);
         pointer-events: auto;
@@ -629,8 +631,20 @@ const Shell = styled.div`
         ${experienceControl}
     }
     .experience-title {
+        /* The place's name and the count sit on a plain chip in the back
+           button's own material, as tall as that button: readable over a
+           bright world with no shadow behind the letters (Rayan,
+           2026-12-19: the shadow made them hard to read). */
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        box-sizing: border-box;
         min-width: 0;
-        text-shadow: ${lobbyTokens.header.textShadow};
+        min-height: ${lobbyTokens.control.size}px;
+        padding: 0 12px;
+        border: 1px solid ${lobbyTokens.control.border};
+        border-radius: ${lobbyTokens.control.radius}px;
+        background: ${lobbyTokens.control.background};
         font-size: 14px;
         font-weight: 400;
         /* Even line boxes stay on whole pixels beside the 40/44px controls. */
@@ -689,7 +703,8 @@ const Shell = styled.div`
     }
     .experience-title small {
         display: block;
-        margin-top: 4px;
+        /* Two lines and the chip's edge make the button's 40px. */
+        margin-top: 2px;
         color: #969aa3;
         font-size: 11px;
         line-height: 16px;
@@ -699,9 +714,16 @@ const Shell = styled.div`
     .experience-title .presence-reason {
         line-height: 16px;
     }
-    /* Lighter than elsewhere: this line sits straight on the world. */
+    /* Lighter than elsewhere, and as close under the name as the status
+       line, so the chip stays the button's height. */
     .experience-title .presence-status {
+        margin-top: 2px;
         color: ${lobbyTokens.color.tooltipInk};
+    }
+    /* More than two lines no longer fills the chip edge to edge. */
+    .experience-title:has(.presence-reason, .presence-action) {
+        padding-top: 6px;
+        padding-bottom: 8px;
     }
     .experience-dock {
         position: absolute;
@@ -839,10 +861,12 @@ const Shell = styled.div`
             top: 22px;
             left: ${phoneHeaderLeft};
             /* Stop short of the centred logo (about 40px wide). */
-            max-width: calc(50% - 52px);
-            gap: 8px;
+            max-width: calc(50% - 32px);
+            gap: 6px;
         }
         .experience-title {
+            min-height: ${lobbyTokens.control.touchSize}px;
+            padding: 0 9px;
             font-size: 12px;
             line-height: 18px;
         }

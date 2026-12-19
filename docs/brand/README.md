@@ -585,6 +585,11 @@ runtime and readiness boundaries.
 Use a 40 px charcoal back button beside Lobby with 12 px corners, a fine
 white border, and the landing icon's thin back arrow. Keep the shared header
 identity white; labels and account details use quiet, readable light grays.
+The place's name and its status line sit beside the back button on a chip in
+the same charcoal, as tall as the button; with more to say (offline, its
+reason, the way back) the chip grows downwards and the button stays put.
+Never set words straight on the world with a shadow behind the letters: over
+a bright scene the shadow smears and they get harder to read, not easier.
 
 The bottom-left chat composer is one compact charcoal row, about 287 px wide
 and 40 px tall, with a fine border and 12 px corners. Put the current
