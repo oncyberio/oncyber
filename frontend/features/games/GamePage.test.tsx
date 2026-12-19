@@ -871,6 +871,55 @@ test("only the greeted sandbox can register More rows and receive actions", asyn
     expect(types()).not.toContain("ace:menu-ready");
 });
 
+test("only the greeted sandbox can register settings, and it hears each change", async () => {
+    await mount();
+    const settings = [
+        { id: "edges", label: " Smooth edges ", kind: "toggle", value: true },
+        {
+            id: "exposure",
+            label: "Exposure",
+            kind: "range",
+            value: 0,
+            min: -1.5,
+            max: 1.5,
+            step: 0.1,
+        },
+    ];
+    const data = { type: "oncyber:game:settings", settings };
+    const ack = "oncyber:game:settings-ready";
+    await fromGame(data);
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({ ...data, type: "ace:settings" });
+    expect(mockDock.settings.items).toEqual([]);
+    expect(last(ack)).toBeUndefined();
+
+    await fromGame(data);
+    expect(last(ack)).toEqual({ type: ack, ids: ["edges", "exposure"] });
+    // One bad entry refuses the list and keeps the last good one.
+    await fromGame({ ...data, settings: [settings[0], settings[0]] });
+    expect(types().filter((type) => type === ack)).toHaveLength(1);
+    expect(mockDock.settings.items).toEqual([
+        { ...settings[0], label: "Smooth edges" },
+        settings[1],
+    ]);
+
+    await act(async () => mockDock.settings.change("edges", false));
+    expect(sent.at(-1)).toEqual({
+        type: "oncyber:game:setting-change",
+        id: "edges",
+        value: false,
+    });
+    // Shown at once, before the game answers.
+    expect(mockDock.settings.items[0].value).toBe(false);
+    // The game's own list is the truth: here it refused the change.
+    await fromGame(data);
+    expect(mockDock.settings.items[0].value).toBe(true);
+
+    await fromGame({ ...data, settings: [] });
+    expect(last(ack)).toEqual({ type: ack, ids: [] });
+    expect(mockDock.settings.items).toEqual([]);
+});
+
 test("More opens the page's credits without reserving a floating chip", async () => {
     jest.mocked(loadGameCredits).mockResolvedValueOnce(
         parseGameCredits("ace", {

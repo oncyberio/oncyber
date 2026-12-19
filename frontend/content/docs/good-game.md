@@ -166,6 +166,13 @@ The page owns its dock. Offer secondary actions with
 fallback only after acknowledgement. Keep the game clear of duplicate
 avatar, sound, lobby and fullscreen buttons.
 
+Settings are the page's too. What a visitor can set (graphics, look
+sensitivity, effects) goes in Settings, the first row of More, with
+`connectGameSettings` (`docs/games/contract.md#game-settings-in-more`): the page draws
+the controls in the site's interface, the same in every world. A game
+draws no settings panel of its own, except as the fallback until the page
+confirms.
+
 ### 3. Respect the party
 
 Use the multiplayer guide (`docs/games/multiplayer.md`) to choose who controls each

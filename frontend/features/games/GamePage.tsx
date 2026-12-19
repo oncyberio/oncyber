@@ -33,6 +33,7 @@ import { GameRoom, type GamePose, type GameRoomState } from "./room/gameRoom";
 import type { GameEntry } from "./catalog";
 import { useGameCredits } from "./interface/GameCreditsPanel";
 import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
+import { readGameSettings, type GameSetting } from "./contract/gameSettings";
 import { isGamePhoto, photoRequest } from "./interface/gamePhoto";
 import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
@@ -177,6 +178,8 @@ export default function GamePage({
     const cancelPhoto = useRef<(() => void) | null>(null);
     const accountId = signedInAccount(profile.current);
     const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
+    // What the game lets a visitor set, shown under Settings in More.
+    const [gameSettings, setGameSettings] = useState<GameSetting[]>([]);
     const [ready, setReady] = useState(false);
     const [movement, setMovement] = useState<MovementMode | null>(null);
     const [error, setError] = useState("");
@@ -597,6 +600,7 @@ export default function GamePage({
                 if (greeted && dialect.current !== message.dialect) {
                     cancelPhoto.current?.();
                     setMenuItems([]);
+                    setGameSettings([]);
                 }
                 greeted = true;
                 dialect.current = message.dialect;
@@ -613,6 +617,19 @@ export default function GamePage({
                 if (!items.some(isGamePhoto)) cancelPhoto.current?.();
                 setMenuItems(items);
                 post("menu-ready", { ids: items.map(({ id }) => id) });
+            } else if (
+                type === "settings" &&
+                greeted &&
+                !failed &&
+                dialect.current === "contract" &&
+                message.dialect === "contract"
+            ) {
+                // The game's list is the truth: its values replace the
+                // panel's, so a change the game refused shows as refused.
+                const list = readGameSettings(event.data.settings);
+                if (!list) return;
+                setGameSettings(list);
+                post("settings-ready", { ids: list.map(({ id }) => id) });
             } else if (type === "ready" && !prepared && !failed) {
                 prepared = true;
                 watchdog.stop();
@@ -953,6 +970,21 @@ export default function GamePage({
                     request.cancel();
                     postGame.current("menu-action", { id });
                 }
+            },
+        },
+        settings: {
+            items: gameSettings,
+            change: (id, value) => {
+                // Show it at once; the game applies it and may answer
+                // with its own list.
+                setGameSettings((list) =>
+                    list.map((setting) =>
+                        setting.id === id
+                            ? ({ ...setting, value } as GameSetting)
+                            : setting
+                    )
+                );
+                postGame.current("setting-change", { id, value });
             },
         },
         onCredits: credits.show,

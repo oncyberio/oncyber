@@ -41,7 +41,8 @@
         "./bot": "./src/bot.ts",
         "./arrival": "./src/arrival.ts",
         "./townsfolk": "./src/townsfolk.ts",
-        "./game-menu": "./src/gameMenu.ts"
+        "./game-menu": "./src/gameMenu.ts",
+        "./game-settings": "./src/gameSettings.ts"
     },
     "scripts": {
         "test": "node --experimental-strip-types --test test/*.test.mjs"

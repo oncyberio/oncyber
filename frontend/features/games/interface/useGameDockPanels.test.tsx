@@ -135,6 +135,105 @@ test("the game's group leaves page rows intact and sends the choice after closin
     expect(select).toHaveBeenCalledTimes(1);
 });
 
+test("a game's settings are the first row of More and open the page's own panel", () => {
+    const change = jest.fn();
+    const closed = jest.fn();
+    const items = [
+        { id: "edges", label: "Smooth edges", kind: "toggle", value: true },
+        {
+            id: "graphics",
+            label: "Graphics",
+            kind: "choice",
+            value: "auto",
+            options: [
+                { id: "auto", label: "Auto" },
+                { id: "high", label: "High" },
+            ],
+        },
+        {
+            id: "exposure",
+            label: "Exposure",
+            kind: "range",
+            value: 0.3,
+            min: -1.5,
+            max: 1.5,
+            step: 0.1,
+            unit: "EV",
+        },
+    ] as const;
+    function Game({ list = items as any }) {
+        dock = useGameDockPanels({
+            onClosed: closed,
+            settings: { items: list, change },
+        });
+        return dock.node;
+    }
+    act(() => root.render(<Game />));
+    act(() => dock.actions[1].onClick());
+    const first = container.querySelector<HTMLButtonElement>(
+        ".more-actions button"
+    );
+    expect(first.getAttribute("aria-label")).toBe("Settings");
+    act(() => first.click());
+    expect(dock.panel).toBe("settings");
+    const panel = container.querySelector('[role="dialog"]');
+    expect(panel.getAttribute("aria-label")).toBe("Settings");
+
+    const edges = panel.querySelector<HTMLButtonElement>('[role="switch"]');
+    expect(edges.getAttribute("aria-checked")).toBe("true");
+    act(() => edges.click());
+    expect(change).toHaveBeenLastCalledWith("edges", false);
+    const radios = panel.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    expect(
+        Array.from(radios).map((radio) => radio.getAttribute("aria-checked"))
+    ).toEqual(["true", "false"]);
+    act(() => radios[1].click());
+    expect(change).toHaveBeenLastCalledWith("graphics", "high");
+    const slider = panel.querySelector<HTMLInputElement>('input[type="range"]');
+    expect(slider.getAttribute("aria-valuetext")).toBe("0.3 EV");
+    expect(panel.querySelector("output").textContent).toBe("0.3 EV");
+    // Arrows walk the rows, and leave a slider's own arrows alone.
+    edges.focus();
+    act(() => {
+        edges.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+        );
+    });
+    expect(document.activeElement).toBe(radios[0]);
+    slider.focus();
+    act(() => {
+        slider.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+        );
+    });
+    expect(document.activeElement).toBe(slider);
+
+    // A press inside keeps it open; Back returns to More.
+    act(() => {
+        edges.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(dock.panel).toBe("settings");
+    act(() =>
+        panel
+            .querySelector<HTMLButtonElement>(
+                'button[aria-label="Back to More"]'
+            )
+            .click()
+    );
+    expect(dock.panel).toBe("more");
+
+    // The game takes its settings back: the panel and the row go.
+    act(() =>
+        container
+            .querySelector<HTMLButtonElement>('button[aria-label="Settings"]')
+            .click()
+    );
+    act(() => root.render(<Game list={[]} />));
+    expect(dock.panel).toBeNull();
+    act(() => dock.actions[1].onClick());
+    expect(container.querySelector('button[aria-label="Settings"]')).toBeNull();
+});
+
 const self = { id: "me", name: "Rayan", avatar: "" };
 const peer = {
     id: "friend",

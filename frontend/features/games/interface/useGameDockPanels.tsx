@@ -15,15 +15,18 @@ import {
     DockMoreAction,
     DockMorePanel,
 } from "@features/content-host/DockMorePanel";
+import NativeVisitorPanel from "@features/content-host/NativeVisitorPanel";
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
 import type { GameRoomState } from "../room/gameRoom";
 import { moveMenuFocus } from "./gameControls";
 import type { GameMenuItem } from "../contract/gameMenu";
+import type { GameSetting, GameSettingValue } from "../contract/gameSettings";
+import GameSettingsList from "./GameSettingsList";
 import { isGamePhoto } from "./gamePhoto";
 import { gamePickId } from "./staffPickCards";
 
-export type GameDockPanel = "search" | "more" | "people" | null;
+export type GameDockPanel = "search" | "more" | "people" | "settings" | null;
 
 /** Who is in the game's room, for the People panel. */
 export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
@@ -49,6 +52,7 @@ export function useGameDockPanels({
     users,
     chat,
     menu,
+    settings,
     onCredits,
     onClosed,
     gameId,
@@ -60,6 +64,14 @@ export function useGameDockPanels({
     chat?: { shown: boolean; setShown(shown: boolean): void };
     /** The game's own rows only. All other controls stay with the page. */
     menu?: { items: GameMenuItem[]; select(id: string): void };
+    /**
+     * What the game lets a visitor set: "Settings", first in More, drawn
+     * by the page. Left out or empty, More has no such row.
+     */
+    settings?: {
+        items: GameSetting[];
+        change(id: string, value: GameSettingValue): void;
+    };
     onCredits?(): void;
     /** Gives the game its focus back after a panel closes. */
     onClosed?(): void;
@@ -73,6 +85,13 @@ export function useGameDockPanels({
     const moreButton = useRef<HTMLButtonElement>(null);
     const searchPanel = useRef<HTMLDivElement>(null);
     const peoplePanel = useRef<HTMLDivElement>(null);
+    const settingsPanel = useRef<HTMLDivElement>(null);
+    const hasSettings = !!settings?.items.length;
+    // The game took its settings back (a new round, a reload inside it).
+    useEffect(() => {
+        if (!hasSettings)
+            setPanel((open) => (open === "settings" ? null : open));
+    }, [hasSettings]);
     // Search, opened by a moderator to choose where everyone goes.
     const [forEveryone, setForEveryone] = useState(false);
     const moderation = users?.moderation || null;
@@ -108,6 +127,8 @@ export function useGameDockPanels({
                 ? searchPanel
                 : panel === "people"
                 ? peoplePanel
+                : panel === "settings"
+                ? settingsPanel
                 : morePanel;
         const button = panel === "search" ? searchButton : moreButton;
         const dismiss = (event: PointerEvent) => {
@@ -270,6 +291,23 @@ export function useGameDockPanels({
                     />
                 </div>
             )}
+            {panel === "settings" && settings && hasSettings && (
+                <div ref={settingsPanel} style={{ display: "contents" }}>
+                    <NativeVisitorPanel
+                        title="Settings"
+                        returnFocusRef={moreButton}
+                        // The hook's own press-away closes it, with More's.
+                        closeOnClickAway={false}
+                        onBack={() => setPanel("more")}
+                        onClose={() => close("settings")}
+                    >
+                        <GameSettingsList
+                            settings={settings.items}
+                            onChange={settings.change}
+                        />
+                    </NativeVisitorPanel>
+                </div>
+            )}
             {panel === "more" && (
                 <GameMorePanel
                     id="game-more-options"
@@ -289,6 +327,13 @@ export function useGameDockPanels({
                     </div>
                     <div className="more-panel-body" onKeyDown={moveMenuFocus}>
                         <div className="more-actions">
+                            {hasSettings && (
+                                <DockMoreAction
+                                    icon="settings"
+                                    label="Settings"
+                                    onClick={() => setPanel("settings")}
+                                />
+                            )}
                             {users && (
                                 <DockMoreAction
                                     icon="users"

@@ -158,6 +158,12 @@ exports first, since earlier SDK builds may lack these helpers.
     from `@oncyber/game-runtime/game-menu`. Keep a local fallback until
     `onReady`. Leave the dock controls and credits to the page.
     See `docs/games/contract.md` for a working example.
+-   Put what a visitor can set (graphics, sensitivity, effects) in the
+    page's Settings, the first row of More, with `connectGameSettings`
+    from `@oncyber/game-runtime/game-settings`: name each one as a
+    toggle, a choice or a range and apply `onChange`. The page draws the
+    controls in the site's interface. Don't build a settings panel of
+    your own; keep one only as the fallback until `onReady`.
 
 ## What Oncyber does, so you never build it
 
