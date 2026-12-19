@@ -416,6 +416,21 @@ export const conversationStyles = css`
         width: 18px;
         height: 18px;
     }
+    .chat-live {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+        color: ${lobby.color.meta};
+        font: ${base.font.size.micro}px / 14px var(--oc-font);
+        font-variant-numeric: tabular-nums;
+    }
+    .chat-live-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: ${lobby.color.live};
+    }
     .chat-switcher-caret {
         display: grid;
         place-items: center;

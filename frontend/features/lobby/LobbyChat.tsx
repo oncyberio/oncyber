@@ -11,6 +11,31 @@ import useChatViewTransition from "./useChatViewTransition";
 import { LOBBY_GUEST_PORTRAIT } from "./lobbyIdentity";
 
 const GLOBAL = "global";
+
+/** How many people are here now: the room's own count, else the list. */
+export function roomLiveCount(social: ConversationSocial): number {
+    if (social.status !== "connected") return 0;
+    // The lobby's snapshot names it `population`.
+    const counted =
+        social.liveCount ?? (social as { population?: unknown }).population;
+    if (typeof counted === "number" && counted > 0) return Math.floor(counted);
+    const ids = new Set<string>();
+    for (const person of social.players)
+        if (!person.localOnly && person.id) ids.add(person.id);
+    if (social.sessionId) ids.add(social.sessionId);
+    return ids.size;
+}
+
+/** A small green dot and how many people are live in a conversation. */
+function LiveCount({ count, label }: { count: number; label: string }) {
+    if (count < 1) return null;
+    return (
+        <span className="chat-live" title={`${count} ${label}`}>
+            <span className="chat-live-dot" aria-hidden="true" />
+            <span className="chat-live-count">{count}</span>
+        </span>
+    );
+}
 /** How many messages stay visible above the closed chat bar. */
 export const FEED_LENGTH = 5;
 type Contact = Pick<LobbyPlayer, "id" | "name" | "avatar"> & {
@@ -31,6 +56,9 @@ export type ConversationSocial = {
     sessionId: string;
     status: "connecting" | "connected" | "offline";
     players: Array<Contact & { isLocal?: boolean; localOnly?: boolean }>;
+    /** Everyone in the room now, the visitor included, where the room
+     * knows it (the player list may be only the nearby crowd). */
+    liveCount?: number;
     messages: LobbyMessage[];
     sendMessage: (message: string, recipientId?: string) => boolean;
 };
@@ -181,6 +209,16 @@ export default function LobbyChat({
     const selectedGroup = groupConversations?.groups.find(
         (group) => group.id === recipient?.groupId
     );
+    const liveHere = roomLiveCount(social);
+    const groupLive = (groupId: string) =>
+        groupConversations?.groups.find((group) => group.id === groupId)
+            ?.members.length ?? 0;
+    // The conversation now: its group's members, else the whole room.
+    const liveNow = recipient?.groupId
+        ? groupLive(recipient.groupId)
+        : recipient
+        ? 0
+        : liveHere;
     const allMessages = useMemo(
         () => [
             ...social.messages,
@@ -900,6 +938,7 @@ export default function LobbyChat({
                             {lastLine(GLOBAL, `Everyone in this ${spaceLabel}`)}
                         </span>
                     </span>
+                    <LiveCount count={liveHere} label="here now" />
                     {unread.has(GLOBAL) && (
                         <span
                             className="contact-unread"
@@ -943,6 +982,12 @@ export default function LobbyChat({
                                 )}
                             </span>
                         </span>
+                        {person.groupId && (
+                            <LiveCount
+                                count={groupLive(person.groupId)}
+                                label="in this group"
+                            />
+                        )}
                         {!person.groupId &&
                             !social.players.some(
                                 (player) => player.id === person.id
@@ -1233,6 +1278,7 @@ export default function LobbyChat({
                             <GlobalIcon size={18} />
                         )}
                     </span>
+                    <LiveCount count={liveNow} label="here now" />
                     {canChooseConversation && (
                         <span
                             className="chat-switcher-caret"
