@@ -436,6 +436,12 @@ by the same claim. Claiming a new slug gives the old one up. `/games/<id>`
 answers whether or not the game has a slug, and `finish` and `mine` answer
 with the slug's address once there is one.
 
+One rule for addresses, the same for games and spaces: a game is at
+`/games/<id>` and a space at `/spaces/<id>`; once either has a short
+address it is at `/<slug>`, and `/games/<slug>` and `/spaces/<slug>` lead
+there too, whichever of the two holds the name (a redirect to `/<slug>`,
+the visit's query kept). An id always wins over a slug spelled the same.
+
 A game keeps its slug across releases and when it is unpublished; give it
 up to free the name.
 

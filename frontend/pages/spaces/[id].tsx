@@ -181,6 +181,32 @@ export const getServerSideProps = AuthServerSidePropsLite(
                 (data.experience && rooms[data.experience?.info.room]) || null;
         }
 
+        // Not a space's id: a short address typed after /spaces/ leads to
+        // /<slug>, whether a space or a game holds it (the owner's rule,
+        // features/games/gameRouteServer.ts).
+        if (!data.experience && /^[\w-]{1,80}$/.test(id)) {
+            const { gameHoldingSlug, slugAddress } = await import(
+                "@features/games/gameRouteServer"
+            );
+            let held: string | null = null;
+            for (const slug of new Set([id, id.toLowerCase()])) {
+                // No query: `id` in it means something else to a link.
+                const found = await fetchExhibitData(slug, "slug");
+                if (found?.experience?.editors) {
+                    held = slug;
+                    break;
+                }
+            }
+            held ??= await gameHoldingSlug(id);
+            if (held)
+                return {
+                    redirect: {
+                        destination: slugAddress(held, resolvedUrl),
+                        permanent: false,
+                    },
+                };
+        }
+
         // No such space: a real 404, showing the landing to explore from.
         // Embedded experiences have no room, so no destination to require.
         if (
