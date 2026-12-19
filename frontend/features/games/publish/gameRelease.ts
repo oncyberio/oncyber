@@ -33,6 +33,12 @@ export interface GameFrame {
     source: "hosted" | "committed" | "draft" | "dev" | "branch";
     /** Private to the review build, never selected by a game message. */
     branchRoom?: string;
+    /**
+     * Where a review build's saved values are kept in the browser. One per
+     * branch, not per release: a new build of the branch reads what the
+     * last one saved, as a new release of a published game does.
+     */
+    savedNamespace?: string;
 }
 
 export interface HostedRelease {
