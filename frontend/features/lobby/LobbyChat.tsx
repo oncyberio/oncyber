@@ -38,8 +38,16 @@ function LiveCount({ count, label }: { count: number; label: string }) {
 }
 /** How many messages stay visible above the closed chat bar. */
 export const FEED_LENGTH = 5;
+/**
+ * How long "… is no longer nearby" stands once a visitor has walked away
+ * from a character, before the chat goes back to the conversation it was
+ * in before that character's.
+ */
+export const CHARACTER_AWAY_MS = 2600;
 type Contact = Pick<LobbyPlayer, "id" | "name" | "avatar"> & {
     groupId?: string;
+    /** A character of the place: there only while the visitor is near. */
+    localOnly?: boolean;
 };
 export interface GroupConversations {
     groups: LobbyGroup[];
@@ -200,6 +208,10 @@ export default function LobbyChat({
     liveGroups.current = groupConversations?.groups || [];
     const sendGeneration = useRef(0);
     const pendingSendGroup = useRef<string | null>(null);
+    // The conversation a visitor was in before a character's (null is the
+    // room's own): where the chat goes back once the character is out of
+    // reach.
+    const beforeCharacter = useRef<Contact | null>(null);
     const current = recipient?.id || GLOBAL;
     useEffect(() => {
         onDirectChange?.(
@@ -466,6 +478,7 @@ export default function LobbyChat({
         focusPicker.current = false;
         setActivity({});
         setRecipient(null);
+        beforeCharacter.current = null;
         groupConversations?.onSelect(null);
         setHighlightedContact(null);
         focusedContact.current = null;
@@ -593,6 +606,10 @@ export default function LobbyChat({
             )
                 return;
             focusInput.current = true;
+            // From one character straight to another, the place to go
+            // back to is still the one before the first.
+            if (person?.localOnly && !recipient?.localOnly)
+                beforeCharacter.current = recipient;
             setRecipient(person);
             groupConversations?.onSelect(person?.groupId || null);
             setSearch("");
@@ -641,8 +658,47 @@ export default function LobbyChat({
         );
         if (!person) return;
         handledDirectRequest.current = directRequest.nonce;
-        choose({ id: person.id, name: person.name, avatar: person.avatar });
+        choose({
+            id: person.id,
+            name: person.name,
+            avatar: person.avatar,
+            localOnly: person.localOnly,
+        });
     }, [directRequest?.nonce, social.players, switching, hidden]);
+    // A character is talked to where it stands. Once the visitor has walked
+    // away, the line saying so stands for a moment and the chat goes back
+    // to the conversation it was in before (Rayan, 2026-12-19). Words
+    // typed and not sent keep the conversation open, so they are neither
+    // lost nor sent to another one by the next Enter.
+    const characterAway = !!recipient?.localOnly && !liveRecipient;
+    const leavingCharacter = characterAway && !message.trim();
+    useEffect(() => {
+        if (!leavingCharacter || pickerOpen || switching) return;
+        const timer = setTimeout(() => {
+            const before = beforeCharacter.current;
+            // Back to a person or a party only while they are still here.
+            const back =
+                before &&
+                (before.groupId
+                    ? liveGroups.current.some(
+                          (group) => group.id === before.groupId
+                      )
+                    : social.players.some((person) => person.id === before.id))
+                    ? before
+                    : null;
+            const commit = () => {
+                beforeCharacter.current = null;
+                setRecipient(back);
+                groupConversations?.onSelect(back?.groupId || null);
+                setSendError("");
+            };
+            // The open chat changes view as it does for a choice; a closed
+            // or hidden one has nothing to play.
+            if (open && !hidden) switchView(commit);
+            else commit();
+        }, CHARACTER_AWAY_MS);
+        return () => clearTimeout(timer);
+    }, [leavingCharacter, pickerOpen, switching, open, hidden, social.players]);
     const showSearch = () => {
         if (switching) return;
         focusPicker.current = false;
@@ -826,7 +882,10 @@ export default function LobbyChat({
     const chatNotice =
         sendError ||
         (!pickerOpen && unavailable
-            ? `${currentName} is no longer nearby. You can message them when they return.`
+            ? leavingCharacter
+                ? // The chat is about to go back: nothing to wait here for.
+                  `${currentName} is no longer nearby.`
+                : `${currentName} is no longer nearby. You can message them when they return.`
             : "");
 
     const contactStrip = (

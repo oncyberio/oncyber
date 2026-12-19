@@ -297,8 +297,12 @@ The optional fourth argument of `offer` accepts `facing`, `pixelsPerMetre`
 and `activity`. A glance can keep a thread in range without starting a new
 one. The page accepts only known activity codes from the game, such as
 a recent ride. Changing characters cancels speech and any pending reply.
-Calling `offer()` ends the interaction. The visitor can still read the
-private conversation during the visit.
+Calling `offer()` ends the interaction. The chat then says the character is
+no longer nearby and, a moment later, goes back to the conversation the
+visitor was in before talking to it (the room's, a person's or a party's).
+Words typed and not yet sent keep the character's conversation open, so
+they are neither lost nor sent somewhere else. The visitor can still read
+the private conversation from the list of chats during the visit.
 
 In Luna Luna, face a nearby worker and click or tap the label above their
 head. Check that the chat has switched to **Direct message**. A visitor

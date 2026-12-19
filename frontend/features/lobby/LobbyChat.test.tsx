@@ -2,7 +2,7 @@
 import React, { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
-import LobbyChat, { FEED_LENGTH } from "./LobbyChat";
+import LobbyChat, { CHARACTER_AWAY_MS, FEED_LENGTH } from "./LobbyChat";
 import { LOBBY_GUEST_PORTRAIT } from "./lobbyIdentity";
 
 let container: HTMLDivElement;
@@ -1443,4 +1443,146 @@ test("with the log closed, a notice sits above the input, never below it", () =>
     expect(
         notice.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
+});
+
+describe("a character of the place, talked to where it stands", () => {
+    const lotte = { id: "townsfolk:luna-gate", name: "Lotte", localOnly: true };
+    let request = 0;
+    const meet = (character = lotte) => {
+        social.players = [
+            ...social.players.filter((person: any) => !person.localOnly),
+            character,
+        ];
+        directRequest = { id: character.id, nonce: ++request };
+        render();
+    };
+    const walkAway = () => {
+        social.players = social.players.filter(
+            (person: any) => !person.localOnly
+        );
+        render();
+    };
+    const wait = (ms: number) => act(() => jest.advanceTimersByTime(ms));
+    const notice = () =>
+        container.querySelector(".chat-system, .send-error")?.textContent;
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    // Rayan, 2026-12-19: "after showing "Lotte is no longer nearby" just
+    // switch to global chat (or wtv chat I was in before".
+    test("out of reach, the chat says so and then goes back to the room's", () => {
+        render();
+        meet();
+        expect(selector().getAttribute("aria-label")).toContain("Lotte");
+        receive("lotte-1", lotte.id, "self", "Moin! First time here?");
+        walkAway();
+        expect(notice()).toBe("Lotte is no longer nearby.");
+        wait(CHARACTER_AWAY_MS - 1);
+        expect(selector().getAttribute("aria-label")).toContain("Lotte");
+        wait(1);
+        expect(selector().getAttribute("aria-label")).toContain("Global");
+        expect(notice()).toBeUndefined();
+        expect(input().getAttribute("aria-label")).toBe("Message the lobby");
+        // What was said stays readable from the list.
+        openPicker();
+        expect(button("Message Lotte").textContent).toContain("Away");
+        expect(button("Message Lotte").textContent).toContain(
+            "Moin! First time here?"
+        );
+    });
+
+    test("it goes back to the person the visitor was talking to before", () => {
+        render();
+        openConversation("Alice");
+        meet();
+        walkAway();
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Alice");
+        type("as I was saying");
+        submit();
+        expect(social.sendMessage).toHaveBeenCalledWith(
+            "as I was saying",
+            "alice"
+        );
+    });
+
+    test("from one character straight to another, it goes back to the chat before the first", () => {
+        render();
+        openConversation("Bob");
+        meet();
+        meet({ id: "townsfolk:luna-orchard", name: "Emil", localOnly: true });
+        expect(selector().getAttribute("aria-label")).toContain("Emil");
+        walkAway();
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Bob");
+    });
+
+    test("a person who has left since is not gone back to: the room's chat is", () => {
+        render();
+        openConversation("Alice");
+        meet();
+        social.players = social.players.filter(
+            (person: any) => person.id !== "alice"
+        );
+        walkAway();
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Global");
+    });
+
+    test("words typed and not sent keep the conversation open, and go nowhere else", () => {
+        render();
+        meet();
+        type("do you sell");
+        walkAway();
+        expect(notice()).toContain("You can message them when they return.");
+        wait(CHARACTER_AWAY_MS * 4);
+        expect(selector().getAttribute("aria-label")).toContain("Lotte");
+        submit();
+        expect(social.sendMessage).not.toHaveBeenCalled();
+        expect(notice()).toBe(
+            "Lotte is no longer nearby. Your draft is saved."
+        );
+        // Cleared, there is nothing left to keep it for.
+        type("");
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Global");
+    });
+
+    test("a character the visitor walks back to in time keeps its conversation", () => {
+        render();
+        meet();
+        walkAway();
+        wait(CHARACTER_AWAY_MS - 200);
+        social.players = [...social.players, lotte];
+        render();
+        wait(CHARACTER_AWAY_MS * 2);
+        expect(selector().getAttribute("aria-label")).toContain("Lotte");
+        expect(notice()).toBeUndefined();
+    });
+
+    test("a closed chat goes back too, without opening", () => {
+        render();
+        meet();
+        act(() => setOpen(false));
+        walkAway();
+        expect(notice()).toBe("Lotte is no longer nearby.");
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Global");
+        expect(container.querySelector("#lobby-chat-log")).toBeNull();
+        expect(notice()).toBeUndefined();
+    });
+
+    test("a person who walks away is waited for, as before", () => {
+        render();
+        openConversation("Alice");
+        social.players = social.players.filter(
+            (person: any) => person.id !== "alice"
+        );
+        render();
+        wait(CHARACTER_AWAY_MS * 4);
+        expect(selector().getAttribute("aria-label")).toContain("Alice");
+        expect(notice()).toBe(
+            "Alice is no longer nearby. You can message them when they return."
+        );
+    });
 });
