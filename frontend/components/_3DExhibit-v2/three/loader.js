@@ -171,13 +171,7 @@ class Loader {
 
        } );
 
-        this.dracoLoader = new DRACOLoader()
-
-        this.dracoLoader.setDecoderConfig( {} );
-
-        this.dracoLoader.setDecoderPath("/draco/")
-
-        this.gltfLoader.setDRACOLoader(this.dracoLoader)
+        this.addDraco()
 
 
         this.audioLoader = new AudioLoader()
@@ -213,8 +207,7 @@ class Loader {
     async beginSession(signal) {
         this.sessionSignal = signal;
         if (!this.dracoLoader) {
-            this.dracoLoader = new DRACOLoader().setDecoderConfig({}).setDecoderPath("/draco/");
-            this.gltfLoader.setDRACOLoader(this.dracoLoader);
+            this.addDraco();
         }
         // Fetch the decoder (draco_wasm_wrapper.js + draco_decoder.wasm) now,
         // alongside the room, instead of when the parser first meets
@@ -288,12 +281,23 @@ class Loader {
         this.sessionSignal = null;
     }
 
+    addDraco() {
+        // Each decoder worker keeps its own WebAssembly heap (16-19 MB); a
+        // phone shares one page process with the whole scene.
+        this.dracoLoader = new DRACOLoader()
+            .setDecoderConfig({})
+            .setDecoderPath("/draco/")
+            .setWorkerLimit(IS_MOBILE ? 1 : 4);
+        this.gltfLoader.setDRACOLoader(this.dracoLoader);
+    }
+
     async addKTX(){
 
         this.ktxLoader = new KTX2Loader()
 
         this.ktxLoader
                      .setTranscoderPath( '/basis/' )
+                     .setWorkerLimit( IS_MOBILE ? 2 : 4 )
                      .detectSupport( await this.getRenderer() )
 
 

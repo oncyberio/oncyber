@@ -44,6 +44,7 @@ import type { LobbyAvatarCrowd } from "./webgpu/avatarCrowd";
 import type { LobbySceneProps } from "./sceneTypes";
 import { admitCrowd, crowdBudget } from "./crowdAdmission";
 import { FrameTimings } from "./frameTimings";
+import { lobbyPixelRatios } from "./lobbyPixelRatio";
 import { createFlashPresentation } from "./flashPresentation";
 import { TransitionFrameTimings } from "./transitionFrameTimings";
 import {
@@ -239,6 +240,9 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 const fromConsole = !!props.consoleEntrance;
                 let ready = false;
                 let compiling = 0;
+                // The screen-sized buffers were given back while a world or
+                // game is open over the lobby (see releaseScreenBuffers()).
+                let buffersReleased = false;
                 let width = 1;
                 let height = 1;
                 let lastMoveSent = 0;
@@ -368,16 +372,13 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 // avatar outlines, so supersample on top of it: 2x on 1x
                 // screens, 1.5x on Retina, capped at 3. Drops back to the
                 // native ratio if the frame rate can't keep up (see render()).
-                const nativePixelRatio = Math.min(
-                    window.devicePixelRatio || 1,
-                    2
-                );
+                const { nativePixelRatio, supersampledPixelRatio } =
+                    lobbyPixelRatios(
+                        window.devicePixelRatio,
+                        window.matchMedia("(pointer: coarse)").matches
+                    );
                 let supersampled = true;
                 let supersampleCheck = 0;
-                const supersampledPixelRatio = Math.min(
-                    nativePixelRatio * (nativePixelRatio < 1.5 ? 2 : 1.5),
-                    3
-                );
                 const resolution = props.consoleWall
                     ? consoleResolution(
                           nativePixelRatio,
@@ -1964,7 +1965,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     camera.aspect = width / height;
                     camera.fov = width < 600 ? 72 : 58;
                     camera.updateProjectionMatrix();
-                    renderer.setSize(width, height, false);
+                    if (!buffersReleased)
+                        renderer.setSize(width, height, false);
                     frameTimings.reset();
                 }
                 const observer = new ResizeObserver(resize);
@@ -3617,6 +3619,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     )
                         publishTransitionTimings(performance.now(), true);
                     if (!latest.current.active || document.hidden) {
+                        releaseScreenBuffers();
                         clearFlashes();
                         if (frame) cancelAnimationFrame(frame);
                         frame = 0;
@@ -3625,8 +3628,41 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         clearInput();
                         return;
                     }
+                    if (buffersReleased) {
+                        buffersReleased = false;
+                        renderer.setPixelRatio(currentPixelRatio);
+                        resize();
+                    }
                     if (!disposed && !contextLost && !frame) {
                         frame = requestAnimationFrame(render);
+                    }
+                }
+                /**
+                 * A world or game is open over the lobby: give back its
+                 * screen-sized buffers, well over 100 MB on a phone, until it
+                 * shows again. Not before the world has finished arriving,
+                 * and never from a paused lobby that is still on screen.
+                 */
+                function releaseScreenBuffers() {
+                    if (
+                        buffersReleased ||
+                        disposed ||
+                        contextLost ||
+                        compiling ||
+                        latest.current.active ||
+                        latest.current.travel ||
+                        getComputedStyle(host).visibility !== "hidden"
+                    )
+                        return;
+                    buffersReleased = true;
+                    renderer.setPixelRatio(1);
+                    renderer.setSize(1, 1, false);
+                    // Render targets reallocate on their next use, so draw
+                    // once at the new size to free the old ones now.
+                    try {
+                        backend.render(renderer, scene, camera);
+                    } catch {
+                        // The next active frame reports a lost context.
                     }
                 }
                 function onContextLost(event: Event) {

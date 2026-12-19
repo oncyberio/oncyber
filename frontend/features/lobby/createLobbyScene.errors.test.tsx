@@ -215,3 +215,57 @@ test("a failed change of avatar keeps the one on screen, and choosing the failed
     expect(statuses().at(-1)).toEqual({ url: SAVED_AVATAR, status: "ready" });
     expect(callbacks.onError).not.toHaveBeenCalled();
 });
+
+describe("the screen-sized buffers", () => {
+    // A trip's props, as the lobby passes them while a world arrives.
+    const arriving = { phase: "reveal", startedAt: 1 } as any;
+    let sizes: jest.Mock;
+    let ratios: jest.Mock;
+    let render: Awaited<ReturnType<typeof mount>>;
+
+    beforeEach(async () => {
+        sizes = jest.fn();
+        ratios = jest.fn();
+        window.devicePixelRatio = 3;
+        const size = { clientWidth: 390, clientHeight: 844 };
+        for (const side of ["clientWidth", "clientHeight"] as const)
+            jest.spyOn(Element.prototype, side, "get").mockReturnValue(
+                size[side]
+            );
+        render = await mount(
+            backend({
+                createRenderer: () =>
+                    ({
+                        setPixelRatio: ratios,
+                        setSize: sizes,
+                        dispose() {},
+                    } as any),
+            })
+        );
+        await frame(2);
+    });
+    afterEach(() => {
+        window.devicePixelRatio = 1;
+    });
+
+    test("are given back under a world and return with the lobby", async () => {
+        // A phone draws at its own ratio, capped at 2 (matchMedia is stubbed).
+        expect(ratios).toHaveBeenLastCalledWith(2);
+        expect(sizes).toHaveBeenLastCalledWith(390, 844, false);
+        container.style.visibility = "hidden";
+        // Not while the world is still arriving over the lobby.
+        await render({ active: false, travel: arriving });
+        expect(sizes).toHaveBeenLastCalledWith(390, 844, false);
+        await render({ active: false });
+        expect(ratios).toHaveBeenLastCalledWith(1);
+        expect(sizes).toHaveBeenLastCalledWith(1, 1, false);
+        await render({ active: true });
+        expect(ratios).toHaveBeenLastCalledWith(2);
+        expect(sizes).toHaveBeenLastCalledWith(390, 844, false);
+    });
+
+    test("stay with a paused lobby that is still on screen", async () => {
+        await render({ active: false });
+        expect(sizes).toHaveBeenLastCalledWith(390, 844, false);
+    });
+});
