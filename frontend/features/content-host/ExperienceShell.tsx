@@ -21,7 +21,7 @@ import ExperienceControlIcon, {
     experienceControlIconAsset,
 } from "@ui/components/ExperienceControlIcon";
 import { brandFoundation } from "@styles/brand";
-import { baseTokens, lobbyTokens } from "@styles/tokens";
+import { baseTokens, gameTokens, lobbyTokens } from "@styles/tokens";
 import { goToLobby, goToPreviousExperience } from "@utils/experienceNavigation";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
@@ -77,10 +77,11 @@ export interface ExperienceShellAction {
     shortcut?: string;
     /**
      * One of Oncyber's own keys (`KeyboardEvent.code`) that does what this
-     * button does when pressed by itself: M for sound. The shell names it
-     * in the label; the page listens for it (features/sound/soundKey.ts).
-     * The button that carries the sound key is also where the sound label
-     * shows: its own tooltip, opened by itself.
+     * button does when pressed by itself: M for sound. The shell shows it
+     * in the label, in a round key disc; the page listens for it
+     * (features/sound/soundKey.ts). The button that carries the sound key
+     * is also where the sound label shows: its own tooltip, opened by
+     * itself.
      */
     reservedKey?: string;
     onClick(): void;
@@ -451,20 +452,25 @@ export default function ExperienceShell({
                                     saidOn(action) ? "bottom" : undefined
                                 }
                             >
+                                {/* One of Oncyber's own keys, pressed by
+                                    itself: the key in a round disc, then
+                                    the words (Rayan, 2026-12-20). */}
+                                {action.reservedKey && (
+                                    <span className="experience-tooltip-key">
+                                        {shortcutKey(action.reservedKey)}
+                                    </span>
+                                )}
                                 {soundStateWords(saidOn(action)) ??
                                     action.label}
-                                {/* One of Oncyber's own keys is pressed
-                                    by itself. A shortcut takes Control,
-                                    on a Mac too: with Command, some
-                                    letters are the system's own (⌘M
-                                    puts the window away) and never
-                                    reach the page. */}
-                                {action.reservedKey
-                                    ? ` · ${shortcutKey(action.reservedKey)}`
-                                    : action.shortcut &&
-                                      ` · ${mac ? "⌃" : "Ctrl+"}${shortcutKey(
-                                          action.shortcut
-                                      )}`}
+                                {/* A shortcut takes Control, on a Mac
+                                    too: with Command, some letters are
+                                    the system's own (⌘M puts the window
+                                    away) and never reach the page. */}
+                                {!action.reservedKey &&
+                                    action.shortcut &&
+                                    ` · ${mac ? "⌃" : "Ctrl+"}${shortcutKey(
+                                        action.shortcut
+                                    )}`}
                             </span>
                             <button
                                 type="button"
@@ -826,6 +832,27 @@ const Shell = styled.div`
         transform: translateX(-50%);
         opacity: 0;
         visibility: hidden;
+    }
+    /* A key of Oncyber's own, in the round disc of the prompts over a
+       world. It reaches 2 px past the line above and below and into the
+       label's left padding, so the label keeps its height and the disc
+       sits evenly inside the label's round end. */
+    .experience-tooltip-key {
+        display: inline-grid;
+        place-items: center;
+        vertical-align: top;
+        box-sizing: border-box;
+        width: ${gameTokens.key.size}px;
+        height: ${gameTokens.key.size}px;
+        margin: -2px 7px -2px -7px;
+        border-radius: 50%;
+        background: ${gameTokens.prompt.keyFill};
+        box-shadow: inset 0 0 0 1.5px ${gameTokens.prompt.keyRing};
+        color: ${gameTokens.color.ink};
+        font-size: ${gameTokens.font.size.key}px;
+        font-weight: ${gameTokens.font.weight.key};
+        line-height: 1;
+        text-shadow: none;
     }
     /* Show on hover or keyboard focus only (a clicked button keeps focus, so
        :focus-within left labels stuck), and fade out after a few seconds. */

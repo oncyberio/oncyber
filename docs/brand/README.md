@@ -842,11 +842,12 @@ Animations use a four-column vertical tap grid on phones, with Stop in the foote
 keyboard assignment and the horizontal shortcut rail stay on desktop.
 
 A word about a dock control is said by that control's own tooltip, never by a
-second label beside it. The sound button's tooltip names its key ("Turn sound
-off · M"); it opens by itself the first time a place is heard, and for a moment
-when M is pressed, to say what the press did ("Sound off · M", "Sound on · M").
-Give a dock action the key it answers to (`reservedKey`) and the shell does
-this. Only a dock with no button for the thing (a gallery has no sound button)
+second label beside it. The sound button's tooltip shows its key in a round key
+disc ahead of the words (M, then "Turn sound off"), never as "· M" after them;
+it opens by itself the first time a place is heard, and for a moment when M is
+pressed, to say what the press did ("Sound off", "Sound on"). Give a dock action
+the key it answers to (`reservedKey`) and the shell does this. A shortcut that
+takes Control stays text ("· Ctrl+M"). Only a dock with no button for the thing (a gallery has no sound button)
 shows a short label instead, centred right above the dock on the line where the
 dock's panels and notices sit, so it never floats higher with empty space under
 it. When a pointer prompt ("Click to look around freely", "Press Esc to regain

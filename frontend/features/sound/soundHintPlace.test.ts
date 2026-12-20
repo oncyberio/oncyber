@@ -129,3 +129,25 @@ test("a pointer prompt stands on top of the button's label too, by that label's 
     // With a home bar the dock and the line rise together: still clear.
     expect(74 + dockLabelRise - (8 + 40 + dockLabelGap + labelHeight)).toBe(12);
 });
+
+// Rayan, 2026-12-20: "add M inside a round circle (like we did before it
+// was cool)". The key is the round disc of the prompts over a world, set
+// into the label's round end.
+test("the key disc sits inside the label without making it taller", () => {
+    const styles = flat(shell);
+    expect(styles).toContain(
+        ".experience-tooltip-key { display: inline-grid; place-items: center; vertical-align: top; box-sizing: border-box; " +
+            "width: ${gameTokens.key.size}px; height: ${gameTokens.key.size}px; margin: -2px 7px -2px -7px; border-radius: 50%; " +
+            "background: ${gameTokens.prompt.keyFill}; box-shadow: inset 0 0 0 1.5px ${gameTokens.prompt.keyRing};"
+    );
+    // It reaches 2 px past the label's 16 px line above and below, so the
+    // line, and the label's 28 px, stay as they are.
+    expect(gameTokens.key.size - 2 * 2).toBe(16);
+    // And 7 px into the 10 px of padding: with the border, as far from the
+    // label's left edge as from its top and bottom.
+    expect(10 - 7 + 1).toBe((28 - gameTokens.key.size) / 2);
+    // Drawn only for a key of Oncyber's own, ahead of the words.
+    expect(styles).toMatch(
+        /\{action\.reservedKey && \( <span className="experience-tooltip-key"> \{shortcutKey\(action\.reservedKey\)\} <\/span> \)\} \{soundStateWords\(saidOn\(action\)\) \?\? action\.label\}/
+    );
+});

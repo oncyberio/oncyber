@@ -69,6 +69,13 @@ const render = (props: React.ComponentProps<typeof Page> = {}) =>
 const item = (id: string) =>
     container.querySelector<HTMLElement>(`[data-experience-action="${id}"]`);
 const label = (id: string) => item(id).querySelector(".experience-tooltip");
+/** The round key disc in a button's label, and the words beside it. */
+const disc = (id: string) => label(id).querySelector(".experience-tooltip-key");
+const words = (id: string) =>
+    [...label(id).childNodes]
+        .filter((node) => node !== disc(id))
+        .map((node) => node.textContent)
+        .join("");
 const status = () => container.querySelector(".experience-sound-status");
 /** The small label over the world (features/sound/SoundHint.tsx). */
 const separate = () =>
@@ -102,13 +109,19 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-test("the sound button's label names M by itself, the microphone's keeps Ctrl", () => {
+// Rayan, 2026-12-20: "add M inside a round circle (like we did before it
+// was cool)". The key is a disc in the label, not "· M" after the words.
+test("the sound button's label shows M in a round key disc, the microphone's keeps Ctrl", () => {
     render();
-    expect(label("sound").textContent).toBe("Turn sound off · M");
+    expect(disc("sound").textContent).toBe("M");
+    expect(words("sound")).toBe("Turn sound off");
+    // The disc comes first, as on the label it replaces.
+    expect(label("sound").firstChild).toBe(disc("sound"));
     expect(
         item("sound").querySelector("button").getAttribute("aria-keyshortcuts")
     ).toBe("M");
-    expect(label("voice").textContent).toBe("Enable microphone · Ctrl+M");
+    expect(disc("voice")).toBeNull();
+    expect(words("voice")).toBe("Enable microphone · Ctrl+M");
     expect(
         item("voice").querySelector("button").getAttribute("aria-keyshortcuts")
     ).toBe("Control+M");
@@ -125,12 +138,13 @@ test("M opens the sound button's own label to say what it did, and nothing else"
     pressM();
     expect(soundStore().get().muted).toBe(true);
     expect(item("sound").getAttribute("data-sound-hint")).toBe("state");
-    expect(label("sound").textContent).toBe("Sound off · M");
+    expect(disc("sound").textContent).toBe("M");
+    expect(words("sound")).toBe("Sound off");
     // One thing on screen: the button's label. No second label over it.
     expect(container.querySelectorAll("[data-sound-hint]")).toHaveLength(1);
     expect(separate()).toBeNull();
     expect(item("voice").hasAttribute("data-sound-hint")).toBe(false);
-    expect(label("voice").textContent).toBe("Enable microphone · Ctrl+M");
+    expect(words("voice")).toBe("Enable microphone · Ctrl+M");
     // Said for a visitor who does not see it.
     expect(status().getAttribute("role")).toBe("status");
     expect(status().textContent).toBe("Sound off");
@@ -142,7 +156,7 @@ test("M opens the sound button's own label to say what it did, and nothing else"
 
     // Again before it closes: the same label says the new state.
     pressM();
-    expect(label("sound").textContent).toBe("Sound on · M");
+    expect(words("sound")).toBe("Sound on");
     expect(status().textContent).toBe("Sound on");
 
     // It closes by itself, back to what a hover reads.
@@ -150,7 +164,7 @@ test("M opens the sound button's own label to say what it did, and nothing else"
     expect(item("sound").getAttribute("data-sound-hint")).toBe("state");
     pass(1);
     expect(item("sound").hasAttribute("data-sound-hint")).toBe(false);
-    expect(label("sound").textContent).toBe("Turn sound off · M");
+    expect(words("sound")).toBe("Turn sound off");
     expect(label("sound").hasAttribute("data-game-overlay")).toBe(false);
     expect(label("sound").hasAttribute("data-game-overlay-edge")).toBe(false);
     expect(status().textContent).toBe("");
@@ -160,8 +174,9 @@ test("the first time the place is heard, the button's own label opens for a whil
     render();
     act(() => heardSound("/games/example"));
     expect(item("sound").getAttribute("data-sound-hint")).toBe("hint");
-    // What a hover reads: the button's words and the key.
-    expect(label("sound").textContent).toBe("Turn sound off · M");
+    // What a hover reads: the key and the button's words.
+    expect(disc("sound").textContent).toBe("M");
+    expect(words("sound")).toBe("Turn sound off");
     expect(separate()).toBeNull();
     expect(status().textContent).toBe("Press M to turn the sound off.");
     pass(SOUND_HINT_MS);
