@@ -151,6 +151,106 @@ it("answers what the game asked before the room existed", () => {
     ]);
 });
 
+it("forwards bounded display requests without subscribing or replaying them", () => {
+    const { tables, posted } = bridge();
+    const room = fakeRoom();
+    tables.attach(room);
+    const snapshot = { table: "t12", value: " ~".repeat(128) };
+    const message = { op: "display", activity: "chess-1", ...snapshot };
+    expect(tableActivity(message)).toBeNull();
+    expect(tables.request({ ...message, result: "hidden", to: "c" })).toBe(
+        true
+    );
+    expect(room.sent).toEqual([["game-table", message]]);
+    const state = {
+        activity: "chess-1",
+        phase: "idle",
+        playing: 2,
+        busy: true,
+        display: snapshot,
+    };
+    room.handlers.get("game-table")!(state);
+    expect(posted).toEqual([["table", { state }]]);
+    tables.attach(null);
+    expect(tables.request(message)).toBe(false);
+    expect(posted).toHaveLength(1);
+    const replacement = fakeRoom();
+    tables.attach(replacement);
+    expect(replacement.sent).toEqual([]);
+});
+
+it("syncs all nine park activities on connect and again on room replacement", () => {
+    const { tables, posted } = bridge();
+    const activities = [
+        "boats",
+        "inflatable",
+        "schiessbude",
+        "chess-1",
+        "chess-2",
+        "chess-3",
+        "checkers-1",
+        "checkers-2",
+        "checkers-3",
+    ];
+    tables.watch(activities);
+    const room = fakeRoom();
+    tables.attach(room);
+    const sync = activities.map((activity) => [
+        "game-table",
+        { op: "sync", activity },
+    ]);
+    expect(room.sent).toEqual(sync);
+    const activity = "chess-1";
+    const state = {
+        activity,
+        phase: "idle",
+        busy: true,
+        playing: 2,
+        display: { table: "t1", value: "opening" },
+    };
+    room.handlers.get("game-table")!(state);
+    expect(posted).toEqual([["table", { state }]]);
+    tables.attach(null);
+    expect(posted).toContainEqual([
+        "table",
+        { state: { activity, offline: true } },
+    ]);
+    posted.length = 0;
+    const replacement = fakeRoom();
+    tables.attach(replacement);
+    expect(replacement.sent).toEqual(sync);
+    const next = { ...state, display: { table: "t2", value: "new game" } };
+    replacement.handlers.get("game-table")!(next);
+    room.handlers.get("game-table")!(state);
+    expect(posted).toEqual([["table", { state: next }]]);
+});
+
+it("rejects malformed displays and shares the existing request budget", () => {
+    const { tables } = bridge();
+    const room = fakeRoom();
+    tables.attach(room);
+    const valid = { op: "display", activity: "", table: "t1", value: "show" };
+    for (const extra of [
+        { activity: undefined },
+        { activity: "not a name" },
+        { table: undefined },
+        { table: "x" },
+        { table: "t0" },
+        { table: "t" + "1".repeat(32) },
+        { table: 1 },
+        ...["", "x".repeat(257), "a\n", "é", "\x7f", null, {}, []].map(
+            (value) => ({ value })
+        ),
+    ])
+        expect(tables.request({ ...valid, ...extra })).toBe(false);
+    expect(room.sent).toEqual([]);
+    for (let i = 0; i < TABLE_OP_BURST; i++)
+        expect(tables.request(valid)).toBe(true);
+    expect(tables.request(valid)).toBe(false);
+    expect(tables.request({ op: "sync" })).toBe(false);
+    expect(room.sent).toHaveLength(TABLE_OP_BURST);
+});
+
 it("keeps a flood from the frame off the room", () => {
     const { tables, posted, advance } = bridge();
     const room = fakeRoom();
