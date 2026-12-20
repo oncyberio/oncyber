@@ -589,7 +589,7 @@ export class MatchTables {
                     why === "finished" &&
                     table.display?.pending
             );
-            const final = last?.table.display?.pending
+            const final: typeof notice | null = last?.table.display?.pending
                 ? {
                       activity,
                       phase: "idle",
