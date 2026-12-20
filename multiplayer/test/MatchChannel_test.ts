@@ -42,8 +42,9 @@ function collect(room: any, type: string): any[] {
 const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 describe("party roster rules", () => {
-    it("gives game rooms faster movement, tapering as they fill", () => {
-        for (const label of [PARTY, "oncyber-luna-luna-1987-social-v1"]) {
+    it("keeps the original patch budget for parties and ordinary game rooms", () => {
+        // Luna's public room has recipient-specific movement (LunaMovement_test).
+        for (const label of [PARTY, "oncyber-garden-social-v1", "oncyber-luna-luna-1987-party-0123456789abcdef"]) {
             assert.deepStrictEqual([0, 1, 2, 8, 20, 21, 24, 33, 40, 60, 100, 120, 121, 500].map(n => roomPatchHz(label, n)), [5, 5, 30, 30, 30, 28, 25, 18, 15, 10, 6, 5, 5, 5]);
             let last = 30;
             for (let n = 2; n <= 500; n++) {

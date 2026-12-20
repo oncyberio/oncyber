@@ -14,7 +14,8 @@ import { ChatEventHandlers } from "./events/ChatEventsHandler";
 import { MatchChannel } from "./events/MatchChannelHandler";
 
 import { MatchTablesHandler } from "./events/MatchTablesHandler";
-import { MATCH_ROSTER_MAX, isGameRoom, isPartyRoom, roomPatchHz } from "./match/limits";
+import { MATCH_ROSTER_MAX, isGameRoom, isLunaPark, isPartyRoom, roomPatchHz } from "./match/limits";
+import { LunaMovement } from "./lunaMovement";
 
 import { PlayersCount } from "../../shared/events/PlayersCount";
 
@@ -69,7 +70,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
             if (now - lastServerTime >= 1000) {
                 this.state.serverTime = now;
                 // Recheck on the existing clock so joins, leaves and reconnects
-                // cannot create multiple timers. Only small game rooms speed up.
+                // cannot create multiple timers. Non-game rooms stay at 5 Hz.
                 const next = roomPatchHz(options?.label, this.clients.length);
                 if (next !== patchHz) {
                     patchHz = next;
@@ -105,6 +106,12 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.matchTables = MatchTablesHandler.for(this, options?.label);
 
         this.setState(cyberState);
+        if (isLunaPark(options?.label)) {
+            // setState installs the stock serializer, so replace it afterwards.
+            const movement = new LunaMovement(id => this.matchTables?.tables.tableOf(id));
+            movement.reset(cyberState);
+            this.setSerializer(movement);
+        }
 
         this.playersCount = new PlayersCount(this);
     }

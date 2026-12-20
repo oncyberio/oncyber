@@ -25,7 +25,7 @@ export const isGameRoom = (label: unknown) => isPartyRoom(label) || (typeof labe
  * a 20 Hz walker arrived as uneven 50 and 100 ms steps, and a ball carried
  * in a referee's pose waited up to 67 ms at each of its two hops.
  *
- * What a bigger room costs is each visitor's connection: one patch carries
+ * In rooms using the default full fanout, one patch carries
  * every mover to every visitor, so a visitor receives occupants x rate
  * poses a second. Hold that near 600 (about 16 KB a second) and let the
  * rate taper as the room fills, instead of dropping to the gallery rate at
@@ -34,7 +34,15 @@ export const isGameRoom = (label: unknown) => isPartyRoom(label) || (typeof labe
  * guarantee. */
 export const ROOM_PATCH_MAX_HZ = 30;
 export const ROOM_PATCH_BUDGET = 600;
+// Only these public rooms coalesce distant movement. Party rooms keep
+// their existing match transport, and unrelated worlds keep their budget.
+export const isLunaPark = (label: unknown) =>
+    typeof label === "string" && /^oncyber-luna-luna-1987(?:--dev(?:-commerce)?-[a-f0-9]{16})?-social-v1$/.test(label);
+
 export function roomPatchHz(label: unknown, occupants: number) {
     if (occupants < 2 || !isGameRoom(label)) return 5;
+    // Run full rate through 100. Bound total work in larger rooms as well
+    // as adapting movement delivery individually in LunaMovement.
+    if (isLunaPark(label)) return Math.max(5, Math.min(ROOM_PATCH_MAX_HZ, Math.floor(3000 / occupants)));
     return Math.max(5, Math.min(ROOM_PATCH_MAX_HZ, Math.floor(ROOM_PATCH_BUDGET / occupants)));
 }
