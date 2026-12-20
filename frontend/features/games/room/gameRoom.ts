@@ -441,6 +441,28 @@ export class GameRoom implements SocialRoom {
         );
     }
 
+    /** Read the current session, even if it was outside the render budget.
+     * Neither the command payload nor a display name can choose coordinates. */
+    parkDestination(id: string, group = false) {
+        const players = (this.room?.state as any)?.players;
+        if (!id || id === this.sessionId || this.state.status !== "connected")
+            return null;
+        const p = players?.get?.(id);
+        if (!p || (group && !this.moderates(id))) return null;
+        const { positionX: x, positionY: y, positionZ: z, animation: a } = p;
+        if (![x, y, z, a].every(Number.isFinite) || !Number.isInteger(a) || a < 0 || a > 31)
+            return null;
+        let slot = 0;
+        if (group) {
+            // Stable spread around the host, independent of roster order.
+            if (!players.get(this.sessionId)) return null;
+            players.forEach((_: unknown, other: string) => {
+                if (other !== id && other < this.sessionId) slot++;
+            });
+        }
+        return { target: { x, y, z, a }, slot };
+    }
+
     /** A room command arrived. Anyone's but a moderator's is dropped. */
     private command(from: unknown, command: RoomCommand) {
         const room = this.room;

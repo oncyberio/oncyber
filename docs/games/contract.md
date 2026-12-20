@@ -410,3 +410,17 @@ build was not rebuilt after the runtime changed ([../games.md](../games.md),
 | `games/runtime/test/contract.fixtures.json`        | The cases both halves must answer the same way                             |
 | `scripts/games/contract-check.mjs`                 | The check stage                                                            |
 | `games/lantern-tag/`                               | The reference: `src/host.js` (host), `src/game.js` (game), `scenario.json` |
+
+### Optional Luna Luna People actions
+
+The park sends `park-teleport` with an `available` boolean on changes to
+on-foot availability and on a page probe. The page hides the actions on
+builds without this signal. For Go to them, the page sends the same kind
+with `target: { x, y, z, a }` from the room and a landing `slot`. Only the
+parent page can request placement. The game checks its state and finds a
+nearby walkable spot, or stays put.
+
+Bring everyone here uses the room's moderator-only `SUMMON_COMMAND`.
+Each available visitor sees Go now and Stay here for five seconds. The
+page checks the sender's role and position again before moving. The frame
+has no API for issuing moderator commands.

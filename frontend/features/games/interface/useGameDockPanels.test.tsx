@@ -363,3 +363,37 @@ test("a moderator takes everyone to the world they choose in Search", () => {
     ).toBeUndefined();
     jest.useRealTimers();
 });
+
+test("park visitors find Go to them and only moderators can bring everyone", () => {
+    const goTo = jest.fn(), summonAll = jest.fn();
+    const moderation = {
+        mute: () => true, remove: () => true, travelAll: () => true, summonAll,
+    };
+    function Room({ admin = false }) {
+        dock = useGameDockPanels({
+            users: {
+                self, status: "connected", contacts: [peer], talking: [],
+                goTo, moderation: admin ? moderation : null,
+            },
+        });
+        return dock.node;
+    }
+    function open() {
+        act(() => dock.actions[1].onClick());
+        act(() => button("Users list").click());
+    }
+    act(() => root.render(<Room />));
+    open();
+    expect(button("Manage Rayan")).toBeNull();
+    act(() => button("Manage Ada").click());
+    expect(menuItem("Bring everyone here")).toBeUndefined();
+    act(() => menuItem("Go to them").click());
+    expect(goTo).toHaveBeenCalledWith("friend");
+    expect(dock.panel).toBeNull();
+    act(() => root.render(<Room admin />));
+    open();
+    act(() => button("Manage Rayan").click());
+    act(() => menuItem("Bring everyone here").click());
+    expect(summonAll).toHaveBeenCalledTimes(1);
+    expect(dock.panel).toBeNull();
+});

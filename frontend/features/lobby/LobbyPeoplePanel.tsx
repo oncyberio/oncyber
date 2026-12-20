@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
+import PersonPortrait from "./PersonPortrait";
 import Icon from "../landing-carousel/components/Icon";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
@@ -112,13 +113,11 @@ export function HearingSection({
                                 title={name}
                                 className={speaking ? "speaking" : undefined}
                             >
-                                {person?.avatar ? (
-                                    <img src={person.avatar} alt="" />
-                                ) : (
-                                    <span aria-hidden="true">
-                                        {name.slice(0, 1).toUpperCase()}
-                                    </span>
-                                )}
+                                <PersonPortrait
+                                    name={name}
+                                    avatar={person?.avatar}
+                                    size={28}
+                                />
                                 <span className="hearing-name">
                                     {name}
                                     {speaking ? ", speaking" : ""}
@@ -628,19 +627,11 @@ export default function LobbyPeoplePanel({
                         {listed.map((player) => (
                             <li key={player.id} data-person={player.id}>
                                 <div className="person-row">
-                                    {player.avatar ? (
-                                        <img
-                                            className="person-photo"
-                                            src={player.avatar}
-                                            alt=""
-                                            loading="lazy"
-                                        />
-                                    ) : (
-                                        <span
-                                            className="person-dot"
-                                            aria-hidden="true"
-                                        />
-                                    )}
+                                    <PersonPortrait
+                                        name={player.name}
+                                        avatar={player.avatar}
+                                        size={26}
+                                    />
                                     <span className="person-name">
                                         {player.name}
                                     </span>
@@ -857,12 +848,6 @@ const Panel = styled.section`
     .hearing-faces li.speaking {
         box-shadow: 0 0 0 2px ${lobby.color.micOn};
     }
-    .hearing-faces img {
-        width: 100%;
-        height: 100%;
-        border-radius: 50%;
-        object-fit: cover;
-    }
     .hearing-faces .hearing-more {
         background: none;
         color: ${base.color.muted};
@@ -1029,14 +1014,6 @@ const Panel = styled.section`
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: 13px;
-    }
-    .person-photo {
-        width: 26px;
-        height: 26px;
-        border-radius: 50%;
-        object-fit: cover;
-        flex: none;
-        background: ${base.color.line.faint};
     }
     /* button.person-add: the generic button rule above would otherwise
        win and shrink the + to its 11px label size. */

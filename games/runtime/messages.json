@@ -3,6 +3,13 @@
     "contract": 3,
     "prefix": "oncyber:game:",
     "kinds": {
+        "park-teleport": {
+            "from": "both",
+            "sdk": null,
+            "note": "Luna Luna handles this optional People action in the park's own guarded frame bridge.",
+            "page": "room/useParkTravel.ts",
+            "doc": "docs/games/contract.md"
+        },
         "movement-hint": {
             "from": "game",
             "sdk": "page.ts",

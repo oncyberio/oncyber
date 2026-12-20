@@ -78,7 +78,7 @@ export default function TravelAllNotice({
     inline?: boolean;
 }) {
     if (!travel) return null;
-    const Notice = inline ? "article" : Card;
+    const Notice = inline ? "article" : TravelCard;
     return (
         <Notice
             className={inline ? "group-notice voice-request-notice" : undefined}
@@ -129,7 +129,7 @@ export default function TravelAllNotice({
     );
 }
 
-const Card = styled.article`
+export const TravelCard = styled.article`
     ${lobbyPanelSurface}
     position: fixed;
     z-index: 40;
