@@ -69,6 +69,8 @@ import {
 } from "./contract/gameContract";
 import { useWorkerTalk } from "./townsfolk/WorkerTalk";
 import { VisitorSpeech } from "./social/VisitorSpeech";
+import LobbySummonNotice from "@features/lobby/LobbySummonNotice";
+import { useParkTravel } from "./room/useParkTravel";
 import { PARK } from "./townsfolk/parkCast";
 import {
     LUNA_TURN_DELAY_MS,
@@ -349,6 +351,11 @@ export default function GamePage({
         inParty: !!party,
         name: identity?.name || "Someone",
     });
+    const parkTravel = useParkTravel(
+        GAME === PARK && playsInRoom && ready && !preview && !error &&
+            !departure.leaving && !travelAll.travel ? room : null,
+        postGame.current
+    );
     const leave = useRef(departure.leave);
     useEffect(
         () => () => cancelPhoto.current?.(),
@@ -653,6 +660,11 @@ export default function GamePage({
                 dialect.current = message.dialect;
                 deliverIdentity();
             } else if (
+                type === "park-teleport" && GAME === PARK && greeted && !failed &&
+                dialect.current === "contract" && message.dialect === "contract"
+            ) {
+                parkTravel.setAvailable(event.data.available === true);
+            } else if (
                 type === "menu" &&
                 greeted &&
                 !failed &&
@@ -871,7 +883,10 @@ export default function GamePage({
         };
         // The room passes on a moderator's commands only.
         gameRoom.onCommand = (from, command) => {
-            if (command.type !== TRAVEL_ALL_COMMAND) return;
+            if (command.type !== TRAVEL_ALL_COMMAND) {
+                parkTravel.receive.current(gameRoom, from, command);
+                return;
+            }
             const sender = gameRoom.state.contacts.find(
                 (contact) => contact.id === from
             );
@@ -992,6 +1007,7 @@ export default function GamePage({
                       avatar: identity?.pfp || "",
                   },
                   contacts: roomState?.contacts ?? [],
+                  goTo: parkTravel.goTo,
                   talking: social.state?.talking ?? [],
                   // Only once the room plans voice; older rooms connect everyone.
                   hearing: roomState?.voiceHeard
@@ -1000,6 +1016,7 @@ export default function GamePage({
                   moderation:
                       room && roomState?.moderator
                           ? {
+                                summonAll: parkTravel.summonAll,
                                 mute: (id) => room.mute(id),
                                 remove: (id) => room.remove(id),
                                 travelAll: (destination) =>
@@ -1196,7 +1213,10 @@ export default function GamePage({
                 sandbox={CONTENT_SANDBOX}
                 onLoad={() => {
                     cancelPhoto.current?.();
-                    documentGeneration.current++;
+                    if (documentGeneration.current++ && GAME === PARK) {
+                        parkTravel.setAvailable(false);
+                        postGame.current("park-teleport", { probe: true });
+                    }
                 }}
                 referrerPolicy="no-referrer"
                 allow={`${CONTENT_PERMISSIONS}; gamepad *`}
@@ -1285,6 +1305,8 @@ export default function GamePage({
                                       message:
                                           "A moderator removed you from this world.",
                                   }
+                                : parkTravel.message
+                                ? { message: parkTravel.message }
                                 : roomState?.voiceError && ready && !error
                                 ? { message: roomState.voiceError }
                                 : undefined
@@ -1295,6 +1317,14 @@ export default function GamePage({
                 </PhoneDock>
             )}
             {ready && !error && credits.panel}
+            {parkTravel.summon && (
+                <LobbySummonNotice
+                    standalone
+                    summon={parkTravel.summon}
+                    onGo={parkTravel.go}
+                    onStay={parkTravel.stay}
+                />
+            )}
             <TravelAllNotice
                 travel={travelAll.travel}
                 left={travelAll.left}
@@ -1313,7 +1343,8 @@ export default function GamePage({
                         !departure.leaving
                     }
                     panelOpen={
-                        !!dockPanels.panel || !!credits.panel || media.prompting
+                        !!dockPanels.panel || !!credits.panel || media.prompting ||
+                        !!parkTravel.summon
                     }
                     game={GAME}
                     frame={frame}

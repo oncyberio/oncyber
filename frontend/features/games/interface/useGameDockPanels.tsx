@@ -41,11 +41,13 @@ export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
     talking: string[];
     /** Who the visitor hears, once the room plans voice. */
     hearing?: VoiceHearing | null;
+    goTo?(id: string): void;
     /**
      * Given to a moderator only: the tools a space's moderator has. False
      * from a tool means the room did not take it.
      */
     moderation?: {
+        summonAll?(): void;
         mute(id: string): boolean;
         remove(id: string): boolean;
         travelAll(destination: TravelDestination): boolean;
@@ -304,6 +306,18 @@ export function useGameDockPanels({
                         }
                         talking={users.talking}
                         hearing={users.hearing}
+                        onGoTo={
+                            users.goTo && ((id) => {
+                                close("people");
+                                users.goTo(id);
+                            })
+                        }
+                        onSummonAll={
+                            moderation?.summonAll && (() => {
+                                close("people");
+                                moderation.summonAll();
+                            })
+                        }
                         returnFocusRef={moreButton}
                         onClose={() => close("people")}
                         moderation={

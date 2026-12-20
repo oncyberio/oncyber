@@ -501,6 +501,37 @@ describe("moderator commands", () => {
         await game.close();
     });
 
+    it("uses the live room for park landings and rechecks moderator status", async () => {
+        const mod = { isAdmin: true, animation: 0, positionX: -10, positionY: 0, positionZ: 21 };
+        const { game, handlers, room } = await joined({
+            me: {}, mod, z: {}, ada: {}, idle: { ...mod, animation: -1 },
+        });
+        const heard = jest.fn();
+        game.onCommand = heard;
+        const ask = command("SUMMON_COMMAND", { place: "luna-luna-1987" });
+        expect(game.broadcast(ask)).toBe(false);
+        handlers.get("chat-channel")({ from: "ada", data: ask });
+        expect(heard).not.toHaveBeenCalled();
+        handlers.get("chat-channel")({ from: "mod", data: ask });
+        expect(heard).toHaveBeenCalledWith("mod", ask.command);
+        expect(game.parkDestination("me")).toBeNull();
+        expect(game.parkDestination("idle")).toBeNull();
+        expect(game.parkDestination("z")).toBeNull();
+        expect(game.parkDestination("mod", true)).toEqual({
+            target: { x: -10, y: 0, z: 21, a: 0 }, slot: 2,
+        });
+        mod.positionX = 32;
+        expect(game.parkDestination("mod", true).target.x).toBe(32);
+        mod.isAdmin = false;
+        expect(game.parkDestination("mod", true)).toBeNull();
+        expect(game.parkDestination("mod").slot).toBe(0);
+        mod.positionX = Infinity;
+        expect(game.parkDestination("mod")).toBeNull();
+        room.state.players.delete("mod");
+        expect(game.parkDestination("mod")).toBeNull();
+        await game.close();
+    });
+
     it("passes a moderator's other commands on, and lets only a moderator send", async () => {
         const { game, room, handlers, onChange } = await joined({
             me: {},

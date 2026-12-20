@@ -148,6 +148,7 @@ jest.mock("./room/gameMatch", () => ({
 }));
 // The party's room: connects at once as "room-me" with whoever `mockPeers` holds.
 let mockRoomLabel: string;
+let mockTravelRoom: any;
 let mockPeers: any[] = [];
 let mockPatch: (() => void) | null = null;
 // Its roster and match channel, as the page's match bridge sees the room.
@@ -172,11 +173,14 @@ jest.mock("./room/gameRoom", () => ({
                 get: (room, key) => (key in room ? room[key] : nothing),
             });
         }
+        state: any;
         async connect() {
-            this.mockState({
-                status: "connected",
+            mockTravelRoom = this;
+            this.state = {
+                status: "connected", contacts: mockPeers,
                 players: mockPeers.length + 1,
-            });
+            };
+            this.mockState(this.state);
             (this as any).onRoom?.(mockMatchRoom);
         }
         set onPatch(listener: (() => void) | null) {
@@ -1145,4 +1149,45 @@ test.each([false, true])("the branch park plays in its own room (party %s)", asy
     localStorage.removeItem(key);
     await fromGame({ ...save, key: "river-finish", request: 12 });
     expect(last("oncyber:game:saved-result")).toMatchObject({ request: 12, ok: false });
+});
+
+test("park People actions require a supporting park and resolve the host again on Go now", async () => {
+    mockPeers = [{ id: "admin", name: "Ada", avatar: "", mod: true }];
+    await mount(PARK, undefined, {
+        ...GAMES.garden, id: PARK, together: true, socialRoom: "park-room",
+    });
+    const type = "oncyber:game:park-teleport";
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    expect(mockDock.users.goTo).toBeUndefined();
+    act(() => {
+        window.dispatchEvent(new MessageEvent("message", {
+            source: window, origin: "null", data: { type, available: true },
+        }));
+    });
+    expect(mockDock.users.goTo).toBeUndefined();
+    await fromGame({ type, available: true });
+    const target = { x: 12, y: 0, z: 1, a: 0 };
+    const room = mockTravelRoom;
+    room.parkDestination = jest.fn((id: string, group: boolean) =>
+        id === "admin" ? { target: { ...target }, slot: group ? 5 : 0 } : null);
+    expect(mockDock.users.moderation).toBeNull();
+    act(() => mockDock.users.goTo("admin"));
+    expect(last(type)).toEqual({ type, target, slot: 0 });
+    const ask = (from: string) => act(() => {
+        room.onCommand(from, {
+            type: "SUMMON_COMMAND", data: { place: PARK, x: 900, z: 900 },
+        });
+    });
+    ask("other");
+    expect(host.querySelector("[data-travel-all]")).toBeNull();
+    ask("admin");
+    expect(host.querySelector("[data-travel-all]").textContent).toContain("Ada");
+    target.x = 5;
+    act(() => host.querySelector<HTMLButtonElement>("[data-travel-all] .primary").click());
+    expect(last(type)).toEqual({ type, target, slot: 5 });
+    expect(host.querySelector("[data-travel-all]")).toBeNull();
+    await fromGame({ type, available: false });
+    expect(mockDock.users.goTo).toBeUndefined();
 });
