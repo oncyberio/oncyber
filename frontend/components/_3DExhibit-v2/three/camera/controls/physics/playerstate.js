@@ -238,56 +238,77 @@ export class PlayerState {
         const ahead = !!(this.keyStates["KeyW"] || this.keyStates["ArrowUp"]) !==
             !!(this.keyStates["KeyS"] || this.keyStates["ArrowDown"])
         const aside = !!this.keyStates["KeyA"] !== !!this.keyStates["KeyD"]
+        // A phone's stick, held upright with the avatar in view, goes where
+        // it points at one pace: the keys it stands for made a straight push,
+        // a sideways one and a diagonal each a different speed, so each a
+        // different gait (Rayan, 2026-12-11).
+        const stickAngle =
+            IS_MOBILE && ORIENTATION === PORTRAIT && !IS_FIRST_PERSON &&
+            typeof this.joystickStates["ANGLE"] === "number"
+                ? this.joystickStates["ANGLE"]
+                : null
         // A diagonal travels at the straight pace, so it never tips a walk
         // into a jog.
-        const diagonal = ahead && aside ? DIAGONAL_SCALE : 1
+        const diagonal = ahead && aside && stickAngle == null ? DIAGONAL_SCALE : 1
         const speed = diagonal *
             (this.playerOnFloor ? this.currentSpeed : this.speed * AIR_CONTROL)
 
 
-        // console.log(speed)
-        // if (this.playerOnFloor) {
-
-        if (
-            this.keyStates["KeyW"] ||
-            this.keyStates["ArrowUp"]
-        ) {
+        if (stickAngle != null) {
+            const radians = stickAngle * (Math.PI / 180)
             this.veclocity.add(
                 this.getForwardVector(camera).multiplyScalar(
-                    speed * deltaTime
+                    Math.sin(radians) * speed * deltaTime
                 )
-            );
-        }
-
-        if (
-            this.keyStates["KeyS"] ||
-            this.keyStates["ArrowDown"]
-        ) {
-            this.veclocity.add(
-                this.getForwardVector(camera).multiplyScalar(
-                    -speed * deltaTime
-                )
-            );
-        }
-
-        if (
-            this.keyStates["KeyA"]
-        ) {
+            )
             this.veclocity.add(
                 this.getSideVector(camera).multiplyScalar(
-                    -(speed / 1.2) * deltaTime
+                    Math.cos(radians) * speed * deltaTime
                 )
-            );
+            )
         }
+        else {
+            if (
+                this.keyStates["KeyW"] ||
+                this.keyStates["ArrowUp"]
+            ) {
+                this.veclocity.add(
+                    this.getForwardVector(camera).multiplyScalar(
+                        speed * deltaTime
+                    )
+                );
+            }
 
-        if (
-            this.keyStates["KeyD"]
-        ) {
-            this.veclocity.add(
-                this.getSideVector(camera).multiplyScalar(
-                    (speed / 1.2) * deltaTime
-                )
-            );
+            if (
+                this.keyStates["KeyS"] ||
+                this.keyStates["ArrowDown"]
+            ) {
+                this.veclocity.add(
+                    this.getForwardVector(camera).multiplyScalar(
+                        -speed * deltaTime
+                    )
+                );
+            }
+
+            if (
+                this.keyStates["KeyA"]
+            ) {
+                this.veclocity.add(
+                    this.getSideVector(camera).multiplyScalar(
+                        -(speed / 1.2) * deltaTime
+                    )
+                );
+            }
+
+            if (
+                this.keyStates["KeyD"]
+            ) {
+                this.veclocity.add(
+                    this.getSideVector(camera).multiplyScalar(
+                        (speed / 1.2) * deltaTime
+                    )
+                );
+            }
         }
 
         // A VR thumbstick walks where the head faces, any way it is pushed,

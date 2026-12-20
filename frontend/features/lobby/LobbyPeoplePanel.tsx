@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import Icon from "../landing-carousel/components/Icon";
+import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
     lobbyPanelHeading,
     lobbyPanelIconButton,
@@ -50,9 +51,103 @@ type Props = {
     onGoTo?(id: string): void;
     /** Admins: ask everyone further away to come here. */
     onSummonAll?(): void;
+    /** Admins: send everyone here to another world. */
+    onTravelAll?(): void;
+    /**
+     * A moderator's tools where the lobby's voice roles don't apply (a
+     * space, a game). Given only to a moderator; people with a role are
+     * moderators too and can't be muted or removed.
+     */
+    moderation?: PeopleModeration | null;
+    /** People speaking now, marked in the list. */
+    talking?: readonly string[];
+    /**
+     * Who you hear now, from the room's voice plan: their faces in a row
+     * above the list, with the voice area you are in.
+     */
+    hearing?: VoiceHearing | null;
     children?: React.ReactNode;
     /** Where these people are, for the count line: "lobby" or "space". */
     place?: string;
+};
+
+export type VoiceHearing = {
+    /** People whose microphones reach you. */
+    people: readonly string[];
+    /** The voice area you are in, as it reads ("Chess bench"). */
+    area?: string;
+};
+
+/** Faces shown in the row; the rest are counted. */
+export const HEARING_FACES = 8;
+
+/** Who you hear, as a row of faces; whoever is speaking gets a ring. */
+export function HearingSection({
+    hearing,
+    players,
+    talking,
+}: {
+    hearing: VoiceHearing;
+    players: readonly Person[];
+    talking?: readonly string[];
+}) {
+    const count = hearing.people.length;
+    const shown = hearing.people.slice(0, HEARING_FACES);
+    const more = count - shown.length;
+    const heading = `${
+        count ? `You hear ${count} ${count === 1 ? "person" : "people"}` : ""
+    }${count && hearing.area ? " · " : ""}${hearing.area ?? ""}`;
+    return (
+        <section className="people-hearing" aria-label="Who you hear">
+            {heading && <h3>{heading}</h3>}
+            {count ? (
+                <ul aria-label="People you hear" className="hearing-faces">
+                    {shown.map((id) => {
+                        const person = players.find((p) => p.id === id);
+                        const name = person?.name || "Someone";
+                        const speaking = !!talking?.includes(id);
+                        return (
+                            <li
+                                key={id}
+                                title={name}
+                                className={speaking ? "speaking" : undefined}
+                            >
+                                {person?.avatar ? (
+                                    <img src={person.avatar} alt="" />
+                                ) : (
+                                    <span aria-hidden="true">
+                                        {name.slice(0, 1).toUpperCase()}
+                                    </span>
+                                )}
+                                <span className="hearing-name">
+                                    {name}
+                                    {speaking ? ", speaking" : ""}
+                                </span>
+                            </li>
+                        );
+                    })}
+                    {more > 0 && (
+                        <li
+                            className="hearing-more"
+                            aria-label={`${more} more`}
+                        >
+                            +{more}
+                        </li>
+                    )}
+                </ul>
+            ) : (
+                <p className="voice-note">
+                    Nobody is close enough to hear. Walk up to someone to talk.
+                </p>
+            )}
+        </section>
+    );
+}
+
+export type PeopleModeration = {
+    /** Turn their microphone off; they can turn it on again. */
+    onMute?(id: string): void;
+    onRemove?(id: string): void;
 };
 
 const roleLabel = (role?: LobbyRole) =>
@@ -198,6 +293,9 @@ function PersonActions({
     voice,
     onGoTo,
     onSummonAll,
+    onTravelAll,
+    moderation,
+    place,
     onError,
     style,
 }: {
@@ -206,10 +304,14 @@ function PersonActions({
     voice?: LobbyVoiceControls | null;
     onGoTo?(id: string): void;
     onSummonAll?(): void;
+    onTravelAll?(): void;
+    moderation?: PeopleModeration | null;
+    place: string;
     onError(message: string): void;
 }) {
     const stage = voice?.stage;
     const admin = !!stage?.role;
+    const everyone = admin || !!moderation;
     const owner = stage?.role === "owner";
     const speaking = !!stage?.speakers.some((s) => s.sessionId === person.id);
     const muted = !!stage?.mutedPeople.includes(person.id);
@@ -235,10 +337,38 @@ function PersonActions({
                     Go to them
                 </button>
             )}
-            {person.isLocal && admin && onSummonAll && (
+            {person.isLocal && everyone && onSummonAll && (
                 <button type="button" role="menuitem" onClick={onSummonAll}>
                     Bring everyone here
                 </button>
+            )}
+            {person.isLocal && everyone && onTravelAll && (
+                <button type="button" role="menuitem" onClick={onTravelAll}>
+                    Take everyone to another world
+                </button>
+            )}
+            {moderation && !person.isLocal && !person.role && (
+                <>
+                    {moderation.onMute && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => moderation.onMute(person.id)}
+                        >
+                            Mute
+                        </button>
+                    )}
+                    {moderation.onRemove && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="danger"
+                            onClick={() => moderation.onRemove(person.id)}
+                        >
+                            Remove from {place}
+                        </button>
+                    )}
+                </>
             )}
             {moderate && !muted && (
                 <button
@@ -296,6 +426,10 @@ export default function LobbyPeoplePanel({
     sort,
     onGoTo,
     onSummonAll,
+    onTravelAll,
+    moderation,
+    talking,
+    hearing,
     children,
     place = "lobby",
 }: Props) {
@@ -352,6 +486,15 @@ export default function LobbyPeoplePanel({
     const [error, setError] = useState("");
     const selfId = players.find((player) => player.isLocal)?.id;
     const admin = !!voice?.stage.role;
+    /** Whether "•••" would open on anything for this person. */
+    const hasActions = (player: Person) =>
+        admin ||
+        (!player.isLocal && !!onGoTo) ||
+        (player.isLocal
+            ? !!moderation && !!(onSummonAll || onTravelAll)
+            : !!moderation &&
+              !player.role &&
+              !!(moderation.onMute || moderation.onRemove));
     const close = useRef<HTMLButtonElement>(null);
     useEffect(() => {
         const element = panel.current;
@@ -457,6 +600,13 @@ export default function LobbyPeoplePanel({
                 <p id="lobby-people-status" role="status">
                     {nearbyStatus}
                 </p>
+                {hearing && (
+                    <HearingSection
+                        hearing={hearing}
+                        players={players}
+                        talking={talking}
+                    />
+                )}
                 {voice && (
                     <VoiceSection
                         voice={voice}
@@ -498,6 +648,18 @@ export default function LobbyPeoplePanel({
                                         <em>{roleLabel(player.role)}</em>
                                     )}
                                     {player.isLocal && <small>You</small>}
+                                    {talking?.includes(player.id) && (
+                                        <span
+                                            className="person-talking"
+                                            role="img"
+                                            aria-label="Speaking"
+                                        >
+                                            <ExperienceIcon
+                                                name="mic"
+                                                size={13}
+                                            />
+                                        </span>
+                                    )}
                                     {party &&
                                         !player.isLocal &&
                                         (party.memberIds.includes(player.id) ? (
@@ -526,7 +688,7 @@ export default function LobbyPeoplePanel({
                                                     : "+"}
                                             </button>
                                         ))}
-                                    {(admin || (!player.isLocal && onGoTo)) && (
+                                    {hasActions(player) && (
                                         <button
                                             type="button"
                                             className="person-more"
@@ -567,6 +729,30 @@ export default function LobbyPeoplePanel({
                             onSummonAll();
                         })
                     }
+                    onTravelAll={
+                        onTravelAll &&
+                        (() => {
+                            setOpen(null);
+                            onTravelAll();
+                        })
+                    }
+                    moderation={
+                        moderation && {
+                            onMute:
+                                moderation.onMute &&
+                                ((id) => {
+                                    setOpen(null);
+                                    moderation.onMute(id);
+                                }),
+                            onRemove:
+                                moderation.onRemove &&
+                                ((id) => {
+                                    setOpen(null);
+                                    moderation.onRemove(id);
+                                }),
+                        }
+                    }
+                    place={place}
                     onError={setError}
                 />
             )}
@@ -636,6 +822,58 @@ const Panel = styled.section`
         margin-bottom: 12px;
         padding-bottom: 8px;
         border-bottom: 1px solid #ffffff14;
+    }
+    .people-hearing {
+        margin-bottom: 12px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid ${base.color.line.subtle};
+    }
+    .people-hearing h3 {
+        margin: 0 0 6px;
+        color: ${base.color.secondary};
+        font: 500 11px/20px var(--oc-font, sans-serif);
+    }
+    .hearing-faces {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .hearing-faces li {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: ${base.color.line.soft};
+        color: ${base.color.ink};
+        font: 500 11px/1 var(--oc-font, sans-serif);
+        box-shadow: 0 0 0 1px ${base.color.line.default};
+        transition: box-shadow ${base.motion.fast}ms ${base.motion.ease};
+    }
+    .hearing-faces li.speaking {
+        box-shadow: 0 0 0 2px ${lobby.color.micOn};
+    }
+    .hearing-faces img {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        object-fit: cover;
+    }
+    .hearing-faces .hearing-more {
+        background: none;
+        color: ${base.color.muted};
+    }
+    .hearing-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
     }
     .people-voice h3 {
         margin: 0;
@@ -834,8 +1072,14 @@ const Panel = styled.section`
     .person-state + .person-more {
         margin-left: 0;
     }
-    .person-row small + .person-more {
+    .person-row small + .person-more,
+    .person-talking + .person-more {
         margin-left: 0;
+    }
+    .person-talking {
+        display: grid;
+        margin-left: auto;
+        color: ${lobby.color.micOn};
     }
     .person-row em {
         color: #2cf8d5;
