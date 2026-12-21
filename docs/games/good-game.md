@@ -144,8 +144,11 @@ Keep the speaking indicator inside the right end of the name pill. The
 breaks. A custom renderer uses the same `tag.wave` for the bars and width.
 The avatar check sends a speaking peer and checks `avatarVoiceWaves`.
 
-For a [nearby character](voice-chat.md#talking-with-a-character), use
-`createCharacterTag` from the avatar kit. Check the single chat target at both
+For a [nearby character](voice-chat.md#talking-with-a-character), declare
+`npcs` in `game.json`. Use one `npc` or `npcs` connection per scene.
+Give guests useful written directions and test the private recipient when
+the visitor changes focus. Dispose of the connection on exit. For a custom
+label use `createCharacterTag` from the avatar kit. Check the single chat target at both
 pointer sizes. The label stays still when the visitor hovers or taps.
 Hide it while the character's reply bubble is visible.
 

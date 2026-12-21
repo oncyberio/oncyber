@@ -3,6 +3,7 @@
  * `validateGameJson` is what `pnpm games:check` runs before the game boots.
  * No dependencies, so the check script, the games and tests share it.
  */
+import type { NpcDefinition } from "./townsfolk.ts";
 import type { GameManifest } from "./index.ts";
 
 /** How a visitor from the lobby lands. */
@@ -33,6 +34,8 @@ export interface PartyDeclaration {
 export interface GameJson {
     name: string;
     avatar?: string;
+    /** Public character cards for the hosted conversation service. */
+    npcs?: NpcDefinition[];
     arrival?: ArrivalDeclaration;
     party?: PartyDeclaration;
     runtime?: GameManifest;

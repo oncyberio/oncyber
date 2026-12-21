@@ -45,6 +45,7 @@ import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
     committedFrame,
     frameBase,
+    LOCAL_RELEASES_PATH,
     type GameFrame,
 } from "./publish/gameRelease";
 import {
@@ -164,6 +165,20 @@ export default function GamePage({
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
     const preview = gameFrame?.preview;
+    // Only the server-selected live release can offer its published cast.
+    // The park keeps its own attendants, including on its branch builds.
+    const npcCast =
+        GAME !== PARK &&
+        game.registered &&
+        gameFrame?.source === "hosted" &&
+        preview === undefined &&
+        gameFrame.release &&
+        gameFrame.src ===
+            `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html` &&
+        gameFrame.npcCast?.npcs.length
+            ? gameFrame.npcCast
+            : undefined;
+    const hasWorkers = GAME === PARK || !!npcCast;
     const branchRoom =
         gameFrame?.source === "branch" ? gameFrame.branchRoom : undefined;
     const isolated = !!preview || !!branchRoom;
@@ -1138,8 +1153,9 @@ export default function GamePage({
         if (chatHidden) setChatOpen(false);
     }, [chatHidden]);
     const staff = useWorkerTalk({
-        active:
-            !preview && GAME === PARK && ready && !error && !departure.leaving,
+        active: !preview && hasWorkers && ready && !error && !departure.leaving,
+        gameId: GAME,
+        npcCast,
         account: accountId || undefined,
         name: identity?.name,
         avatar: identity?.pfp,
@@ -1153,12 +1169,11 @@ export default function GamePage({
         showChat: () => setChatShown(true),
     });
     const chat =
-        ready && !error && (roomLabel || GAME === PARK)
+        ready && !error && (roomLabel || hasWorkers)
             ? {
                   social: staff.social,
                   directRequest: staff.directRequest,
-                  onDirectChange:
-                      GAME === PARK ? staff.onDirectChange : undefined,
+                  onDirectChange: hasWorkers ? staff.onDirectChange : undefined,
                   open: chatOpen && !chatHidden,
                   onOpenChange: setChatOpen,
                   hidden: chatHidden,

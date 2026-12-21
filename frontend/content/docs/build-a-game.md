@@ -133,8 +133,14 @@ exports first, since earlier SDK builds may lack these helpers.
 -   Keep the three voice bars inside the right end of the name pill.
     The avatar kit animates them. A custom tag renderer can use
     `nameTagMode: "custom"` and read `tag.wave` after the kit updates.
--   For an approved nearby character, use `createCharacterTag` from
-    `@oncyber/avatar-kit` with `connectTownsfolk`. The portrait and name
+-   For private character chat, declare `npcs` in `game.json` and import
+    `npc` or `npcs` from `@oncyber/game-runtime/townsfolk`. Call
+    `talk.update({distance, facing, x, y})` for a visible character and
+    `talk.leave()` when hidden. Supply written lines for guests. The host
+    handles private replies, optional voice and usage limits on published
+    games. Keep character cards public and free of credentials.
+-   For a custom label, use `createCharacterTag` from
+    `@oncyber/avatar-kit` with `inWorldTag: true`. The portrait and name
     share a pill with a T icon beside it on desktop. The page handles
     clicks and taps through one target covering the pill and the T icon
     when shown. For the physical T key, bind `KeyT` to a talk action in
@@ -246,7 +252,7 @@ before the page.
 | Parties and matches     | Who came together, a match between them, messages inside a party                                                                                                          | `@oncyber/game-runtime/partyLink`   | `docs/games/party.md`                             |
 | Matchmaking             | Gather whoever is in the room for the game or one part of it, count down, start together                                                                                  | `@oncyber/game-runtime/matchmaking` | `docs/games/matchmaking.md`                       |
 | Physics                 | Things that fall, roll and stack, the same in every browser; never an engine of your own                                                                                  | `@oncyber/kit-physics`              | `docs/games/physics.md`                           |
-| Talking to a character  | Offer a nearby approved character to the page and animate the acting cues it sends back                                                                                   | `@oncyber/game-runtime/townsfolk`   | `docs/games/voice-chat.md`                        |
+| Talking to a character  | Declare a cast in game.json, offer nearby characters and animate the acting cues                                                                                          | `@oncyber/game-runtime/townsfolk`   | `docs/games/voice-chat.md`                        |
 | Voice and chat          | They already work with no code; optionally place voices, mark voice areas (`setAreas`), join a group (`joinGroup`), show who talks                                        | `@oncyber/game-runtime/voice`       | `docs/games/voice-chat.md`                        |
 | Chat lines over avatars | What a visitor writes stands over their avatar as in the lobby: report the name tags of whoever the page says is speaking (`connectSpeech`); the game never sees the text | `@oncyber/game-runtime/speech`      | `docs/games/voice-chat.md`                        |
 | Camera and microphone   | A visitor's face, camera or microphone, asked through the page (not yet for a published game)                                                                             | `@oncyber/game-runtime/media`       | `docs/games/media.md`                             |

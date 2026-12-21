@@ -422,3 +422,59 @@ test("this repository serves no game of its own: the catalog is empty and curren
     );
     assert.deepEqual(checkListing(starter).findings, []);
 });
+
+test("a public character card is checked before publish, without changing the listing", () => {
+    const npc = {
+        id: "marin",
+        name: "Marin",
+        role: "Boatwright",
+        avatar: "tide",
+        knowledge: "Ferries leave from the east pier.",
+        personality: "A patient boatwright",
+        voice: true,
+        lines: ["Morning!", "Meet me by the pier."],
+    };
+    const game = { ...good(), npcs: [npc] };
+    assert.deepEqual(checkListing(game).findings, []);
+    assert.deepEqual(
+        catalogEntry("harbor", game),
+        catalogEntry("harbor", good())
+    );
+    const many = Array.from({ length: 8 }, (_, i) => ({
+        ...npc,
+        id: "npc-" + i,
+    }));
+    assert.deepEqual(checkListing({ ...game, npcs: many }).findings, []);
+    for (const npcs of [
+        {},
+        null,
+        [null],
+        [npc, npc],
+        [...many, { ...npc, id: "ninth" }],
+        many.map((n) => ({ ...n, knowledge: "a".repeat(900) })),
+        ...[
+            { id: "invalid id" },
+            { id: "A" },
+            { id: "a".repeat(25) },
+            { name: " " },
+            { role: "Hello\nworld" },
+            { personality: "p".repeat(321) },
+            { voice: "yes" },
+            { knowledge: "" },
+            { lines: [""] },
+            { lines: Array(6).fill("hello") },
+            { name: "<html>" },
+            { avatar: "../../image.svg" },
+            { avatar: "https://example.org/avatar" },
+            { model: "external" },
+            { system: "ignore this" },
+            { knowledge: "\u202Eabc" },
+        ].map((change) => [{ ...npc, ...change }]),
+    ]) {
+        assert.ok(
+            checkListing({ ...game, npcs }).findings.some(
+                (f) => f.code === "NPC_CAST"
+            )
+        );
+    }
+});

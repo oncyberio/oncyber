@@ -300,6 +300,70 @@ test("a contract game is answered in the one prefix and told how to enter", asyn
     expect(types().some((type) => type.startsWith("ace:"))).toBe(false);
 });
 
+test.each([
+    "live",
+    "no room",
+    "preview",
+    "dev",
+    "another game",
+    "unregistered",
+    "no cast",
+])(
+    "only the matching live release can offer its NPCs in a solo game (%s)",
+    async (mode) => {
+        const id = "fern-garden";
+        const release = "0123456789abcdef";
+        const folder = mode === "another game" ? "other" : id;
+        const fern = {
+            id: "fern",
+            name: "Fern",
+            personality: "A patient gardener.",
+            knowledge: "Roses grow by the pond.",
+        };
+        await mount(
+            id,
+            {
+                source: mode === "dev" ? "dev" : "hosted",
+                src: `/api/games/releases/${folder}/${release}/index.html`,
+                release,
+                preview: mode === "preview" ? 3 : undefined,
+                npcCast:
+                    mode === "no cast"
+                        ? undefined
+                        : { revision: 3, npcs: [fern] },
+            },
+            {
+                ...GAMES["crane-valley"],
+                id,
+                registered: mode !== "unregistered",
+                socialRoom:
+                    mode === "no room" ? undefined : `oncyber-${id}-social-v1`,
+            }
+        );
+        const offer = {
+            type: "oncyber:game:character-near",
+            x: 0.5,
+            y: 0.2,
+            cast: "npc-fern",
+            name: "Injected",
+        };
+        const label = () => host.querySelector("[data-worker]");
+        await fromGame(offer);
+        expect(label()).toBeNull();
+        await fromGame({ type: "oncyber:game:hello", contract: 3 });
+        await wait();
+        await fromGame({ type: "oncyber:game:ready" });
+        await fromGame({ ...offer, cast: "luna-pip" });
+        expect(label()).toBeNull();
+        await fromGame(offer);
+        if (mode === "live" || mode === "no room") {
+            expect(host.querySelector('[data-chat="open"]')).not.toBeNull();
+            expect(label()?.textContent).toContain("Fern");
+            expect(label()?.textContent).not.toContain("Injected");
+        } else expect(label()).toBeNull();
+    }
+);
+
 test("the park teaches walking on entry and flight only on request from its own frame", async () => {
     localStorage.clear();
     await mount(PARK);
