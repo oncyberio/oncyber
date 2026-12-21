@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { BigNumber, constants, providers, utils } from "ethers";
+import { BigNumber, constants, providers, utils, Wallet } from "ethers";
 import { setImmediate as nextTurn } from "timers/promises";
 import * as history from "./walletActivity";
 import { confirmsPayment, openWorldWallet, readWalletPreview } from "./tempo";
@@ -46,6 +46,14 @@ test("only the exact AlphaUSD transfer confirms a two-cent drink", () => {
     expect(confirmsPayment([paid], owner, owner, 2)).toBe(false);
     expect(confirmsPayment([...unrelated, paid], owner, recipient, 2)).toBe(
         true
+    );
+});
+
+beforeEach(() => {
+    // These offline tests exercise signing, not recovery phrases. Use fresh
+    // ethers wallets without spending the CI timeout on mnemonic derivation.
+    jest.spyOn(Wallet, "createRandom").mockImplementation(
+        () => new Wallet(utils.randomBytes(32))
     );
 });
 
