@@ -39,7 +39,14 @@ export function confirmsPayment(
 
 const network = () =>
     new providers.StaticJsonRpcProvider(
-        { url: RPC, timeout: 12_000, throttleLimit: 1 },
+        {
+            url: RPC,
+            timeout: 12_000,
+            throttleLimit: 1,
+            // With one attempt, ethers v5 otherwise sleeps on HTTP 429 then
+            // drops its status. Surface the refusal without a retry.
+            throttleCallback: async () => false,
+        },
         CHAIN
     );
 

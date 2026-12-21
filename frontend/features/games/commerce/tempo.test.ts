@@ -4,6 +4,7 @@ import { setImmediate as nextTurn } from "timers/promises";
 import * as history from "./walletActivity";
 import { confirmsPayment, openWorldWallet, readWalletPreview } from "./tempo";
 
+import { checkout, type CheckoutView } from "./checkout";
 import { worldLimit, worldPayer, type Limit } from "./worldLimit";
 import { getMetamaskProvider } from "@dapp/connect";
 jest.mock("@dapp/connect", () => ({ getMetamaskProvider: jest.fn() }));
@@ -617,5 +618,89 @@ test.each(["credited", "limited", "disabled"] as const)(
         expect(requested).toEqual([wallet.address]);
         expect(submit).not.toHaveBeenCalled();
         wallet.dispose();
+    }
+);
+
+test.each(["45", undefined])(
+    "HTTP 429 with Retry-After %s survives the ethers adapter without a second submission",
+    async (retryAfter) => {
+        // Mock only HTTP. Mocking rpc.send skips ethers' own handling of 429.
+        const transport = jest.requireActual<
+            typeof import("@ethersproject/web/lib/geturl")
+        >("@ethersproject/web/lib/geturl");
+        let requests = 0;
+        const observed: string[] = [];
+        jest.spyOn(transport, "getUrl").mockImplementation(
+            async (_url, opts) => {
+                const { method, id } = JSON.parse(
+                    utils.toUtf8String(opts.body)
+                );
+                observed.push(method);
+                if (method === "tempo_fundAddress") {
+                    requests++;
+                    return {
+                        statusCode: 429,
+                        statusMessage: "Too Many Requests",
+                        headers: retryAfter
+                            ? { "retry-after": retryAfter }
+                            : {},
+                        body: utils.toUtf8Bytes("private response"),
+                    };
+                }
+                const result =
+                    method === "eth_chainId"
+                        ? utils.hexValue(42431)
+                        : method === "eth_call"
+                        ? utils.hexZeroPad("0x00", 32)
+                        : undefined;
+                if (!result) throw Error("Unexpected method");
+                return {
+                    statusCode: 200,
+                    statusMessage: "OK",
+                    headers: {},
+                    body: utils.toUtf8Bytes(
+                        JSON.stringify({ jsonrpc: "2.0", id, result })
+                    ),
+                };
+            }
+        );
+        let view: CheckoutView;
+        const session = checkout(
+            {
+                recipient,
+                products: { lemonade: { name: "Lemonade", cents: 2 } },
+            },
+            (state) => {
+                view = state;
+            },
+            openWorldWallet,
+            () => true
+        );
+        session.manage();
+        await session.connect(false);
+        expect(view.funds?.balance).toBe(0);
+        jest.useFakeTimers();
+        const pending = session.fund(false);
+        await nextTurn();
+        expect(requests).toBe(1);
+        jest.advanceTimersByTime(1000);
+        await nextTurn();
+        const early = view.error;
+        jest.advanceTimersByTime(29000);
+        await pending;
+        await session.fund(false);
+        expect(requests).toBe(1);
+        expect(
+            observed.every((m) =>
+                ["tempo_fundAddress", "eth_chainId", "eth_call"].includes(m)
+            )
+        ).toBe(true);
+        expect(view.error).not.toContain("private response");
+        expect(view.funding?.fees).toBe(false);
+        session.dispose();
+        expect({ early, final: view.error }).toEqual({
+            early: expect.stringMatching(/rate-limiting/),
+            final: expect.stringMatching(/rate-limiting/),
+        });
     }
 );
