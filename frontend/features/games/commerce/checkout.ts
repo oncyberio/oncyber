@@ -32,6 +32,7 @@ export interface CheckoutView {
     wallet?: Pick<WorldWallet, "address" | "external" | "spender">;
     funds?: Funds;
     progress?: string;
+    waitingForFunds?: boolean;
     error?: string;
     walletAction?: string;
     funding?: Pick<FundingIssue, "address" | "fees">;
@@ -73,6 +74,7 @@ export function checkout(
     let order: Order | undefined;
     let deadline: ReturnType<typeof setTimeout>;
     let charging = false;
+    let waiting: AbortController | undefined;
     let last = -Infinity;
 
     function show(fields: Partial<CheckoutView>) {
@@ -80,11 +82,13 @@ export function checkout(
     }
     function finish(result: Outcome) {
         clearTimeout(deadline);
+        waiting?.abort();
         order?.reply(result);
         order = undefined;
         show({
             open: false,
             product: undefined,
+            waitingForFunds: false,
             funding: undefined,
             progress: undefined,
             error: undefined,
@@ -140,6 +144,63 @@ export function checkout(
             if (!signal.aborted) {
                 charging = false;
                 if (!order || before === order) show({ progress: undefined });
+            }
+        }
+    }
+    // Bound the whole wait, including wallet verification and balance reads.
+    // Stopping never cancels an already submitted credit or resends it.
+    // Never use this timeout for an approval, revocation or a payment.
+    async function waitForFunds(payer: WorldWallet, fees?: boolean) {
+        const request = new AbortController();
+        const { signal } = lifetime;
+        const stop = () => request.abort();
+        const checking = fees === undefined;
+        const timeout = setTimeout(stop, checking ? 12_000 : 30_000);
+        const pending = setTimeout(() => {
+            if (waiting === request && !request.signal.aborted && !checking)
+                show({
+                    progress: fees
+                        ? "Waiting for the test gas balance to update…"
+                        : "Waiting for the AlphaUSD balance to update…",
+                });
+        }, 4000);
+        const stopped = new Promise<never>((_, reject) => {
+            request.signal.addEventListener(
+                "abort",
+                () => {
+                    const target = fees ? payer.spender : payer.address;
+                    reject(
+                        checking || !target
+                            ? new CheckoutError(
+                                  "Couldn’t confirm the balance. Check again."
+                              )
+                            : new FundingIssue(
+                                  target,
+                                  fees,
+                                  "Test funds may still arrive. Check the balance before requesting more."
+                              )
+                    );
+                },
+                { once: true }
+            );
+        });
+        waiting = request;
+        signal.addEventListener("abort", stop, { once: true });
+        show({ waitingForFunds: !checking });
+        try {
+            return await Promise.race([
+                stopped,
+                checking
+                    ? payer.read(request.signal)
+                    : payer.fund(fees, request.signal),
+            ]);
+        } finally {
+            clearTimeout(timeout);
+            clearTimeout(pending);
+            signal.removeEventListener("abort", stop);
+            if (waiting === request) {
+                waiting = undefined;
+                if (!signal.aborted) show({ waitingForFunds: false });
             }
         }
     }
@@ -291,6 +352,9 @@ export function checkout(
                 }
             );
         },
+        stopWaiting() {
+            waiting?.abort();
+        },
         fund(fees = false) {
             if (!wallet || !active() || view.funding) return;
             const payer = wallet;
@@ -299,7 +363,7 @@ export function checkout(
             return run(
                 fees ? status : "Requesting AlphaUSD for your wallet…",
                 async () => {
-                    const funds = await payer.fund(fees);
+                    const funds = await waitForFunds(payer, fees);
                     if (payer !== wallet || lifetime.signal.aborted) return;
                     show({
                         funds,
@@ -316,7 +380,7 @@ export function checkout(
                         active()
                     ) {
                         show({ progress: status });
-                        const ready = await payer.fund(true);
+                        const ready = await waitForFunds(payer, true);
                         if (payer === wallet && !lifetime.signal.aborted)
                             show({
                                 funds: ready,
@@ -334,7 +398,7 @@ export function checkout(
             const payer = wallet;
             if (!payer || !active()) return;
             return run("Checking balance…", async () => {
-                const funds = await payer.read();
+                const funds = await waitForFunds(payer);
                 if (wallet === payer)
                     show({
                         funds,

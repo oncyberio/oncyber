@@ -25,6 +25,39 @@ test("the price, selected limit and wallet approval stay distinct as the player 
     dialog.close = jest.fn();
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     try {
+        const stop = jest.spyOn(visit, "stopWaiting");
+        for (const product of ["lemonade", undefined]) {
+            act(() =>
+                root.render(
+                    <CheckoutPanel
+                        shop={shop}
+                        title="Lemonade stand"
+                        cover=""
+                        visit={visit}
+                        view={{
+                            open: true,
+                            product,
+                            wallet: {
+                                address: "0x" + "2".repeat(40),
+                                external: false,
+                                spender: "0x" + "3".repeat(40),
+                            },
+                            funds: { balance: 0, remaining: 0 },
+                            progress:
+                                "Waiting for the AlphaUSD balance to update…",
+                            waitingForFunds: true,
+                        }}
+                    />
+                )
+            );
+            const button =
+                host.querySelector<HTMLButtonElement>("footer > button");
+            expect(button.textContent).toBe("Stop waiting");
+            expect(button.disabled).toBe(false);
+            act(() => button.click());
+        }
+        expect(stop).toHaveBeenCalledTimes(2);
+        expect(approve).not.toHaveBeenCalled();
         act(() =>
             root.render(
                 <CheckoutPanel

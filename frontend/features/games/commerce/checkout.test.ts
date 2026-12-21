@@ -6,6 +6,7 @@ import {
 } from "./checkout";
 import { setImmediate as nextTurn } from "timers/promises";
 import { randomUUID } from "crypto";
+import type { Funds } from "./tempo";
 
 const shop = {
     recipient: "0x" + "1".repeat(40),
@@ -17,7 +18,7 @@ function visit(balance = 100) {
     let changed: () => void;
     let active = true;
     let view: CheckoutView;
-    const read = async () => ({ balance, remaining });
+    const read = async (): Promise<Funds> => ({ balance, remaining });
     const wallet = {
         address: "alice",
         spender: "this-visit",
@@ -336,5 +337,93 @@ test("an idle order expires without removing the funded wallet", async () => {
     expect(view().wallet.spender).toBe("this-visit");
     await session.revoke();
     expect(view().funds.remaining).toBe(0);
+    session.dispose();
+});
+
+test.each([false, true])(
+    "a stuck funding step recovers without retry or charge (fees=%s)",
+    async (fees) => {
+        const { session, wallet, ask, view } = visit(0);
+        const reply = ask();
+        await session.connect(false);
+        let release: () => void;
+        if (fees)
+            wallet.fund.mockResolvedValueOnce({
+                balance: 100,
+                remaining: 0,
+                needsFees: true,
+            });
+        wallet.fund.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    release = () =>
+                        resolve({
+                            balance: 100,
+                            remaining: 0,
+                            needsFees: true,
+                        });
+                })
+        );
+        const attempt = session.fund();
+        await nextTurn();
+        jest.advanceTimersByTime(4500);
+        expect(view().progress).toMatch(/checking|waiting/i);
+        jest.advanceTimersByTime(26000);
+        await nextTurn();
+        expect(view().progress).toBeUndefined();
+        await attempt;
+        expect(view().funding).toEqual({
+            address: fees ? wallet.spender : wallet.address,
+            fees,
+        });
+        expect(view().error).toMatch(/balance/i);
+        await session.fund();
+        release();
+        await nextTurn();
+        expect(wallet.fund).toHaveBeenCalledTimes(fees ? 2 : 1);
+        expect(view().funds.balance).toBe(fees ? 100 : 0);
+        wallet.read.mockImplementationOnce(() => new Promise(() => {}));
+        const refresh = session.refresh();
+        jest.advanceTimersByTime(12500);
+        await nextTurn();
+        expect(view().progress).toBeUndefined();
+        await refresh;
+        expect(view().funding).toBeDefined();
+        wallet.read.mockResolvedValueOnce({ balance: 100, remaining: 0 });
+        await session.refresh();
+        expect(view().funding).toBeUndefined();
+        expect(view().funds.balance).toBe(100);
+        expect(wallet.allow).not.toHaveBeenCalled();
+        expect(wallet.charge).not.toHaveBeenCalled();
+        expect(reply).not.toHaveBeenCalled();
+        session.dispose();
+    }
+);
+
+test("stopping a funding wait never starts gas funding or overwrites a successful balance check", async () => {
+    const { session, wallet, ask, view } = visit(0);
+    ask();
+    await session.connect(false);
+    let release: () => void;
+    wallet.fund.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                release = () =>
+                    resolve({ balance: 100, remaining: 0, needsFees: true });
+            })
+    );
+    const pending = session.fund();
+    session.stopWaiting();
+    await pending;
+    expect(view().progress).toBeUndefined();
+    expect(view().funding?.fees).toBe(false);
+    wallet.read.mockResolvedValueOnce({ balance: 250, remaining: 0 });
+    await session.refresh();
+    release();
+    await nextTurn();
+    expect(wallet.fund).toHaveBeenCalledTimes(1);
+    expect(view().funds.balance).toBe(250);
+    expect(wallet.allow).not.toHaveBeenCalled();
+    expect(wallet.charge).not.toHaveBeenCalled();
     session.dispose();
 });

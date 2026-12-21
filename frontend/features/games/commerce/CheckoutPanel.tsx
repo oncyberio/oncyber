@@ -256,6 +256,12 @@ export function CheckoutPanel({
 
     function actions() {
         if (guest) return null;
+        if (view.waitingForFunds)
+            return (
+                <ActionButton $variant="white" onClick={visit.stopWaiting}>
+                    Stop waiting
+                </ActionButton>
+            );
         if (view.funding)
             return (
                 <>

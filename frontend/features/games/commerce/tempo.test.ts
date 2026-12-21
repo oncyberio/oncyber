@@ -466,3 +466,148 @@ test("a wallet login uses its provider and switches only on a deliberate action,
     ).toEqual(["wallet_switchEthereumChain"]);
     w.dispose();
 });
+
+test("a cancelled balance precheck cannot send a late faucet request", async () => {
+    const rpc = providers.StaticJsonRpcProvider.prototype;
+    const send = jest.spyOn(rpc, "send").mockImplementation(async (method) => {
+        if (method === "eth_chainId") return utils.hexValue(42431);
+        throw Object.assign(Error("unexpected request"), { status: 429 });
+    });
+    let release: () => void;
+    const zero = utils.defaultAbiCoder.encode(["uint256"], [0]);
+    jest.spyOn(rpc, "call")
+        .mockResolvedValue(zero)
+        .mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    release = () => resolve(zero);
+                })
+        );
+    const wallet = await openWorldWallet(
+        { recipient, products: { lemonade: { name: "Lemonade", cents: 2 } } },
+        false,
+        new AbortController().signal,
+        jest.fn()
+    );
+    const request = new AbortController();
+    const task = wallet.fund(false, request.signal);
+    await nextTurn();
+    request.abort();
+    release();
+    await expect(task).rejects.toThrow();
+    expect(send.mock.calls.map(([method]) => method)).not.toContain(
+        "tempo_fundAddress"
+    );
+    wallet.dispose();
+});
+
+test.each(["credited", "limited", "disabled"] as const)(
+    "funding tracks a slow faucet reply and verifies the balance (%s)",
+    async (outcome) => {
+        const rpc = providers.StaticJsonRpcProvider.prototype;
+        const calls = new utils.Interface([
+            "function balanceOf(address) view returns (uint256)",
+            "function allowance(address,address) view returns (uint256)",
+        ]);
+        const requested: string[] = [];
+        let funded = false;
+        let rejectReply: (err: unknown) => void;
+        jest.spyOn(rpc, "send").mockImplementation(async (method, params) => {
+            if (method === "eth_chainId") return utils.hexValue(42431);
+            if (method !== "tempo_fundAddress")
+                throw Error("unexpected method");
+            requested.push(params[0]);
+            return new Promise((_, reject) => {
+                rejectReply = reject;
+            });
+        });
+        const reads: number[] = [];
+        jest.spyOn(rpc, "call").mockImplementation(async (tx) => {
+            const { name, args } = calls.parseTransaction({
+                data: String(tx.data),
+            });
+            const payer = name === "balanceOf" && args[0] === wallet.address;
+            if (payer) reads.push(Date.now());
+            // Start above zero. A positive but unchanged balance is not a credit.
+            return calls.encodeFunctionResult(name, [
+                payer ? (funded ? 2_000_000 : 1_000_000) : 0,
+            ]);
+        });
+        const submit = jest
+            .spyOn(rpc, "sendTransaction")
+            .mockRejectedValue(Error("no transfer"));
+        const wallet = await openWorldWallet(
+            {
+                recipient,
+                products: { lemonade: { name: "Lemonade", cents: 2 } },
+            },
+            false,
+            new AbortController().signal,
+            jest.fn()
+        );
+        jest.useFakeTimers();
+        const start = Date.now();
+        let complete: number | undefined;
+        const attempt = wallet.fund().then(
+            (funds) => {
+                complete = Date.now() - start;
+                return funds;
+            },
+            (error) => {
+                complete = Date.now() - start;
+                return error;
+            }
+        );
+        await nextTurn();
+        expect(requested).toEqual([wallet.address]);
+        if (outcome === "credited") funded = true;
+        jest.advanceTimersByTime(500);
+        await nextTurn();
+        if (outcome === "credited") {
+            const early = complete;
+            // Let the original six-second implementation finish too.
+            jest.advanceTimersByTime(5500);
+            await nextTurn();
+            rejectReply(new Error("late reply"));
+            expect(await attempt).toMatchObject({
+                balance: 200,
+                remaining: 0,
+                needsFees: true,
+            });
+            console.info(
+                "Mock instant credit, missing acknowledgement, detected after",
+                complete,
+                "ms"
+            );
+            expect(early).toBe(500);
+        } else {
+            expect(complete).toBeUndefined();
+            // This refusal arrives after the old response deadline.
+            for (let i = 0; i < 6; i++) {
+                jest.advanceTimersByTime(1000);
+                await nextTurn();
+            }
+            rejectReply(
+                outcome === "limited"
+                    ? { status: 429 }
+                    : { error: { code: -32601 } }
+            );
+            await nextTurn();
+            const refusal = complete;
+            jest.advanceTimersByTime(35000);
+            await nextTurn();
+            const result = await attempt;
+            expect(result.message).toMatch(
+                outcome === "limited" ? /rate-limiting/ : /unavailable/
+            );
+            expect(refusal).toBe(6500);
+        }
+        const total = reads.length;
+        jest.advanceTimersByTime(40000);
+        await nextTurn();
+        expect(reads).toHaveLength(total);
+        expect(requested).toEqual([wallet.address]);
+        expect(submit).not.toHaveBeenCalled();
+        wallet.dispose();
+    }
+);

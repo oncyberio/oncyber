@@ -89,8 +89,8 @@ export interface WorldWallet {
     address: string;
     spender: string;
     external: boolean;
-    read(): Promise<Funds>;
-    fund(fees?: boolean): Promise<Funds>;
+    read(wait?: AbortSignal): Promise<Funds>;
+    fund(fees?: boolean, wait?: AbortSignal): Promise<Funds>;
     allow(cents: number): Promise<Funds>;
     charge(id: string, request: string): Promise<void>;
     dispose(): void;
@@ -279,8 +279,8 @@ export async function openWorldWallet(
         if (!external) state.testKey = (owner as Wallet).privateKey;
         await vault.save(state);
     };
-    const assertLive = () => {
-        if (signal.aborted || disposed) throw changed();
+    const assertLive = (wait?: AbortSignal) => {
+        if (signal.aborted || disposed || wait?.aborted) throw changed();
     };
     async function verify() {
         assertLive();
@@ -299,8 +299,9 @@ export async function openWorldWallet(
         }
         assertLive();
     }
-    async function read() {
+    async function read(wait?: AbortSignal) {
         await verify();
+        assertLive(wait);
         const [balance, allowed, fees]: BigNumber[] = await Promise.all([
             token.balanceOf(address),
             spender
@@ -308,7 +309,7 @@ export async function openWorldWallet(
                 : BigNumber.from(0),
             spender ? token.balanceOf(spender.address) : BigNumber.from(0),
         ]);
-        assertLive();
+        assertLive(wait);
         // Compare base units before converting to JS numbers. This also
         // handles unlimited approvals and fractions of a cent safely.
         const unexpectedApproval = !!uncertain || allowed.gt(ceiling * UNITS);
@@ -322,68 +323,91 @@ export async function openWorldWallet(
             needsFees: fees.isZero(),
         };
     }
-    async function faucet(to: string) {
+    async function faucet(to: string, wait?: AbortSignal) {
+        assertLive(wait);
         await verify();
+        assertLive(wait);
         const before: BigNumber = await token.balanceOf(to);
-        assertLive();
+        // A slow preflight must not issue a faucet request after dismissal.
+        assertLive(wait);
         // One POST per explicit request. A lost reply can still be followed
         // by a credit. Keep looking for it without submitting a second time.
         const fees = to !== address;
         const label = fees ? "fee wallet" : "wallet";
-        let timer: ReturnType<typeof setTimeout>;
         const started = Date.now();
-        let reason: "limited" | "unavailable" | "pending" | "unknown" =
-            "unknown";
-        try {
-            const result = await Promise.race([
-                rpc.send("tempo_fundAddress", [to]),
-                new Promise<undefined>((resolve) => {
-                    timer = setTimeout(() => resolve(undefined), 6000);
-                }),
-            ]);
-            if (result !== undefined) reason = "pending";
-        } catch (error) {
-            // Use fixed messages only. Provider responses may include addresses,
-            // arbitrary strings or the entire JSON-RPC payload.
-            const code = error?.error?.code ?? error?.code;
-            const status =
-                error?.status ??
-                error?.error?.status ??
-                error?.response?.status;
-            if (
-                status === 429 ||
-                code === 429 ||
-                code === -32005 ||
-                /rate.limit|too many requests|retry after|cooldown|quota exceeded/i.test(
-                    String(error?.message)
+        type Reply = "limited" | "unavailable" | "pending" | "unknown";
+        async function submitOnce(): Promise<Reply> {
+            try {
+                const result = await rpc.send("tempo_fundAddress", [to]);
+                return result === undefined ? "unknown" : "pending";
+            } catch (error) {
+                // Use fixed messages only. Provider responses may include addresses,
+                // arbitrary strings or the entire JSON-RPC payload.
+                const code = error?.error?.code ?? error?.code;
+                const status =
+                    error?.status ??
+                    error?.error?.status ??
+                    error?.response?.status;
+                if (
+                    status === 429 ||
+                    code === 429 ||
+                    code === -32005 ||
+                    /rate.limit|too many requests|retry after|cooldown|quota exceeded/i.test(
+                        String(error?.message)
+                    )
                 )
-            )
-                reason = "limited";
-            else if (
-                code === -32601 ||
-                code === -32602 ||
-                status === 403 ||
-                /method not found|faucet disabled/i.test(String(error?.message))
-            )
-                reason = "unavailable";
-        } finally {
-            clearTimeout(timer);
+                    return "limited";
+                if (
+                    code === -32601 ||
+                    code === -32602 ||
+                    status === 403 ||
+                    /method not found|faucet disabled/i.test(
+                        String(error?.message)
+                    )
+                )
+                    return "unavailable";
+                return "unknown";
+            }
         }
-        const cutoff =
-            reason === "limited" || reason === "unavailable"
-                ? started
-                : started + 35000;
+        // A credit can land before the HTTP reply. Start checking after
+        // half a second and keep listening for that same request's result.
+        const reply = submitOnce();
+        async function waitForReply(ms: number) {
+            let timer: ReturnType<typeof setTimeout>;
+            try {
+                return await Promise.race([
+                    reply,
+                    new Promise<undefined>((resolve) => {
+                        timer = setTimeout(() => resolve(undefined), ms);
+                    }),
+                ]);
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+        let reason = await waitForReply(500);
+        const cutoff = started + 35000;
         let checks = 0;
         do {
-            assertLive();
+            assertLive(wait);
             try {
                 if ((await token.balanceOf(to)).gt(before)) return;
                 checks++;
             } catch {
                 /* A failed read is not proof of an unfunded wallet. */
             }
-            if (Date.now() >= cutoff) break;
-            await delay(Date.now() - started < 6000 ? 1000 : 2500);
+            assertLive(wait);
+            if (
+                reason === "limited" ||
+                reason === "unavailable" ||
+                Date.now() >= cutoff
+            )
+                break;
+            const interval = Date.now() - started < 6000 ? 1000 : 2500;
+            // A late refusal wakes the poll for one last balance check.
+            // Once settled, never race the resolved promise in a loop.
+            if (reason === undefined) reason = await waitForReply(interval);
+            else await delay(interval);
         } while (true);
         assertLive();
         const message =
@@ -507,10 +531,12 @@ export async function openWorldWallet(
         external,
         read,
         dispose,
-        async fund(fees = false) {
+        async fund(fees = false, wait?: AbortSignal) {
             try {
+                assertLive(wait);
                 if (!spender) {
                     await verify();
+                    assertLive(wait);
                     spender = Wallet.createRandom().connect(rpc);
                     try {
                         await persist();
@@ -519,8 +545,9 @@ export async function openWorldWallet(
                         throw error;
                     }
                 }
-                await faucet(fees ? spender.address : address);
-                return await read();
+                await faucet(fees ? spender.address : address, wait);
+                assertLive(wait);
+                return await read(wait);
             } catch (error) {
                 if (error instanceof CheckoutError) throw error;
                 throw new CheckoutError(
