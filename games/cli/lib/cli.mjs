@@ -280,25 +280,20 @@ The game's package.json names the site these talk to ("oncyber": { "site":
         if (flags.portability) {
             if (Object.keys(flags).length !== 1)
                 throw new UsageError("use --portability alone", "check");
-            const { portability } = await import(
+            const { portability, checkGameplay } = await import(
                 pathToFileURL(sdk("scripts/games/portability.mjs")).href
             );
-            const { foundEntry, checked, warnings } = portability(
-                project.dir,
-                project.manifest
-            );
-            if (!foundEntry)
-                throw new Error(
-                    "Set runtime.entries.game in game.json to a .js, .mjs or .ts file in src/."
-                );
+            const scan = portability(project.dir, project.manifest);
+            const result = checkGameplay(project.dir, project.manifest, scan);
+            if (scan.checked.length)
+                console.log(`Scanned ${scan.checked.join(", ")}`);
+            for (const finding of result.findings)
+                console.log(`  ${finding.code} ${finding.message}`);
+            if (result.status !== "passed") return 1;
             console.log(
-                `Scanned ${checked.join(", ")} for browser dependencies (${
-                    warnings.length
-                } warnings). Source only.`
+                "Gameplay passed. The action changed state and the next step matched after JSON restore."
             );
-            for (const warning of warnings)
-                console.log(`  ${warning.code} ${warning.message}`);
-            return warnings.length ? 1 : 0;
+            return 0;
         }
         // A stage named wrongly is said now, not after the build.
         if (typeof flags.only === "string") {

@@ -91,19 +91,49 @@ the same rules with a different screen, controller and renderer.
 
 `npx oncyber check --portability` scans the entry in `runtime.entries.game`
 (default `src/game.js`), `src/round`, `src/match`, `src/rules` and files
-under `src/logic/` for common direct browser calls. Use `.js`, `.mjs` or
-`.ts` under `src/`. It exits 1 on warnings or a missing entry, without a
-build, browser or change to your last check report. The regular check shows
-`GAME_PORTABILITY` as advice and still allows web publishing.
+under `src/logic/` for common direct browser calls. Move those calls to
+the host or presentation modules. `GAME_PORTABILITY` blocks publication.
 
-This is a source scan. It can miss aliases and indirect calls. It doesn't
-follow imports, test shaders or prove a game runs on native hardware.
+The same command runs `test/gameplay.mjs` locally without a browser or a
+build. It leaves your last full check report unchanged. The full check
+requires this test too. Both starters include one. For an existing game,
+start with a rule that responds to a named action. Here is the rooftop
+example with the walker beside the sculpture.
 
-For a small portability test, import the rules from a Node test with no
-browser. Step the game with named actions and elapsed time, round-trip
-the saved data through JSON, then check the next action has the same
-result after restoring. Supply the same random seed when needed.
-Exercise menus, pause and resume with each input method you claim.
+```js
+import { PLINTH, keepOnRoof } from "../src/rules.js";
+
+export const action = "up";
+export default function step(
+    state = { x: PLINTH * 0.6, z: PLINTH * 0.8 },
+    input,
+    seconds
+) {
+    state.z -= input.up * seconds;
+    return keepOnRoof(state);
+}
+```
+
+Use a relative ES module import of a real rule from `src/`. The game
+entry must import that module too, directly or through other local modules.
+The check follows static imports of JavaScript or type-strippable TypeScript
+(`.js`, `.mjs`, `.ts`). Only the test and the rules it imports run.
+They receive standard JavaScript without browser APIs or Node services.
+No test helper or extra update loop ships with the game.
+
+Choose an `action` declared in `runtime.input`. The first call receives
+`undefined` state, a map of input values and 1/60 second. Start where a
+single press changes something. Return a plain JSON object or array
+synchronously. Supply any random seed in that state. The check compares
+the pressed action with idle input, then holds it for a second step.
+That step must give the same result after restoring the JSON in a fresh
+environment. A missing test, loss of state or different result raises
+`GAMEPLAY_FAILED`.
+
+This exercises one gameplay path. The source scan can miss aliases and
+indirect calls. Test menus, pause and resume on each device you claim.
+For `gamepad`, exercise at least one nonzero action in `scenario.json` and
+route all scenario inputs through the [device layer](devices.md).
 
 WebGPU covers drawing. A future native host still needs to run the game
 code and supply equivalents for the browser pieces. Check which modules

@@ -1,7 +1,9 @@
-// A quick source review, shared by the CLI and the web contract check.
-// Never execute the game or follow an arbitrary path from its manifest.
+// The static contract scan never executes the game. Only the local
+// gameplay check loads the author's test and its rule dependencies.
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export function sourceFiles(dir) {
     if (!existsSync(dir)) return [];
@@ -53,7 +55,7 @@ export function portability(
     const entry =
         typeof game === "string" &&
         files.find((path) => resolve(path) === resolve(source, game));
-    const warnings = [];
+    const findings = [];
     const checked = [];
     for (const path of files) {
         const file = relative(source, path).replaceAll("\\", "/");
@@ -75,11 +77,65 @@ export function portability(
             const match = code.match(pattern);
             if (!match) continue;
             const line = code.slice(0, match.index).split("\n").length;
-            warnings.push({
+            findings.push({
                 code: "GAME_PORTABILITY",
                 message: `${file}:${line} uses ${match[1]}. ${advice}`,
             });
         }
     }
-    return { checked, warnings, foundEntry: Boolean(entry) };
+    return { checked, findings, entry: entry && relative(source, entry) };
+}
+
+/** Run locally with a fresh module graph on restore. Bound hangs in game
+ * code, including an infinite loop during an import or a step. */
+export function checkGameplay(
+    source,
+    manifest,
+    scan = portability(source, manifest)
+) {
+    const fail = (message) => ({
+        status: "failed",
+        findings: [{ code: "GAMEPLAY_FAILED", message }],
+    });
+    if (scan.findings.length)
+        return { status: "failed", findings: scan.findings };
+    if (!scan.entry)
+        return fail(
+            "Set runtime.entries.game in game.json to a .js, .mjs or .ts file in src/."
+        );
+    if (!existsSync(join(source, "test/gameplay.mjs")))
+        return fail(
+            "Add test/gameplay.mjs to exercise a rule used by the game. See `npx oncyber docs contract`."
+        );
+    const result = spawnSync(
+        process.execPath,
+        [
+            "--experimental-vm-modules",
+            "--no-warnings",
+            fileURLToPath(new URL("./gameplay-run.mjs", import.meta.url)),
+        ],
+        {
+            cwd: source,
+            encoding: "utf8",
+            timeout: 10000,
+            killSignal: "SIGKILL",
+            input: JSON.stringify({
+                entry: scan.entry,
+                actions: Object.keys(manifest?.runtime?.input ?? {}),
+            }),
+        }
+    );
+    if (result.error?.code === "ETIMEDOUT")
+        return fail(
+            "test/gameplay.mjs took more than 10 seconds. Step one rule synchronously."
+        );
+    if (result.status !== 0 || result.stdout !== "passed")
+        return fail(
+            `test/gameplay.mjs — ${
+                result.error?.message ||
+                result.stderr?.trim().slice(0, 700) ||
+                "the rules test did not finish"
+            }`
+        );
+    return { status: "passed", findings: [] };
 }

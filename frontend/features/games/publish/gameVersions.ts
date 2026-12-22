@@ -5,7 +5,7 @@ import {
     PUBLISH_KEEP_RELEASES,
     RELEASE_ID,
     PublishRefused,
-    WEBGPU_REQUIRED,
+    requirePublishCheck,
     type PublishedGame,
     type PublishedRelease,
     type PublishBegin,
@@ -87,10 +87,14 @@ export type Book = {
 export type Snapshot = Pick<PublishedGame, "entry" | "saved" | "together"> & {
     parts: string[];
     local?: boolean;
+    // Revisions can have identical files but different device declarations.
+    gamepad?: PublishedRelease["gamepad"];
 };
 export function snapshot(game: PublishedGame, parts: string[] = []): Snapshot {
+    const build = game.releases.find((r) => r.release === game.current);
     return {
         entry: game.entry,
+        ...(build?.gamepad ? { gamepad: build.gamepad } : {}),
         ...(game.saved ? { saved: game.saved } : {}),
         ...(game.together ? { together: true } : {}),
         parts,
@@ -262,10 +266,13 @@ export function changeGame(
     } else {
         const build = game.releases.find((r) => r.release === row.release);
         if (!build) throw new PublishRefused("Build no longer retained.");
-        // Rollbacks only restore previously live revisions. An older preview
-        // still needs a WebGPU check before promotion or republication.
-        if (input.action !== "rollback" && build.renderer !== "webgpu")
-            throw new PublishRefused(WEBGPU_REQUIRED);
+        // A later check of the same files cannot qualify an older preview
+        // with different controller bindings. Only rollback can restore it.
+        if (input.action !== "rollback")
+            requirePublishCheck(
+                { ...build, gamepad: build.gamepad ? data.gamepad : undefined },
+                data.entry
+            );
         if (input.action === "rollback") {
             if (!row.wasLive || row.number === book.live)
                 throw new PublishRefused(

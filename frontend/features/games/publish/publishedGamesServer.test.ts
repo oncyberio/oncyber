@@ -114,6 +114,8 @@ const inputFor = (id: string, build = BUILD) => {
         check: {
             status: "passed",
             renderer: "webgpu",
+            gameplay: "passed",
+            gamepad: "unclaimed",
             checkedAt: NOW.toISOString(),
             release: releaseIdOf(files),
         },
@@ -291,6 +293,8 @@ describe("mode site, end to end", () => {
                     bytes: listOf(BUILD).reduce((sum, f) => sum + f.bytes, 0),
                     check: "self-reported",
                     renderer: "webgpu",
+                    gameplay: "passed",
+                    gamepad: "unclaimed",
                     thumbnail: true,
                 },
             ],
@@ -488,13 +492,20 @@ describe("what an upload refuses", () => {
         expect(existsSync(join(staged(), "thumbnail.jpg"))).toBe(false);
     });
 
-    test("an upload begun before the WebGPU check must start over", async () => {
-        delete memoryDocs.get(`gameUploads/${uploadId}`)!.renderer;
-        await expect(
-            finishPublish("user-a", { uploadId }, { now: NOW })
-        ).rejects.toThrow(/WebGPU/);
-        expect(memoryDocs.has("publishedGames/my-game")).toBe(false);
-    });
+    test.each([
+        ["renderer", /WebGPU/],
+        ["gameplay", /gameplay/],
+        ["gamepad", /gamepad/],
+    ] as const)(
+        "an upload begun before the %s check must start over",
+        async (field, message) => {
+            delete memoryDocs.get(`gameUploads/${uploadId}`)![field];
+            await expect(
+                finishPublish("user-a", { uploadId }, { now: NOW })
+            ).rejects.toThrow(message);
+            expect(memoryDocs.has("publishedGames/my-game")).toBe(false);
+        }
+    );
 
     test("an upload past its half hour", async () => {
         const late = NOW.getTime() + PUBLISH_UPLOAD_TTL_MS + 1;
@@ -529,6 +540,47 @@ describe("what an upload refuses", () => {
         expect(memoryDocs.has("publishedGames/my-game")).toBe(false);
         expect(existsSync(join(root, "my-game"))).toBe(false);
     });
+});
+
+describe("gameplay and controller checks", () => {
+    test("begin also rejects a missing gameplay check before writing", async () => {
+        const input = inputFor("my-game");
+        delete input.check.gameplay;
+        await expect(beginPublish("user-a", input)).rejects.toThrow(/gameplay/);
+        expect(memoryDocs.size).toBe(0);
+    });
+
+    test("malformed manifest devices cannot disguise a claim", async () => {
+        const input = inputFor("my-game");
+        input.manifest.devices = "gamepad";
+        await expect(beginPublish("user-a", input)).rejects.toThrow(/devices/);
+        expect(memoryDocs.size).toBe(0);
+    });
+
+    test.each(["entry", "manifest"] as const)(
+        "a controller claim in %s requires a pass and standard bindings",
+        async (source) => {
+            const input = inputFor("my-game");
+            input[source].devices = ["desktop", "gamepad"];
+            const begin = () => beginPublish("user-a", input, { now: NOW });
+            await expect(begin()).rejects.toThrow(/gamepad check/);
+            input.check.gamepad = "passed";
+            await expect(begin()).rejects.toThrow(/gamepad bindings/);
+            input.manifest.runtime = { input: { jump: { gamepad: "KeyA" } } };
+            await expect(begin()).rejects.toThrow(/gamepad bindings/);
+            expect(memoryDocs.size).toBe(0);
+            input.manifest.runtime = {
+                input: { jump: { gamepad: ["button-a", "button-b"] } },
+            };
+            const { uploadId } = await begin();
+            const pending = memoryDocs.get(`gameUploads/${uploadId}`)!;
+            expect(pending.gamepad).toBe("passed");
+            pending.gamepad = "unclaimed";
+            await expect(
+                finishPublish("user-a", { uploadId }, { now: NOW })
+            ).rejects.toThrow(/gamepad check/);
+        }
+    );
 });
 
 describe("ids, ownership and limits", () => {
@@ -1513,6 +1565,8 @@ describe("mode pinata, against a stand-in", () => {
                 bytes: expect.any(Number),
                 check: "self-reported",
                 renderer: "webgpu",
+                gameplay: "passed",
+                gamepad: "unclaimed",
             },
         ]);
 

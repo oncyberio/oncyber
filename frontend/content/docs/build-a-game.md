@@ -56,7 +56,13 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    a browser (`src/round.js`, `src/match.js` or `src/logic/`). In the game
    entry use `update(seconds)`, declared actions, `context.graphics` and
    host services. Keep browser calls in the host, UI, sound and renderer.
-   Run `npx oncyber check --portability` while editing (see `docs/games/contract.md`).
+   Keep `test/gameplay.mjs` in sync with a real rule the game imports.
+   Export a declared `action` and a default `step(state, input, seconds)`.
+   Run `npx oncyber check --portability` while editing. Publishing requires
+   this action to change state without a browser and the next step to
+   match after JSON restore. See `docs/games/contract.md`. Games claiming
+   gamepad support must play the scenario through the controller. Include
+   a nonzero action and bind every scenario action in `runtime.input`.
    **Write WebGPU.** Keep the starter's `WebGPURenderer` from `three/webgpu`,
    await `renderer.init()` in `prepare` and use node materials or `three/tsl`
    for custom shaders. For an existing WebGL game run `npx oncyber webgpu --dry-run`,

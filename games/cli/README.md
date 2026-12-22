@@ -52,6 +52,15 @@ npm install --save-dev playwright   # `npx playwright install chromium` only if 
 
 (`PW_CHANNEL=chrome` checks in an installed Chrome instead.)
 
+## Gameplay and controls
+
+Keep `test/gameplay.mjs` tied to a real gameplay rule. Run
+`npx oncyber check --portability` to test one declared action and JSON
+restore without a browser. Use `npx oncyber docs contract` for an example.
+If you claim `gamepad`, exercise a nonzero action and bind each scenario
+action to a standard controller input. Try `npx oncyber check --only devices`.
+Both checks run during the full check required for publishing.
+
 ## WebGPU
 
 Both starters use `three/webgpu`. For a WebGL game, preview the conversion

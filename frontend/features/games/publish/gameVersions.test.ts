@@ -19,13 +19,15 @@ const asset = (n: number): PublishedRelease => ({
     publishedAt: now.toISOString(),
     check: "self-reported",
     renderer: "webgpu",
+    gameplay: "passed",
+    gamepad: "unclaimed",
 });
 const initial: PublishedGame = {
     id: "my-game",
     owner: "owner",
     current: asset(1).release,
     releases: [asset(1)],
-    entry: { title: "First" } as any,
+    entry: { title: "First", devices: ["desktop"] } as any,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
     status: "listed",
@@ -54,7 +56,9 @@ function push(game: PublishedGame, n: number, branch = "main") {
 }
 test("unverified previews cannot go live, but old live games remain recoverable", () => {
     const preview = push(initial, 2);
-    preview.releases = preview.releases.map(({ renderer, ...build }) => build);
+    preview.releases = preview.releases.map(
+        ({ renderer, gameplay, gamepad, ...build }) => build
+    );
     const change = { id: preview.id, revision: 2, generation: 1 };
     for (const action of ["promote", "republish"] as const) {
         const game: PublishedGame = {
@@ -65,21 +69,53 @@ test("unverified previews cannot go live, but old live games remain recoverable"
             changeGame(game, { ...change, action }, snapshot(game), now)
         ).toThrow(/WebGPU/);
     }
-    preview.releases[1].renderer = "webgpu";
+    preview.releases[1] = asset(2);
     const live = changeGame(
         preview,
         { ...change, action: "promote" },
-        snapshot(preview),
+        snapshot({ ...preview, current: asset(2).release }),
         now
     );
     const restored = changeGame(
         live,
         { id: live.id, revision: 1, generation: 2, action: "rollback" },
-        snapshot(initial),
+        snapshot(preview),
         now
     );
     expect(restored.current).toBe(initial.current);
 });
+
+test.each(["promote", "republish"] as const)(
+    "%s requires gameplay and the target revision's controller check",
+    (action) => {
+        const preview = push(initial, 2);
+        if (action === "republish") preview.status = "unpublished";
+        const build = preview.releases[1];
+        const data = snapshot({ ...preview, current: build.release });
+        data.entry = { ...data.entry, devices: ["gamepad"] };
+        const change = () =>
+            changeGame(
+                preview,
+                { id: preview.id, revision: 2, generation: 1, action },
+                data,
+                now
+            );
+        delete build.gameplay;
+        expect(change).toThrow(/gameplay/);
+        build.gameplay = "passed";
+        // Rechecking identical files with a controller cannot qualify this
+        // revision, nor can dropping the claim invalidate its own pass.
+        build.gamepad = "passed";
+        expect(change).toThrow(/gamepad/);
+        delete data.gamepad;
+        expect(change).toThrow(/gamepad/);
+        data.gamepad = "passed";
+        delete build.gamepad;
+        expect(change).toThrow(/gamepad/);
+        build.gamepad = "unclaimed";
+        expect(change().entry.devices).toEqual(["gamepad"]);
+    }
+);
 
 test("history rotates without evicting live, pinned or branch builds", () => {
     let game = push(initial, 2, "demo");

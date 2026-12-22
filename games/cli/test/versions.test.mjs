@@ -172,6 +172,11 @@ test("real checked release uses stage, sends only missing source, supports pull 
         join(p.reports, "check.json"),
         JSON.stringify({
             renderer: "webgpu",
+            gameplay: "passed",
+            gamepad: "passed",
+            devices: {
+                profiles: { gamepad: { claimed: true, status: "passed" } },
+            },
             hosted: { release: info.release },
             status: "passed",
             checkedAt: new Date().toISOString(),

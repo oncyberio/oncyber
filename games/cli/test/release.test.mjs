@@ -140,9 +140,29 @@ test("the check's word is taken only for the build it checked", async () => {
             );
         }
         write({ ...report, renderer: "webgpu" });
+        assert.throws(
+            () => readCheck({ reports: dir }, committed.release),
+            /browser-free gameplay/
+        );
+        write({
+            ...report,
+            renderer: "webgpu",
+            gameplay: "passed",
+            gamepad: "unclaimed",
+        });
+        assert.throws(
+            () =>
+                readCheck(
+                    { reports: dir, manifest: { devices: ["gamepad"] } },
+                    committed.release
+                ),
+            /gamepad/
+        );
         assert.deepEqual(readCheck({ reports: dir }, committed.release), {
             status: "passed",
             renderer: "webgpu",
+            gameplay: "passed",
+            gamepad: "unclaimed",
             checkedAt: "2026-11-17T00:00:00.000Z",
             release: committed.release,
         });

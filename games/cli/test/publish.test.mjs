@@ -71,6 +71,11 @@ async function game(id, files = {}) {
             status: "passed",
             checkedAt: "2026-11-17T12:00:00.000Z",
             renderer: "webgpu",
+            gameplay: "passed",
+            gamepad: "passed",
+            devices: {
+                profiles: { gamepad: { claimed: true, status: "passed" } },
+            },
             hosted: { release },
         })
     );
@@ -517,6 +522,31 @@ test("a passing check stands for publishing until a file of the game changes", a
         );
     }
     // A failed check, or one on another build, never stands.
+    for (const changed of [
+        { gameplay: undefined },
+        { gameplay: "failed" },
+        { gamepad: "unclaimed" },
+        { gamepad: "failed" },
+        { devices: undefined },
+        {
+            devices: {
+                profiles: { gamepad: { claimed: true, status: "failed" } },
+            },
+        },
+    ]) {
+        writeFileSync(
+            checked,
+            JSON.stringify({ ...report, checkedAt, ...changed })
+        );
+        assert.equal(await passedCheckStands(project), false);
+        await assert.rejects(
+            publishGame({
+                project,
+                site: { rpc: () => assert.fail("contacted site") },
+            }),
+            /gameplay|gamepad/
+        );
+    }
     writeFileSync(
         checked,
         JSON.stringify({

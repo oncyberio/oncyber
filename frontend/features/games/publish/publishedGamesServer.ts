@@ -52,6 +52,11 @@ import type { Readable } from "stream";
 import { Transform } from "stream";
 import { pipeline } from "stream/promises";
 import { db } from "@utils/firebaseAdmin";
+import {
+    gamepadBindings,
+    parseGamepad,
+    type DeviceInput,
+} from "../../../../games/runtime/src/devices";
 import type { GameEntry } from "../catalog";
 import type { GameFrame } from "./gameRelease";
 import { localReleasesDir } from "./gameReleaseServer";
@@ -80,7 +85,6 @@ import {
     PublishRefused,
     RELEASE_MANIFEST,
     UPLOAD_ID,
-    WEBGPU_REQUIRED,
     hasCurrentBuild,
     houseOwner,
     mayPublish,
@@ -102,6 +106,7 @@ import {
     releaseFilesProblem,
     releaseIdOf,
     releaseManifestText,
+    requirePublishCheck,
     servedRelease,
     type PublishFile,
     type PublishedEntry,
@@ -132,6 +137,9 @@ export interface PendingUpload {
     together?: boolean;
     checkedAt: string;
     renderer: "webgpu";
+    gameplay: "passed";
+    gamepad: "passed" | "unclaimed";
+    manifestGamepad: boolean;
     mode: UploadMode;
     createdAt: number;
     expiresAt: number;
@@ -411,7 +419,26 @@ export async function beginPublish(
 ) {
     const idProblem = publishIdProblem(input.id);
     if (idProblem) refuse(idProblem);
-    if (input.check.renderer !== "webgpu") refuse(WEBGPU_REQUIRED);
+    const { devices } = input.manifest;
+    if (devices !== undefined && !Array.isArray(devices))
+        refuse("game.json devices must be a list.");
+    const manifestGamepad =
+        Array.isArray(devices) && devices.includes("gamepad");
+    requirePublishCheck(input.check, input.entry, manifestGamepad);
+    if (input.check.gamepad === "passed") {
+        const bindings = (input.manifest.runtime as { input?: DeviceInput })
+            ?.input;
+        const controls =
+            bindings && typeof bindings === "object" && !Array.isArray(bindings)
+                ? Object.entries(bindings).flatMap(([action, binding]) =>
+                      action.trim() ? gamepadBindings(binding) : []
+                  )
+                : [];
+        if (!controls.length || controls.some((name) => !parseGamepad(name)))
+            refuse(
+                "Declare standard gamepad bindings in game.json runtime.input before claiming controller support."
+            );
+    }
     const filesProblem = releaseFilesProblem(input.files);
     if (filesProblem)
         refuse(`This build cannot be published: ${filesProblem}.`);
@@ -428,9 +455,8 @@ export async function beginPublish(
     const sources = input.version
         ? sourceStore(input.id, target.mode === "site")
         : undefined;
-    // The one thing read from the game.json: the saved keys it declares,
-    // held to what a published game may keep (every scope, for a game of
-    // the site's own).
+    // Hold saved keys to what a published game may keep (every scope,
+    // for a game of the site's own).
     const saved = publishedSaved(input.manifest.saved, houseOwner(owner));
     // And whether it is one place for everyone at its link.
     const together = sharedPlace(input.manifest);
@@ -452,6 +478,9 @@ export async function beginPublish(
         ...(together ? { together } : {}),
         checkedAt: input.check.checkedAt,
         renderer: input.check.renderer,
+        gameplay: input.check.gameplay,
+        gamepad: input.check.gamepad,
+        manifestGamepad,
         mode: target.mode,
         createdAt: now.getTime(),
         expiresAt: now.getTime() + PUBLISH_UPLOAD_TTL_MS,
@@ -742,8 +771,8 @@ export async function finishPublish(
             await clearStaged(storage.bucket, upload.id);
         refuse("This upload expired; begin again.");
     }
-    // A pending upload may have started before the WebGPU requirement.
-    if (upload.renderer !== "webgpu") refuse(WEBGPU_REQUIRED);
+    // An upload may have started before these checks were required.
+    requirePublishCheck(upload, upload.entry, upload.manifestGamepad);
     const { game, release, files } = upload;
     const gameRef = db.collection(GAMES).doc(game);
     // Before anything is stored under the id: it is free, or this account's.
@@ -770,6 +799,8 @@ export async function finishPublish(
         bytes: files.reduce((sum, file) => sum + file.bytes, 0),
         check: "self-reported",
         renderer: upload.renderer,
+        gameplay: upload.gameplay,
+        gamepad: upload.gamepad,
     };
     let undo = async () => {};
     if (upload.mode === "site") {

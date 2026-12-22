@@ -325,6 +325,8 @@ describe("what begin takes", () => {
         check: {
             status: "passed",
             renderer: "webgpu",
+            gameplay: "passed",
+            gamepad: "unclaimed",
             checkedAt: NOW.toISOString(),
             release: releaseIdOf(files),
         },
@@ -412,6 +414,10 @@ describe("what begin takes", () => {
         [{ check: { ...input.check, status: "failed" } }],
         [{ check: { ...input.check, renderer: undefined } }],
         [{ check: { ...input.check, renderer: "webgl2" } }],
+        [{ check: { ...input.check, gameplay: undefined } }],
+        [{ check: { ...input.check, gameplay: "failed" } }],
+        [{ check: { ...input.check, gamepad: undefined } }],
+        [{ check: { ...input.check, gamepad: "failed" } }],
         [{ check: { ...input.check, status: undefined } }],
         [{ check: { ...input.check, release: "xyz" } }],
         [{ check: { ...input.check, checkedAt: "yesterday" } }],
@@ -650,15 +656,20 @@ describe("the record's moves", () => {
         ).toBeNull();
     });
 
-    test("a new WebGPU check can qualify an identical older build", () => {
+    test("new checks replace earlier evidence on an identical build", () => {
         const id = "1".repeat(16);
-        const result = publish(record(), {
-            release: stored(id, { renderer: "webgpu" }),
-        });
-        expect(result.record.releases).toEqual([
-            stored(id, { renderer: "webgpu" }),
-        ]);
-        expect(result.publisher.releases).toBe(0);
+        let prior = record();
+        for (const gamepad of ["passed", "unclaimed"] as const) {
+            const release = stored(id, {
+                renderer: "webgpu",
+                gameplay: "passed",
+                gamepad,
+            });
+            const result = publish(prior, { release });
+            expect(result.record.releases).toEqual([release]);
+            expect(result.publisher.releases).toBe(0);
+            prior = result.record;
+        }
     });
 
     test("an account publishes twenty releases a day", () => {

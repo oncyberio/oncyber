@@ -152,8 +152,10 @@ export function contractFindings({
     // A game's own message prefix still works, but it is the old form.
     const own = new RegExp(`["'\`]${id}:(?:(?:${KINDS})\\b)?["'\`]`);
     const files = sourceFiles(join(source, "src"));
-    if (manifest?.runtime)
-        warnings.push(...portability(source, manifest, files).warnings);
+    const gameplayScan = manifest?.runtime
+        ? portability(source, manifest, files)
+        : undefined;
+    if (gameplayScan) findings.push(...gameplayScan.findings);
     const speaksOwn = files.filter((path) =>
         own.test(readFileSync(path, "utf8"))
     );
@@ -169,6 +171,7 @@ export function contractFindings({
     return {
         listed,
         lifecycle: Boolean(manifest?.runtime) && Boolean(scenario),
+        gameplayScan,
         scenario,
         visit: plannedVisit(manifest, scenario),
         findings,

@@ -93,6 +93,8 @@ const inputFor = (id: string, build = BUILD, md5 = true) => {
         check: {
             status: "passed",
             renderer: "webgpu",
+            gameplay: "passed",
+            gamepad: "unclaimed",
             checkedAt: NOW.toISOString(),
             release: releaseIdOf(files),
         },
@@ -573,6 +575,8 @@ describe("mode storage, end to end", () => {
                     files: 4,
                     check: "self-reported",
                     renderer: "webgpu",
+                    gameplay: "passed",
+                    gamepad: "unclaimed",
                     thumbnail: true,
                 },
             ],

@@ -64,7 +64,7 @@ test("a listed game on the lifecycle with a scenario passes", () => {
     assert.equal(result.lifecycle, true);
 });
 
-test("browser dependencies warn without breaking the web contract", () => {
+test("direct browser dependencies in gameplay fail the contract", () => {
     const result = repoWith({
         manifest: {
             ...full,
@@ -84,9 +84,9 @@ test("browser dependencies warn without breaking the web contract", () => {
             "localStorage.setItem(key, score);",
         ].join("\n"),
     });
-    assert.deepEqual(result.findings, []);
+    assert.deepEqual(result.warnings, []);
     assert.deepEqual(
-        result.warnings
+        result.findings
             .map(({ code, message }) => {
                 assert.equal(code, "GAME_PORTABILITY");
                 return message.split(". ")[0];

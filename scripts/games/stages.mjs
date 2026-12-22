@@ -20,6 +20,7 @@ export const FIRST_VISIT = [
 /** Stages with a visit of their own (`static` reads the files only). */
 export const OWN_VISIT = [
     "static",
+    "gameplay",
     "locomotion",
     "process",
     "devices",
@@ -36,6 +37,7 @@ export const OWN_VISIT = [
 /** The page of docs/games/ with each stage's rules, without `.md`. */
 export const STAGE_PAGE = {
     static: "contract",
+    gameplay: "contract",
     boot: "contract",
     scenario: "contract",
     lifecycle: "contract",

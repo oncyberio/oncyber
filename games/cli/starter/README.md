@@ -12,12 +12,17 @@ npx oncyber dev        # the game alone: add ?arrive, ?party=3 or ?round=20 to t
 npx oncyber look src/world.js createLantern   # one thing alone: six views and its numbers, in seconds
 npm test               # the rules and the party's match, without a browser
 npx oncyber check      # every check a published game is held to; done is this exiting 0
-npx oncyber check --portability  # scan gameplay for browser dependencies, no build needed
+npx oncyber check --portability  # check a rule and JSON restore without a browser
 npx oncyber check --only party   # one stage again after a fix, in seconds
 npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the game's link
 npx oncyber live --once --note "what changed"   # live drafts into your open ?live page (a development or preview site)
 ```
+
+Update `test/gameplay.mjs` with your rules. The check exercises one declared
+action without the browser and compares the next step after JSON restore.
+If you claim gamepad support, play the scenario through the controller.
+See `npx oncyber docs contract` and `npx oncyber docs devices`.
 
 Keep the WebGPU renderer in `src/renderer.js`. Write custom effects in TSL.
 When bringing in WebGL code, use `npx oncyber webgpu --dry-run` to review

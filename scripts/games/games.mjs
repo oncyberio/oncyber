@@ -27,6 +27,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contractFindings, enterFindings, harnessScript } from "./contract-check.mjs";
+import { checkGameplay } from "./portability.mjs";
 import { checkSocial, scanOwnVoice } from "./social-check.mjs";
 import { runKeysCheck } from "./keysCheck.mjs";
 import { checkSafeArea, describeSafeArea } from "./safe-area.mjs";
@@ -102,7 +103,7 @@ const manifest = JSON.parse(readFileSync(join(source, "game.json"), "utf8"));
 // which passes only for a game the catalog doesn't list (contract-check.mjs).
 const lifecycle = Boolean(manifest.runtime) && existsSync(join(source, "scenario.json"));
 // Outside the repository there is no catalog to be listed in: the game is going to be published, so it is held to the contract.
-const contract = contractFindings({ root, id, manifest, source, ...(outside ? { listed: true } : {}) });
+const contract = contractFindings({ root, id, manifest, source, ...(outside || command === "publish" ? { listed: true } : {}) });
 
 // Match results: what the run must report (docs/games/results.md).
 const results = resultsPlan(manifest);
@@ -281,6 +282,11 @@ async function check() {
     })();
     console.error(only ? `${id}: ${["static", ...only].join(", ")} only, on ${shown(root, out)}. Not a check: a publish needs every stage.` : `${id}: checking ${shown(root, out)} in a real browser (${scan.files} files, ${(scan.bytes / 1048576).toFixed(1)} MiB). ${lastSeconds ? `The last check here took ${lastSeconds} s` : "A minute or two; longer on a machine with no GPU"}. Each stage is named as it ends.`);
     told("static", scan.findings.length ? "failed" : "passed", firstOf(scan.findings));
+    const gameplay = wants("gameplay") && (contract.listed || manifest.runtime)
+        ? await stage("gameplay", () => checkGameplay(source, manifest, contract.gameplayScan))
+        : null;
+    // The source scan already reported direct browser dependencies.
+    if (gameplay && !contract.gameplayScan?.findings.length) scan.findings.push(...gameplay.findings);
     // Every browser the check opens is watched for requests to hosts the game didn't declare (docs/games/trust.md).
     const launch = async () => network.patrol(await launchBrowser(chromium, { headless: !headed, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"] }));
     // The first browser: one that will not start is said in words, with what to run (stages.mjs), not as Playwright's banner in a stack trace.
@@ -509,6 +515,8 @@ async function check() {
         game: id,
         checkedAt: new Date().toISOString(),
         renderer: drawn?.renderer ?? null,
+        gameplay: gameplay?.status ?? "skipped",
+        gamepad: devices?.report?.declared.includes("gamepad") ? devices.report.profiles.gamepad?.status ?? "failed" : "unclaimed",
         // How long the whole check took here, said before the next one (set once the last stage ends).
         seconds: 0,
         status: report?.status === "passed" && report.stages.every((s) => s.status === "passed" || s.status === "skipped") && social?.status === "passed" && !gameError && !scan.findings.length && !(report.bootOnly && pageErrors.length) && safeArea?.status !== "failed" && avatars.status === "passed" && party.status !== "failed" && !devices?.blocking.length && loading?.status !== "failed" && locomotion?.status !== "failed" && saved.status === "passed" && !listing?.findings.length && !health.findings.length && !hosted.findings.length ? "passed" : "failed",
@@ -614,7 +622,7 @@ if (command === "publish") {
         name: manifest.name ?? id,
         release: version,
         publishedAt: new Date().toISOString(),
-        check: { status: result.status, checkedAt: result.checkedAt, renderer: result.renderer, backend: result.run?.backend, frames: result.run?.frames },
+        check: { status: result.status, checkedAt: result.checkedAt, renderer: result.renderer, gameplay: result.gameplay, gamepad: result.gamepad, backend: result.run?.backend, frames: result.run?.frames },
         files,
     };
     writeFileSync(join(out, "release.json"), JSON.stringify(release, null, 2) + "\n");

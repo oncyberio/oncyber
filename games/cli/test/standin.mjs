@@ -165,7 +165,10 @@ export async function createStandin({
             if (
                 check?.status !== "passed" ||
                 check.release !== release ||
-                check.renderer !== "webgpu"
+                check.renderer !== "webgpu" ||
+                check.gameplay !== "passed" ||
+                check.gamepad !==
+                    (entry.devices.includes("gamepad") ? "passed" : "unclaimed")
             )
                 fail("the check did not pass for these files");
             const uploadId = `upload-${next++}`;

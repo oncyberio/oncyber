@@ -31,9 +31,10 @@ import { kept } from "@oncyber/game-runtime/live";
 import manifest from "../game.json";
 import { createMotion } from "./motion.js";
 import { createRenderer } from "./renderer.js";
+import { keepOnRoof } from "./rules.js";
 import { createSound } from "./sound.js";
 import { createUi } from "./ui.js";
-import { createFigure, createWorld, keepOnRoof } from "./world.js";
+import { createFigure, createWorld } from "./world.js";
 
 export const bridge = kept("bridge", () => ({
     link: null,

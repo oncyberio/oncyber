@@ -12,12 +12,17 @@ npm install --save-dev playwright   # the check's browser (`npx playwright insta
 npx oncyber dev        # the place alone: add ?arrive or ?party=3 to the address
 npx oncyber look src/world.js createWorld   # one thing alone: six views and its numbers, in seconds
 npx oncyber check      # every check a published experience is held to; done is this exiting 0
-npx oncyber check --portability  # scan gameplay for browser dependencies, no build needed
+npx oncyber check --portability  # test a movement rule and JSON restore without a browser
 npx oncyber check --only party   # one stage again after a fix, in seconds
 npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the link
 npx oncyber live --once --note "what changed"   # live drafts into your open ?live page (a development or preview site)
 ```
+
+The starter's `test/gameplay.mjs` walks into the sculpture and checks
+that sliding along it still works after a JSON save. Update the test
+when you change the rules. If you claim gamepad support, the scenario
+must play through the controller. See `npx oncyber docs contract`.
 
 Keep the WebGPU renderer in `src/renderer.js`. Write custom effects in TSL.
 When bringing in WebGL code, use `npx oncyber webgpu --dry-run` to review

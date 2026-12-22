@@ -166,6 +166,8 @@ Input:
     "check": {
         "status": "passed",
         "renderer": "webgpu",
+        "gameplay": "passed",
+        "gamepad": "passed",
         "checkedAt": "<ISO date>",
         "release": "<16 hex>"
     }
@@ -178,10 +180,11 @@ Input:
     (`games/cli/lib/starter.mjs`), so a creator keeps to that. Not an id in this repository's catalog. It cannot contain `-party-`
     or end in `-party` (those spell party rooms). Free, or already owned by
     this account.
--   `manifest`: the game's `game.json`, at most 64 KiB. The site reads one
-    thing from it, the saved keys it declares (`saved`), and keeps the ones
-    a published game may have ([saved-data.md](saved-data.md), "Published
-    games"). The listing is `entry`.
+-   `manifest` contains the game's `game.json`, at most 64 KiB. The site
+    reads its [saved keys](saved-data.md), shared play settings and
+    device claims. If the manifest or listing claims a controller, the
+    site requires a passing gamepad result and standard bindings in
+    `runtime.input`. The listing is `entry`.
 -   `entry`: the listing built from it, as `pnpm games:catalog` builds one.
     The site validates every field with the listing's rules
     ([listing.md](listing.md)) and keeps only these:
@@ -219,8 +222,11 @@ Input:
     `md5` is optional: the file's MD5, 32 hex digits. Only mode `storage`
     uses it, to have the storage refuse other bytes as they arrive. It is
     no part of the release id, and a release is verified by its SHA-256s.
--   `check` must say `passed` with `renderer` set to `webgpu` and the
-    `release` id of `files`. The site records the CLI's
+-   `check` must say `passed` with `renderer` set to `webgpu`, the
+    [gameplay check](contract.md#keeping-gameplay-portable) marked
+    `passed` and the `release` id of `files`. Use `passed` for `gamepad`
+    when the game claims controller support and `unclaimed` otherwise.
+    The site records the CLI's
     [browser check](contract.md#rendering-with-webgpu) as **self-reported**.
     It does not run the game itself. Existing releases stay playable and
     previously live versions can be rolled back. A preview needs this check
