@@ -93,6 +93,15 @@ the park and the distant chair swing at once. Revisit the same seat,
 angle, zoom, viewport and quality tier. Let uploads finish. Measure
 the camera and each shadow pass separately. Then repeat in Auto.
 
+-   Record a complete ride and a flight across the park. Track the
+    time between draws alongside GPU time, camera height and shadow
+    refreshes. A ride can deliberately slow down at the crest. A steady
+    frame rate can also hide a more expensive view.
+-   When flying, check which surfaces can receive the close shadow.
+    With sunlight from above, a low object cannot cast up onto the rider.
+    Keep a margin for filtering and for motion before the next cache
+    refresh. Keep tall scenery and moving wings in the close pass and
+    retain the park-wide shadows on the ground.
 -   Update world transforms once after animation and before drawing
     the different views of the same scene. Each camera still needs its
     own projection and visibility checks.

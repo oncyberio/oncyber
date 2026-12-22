@@ -99,6 +99,18 @@ build, browser or change to your last check report. The regular check shows
 This is a source scan. It can miss aliases and indirect calls. It doesn't
 follow imports, test shaders or prove a game runs on native hardware.
 
+For a small portability test, import the rules from a Node test with no
+browser. Step the game with named actions and elapsed time, round-trip
+the saved data through JSON, then check the next action has the same
+result after restoring. Supply the same random seed when needed.
+Exercise menus, pause and resume with each input method you claim.
+
+WebGPU covers drawing. A future native host still needs to run the game
+code and supply equivalents for the browser pieces. Check which modules
+create HTML, paint text on a canvas, load images and play audio. Keep
+them separate from the rules so the host can replace them. Check memory,
+frame times and recovery after suspension on each target device.
+
 ## Rendering with WebGPU
 
 New games and experiences start with `WebGPURenderer` from `three/webgpu`.

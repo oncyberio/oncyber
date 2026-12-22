@@ -171,7 +171,10 @@ exports first, since earlier SDK builds may lack these helpers.
     Keep offscreen casters and seat IDs intact. On dense screens try
     `pixelRatioFor({ width, height, devicePixelRatio, pixelBudget: 2560 * 1440 })`
     from `@oncyber/kit-look` in the host. Compare at fixed quality first,
-    then test Auto and zoom. See `docs/games/world-design.md`.
+    then test Auto and zoom. Time a full ride and a flight. Record draw
+    intervals and GPU time separately. While flying, skip low casters
+    only when they cannot shadow any surface using the close map, even
+    as the rider moves between updates. See `docs/games/world-design.md`.
 -   Offer up to five secondary actions in More with `connectGameMenu`
     from `@oncyber/game-runtime/game-menu`. Keep a local fallback until
     `onReady`. Leave the dock controls and credits to the page.
