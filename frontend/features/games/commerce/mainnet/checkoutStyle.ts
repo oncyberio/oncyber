@@ -302,8 +302,7 @@ export const Sheet = styled.dialog`
         grid-column: 1 / -1;
         margin-top: 2px;
     }
-    .auto span,
-    .limit .line {
+    .auto span {
         font-size: 16px;
     }
     .limit {
@@ -311,9 +310,21 @@ export const Sheet = styled.dialog`
         gap: 6px;
         justify-items: start;
     }
-    .limit .line {
-        min-height: 0;
-        padding: 0;
+    .limit .auto,
+    .meter {
+        width: 100%;
+    }
+    .meter {
+        height: 4px;
+        margin: 6px 0;
+        background: ${base.color.line.strong};
+        border-radius: ${action.radius.pill}px;
+    }
+    .meter span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--oc-ink);
     }
     .limit button,
     .expanded button {
@@ -641,7 +652,8 @@ export const Toast = styled.div`
     text-align: center;
     width: max-content;
     max-width: calc(100vw - 32px);
-    padding: 12px 18px;
+    padding: 10px 14px;
+    font-variant-numeric: tabular-nums;
     background: ${lobby.vr.panel};
     color: ${lobby.color.ink};
     box-shadow: ${lobby.glass.shadow};
@@ -655,6 +667,12 @@ export const Toast = styled.div`
     }
     button {
         pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: -10px -14px;
+        padding: 10px 14px;
+        min-height: 44px;
         border: 0;
         background: transparent;
         color: inherit;

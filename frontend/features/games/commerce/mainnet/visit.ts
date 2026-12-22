@@ -1,3 +1,5 @@
+import { consentStore } from "./consent";
+import { recordPurchase } from "./history";
 import type { EmbeddedTempo } from "./embedded";
 import { personalWallet, type PersonalState } from "./personal";
 import {
@@ -9,6 +11,9 @@ import {
 import type { Offer } from "../social/bridge";
 import {
     PRICE,
+    REMEMBER_FOR,
+    LIFETIME,
+    fundingAmount,
     CAP,
     hash,
     same,
@@ -21,6 +26,10 @@ import {
 
 export interface State {
     open: boolean;
+    account?: string;
+    rememberAvailable?: boolean;
+    restoreProblem?: boolean;
+    paused?: boolean;
     buying?: boolean;
     busy?: string;
     message?: string;
@@ -63,14 +72,21 @@ export function mainnetVisit(
             disconnected: () => void
         ) => Promise<EmbeddedTempo>;
         gameVisit?: boolean;
+        account?: string;
     } = {}
 ) {
     let api: TempoProvider | undefined, order: Offer | undefined;
     let embedded: EmbeddedTempo | undefined;
     let reading: AbortController | undefined;
-    let state: State = { open: false },
+    const account = options.account;
+    const storage = consentStore(account);
+    let store: Awaited<typeof storage>;
+    let restoring: AbortController | undefined;
+    let state: State = { open: false, account },
         controller: AbortController | undefined;
-    let pending: { payment: Payment; memo: string } | undefined;
+    let pending:
+        | { payment: Payment; memo: string; grant?: Grant; automatic: boolean }
+        | undefined;
     // Remember an interrupted purchase across reloads in this tab. A saved
     // flag can only require review. It can never fulfill a game request.
     const interrupted = "oncyber:tempo:lemonade:unsettled";
@@ -89,7 +105,8 @@ export function mainnetVisit(
             /* Keep the in-memory guard for this visit. */
         }
     }
-    let charging = false,
+    let usingLimit = false,
+        charging = false,
         disposed = false,
         last = -Infinity;
     let idle: ReturnType<typeof setTimeout>,
@@ -103,6 +120,7 @@ export function mainnetVisit(
         embedded: () => embedded,
         owner: () => state.owner,
         gameVisit: !!options.gameVisit,
+        account,
         available: () =>
             !disposed &&
             state.open &&
@@ -127,11 +145,72 @@ export function mainnetVisit(
         run,
         refresh,
     });
-    const drop = () => {
+    function drop(preserve = false) {
         clearTimeout(expiry);
-        api?.forget();
-        show({ grant: undefined });
-    };
+        const grant = state.grant;
+        if (preserve && grant?.remembered) api?.release?.();
+        else {
+            if (grant?.remembered) {
+                try {
+                    store?.clear(grant);
+                } catch {
+                    /* Key removal is authoritative. */
+                }
+            }
+            void api?.forget();
+        }
+        show({ grant: undefined, paused: false });
+    }
+    function install(grant: Grant, paused = false) {
+        show({
+            grant,
+            paused,
+            owner: grant.address,
+            restoreProblem: false,
+            balance: undefined,
+        });
+        clearTimeout(expiry);
+        expiry = setTimeout(
+            () => drop(),
+            Math.max(0, grant.expires * 1000 - Date.now())
+        );
+    }
+    function allowed(grant: Grant) {
+        if (
+            state.grant !== grant ||
+            state.paused ||
+            grant.expires <= now() + 3 ||
+            grant.remaining <= PRICE ||
+            !active() ||
+            disposed
+        )
+            return false;
+        if (!grant.remembered) return true;
+        try {
+            return (
+                !!store &&
+                !store.paused(grant) &&
+                (grant.remaining === CAP ? !store.read() : store.matches(grant))
+            );
+        } catch {
+            return false;
+        }
+    }
+    function pause(paused: boolean) {
+        const grant = state.grant;
+        if (!grant || !state.open || controller) return;
+        try {
+            if (grant.remembered) store.pause(grant, paused);
+            show({ paused, message: undefined });
+        } catch {
+            // Never leave a key usable after a failed attempt to pause.
+            if (paused) drop();
+            show({
+                message:
+                    "Couldn’t save this change. Check your permissions in Tempo.",
+            });
+        }
+    }
     function end(bought = false, reason: "failed" | "cancelled" = "cancelled") {
         clearTimeout(idle);
         const prior = order;
@@ -139,6 +218,7 @@ export function mainnetVisit(
         controller?.abort();
         controller = undefined;
         charging = false;
+        usingLimit = false;
         reading?.abort();
         personal.back();
         show({
@@ -174,6 +254,7 @@ export function mainnetVisit(
         work: (signal: AbortSignal) => Promise<void>
     ) {
         if (disposed || controller || !active()) return;
+        restoring?.abort();
         reading?.abort();
         clearTimeout(idle);
         order?.keepOpen?.();
@@ -220,8 +301,10 @@ export function mainnetVisit(
                     "Auto cash-out stopped here. Revoke the key in Tempo or let it expire within 15 minutes.",
                 unconfirmed: "Check your wallet activity before sending again.",
             };
+            const beforeSigning =
+                usingLimit && !pending && error?.notSubmitted === true;
             const message =
-                !charging &&
+                (!charging || beforeSigning) &&
                 typeof reason === "string" &&
                 Object.hasOwn(walletError, reason)
                     ? walletError[reason]
@@ -243,9 +326,21 @@ export function mainnetVisit(
                     ? timedOut
                     : "Couldn’t reach Tempo. Please try again.";
             if (charging) {
-                drop();
+                // A competing tab may own the latest key revision. Never erase
+                // its consent or report an uncertain charge for a pre-sign failure.
+                if (usingLimit) {
+                    if (
+                        beforeSigning &&
+                        state.grant?.remembered &&
+                        state.grant.remaining < CAP
+                    ) {
+                        drop(true);
+                        show({ restoreProblem: true });
+                    } else drop();
+                }
                 if (!pending) {
-                    if (denied || reason === "funds") markPayment(false);
+                    if (beforeSigning || denied || reason === "funds")
+                        markPayment(false);
                     else end(false, "failed");
                 }
             }
@@ -260,22 +355,129 @@ export function mainnetVisit(
             if (controller === local) {
                 controller = undefined;
                 charging = false;
+                usingLimit = false;
                 show({ busy: undefined });
                 armIdle();
             }
         }
     }
-    function init() {
-        if (api || controller) return;
-        return run("Opening Tempo…", 12000, async (signal) => {
-            const provider = await load();
+    async function restore(provider: TempoProvider, signal: AbortSignal) {
+        if (!store || !provider.restoreGrant || embedded || state.grant) return;
+        try {
+            const saved = store.read();
+            if (!saved) {
+                show({ restoreProblem: false });
+                return;
+            }
+            if (state.owner && !same(state.owner, saved.address))
+                throw Error("account");
+            const grant = await provider.restoreGrant(
+                account,
+                signal,
+                saved.id,
+                saved.address
+            );
             if (signal.aborted) return;
-            api = provider;
-            show({
-                ready: true,
-                embeddedAvailable: !!options.connectEmbedded,
-                automaticAvailable: !!options.gameVisit && !!provider.sweep,
-            });
+            if (!store.matches(saved)) throw Error("busy");
+            if (!grant) {
+                store.clear(saved);
+                show({ restoreProblem: false });
+                return;
+            }
+            if (
+                !grant.remembered ||
+                !same(grant.id, saved.id) ||
+                !same(grant.address, saved.address) ||
+                grant.expires !== saved.expires ||
+                grant.expires <= now() + 3 ||
+                typeof grant.remaining !== "bigint" ||
+                grant.remaining <= PRICE ||
+                grant.remaining > saved.remaining
+            ) {
+                throw Error("scope");
+            }
+            if (grant.remaining < saved.remaining)
+                store.commit(saved, grant.remaining);
+            install(grant, store.paused(grant));
+        } catch {
+            if (!signal.aborted) {
+                provider.release?.();
+                show({ restoreProblem: true });
+            }
+        }
+    }
+    function ready(provider: TempoProvider) {
+        api = provider;
+        show({
+            ready: true,
+            rememberAvailable: !!store && !!api.restoreGrant,
+            embeddedAvailable: !!options.connectEmbedded,
+            automaticAvailable: !!options.gameVisit && !!provider.sweep,
+        });
+    }
+    // Entering the park with no prior opt-in never opens or loads Tempo.
+    // A real interaction supersedes this background read.
+    async function resume(event?: StorageEvent) {
+        if (
+            disposed ||
+            controller ||
+            !active() ||
+            !account ||
+            embedded ||
+            pending ||
+            personal.busy()
+        )
+            return;
+        if (event && store && !store.changed(event)) return;
+        if (state.grant?.remembered) {
+            try {
+                if (store.matches(state.grant)) {
+                    const paused = store.paused(state.grant);
+                    if (paused !== state.paused) show({ paused });
+                    return;
+                }
+            } catch {
+                /* Disarm if storage was cleared or blocked. */
+            }
+            drop(true);
+        }
+        if (state.grant || order || state.open) return;
+        if (!event && restoring && !restoring.signal.aborted) return;
+        restoring?.abort();
+        const task = (restoring = new AbortController());
+        const timeout = setTimeout(() => task.abort(), 12000);
+        try {
+            store = await storage;
+            if (task.signal.aborted || !store?.read()) return;
+            const provider = api || (await load());
+            if (task.signal.aborted) return;
+            await restore(provider, task.signal);
+            if (!task.signal.aborted) ready(provider);
+        } catch {
+            if (!task.signal.aborted) show({ restoreProblem: true });
+        } finally {
+            clearTimeout(timeout);
+            if (restoring === task) restoring = undefined;
+        }
+    }
+    function init() {
+        if ((api && !state.restoreProblem) || controller) return;
+        return run("Opening Tempo…", 12000, async (signal) => {
+            const provider = api || (await load());
+            store = await storage;
+            if (signal.aborted) return;
+            await restore(provider, signal);
+            if (signal.aborted) return;
+            ready(provider);
+            if (!order && state.owner && !pending) readBalance();
+        });
+    }
+    function readBalance() {
+        // Reading the balance must never delay a revoke click or its popup.
+        reading?.abort();
+        const read = (reading = new AbortController());
+        void refresh(read.signal).catch(() => {
+            if (!read.signal.aborted) show({ balance: undefined });
         });
     }
     function manage() {
@@ -294,13 +496,9 @@ export function mainnetVisit(
             checking: needsReview,
             notice: undefined,
         });
-        if (api && state.owner && !pending) {
-            // Reading the balance must never delay a revoke click or its popup.
-            const read = (reading = new AbortController());
-            void refresh(read.signal).catch(() => {
-                if (!read.signal.aborted) show({ balance: undefined });
-            });
-        } else void init();
+        if (api && state.owner && !pending && !state.restoreProblem)
+            readBalance();
+        else void init();
     }
     function suggest(offer: Offer) {
         if (
@@ -317,8 +515,7 @@ export function mainnetVisit(
         idle = setTimeout(close, 120000);
         const auto =
             state.grant &&
-            state.grant.expires > now() + 3 &&
-            state.grant.remaining > PRICE &&
+            allowed(state.grant) &&
             performance.now() - last > 5500 &&
             navigator.userActivation?.isActive;
         show({
@@ -338,9 +535,9 @@ export function mainnetVisit(
         if (!ok) throw Error("unconfirmed");
         const { transaction, address: owner } = receipt.payment;
         show({ receipt: transaction, owner, balance: undefined });
-        if (state.grant) {
+        if (receipt.grant && state.grant === receipt.grant) {
             try {
-                const previous = state.grant;
+                const previous = receipt.grant;
                 const left = await api.remaining();
                 if (signal.aborted) return;
                 if (
@@ -350,7 +547,13 @@ export function mainnetVisit(
                     previous.expires <= now()
                 )
                     drop();
-                else show({ grant: { ...previous, remaining: left } });
+                else {
+                    if (previous.remembered) store.commit(previous, left);
+                    show({
+                        grant: { ...previous, remaining: left },
+                        paused: previous.remembered && store.paused(previous),
+                    });
+                }
             } catch {
                 if (!signal.aborted) drop();
             }
@@ -358,9 +561,17 @@ export function mainnetVisit(
         if (signal.aborted) return;
         pending = undefined;
         markPayment(false);
+        void recordPurchase(account, receipt.payment);
         last = performance.now();
         const served = !!order;
         end(true);
+        if (receipt.automatic && served && active()) {
+            try {
+                navigator.vibrate?.(12);
+            } catch {
+                /* Haptics are optional. */
+            }
+        }
         clearTimeout(toast);
         show({
             notice: served ? "Lemonade paid · 2¢" : "Payment verified · 2¢",
@@ -374,6 +585,8 @@ export function mainnetVisit(
             !intent ||
             !provider ||
             needsReview ||
+            (paymentMode === "authorize" &&
+                (state.grant || state.restoreProblem)) ||
             (embedded && paymentMode !== "once") ||
             (paymentMode === "authorize" &&
                 (screeningEnabled
@@ -395,7 +608,11 @@ export function mainnetVisit(
             paymentMode === "allowance" ? 35000 : 100000,
             async (signal) => {
                 if (paymentMode === "authorize") {
-                    const signed = await provider.authorize(signal);
+                    const remember = !!state.rememberAvailable;
+                    const signed = await provider.authorize(
+                        signal,
+                        remember ? account : undefined
+                    );
                     if (signal.aborted) return;
                     if (!active()) {
                         api.forget();
@@ -403,6 +620,11 @@ export function mainnetVisit(
                     }
                     if (
                         signed.remaining !== CAP ||
+                        !!signed.remembered !== remember ||
+                        (remember && !address(signed.id)) ||
+                        !Number.isSafeInteger(signed.expires) ||
+                        signed.expires >
+                            now() + (remember ? REMEMBER_FOR : LIFETIME) ||
                         !address(signed.address) ||
                         same(signed.address, RECIPIENT) ||
                         signed.expires <= now() + 3 ||
@@ -412,30 +634,17 @@ export function mainnetVisit(
                         api.forget();
                         throw Error("account");
                     }
-                    show({
-                        grant: signed,
-                        owner: signed.address,
-                        balance: undefined,
-                    });
-                    clearTimeout(expiry);
-                    expiry = setTimeout(
-                        drop,
-                        Math.max(0, signed.expires * 1000 - Date.now())
-                    );
+                    install(signed);
                 }
-                if (
-                    paymentMode !== "once" &&
-                    (!state.grant ||
-                        state.grant.expires <= now() + 3 ||
-                        state.grant.remaining <= PRICE)
-                )
+                const grant = paymentMode === "once" ? undefined : state.grant;
+                if (paymentMode !== "once" && (!grant || !allowed(grant))) {
+                    if (grant) drop(paymentMode !== "authorize");
                     throw Error("expired");
-                if (!active() || signal.aborted || intent !== order) {
-                    drop();
-                    return;
                 }
+                if (!active() || signal.aborted || intent !== order) return;
                 const id = memo();
                 show({ receipt: undefined });
+                usingLimit = !!grant;
                 charging = true;
                 markPayment(true);
                 last = performance.now();
@@ -445,7 +654,11 @@ export function mainnetVisit(
                     ? embedded
                         ? embedded.once(id, signal)
                         : api.once(id, signal, state.owner)
-                    : api.spend(id, signal));
+                    : api.spend(
+                          id,
+                          signal,
+                          () => intent === order && allowed(grant)
+                      ));
                 if (signal.aborted) return;
                 if (
                     !hash(payment.transaction) ||
@@ -454,7 +667,7 @@ export function mainnetVisit(
                     (signer && !same(signer, payment.address))
                 )
                     throw Error("unconfirmed");
-                pending = { payment, memo: id };
+                pending = { payment, memo: id, grant, automatic: !state.open };
                 show({
                     receipt: payment.transaction,
                     busy: "Verifying payment…",
@@ -625,6 +838,8 @@ export function mainnetVisit(
             });
         },
         manage,
+        resume,
+        pause,
         suggest,
         close,
         init,
@@ -632,7 +847,13 @@ export function mainnetVisit(
             if (order?.request === id) close();
         },
         confirm: (allow: boolean) =>
-            pay(state.grant ? "allowance" : allow ? "authorize" : "once"),
+            pay(
+                state.grant && !state.paused
+                    ? "allowance"
+                    : allow
+                    ? "authorize"
+                    : "once"
+            ),
         dismissUnconfirmed() {
             if (!state.open || controller || !state.checking || !needsReview)
                 return;
@@ -666,14 +887,15 @@ export function mainnetVisit(
                 });
                 await refresh(signal);
             }),
-        fund: () =>
+        fund: (value = "0.10") =>
+            fundingAmount(value) &&
             api &&
             state.open &&
             state.funding &&
             !embedded &&
             state.deposit !== "received" &&
             run("Continue in Tempo…", 90000, async (signal) => {
-                const result = await api.fund(state.owner, signal);
+                const result = await api.fund(state.owner, signal, value);
                 if (signal.aborted) return;
                 show({
                     busy: "Checking balance…",
@@ -686,14 +908,15 @@ export function mainnetVisit(
             }),
         refresh: () =>
             api && state.open && run("Checking balance…", 10000, refresh),
-        revoke: () =>
-            api &&
-            state.open &&
-            state.grant &&
-            run("Confirm in Tempo…", 65000, async (signal) => {
+        revoke() {
+            if (!api || !state.open || !state.grant || controller) return;
+            pause(true);
+            if (!state.grant) return;
+            return run("Confirm in Tempo…", 65000, async (signal) => {
                 await api.revoke(signal);
                 if (!signal.aborted) drop();
-            }),
+            });
+        },
         stop() {
             if (!controller) return;
             controller.abort();
@@ -701,18 +924,20 @@ export function mainnetVisit(
         reset() {
             clearTimeout(toast);
             controller?.abort();
-            drop();
+            restoring?.abort();
+            drop(true);
             disconnect();
             end();
             api = undefined;
             pending = undefined;
-            state = { open: false };
+            state = { open: false, account };
             show({});
         },
         dispose() {
             disposed = true;
             clearTimeout(toast);
-            drop();
+            restoring?.abort();
+            drop(true);
             disconnect();
             end();
             api = undefined;

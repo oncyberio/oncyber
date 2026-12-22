@@ -12,8 +12,10 @@ request a signature or provide payment data at checkout.
    the same control. Guests and signed-in visitors can use checkout.
    Signing in to Oncyber does not start a Tempo session.
 2. **Add funds** opens a separate screen after Tempo confirms the account.
-   For another network, choose **Deposit OUSD**, then select a supported
-   network and token in Tempo. Use the deposit address Tempo gives you for
+   Choose an amount or enter a custom one, then select **Deposit OUSD**.
+   Tempo shows the supported networks and tokens. After your balance
+   increases, the browser remembers the requested amount for your signed-in
+   account. You still confirm each deposit. Use the deposit address Tempo gives you for
    that pair. Only send OUSD on Tempo directly to **Your Tempo address**.
    Keep the screen open to check for incoming OUSD for up to 90 seconds.
    After an increase, choose **Back to checkout**. You can also refresh
@@ -27,11 +29,17 @@ request a signature or provide payment data at checkout.
    what you’ll spend before confirming. The next order asks again.
 4. For repeat purchases, switch on **Auto-pay in Luna Luna** and choose
    **Allow 10¢ and buy for 2¢**.
-   This covers the first drink, later lemonades and fees. It can cover
-   fewer than five drinks. The visit ends on exit, reload or account
-   change. The permission expires after at most 15 minutes. Select the remaining
-   amount at the top of the game, then **Remove allowance** to revoke it
-   in Tempo. Signed-in players can also open **Account → Wallet**.
+   The 10¢ total covers the first drink, later lemonades and fees, so it
+   may buy fewer than five drinks. It never refills. Signed-in players
+   using a direct Tempo account can keep the remaining amount across
+   visits for up to seven days on the same browser. For guests or browsers
+   without persistent storage the limit lasts up to 15 minutes and ends
+   locally when you leave or reload. Check the duration beside the switch.
+   Select the amount at the top of the game or **Account → Wallet** to
+   pause or resume auto-pay. Pausing stops new automatic purchases on
+   this browser. Choose **Remove allowance** and confirm in Tempo to
+   revoke the key. Cancelling revocation leaves auto-pay paused. A pending
+   payment may still settle. Auto cash-out has its own separate control.
 5. **Stop waiting** stops the local wait. A submitted transaction can
    still settle. Keep the page open and use **Check payment** for a
    pending receipt. If the status is unclear, check [Tempo Wallet](https://wallet.tempo.xyz)
@@ -58,9 +66,10 @@ request a signature or provide payment data at checkout.
    terms of a direct payment. If the balance has changed and Tempo
    proposes a swap or deposit, review that separately. The receiving
    address gets OUSD on Tempo. There is no bank withdrawal or bridge.
-4. Check **Last transfer** for the receipt. A signature or popup alone
-   does not prove settlement. An interrupted transfer stays on this device
-   for review. If a transaction hash is missing, check wallet activity
+4. Open **Activity** for the latest 12 verified purchases and cash-outs
+   for this signed-in account and spending wallet on this browser. Select
+   a receipt to open Tempo Explorer. Guests can use **Last transfer**.
+   An interrupted transfer stays under **Check transfer** for review. If a transaction hash is missing, check wallet activity
    before dismissing the warning. A receipt check never resends funds.
 
 **Auto cash-out** is optional for direct Tempo accounts in the game on
@@ -113,9 +122,15 @@ set a recipient or trigger a withdrawal.
 -   One-time checkout uses the official Tempo payment window without an
     access key. Repeat checkout checks the signed Tempo access key for
     one non-renewing limit of 100,000 units and one allowed call,
-    `transferWithMemo`, to that merchant on OUSD. The key stays in
-    memory on the host. Leaving drops local access. On-chain expiry and
-    revocation are independent of page state.
+    `transferWithMemo`, to that merchant on OUSD. For a remembered
+    limit the host saves a non-exportable P-256 browser key in IndexedDB
+    only after the first verified payment. The game receives no key,
+    wallet identity or balance. Returning visits require the same Oncyber
+    account, wallet and policy. The host validates the authorization and
+    checks the live key, allowed calls and remaining limit with Tempo
+    before reuse. A failed check requires manual review. Clearing site
+    data removes local access. On-chain expiry and revocation are
+    independent of page state.
 -   The host requests a new 32-byte memo for each order. Fulfillment
     requires a successful mainnet receipt and a matching token event for
     the memo, sender, merchant and amount. Automatic purchases require

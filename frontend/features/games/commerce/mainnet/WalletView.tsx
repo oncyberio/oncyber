@@ -1,4 +1,5 @@
 import Icon from "@features/landing-carousel/components/Icon";
+import { Activity } from "./Activity";
 import { canSweep, parseAmount } from "./personal";
 import { amount, decimalAmount } from "./terms";
 import { MAX_FEE, SWEEP_CAP } from "./sweep";
@@ -372,13 +373,25 @@ export function walletView({
                         "Off"
                     )}
                 {record &&
+                    record.status !== "verified" &&
                     row(
-                        record.status === "verified"
-                            ? "Last transfer"
-                            : "Check transfer",
+                        "Check transfer",
                         transfer.activity,
                         amount(record.quote.units)
                     )}
+                <Activity
+                    account={view.account}
+                    owner={owner}
+                    receipt={view.receipt}
+                    lastTransfer={
+                        record?.status === "verified" &&
+                        row(
+                            "Last transfer",
+                            transfer.activity,
+                            amount(record.quote.units)
+                        )
+                    }
+                />
             </div>
             {sweep && (
                 <div className="limit">

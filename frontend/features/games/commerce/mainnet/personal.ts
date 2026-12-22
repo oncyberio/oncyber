@@ -5,6 +5,7 @@ import {
     type PersonalWallet,
 } from "./cashout";
 import type { EmbeddedTempo } from "./embedded";
+import { recordCashout } from "./history";
 import {
     beginTransfer,
     clearTransfer,
@@ -36,6 +37,7 @@ export type PersonalState = {
     screened?: boolean;
 };
 type Context = {
+    account?: string;
     gameVisit: boolean;
     provider: () => TempoProvider;
     embedded: () => EmbeddedTempo | undefined;
@@ -231,8 +233,15 @@ export function personalWallet(ctx: Context) {
         )
             throw Error("unconfirmed");
         settled(quote);
+        const receipt = readTransfer(quote.owner);
+        if (
+            receipt?.status === "verified" &&
+            receipt.quote.memo === quote.memo &&
+            receipt.payment?.transaction === payment.transaction
+        )
+            void recordCashout(ctx.account, receipt);
         fresh = !same(quote.to, state.wallet?.address);
-        set({ record: readTransfer(quote.owner) });
+        set({ record: receipt });
         await ctx.refresh(signal).catch(() => {});
     }
     // Persist before the popup. A lost response can only lead to an

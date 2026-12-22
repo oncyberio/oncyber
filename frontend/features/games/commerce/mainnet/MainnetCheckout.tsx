@@ -7,10 +7,17 @@ import { connectFrame, foreground } from "../social/bridge";
 import { walletView } from "./WalletView";
 import { useFundingBalance } from "./useFundingBalance";
 import { screeningEnabled } from "./screen";
+import {
+    FundingChoices,
+    fundingAmount,
+    savedFundingAmount,
+    rememberFundingAmount,
+} from "./FundingChoices";
 import { CheckoutBrand } from "./CheckoutBrand";
 import { Sheet, Toast, paidHold } from "./checkoutStyle";
 import {
     amount,
+    CAP,
     decimalAmount,
     catalog,
     RECIPIENT,
@@ -128,6 +135,73 @@ function WalletLinks({ receipt }: { receipt?: string }) {
     );
 }
 
+// One cent is 10,000 OUSD base units. Display the exact remaining limit.
+function cents(units: bigint) {
+    const fraction = (units % 10000n)
+        .toString()
+        .padStart(4, "0")
+        .replace(/0+$/, "");
+    return (units / 10000n).toString() + (fraction ? "." + fraction : "") + "¢";
+}
+
+function Budget({
+    view,
+    visit,
+    locked,
+}: {
+    view: State;
+    visit: MainnetVisit;
+    locked: boolean;
+}) {
+    const { grant, paused } = view;
+    const end = new Date(grant.expires * 1000);
+    const until = end.toLocaleString(undefined, {
+        ...(grant.remembered
+            ? ({ month: "short", day: "numeric" } as const)
+            : {}),
+        hour: "numeric",
+        minute: "2-digit",
+    });
+    return (
+        <div className="limit">
+            <label className="auto">
+                <span>Auto-pay in Luna Luna</span>
+                <input
+                    type="checkbox"
+                    aria-label="Auto-pay in Luna Luna"
+                    aria-describedby="budget-left"
+                    checked={!paused}
+                    disabled={locked}
+                    onChange={(e) => visit.pause(!e.target.checked)}
+                />
+            </label>
+            <div className="meter" aria-hidden="true">
+                <span
+                    style={{
+                        width:
+                            (Number(grant.remaining) / Number(CAP)) * 100 + "%",
+                    }}
+                />
+            </div>
+            <p id="budget-left">
+                {paused && "Paused · "}
+                {cents(grant.remaining)} of 10¢ left for lemonade and fees.{" "}
+                {grant.remembered
+                    ? "On this browser until "
+                    : "Until you leave or "}
+                <time dateTime={end.toISOString()}>{until}</time>.
+            </p>
+            <button
+                className="link"
+                disabled={locked}
+                onClick={() => void visit.revoke()}
+            >
+                Remove allowance
+            </button>
+        </div>
+    );
+}
+
 type SheetProps = {
     view: State;
     visit: MainnetVisit;
@@ -146,6 +220,17 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     const locked = !!busy || !ready || closing;
     const funding = !!(view.funding && owner && !returned && !checking);
     const increase = useFundingBalance(funding && !closing, view, visit);
+    const canDeposit =
+        funding && !increase && !view.embedded && view.deposit !== "received";
+    const [fundingValue, setFundingValue] = useState(() =>
+        savedFundingAmount(view.account)
+    );
+    const submitted = useRef<string>();
+    useEffect(() => {
+        if (increase && submitted.current)
+            rememberFundingAmount(view.account, submitted.current);
+        if (!funding || increase) submitted.current = undefined;
+    }, [funding, increase, view.account]);
     const buyer = buying && !funding;
     const manage = !checking && !funding && !buying;
     const [value, change] = useState("");
@@ -229,7 +314,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         heading.current?.focus({ preventScroll: true });
         ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
     }, [screen]);
-    const autoPay = allow && !view.embedded;
+    const autoPay = allow && !view.embedded && !view.restoreProblem && !grant;
     const limitBlocked =
         autoPay &&
         !grant &&
@@ -250,16 +335,24 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
               }
             : view.embedded || view.deposit === "received"
             ? { label: "Check balance", run: visit.refresh }
-            : { label: "Deposit OUSD", run: visit.fund }
+            : {
+                  label: "Deposit OUSD",
+                  run: () => {
+                      if (!fundingAmount(fundingValue)) return;
+                      submitted.current = fundingValue;
+                      void visit.fund(fundingValue);
+                  },
+              }
         : buyer
         ? {
-              label: grant
-                  ? "Pay 2¢ from limit"
-                  : view.embedded
-                  ? "Pay 2¢ from game wallet"
-                  : autoPay
-                  ? "Allow 10¢ and buy for 2¢"
-                  : "Pay 2¢ with Tempo",
+              label:
+                  grant && !view.paused
+                      ? "Pay 2¢ from limit"
+                      : view.embedded
+                      ? "Pay 2¢ from game wallet"
+                      : autoPay
+                      ? "Allow 10¢ and buy for 2¢"
+                      : "Pay 2¢ with Tempo",
               run: () => visit.confirm(autoPay && !grant),
           }
         : wallet.action;
@@ -435,6 +528,13 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     : "I checked the address and network"}
                             </label>
                         )}
+                        {canDeposit && (
+                            <FundingChoices
+                                value={fundingValue}
+                                onChange={setFundingValue}
+                                disabled={locked}
+                            />
+                        )}
                         {funding && owner && (
                             <div className="group">
                                 <div className="line">
@@ -473,33 +573,25 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                             !view.embedded &&
                             !funding &&
                             (grant && !(buyer && allow && busy) ? (
-                                <div className="limit">
-                                    <div className="line">
-                                        <span>Luna Luna limit</span>
-                                        <span>
-                                            {amount(grant.remaining)} left
-                                        </span>
-                                    </div>
+                                <Budget
+                                    view={view}
+                                    visit={visit}
+                                    locked={locked}
+                                />
+                            ) : view.restoreProblem ? (
+                                <div className="limit" role="status">
                                     <p>
-                                        Lemonade and fees until{" "}
-                                        {new Date(
-                                            grant.expires * 1000
-                                        ).toLocaleTimeString([], {
-                                            hour: "2-digit",
-                                            minute: "2-digit",
-                                        })}{" "}
-                                        or until you leave.
+                                        Couldn’t check auto-pay. Automatic
+                                        purchases are off here.
                                     </p>
                                     <button
                                         className="link"
                                         disabled={locked}
-                                        onClick={() => {
-                                            setAllow(false);
-                                            void visit.revoke();
-                                        }}
+                                        onClick={visit.init}
                                     >
-                                        Remove allowance
+                                        Check again
                                     </button>
+                                    <WalletLinks />
                                 </div>
                             ) : (
                                 buyer && (
@@ -518,9 +610,11 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                             }}
                                         />
                                         <small id="lemonade-cap">
-                                            Up to 10¢ for lemonade and fees.
-                                            Ends in 15 minutes or when you
-                                            leave.
+                                            10¢ total for this drink, future
+                                            lemonades and fees.{" "}
+                                            {view.rememberAvailable
+                                                ? "7 days on this browser, across visits. No refills."
+                                                : "Ends in 15 minutes or when you leave."}
                                         </small>
                                     </label>
                                 )
@@ -560,6 +654,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                         {manage &&
                             !wallet.stage &&
                             receipt &&
+                            !view.account &&
                             !view.embedded && <WalletLinks receipt={receipt} />}
                     </div>
                 </div>
@@ -577,6 +672,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                 closing ||
                                 paid ||
                                 limitBlocked ||
+                                (canDeposit && !fundingAmount(fundingValue)) ||
                                 (!!review && approved !== review) ||
                                 (ready && wallet?.action.disabled)
                             }
@@ -615,12 +711,9 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                 ) : (
                                     label
                                 )}
-                                {!busy &&
-                                    !paid &&
-                                    funding &&
-                                    action.run === visit.fund && (
-                                        <Icon name="arrow" size={17} />
-                                    )}
+                                {!busy && !paid && canDeposit && (
+                                    <Icon name="arrow" size={17} />
+                                )}
                             </span>
                         </ActionButton>
                         {walletHome && (
@@ -650,7 +743,9 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                         ) : buyer ? (
                             <small>
                                 {amount(PRICE)}
-                                {view.embedded || autoPay || grant
+                                {view.embedded ||
+                                autoPay ||
+                                (grant && !view.paused)
                                     ? " + fee"
                                     : ""}{" "}
                                 · Tempo mainnet
@@ -736,6 +831,7 @@ export function MainnetCheckout({
             },
             {
                 gameVisit: !!frame,
+                account,
                 connectEmbedded:
                     account &&
                     process.env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED === "1"
@@ -757,17 +853,35 @@ export function MainnetCheckout({
             frame && account
                 ? registerCounter(account, visit.manage)
                 : undefined;
+        // The frame may already be loaded. Coalesce the initial mount and
+        // its load event so we only read the on-chain key policy once.
+        let initial: ReturnType<typeof setTimeout>;
+        const resume = () => {
+            clearTimeout(initial);
+            void visit.resume();
+        };
         const cleanup = frame?.current
             ? connectFrame(
                   frame.current,
                   catalog,
                   visit.suggest,
                   visit.cancel,
-                  visit.reset
+                  () => {
+                      visit.reset();
+                      resume();
+                  }
               )
             : undefined;
+        window.addEventListener("storage", visit.resume);
+        window.addEventListener("focus", resume);
+        document.addEventListener("visibilitychange", resume);
         if (!frame) visit.manage();
+        else if (account) initial = setTimeout(resume, base.motion.standard);
         return () => {
+            clearTimeout(initial);
+            window.removeEventListener("storage", visit.resume);
+            window.removeEventListener("focus", resume);
+            document.removeEventListener("visibilitychange", resume);
             ref.current = undefined;
             visit.dispose();
             unlink?.();
@@ -811,18 +925,31 @@ export function MainnetCheckout({
             />
         );
     if (
-        (view.grant || view.personal?.sweep || (view.notice && view.owner)) &&
+        (view.grant ||
+            view.restoreProblem ||
+            view.personal?.sweep ||
+            (view.notice && view.owner)) &&
         !view.busy
     )
         return (
             <Toast role="status">
-                <button type="button" onClick={ref.current?.manage}>
+                <button
+                    type="button"
+                    onClick={ref.current?.manage}
+                    title="Manage wallet"
+                >
+                    <Icon name={view.notice ? "check" : "wallet"} size={16} />
                     {view.notice && <>{view.notice} · </>}
                     {view.grant
-                        ? amount(view.grant.remaining) + " left · Manage"
+                        ? view.paused
+                            ? "Auto-pay paused"
+                            : cents(view.grant.remaining) + " left"
+                        : view.restoreProblem
+                        ? "Check auto-pay"
                         : view.personal?.sweep
-                        ? "Auto cash-out · Manage"
+                        ? "Auto cash-out"
                         : "Wallet"}
+                    <Icon name="chevron" size={14} />
                 </button>
             </Toast>
         );

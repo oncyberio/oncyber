@@ -1,18 +1,12 @@
 // Browser-only, installed independently from the legacy viem 1 dependency.
-// Neither the account session nor the non-exportable signing key crosses
-// the frame boundary or survives a reload.
+// The game never receives wallet data. Session tokens stay in memory.
 import { Accounts, Permissions, Store } from "accounts";
 import { dialog } from "accounts/plugins/dialog";
 import { viem } from "accounts/plugins/viem";
-import {
-    createPublicClient,
-    http,
-    encodeFunctionData,
-    parseAbi,
-    parseEventLogs,
-} from "viem";
+import { createPublicClient, http, parseAbi, parseEventLogs } from "viem";
 import { tempo } from "viem/chains";
 import { Scopes, Actions } from "viem/tempo";
+import { allowance } from "./allowance.js";
 import cashout from "./cashout.js";
 import { sweep } from "./sweep.js";
 import {
@@ -20,10 +14,7 @@ import {
     CHAIN,
     OUSD,
     RECIPIENT,
-    CAP,
-    PRICE,
-    LIFETIME,
-    exactGrant,
+    fundingAmount,
     matchesPayment,
     CENTS,
     same,
@@ -36,7 +27,6 @@ const abi = parseAbi([
     "function balanceOf(address owner) view returns (uint256)",
     "event TransferWithMemo(address indexed from, address indexed to, uint256 amount, bytes32 indexed memo)",
 ]);
-const now = () => Math.floor(Date.now() / 1000);
 const transport = () =>
     http("https://rpc.tempo.xyz", { retryCount: 0, timeout: 7000 });
 function guard(signal) {
@@ -84,11 +74,6 @@ export function openTempo() {
             token: OUSD,
         });
     const linked = {};
-    let access;
-    function session() {
-        if (!access || access.expires <= now()) throw Error("expired");
-        return access;
-    }
     // All payment paths decode only the named transaction's successful
     // mainnet OUSD events. Each caller checks its own memo and terms.
     async function receipt(payment, signal) {
@@ -163,15 +148,16 @@ export function openTempo() {
             if (!address(s.address) || s.accessKey) throw Error("account");
             return s.address;
         },
-        async fund(owner, signal) {
+        async fund(owner, signal, amount = "0.10") {
             guard(signal);
             if (!address(owner) || same(owner, RECIPIENT))
                 throw Error("account");
+            if (!fundingAmount(amount)) throw Error("amount");
             const response = await direct.funding.open({
                 mode: "popup",
                 address: owner,
                 chainId: CHAIN,
-                amount: "0.10",
+                amount,
                 token: OUSD,
                 signal,
             });
@@ -211,103 +197,7 @@ export function openTempo() {
                 throw Error("unconfirmed");
             return payment;
         },
-        async authorize(signal) {
-            guard(signal);
-            const api = keyedAccount();
-            const expiry = now() + LIFETIME;
-            const s = await api.dialog.signIn({
-                mode: "popup",
-                signal,
-                accessKey: {
-                    chainId: CHAIN,
-                    expiry,
-                    limits: [{ token: OUSD, limit: CAP }],
-                    scopes: [scope(RECIPIENT)],
-                },
-            });
-            guard(signal);
-            const key = s.accessKey;
-            const expires = Number(key?.keyAuthorization.expiry);
-            if (
-                !key ||
-                !address(key.keyAuthorization.keyId) ||
-                !address(key.account) ||
-                (s.address && !same(s.address, key.account)) ||
-                same(key.account, RECIPIENT) ||
-                key.chainId !== CHAIN ||
-                key.keyAuthorization.isAdmin ||
-                expires > expiry ||
-                !exactGrant(Permissions.fromAccessKey(key), expires, now())
-            )
-                throw Error("scope");
-            access = {
-                api,
-                s,
-                expires,
-                address: key.account,
-                keyId: key.keyAuthorization.keyId,
-            };
-            return { address: key.account, expires, remaining: CAP };
-        },
-        async spend(memo, signal) {
-            guard(signal);
-            const granted = session();
-            const { api, s, expires, address: owner } = granted;
-            if (!hash(memo) || (await chain.getChainId()) !== CHAIN)
-                throw Error("network");
-            const balance = await chain.readContract({
-                address: OUSD,
-                abi,
-                functionName: "balanceOf",
-                args: [owner],
-            });
-            if (balance <= PRICE) throw Error("funds");
-            // Fixed session and no automatic retries, no silent key renewal
-            // or second payment dialog if a spend hits its on-chain limit.
-            const client = api.viem({ session: s, retry: false });
-            const data = encodeFunctionData({
-                abi,
-                functionName: "transferWithMemo",
-                args: [RECIPIENT, PRICE, memo],
-            });
-            guard(signal);
-            if (
-                granted !== session() ||
-                document.hidden ||
-                !same(client.account.address, owner)
-            )
-                throw Error("expired");
-            const transaction = await client.sendTransaction({
-                calls: [{ to: OUSD, data }],
-                feeToken: OUSD,
-                validBefore: Math.min(expires, now() + 30),
-            });
-            return { address: owner, transaction };
-        },
-        async remaining() {
-            const { address: account, keyId } = session();
-            const { remaining } = await limit(account, keyId);
-            if (
-                typeof remaining !== "bigint" ||
-                remaining < 0 ||
-                remaining > CAP
-            )
-                throw Error("scope");
-            return remaining;
-        },
-        async revoke(signal) {
-            guard(signal);
-            const { api, keyId } = session();
-            await api.dialog.revokeAccessKey({
-                mode: "popup",
-                accessKey: keyId,
-                signal,
-            });
-            access = undefined;
-        },
-        forget() {
-            access = undefined;
-        },
+        ...allowance({ chain, abi, guard, keyedAccount, scope, limit }),
         async verify(payment, memo, signal) {
             guard(signal);
             if (!hash(memo)) return false;

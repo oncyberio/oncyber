@@ -10,6 +10,7 @@ export const RECIPIENT = "0xCa24d739DE03Ac3035FD16a028A6E5b601B63040";
 export const CENTS = 2;
 export const PRICE = BigInt(CENTS * 10_000);
 export const CAP = BigInt(100_000);
+export const REMEMBER_FOR = 7 * 24 * 60 * 60;
 export const LIFETIME = 15 * 60;
 export const catalog = { lemonade: { name: "Cold lemonade", cents: CENTS } };
 export const address = (s: unknown): s is `0x${string}` =>
@@ -55,8 +56,20 @@ type Permission = {
         | "any";
 };
 // Check the returned, signed scope too. The SDK normalizes the RPC format.
-export function exactGrant(p: Permission, expiry: number, now: number) {
-    return exactTransferLimit(p, expiry, now, RECIPIENT, CAP);
+export function exactGrant(
+    p: Permission,
+    expiry: number,
+    now: number,
+    remembered = false
+) {
+    return exactTransferLimit(
+        p,
+        expiry,
+        now,
+        RECIPIENT,
+        CAP,
+        remembered ? REMEMBER_FOR : LIFETIME
+    );
 }
 
 export function exactTransferLimit(
@@ -64,7 +77,8 @@ export function exactTransferLimit(
     expiry: number,
     now: number,
     destination: string,
-    limit: bigint
+    limit: bigint,
+    lifetime = LIFETIME
 ) {
     const l = p.limits?.[0],
         s = p.scopes?.[0];
@@ -72,7 +86,7 @@ export function exactTransferLimit(
         p.chainId === CHAIN &&
         Number.isSafeInteger(expiry) &&
         expiry > now &&
-        expiry <= now + LIFETIME &&
+        expiry <= now + lifetime &&
         !!l &&
         p.limits?.length === 1 &&
         same(l.token, OUSD) &&
@@ -115,6 +129,8 @@ export interface Payment {
     transaction: string;
 }
 export interface Grant {
+    id?: string;
+    remembered?: boolean;
     address: string;
     expires: number;
     remaining: bigint;
@@ -125,18 +141,40 @@ export interface TempoProvider {
     connect(signal: AbortSignal): Promise<string>;
     fund(
         owner: string,
-        signal: AbortSignal
+        signal: AbortSignal,
+        amount?: string
     ): Promise<"received" | "closed" | "continued" | void>;
     balance(owner: string): Promise<bigint>;
-    authorize(signal: AbortSignal): Promise<Grant>;
+    authorize(signal: AbortSignal, account?: string): Promise<Grant>;
+    restoreGrant?(
+        account: string,
+        signal: AbortSignal,
+        expectedId: string,
+        expectedOwner: string
+    ): Promise<Grant | undefined>;
+    release?(): void;
     revoke(signal: AbortSignal): Promise<void>;
-    forget(): void;
+    forget(): void | Promise<void>;
     once(memo: string, signal: AbortSignal, owner?: string): Promise<Payment>;
-    spend(memo: string, signal: AbortSignal): Promise<Payment>;
+    spend(
+        memo: string,
+        signal: AbortSignal,
+        allowed?: () => boolean
+    ): Promise<Payment>;
     remaining(): Promise<bigint>;
     verify(
         payment: Payment,
         memo: string,
         signal: AbortSignal
     ): Promise<boolean>;
+}
+
+// Tempo takes a decimal hint. Never round it or accept a zero-value request.
+export function fundingAmount(value: unknown): string | undefined {
+    if (
+        typeof value === "string" &&
+        /^(0|[1-9]\d{0,11})(\.\d{1,6})?$/.test(value) &&
+        /[1-9]/.test(value)
+    )
+        return value;
 }
