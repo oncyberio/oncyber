@@ -97,14 +97,20 @@ set a recipient or trigger a withdrawal.
 
 ### Optional providers on dev-commerce
 
--   For **Continue with Privy**, configure a dedicated Privy app for the
-    preview origin with Google or wallet login, Unified wallets
-    (`privy-v2`) and Tempo transaction support. Disable automatic wallet
-    creation on login. Set `PRIVY_GAME_WALLET=tempo-mainnet`,
-    `PRIVY_TEMPO_APP_ID` and `PRIVY_TEMPO_APP_SECRET`, then rebuild.
-    Use a different app from the sandbox. The player must already be
-    signed in to Oncyber, choose this option and verify a matching identity.
-    Enable the desired funding providers in Privy and confirm that they
+-   **Continue with Privy** defaults to Oncyber’s existing visitor app.
+    Scope the server-only `PRIVY_APP_ID` and `PRIVY_APP_SECRET` pair to
+    the Vercel preview. The same visitor may have the same embedded address
+    on Sepolia and Tempo. Neither the postcard issuer nor the starter pool
+    pays for purchases. Allow the preview origin in Privy and enable
+    Google or wallet login, Unified wallets (`privy-v2`) and Tempo support.
+    Keep automatic creation on login off. Only after a signed-in visitor
+    chooses Privy and verifies the same identity can a wallet be created.
+-   Leave `PRIVY_GAME_WALLET` unset or use `tempo-mainnet`. Set `off` to
+    keep only direct Tempo, or `moderato` for the test wallet. To isolate
+    mainnet in another Privy app, set both `PRIVY_TEMPO_APP_ID` and
+    `PRIVY_TEMPO_APP_SECRET`. A partial override disables embedded checkout.
+    Rebuild after changes.
+-   Enable the desired funding providers in Privy and confirm that they
     can deliver OUSD on chain 4217. The SDK requests available crypto and
     production fiat routes to the verified game wallet. Availability varies.
     Keep the app secret server-side. An embedded wallet supports individual

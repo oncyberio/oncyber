@@ -3,6 +3,7 @@ import { z } from "zod";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { ORIGIN, RECIPIENT, OUSD, same } from "../../mainnet/terms";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
+import { tempoPrivyApp } from "../../mainnet/serverConfig";
 import { principal, deliveryFor } from "./identity";
 
 const request = z.union([
@@ -38,21 +39,9 @@ export default async function embedded(
     res: NextApiResponse<EmbeddedApp | EmbeddedIdentity>
 ) {
     res.setHeader("Cache-Control", "private, no-store");
-    const env = process.env;
-    const appId = env.PRIVY_TEMPO_APP_ID,
-        appSecret = env.PRIVY_TEMPO_APP_SECRET;
+    const credentials = tempoPrivyApp(process.env);
     if (
-        env.VERCEL !== "1" ||
-        env.VERCEL_ENV !== "preview" ||
-        env.VERCEL_GIT_REPO_OWNER !== "oncyberio" ||
-        env.VERCEL_GIT_REPO_SLUG !== "oncyber" ||
-        env.VERCEL_GIT_COMMIT_REF !== "dev-commerce" ||
-        env.VERCEL_GIT_PULL_REQUEST_ID ||
-        env.GAME_TEMPO_MAINNET === "off" ||
-        env.PRIVY_GAME_WALLET !== "tempo-mainnet" ||
-        !appId ||
-        !appSecret ||
-        appId === env.PRIVY_APP_ID ||
+        !credentials ||
         req.method !== "POST" ||
         req.headers.origin !== ORIGIN ||
         req.headers.host !== new URL(ORIGIN).host ||
@@ -82,11 +71,15 @@ export default async function embedded(
         )
             return res.status(403).end();
         const person = await identify(account);
-        const app = { appId, account, method: person.method };
+        const app = {
+            appId: credentials.appId,
+            account,
+            method: person.method,
+        };
         if (parsed.data.action === "available") return res.json(app);
 
         const { PrivyClient } = await import("./provider");
-        const privy = new PrivyClient({ appId, appSecret });
+        const privy = new PrivyClient(credentials);
         const verified = await privy
             .utils()
             .auth()

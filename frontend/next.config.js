@@ -22,13 +22,12 @@ const commerceHost =
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
 // Real payments are exclusive to the owned branch preview. The page and
 // payment adapter separately enforce the precise origin at runtime.
-const tempoMainnet =
-    commerceHost &&
-    process.env.VERCEL === "1" &&
-    process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
-    process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
-    !process.env.VERCEL_GIT_PULL_REQUEST_ID &&
-    process.env.GAME_TEMPO_MAINNET !== "off";
+const {
+    tempoMainnetEnabled,
+    tempoPrivyApp,
+} = require("./features/games/commerce/mainnet/serverConfig");
+const tempoMainnet = tempoMainnetEnabled(process.env);
+const tempoEmbedded = !!tempoPrivyApp(process.env);
 // Follow the registry by default. Only a deliberate rollback prepares
 // the retired postcard overlay, which targets one pre-SDK release.
 const sharedPark = commerceHost && process.env.LUNA_SHARED_BUILD !== "0";
@@ -45,10 +44,6 @@ const previewNetwork =
         : undefined;
 const sepoliaPilot = (commercePostcard || (sharedPark && previewNetwork)) &&
     (process.env.MOMENTS_NETWORK ?? previewNetwork) === "sepolia";
-// Never reuse a test app or expose either server credential in the client.
-const tempoEmbedded = tempoMainnet && process.env.PRIVY_GAME_WALLET === "tempo-mainnet" &&
-    !!process.env.PRIVY_TEMPO_APP_ID && !!process.env.PRIVY_TEMPO_APP_SECRET &&
-    process.env.PRIVY_TEMPO_APP_ID !== process.env.PRIVY_APP_ID;
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
 
 // Firebase config is env-only (see env.ts). Fail production builds early

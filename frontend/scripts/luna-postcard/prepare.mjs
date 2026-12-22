@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import tempoConfig from "../../features/games/commerce/mainnet/serverConfig.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const frontend = resolve(here, "../..");
@@ -128,22 +129,10 @@ if (
         (process.env.MOMENTS_NETWORK ?? pilot.network) === "sepolia";
     if (process.env.LUNA_SHARED_BUILD === "0")
         await prepare(join(frontend, "public/game-builds"), hostedFile);
-    if (
-        process.env.VERCEL === "1" &&
-        process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
-        process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
-        !process.env.VERCEL_GIT_PULL_REQUEST_ID &&
-        process.env.GAME_TEMPO_MAINNET !== "off"
-    ) {
+    if (tempoConfig.tempoMainnetEnabled(process.env)) {
         install(join(dirname(config), "../mainnet/sdk"));
-        // The isolated wallet kit also contains Privy's Tempo client.
-        if (
-            process.env.PRIVY_GAME_WALLET === "tempo-mainnet" &&
-            process.env.PRIVY_TEMPO_APP_ID &&
-            process.env.PRIVY_TEMPO_APP_SECRET &&
-            !sepolia
-        )
-            install(kit);
+        // The Sepolia pilot installs this same kit below when enabled.
+        if (!sepolia && tempoConfig.tempoPrivyApp(process.env)) install(kit);
     }
     if (
         process.env.VERCEL === "1" &&

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import handler from "../../../../../pages/api/commerce/embedded";
 import { auth } from "@utils/middlewares/authMiddleware";
+import { PrivyClient } from "./provider";
 import { ORIGIN } from "../../mainnet/terms";
 
 const account = "0x" + "11".repeat(20);
@@ -92,7 +93,8 @@ beforeEach(() => {
         GAME_TEMPO_MAINNET: "",
         PRIVY_TEMPO_APP_ID: "live",
         PRIVY_TEMPO_APP_SECRET: "server-only",
-        PRIVY_APP_ID: "sandbox",
+        PRIVY_APP_ID: "visitor",
+        PRIVY_APP_SECRET: "visitor-only",
     };
     jest.clearAllMocks();
     (auth as jest.Mock).mockResolvedValue(account);
@@ -115,11 +117,41 @@ test("attests the signed-in account and its Unified signer without exposing secr
         wallet,
         walletId: "key",
     });
+    expect(PrivyClient).toHaveBeenCalledWith({
+        appId: "live",
+        appSecret: "server-only",
+    });
     expect(mockVerify).toHaveBeenCalledWith(token);
     expect(mockGetUser).toHaveBeenCalledWith(id);
     expect((auth as jest.Mock).mock.calls[1][0]).not.toHaveProperty("body");
 });
-test("disabled, cross-site and mixed test credential requests are rejected before auth", async () => {
+test("existing Vercel credentials work without any Tempo override and only the visitor app ID is public", async () => {
+    delete process.env.PRIVY_TEMPO_APP_ID;
+    delete process.env.PRIVY_TEMPO_APP_SECRET;
+    delete process.env.PRIVY_GAME_WALLET;
+    const visitor = { ...app, appId: "visitor" };
+    const available = await call({ body: { action: "available" } });
+    expect(available.json).toHaveBeenCalledWith(visitor);
+    expect(PrivyClient).not.toHaveBeenCalled();
+    const verified = await call();
+    expect(PrivyClient).toHaveBeenCalledWith({
+        appId: "visitor",
+        appSecret: "visitor-only",
+    });
+    expect(verified.json).toHaveBeenCalledWith({
+        ...visitor,
+        subject: id,
+        needs: "ready",
+        wallet,
+        walletId: "key",
+    });
+    mockGetUser.mockResolvedValueOnce({
+        id,
+        linked_accounts: [parent, { ...embedded, delegated: true }],
+    });
+    expect((await call()).status).toHaveBeenCalledWith(403);
+});
+test("disabled, cross-site and incomplete credential requests are rejected before auth", async () => {
     for (const flags of [
         { VERCEL_ENV: "production" },
         { VERCEL_GIT_COMMIT_REF: "dev" },
@@ -127,7 +159,13 @@ test("disabled, cross-site and mixed test credential requests are rejected befor
         { GAME_TEMPO_MAINNET: "off" },
         { PRIVY_GAME_WALLET: "moderato" },
         { PRIVY_TEMPO_APP_SECRET: "" },
-        { PRIVY_TEMPO_APP_ID: "sandbox" },
+        { PRIVY_TEMPO_APP_ID: "" },
+        { PRIVY_GAME_WALLET: "off" },
+        {
+            PRIVY_TEMPO_APP_ID: "",
+            PRIVY_TEMPO_APP_SECRET: "",
+            PRIVY_APP_SECRET: "",
+        },
     ]) {
         const base = process.env;
         process.env = { ...base, ...flags };

@@ -18,6 +18,7 @@ const variables = [
     "GAME_SOCIAL_COMMERCE",
     "GAME_TEMPO_MAINNET",
     "PRIVY_APP_ID",
+    "PRIVY_APP_SECRET",
     "PRIVY_TEMPO_APP_ID",
     "PRIVY_TEMPO_APP_SECRET",
     "GAME_TEMPO_SCREEN_KEY",
@@ -406,13 +407,17 @@ test("real Tempo checkout defaults on for the owned commerce preview only", () =
         expect(network(flags)).toBe("");
 });
 
-test("live game wallets and risk checks need dedicated server keys on the owned preview", () => {
+test("the owned preview uses the existing Privy visitor app unless explicitly overridden", () => {
     const preview = {
         VERCEL: "1",
         VERCEL_ENV: "preview",
         VERCEL_GIT_COMMIT_REF: "dev-commerce",
         VERCEL_GIT_REPO_OWNER: "oncyberio",
         VERCEL_GIT_REPO_SLUG: "oncyber",
+    };
+    const visitor = {
+        PRIVY_APP_ID: "visitor-app",
+        PRIVY_APP_SECRET: "private-visitor",
     };
     const providers = {
         PRIVY_GAME_WALLET: "tempo-mainnet",
@@ -422,18 +427,39 @@ test("live game wallets and risk checks need dedicated server keys on the owned 
     };
     function flags(overrides) {
         const { env } = loadConfig({ ...preview, ...overrides });
-        expect(JSON.stringify(env)).not.toMatch(/private-privy|private-screen/);
+        expect(JSON.stringify(env)).not.toMatch(
+            /visitor-app|live-app|private-visitor|private-privy|private-screen/
+        );
         return [
             env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED,
             env.NEXT_PUBLIC_GAME_TEMPO_SCREEN,
         ];
     }
     expect(flags({})).toEqual(["", ""]);
-    expect(flags(providers)).toEqual(["1", "1"]);
-    expect(flags({ ...providers, PRIVY_APP_ID: "live-app" })).toEqual([
-        "",
+    expect(flags(visitor)).toEqual(["1", ""]);
+    expect(flags({ ...visitor, MOMENTS_NETWORK: "off" })).toEqual(["1", ""]);
+    expect(flags({ ...visitor, PRIVY_GAME_WALLET: "tempo-mainnet" })).toEqual([
         "1",
+        "",
     ]);
+    expect(flags(providers)).toEqual(["1", "1"]);
+    expect(flags({ ...visitor, ...providers })).toEqual(["1", "1"]);
+    for (const overrides of [
+        { PRIVY_GAME_WALLET: "moderato" },
+        { PRIVY_GAME_WALLET: "off" },
+        { PRIVY_GAME_WALLET: "unknown" },
+        { PRIVY_APP_SECRET: "" },
+        { PRIVY_APP_ID: "" },
+        { PRIVY_TEMPO_APP_ID: "incomplete" },
+        { PRIVY_TEMPO_APP_SECRET: "private-privy" },
+        { VERCEL_GIT_COMMIT_REF: "dev" },
+        { VERCEL_GIT_REPO_OWNER: "other" },
+        { VERCEL_GIT_REPO_SLUG: "other" },
+        { VERCEL_GIT_PULL_REQUEST_ID: "123" },
+        { VERCEL_ENV: "production" },
+        { GAME_TEMPO_MAINNET: "off" },
+    ])
+        expect(flags({ ...visitor, ...overrides })).toEqual(["", ""]);
     expect(flags({ ...providers, GAME_TEMPO_MAINNET: "off" })).toEqual([
         "",
         "",
