@@ -1,7 +1,6 @@
 /** @jest-environment node */
 import handler from "../../../../pages/api/commerce/social";
 import { auth } from "@utils/middlewares/authMiddleware";
-import { parkDeployment } from "@features/games/lunaParkServer";
 import {
     publishingEnabled,
     publishedGameLive,
@@ -15,9 +14,6 @@ import { PARK_ID } from "./catalog";
 jest.mock("./roomProof", () => ({ verifyRoomProof: jest.fn() }));
 jest.mock("./tempoPeer", () => ({ verifyTestTip: jest.fn() }));
 jest.mock("@utils/middlewares/authMiddleware", () => ({ auth: jest.fn() }));
-jest.mock("@features/games/lunaParkServer", () => ({
-    parkDeployment: jest.fn(),
-}));
 jest.mock("@features/games/health/gameDisabled", () => ({
     gameKillSwitch: jest.fn(),
     killSwitchForRelease: jest.fn(),
@@ -89,7 +85,6 @@ beforeEach(() => {
         products: { tea: { name: "Iced tea", cents: 4 } },
     });
     (killSwitchForRelease as jest.Mock).mockReturnValue({ paused: false });
-    (parkDeployment as jest.Mock).mockReturnValue({ release: branchRelease });
     for (const id of [game, PARK_ID])
         db.set("publishedGames/" + id, {
             id,
@@ -256,26 +251,29 @@ test("unlisted releases, paused builds, forged branch flags and disabled policy 
     ).toBe(false);
 });
 
-test("only the pinned park gets park items and the exact release-bound room proof audience", async () => {
+test("the promoted park uses its live room and requires the commerce declaration", async () => {
     const input = { action: "buy", product: "lemonade", cents: 2 };
     expect((await request({ ...base, stage: "quote", input })).status).toBe(
         409
     );
-    const park = {
-        ...base,
-        game: PARK_ID,
-        branch: true,
-        release: branchRelease,
-    };
-    expect((await request({ ...park, stage: "quote", input })).status).toBe(
-        200
+    const park = { ...base, game: PARK_ID };
+    const order = { ...park, stage: "quote", input };
+    expect((await request(order)).status).toBe(409);
+    (registeredGameFrame as jest.Mock).mockReturnValue({
+        release,
+        hostFeatures: ["commerce", "moments"],
+    });
+    expect((await request({ ...order, branch: true })).status).toBe(409);
+    expect((await request({ ...order, release: branchRelease })).status).toBe(
+        409
     );
+    expect((await request(order)).status).toBe(200);
     const proof = "opaque".repeat(8);
     expect((await request({ ...park, stage: "peer", proof })).status).toBe(409);
     expect(verifyRoomProof).toHaveBeenCalledWith(
         proof,
         user.toLowerCase(),
-        PARK_ID + "--dev-commerce-" + branchRelease,
+        PARK_ID,
         "pair",
         expect.any(Number)
     );

@@ -189,6 +189,7 @@ test.each([
             );
         try {
             const config = loadConfig({
+                LUNA_SHARED_BUILD: "0",
                 VERCEL_ENV: environment,
                 VERCEL_GIT_COMMIT_REF: branch,
                 MOMENTS_NETWORK: "sepolia",
@@ -249,10 +250,9 @@ test.each([
     ["preview", "dev-commerce", "other", false],
     ["production", "dev-commerce", "oncyberio", false],
 ])(
-    "shared build on %s %s for %s can retire the pinned overlay independently of wallet access",
+    "shared build on %s %s for %s defaults to hosted assets independently of wallet access",
     async (environment, branch, owner, enabled) => {
         const config = loadConfig({
-            LUNA_SHARED_BUILD: "1",
             VERCEL: "1",
             VERCEL_ENV: environment,
             VERCEL_GIT_COMMIT_REF: branch,

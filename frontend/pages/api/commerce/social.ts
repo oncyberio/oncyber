@@ -7,7 +7,6 @@ import {
     registeredGameFrame,
     servedRelease,
 } from "@features/games/publish/publishedGames";
-import { parkDeployment } from "@features/games/lunaParkServer";
 import {
     gameKillSwitch,
     killSwitchForRelease,
@@ -100,12 +99,10 @@ export default async function handler(
             )
                 throw new LedgerError("unavailable");
             const frame = registeredGameFrame(record);
-            const branch =
-                data.branch && game === PARK_ID && parkDeployment(req.headers);
             if (
-                data.branch
-                    ? !branch || branch.release !== release
-                    : frame.release !== release
+                data.branch ||
+                frame.release !== release ||
+                (game === PARK_ID && !frame.hostFeatures?.includes("commerce"))
             )
                 throw new LedgerError("unavailable");
             const policies = await tx.get(
@@ -113,9 +110,6 @@ export default async function handler(
             );
             const policy = policies.data();
             if (policy?.disabled === true) throw new LedgerError("unavailable");
-            const roomGame = data.branch
-                ? game + "--dev-commerce-" + release
-                : game;
             const store = db.collection("gameSandboxLedger");
             const io = {
                 async get(key: string) {
@@ -133,15 +127,12 @@ export default async function handler(
                 io,
                 {
                     game,
-                    roomGame,
+                    roomGame: game,
                     release,
                     account,
                     now: Date.now(),
                     creator: canonicalAccount(record.owner),
-                    products: catalogFor(
-                        game,
-                        branch ? undefined : frame.products
-                    ),
+                    products: catalogFor(game, frame.products),
                     // Only an administratively approved split for this exact publisher can route credits.
                     splits:
                         policy?.owner === record.owner

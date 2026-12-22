@@ -35,7 +35,7 @@ can show a payment review or configure a spending limit.
     preview URL above or a local development server on loopback with
     `FIRESTORE_EMULATOR_HOST`. Other deployments, pull requests and drafts
     cannot use the API. The game needs a live registered release. The
-    preview can also run the matching bundled Luna Luna branch build.
+    preview uses the same promoted game as production.
 -   Use an isolated test Firestore project. Deny all direct client reads
     and writes to `gameSandboxLedger` and `gameSandboxPolicies`. Check for
     broader rules that grant access. The rules in `local-dev/firestore.rules`
@@ -148,26 +148,16 @@ for separate purchase confirmation. Use the faucet for this pilot.
 
 ## Connecting the bottle control
 
-The dev-commerce preview serves the bundled park from its own branch
-room. Only the reviewed pack `80db03e81496da92` on its exact deployment
-path gets the 2¢ lemonade checkout. It uses the original pilot unless the
-social sandbox is configured and the player has signed in. Branch frames
-inherit no minting permissions from the published park.
+The dev-commerce preview loads Luna Luna from the publishing registry,
+including the live room and save settings. New visits follow promotions
+and rollbacks. The bundled dev park and retained version previews cannot
+request checkout. The site and release must both support commerce.
 
-The earlier hosted release uses the pinned release overlay in
-`scripts/games/fixtures/luna-moments/bottle.patch`. Both the page and
-the isolated frame build read the commerce block from
-`frontend/features/games/commerce/lemonade.json`. The page requires the
-matching hosted release and preview feature flags. Only the dev-commerce
-branch URL activates paid drinks in the overlay. A different release or
-a draft gets no checkout.
-
-After the [shared build migration](versions.md), the versioned park uses the
-same release URL path on both branches. The SDK's `store.available` reflects
-the trusted parent page's public price announcement. Only the host can
-approve an order. When the host offers no checkout, the park keeps its
-ordinary free bottle interaction. The hash-pinned overlay above remains a
-compatibility path for the earlier release only.
+The game's existing bottle prompt uses the SDK's `store.available` to
+show the price when the parent advertises a matching catalog. The host
+checks the purchase against `frontend/features/games/commerce/lemonade.json`.
+Without checkout, the park keeps its free bottle interaction.
+See [shared builds](versions.md) for the one pre-SDK rollback path.
 
 For a standalone SDK integration, declare the same products in
 `game.json`. This example pays a test token sink.

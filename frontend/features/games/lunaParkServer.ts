@@ -5,8 +5,9 @@ import { gameKillSwitch, killSwitchForRelease } from "./health/gameDisabled";
 export type ParkHeaders = Record<string, string | string[] | undefined>;
 
 // Deployment-only. Both the page and the asset API require the same alias.
-// Only the two named branch builds may use this pack, never a PR or production.
-const branch = "dev-commerce";
+// Only dev runs the bundled park. dev-commerce follows the same promoted
+// game as production, including its room, saves and host feature declarations.
+const branch = "dev";
 const host = "oncyber-git-" + branch + "-oncyber.vercel.app";
 const origin = "https://" + host;
 const park = "luna-luna-1987";

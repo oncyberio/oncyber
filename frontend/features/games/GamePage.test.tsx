@@ -1444,9 +1444,9 @@ test("park People actions require a supporting park and resolve the host again o
 
 test.each([
     ["dev", false, "80db03e81496da92", false],
-    ["approved commerce preview", true, "80db03e81496da92", true],
+    ["former commerce preview", true, "80db03e81496da92", false],
     ["different branch pack", true, "1111111111111111", false],
-] as const)("only the reviewed park gets its own lemonade checkout on %s", async (_, enabled, release, charge) => {
+] as const)("a bundled park cannot request checkout on %s", async (_, enabled, release, charge) => {
     const before = nodeEnv.GAME_COMMERCE;
     nodeEnv.GAME_COMMERCE = enabled;
     const branchRoom = PARK + "--dev-commerce-" + release;

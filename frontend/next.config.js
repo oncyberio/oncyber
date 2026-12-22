@@ -20,7 +20,9 @@ const postcardPath = GAME_BUILDS_PATH + "/" + postcard.folder;
 const commerceHost =
     process.env.VERCEL_ENV === "preview" &&
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
-const sharedPark = commerceHost && process.env.LUNA_SHARED_BUILD === "1";
+// Follow the registry by default. Only a deliberate rollback prepares
+// the retired postcard overlay, which targets one pre-SDK release.
+const sharedPark = commerceHost && process.env.LUNA_SHARED_BUILD !== "0";
 const commercePostcard =
     commerceHost && !sharedPark &&
     fs.existsSync(path.join(postcardDir, "index.html"));

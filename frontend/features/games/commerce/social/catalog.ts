@@ -1,5 +1,4 @@
 import type { Storefront } from "../../../../../games/runtime/src/storefront";
-import type { GameFrame } from "../../publish/gameRelease";
 import stand from "../lemonade.json";
 
 export type Products = Storefront["products"];
@@ -24,21 +23,4 @@ export function catalogFor(game: string, products?: Products) {
 export function goalOf(products: Products) {
     const id = Object.keys(products).find((k) => products[k].goalCents);
     if (id) return { id, target: products[id].goalCents };
-}
-
-// Branch frames deliberately inherit no capabilities from the live game.
-// Only offer the reviewed park bundle its own lemonade checkout.
-export function isCommercePark(game: string, frame?: GameFrame) {
-    const release = "80db03e81496da92";
-    return (
-        game === PARK_ID &&
-        frame?.source === "branch" &&
-        frame.preview === undefined &&
-        frame.release === release &&
-        frame.branchRoom === PARK_ID + "--dev-commerce-" + release &&
-        /^\/api\/luna-park\/dpl_[A-Za-z0-9]{10,64}\/[0-9a-f]{16}\/index\.html$/.test(
-            frame.src
-        ) &&
-        frame.src.endsWith("/" + release + "/index.html")
-    );
 }

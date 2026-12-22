@@ -94,9 +94,8 @@ if (
     process.env.VERCEL_ENV === "preview" &&
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
 ) {
-    // Once the shared park is promoted, future frontend builds can retire
-    // the legacy delta and stop fetching the old base altogether.
-    if (process.env.LUNA_SHARED_BUILD !== "1")
+    // Match next.config.js. Promoted games already include the bottle hook.
+    if (process.env.LUNA_SHARED_BUILD === "0")
         await prepare(join(frontend, "public/game-builds"), hostedFile);
     const kit = join(dirname(config), "sepolia");
     const pilot = await json(join(kit, "pilot.json"));

@@ -4,7 +4,7 @@ import { nodeEnv } from "@env";
 import stand from "./commerce/lemonade.json";
 import { SocialCheckout } from "./commerce/social/SocialCheckout";
 import { SocialRoom } from "./commerce/social/bridge";
-import { catalogFor, isCommercePark } from "./commerce/social/catalog";
+import { catalogFor } from "./commerce/social/catalog";
 import type { Visit } from "./commerce/social/visit";
 import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
@@ -1066,7 +1066,16 @@ export default function GamePage({
         base: frameBase(GAME, gameFrame),
         onClose: backToGame,
     });
-    const parkCheckout = !!game.registered && isCommercePark(GAME, gameFrame);
+    // Checkout follows the promoted release on both game URLs. A preview
+    // of a draft or retained revision may have the same release hash.
+    const hostedRelease =
+        preview === undefined &&
+        gameFrame?.source === "hosted" &&
+        !!gameFrame.release &&
+        gameFrame.src ===
+            `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html`;
+    const hostedPark = hostedRelease && nodeEnv.GAME_COMMERCE && GAME === PARK;
+    const shared = hostedPark && gameFrame.hostFeatures;
     const gameWallet =
         nodeEnv.SOCIAL_COMMERCE &&
         isSignedIn &&
@@ -1075,14 +1084,10 @@ export default function GamePage({
         !error &&
         !departure.leaving &&
         !liveStatus &&
-        preview === undefined &&
         !!game.registered &&
-        !!gameFrame?.release &&
-        previewSite(location.origin) &&
-        ((gameFrame.source === "hosted" &&
-            gameFrame.src ===
-                `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html`) ||
-            parkCheckout);
+        hostedRelease &&
+        (GAME !== PARK || (shared && shared.includes("commerce"))) &&
+        previewSite(location.origin);
     const dockPanels = useGameDockPanels({
         users: roomLabel
             ? {
@@ -1239,11 +1244,7 @@ export default function GamePage({
     }, [chatHidden]);
     const park =
         !preview && GAME === PARK && ready && !error && !departure.leaving;
-    const selling =
-        nodeEnv.GAME_COMMERCE &&
-        park &&
-        !liveStatus &&
-        (gameFrame?.source === "hosted" || parkCheckout);
+    const selling = hostedPark && park && !liveStatus;
     const staff = useWorkerTalk({
         active: !preview && hasWorkers && ready && !error && !departure.leaving,
         gameId: GAME,
@@ -1288,18 +1289,7 @@ export default function GamePage({
               }
             : undefined;
 
-    // Both frontends run the same promoted SDK build. Only the trusted
-    // commerce host offers services. Keep the old overlay on its exact
-    // pre-migration release until the first shared version is promoted.
-    const hostedPark =
-        !preview &&
-        nodeEnv.GAME_COMMERCE &&
-        GAME === PARK &&
-        gameFrame?.source === "hosted" &&
-        !!gameFrame.release &&
-        gameFrame.src ===
-            `/api/games/releases/${PARK}/${gameFrame.release}/index.html`;
-    const shared = hostedPark && gameFrame?.hostFeatures;
+    // Optional rollback for the single release that predates the shared SDK.
     const legacy =
         hostedPark &&
         !shared &&
@@ -1316,7 +1306,7 @@ export default function GamePage({
     const collecting = hasPostcard && selling;
     const checkoutEnabled =
         selling &&
-        (parkCheckout || legacy || (shared && shared.includes("commerce"))) &&
+        (legacy || (shared && shared.includes("commerce"))) &&
         previewSite(location.origin);
     const guestArrival = useRef(!accountId);
     useEffect(() => {
@@ -1466,7 +1456,7 @@ export default function GamePage({
                     site={{
                         game: GAME,
                         release: gameFrame.release,
-                        branch: !!branchRoom,
+                        branch: false,
                     }}
                     title={gameName}
                     products={catalogFor(GAME, gameFrame.products)}
