@@ -1,4 +1,6 @@
+import { paymentReview } from "./browserState";
 import { consentStore } from "./consent";
+import { purchaseFeedback } from "./purchaseFeedback";
 import { recordPurchase } from "./history";
 import type { EmbeddedTempo } from "./embedded";
 import { personalWallet, type PersonalState } from "./personal";
@@ -35,6 +37,8 @@ export interface State {
     message?: string;
     receipt?: string;
     checking?: boolean;
+    checked?: boolean;
+    needsReview?: boolean;
     grant?: Grant;
     owner?: string;
     balance?: bigint;
@@ -72,10 +76,18 @@ export function mainnetVisit(
             disconnected: () => void
         ) => Promise<EmbeddedTempo>;
         gameVisit?: boolean;
+        autoPayFocused?: () => boolean;
         account?: string;
     } = {}
 ) {
     let api: TempoProvider | undefined, order: Offer | undefined;
+    // An automatic order must stay in its original foreground interaction
+    // until signing. Explicit payments may move focus to a Tempo popup.
+    let automaticOrder: Offer | undefined;
+    const focused = options.autoPayFocused || (() => true);
+    function invalidateAuto() {
+        automaticOrder = undefined;
+    }
     let embedded: EmbeddedTempo | undefined;
     let reading: AbortController | undefined;
     const account = options.account;
@@ -84,26 +96,14 @@ export function mainnetVisit(
     let restoring: AbortController | undefined;
     let state: State = { open: false, account },
         controller: AbortController | undefined;
+    const review = paymentReview(account);
     let pending:
-        | { payment: Payment; memo: string; grant?: Grant; automatic: boolean }
-        | undefined;
-    // Remember an interrupted purchase across reloads in this tab. A saved
-    // flag can only require review. It can never fulfill a game request.
-    const interrupted = "oncyber:tempo:lemonade:unsettled";
-    let needsReview = false;
-    try {
-        needsReview = sessionStorage.getItem(interrupted) === "1";
-    } catch {
-        /* Session storage may be unavailable. */
-    }
+        | { payment: Payment; memo: string; grant?: Grant; automatic?: boolean }
+        | undefined = review.lookup;
+    let needsReview = review.interrupted;
     function markPayment(unsettled: boolean) {
         needsReview = unsettled;
-        try {
-            if (unsettled) sessionStorage.setItem(interrupted, "1");
-            else sessionStorage.removeItem(interrupted);
-        } catch {
-            /* Keep the in-memory guard for this visit. */
-        }
+        review.save(unsettled, pending);
     }
     let usingLimit = false,
         charging = false,
@@ -113,7 +113,7 @@ export function mainnetVisit(
         expiry: ReturnType<typeof setTimeout>,
         toast: ReturnType<typeof setTimeout>;
     const show = (value: Partial<State>) => {
-        if (!disposed) update((state = { ...state, ...value }));
+        if (!disposed) update((state = { ...state, ...value, needsReview }));
     };
     const personal = personalWallet({
         provider: () => api,
@@ -214,6 +214,7 @@ export function mainnetVisit(
     function end(bought = false, reason: "failed" | "cancelled" = "cancelled") {
         clearTimeout(idle);
         const prior = order;
+        invalidateAuto();
         order = undefined;
         controller?.abort();
         controller = undefined;
@@ -226,6 +227,7 @@ export function mainnetVisit(
             open: false,
             buying: false,
             checking: false,
+            checked: false,
             connectingEmbedded: false,
             funding: false,
             deposit: undefined,
@@ -291,7 +293,10 @@ export function mainnetVisit(
                 blocked: "Oncyber blocked this request during security checks.",
                 invalid:
                     "Enter an amount greater than zero, with up to six decimals.",
-                fee: "The network fee is too high. Please try again later.",
+                fee: usingLimit
+                    ? "No charge. Couldn’t verify the fee was within 0.5¢. Try again later."
+                    : "The network fee is too high. Please try again later.",
+                limit: "The remaining limit won’t cover the drink and fee. Pay once or choose a new limit.",
                 scope: "The spending permission didn’t match your review.",
                 inactive:
                     "Return to Oncyber to review your limit again. No drink was purchased.",
@@ -328,11 +333,27 @@ export function mainnetVisit(
             if (charging) {
                 // A competing tab may own the latest key revision. Never erase
                 // its consent or report an uncertain charge for a pre-sign failure.
+                if (beforeSigning && !state.open && !automaticOrder) {
+                    markPayment(false);
+                    end();
+                    return;
+                }
                 if (usingLimit) {
+                    const existing =
+                        beforeSigning && state.grant?.remaining < CAP;
+                    // A high fee or low balance does not consume a verified
+                    // permission. The signer rejected the order before signing.
                     if (
-                        beforeSigning &&
-                        state.grant?.remembered &&
-                        state.grant.remaining < CAP
+                        existing &&
+                        (reason === "fee" ||
+                            reason === "funds" ||
+                            reason === "expired")
+                    ) {
+                        invalidateAuto();
+                    } else if (
+                        existing &&
+                        state.grant.remembered &&
+                        reason !== "limit"
                     ) {
                         drop(true);
                         show({ restoreProblem: true });
@@ -492,8 +513,9 @@ export function mainnetVisit(
             return;
         show({
             open: true,
-            message: needsReview ? uncertain : undefined,
+            message: needsReview && !pending ? uncertain : undefined,
             checking: needsReview,
+            receipt: needsReview ? pending?.payment.transaction : state.receipt,
             notice: undefined,
         });
         if (api && state.owner && !pending && !state.restoreProblem)
@@ -517,7 +539,8 @@ export function mainnetVisit(
             state.grant &&
             allowed(state.grant) &&
             performance.now() - last > 5500 &&
-            navigator.userActivation?.isActive;
+            navigator.userActivation?.isActive &&
+            focused();
         show({
             open: !auto,
             buying: true,
@@ -534,6 +557,15 @@ export function mainnetVisit(
         if (signal.aborted) return;
         if (!ok) throw Error("unconfirmed");
         const { transaction, address: owner } = receipt.payment;
+        if (!order) {
+            // A previous frame has no live fulfillment channel. Verify only
+            // the receipt. Never attach it to a new order or choose its payer.
+            pending = undefined;
+            markPayment(false);
+            void recordPurchase(account, receipt.payment);
+            show({ checked: true, receipt: transaction, message: undefined });
+            return;
+        }
         show({ receipt: transaction, owner, balance: undefined });
         if (receipt.grant && state.grant === receipt.grant) {
             try {
@@ -563,24 +595,17 @@ export function mainnetVisit(
         markPayment(false);
         void recordPurchase(account, receipt.payment);
         last = performance.now();
-        const served = !!order;
         end(true);
-        if (receipt.automatic && served && active()) {
-            try {
-                navigator.vibrate?.(12);
-            } catch {
-                /* Haptics are optional. */
-            }
-        }
+        if (receipt.automatic && active()) purchaseFeedback();
         clearTimeout(toast);
-        show({
-            notice: served ? "Lemonade paid · 2¢" : "Payment verified · 2¢",
-        });
+        show({ notice: "Lemonade paid · 2¢" });
         toast = setTimeout(() => show({ notice: undefined }), 4500);
     }
     function pay(paymentMode: "once" | "authorize" | "allowance") {
         const intent = order,
             provider = api;
+        const automatic = !state.open;
+        const deadline = performance.now() + 5000;
         if (
             !intent ||
             !provider ||
@@ -642,6 +667,7 @@ export function mainnetVisit(
                     throw Error("expired");
                 }
                 if (!active() || signal.aborted || intent !== order) return;
+                if (automatic) automaticOrder = intent;
                 const id = memo();
                 show({ receipt: undefined });
                 usingLimit = !!grant;
@@ -657,7 +683,15 @@ export function mainnetVisit(
                     : api.spend(
                           id,
                           signal,
-                          () => intent === order && allowed(grant)
+                          () =>
+                              intent === order &&
+                              allowed(grant) &&
+                              (!automatic ||
+                                  (automaticOrder === intent &&
+                                      focused() &&
+                                      performance.now() < deadline &&
+                                      navigator.userActivation?.isActive ===
+                                          true))
                       ));
                 if (signal.aborted) return;
                 if (
@@ -667,7 +701,8 @@ export function mainnetVisit(
                     (signer && !same(signer, payment.address))
                 )
                     throw Error("unconfirmed");
-                pending = { payment, memo: id, grant, automatic: !state.open };
+                pending = { payment, memo: id, grant, automatic };
+                review.save(true, pending);
                 show({
                     receipt: payment.transaction,
                     busy: "Verifying payment…",
@@ -777,6 +812,7 @@ export function mainnetVisit(
             await refresh(signal);
         });
     }
+    if (needsReview) show({});
     return {
         personal,
         peekBalance,
@@ -843,8 +879,11 @@ export function mainnetVisit(
         suggest,
         close,
         init,
+        invalidateAuto,
         cancel(id: string) {
-            if (order?.request === id) close();
+            if (order?.request !== id) return;
+            invalidateAuto();
+            close();
         },
         confirm: (allow: boolean) =>
             pay(
@@ -859,6 +898,7 @@ export function mainnetVisit(
                 return;
             pending = undefined;
             markPayment(false);
+            show({ receipt: undefined });
             end(false, "failed");
         },
         retry: () =>
@@ -929,7 +969,8 @@ export function mainnetVisit(
             disconnect();
             end();
             api = undefined;
-            pending = undefined;
+            if (pending)
+                pending = { payment: pending.payment, memo: pending.memo };
             state = { open: false, account };
             show({});
         },

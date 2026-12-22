@@ -2,10 +2,12 @@ import { encodeFunctionData } from "viem";
 import { Abis, Actions, Addresses } from "viem/tempo";
 import { Permissions } from "accounts";
 import { AccessKey } from "accounts/internal";
+import { positiveUnits } from "../cashout.ts";
 import {
     CAP,
     CHAIN,
     LIFETIME,
+    MAX_DRINK_FEE,
     REMEMBER_FOR,
     OUSD,
     PRICE,
@@ -18,6 +20,42 @@ import {
 import { browserKey, grantStore } from "./remembered.js";
 
 const now = () => Math.floor(Date.now() / 1000);
+
+// Viem can increase the RPC fee quote during preparation. Check the actual
+// signing payload, including its fee token, after that adjustment.
+function checkTransfer(tx, data, remaining, balance) {
+    const call = tx?.calls?.[0];
+    if (
+        tx?.type !== "tempo" ||
+        tx.chainId !== CHAIN ||
+        !Array.isArray(tx.calls) ||
+        tx.calls.length !== 1 ||
+        !same(call?.to, OUSD) ||
+        call.data !== data ||
+        (call.value ?? 0n) !== 0n
+    )
+        throw Error("scope");
+    const { gas, maxFeePerGas, maxPriorityFeePerGas = 0n } = tx;
+    if (
+        !same(tx.feeToken, OUSD) ||
+        // Sponsorship changes which fields the sender signature commits to.
+        tx.feePayer !== undefined ||
+        tx.feePayerSignature !== undefined ||
+        tx.gasPrice !== undefined ||
+        !positiveUnits(gas) ||
+        !positiveUnits(maxFeePerGas) ||
+        typeof maxPriorityFeePerGas !== "bigint" ||
+        maxPriorityFeePerGas < 0n ||
+        maxPriorityFeePerGas > maxFeePerGas
+    )
+        throw Error("fee");
+    // Price per gas is in attodollars. Round up to whole OUSD base units.
+    const scale = 1_000_000_000_000n;
+    const fee = (gas * maxFeePerGas + scale - 1n) / scale;
+    if (fee > MAX_DRINK_FEE) throw Error("fee");
+    if (PRICE + fee > remaining) throw Error("limit");
+    if (PRICE + fee > balance) throw Error("funds");
+}
 
 function validKey(key, id, owner, expires, remembered) {
     const auth = key?.keyAuthorization;
@@ -247,7 +285,8 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
                 throw Error("scope");
             if (record?.key) {
                 const remaining = await budget(grant);
-                if (!remaining || remaining <= PRICE) throw Error("scope");
+                if (remaining === undefined) throw Error("scope");
+                if (remaining <= PRICE) throw Error("limit");
                 grant.remaining = remaining;
             } else {
                 // A new browser key must not have an existing registration.
@@ -270,7 +309,7 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
             functionName: "balanceOf",
             args: [owner],
         });
-        if (balance <= PRICE) throw Error("funds");
+        if (!positiveUnits(balance) || balance <= PRICE) throw Error("funds");
         const client = api.viem({ session: { accessKey: key }, retry: false });
         const signer = client.account;
         if (
@@ -292,7 +331,14 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
             grant.record = reserved;
         }
         grant.submitted = true;
-        return { grant, client, signer, ready, rollback: !!record?.key };
+        return {
+            grant,
+            client,
+            signer,
+            ready,
+            balance,
+            rollback: !!record?.key,
+        };
     }
     async function spend(memo, signal, allowed) {
         let prepared,
@@ -300,7 +346,7 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
             blocked;
         try {
             prepared = await prepare(memo, signal, allowed);
-            const { grant, client, signer, ready } = prepared;
+            const { grant, client, signer, ready, balance } = prepared;
             const { owner, expires } = grant;
             const data = encodeFunctionData({
                 abi,
@@ -317,6 +363,12 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
                         if (attempted || blocked) throw Error("busy");
                         try {
                             ready();
+                            checkTransfer(
+                                args[0],
+                                data,
+                                grant.remaining,
+                                balance
+                            );
                         } catch (error) {
                             blocked = error;
                             throw error;
@@ -370,8 +422,13 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
         if (!grant.sent) throw Error("scope");
         if (!store) {
             const left = (await limit(owner, id)).remaining;
-            if (typeof left !== "bigint" || left < 0 || left > CAP)
+            if (
+                typeof left !== "bigint" ||
+                left < 0 ||
+                left > grant.remaining - PRICE
+            )
                 throw Error("scope");
+            grant.remaining = left;
             grant.sent = grant.submitted = false;
             return left;
         }

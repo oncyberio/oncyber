@@ -4,6 +4,7 @@ import {
     CHAIN,
     PRICE,
     LIFETIME,
+    MAX_DRINK_FEE,
     REMEMBER_FOR,
     OUSD,
     RECIPIENT,
@@ -143,9 +144,19 @@ function setup() {
                     signTransaction: sign,
                 },
                 sendTransaction: async ({ account, ...request }) => {
-                    await prepare();
-                    const hash = await account.signTransaction(request);
-                    if (retry()) await account.signTransaction(request);
+                    // Match the prepared Tempo request that Viem passes to
+                    // the signer, including its post-fill fee headroom.
+                    const filled = {
+                        ...request,
+                        type: "tempo",
+                        chainId: CHAIN,
+                        gas: 120_000n,
+                        maxFeePerGas: 12_000_000_000n,
+                        maxPriorityFeePerGas: 0n,
+                        ...(await prepare()),
+                    };
+                    const hash = await account.signTransaction(filled);
+                    if (retry()) await account.signTransaction(filled);
                     return hash;
                 },
             };
@@ -367,7 +378,7 @@ test("rechecks the live budget and the host's pause flag inside the signer", asy
     const tab = open();
     await restore(tab);
     limit.mockResolvedValueOnce({ remaining: PRICE });
-    await expect(tab.spend(memo, signal)).rejects.toThrow("scope");
+    await expect(tab.spend(memo, signal)).rejects.toThrow("limit");
     let consent = true;
     prepare.mockImplementationOnce(() => {
         consent = false;
@@ -408,6 +419,108 @@ test("a new grant rejects a key already registered on chain before signing", asy
     await expect(first.spend(memo, signal)).rejects.toMatchObject({
         notSubmitted: true,
         message: "scope",
+    });
+    expect(sign).not.toHaveBeenCalled();
+});
+
+test.each([
+    ["missing gas", { gas: undefined }],
+    ["negative gas", { gas: -1n }],
+    ["invalid maximum", { maxFeePerGas: 0n }],
+    ["unsafe number", { maxFeePerGas: 12_000_000_000 }],
+    ["priority above maximum", { maxPriorityFeePerGas: 12_000_000_001n }],
+    ["negative priority", { maxPriorityFeePerGas: -1n }],
+    ["gas price override", { gasPrice: 1n }],
+    ["different fee token", { feeToken: other }],
+    ["no fee token", { feeToken: undefined }],
+    ["sponsored", { feePayer: true }],
+    ["prefilled sponsorship", { feePayerSignature: {} }],
+])("rejects %s before invoking the signer", async (_, fill) => {
+    const { first, sign, prepare } = setup();
+    await first.authorize(signal, "User");
+    prepare.mockReturnValueOnce(fill);
+    await expect(first.spend(memo, signal)).rejects.toMatchObject({
+        message: "fee",
+        notSubmitted: true,
+    });
+    expect(sign).not.toHaveBeenCalled();
+});
+
+test.each([true, false])(
+    "caps the final gas cost, permitting a safe retry (remembered %s)",
+    async (remembered) => {
+        const { first, sign, prepare } = setup();
+        await first.authorize(signal, remembered ? "User" : undefined);
+        const gas = (MAX_DRINK_FEE * 1_000_000_000_000n) / 12_000_000_000n;
+        prepare.mockReturnValueOnce({ gas: gas + 1n });
+        await expect(first.spend(memo, signal)).rejects.toMatchObject({
+            message: "fee",
+            notSubmitted: true,
+        });
+        expect(sign).not.toHaveBeenCalled();
+        // Rejection happened before registration, so the key is still new.
+        metadata.mockResolvedValueOnce({
+            address: "0x" + "00".repeat(20),
+            expiry: 0n,
+            isRevoked: false,
+        });
+        prepare.mockReturnValueOnce({ gas });
+        await expect(first.spend(nextMemo, signal)).resolves.toEqual({
+            address: owner,
+            transaction: tx,
+        });
+        expect(sign).toHaveBeenCalledTimes(1);
+    }
+);
+
+test.each([true, false])(
+    "checks the unspent allowance with fees rounded up (remembered %s)",
+    async (remembered) => {
+        const { first, sign, prepare, limit } = setup();
+        await first.authorize(signal, remembered ? "User" : undefined);
+        await first.spend(memo, signal);
+        limit.mockResolvedValue({ remaining: PRICE + 1n });
+        await first.remaining();
+        prepare.mockReturnValueOnce({
+            gas: 100_000n,
+            maxFeePerGas: 10_000_001n,
+        });
+        await expect(first.spend(nextMemo, signal)).rejects.toMatchObject({
+            message: "limit",
+            notSubmitted: true,
+        });
+        expect(sign).toHaveBeenCalledTimes(1);
+        prepare.mockReturnValueOnce({
+            gas: 100_000n,
+            maxFeePerGas: 10_000_000n,
+        });
+        await first.spend(nextMemo, signal);
+        expect(sign).toHaveBeenCalledTimes(2);
+    }
+);
+
+test("the wallet must cover the full fee even if the allowance has room", async () => {
+    const { first, chain, sign } = setup();
+    await first.authorize(signal, "User");
+    chain.readContract.mockResolvedValueOnce(PRICE + 1n);
+    await expect(first.spend(memo, signal)).rejects.toMatchObject({
+        message: "funds",
+        notSubmitted: true,
+    });
+    expect(sign).not.toHaveBeenCalled();
+});
+
+test.each([
+    ["wrong chain", { chainId: 1 }],
+    ["extra call", { calls: [{}, {}] }],
+    ["changed transfer", { calls: [{ to: OUSD, data: "0x1234" }] }],
+])("rejects a prepared transaction with %s", async (_, fill) => {
+    const { first, sign, prepare } = setup();
+    await first.authorize(signal);
+    prepare.mockReturnValueOnce(fill);
+    await expect(first.spend(memo, signal)).rejects.toMatchObject({
+        message: "scope",
+        notSubmitted: true,
     });
     expect(sign).not.toHaveBeenCalled();
 });

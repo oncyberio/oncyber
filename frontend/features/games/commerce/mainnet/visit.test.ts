@@ -471,3 +471,120 @@ test("a Privy game wallet receives at its own address and never opens a Tempo ac
     expect(api.fund).not.toHaveBeenCalled();
     expect(api.connect).not.toHaveBeenCalled();
 });
+
+test.each(["blur", "cancelled", "slow", "focus", "activation"])(
+    "automatic requests cannot sign after the original interaction goes stale (%s)",
+    async (reason) => {
+        const focused = jest.fn(() => true);
+        const { visit, ask, api, view } = checkout({ autoPayFocused: focused });
+        ask();
+        await flush();
+        await visit.confirm(true);
+        next();
+        let check: () => boolean;
+        let reject: (error: Error) => void;
+        api.spend.mockImplementationOnce((...args: unknown[]) => {
+            check = args[2] as () => boolean;
+            return new Promise<never>((_, fail) => {
+                reject = fail;
+            });
+        });
+        const result = ask();
+        expect(check()).toBe(true);
+        if (reason === "blur") visit.invalidateAuto();
+        if (reason === "cancelled") visit.cancel("2");
+        if (reason === "slow") jest.advanceTimersByTime(5001);
+        if (reason === "focus") focused.mockReturnValue(false);
+        if (reason === "activation") activation.isActive = false;
+        expect(check()).toBe(false);
+        reject(Object.assign(Error("expired"), { notSubmitted: true }));
+        await flush();
+        expect(view().needsReview).toBe(false);
+        expect(view().grant.remaining).toBe(CAP - PRICE - 400n);
+        expect(api.verify).toHaveBeenCalledTimes(1);
+        expect(result).not.toHaveBeenCalledWith({ ok: true });
+    }
+);
+
+test("explicit reviews still work after a focus loss and high fees do not burn an allowance", async () => {
+    const { visit, ask, api, view } = checkout({ autoPayFocused: () => false });
+    ask();
+    await flush();
+    await visit.confirm(true);
+    next();
+    ask();
+    expect(view().open).toBe(true);
+    api.spend.mockRejectedValueOnce(
+        Object.assign(Error("fee"), { notSubmitted: true })
+    );
+    await visit.confirm(false);
+    expect(view().message).toContain("0.5¢");
+    expect(view().grant.remaining).toBe(CAP - PRICE - 400n);
+    expect(view().checking).toBe(false);
+    expect(api.once).not.toHaveBeenCalled();
+    expect(api.verify).toHaveBeenCalledTimes(1);
+});
+
+test("a signed-in player can look up an interrupted receipt after reload without reordering", async () => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+    const memory = new Map<string, string>();
+    Object.defineProperty(globalThis, "sessionStorage", {
+        configurable: true,
+        value: {
+            getItem: (key: string) => memory.get(key) ?? null,
+            setItem: (key: string, value: string) => memory.set(key, value),
+            removeItem: (key: string) => memory.delete(key),
+        },
+    });
+    try {
+        const account = "player-1";
+        const initial = checkout({ account });
+        initial.ask();
+        await flush();
+        initial.api.verify.mockImplementationOnce(stalled);
+        const paying = initial.visit.confirm(false);
+        await flush();
+        const [original, originalMemo] = initial.api.verify.mock
+            .calls[0] as unknown[];
+        expect(original).toEqual(payment);
+        initial.visit.dispose();
+        await paying;
+        expect(memory.size).toBe(1);
+        const other = checkout({ account: "player-2" });
+        other.visit.manage();
+        await flush();
+        expect(other.view().checking).toBe(false);
+        expect(other.view().receipt).toBeUndefined();
+        other.visit.dispose();
+        const { visit, ask, api, view } = checkout({ account });
+        expect(view().needsReview).toBe(true);
+        const newOrder = ask();
+        await flush();
+        expect(view()).toMatchObject({ checking: true, receipt: transaction });
+        expect(api.verify).not.toHaveBeenCalled();
+        api.verify.mockResolvedValueOnce(false);
+        await visit.retry();
+        expect(view().needsReview).toBe(true);
+        expect(memory.size).toBe(1);
+        await visit.retry();
+        expect(api.verify).toHaveBeenLastCalledWith(
+            payment,
+            originalMemo,
+            expect.anything()
+        );
+        expect(view()).toMatchObject({ checked: true, needsReview: false });
+        expect(view().owner).toBeUndefined();
+        expect(newOrder).toHaveBeenCalledTimes(1);
+        expect(newOrder).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+        expect(memory.size).toBe(0);
+        expect(api.spend).not.toHaveBeenCalled();
+        expect(api.once).not.toHaveBeenCalled();
+        visit.close();
+        ask();
+        expect(view().buying).toBe(true);
+        expect(view().checking).toBe(false);
+    } finally {
+        if (prior) Object.defineProperty(globalThis, "sessionStorage", prior);
+        else Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
+});

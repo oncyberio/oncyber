@@ -63,8 +63,7 @@ function button(name: string) {
 
 const checkbox = () =>
     host.querySelector<HTMLInputElement>('input[type="checkbox"]');
-const pay = "Pay 2¢ with Tempo";
-const allow = "Allow 10¢ and buy for 2¢";
+const pay = "Pay 2¢";
 
 test("the sheet uses both frontend Aeonik registrations before the open fallback", () => {
     checkout();
@@ -104,11 +103,19 @@ test("the default approval buys one drink only", () => {
 });
 
 test("opting into the limit changes the review without approving it", () => {
-    const { visit } = checkout();
+    const { visit } = checkout({ rememberAvailable: true });
+    const initial = button(pay);
+    expect(initial.getAttribute("aria-describedby")).toBe("drink-terms");
     act(() => checkbox().click());
-    expect(button(pay)).toBeUndefined();
+    expect(button(pay)).toBe(initial);
+    expect(initial.getAttribute("aria-describedby")).toBe(
+        "lemonade-cap drink-terms"
+    );
+    expect(host.textContent).toContain("Allow 10¢ total");
+    expect(host.textContent).toContain("7 days on this browser");
+    expect(host.textContent).toContain("0.5¢ max fee");
     expect(visit.confirm).not.toHaveBeenCalled();
-    act(() => button(allow).click());
+    act(() => button(pay).click());
     expect(visit.confirm).toHaveBeenCalledWith(true);
 });
 
@@ -120,6 +127,7 @@ test("funding is a separate step and returning never charges the player", () => 
     expect(visit.fund).not.toHaveBeenCalled();
     const owner = "0x" + "12".repeat(20);
     render({ funding: true, owner });
+    expect(host.textContent).toContain("10¢ covers 4 drinks");
     expect(host.textContent).toContain(owner);
     expect(host.textContent).not.toContain(RECIPIENT);
     expect(button(pay)).toBeUndefined();
@@ -155,7 +163,6 @@ test("a pending receipt offers a lookup without a second purchase", () => {
         receipt: "0x" + "34".repeat(32),
     });
     expect(button(pay)).toBeUndefined();
-    expect(button(allow)).toBeUndefined();
     expect(button("Add funds")).toBeUndefined();
     expect(checkbox()).toBeNull();
     act(() => button("Check payment").click());
@@ -168,7 +175,7 @@ test("the pay button stays put and inert through approval, verification and succ
     const action = button(pay);
     const toggle = checkbox();
     act(() => toggle.click());
-    expect(button(allow)).toBe(action);
+    expect(button(pay)).toBe(action);
     act(() => action.click());
     render({ busy: "Confirm in Tempo…" });
     expect(button("Confirm in Tempo…")).toBe(action);
@@ -410,4 +417,44 @@ test("the receipt stays in place and only interrupted transfers show a recovery 
     expect(host.querySelector("h2")).toBe(hero);
     expect(hero.textContent).toBe("Sent to your wallet");
     expect(host.textContent).not.toContain("may still settle");
+});
+
+test.each([
+    [79600n, "7.96¢ of 10¢ left · 3 drinks with fees"],
+    [49000n, "4.9¢ of 10¢ left · 1 drink with fees"],
+    [21000n, "2.1¢ of 10¢ left"],
+] as const)(
+    "the budget counts only whole drinks after reserving the maximum fee (%s)",
+    (remaining, copy) => {
+        checkout({
+            grant: { remaining, expires: 1900000000, address: spending },
+        });
+        const budget = host.querySelector("#budget-left");
+        expect(budget.textContent).toContain(copy);
+        if (remaining === 21000n)
+            expect(budget.textContent).not.toContain("drink");
+        expect(button(pay).getAttribute("aria-describedby")).toBe(
+            "budget-left drink-terms"
+        );
+    }
+);
+
+test("a recovered receipt has no payment action and cannot fulfill a new order", () => {
+    const review = {
+        buying: false,
+        checking: true,
+        receipt: "0x" + "34".repeat(32),
+    };
+    const { visit, render } = checkout(review);
+    expect(host.textContent).toMatch(/won’t charge you again/);
+    act(() => button("Check payment").click());
+    expect(visit.retry).toHaveBeenCalledTimes(1);
+    render({ ...review, checked: true });
+    expect(host.textContent).toContain("Payment verified");
+    expect(host.textContent).toContain("No new order was placed");
+    expect(button("Check payment")).toBeUndefined();
+    expect(button(pay)).toBeUndefined();
+    act(() => button("Done").click());
+    expect(visit.close).toHaveBeenCalledTimes(1);
+    expect(visit.confirm).not.toHaveBeenCalled();
 });

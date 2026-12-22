@@ -1,21 +1,14 @@
 import React, { useRef, useState } from "react";
-import { address, fundingAmount } from "./terms";
+import { accountTag } from "./browserState";
+import { fundingAmount } from "./terms";
 
 export { fundingAmount };
 
 const initialAmount = "0.10";
 const presets = [initialAmount, "1", "5", "10"];
 
-// A local preference only. Keep raw account IDs out of storage keys.
 function preferenceKey(account: string) {
-    const id = address(account) ? account.toLowerCase() : account;
-    let hash = 0xcbf29ce484222325n;
-    for (let i = 0; i < id.length; i++)
-        hash = BigInt.asUintN(
-            64,
-            (hash ^ BigInt(id.charCodeAt(i))) * 0x100000001b3n
-        );
-    return "oncyber:tempo:funding:v1:" + hash.toString(16);
+    return "oncyber:tempo:funding:v1:" + accountTag(account);
 }
 
 export function savedFundingAmount(account?: string | null): string {

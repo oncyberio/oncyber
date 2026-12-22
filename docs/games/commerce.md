@@ -12,7 +12,8 @@ request a signature or provide payment data at checkout.
    the same control. Guests and signed-in visitors can use checkout.
    Signing in to Oncyber does not start a Tempo session.
 2. **Add funds** opens a separate screen after Tempo confirms the account.
-   Choose an amount or enter a custom one, then select **Deposit OUSD**.
+   Start with the suggested 10¢, choose another amount or enter your own,
+   then select **Deposit OUSD**.
    Tempo shows the supported networks and tokens. After your balance
    increases, the browser remembers the requested amount for your signed-in
    account. You still confirm each deposit. Use the deposit address Tempo gives you for
@@ -23,14 +24,16 @@ request a signature or provide payment data at checkout.
    Check your balance before adding more. Funding never buys a drink.
    With a Privy game wallet, copy its address and send only OUSD on Tempo
    directly. The Tempo Account deposit window is for direct accounts.
-3. Expand **Pay to** to review the full shop address. **Pay 2¢ with Tempo**
-   asks Tempo to confirm one 0.02 OUSD payment. Tempo sponsors the
+3. Expand **Pay to** to review the full shop address. With auto-pay off,
+   **Pay 2¢** asks Tempo to confirm one 0.02 OUSD payment. Tempo sponsors the
    network fee on this route. If it offers a swap or deposit, review
    what you’ll spend before confirming. The next order asks again.
 4. For repeat purchases, switch on **Auto-pay in Luna Luna** and choose
-   **Allow 10¢ and buy for 2¢**.
-   The 10¢ total covers the first drink, later lemonades and fees, so it
-   may buy fewer than five drinks. It never refills. Signed-in players
+   **Pay 2¢**. The 10¢ limit covers the first drink, later lemonades and
+   fees. It never refills. The host rejects auto-pay fees above 0.5¢ per
+   drink. The in-game count reserves that maximum for each drink, so 10¢
+   covers four drinks. It shows how far the limit goes. The wallet must
+   still hold enough OUSD to pay. Signed-in players
    using a direct Tempo account can keep the remaining amount across
    visits for up to seven days on the same browser. For guests or browsers
    without persistent storage the limit lasts up to 15 minutes and ends
@@ -45,8 +48,11 @@ request a signature or provide payment data at checkout.
    pending receipt. If the status is unclear, check [Tempo Wallet](https://wallet.tempo.xyz)
    before ordering again. There is no automatic refund or cross-device
    recovery for a bottle if you leave before the receipt arrives.
-   An interrupted payment leaves a warning in the current tab when session
-   storage is available. Dismissing the warning never submits a payment.
+   With session storage available, a warning survives a reload in the
+   same tab. If you were signed in and the host received a transaction
+   hash, select **Check 2¢ payment** then **Check payment** to verify it
+   on Tempo. Checking a previous visit never resends money, reopens a
+   bottle or fulfills a new order. Dismissing the warning never pays.
 
 ### Cash out to a personal wallet
 
@@ -134,8 +140,11 @@ set a recipient or trigger a withdrawal.
 -   The host requests a new 32-byte memo for each order. Fulfillment
     requires a successful mainnet receipt and a matching token event for
     the memo, sender, merchant and amount. Automatic purchases require
-    recent browser activation in the focused game. Activation cannot
-    prove which key was pressed. A game with a grant can request
+    recent browser activation in the focused game. The host checks again
+    before signing and rejects automatic requests after five seconds, on
+    focus loss or cancellation. It also checks the final OUSD call and
+    maximum gas cost against the reviewed fee ceiling, remaining allowance
+    and wallet balance. Browser activation cannot prove which key was pressed. A game with a grant can request
     purchases up to that grant. Use individual payments for full review.
 -   This flow never authorizes gifts, peer transfers, NFT mints or other
     game items. Those experiments have separate settings and permissions.

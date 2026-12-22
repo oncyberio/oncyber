@@ -663,7 +663,10 @@ export const Toast = styled.div`
         ${action.type.family};
     pointer-events: none;
     @media (prefers-reduced-motion: no-preference) {
-        animation: ${fade} var(--oc-standard) var(--oc-ease);
+        animation: ${fade} ${base.motion.standard}ms ease-out;
+        button span {
+            animation: ${reveal} ${base.motion.standard}ms ease-out;
+        }
     }
     button {
         pointer-events: auto;

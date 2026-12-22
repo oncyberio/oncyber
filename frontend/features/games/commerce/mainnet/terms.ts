@@ -9,6 +9,8 @@ export const OUSD = "0x20c0000000000000000000006a37DA5C996874BE";
 export const RECIPIENT = "0xCa24d739DE03Ac3035FD16a028A6E5b601B63040";
 export const CENTS = 2;
 export const PRICE = BigInt(CENTS * 10_000);
+// Auto-pay must cover the drink plus at most half a cent in OUSD fees.
+export const MAX_DRINK_FEE = 5_000n;
 export const CAP = BigInt(100_000);
 export const REMEMBER_FOR = 7 * 24 * 60 * 60;
 export const LIFETIME = 15 * 60;

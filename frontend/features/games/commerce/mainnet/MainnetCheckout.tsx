@@ -18,6 +18,7 @@ import { Sheet, Toast, paidHold } from "./checkoutStyle";
 import {
     amount,
     CAP,
+    MAX_DRINK_FEE,
     decimalAmount,
     catalog,
     RECIPIENT,
@@ -144,6 +145,13 @@ function cents(units: bigint) {
     return (units / 10000n).toString() + (fraction ? "." + fraction : "") + "¢";
 }
 
+// Count only drinks the allowance can cover even at the fee ceiling.
+// This is a limit, independent of the funds held in the wallet.
+function drinks(limit: bigint) {
+    const count = limit / (PRICE + MAX_DRINK_FEE);
+    return count === 1n ? "1 drink" : count > 1n ? count + " drinks" : "";
+}
+
 function Budget({
     view,
     visit,
@@ -185,7 +193,10 @@ function Budget({
             </div>
             <p id="budget-left">
                 {paused && "Paused · "}
-                {cents(grant.remaining)} of 10¢ left for lemonade and fees.{" "}
+                {cents(grant.remaining)} of 10¢ left
+                {drinks(grant.remaining) &&
+                    " · " + drinks(grant.remaining) + " with fees"}
+                <br />
                 {grant.remembered
                     ? "On this browser until "
                     : "Until you leave or "}
@@ -282,7 +293,9 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
             ? "Balance updated"
             : "Add funds"
         : checking
-        ? "Check payment"
+        ? view.checked
+            ? "Payment verified"
+            : "Check payment"
         : buyer
         ? catalog.lemonade.name
         : wallet.title;
@@ -295,6 +308,8 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
             ? "+" + amount(increase) + " received"
             : view.embedded
             ? "Receive OUSD on Tempo mainnet."
+            : buying && canDeposit && fundingValue === "0.10"
+            ? "10¢ covers " + drinks(CAP) + " with auto-pay fees."
             : "Choose a network and token in Tempo."
         : wallet.sub;
     // Login and signing prompts mount outside the native dialog.
@@ -324,7 +339,9 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     const action = !ready
         ? { label: "Retry connection", run: visit.init }
         : checking
-        ? receipt
+        ? view.checked
+            ? { label: "Done", run: visit.close }
+            : receipt
             ? { label: "Check payment", run: visit.retry }
             : { label: "I checked my activity", run: visit.dismissUnconfirmed }
         : funding
@@ -345,14 +362,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
               }
         : buyer
         ? {
-              label:
-                  grant && !view.paused
-                      ? "Pay 2¢ from limit"
-                      : view.embedded
-                      ? "Pay 2¢ from game wallet"
-                      : autoPay
-                      ? "Allow 10¢ and buy for 2¢"
-                      : "Pay 2¢ with Tempo",
+              label: "Pay " + cents(PRICE),
               run: () => visit.confirm(autoPay && !grant),
           }
         : wallet.action;
@@ -610,10 +620,10 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                             }}
                                         />
                                         <small id="lemonade-cap">
-                                            10¢ total for this drink, future
-                                            lemonades and fees.{" "}
+                                            Allow 10¢ total for lemonade and
+                                            fees, including this drink.{" "}
                                             {view.rememberAvailable
-                                                ? "7 days on this browser, across visits. No refills."
+                                                ? "7 days on this browser. No refills."
                                                 : "Ends in 15 minutes or when you leave."}
                                         </small>
                                     </label>
@@ -636,11 +646,14 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                         {checking && (
                             <>
                                 <p>
-                                    The payment may still settle. Dismissing
-                                    this warning won’t cancel it.
+                                    {view.checked
+                                        ? "Your 2¢ payment went through. No new order was placed."
+                                        : receipt && !buying
+                                        ? "Check your previous payment on Tempo. This won’t charge you again or open a bottle."
+                                        : "The payment may still settle. Dismissing this warning won’t cancel it."}
                                 </p>
                                 <WalletLinks receipt={receipt} />
-                                {receipt && (
+                                {receipt && !view.checked && (
                                     <button
                                         className="link"
                                         disabled={locked}
@@ -663,6 +676,15 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                     <div className="actions">
                         <ActionButton
                             data-main-action
+                            aria-describedby={
+                                ready && buyer && !checking && !pending
+                                    ? autoPay
+                                        ? "lemonade-cap drink-terms"
+                                        : grant
+                                        ? "budget-left drink-terms"
+                                        : "drink-terms"
+                                    : undefined
+                            }
                             data-pending={!!busy || paid || undefined}
                             aria-live="polite"
                             aria-atomic="true"
@@ -739,13 +761,17 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                 Stop waiting
                             </button>
                         ) : checking ? (
-                            <small>Closing this panel keeps the warning.</small>
-                        ) : buyer ? (
                             <small>
+                                {view.checked
+                                    ? "Tempo mainnet"
+                                    : "Closing this panel keeps the warning."}
+                            </small>
+                        ) : buyer ? (
+                            <small id="drink-terms">
                                 {amount(PRICE)}
-                                {view.embedded ||
-                                autoPay ||
-                                (grant && !view.paused)
+                                {autoPay || (grant && !view.paused)
+                                    ? " + " + cents(MAX_DRINK_FEE) + " max fee"
+                                    : view.embedded
                                     ? " + fee"
                                     : ""}{" "}
                                 · Tempo mainnet
@@ -831,6 +857,15 @@ export function MainnetCheckout({
             },
             {
                 gameVisit: !!frame,
+                autoPayFocused: () => {
+                    const game = frame?.current;
+                    return (
+                        !!game?.isConnected &&
+                        document.hasFocus() &&
+                        document.activeElement === game &&
+                        !game.hasAttribute("inert")
+                    );
+                },
                 account,
                 connectEmbedded:
                     account &&
@@ -872,16 +907,22 @@ export function MainnetCheckout({
                   }
               )
             : undefined;
+        const visibility = () =>
+            document.hidden ? visit.invalidateAuto() : resume();
+        window.addEventListener("blur", visit.invalidateAuto);
+        window.addEventListener("pagehide", visit.invalidateAuto);
         window.addEventListener("storage", visit.resume);
         window.addEventListener("focus", resume);
-        document.addEventListener("visibilitychange", resume);
+        document.addEventListener("visibilitychange", visibility);
         if (!frame) visit.manage();
         else if (account) initial = setTimeout(resume, base.motion.standard);
         return () => {
             clearTimeout(initial);
+            window.removeEventListener("blur", visit.invalidateAuto);
+            window.removeEventListener("pagehide", visit.invalidateAuto);
             window.removeEventListener("storage", visit.resume);
             window.removeEventListener("focus", resume);
-            document.removeEventListener("visibilitychange", resume);
+            document.removeEventListener("visibilitychange", visibility);
             ref.current = undefined;
             visit.dispose();
             unlink?.();
@@ -925,7 +966,8 @@ export function MainnetCheckout({
             />
         );
     if (
-        (view.grant ||
+        (view.needsReview ||
+            view.grant ||
             view.restoreProblem ||
             view.personal?.sweep ||
             (view.notice && view.owner)) &&
@@ -939,16 +981,29 @@ export function MainnetCheckout({
                     title="Manage wallet"
                 >
                     <Icon name={view.notice ? "check" : "wallet"} size={16} />
-                    {view.notice && <>{view.notice} · </>}
-                    {view.grant
-                        ? view.paused
-                            ? "Auto-pay paused"
-                            : cents(view.grant.remaining) + " left"
-                        : view.restoreProblem
-                        ? "Check auto-pay"
-                        : view.personal?.sweep
-                        ? "Auto cash-out"
-                        : "Wallet"}
+                    <span key={view.notice || "balance"}>
+                        {view.notice && <>{view.notice} · </>}
+                        {view.needsReview ? (
+                            "Check 2¢ payment"
+                        ) : view.grant ? (
+                            view.paused ? (
+                                "Auto-pay paused"
+                            ) : (
+                                <>
+                                    {!view.notice &&
+                                        drinks(view.grant.remaining) &&
+                                        drinks(view.grant.remaining) + " · "}
+                                    {cents(view.grant.remaining)} left
+                                </>
+                            )
+                        ) : view.restoreProblem ? (
+                            "Check auto-pay"
+                        ) : view.personal?.sweep ? (
+                            "Auto cash-out"
+                        ) : (
+                            "Wallet"
+                        )}
+                    </span>
                     <Icon name="chevron" size={14} />
                 </button>
             </Toast>
