@@ -1,5 +1,6 @@
 /** The checkout sidebar, collectible preview and printed moment controls. */
 export const commerceTokens = {
+    checkoutWidth: 340,
     panelShadow: "rgb(0 0 0 / 20%)",
     paperHighlight: "#f8f3cf",
     paper: "#e9e4ba",

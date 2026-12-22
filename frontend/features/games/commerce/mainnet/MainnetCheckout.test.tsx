@@ -30,6 +30,7 @@ afterEach(() => {
 function checkout(initial: Partial<State> = {}) {
     const visit = {
         ...mainnetVisit(jest.fn(), () => true, jest.fn()),
+        close: jest.fn(),
         confirm: jest.fn(),
         connect: jest.fn(),
         fund: jest.fn(),
@@ -76,6 +77,23 @@ test("the sheet uses both frontend Aeonik registrations before the open fallback
         '"Aeonik"',
         '"SpaceGrotesk"',
     ]);
+});
+
+test("the clear area around the checkout belongs to the modal and only dismisses it", () => {
+    const { visit } = checkout();
+    expect(dialog.showModal).toHaveBeenCalledTimes(1);
+    // jsdom can't compute pseudo-element styles. Check the open rule,
+    // including the override for the shared sidebar's shade animation.
+    const backdrop = Array.from(document.styleSheets)
+        .flatMap((sheet) => Array.from(sheet.cssRules))
+        .find((rule) => rule.cssText.includes("[open]::backdrop"));
+    expect(backdrop?.cssText).toContain("background: transparent");
+    expect(backdrop?.cssText).toContain("animation: none");
+    act(() => host.querySelector("aside").click());
+    expect(visit.close).not.toHaveBeenCalled();
+    act(() => host.querySelector("dialog").click());
+    expect(visit.close).toHaveBeenCalledTimes(1);
+    expect(visit.confirm).not.toHaveBeenCalled();
 });
 
 test("the default approval buys one drink only", () => {

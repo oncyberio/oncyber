@@ -4,8 +4,10 @@ import { sidebarScroll, sidebarSurface } from "@styles/brand/sidebar";
 import {
     actionTokens as action,
     baseTokens as base,
+    landingTokens as landing,
     lobbyTokens as lobby,
 } from "@styles/tokens";
+import { commerceTokens as commerce } from "@styles/tokens/commerce";
 
 export const paidHold = base.motion.enter * 3;
 
@@ -26,11 +28,28 @@ export const Sheet = styled.dialog`
     ${sidebarSurface("right")}
     /* The frontend registers Aeonik as both Oncyber Sans and Aeonik. */
     --oc-font: ${action.type.family};
-    --gap: ${base.radius.panel}px;
+    --gap: 20px;
     --pad: ${base.radius.card}px;
     font-variant-numeric: tabular-nums;
     color-scheme: dark;
 
+    /* showModal still owns focus and outside clicks. Keep the world at
+       its original brightness throughout entry, confirmation and exit. */
+    &[open]::backdrop {
+        background: transparent;
+        animation: none;
+    }
+
+    /* Keep the full-width phone layout when both insets won't fit. */
+    @media (min-width: ${commerce.checkoutWidth +
+        2 * landing.sidebar.inset}px) {
+        padding: ${landing.sidebar.inset}px;
+        > aside {
+            width: ${commerce.checkoutWidth}px;
+            border: 1px solid var(--oc-line-strong);
+            border-radius: ${base.radius.panel}px;
+        }
+    }
     > aside {
         grid-template-rows: auto minmax(0, 1fr) auto;
         grid-template-columns: minmax(0, 1fr);
@@ -39,6 +58,7 @@ export const Sheet = styled.dialog`
         pointer-events: none;
     }
     > aside > header {
+        padding-inline: var(--gap) var(--pad);
         padding-top: max(var(--pad), env(safe-area-inset-top));
         padding-bottom: 0;
     }
@@ -329,7 +349,6 @@ export const Sheet = styled.dialog`
         color: var(--oc-ink);
     }
     @media (max-width: ${base.breakpoint.phone}px), (max-height: 700px) {
-        --gap: 20px;
         h2 {
             font-size: 26px;
         }
@@ -345,8 +364,7 @@ export const Sheet = styled.dialog`
         }
     }
     @media (prefers-reduced-motion: no-preference) {
-        &[data-closing][data-paid] > aside,
-        &[data-closing][data-paid]::backdrop {
+        &[data-closing][data-paid] > aside {
             animation-delay: ${paidHold}ms;
         }
         .content,
