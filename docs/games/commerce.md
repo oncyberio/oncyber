@@ -137,9 +137,23 @@ Keep the Oncyber session keys private to the services that verify them.
 
 The Privy app credentials identify Oncyber to the provider. A fresh
 browser needs a separate trust configuration to use its Oncyber session.
-Without it, checkout can only reuse a Privy session that the server
+Without it, standard checkout can only reuse a Privy session that the server
 verifies against the same Oncyber account. Otherwise it shows **Back to
 game**. There is no fallback login or wallet picker.
+
+For the temporary [Luna Luna wallet test](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1),
+sign in to Oncyber with the invited primary wallet (`rayan.eth`). At the
+lemonade stand press **E**, then **Continue**. The test reuses a matching
+Privy session or asks you to sign in with the same wallet. A conflicting
+session blocks checkout. Only the verified embedded wallet can pay.
+**Pay 2¢** spends real OUSD on Tempo mainnet and network fees may apply.
+
+The server checks the pinned admin address on every test request. The
+test link selects wallet sign-in before any JWT exchange, even if a key is
+configured. It never retries a failed JWT exchange with wallet sign-in.
+Remove `?privyTest=1` to use standard checkout. Set
+`PRIVY_GAME_PREVIEW_LOGIN=off` on `dev-commerce` and redeploy to disable
+the test for everyone.
 
 Before enabling, reconcile existing Privy users with their Oncyber accounts.
 The external ID is `gameSubject(appId, account)` in

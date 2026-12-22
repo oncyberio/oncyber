@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import {
     PrivyProvider,
     useAddFunds,
+    useLogin,
     useSubscribeToJwtAuthWithFlag,
     usePrivy,
     useWallets,
@@ -46,9 +47,9 @@ async function attest<T extends EmbeddedApp>(
     account: string,
     signal: AbortSignal,
     request:
-        | { action: "verify"; token: string }
+        | { action: "verify"; token: string; previewLogin?: true }
         | { action: "session"; account: string; appId: string }
-        | { action: "available" } = { action: "available" }
+        | { action: "available"; previewLogin?: true }
 ): Promise<T> {
     guard(signal);
     const response = await fetch("/api/commerce/embedded", {
@@ -61,14 +62,27 @@ async function attest<T extends EmbeddedApp>(
         body: JSON.stringify(request),
         signal,
     });
-    if (request.action === "session" && response.status === 409)
-        throw Error("wallet-link");
+    if (response.status === 409) throw Error("wallet-link");
+    if (
+        request.action !== "session" &&
+        request.previewLogin &&
+        response.status === 403
+    )
+        throw Error(
+            request.action === "available"
+                ? "preview-account"
+                : "preview-mismatch"
+        );
     if (!response.ok) throw Error("account");
     const result: T = await response.json();
     guard(signal);
     if (
         !result?.appId ||
         result.account !== account ||
+        (request.action !== "session" &&
+            result.previewLogin !== request.previewLogin) ||
+        (result.previewLogin &&
+            (result.oncyberSession || result.method !== "wallet")) ||
         !["google", "wallet"].includes(result.method)
     )
         throw Error("account");
@@ -81,7 +95,16 @@ export async function connectEmbedded(
     disconnected: () => void
 ): Promise<EmbeddedTempo> {
     if (!account) throw Error("account");
-    const app = await attest<EmbeddedApp>(account, signal);
+    // Only the host's test link can opt in, before any JWT exchange. A
+    // failed JWT exchange never triggers a different sign-in method.
+    const previewLogin =
+        new URLSearchParams(location.search).get("privyTest") === "1"
+            ? true
+            : undefined;
+    const app = await attest<EmbeddedApp>(account, signal, {
+        action: "available",
+        previewLogin,
+    });
     // Resolve account conflicts before mounting Privy. Its JWT hook treats
     // a missing token as a logout, including for an existing browser session.
     let exchange: Promise<string> | undefined;
@@ -121,7 +144,14 @@ export async function connectEmbedded(
         function dispose() {
             close("account");
         }
-        function close(reason: "account" | "wallet-setup") {
+        function close(
+            reason:
+                | "account"
+                | "wallet-setup"
+                | "wallet-link"
+                | "preview-mismatch"
+                | "preview-cancelled"
+        ) {
             if (closed) return;
             closed = true;
             clearTimeout(timer);
@@ -154,6 +184,14 @@ export async function connectEmbedded(
 
         function Session() {
             const { ready, authenticated, user, getAccessToken } = usePrivy();
+            const subject = useRef<string>();
+            const loggingIn = useRef(false);
+            const { login } = useLogin({
+                onError: () => {
+                    if (loggingIn.current && !subject.current && !closed)
+                        close("preview-cancelled");
+                },
+            });
             const { state: sync } = useSubscribeToJwtAuthWithFlag({
                 enabled: !!app.oncyberSession,
                 isAuthenticated: !!app.oncyberSession,
@@ -184,7 +222,6 @@ export async function connectEmbedded(
                 signTransaction,
                 addFunds,
             };
-            const subject = useRef<string>();
             const verified =
                 useRef<Extract<EmbeddedIdentity, { needs: "ready" }>>();
 
@@ -217,6 +254,7 @@ export async function connectEmbedded(
                 const result = await attest<EmbeddedIdentity>(account, abort, {
                     action: "verify",
                     token,
+                    previewLogin: app.previewLogin,
                 });
                 live(abort);
                 if (
@@ -269,7 +307,10 @@ export async function connectEmbedded(
                 const owner = initial.wallet;
                 // After creation or JWT sync, useWallets can still have the
                 // previous list. Give only the attested address time to appear.
-                if (!signer() && (created || app.oncyberSession)) {
+                if (
+                    !signer() &&
+                    (created || app.oncyberSession || app.previewLogin)
+                ) {
                     clearTimeout(timer);
                     timer = setTimeout(dispose, 5000);
                     await new Promise<void>((done) => {
@@ -398,16 +439,32 @@ export async function connectEmbedded(
                         lost();
                     return;
                 }
-                // Without JWT trust we can only reuse an already authenticated
-                // session. Never launch Privy login or ask for a source wallet.
+                if (!authenticated && app.previewLogin) {
+                    if (loggingIn.current) return;
+                    loggingIn.current = true;
+                    try {
+                        login({ loginMethods: ["wallet"] });
+                    } catch {
+                        close("preview-cancelled");
+                    }
+                    return;
+                }
                 if (!authenticated)
                     return close(
                         app.oncyberSession ? "account" : "wallet-setup"
                     );
-                if (!user?.id) return lost();
-                if (!loaded) return;
+                if (!user?.id && !app.previewLogin) return lost();
+                if (!loaded || !user?.id) return;
                 subject.current = user.id;
-                void connect().catch(lost);
+                void connect().catch((error) => {
+                    if (
+                        app.previewLogin &&
+                        (error?.message === "preview-mismatch" ||
+                            error?.message === "wallet-link")
+                    )
+                        close(error.message);
+                    else lost();
+                });
             }, [ready, authenticated, loaded, user?.id, wallets, sync.status]);
             return null;
         }
@@ -415,6 +472,7 @@ export async function connectEmbedded(
             <PrivyProvider
                 appId={app.appId}
                 config={{
+                    loginMethods: app.previewLogin ? ["wallet"] : undefined,
                     supportedChains: [tempo],
                     defaultChain: tempo,
                     embeddedWallets: {

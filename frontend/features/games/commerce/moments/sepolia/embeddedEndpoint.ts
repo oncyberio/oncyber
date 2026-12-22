@@ -1,14 +1,19 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { auth } from "@utils/middlewares/authMiddleware";
+import { isSiteAdmin } from "@utils/siteAdmins";
 import { ORIGIN, RECIPIENT, OUSD, same } from "../../mainnet/terms";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
 import { tempoPrivyApp } from "../../mainnet/serverConfig";
 import { GameWalletConflict, gameSession, gameSubject } from "./oncyberSession";
 import { principal, deliveryFor } from "./identity";
 
+// Temporary, explicit SIWE pilot on dev-commerce only. Pin the tester
+// independently of any change to an ENS name or a merchant payout address.
+const previewTester = "0x76DB02500F7631d57BC2DcDCa9d4cf782b99E119";
+const previewLogin = z.literal(true).optional();
 const request = z.union([
-    z.strictObject({ action: z.literal("available") }),
+    z.strictObject({ action: z.literal("available"), previewLogin }),
     z.strictObject({
         action: z.literal("session"),
         account: z.string().min(1).max(128),
@@ -17,6 +22,7 @@ const request = z.union([
     z.strictObject({
         action: z.literal("verify"),
         token: z.string().min(16).max(8192),
+        previewLogin,
     }),
 ]);
 
@@ -84,11 +90,26 @@ export default async function embedded(
         )
             return res.status(403).end();
         const { person, googleEmail } = await identify(account);
-        const key = process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
-        const app = {
+        // The request selects a mode, never a user. Only the authenticated
+        // primary wallet can request it, including every signer recheck.
+        const interactive =
+            parsed.data.action !== "session" && parsed.data.previewLogin;
+        if (
+            interactive &&
+            (process.env.PRIVY_GAME_PREVIEW_LOGIN === "off" ||
+                person.method !== "wallet" ||
+                !same(account, previewTester) ||
+                !isSiteAdmin(account))
+        )
+            return res.status(403).end();
+        const key = interactive
+            ? undefined
+            : process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
+        const app: EmbeddedApp = {
             appId: credentials.appId,
             account,
             method: person.method,
+            ...(interactive ? { previewLogin: true as const } : {}),
             ...(key ? { oncyberSession: true } : {}),
         };
         if (parsed.data.action === "available") return res.json(app);
@@ -118,6 +139,20 @@ export default async function embedded(
         const user = await privy.users()._get(verified.user_id);
         if (user.is_guest || user.frozen_at || user.id !== verified.user_id)
             return res.status(403).end();
+        if (interactive) {
+            // A prior JWT binding must also agree. Never substitute it for
+            // the verified external wallet required by deliveryFor below.
+            const links = user.linked_accounts.filter(
+                (l) => l.type === "custom_auth"
+            );
+            if (
+                links.length &&
+                (links.length !== 1 ||
+                    !(links[0].verified_at > 0) ||
+                    links[0].custom_user_id !== gameSubject(app.appId, account))
+            )
+                return res.status(409).end();
+        }
         const result = deliveryFor(
             person,
             user.id,

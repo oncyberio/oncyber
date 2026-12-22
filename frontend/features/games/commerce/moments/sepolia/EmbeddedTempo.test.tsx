@@ -17,6 +17,7 @@ const verified = {
     wallet: owner,
 };
 const mockLogin = jest.fn();
+const mockLoginOptions = jest.fn();
 const mockSync = jest.fn();
 const mockAuthenticated = jest.fn();
 const mockCreate = jest.fn(),
@@ -49,6 +50,7 @@ jest.mock(
     () => ({
         PrivyProvider: ({ children, config }) => {
             expect(config.embeddedWallets.ethereum.createOnLogin).toBe("off");
+            expect(config.embeddedWallets.solana.createOnLogin).toBe("off");
             expect(config.defaultChain.id).toBe(4217);
             return children;
         },
@@ -58,7 +60,10 @@ jest.mock(
             user: { id: "did:privy:buyer" },
             getAccessToken: async () => "example",
         }),
-        useLogin: () => ({ login: mockLogin }),
+        useLogin: (options) => {
+            mockLoginOptions(options);
+            return { login: mockLogin };
+        },
         useSubscribeToJwtAuthWithFlag: (options) => mockSync(options),
         useWallets: () => ({ ready: true, wallets: mockWallets }),
         useCreateWallet: () => ({ createWallet: mockCreate }),
@@ -287,6 +292,119 @@ describe("Privy funding", () => {
         expect(mockDisconnect).toHaveBeenCalledTimes(1);
         expect(mockSign).not.toHaveBeenCalled();
         expect(mockFund).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("temporary wallet sign-in link", () => {
+    const preview = { ...app, previewLogin: true };
+    const ready = { ...verified, previewLogin: true };
+    const requests = () =>
+        mockPost.mock.calls.map(([, init]) => JSON.parse(init.body));
+    beforeEach(() => {
+        window.history.replaceState(
+            null,
+            "",
+            "/games/luna-luna-1987?privyTest=1"
+        );
+        mockPost
+            .mockReset()
+            .mockResolvedValueOnce(response(preview))
+            .mockResolvedValue(response(ready));
+    });
+    afterEach(() => window.history.replaceState(null, "", "/"));
+
+    test("no cached session prompts once, verifies, and creates only on demand", async () => {
+        mockAuthenticated.mockReturnValue(false);
+        mockPost.mockResolvedValueOnce(
+            response({ ...preview, subject, needs: "create" })
+        );
+        mockCreate.mockResolvedValue({ address: owner });
+        let rerender: () => void;
+        mockSync.mockImplementation(() => {
+            const [, render] = require("react").useReducer((n) => n + 1, 0);
+            rerender = render;
+            return { state: { status: "not-enabled" } };
+        });
+        let pending: Promise<EmbeddedTempo>;
+        await act(async () => {
+            pending = connectEmbedded(account, lifetime.signal, mockDisconnect);
+        });
+        await act(async () => {
+            rerender();
+        });
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+        expect(mockLogin).toHaveBeenCalledWith({ loginMethods: ["wallet"] });
+        expect(mockSync).toHaveBeenCalledWith(
+            expect.objectContaining({ enabled: false })
+        );
+        expect(requests()).toEqual([
+            { action: "available", previewLogin: true },
+        ]);
+        expect(mockCreate).not.toHaveBeenCalled();
+        await act(async () => {
+            mockAuthenticated.mockReturnValue(true);
+            rerender();
+        });
+        expect((await pending).address).toBe(owner);
+        expect(requests().slice(1)).toEqual(
+            Array(2).fill({
+                action: "verify",
+                token: "example",
+                previewLogin: true,
+            })
+        );
+        expect(mockCreate).toHaveBeenCalledTimes(1);
+        expect(mockFund).not.toHaveBeenCalled();
+        expect(mockSign).not.toHaveBeenCalled();
+    });
+
+    test("a matching session skips login and rechecks the same mode for signing", async () => {
+        const payer = await start();
+        expect(mockLogin).not.toHaveBeenCalled();
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(mockSign).not.toHaveBeenCalled();
+        await payer.once(memo, lifetime.signal);
+        expect(requests().slice(1)).toEqual(
+            Array(3).fill({
+                action: "verify",
+                token: "example",
+                previewLogin: true,
+            })
+        );
+        expect(mockSign).toHaveBeenCalledTimes(1);
+    });
+
+    test("cancel closes the provider without provisioning or retry", async () => {
+        mockAuthenticated.mockReturnValue(false);
+        mockLogin.mockImplementation(() =>
+            mockLoginOptions.mock.calls[0][0].onError("USER_EXITED_AUTH_FLOW")
+        );
+        await expect(start()).rejects.toThrow("preview-cancelled");
+        expect(document.body.children).toHaveLength(0);
+        expect(mockPost).toHaveBeenCalledTimes(1);
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(mockSign).not.toHaveBeenCalled();
+    });
+
+    test("a mismatched cached account cannot create a wallet or open another sign-in", async () => {
+        mockPost.mockResolvedValueOnce({ ok: false, status: 403 });
+        await expect(start()).rejects.toThrow("preview-mismatch");
+        expect(mockLogin).not.toHaveBeenCalled();
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(mockSign).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        app,
+        { ...preview, method: "google" },
+        { ...preview, oncyberSession: true },
+    ])("an inconsistent server mode never starts login %#", async (reply) => {
+        mockAuthenticated.mockReturnValue(false);
+        mockPost.mockReset().mockResolvedValueOnce(response(reply));
+        await expect(start()).rejects.toThrow("account");
+        expect(mockLogin).not.toHaveBeenCalled();
+        expect(mockCreate).not.toHaveBeenCalled();
     });
 });
 

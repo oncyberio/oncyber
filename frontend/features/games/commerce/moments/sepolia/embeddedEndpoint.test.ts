@@ -241,6 +241,128 @@ test("only a matching primary account with no existing wallet may provision", as
     }
 });
 
+describe("temporary Privy sign-in for the invited wallet", () => {
+    const tester = "0x76db02500f7631d57bc2dcdca9d4cf782b99e119";
+    const available = { action: "available", previewLogin: true };
+    const verify = { ...request.body, previewLogin: true };
+    const approved = { ...app, account: tester, previewLogin: true };
+    const proof = { ...parent, address: tester };
+    const binding = {
+        type: "custom_auth",
+        custom_user_id: gameSubject(app.appId, tester),
+        verified_at: 1,
+    };
+    beforeEach(() => {
+        delete process.env.PRIVY_GAME_PREVIEW_LOGIN;
+        (auth as jest.Mock).mockResolvedValue(tester);
+        mockGetUser.mockResolvedValue({
+            id,
+            linked_accounts: [proof, embedded],
+        });
+    });
+
+    test("a configured key still requires SSO on the normal path", async () => {
+        process.env.PRIVY_GAME_JWT_PRIVATE_KEY = "unused";
+        expect(
+            (await call({ body: { action: "available" } })).json
+        ).toHaveBeenCalledWith({
+            ...app,
+            account: tester,
+            oncyberSession: true,
+        });
+        expect((await call()).status).toHaveBeenCalledWith(403);
+        expect((await call({ body: available })).json).toHaveBeenCalledWith(
+            approved
+        );
+        expect((await call({ body: verify })).json).toHaveBeenCalledWith({
+            ...approved,
+            subject: id,
+            needs: "ready",
+            wallet,
+            walletId: "key",
+        });
+        expect(
+            (
+                await call({
+                    body: {
+                        action: "session",
+                        account: tester,
+                        appId: app.appId,
+                        previewLogin: true,
+                    },
+                })
+            ).status
+        ).toHaveBeenCalledWith(400);
+        expect(mockByWallet).not.toHaveBeenCalled();
+    });
+
+    test("a URL, a submitted account or a different cookie cannot grant access", async () => {
+        (auth as jest.Mock).mockResolvedValue(account);
+        for (const body of [available, verify]) {
+            expect((await call({ body })).status).toHaveBeenCalledWith(403);
+            expect(
+                (await call({ body: { ...body, account: tester } })).status
+            ).toHaveBeenCalledWith(400);
+        }
+        expect(mockVerify).not.toHaveBeenCalled();
+        expect(PrivyClient).not.toHaveBeenCalled();
+    });
+
+    test("activation and rechecks both honor the preview controls", async () => {
+        for (const body of [available, verify]) {
+            const env = process.env;
+            for (const flags of [
+                { VERCEL_ENV: "production" },
+                { VERCEL_GIT_COMMIT_REF: "dev" },
+                { VERCEL_GIT_PULL_REQUEST_ID: "1" },
+                { GAME_TEMPO_MAINNET: "off" },
+            ]) {
+                process.env = { ...env, ...flags };
+                expect((await call({ body })).status).toHaveBeenCalledWith(404);
+            }
+            process.env = { ...env, PRIVY_GAME_PREVIEW_LOGIN: "off" };
+            expect((await call({ body })).status).toHaveBeenCalledWith(403);
+            process.env = env;
+        }
+        expect(mockVerify).not.toHaveBeenCalled();
+    });
+
+    test("provisioning requires a verified primary wallet and consistent prior links", async () => {
+        for (const linked_accounts of [
+            [parent],
+            [binding],
+            [{ ...proof, verified_at: 0 }],
+            [proof, { ...embedded, delegated: true }],
+        ]) {
+            mockGetUser.mockResolvedValueOnce({ id, linked_accounts });
+            expect((await call({ body: verify })).status).toHaveBeenCalledWith(
+                403
+            );
+        }
+        for (const links of [
+            [{ ...binding, custom_user_id: "another" }],
+            [binding, binding],
+            [{ ...binding, verified_at: 0 }],
+        ]) {
+            mockGetUser.mockResolvedValueOnce({
+                id,
+                linked_accounts: [proof, ...links],
+            });
+            expect((await call({ body: verify })).status).toHaveBeenCalledWith(
+                409
+            );
+        }
+        for (const linked_accounts of [[proof], [proof, binding]]) {
+            mockGetUser.mockResolvedValueOnce({ id, linked_accounts });
+            expect((await call({ body: verify })).json).toHaveBeenCalledWith({
+                ...approved,
+                subject: id,
+                needs: "create",
+            });
+        }
+    });
+});
+
 describe("Oncyber session exchange", () => {
     const { privateKey, publicKey } = generateKeyPairSync("ec", {
         namedCurve: "prime256v1",
