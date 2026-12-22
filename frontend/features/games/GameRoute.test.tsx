@@ -1,7 +1,11 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { nodeEnv } from "@env";
 import GameRoute from "./GameRoute";
+
+let mockQuery = {};
+jest.mock("next/router", () => ({ useRouter: () => ({ query: mockQuery }) }));
 
 // The head's tags, where the test can read them.
 jest.mock("next/head", () => ({
@@ -12,8 +16,8 @@ jest.mock("next/head", () => ({
 }));
 jest.mock("./GamePage", () => ({
     __esModule: true,
-    default: ({ game, frame }: any) => (
-        <div data-game={game.id} data-frame={frame.src} />
+    default: ({ game, frame, liveMode }: any) => (
+        <div data-game={game.id} data-frame={frame.src} data-mode={liveMode} />
     ),
 }));
 jest.mock("./interface/GameDeviceGate", () => ({
@@ -29,6 +33,40 @@ jest.mock("./health/GameKillSwitchGate", () => ({
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const game: any = { id: "sky", title: "Sky Run", slug: "sky-run" };
 const frame: any = { src: "/game-builds/sky/index.html", release: null };
+
+test("switching a Luna draft to the Privy link mounts a clean published frame", async () => {
+    const before = nodeEnv.TEMPO_MAINNET;
+    nodeEnv.TEMPO_MAINNET = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const show = (query: object) => {
+        mockQuery = query;
+        act(() =>
+            root.render(
+                <GameRoute
+                    game={{ ...game, id: "luna-luna-1987" }}
+                    frame={frame}
+                    killSwitch={{ paused: false, releases: [] }}
+                    canonical="/games/luna-luna-1987"
+                />
+            )
+        );
+        return container.querySelector("[data-game]");
+    };
+    try {
+        expect(show({}).getAttribute("data-mode")).toBe("auto");
+        const draft = show({ live: "" });
+        expect(draft.getAttribute("data-mode")).toBe("live");
+        const clean = show({ live: "", privyTest: "1" });
+        expect(clean).not.toBe(draft);
+        expect(clean.getAttribute("data-mode")).toBe("published");
+        expect(show({ privyTest: "1" })).toBe(clean);
+    } finally {
+        act(() => root.unmount());
+        nodeEnv.TEMPO_MAINNET = before;
+        mockQuery = {};
+    }
+});
 
 async function render(props: object) {
     const container = document.createElement("div");

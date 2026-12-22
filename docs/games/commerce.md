@@ -148,6 +148,10 @@ Privy session or asks you to sign in with the same wallet. A conflicting
 session blocks checkout. Only the verified embedded wallet can pay.
 **Pay 2¢** spends real OUSD on Tempo mainnet and network fees may apply.
 
+This link skips the publisher's live drafts, even with `&live`. On a
+regular preview, loading a [live draft](live.md) disables checkout before
+the draft runs. Open the wallet test link to play the published release.
+
 The server checks the pinned admin address on every test request. The
 test link selects wallet sign-in before any JWT exchange, even if a key is
 configured. It never retries a failed JWT exchange with wallet sign-in.

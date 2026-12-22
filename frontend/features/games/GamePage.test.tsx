@@ -19,6 +19,8 @@ import {
 } from "@utils/lobbyDestinationBridge";
 import { readLobbyGroupCohort } from "@utils/lobbyGroupContext";
 import { nodeEnv } from "@env";
+import { UserContext } from "@components/context/UserContext";
+import GameLiveService from "@api/gameLive/_api";
 import GamePage from "./GamePage";
 import postcard from "./commerce/moments/preview.json";
 import { GAMES } from "./catalog";
@@ -141,7 +143,15 @@ jest.mock("@api/gameSaved/_api", () => ({
     __esModule: true,
     default: { savedRead: jest.fn(), savedWrite: jest.fn() },
 }));
-// Live editing: off without `?live`; its RPC client needs a bundler.
+// The preview uses a real checkout bridge on the jsdom host.
+jest.mock("./commerce/mainnet/terms", () => ({
+    ...jest.requireActual("./commerce/mainnet/terms"),
+    ORIGIN: globalThis.location.origin,
+}));
+jest.mock("./live/gameLive", () => ({
+    ...jest.requireActual("./live/gameLive"),
+    liveEditingAllowed: () => true,
+}));
 jest.mock("@api/gameLive/_api", () => ({
     __esModule: true,
     default: { pull: jest.fn(), push: jest.fn() },
@@ -1313,6 +1323,98 @@ test("a movement patch reaches a shared world before the next heartbeat", async 
     mockPatch!();
     expect(last("garden:peers").players).toEqual(mockPeers);
 });
+
+test.each(["published", "auto"] as const)(
+    "the publisher keeps the 2¢ offer after signing in until a draft runs (%s)",
+    async (liveMode) => {
+        const old = [nodeEnv.GAME_COMMERCE, nodeEnv.TEMPO_MAINNET];
+        nodeEnv.GAME_COMMERCE = nodeEnv.TEMPO_MAINNET = true;
+        const release = "7777777777777777";
+        const src = `/api/games/releases/${PARK}/${release}/index.html`;
+        const pull = GameLiveService.pull as jest.Mock;
+        let resolveDraft: (value: unknown) => void;
+        pull.mockReset().mockReturnValue(
+            new Promise((resolve) => {
+                resolveDraft = resolve;
+            })
+        );
+        host = document.createElement("div");
+        document.body.append(host);
+        root = createRoot(host);
+        const render = (signedIn: boolean) =>
+            act(async () =>
+                root.render(
+                    <UserContext.Provider
+                        value={
+                            {
+                                authenticated: signedIn,
+                                isSignedIn: signedIn,
+                                user: signedIn
+                                    ? { id: "publisher" }
+                                    : undefined,
+                            } as any
+                        }
+                    >
+                        <GamePage
+                            game={{
+                                ...GAMES.garden,
+                                id: PARK,
+                                registered: true,
+                            }}
+                            frame={{
+                                source: "hosted",
+                                src,
+                                release,
+                                hostFeatures: ["commerce"],
+                            }}
+                            liveMode={liveMode}
+                        />
+                    </UserContext.Provider>
+                )
+            );
+        const prices = () => last("oncyber:game:commerce-ready")?.prices;
+        try {
+            await render(false);
+            sent = [];
+            jest.spyOn(frameWindow(), "postMessage").mockImplementation(
+                ((message: any) => void sent.push(message)) as any
+            );
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            expect(prices()).toEqual({ lemonade: 2 });
+            await render(true);
+            expect(prices()).toEqual({ lemonade: 2 });
+            expect(host.querySelector("[data-live-tone]")).toBeNull();
+            if (liveMode === "published") {
+                expect(pull).not.toHaveBeenCalled();
+                return;
+            }
+            expect(pull).toHaveBeenCalledWith({
+                game: PARK,
+                after: 0,
+                auto: true,
+            });
+            await act(async () =>
+                resolveDraft({
+                    version: 6,
+                    at: Date.now(),
+                    url: "/draft/6",
+                })
+            );
+            expect(prices()).toBeNull();
+            expect(types().indexOf("oncyber:game:live-code")).toBeGreaterThan(
+                types().lastIndexOf("oncyber:game:commerce-ready")
+            );
+            await render(false);
+            expect(prices()).toBeNull();
+        } finally {
+            pull.mockReset();
+            [nodeEnv.GAME_COMMERCE, nodeEnv.TEMPO_MAINNET] = old;
+        }
+    }
+);
 
 test.each([
     ["dev", false, undefined, false, false],

@@ -124,7 +124,7 @@ import { createRemoteSavedStore } from "./saved/savedDataRemote";
 import { joinedParty, rememberGameParty } from "./room/gamePartyJoin";
 import { useGameHealth } from "./health/gameHealth";
 import { useGameAvatar } from "./interface/useGameAvatar";
-import { useGameLive } from "./live/useGameLive";
+import { useGameLive, type LiveMode } from "./live/useGameLive";
 import { useGameMedia } from "./media/useGameMedia";
 import {
     MovementHint,
@@ -174,8 +174,10 @@ function readPose(value: any): GamePose | null {
 export default function GamePage({
     game,
     frame: gameFrame,
+    liveMode = "auto",
 }: {
     game: GameEntry;
+    liveMode?: LiveMode;
     /** Where the frame loads from; the committed build when not given. */
     frame?: GameFrame;
 }) {
@@ -453,7 +455,8 @@ export default function GamePage({
         game: GAME,
         frame,
         fromGame,
-        signedIn: !isolated && !!accountId,
+        account: isolated ? null : accountId,
+        mode: liveMode,
     });
 
     // The game keeps its HUD clear of whatever this page floats over it.
