@@ -276,8 +276,8 @@ export function personalWallet(ctx: Context) {
             beginTransfer(quote, automatic);
             if (!automatic)
                 set({
+                    ...clearReview,
                     stage: "activity",
-                    quote: undefined,
                     record: readTransfer(owner),
                 });
             let payment: Payment;
@@ -524,8 +524,14 @@ export function personalWallet(ctx: Context) {
                         !same(owner, quote.owner)
                     )
                         return;
-                    set({ ...clearReview, stage: "amount" });
-                    await transfer(quote, signal);
+                    // Hold the review in place while acquiring the lock.
+                    // Never flash the amount editor en route to the receipt.
+                    try {
+                        await transfer(quote, signal);
+                    } finally {
+                        if (state.quote === quote)
+                            set({ ...clearReview, stage: "amount" });
+                    }
                 },
                 120000
             ),

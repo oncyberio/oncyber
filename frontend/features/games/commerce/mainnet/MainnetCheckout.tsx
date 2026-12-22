@@ -193,7 +193,9 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         visit.back();
     };
     const title = funding
-        ? "Add funds"
+        ? increase
+            ? "Balance updated"
+            : "Add funds"
         : checking
         ? "Check payment"
         : buyer
@@ -205,7 +207,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         ? "Luna Luna 1987"
         : funding
         ? increase
-            ? "Your balance has been updated."
+            ? "+" + amount(increase) + " received"
             : view.embedded
             ? "Receive OUSD on Tempo mainnet."
             : "Choose a network and token in Tempo."
@@ -220,7 +222,9 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         else el.showModal();
         return () => el.close();
     }, [providerOpen]);
-    const screen = walletHome ? "wallet" : title;
+    const activity = manage && stage === "activity" && record;
+    const confirmed = activity && record.status === "verified";
+    const screen = walletHome ? "wallet" : activity ? "activity" : title;
     useEffect(() => {
         heading.current?.focus({ preventScroll: true });
         ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
@@ -259,7 +263,13 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
               run: () => visit.confirm(autoPay && !grant),
           }
         : wallet.action;
-    const label = paid ? "Paid 2¢" : busy || action.label;
+    const label = paid
+        ? "Paid 2¢"
+        : activity && busy && record.status === "pending"
+        ? "Verifying transfer…"
+        : confirmed && busy
+        ? "Updating balance…"
+        : busy || action.label;
     const dismiss = () => {
         if (closing) return;
         visit.close();
@@ -320,15 +330,27 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     height="112"
                                 />
                             )}
-                            {stage === "activity" &&
-                                record?.status === "verified" &&
-                                manage && (
-                                    <span className="settled">
-                                        <Icon name="check" size={24} />
-                                    </span>
-                                )}
+                            {((activity && (confirmed || pending)) ||
+                                !!increase) && (
+                                <span
+                                    className="transfer-symbol"
+                                    data-progress={
+                                        (activity && !confirmed) || undefined
+                                    }
+                                >
+                                    <Icon
+                                        name={
+                                            confirmed || increase
+                                                ? "check"
+                                                : "arrow"
+                                        }
+                                        size={24}
+                                    />
+                                </span>
+                            )}
                             <h2
                                 ref={heading}
+                                aria-live={activity ? "polite" : undefined}
                                 tabIndex={-1}
                                 className={walletHome ? "balance" : undefined}
                             >
@@ -439,11 +461,9 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                 />
                             </div>
                         )}
-                        {funding && (increase || view.deposit) && (
+                        {funding && !increase && view.deposit && (
                             <p className="deposit-status" role="status">
-                                {increase
-                                    ? "+" + amount(increase) + " received"
-                                    : view.deposit === "received"
+                                {view.deposit === "received"
                                     ? "Tempo reported a deposit. Check your balance before adding more."
                                     : "Deposits can take a few minutes. Check your balance before adding more."}
                             </p>

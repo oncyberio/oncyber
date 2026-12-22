@@ -132,7 +132,7 @@ export const Sheet = styled.dialog`
     .hero .network:hover:enabled {
         color: var(--oc-ink);
     }
-    .settled {
+    .transfer-symbol {
         display: grid;
         place-items: center;
         width: 48px;
@@ -141,6 +141,16 @@ export const Sheet = styled.dialog`
         border-radius: 50%;
         color: var(--oc-panel);
         background: var(--oc-ink);
+    }
+    .transfer-symbol[data-progress] {
+        background: var(--oc-surface);
+        color: var(--oc-ink);
+    }
+    .transfer-hint {
+        display: grid;
+        place-items: center;
+        min-height: 32px;
+        text-align: center;
     }
     .hero img {
         width: clamp(84px, 15dvh, 136px);
@@ -552,36 +562,6 @@ export const Sheet = styled.dialog`
     @media (max-width: 350px), (max-height: 560px) {
         --gap: 16px;
         --pad: 12px;
-        .hero .balance {
-            font-size: clamp(32px, 10vw, 42px);
-            font-weight: ${base.font.weight.medium};
-            overflow-wrap: anywhere;
-            letter-spacing: -0.04em;
-        }
-        .balance span {
-            font-size: 0.52em;
-            font-weight: ${base.font.weight.regular};
-            letter-spacing: -0.02em;
-            color: var(--oc-secondary);
-        }
-        .hero .network {
-            justify-content: center;
-            min-height: 44px;
-            color: var(--oc-secondary);
-        }
-        .hero .network:hover:enabled {
-            color: var(--oc-ink);
-        }
-        .settled {
-            display: grid;
-            place-items: center;
-            width: 48px;
-            height: 48px;
-            margin-bottom: var(--pad);
-            border-radius: 50%;
-            color: var(--oc-panel);
-            background: var(--oc-ink);
-        }
         .hero img {
             display: none;
         }

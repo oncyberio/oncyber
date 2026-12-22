@@ -361,3 +361,53 @@ test("an expired review becomes a fresh estimate, even with the confirmation alr
         jest.useRealTimers();
     }
 });
+
+test("the receipt stays in place and only interrupted transfers show a recovery warning", () => {
+    const quote = {
+        owner: spending,
+        to: receiving,
+        units: 2500000n,
+        fee: 500n,
+        memo: "0x" + "55".repeat(32),
+        expires: Math.floor(Date.now() / 1000) + 60,
+    };
+    const record = {
+        quote,
+        status: "sending" as const,
+        started: Date.now(),
+        auto: false,
+    };
+    const wallet = {
+        owner: spending,
+        buying: false,
+        personal: { stage: "activity" as const, record },
+    };
+    const { render } = checkout({ ...wallet, busy: "Sending…" });
+    const hero = host.querySelector("h2");
+    expect(hero.textContent).toBe("Transfer in progress");
+    expect(host.textContent).not.toContain("may still settle");
+    expect(host.textContent).not.toContain("Open Tempo Wallet");
+    render({
+        ...wallet,
+        busy: "Sending…",
+        personal: {
+            ...wallet.personal,
+            record: { ...record, status: "pending" },
+        },
+    });
+    expect(button("Verifying transfer…")).toBeDefined();
+    render(wallet);
+    expect(host.querySelector("h2")).toBe(hero);
+    expect(host.textContent).toContain("may still settle");
+    expect(host.textContent).toContain("Open Tempo Wallet");
+    render({
+        ...wallet,
+        personal: {
+            ...wallet.personal,
+            record: { ...record, status: "verified" },
+        },
+    });
+    expect(host.querySelector("h2")).toBe(hero);
+    expect(hero.textContent).toBe("Sent to your wallet");
+    expect(host.textContent).not.toContain("may still settle");
+});

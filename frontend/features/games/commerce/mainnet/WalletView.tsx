@@ -86,13 +86,24 @@ export function walletView({
         const { status, payment, quote: q } = record;
         const complete = status === "verified";
         const check = status === "pending";
-        const acknowledge = !complete && deadlinePassed;
+        const interrupted = !complete && !view.busy;
         return main(
-            complete ? "Sent to your wallet" : "Check transfer",
+            complete
+                ? "Sent to your wallet"
+                : interrupted
+                ? "Check transfer"
+                : "Transfer in progress",
             amount(q.units) + " · Tempo mainnet",
             <>
                 {recipient(q.to)}
-                {!complete && (
+                {!complete && !interrupted && !payment && (
+                    <p className="transfer-hint">
+                        {embedded
+                            ? "Confirm in your game wallet"
+                            : "Confirm in Tempo"}
+                    </p>
+                )}
+                {interrupted && (
                     <p>
                         It may still settle. Check your activity before sending
                         again.
@@ -112,7 +123,7 @@ export function walletView({
                         </a>
                     </div>
                 )}
-                {!embedded && !complete && (
+                {!embedded && interrupted && (
                     <div className="links">
                         <a
                             target="_blank"
@@ -123,7 +134,7 @@ export function walletView({
                         </a>
                     </div>
                 )}
-                {acknowledge && (
+                {interrupted && deadlinePassed && (
                     <button
                         className="link"
                         disabled={locked}
