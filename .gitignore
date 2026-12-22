@@ -89,3 +89,7 @@ games/*/.oncyber/
 # game builds are made locally (pnpm games:publish, oncyber check); none is committed
 /frontend/public/game-builds/
 games/*/build.json
+
+# The web builder packs its SDK template and static release during dev/build.
+/frontend/.builder-*/
+/frontend/public/world-builder/

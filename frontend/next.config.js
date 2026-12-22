@@ -12,6 +12,7 @@ const {
     GAME_BUILDS_DIR,
     GAME_BUILDS_PATH,
     gameNetworkHeaders,
+    gameContentSecurityPolicy,
 } = require("./features/games/publish/networkPolicy");
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
 
@@ -400,6 +401,20 @@ const nextConfig = {
         headers.push({
             source: `${GAME_BUILDS_PATH}/:id/:path*`,
             headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+        });
+        // The builder tests its own static SDK shell in an opaque frame.
+        // It has no access to visitors, rooms or external model hosts.
+        headers.push({
+            source: "/world-builder/release/:path*",
+            headers: [
+                { key: "Access-Control-Allow-Origin", value: "*" },
+                {
+                    key: "Content-Security-Policy",
+                    value:
+                        gameContentSecurityPolicy([]) +
+                        "; frame-ancestors 'self'",
+                },
+            ],
         });
         // A game reaches its own files and the hosts it declared, nothing
         // else (features/games/publish/networkPolicy.js, docs/games/trust.md).

@@ -1,0 +1,35 @@
+name: World builder release
+# This shared template runs every browser-built world. Check a full exported
+# project when its rendering, plan, adapter or SDK starter changes.
+on:
+    pull_request:
+        paths:
+            - "frontend/features/world-builder/scene.ts"
+            - "frontend/features/world-builder/plan.ts"
+            - "frontend/scripts/world-builder/**"
+            - "games/cli/starter/experience/**"
+            - "games/cli/lib/starter.mjs"
+            - "games/cli/vite.mjs"
+            - "games/lantern-tag/src/motion.js"
+            - ".github/workflows/world-builder.yml"
+permissions:
+    contents: read
+concurrency:
+    group: world-builder-${{ github.ref }}
+    cancel-in-progress: true
+jobs:
+    check:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        env:
+            GAMES_CHECK_TIMEOUT_S: 600
+        steps:
+            - uses: actions/checkout@v4
+            - uses: pnpm/action-setup@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: pnpm
+            - run: pnpm install --frozen-lockfile
+            - run: npx --yes playwright@1.63.0 install --with-deps chromium
+            - run: pnpm -C frontend builder:check

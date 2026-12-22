@@ -257,6 +257,26 @@ test("no match shows an empty state and Enter does nothing", () => {
     expect(mockPush).not.toHaveBeenCalled();
 });
 
+test.each(["1", "0"])("world creation follows games preview %s", (flag) => {
+    const original = process.env.NEXT_PUBLIC_GAMES_PREVIEW;
+    try {
+        process.env.NEXT_PUBLIC_GAMES_PREVIEW = flag;
+        render();
+        openMenu();
+        const builder = options().find((el) => label(el) === "Build a world");
+        if (flag === "0") {
+            expect(builder).toBeUndefined();
+            return;
+        }
+        act(() => builder.click());
+        expect(mockPush).toHaveBeenCalledWith("/create/world");
+    } finally {
+        if (original === undefined)
+            delete process.env.NEXT_PUBLIC_GAMES_PREVIEW;
+        else process.env.NEXT_PUBLIC_GAMES_PREVIEW = original;
+    }
+});
+
 test("New gallery opens the template step", () => {
     mockRouter.query = { lobby: "1", q: "x" };
     render();

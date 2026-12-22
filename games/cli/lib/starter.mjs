@@ -102,16 +102,16 @@ const EXPERIENCE_DROP = new Set([
 ]);
 const EXPERIENCE_NOTES = {
     "src/world.js": [
-        "STARTER: the place. Everything a visitor sees is built in this file from",
-        "code, and the one model (public/models/sculpture.glb) is loaded in",
-        "src/game.js through the models kit. Change the place here: the ground,",
-        "the edges, the light, the sky. keepOnRoof() is where visitors may walk.",
+        "STARTER: the place. Change the scenery and light in createWorld().",
+        "preparePlace() loads public/models/sculpture.glb with the models kit",
+        "and updates the sun for everyone from the wall clock. Choose the",
+        "entrance with SPAWN and the walking boundaries with keepOnRoof().",
     ],
     "src/game.js": [
-        "STARTER: the experience the page runs: arrival, walking, everyone's",
-        "avatars, the sun (from the wall clock, so a party sees the same sky",
-        "without sending anything), leaving. There are no rounds: game.json says",
-        '"format": "world". The lifecycle: `npx oncyber docs contract`.',
+        "STARTER: the experience the page runs. Keep the shared lifecycle",
+        "for arrivals, avatars, movement, the camera and departure. The",
+        "place in src/world.js supplies scenery and boundaries. For the",
+        "contract see `npx oncyber docs contract`.",
     ],
     "src/ui.css": [
         "STARTER: the interface's look, drawn for the starter's rooftop at",

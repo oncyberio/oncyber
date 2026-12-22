@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import type Icon from "./components/Icon";
 import { FEED_CATEGORIES } from "./data";
 import { DiscoveryFilters } from "./types";
@@ -52,8 +53,10 @@ export function feedCommands(
     }));
 }
 
-/** Gaussian worlds and games stay out of the menu until they launch. */
-export function createCommands(gallery?: () => void): Command[] {
+export function createCommands(
+    go: (href: string) => void,
+    gallery?: () => void
+): Command[] {
     return [
         gallery && {
             id: "create-gallery",
@@ -63,6 +66,15 @@ export function createCommands(gallery?: () => void): Command[] {
             icon: "gallery" as const,
             keywords: "space exhibition template new",
             run: gallery,
+        },
+        gamesPreviewEnabled() && {
+            id: "create-world",
+            section: "Create",
+            label: "Build a world",
+            detail: "Design and play a 3D world in your browser",
+            icon: "globe" as const,
+            keywords: "new ai game builder sdk agent",
+            run: () => go("/create/world"),
         },
     ].filter(Boolean) as Command[];
 }

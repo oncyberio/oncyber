@@ -108,6 +108,9 @@ exports first, since earlier SDK builds may lack these helpers.
 
 ## Walking experiences
 
+-   To start in the browser, open `/create/world`. For an exported SDK
+    project, edit `public/plan.json` to keep the changes importable.
+    See `docs/games/builder.md`.
 -   For a shared world, set `"format": "world"` and describe what visitors
     share in `party.shared`. Send poses with `bridge.pose` and pass incoming
     peers to `kit.setPeers` even when visiting alone. Keep each remote

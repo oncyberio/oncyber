@@ -101,6 +101,7 @@ export default function DiscoveryHeader({
               ]
             : feedCommands(filters.category, update);
         const create = createCommands(
+            go,
             templates
                 ? undefined
                 : () =>

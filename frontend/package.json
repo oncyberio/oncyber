@@ -4,9 +4,11 @@
     "private": true,
     "packageManager": "pnpm@9.12.2",
     "scripts": {
-        "dev": "node -v && node scripts/fetch-licensed-fonts.mjs && next dev --port 13000",
+        "builder:prepare": "node scripts/world-builder/prepare.mjs",
+        "builder:check": "node scripts/world-builder/prepare.mjs --check",
+        "dev": "node -v && node scripts/fetch-licensed-fonts.mjs && node scripts/world-builder/prepare.mjs && next dev --port 13000",
         "dev:debug": "cross-env NODE_OPTIONS='--inspect' next dev",
-        "build": "node -v && npm -v && node scripts/fetch-licensed-fonts.mjs && next build && node scripts/posthog-sourcemaps.mjs",
+        "build": "node -v && npm -v && node scripts/fetch-licensed-fonts.mjs && node scripts/world-builder/prepare.mjs && next build && node scripts/posthog-sourcemaps.mjs",
         "check": "tsc --noEmit",
         "check:types": "node scripts/type-ratchet.mjs",
         "check:types:update": "node scripts/type-ratchet.mjs --update",
@@ -20,7 +22,7 @@
         "test:changed": "jest --changedSince=origin/main",
         "test:lobby-swc": "node scripts/check-lobby-swc.cjs",
         "test:lobby-feel": "jest --runInBand features/lobby/testing/feelSimulation.test.ts features/lobby/LobbyInputPrediction.test.ts features/lobby/LobbyNetwork.test.ts features/lobby/testing/feelPage.test.tsx",
-        "dev:https": "node scripts/fetch-licensed-fonts.mjs && next dev --port 13000 --experimental-https",
+        "dev:https": "node scripts/fetch-licensed-fonts.mjs && node scripts/world-builder/prepare.mjs && next dev --port 13000 --experimental-https",
         "find:unused": "knip --include files,dependencies"
     },
     "engines": {
@@ -35,6 +37,7 @@
         "@gltf-transform/functions": "4.0.0-alpha.8",
         "@mediapipe/tasks-vision": "1.3.0",
         "@metaplex/js": "^4.7.0",
+        "@noble/hashes": "1.8.0",
         "@pinata/sdk": "^1.1.23",
         "@pixiv/three-vrm": "3.5.5",
         "@solana/wallet-adapter-base": "^0.9.18",
@@ -129,7 +132,9 @@
         "knip": "^5.88.1",
         "raw-loader": "^4.0.2",
         "terser-webpack-plugin": "^5.3.14",
+        "three-sdk": "npm:three@0.180.0",
         "typescript": "5.7.3",
+        "vite": "6.4.6",
         "webpack": "^5.72.0",
         "worker-loader": "^3.0.8"
     }

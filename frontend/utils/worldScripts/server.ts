@@ -279,11 +279,16 @@ export interface AiUsage {
  * One ledger row per model call, and its cost on the day's total. The
  * request itself was counted before the call (`reserveAiRequest`).
  */
-export async function recordAiUsage(usage: AiUsage) {
+export async function recordAiUsage(
+    usage: AiUsage,
+    feature:
+        | typeof WORLD_SCRIPTS_FEATURE
+        | "world-builder" = WORLD_SCRIPTS_FEATURE
+) {
     const batch = db.batch();
     batch.set(db.collection("aiUsage").doc(), {
         ...usage,
-        feature: WORLD_SCRIPTS_FEATURE,
+        feature,
         createdAt: Date.now(),
     });
     batch.set(
@@ -315,14 +320,78 @@ export interface ScriptReply {
     usage: Omit<AiUsage, "userId" | "experienceId" | "ok">;
 }
 
+/** Both authoring tools use the same server-side provider and usage format. */
+export async function askForJson(
+    input: {
+        title: string;
+        brief: string;
+        context: string;
+        model: string;
+        maxTokens: number;
+        timeoutMs: number;
+    },
+    fetcher: typeof fetch = fetch,
+    env: Env = process.env
+) {
+    const model = input.model;
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), input.timeoutMs);
+    let body: any;
+    try {
+        const response = await fetcher(OPENROUTER_URL, {
+            method: "POST",
+            signal: stop.signal,
+            headers: {
+                Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+                "Content-Type": "application/json",
+                "X-Title": input.title,
+            },
+            body: JSON.stringify({
+                model,
+                temperature: 0.4,
+                max_tokens: input.maxTokens,
+                response_format: { type: "json_object" },
+                usage: { include: true },
+                messages: [
+                    { role: "system", content: input.brief },
+                    { role: "user", content: input.context },
+                ],
+            }),
+        });
+        body = await response.json().catch((): any => null);
+        if (!response.ok || !body?.choices?.length)
+            throw new Error(
+                `The model did not answer (${response.status}${
+                    body?.error?.message
+                        ? `: ${String(body.error.message).slice(0, 120)}`
+                        : ""
+                }).`
+            );
+    } catch (error) {
+        throw new Error(
+            stop.signal.aborted
+                ? "The model took too long."
+                : (error as Error).message
+        );
+    } finally {
+        clearTimeout(timer);
+    }
+    const usage = {
+        model: typeof body.model === "string" ? body.model.slice(0, 80) : model,
+        promptTokens: Number(body.usage?.prompt_tokens) || 0,
+        completionTokens: Number(body.usage?.completion_tokens) || 0,
+        costUsd: Number.isFinite(Number(body.usage?.cost))
+            ? Number(body.usage.cost)
+            : null,
+    };
+    return { content: String(body.choices[0].message?.content || ""), usage };
+}
+
 export async function askForScript(
     input: ScriptRequest,
     fetcher: typeof fetch = fetch,
     env: Env = process.env
 ): Promise<ScriptReply> {
-    const model = aiModel(env);
-    const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), 55_000);
     const hadScript = !!input.currentSource?.trim();
     const artworks = (input.artworks || [])
         .slice(0, 60)
@@ -356,58 +425,19 @@ export async function askForScript(
     ]
         .filter(Boolean)
         .join("\n\n");
-    let body: any;
-    try {
-        const response = await fetcher(OPENROUTER_URL, {
-            method: "POST",
-            signal: stop.signal,
-            headers: {
-                Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-                "Content-Type": "application/json",
-                "X-Title": "Oncyber world scripts",
-            },
-            body: JSON.stringify({
-                model,
-                temperature: 0.4,
-                max_tokens: 12000,
-                response_format: { type: "json_object" },
-                usage: { include: true },
-                messages: [
-                    { role: "system", content: WORLD_SCRIPT_BRIEF },
-                    { role: "user", content: context },
-                ],
-            }),
-        });
-        body = await response.json().catch((): any => null);
-        if (!response.ok || !body?.choices?.length)
-            throw new Error(
-                `The model did not answer (${response.status}${
-                    body?.error?.message
-                        ? `: ${String(body.error.message).slice(0, 120)}`
-                        : ""
-                }).`
-            );
-    } catch (error) {
-        throw new Error(
-            stop.signal.aborted
-                ? "The model took too long."
-                : (error as Error).message
-        );
-    } finally {
-        clearTimeout(timer);
-    }
-    const usage = {
-        model: typeof body.model === "string" ? body.model.slice(0, 80) : model,
-        promptTokens: Number(body.usage?.prompt_tokens) || 0,
-        completionTokens: Number(body.usage?.completion_tokens) || 0,
-        costUsd: Number.isFinite(Number(body.usage?.cost))
-            ? Number(body.usage.cost)
-            : null,
-    };
-    const answer = readWorldScriptAnswer(
-        String(body.choices[0].message?.content || ""),
-        hadScript
+    const { content, usage } = await askForJson(
+        {
+            title: "Oncyber world scripts",
+            brief: WORLD_SCRIPT_BRIEF,
+            context,
+            model: aiModel(env),
+            maxTokens: 12000,
+            timeoutMs: 55_000,
+        },
+        fetcher,
+        env
     );
+    const answer = readWorldScriptAnswer(content, hadScript);
     if (!answer) {
         const error: any = new Error("The model did not answer with a script.");
         error.usage = usage;

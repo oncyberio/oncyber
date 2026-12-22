@@ -66,10 +66,11 @@ Standalone builds offer a **View** button. Switch back to watch your avatar.
 | --------------- | -------------------------------------------------------------------- |
 | `BRIEF.md`      | What the place is. Rewrite it first; the check reads it.             |
 | `game.json`     | The manifest: name, listing, devices, input, party, assets, credits. |
-| `src/world.js`  | The place: everything a visitor sees, one function for each thing.   |
+| `src/world.js`  | The scenery, sun, spawn point and walking boundaries.                |
+| `src/figure.js` | The stand-in figure shown until an avatar loads.                     |
 | `src/ui.css`    | The interface's look. It is the starter's: draw your place's own.    |
 | `src/ui.js`     | The interface: the title card and the sign on the roof.              |
-| `src/game.js`   | The lifecycle: arrival, walking, avatars, the sun, leaving.          |
+| `src/game.js`   | Arrival, walking, camera, avatars and departure.                     |
 | `src/host.js`   | The browser host: the page bridge and every runtime helper.          |
 | `src/motion.js` | Fallback clips for hosts without the lobby's animations.             |
 | `src/sound.js`  | Every sound, synthesised.                                            |

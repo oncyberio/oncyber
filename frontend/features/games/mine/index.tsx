@@ -30,8 +30,8 @@ const ConnectModal = dynamic(() => import("@ui/components/ConnectWallet"), {
     ssr: false,
 });
 const nothing = () => {};
-/** How a game is made and published: the docs page. */
-const BUILD_HREF = "/docs/build-a-game";
+/** Start a new world directly on the site. */
+const BUILD_HREF = "/create/world";
 
 /**
  * /games/mine: the games the signed-in account has published, drafts
@@ -179,8 +179,8 @@ export function MyGamesGrid() {
                                 interactionsBlocked={false}
                                 creating={false}
                                 onCreate={build}
-                                createLabel="Build a game"
-                                createTitle="How to build and publish a game"
+                                createLabel="Build a world"
+                                createTitle="Create a world in the browser"
                                 featuredActionLabel="Play"
                                 browseLabel="My games"
                                 counterLabel="games"
@@ -251,7 +251,7 @@ export function MyGamesGrid() {
                                               onClick: () => setQuery(""),
                                           }
                                         : {
-                                              label: "Build a game",
+                                              label: "Build a world",
                                               icon: (
                                                   <Icon name="book" size={14} />
                                               ),

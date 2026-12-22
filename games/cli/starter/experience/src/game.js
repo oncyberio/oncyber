@@ -1,6 +1,5 @@
-// %NAME%: a hangout, not a game. Visitors arrive on a rooftop at sunset as
-// their Oncyber avatars, walk around a sculpture, and watch the golden
-// hour run down. There are no rounds and no results ("format": "world").
+// %NAME%: a shared walk. The place in world.js owns the scenery and
+// walking boundaries. The SDK host handles arrivals, visitors and travel.
 import * as THREE from "three";
 import { createModelLoader } from "@oncyber/kit-models";
 import {
@@ -31,7 +30,8 @@ import manifest from "../game.json";
 import { createMotion } from "./motion.js";
 import { createSound } from "./sound.js";
 import { createUi } from "./ui.js";
-import { createFigure, createWorld, keepOnRoof } from "./world.js";
+import { createFigure } from "./figure.js";
+import { SPAWN, preparePlace } from "./world.js";
 
 export const bridge = kept("bridge", () => ({
     link: null,
@@ -40,21 +40,10 @@ export const bridge = kept("bridge", () => ({
 }));
 
 const HEIGHT = 1.75;
-const SPAWN = { x: 0, z: 9 };
-const FACING = 0; // walking "up" heads to -z, toward the sculpture
+const FACING = 0; // walking "up" heads to -z
 const FADE_SECONDS = 0.4;
 const AVATAR_LAYER = 1;
-/** A golden hour, then a short dusk, then the sun comes round again. */
-const GOLDEN = 240;
-const DUSK = 60;
-const CYCLE = GOLDEN + DUSK;
 const round2 = (v) => Math.round(v * 100) / 100;
-
-/**
- * Where in the cycle everyone is, from the wall clock, so a party sees the
- * same sun without sending anything.
- */
-const cycleAt = (ms) => (ms / 1000) % CYCLE;
 
 export default function createGame(context) {
     const { graphics, services, signal } = context;
@@ -67,7 +56,6 @@ export default function createGame(context) {
         powerPreference: "high-performance",
     });
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0xe89a6a, 60, 170);
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 400);
     const size = { w: 0, h: 0 };
 
@@ -76,7 +64,6 @@ export default function createGame(context) {
         kit = null,
         sound = null,
         models = null,
-        sculpture = null,
         booted = false,
         trip = null,
         follow = createFollowCamera({
@@ -87,7 +74,7 @@ export default function createGame(context) {
     const player = new THREE.Group();
     const walker = createWalker(
         { ...SPAWN, rotation: FACING },
-        { scale: HEIGHT / 1.8, constrain: keepOnRoof }
+        { scale: HEIGHT / 1.8, constrain: (feet) => world?.constrain(feet) }
     );
     const jump = createJumpInput();
     const sendPose = createPoseSender((pose) => bridge.pose?.(pose));
@@ -99,7 +86,8 @@ export default function createGame(context) {
         clock: 0,
         epoch: Date.now(),
         firstPerson: false,
-        night: false,
+        seat: null,
+        interact: false,
     };
     const leaving = { active: false, t: 0, done: null, marked: false };
 
@@ -112,6 +100,7 @@ export default function createGame(context) {
                 services.call("travel", "lobby", null, signal).catch(() => {}),
             avatar: () => bridge.changeAvatar?.(),
             camera: switchCamera,
+            ride: () => (state.interact = true),
         },
     });
 
@@ -125,17 +114,6 @@ export default function createGame(context) {
         const count = trip ? Math.max(1, Math.min(8, trip.size)) : 1;
         return manifest.party.formats.filter((f) => f.sizes.includes(count));
     };
-
-    function golden() {
-        const t = cycleAt(state.epoch + state.clock * 1000);
-        const night = t >= GOLDEN;
-        return {
-            night,
-            left: night ? CYCLE - t : GOLDEN - t,
-            share: night ? 0 : 1 - t / GOLDEN,
-            set: night ? 1 : t / GOLDEN,
-        };
-    }
 
     function goArrival(view) {
         const arrived = arrival(view, {
@@ -175,6 +153,7 @@ export default function createGame(context) {
         if (
             !booted ||
             leaving.active ||
+            state.seat ||
             state.screen !== "arrival" ||
             kit.arrival.crouch > 0
         )
@@ -185,6 +164,13 @@ export default function createGame(context) {
     function placeCamera() {
         // The pose being drawn, as the avatar is: aimed at `walker.state`
         // (whole steps) the avatar shakes against the view at 120 Hz.
+        if (state.seat) {
+            const { x, y, z, yaw } = state.seat;
+            player.visible = false;
+            camera.position.set(x, y, z);
+            camera.rotation.set(follow.pitch, yaw, 0, "YXZ");
+            return;
+        }
         player.visible = !state.firstPerson;
         applyCameraPose(
             camera,
@@ -273,6 +259,7 @@ export default function createGame(context) {
         setScreen("arrival");
         document.body.classList.add("leaving");
         state.firstPerson = false;
+        state.seat = null;
         walker.place({ y: 0 });
         jump.clear();
         if (kit.arrival.phase !== "standing") kit.arrival.stage(null);
@@ -303,6 +290,7 @@ export default function createGame(context) {
             return render();
         }
         const { input, pressed, deltas } = context;
+        const now = state.epoch / 1000 + state.clock;
         const still = kit.arrival.crouch > 0 || state.inputPaused;
         const walking = state.screen === "arrival" && !still;
         if (state.screen === "title" && pressed.interact) goArrival(null);
@@ -325,6 +313,17 @@ export default function createGame(context) {
                     -input.lookX * GAMEPAD.lookYawRate * seconds,
                     input.lookY * GAMEPAD.lookPitchRate * seconds
                 );
+            // A place can offer a temporary moving seat. Its first-person
+            // view preserves the walking camera choice and the point of return.
+            state.seat = world.seat?.(
+                walker.state,
+                now,
+                pressed.interact || state.interact,
+                follow.yaw
+            );
+            state.interact = false;
+        }
+        if (walking && !state.seat) {
             if (pressed.camera) switchCamera();
             if (pressed.jump) jump.queue();
             strafe = input.right - input.left;
@@ -334,7 +333,7 @@ export default function createGame(context) {
         const moving = Math.abs(strafe) + Math.abs(forward) > 0.05;
         updateCamera(follow, seconds, moving);
         const from = { x: walker.state.x, z: walker.state.z };
-        const pose = walker.advance(seconds, {
+        const feet = walker.advance(state.seat ? 0 : seconds, {
             strafe,
             forward,
             yaw: follow.yaw,
@@ -346,16 +345,18 @@ export default function createGame(context) {
                 walker.state.x - from.x,
                 walker.state.z - from.z
             );
+        const pose = state.seat
+            ? {
+                  x: state.seat.x,
+                  y: state.seat.y - HEIGHT * 0.93,
+                  z: state.seat.z,
+                  rotation: state.seat.yaw,
+              }
+            : feet;
         placePlayer(pose);
-        kit.self.motion = avatarMotion(pose, walker.speed());
+        kit.self.motion = state.seat ? {} : avatarMotion(feet, walker.speed());
 
-        const sun = golden();
-        if (sun.night !== state.night) {
-            state.night = sun.night;
-            sound?.chime(!sun.night);
-        }
-        world.update(sun.set);
-        ui.golden(sun.left, sun.share, sun.night);
+        world.update(now, ui, sound);
 
         placeCamera();
         kit.update(seconds, camera);
@@ -380,14 +381,10 @@ export default function createGame(context) {
     async function prepare() {
         const progress = (value, label) =>
             context.loading.progress(value, label);
-        progress(0.1, "Climbing the stairs…");
-        world = createWorld();
-        scene.add(world.group);
+        progress(0.1, "Preparing the world…");
         models = createModelLoader(renderer);
-        const bytes = await services.asset("models/sculpture.glb", signal);
-        ({ scene: sculpture } = await models.parse(bytes));
-        scene.add(sculpture);
-        progress(0.4, "Watching the sun…");
+        world = await preparePlace({ scene, models, services, signal, ui });
+        progress(0.4, "Setting the scene…");
         figure = createFigure(HEIGHT);
         kit = createAvatarKit({
             services,
@@ -422,7 +419,7 @@ export default function createGame(context) {
         progress(1, "Ready");
         booted = true;
         figure.root.visible = kit.self.kind !== "vrm";
-        world.update(golden().set);
+        world.update(state.epoch / 1000, ui, sound);
         render();
     }
 
@@ -515,7 +512,6 @@ export default function createGame(context) {
         const middle = new THREE.Vector3(feet.x, HEIGHT * 0.5, feet.z).project(
             camera
         );
-        const sun = golden();
         return {
             booted,
             screen: state.screen,
@@ -545,10 +541,7 @@ export default function createGame(context) {
             options: options()
                 .map((f) => f.id)
                 .join(","),
-            golden: !sun.night,
-            goldenLeft: Math.ceil(sun.left),
-            // The model loaded and is in the scene, not only the world.
-            sculpture: sculpture?.parent === scene,
+            ...world?.inspect(),
             leaving: leaving.active,
             ...facts,
             avatarSelf:

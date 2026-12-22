@@ -44,6 +44,7 @@ import { connectAvatar } from "@oncyber/game-runtime/avatar";
 import { connectMotion } from "@oncyber/game-runtime/motion";
 import { answerInspect } from "@oncyber/avatar-kit/page";
 import manifest from "../game.json";
+import { SPAWN } from "./world.js";
 import scenario from "../scenario.json";
 import createGame, { bridge } from "./game.js";
 // The interface's typeface, from the kit's shelf. The interface itself is
@@ -423,12 +424,12 @@ async function start() {
         session.enter({
             avatar: {
                 id: identity.id,
-                position: [0, 0, 9],
+                position: [SPAWN.x, 0, SPAWN.z],
                 rotation: [0, 1, 0, 0],
             },
             camera: {
-                position: [0, 2, 14],
-                target: [0, 1.05, 9],
+                position: [SPAWN.x, 2, SPAWN.z + 5],
+                target: [SPAWN.x, 1.05, SPAWN.z],
                 fov: visit.arrival.view?.fov ?? 58,
                 mode: "third-person",
             },

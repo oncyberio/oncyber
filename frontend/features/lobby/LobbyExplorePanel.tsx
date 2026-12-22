@@ -216,7 +216,7 @@ export default function LobbyExplorePanel({
                 setFiltersOpen(true);
             },
         },
-        ...createCommands(() => go("/?create=gallery")),
+        ...createCommands(go, () => go("/?create=gallery")),
         ...([
             {
                 id: "go-search",

@@ -5,7 +5,6 @@
 //
 //   npx oncyber look src/world.js createWorld --span 30
 import * as THREE from "three";
-import { createJumpTurn } from "@oncyber/avatar-kit";
 
 /** Half the roof's side, in metres. The parapet stands on this line. */
 export const ROOF = 11;
@@ -249,35 +248,41 @@ export function keepOnRoof(state) {
     return state;
 }
 
-/** A visitor with no avatar: a simple pale figure with a wide hat. */
-export function createFigure(height) {
-    const root = new THREE.Group();
-    const cloth = new THREE.MeshLambertMaterial({ color: 0xf2d6b8 });
-    const hat = new THREE.MeshLambertMaterial({ color: 0xc0583e });
-    const body = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.3, height * 0.75, 10),
-        cloth
-    );
-    body.position.y = height * 0.375;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), cloth);
-    head.position.y = height * 0.86;
-    const brim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.32, 0.04, 14),
-        hat
-    );
-    brim.position.y = height * 0.95;
-    root.add(body, head, brim);
-    const turn = createJumpTurn(height);
+// The place is the replaceable part of the experience. A different
+// setting can keep the same camera, walking, avatars and page bridge.
+export const SPAWN = { x: 0, z: 9 };
+
+export async function preparePlace({ scene, models, services, signal }) {
+    scene.fog = new THREE.Fog(0xe89a6a, 60, 170);
+    const bytes = await services.asset("models/sculpture.glb", signal);
+    const { scene: sculpture } = await models.parse(bytes);
+    const rooftop = createWorld();
+    scene.add(rooftop.group, sculpture);
+
+    // Four minutes of golden hour and a short dusk, from the same clock
+    // for everyone. No round or shared simulation is needed.
+    const golden = 240;
+    const cycle = golden + 60;
+    let night = false;
+    let left = golden;
     return {
-        root,
-        update(amount, motion, seconds) {
-            turn(root, motion, seconds);
-            root.scale.y = 1 - 0.35 * amount;
+        constrain: keepOnRoof,
+        update(seconds, ui, sound) {
+            const t = seconds % cycle;
+            const isNight = t >= golden;
+            if (night !== isNight) {
+                night = isNight;
+                sound?.chime(!night);
+            }
+            left = night ? cycle - t : golden - t;
+            rooftop.update(night ? 1 : t / golden);
+            ui.golden(left, night ? 0 : 1 - t / golden, night);
         },
-        dispose() {
-            root.traverse((o) => o.isMesh && o.geometry.dispose());
-            cloth.dispose();
-            hat.dispose();
-        },
+        inspect: () => ({
+            golden: !night,
+            goldenLeft: Math.ceil(left),
+            sculpture: sculpture.parent === scene,
+        }),
+        dispose: rooftop.dispose,
     };
 }

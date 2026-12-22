@@ -248,6 +248,7 @@ test("--experience writes a place: format world, one shared party, no rounds", (
         "index.html",
         "src/game.js",
         "src/host.js",
+        "src/figure.js",
         "src/world.js",
         "src/motion.js",
         "public/models/sculpture.glb",
@@ -292,6 +293,10 @@ test("--experience writes a place: format world, one shared party, no rounds", (
     assert.match(
         readFileSync(at("src/world.js"), "utf8"),
         /^\/\/ STARTER: the place/
+    );
+    assert.match(
+        readFileSync(at("src/world.js"), "utf8"),
+        /export async function preparePlace\(/
     );
     assert.match(readFileSync(at("README.md"), "utf8"), /--experience/);
     assert.match(
