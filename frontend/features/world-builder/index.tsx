@@ -16,6 +16,7 @@ import Viewport, { type Capture, type View } from "./Viewport";
 import { Editor } from "./styles";
 import { Glyph } from "./Glyph";
 import Inspector from "./ObjectInspector";
+import CreditsDialog, { creditAmount } from "./CreditsDialog";
 import ProjectDialogs, { type Modal } from "./ProjectDialogs";
 
 const Connect = dynamic(() => import("@ui/components/ConnectWallet"), {
@@ -60,6 +61,9 @@ function Workspace({
     const b = useBuilder(account, guest);
     const { project, plan, active, busy } = b;
     const allowance = b.access.budget;
+    const credits = b.access.credits;
+    // Keep the reviewed balance and terms stable while the checkout is open.
+    const [checkout, setCheckout] = useState<typeof credits>(undefined);
     const [tab, setTab] = useState<Panel>("Build");
     const [selected, select] = useState("");
     const [view, setView] = useState<View>("orbit");
@@ -264,7 +268,9 @@ function Workspace({
                 </div>
             </header>
             <main className={mobileHidden ? "expanded" : ""}>
-                <aside>
+                <aside
+                    className={credits && tab === "Build" ? "hasCredits" : ""}
+                >
                     <nav aria-label="Editor">
                         {tabs.map((t) => (
                             <button
@@ -327,6 +333,8 @@ function Workspace({
                                     <p>
                                         {b.access.allowed
                                             ? "Describe a change to your world. I’ll check the layout and walking routes before saving."
+                                            : credits?.checkout
+                                            ? "Add AI credits to describe a change. Quick edits and manual tools are free."
                                             : "Try a quick edit, or select an object in the scene to move, rotate or recolor it."}
                                     </p>
                                     {!edits.length && !active && (
@@ -544,6 +552,43 @@ function Workspace({
                             </div>
                         </form>
                     )}
+                    {tab === "Build" && credits && (
+                        <button
+                            className="tool creditBar"
+                            disabled={disabled}
+                            onClick={() => setCheckout(credits)}
+                            aria-label={
+                                credits.pending
+                                    ? "Check AI payment"
+                                    : "Manage AI credits"
+                            }
+                        >
+                            <span className="cluster">
+                                <Icon name="wallet" size={15} />
+                                AI credits
+                                <strong>
+                                    {active
+                                        ? "Updating…"
+                                        : creditAmount(credits.balanceMicros)}
+                                </strong>
+                            </span>
+                            <span className="cluster">
+                                {credits.pending
+                                    ? "Check payment"
+                                    : credits.checkout
+                                    ? "Add credits"
+                                    : "Details"}
+                                <Icon
+                                    name={
+                                        credits.pending || !credits.checkout
+                                            ? "arrow"
+                                            : "plus"
+                                    }
+                                    size={14}
+                                />
+                            </span>
+                        </button>
+                    )}
                     {tab === "Build" && allowance && (
                         <small
                             className="row aiBudget"
@@ -712,6 +757,14 @@ function Workspace({
                 problem={problem}
                 signInButton={signInButton}
             />
+            {checkout && (
+                <CreditsDialog
+                    account={account}
+                    credits={checkout}
+                    refresh={b.refreshAccess}
+                    close={() => setCheckout(undefined)}
+                />
+            )}
             {signIn && (
                 <Connect
                     open

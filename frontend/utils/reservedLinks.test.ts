@@ -56,3 +56,22 @@ describe("page redirects", () => {
             });
     });
 });
+
+it.each(["production", "preview"])(
+    "reserves the public Tempo metadata path in %s",
+    async (deployment) => {
+        const previous = process.env;
+        try {
+            process.env = { ...previous, VERCEL_ENV: deployment };
+            const rewrites = await require("../next.config.js").rewrites();
+            const routes = rewrites.afterFiles ?? rewrites;
+            expect(isReservedLink("tempo-client.json")).toBe(true);
+            expect(routes).toContainEqual({
+                source: "/tempo-client.json",
+                destination: "/api/tempo-client",
+            });
+        } finally {
+            process.env = previous;
+        }
+    }
+);

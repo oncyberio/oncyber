@@ -19,6 +19,7 @@ import {
     removeProject,
     saveProject,
 } from "./project";
+import { balances } from "./creditLedger";
 import { runJob } from "./worker";
 
 jest.mock("@utils/firebaseAdmin", () =>
@@ -56,6 +57,10 @@ async function queue() {
 beforeEach(() => {
     jest.resetAllMocks();
     memoryDocs.clear();
+    memoryDocs.set(balances(owner).path, {
+        balanceMicros: 1000000,
+        heldMicros: 0,
+    });
     jest.mocked(checkAiAccess).mockResolvedValue({
         allowed: true,
         earlyAccess: true,
@@ -165,7 +170,10 @@ test("refuses an unlisted account and rechecks permission and quota at execution
         reason: "Closed",
     });
     await expect(
-        api.enqueue.call({ userId: owner }, { id, base: 1, request: "New" })
+        api.enqueue.call(
+            { userId: owner },
+            { expectedAccount: owner, id, base: 1, request: "New" }
+        )
     ).rejects.toThrow(/Closed/);
     const ticket = await queue();
     await runJob(ticket);
@@ -220,4 +228,98 @@ test("the scheduler fails closed when no secret is configured or supplied", asyn
         if (old === undefined) delete process.env.CRON_SECRET;
         else process.env.CRON_SECRET = old;
     }
+});
+
+const credit = () => memoryDocs.get(balances(owner).path);
+const fund = (n: number) =>
+    memoryDocs.set(balances(owner).path, { balanceMicros: n, heldMicros: 0 });
+
+test("even a privileged account needs funding to queue an AI build, with free manual revisions", async () => {
+    memoryDocs.delete(balances(owner).path);
+    await save(0);
+    const status = await api.access.call(
+        { userId: owner },
+        { expectedAccount: owner }
+    );
+    expect(status.allowed).toBe(false);
+    expect(status.credits.balanceMicros).toBe(0);
+    await expect(
+        api.enqueue.call(
+            { userId: owner },
+            { expectedAccount: owner, id, base: 1, request: "Make a park" }
+        )
+    ).rejects.toThrow(/credits/);
+    fund(19999);
+    await expect(enqueue(owner, id, 1, "Change it")).rejects.toThrow(/credits/);
+    expect((await save(1)).revision).toBe(2);
+    expect(credit().balanceMicros).toBe(19999);
+    expect(askForJson).not.toHaveBeenCalled();
+});
+
+test("only a delivered edit spends reserved credit, even after repair or duplicate dispatch", async () => {
+    fund(20000);
+    const ticket = await queue();
+    expect(credit()).toEqual({ balanceMicros: 0, heldMicros: 20000 });
+    await saveProject(owner, { id: "another", base: 0, plan, note: "manual" });
+    await expect(enqueue(owner, "another", 1, "Also build")).rejects.toThrow(
+        /credits/
+    );
+    const repair = answer('{"edits":[{"op":"run"}]}');
+    const success = answer('{"edits":[{"op":"set","time":"night"}]}');
+    repair.usage.costUsd = 0.012;
+    success.usage.costUsd = 0.0025;
+    jest.mocked(askForJson)
+        .mockResolvedValueOnce(repair)
+        .mockResolvedValueOnce(success);
+    await runJob(ticket);
+    await runJob(ticket);
+    expect(askForJson).toHaveBeenCalledTimes(2);
+    expect((await read()).revision).toBe(2);
+    expect(credit()).toEqual({ balanceMicros: 17500, heldMicros: 0 });
+    expect(
+        memoryDocs.get("worldBuilderCreditUsage/" + ticket.jobId)
+    ).toMatchObject({
+        owner,
+        charged: 2500,
+        reserved: 20000,
+        invoice: { basis: "reported" },
+    });
+});
+
+test("a late success cannot charge after cancellation and a failed request releases the reservation", async () => {
+    fund(20000);
+    const ticket = await queue();
+    const lease = await claim(ticket);
+    await cancel(owner, id, ticket.jobId);
+    await finish(lease, {
+        plan: starter("garden"),
+        invoice: {
+            basis: "reported",
+            model: "test",
+            provider: "openrouter",
+            chargeMicros: 20000,
+        },
+    });
+    expect(credit()).toEqual({ balanceMicros: 20000, heldMicros: 0 });
+    const next = await enqueue(owner, id, 1, "try again");
+    jest.mocked(askForJson).mockRejectedValue(new Error("failure"));
+    await runJob({ ...ticket, jobId: next.job.id });
+    expect(credit()).toEqual({ balanceMicros: 20000, heldMicros: 0 });
+    expect((await read()).revision).toBe(1);
+});
+
+test("a high provider charge cannot overdraw the quoted edit price", async () => {
+    fund(50000);
+    const ticket = await queue();
+    const lease = await claim(ticket);
+    await finish(lease, {
+        plan: starter("village"),
+        invoice: {
+            basis: "reported",
+            model: "test",
+            provider: "openrouter",
+            chargeMicros: 120000,
+        },
+    });
+    expect(credit()).toEqual({ balanceMicros: 30000, heldMicros: 0 });
 });

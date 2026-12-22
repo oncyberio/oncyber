@@ -57,6 +57,7 @@ export function useBuilder(
         allowed: false,
         earlyAccess: false,
     });
+    const [accessRevision, refresh] = useState(0);
     const [error, report] = useState("");
     const [busy, setBusy] = useState(true);
     const [memoryOnly, setMemoryOnly] = useState(false);
@@ -122,15 +123,15 @@ export function useBuilder(
             disposed = true;
         };
     }, [account]);
-    // A finished, cancelled or failed job may have spent credits, including
-    // a repair. Read the server's accounting once per result, never per poll.
+    // Every completed job settles its credit hold. Read the server's
+    // accounting once per result or checkout, never per poll.
     useEffect(() => {
         if (!account || active) return;
         let disposed = false;
         let timer: ReturnType<typeof setTimeout>;
         async function refresh() {
             try {
-                const next = await api.access({});
+                const next = await api.access({ expectedAccount: account });
                 if (disposed) return;
                 setAccess(next);
                 if (next.budget) {
@@ -155,7 +156,7 @@ export function useBuilder(
             disposed = true;
             clearTimeout(timer);
         };
-    }, [account, active]);
+    }, [account, active, accessRevision]);
     useEffect(() => {
         if (!active) return;
         const { id } = project;
@@ -281,6 +282,7 @@ export function useBuilder(
                 );
             accept(
                 await api.enqueue({
+                    expectedAccount: account,
                     id: current.id,
                     base: current.revision,
                     request: context + request,
@@ -297,6 +299,10 @@ export function useBuilder(
         busy,
         active,
         access,
+        refreshAccess: () => {
+            report("");
+            refresh((n) => n + 1);
+        },
         run,
         submit,
         hasGuest,

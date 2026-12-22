@@ -14,7 +14,7 @@ scripts keep their existing editing flow.
    side to move and the right to look. **Orbit** returns to editing.
 2. Try “Make it night and add three lamps on the left”, “Line the path with lamps” or “Paint the booths blue and gold”. The browser
    recognizes complete quick edits without a model call. A signed-in
-   creator with early access can ask for a more complex change like
+   creator with early access and prepaid AI credits can ask for a more complex change like
    “Give the booths a blue and gold color scheme and put a garden beside
    the wheel”. The prompt and plan go to the configured model provider.
 3. **History** restores a prior version as a new revision. The last 12
@@ -29,6 +29,37 @@ scripts keep their existing editing flow.
    with the link can visit. Republishing updates the same game. Deleting
    a private project does not take down a publication. Use **My games**
    to manage those releases.
+
+## Buying builder credits
+
+Every creator, including an admin, needs at least $0.02 in available
+credits for an AI edit on either provider. Manual changes and recognized
+quick edits stay free. The daily usage limits still apply after purchase.
+
+1. Sign in, open **Build** and choose **Add credits**. Select 1, 5, 10 or
+   25 OUSD and connect Tempo. If the wallet needs OUSD, **Add OUSD to
+   wallet** opens a separate funding step.
+2. Review the payer, merchant, price and credits. Oncyber includes its
+   5% fee in the price. For 10 OUSD, Oncyber receives one transfer,
+   records a 0.50 OUSD fee and issues $9.50 of builder credits to the
+   signed-in account. Approve the one-time payment in Tempo. The builder
+   requests no continuing spending authority.
+3. Keep the order ID. If the popup closes or confirmation stalls, use
+   **Check receipt**. Clear the hash to search by payment memo, or paste
+   the transaction hash from Tempo for an older transfer. Avoid paying
+   twice. Close an order only if you never sent payment. **Past orders**
+   lists the five most recently closed unpaid orders. Earlier orders
+   remain recoverable through the authenticated `confirm` procedure
+   with the original order ID and transaction hash.
+
+The server reserves $0.02 per queued AI edit. It charges once, in the same
+transaction that saves the revision, then releases the unused amount.
+The price is the successful attempt's reported cost, rounded up to a
+millionth of a dollar and capped at $0.02. If Gray omits the price, we use
+the model's catalog rates and reported token counts. Oncyber covers
+unpriced work, unsuccessful attempts and costs above the cap. Failed or
+cancelled jobs return the full hold. The daily reset leaves purchased
+credits intact.
 
 ## How the builder limits model work
 
@@ -67,7 +98,9 @@ in it.
     frontend root, include repository files outside that directory in builds.
 -   Set up the ordinary Oncyber sign-in and Firestore Admin credentials.
     Deny all client access to `worldBuilderProjects`, `worldBuilderOwners`,
-    `aiUsage`, `aiUsageDaily` and the AI early access list. Firestore rules
+    `worldBuilderCredits`, `worldBuilderCreditOrders`,
+    `worldBuilderCreditPayments`, `worldBuilderCreditUsage`, `aiUsage`,
+    `aiUsageDaily` and `worldScriptsAccess`. Firestore rules
     are additive. Check for permissive wildcards. See the local emulator
     rules. A project holds its most recent snapshots and pending job.
     Each account has a private index of up to 20 projects.
@@ -91,6 +124,46 @@ in it.
     The reusable SDK template gets the full SDK check in CI. On each web
     publish we check the exact plan, file hashes and arrival. For a new
     custom game or modified source run the full SDK check separately.
+
+## Accepting payments on Tempo
+
+Sales start disabled. Configure the deployment in this order.
+
+1. Set up sign-in, private Firestore collections, queue recovery, the
+   allowlist and a funded inference provider. When Gray is selected the
+   server checks the key balance and reserve before opening each order.
+2. Set `WORLD_BUILDER_TEMPO_ORIGIN` at build time and runtime to the exact
+   public HTTPS origin without a path or trailing slash. The prepare script
+   installs the same isolated, locked Tempo toolkit as `dev-commerce`.
+   Verify that `/tempo-client.json` on this origin serves its client
+   registration with the root callback. Only the origin goes into the
+   client build.
+3. Set `WORLD_BUILDER_TEMPO_RECIPIENT` on the server to an Oncyber-controlled
+   treasury wallet verified to receive OUSD on Tempo mainnet (chain 4217).
+   Use a dedicated merchant address. Never supply a private key or use a
+   provider deposit address here. Confirm the exact address and token in
+   the wallet before opening sales with `WORLD_BUILDER_TEMPO_ENABLED=1`.
+   Set it to `0` to pause new orders. Existing payments can still settle
+   against their original merchant and quote.
+4. The server checks the finalized OUSD transfer, sender, recipient,
+   amount, order memo and block through `https://rpc.tempo.xyz`. Firestore
+   records the transaction hash once in `worldBuilderCreditPayments` and
+   updates the balance atomically. Each record includes `grossMicros`,
+   `feeMicros` and `creditMicros`. One OUSD buys one dollar of service
+   before the fee. `worldBuilderCreditUsage` records each closed job's
+   actual debit, including zero on cancellation.
+5. Run `pnpm -C frontend builder:credits` with a read-only Firebase
+   credential to reconcile collected funds, fees, credits issued, spending
+   and outstanding balances including holds. The report checks both sums
+   against a single Firestore snapshot. Compare outstanding credits with
+   the provider funds available to serve them and reconcile actual
+   provider charges separately. Keep enough working capital in the shared
+   account for retries and unpriced work.
+
+These are Oncyber service credits. The treasury receives the full payment
+and keeps the 5% fee. Fund the shared provider account separately using
+the provider's supported payment method. Checkout never forwards OUSD
+to Gray or opens provider accounts for individual creators.
 
 ## Prepaid Gray inference
 
@@ -145,6 +218,9 @@ its balance. Keep a provider-side spend limit as an independent safeguard.
 Run `pnpm -C frontend exec jest --runInBand world-builder worldBuilder worldScripts`,
 `pnpm -C frontend check:tokens`, `pnpm -C frontend check:types` and
 `pnpm -C frontend builder:check` with Chromium available. In an emulator,
+use simulated receipts and provider responses. Check zero balance denial,
+simultaneous claims, a duplicate dispatch and a cancellation. Reconcile
+with `pnpm -C frontend builder:credits`. On a funded test account,
 request a build, close the tab, dispatch the worker, then reopen and verify
 one saved revision. Repeat with cancellation, revoked access and a second
 account. A second tab editing an older revision must reload before saving.

@@ -15,10 +15,11 @@ import {
 } from "@features/world-builder/plan";
 import {
     builderProvider,
-    checkBuilderAccess,
+    providerAccess,
     reserveGray,
     settleGray,
 } from "./budget";
+import { invoiceFor } from "./pricing";
 import { grayLimits } from "./gray";
 import { claim, finish, type Ticket } from "./project";
 import type { Outcome } from "./job";
@@ -57,7 +58,7 @@ async function generate(
     const plan = validatePlan(history[0].plan);
     // Recheck permission on each lease. Revoked access, expired leases and
     // retries cannot evade the shared, transactionally reserved daily budget.
-    const access = await checkBuilderAccess(owner);
+    const access = await providerAccess(owner);
     if (!access.allowed) return { reason: access.reason };
     const provider = builderProvider();
     const gray = provider === "gray" ? grayLimits() : undefined;
@@ -115,7 +116,15 @@ async function generate(
                 };
             const next = applyEdits(plan, edits);
             ok = true;
-            return { plan: next };
+            return {
+                plan: next,
+                invoice: await invoiceFor(provider, {
+                    userId: owner,
+                    experienceId: id,
+                    ...usage,
+                    ok,
+                }),
+            };
         } catch (error) {
             return {
                 reason: (error as Error).message.slice(0, 300),

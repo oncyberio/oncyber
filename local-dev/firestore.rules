@@ -8,6 +8,8 @@ service cloud.firestore {
       function publicDemoData() {
         return !(collection in [
           "worldBuilderProjects", "worldBuilderOwners",
+          "worldBuilderCredits", "worldBuilderCreditOrders",
+          "worldBuilderCreditPayments", "worldBuilderCreditUsage",
           "worldScriptsAccess", "aiUsage", "aiUsageDaily"
         ]);
       }

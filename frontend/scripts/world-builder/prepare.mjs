@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import {
     cpSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -12,7 +13,9 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 import { build } from "vite";
+import tempo from "../../features/games/commerce/mainnet/builderOrigin.js";
 import { createStarter } from "../../../games/cli/lib/starter.mjs";
 import { describeRelease } from "../../../games/cli/lib/publish.mjs";
 import { oncyberGame } from "../../../games/cli/vite.mjs";
@@ -119,7 +122,43 @@ function template(target) {
     };
 }
 
+// Reuse dev-commerce's isolated, locked toolkit. The site uses viem 1,
+// while the Tempo popup uses viem 2. Don't pass app credentials to npm.
+function prepareCheckout() {
+    const local = join(app, ".env.local");
+    const origin =
+        process.env.WORLD_BUILDER_TEMPO_ORIGIN ??
+        (existsSync(local) &&
+            parseEnv(readFileSync(local, "utf8")).WORLD_BUILDER_TEMPO_ORIGIN);
+    if (!tempo.builderOrigin(origin)) return;
+    const kit = join(app, "features/games/commerce/mainnet/sdk");
+    execFileSync(
+        "npm",
+        [
+            "ci",
+            "--prefix",
+            kit,
+            "--omit=dev",
+            "--legacy-peer-deps",
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
+        ],
+        {
+            cwd: kit,
+            stdio: "inherit",
+            env: {
+                PATH: process.env.PATH,
+                HOME: process.env.HOME,
+                npm_config_cache: process.env.npm_config_cache,
+                CI: "1",
+            },
+        }
+    );
+}
+
 async function prepare() {
+    prepareCheckout();
     const out = join(app, "public/world-builder");
     const scratch = mkdtempSync(join(app, ".builder-"));
     const project = join(scratch, id);

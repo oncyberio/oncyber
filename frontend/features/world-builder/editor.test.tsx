@@ -127,6 +127,36 @@ test("first cloud edit retains the starting layout for undo and uses no model ca
     ]);
     expect(api.enqueue).not.toHaveBeenCalled();
 });
+test("access and paid edits use the account shown in the current workspace", async () => {
+    await render("first-account");
+    expect(api.access).toHaveBeenCalledWith({
+        expectedAccount: "first-account",
+    });
+    await render("second-account");
+    expect(api.access).toHaveBeenLastCalledWith({
+        expectedAccount: "second-account",
+    });
+    const field = parent.querySelector("textarea");
+    const request =
+        "Design a floating city with seven interconnected districts";
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype,
+            "value"
+        ).set.call(field, request);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    jest.mocked(api.enqueue).mockRejectedValue(new Error("Account changed."));
+    await act(async () => button("Send request").click());
+    expect(api.enqueue).toHaveBeenCalledWith({
+        expectedAccount: "second-account",
+        id: "old",
+        base: 1,
+        request,
+    });
+    expect(field.value).toBe(request);
+    expect(api.run).not.toHaveBeenCalled();
+});
 test("input entered while saving survives the previous request completing", async () => {
     await render("owner");
     const field = parent.querySelector("textarea");
@@ -233,5 +263,42 @@ test("an open builder sees its allowance renew at midnight UTC", async () => {
         expect(meter()).toContain("$0.10 of $0.10");
     } finally {
         jest.useRealTimers();
+    }
+});
+
+test("signed-in creators see their credits separately from the daily limit and refresh after closing checkout", async () => {
+    const dialog = window.HTMLDialogElement.prototype;
+    const show = dialog.showModal;
+    const close = dialog.close;
+    dialog.showModal = jest.fn();
+    dialog.close = jest.fn();
+    try {
+        jest.mocked(api.access)
+            .mockResolvedValueOnce({
+                ...allowance(0.1),
+                allowed: false,
+                credits: { balanceMicros: 0, heldMicros: 20000 },
+            })
+            .mockResolvedValueOnce({
+                ...allowance(0.1),
+                credits: { balanceMicros: 950000, heldMicros: 0 },
+            });
+        await render("owner");
+        expect(button("Manage AI credits").textContent).toContain("$0.00");
+        expect(meter()).toContain("$0.10 of $0.10");
+        await act(async () => button("Manage AI credits").click());
+        expect(parent.querySelector("dialog").textContent).toContain(
+            "$0.02 reserved"
+        );
+        expect(parent.querySelector("dialog").textContent).toContain(
+            "New credit purchases are paused."
+        );
+        await act(async () => button("Close credits").click());
+        expect(button("Manage AI credits").textContent).toContain("$0.95");
+        await render();
+        expect(button("Manage AI credits")).toBeUndefined();
+    } finally {
+        dialog.showModal = show;
+        dialog.close = close;
     }
 });

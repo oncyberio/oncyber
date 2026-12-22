@@ -1,4 +1,10 @@
 import { randomUUID } from "crypto";
+import {
+    MAX_EDIT_MICROS,
+    type CreditOrder,
+} from "@features/world-builder/credits";
+import { balances, readBalance, insufficient } from "./creditLedger";
+import { checkoutTerms } from "./checkoutConfig";
 import { db } from "@utils/firebaseAdmin";
 import {
     checkAiAccess,
@@ -36,7 +42,43 @@ type Access = AiAccess & {
     budget?: { remainingUsd: number; limitUsd: number };
 };
 
-export async function checkBuilderAccess(userId: string): Promise<Access> {
+type PersonalCredits = {
+    balanceMicros: number;
+    heldMicros: number;
+    pending?: CreditOrder;
+    recoverable?: CreditOrder[];
+    checkout?: { origin: string; recipient: string };
+};
+
+export async function checkBuilderAccess(
+    userId: string
+): Promise<Access & { credits?: PersonalCredits }> {
+    const [access, snapshot] = await Promise.all([
+        providerAccess(userId),
+        balances(userId).get(),
+    ]);
+    const { balanceMicros, heldMicros, pending, recoverable } = readBalance(
+        snapshot.data()
+    );
+    const checkout = access.allowed ? checkoutTerms() : undefined;
+    return {
+        ...access,
+        ...(access.allowed && balanceMicros < MAX_EDIT_MICROS
+            ? { allowed: false, reason: insufficient }
+            : {}),
+        credits: {
+            balanceMicros,
+            heldMicros,
+            ...(pending && { pending }),
+            ...(recoverable?.length && { recoverable }),
+            ...(checkout && { checkout }),
+        },
+    };
+}
+
+// A worker with a funded job rechecks provider access independently of
+// unreserved funds. The last two cents may already be held for this job.
+export async function providerAccess(userId: string): Promise<Access> {
     const provider = builderProvider();
     if (provider === "openrouter") return checkAiAccess(userId);
     const limits = grayLimits();
@@ -71,6 +113,27 @@ export async function checkBuilderAccess(userId: string): Promise<Access> {
             limitUsd: limits.personal / million,
         },
     };
+}
+
+// A balance check at checkout prevents taking payments while the shared
+// Gray account is drained. Workers still reserve each attempt independently.
+export async function checkPurchaseAccess(userId: string) {
+    const access = await providerAccess(userId);
+    if (!access.allowed) throw new Error(access.reason);
+    if (builderProvider() !== "gray") return;
+    const limits = grayLimits();
+    try {
+        const [key, total] = await Promise.all([
+            grayGet("key", process.env.GRAY_API_KEY?.trim()),
+            daily(dayKey()).get(),
+        ]);
+        const free =
+            availableMicros(key, limits.floor) - amount(total.data()?.pending);
+        if (free >= Math.min(MAX_EDIT_MICROS, limits.request)) return;
+    } catch {
+        // Keep key, provider response and treasury balance private.
+    }
+    throw new Error("Credit purchases are temporarily unavailable.");
 }
 
 type Hold = {

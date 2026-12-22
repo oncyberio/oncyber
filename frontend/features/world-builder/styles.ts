@@ -246,6 +246,21 @@ export const Editor = styled.div`
         width: 34px;
         padding: 0;
     }
+    .creditBar {
+        justify-content: space-between;
+        margin: var(--studio-grid-gap) var(--studio-panel-padding) 0;
+        background: var(--studio-surface);
+        font-size: ${studio.font.size.sm}px;
+    }
+    .creditBar strong {
+        font: var(--studio-font-numeric);
+    }
+    .creditBar .cluster:last-child {
+        color: var(--studio-secondary);
+    }
+    .creditBar + .aiBudget {
+        margin-top: 0;
+    }
     .aiBudget {
         margin: 10px 20px 0;
         flex-wrap: wrap;
@@ -423,6 +438,67 @@ export const Editor = styled.div`
     dialog p {
         color: var(--studio-secondary);
     }
+    .creditDialog {
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+    }
+    .creditDialog section {
+        grid-template-columns: minmax(0, 1fr);
+        gap: ${studio.space.sectionGap}px;
+        overflow-wrap: anywhere;
+    }
+    .creditDialog .notice {
+        position: sticky;
+        bottom: 0;
+    }
+    .creditDialog .packs {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: var(--studio-grid-gap);
+    }
+    .creditDialog .packs .tool {
+        padding-inline: 0;
+        border: var(--panel-border);
+    }
+    .creditDialog .packs .tool[aria-pressed="true"] {
+        border-color: var(--studio-ink);
+    }
+    .creditDialog .creditDetails,
+    .creditDialog .creditSummary,
+    .creditDialog .creditBalance {
+        display: grid;
+        gap: var(--studio-grid-gap);
+        background: var(--studio-surface);
+        border-radius: var(--studio-radius-card);
+        padding: var(--studio-panel-padding);
+    }
+    .creditDialog .creditSummary {
+        background: var(--studio-inset);
+    }
+    .creditSummary strong,
+    .creditBalance strong {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+    .creditDialog .creditSummary .row:last-child {
+        border-top: var(--panel-border);
+        padding-top: var(--studio-grid-gap);
+    }
+    .creditDetails span {
+        font: var(--studio-font-numeric);
+        user-select: text;
+    }
+    .creditDetails .tool {
+        border: 1px solid var(--studio-line-strong);
+    }
+    .creditDetails p {
+        font-size: ${studio.font.size.sm}px;
+    }
+    .creditDialog summary {
+        cursor: pointer;
+        padding-block: var(--studio-grid-gap);
+    }
     .mobile {
         display: none;
     }
@@ -494,6 +570,15 @@ export const Editor = styled.div`
             line-height: 20px;
             font-size: 16px;
         }
+        .hasCredits {
+            min-height: min(57dvh, 300px);
+        }
+        .creditBar {
+            margin: var(--studio-grid-gap) ${studio.space.sectionGap}px 0;
+        }
+        .creditDialog section {
+            padding: var(--studio-panel-padding);
+        }
         .composer small {
             display: none;
         }
@@ -548,6 +633,14 @@ export const Editor = styled.div`
             aside {
                 height: 52%;
                 min-height: 0;
+            }
+            .hasCredits {
+                min-height: 0;
+                height: min(70%, 250px);
+                overflow: auto;
+            }
+            .hasCredits .scroll {
+                flex: 1 0 48px;
             }
             .cost {
                 display: none;

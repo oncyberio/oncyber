@@ -15,6 +15,10 @@ const {
     gameContentSecurityPolicy,
 } = require("./features/games/publish/networkPolicy");
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
+const {
+    builderOrigin,
+} = require("./features/games/commerce/mainnet/builderOrigin");
+const tempoOrigin = builderOrigin(process.env.WORLD_BUILDER_TEMPO_ORIGIN);
 
 // Firebase config is env-only (see env.ts). Fail production builds early
 // rather than shipping a site that cannot sign anyone in.
@@ -152,6 +156,7 @@ const nextConfig = {
         // Set in the environment, these are as set. A preview of the trial
         // branch turns both on by itself (utils/siteOrigin.js).
         NEXT_PUBLIC_WORLD_ORIGIN: worldOrigin,
+        NEXT_PUBLIC_WORLD_BUILDER_TEMPO_ORIGIN: tempoOrigin,
         // World scripts are on everywhere; "0" in the environment turns
         // them off (features/world-scripts/basics.ts flagOn).
         NEXT_PUBLIC_WORLD_SCRIPTS: process.env.NEXT_PUBLIC_WORLD_SCRIPTS || "1",
@@ -218,7 +223,20 @@ const nextConfig = {
 
     //     scope: "/",
     // },
-    webpack: (config, { isServer, dev }) => {
+    webpack: (config, { isServer, dev, webpack }) => {
+        // As in dev-commerce, omit the optional isolated payment SDK from
+        // unconfigured builds before Next resolves TypeScript import paths.
+        if (!tempoOrigin && webpack) {
+            config.plugins.push(
+                new webpack.NormalModuleReplacementPlugin(
+                    /^@features\/games\/commerce\/mainnet\/sdk\/builder$/,
+                    path.join(
+                        __dirname,
+                        "features/games/commerce/mainnet/builderDisabled.js"
+                    )
+                )
+            );
+        }
         // utils/net/publicFetch is server-only; shared modules guard its use
         // with `typeof window`, so the browser bundle only needs stubs.
         if (!isServer) {
@@ -513,6 +531,11 @@ const nextConfig = {
             },
         ];
 
+        const tempoClient = {
+            source: "/tempo-client.json",
+            destination: "/api/tempo-client",
+        };
+
         // The sitemap is built from the spaces (pages/api/sitemap).
         const sitemapRewrites = [
             { source: "/sitemap.xml", destination: "/api/sitemap" },
@@ -569,6 +592,7 @@ const nextConfig = {
                         source: "/template",
                         destination: "/marketplace",
                     },
+                    tempoClient,
                     ...profileRewrites,
                     ...sitemapRewrites,
                     ...docsRewrites,
@@ -583,6 +607,7 @@ const nextConfig = {
                 source: "/templates",
                 destination: "/marketplace",
             },
+            tempoClient,
             ...profileRewrites,
             ...sitemapRewrites,
             ...docsRewrites,

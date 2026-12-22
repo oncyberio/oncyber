@@ -10,6 +10,12 @@ import {
     type Outcome,
 } from "./job";
 import { db } from "@utils/firebaseAdmin";
+import {
+    holdCredits,
+    closeHold,
+    type Funding,
+    type Invoice,
+} from "./creditLedger";
 import { type Plan, validatePlan } from "@features/world-builder/plan";
 
 /** The only project fields that leave the server. Latest revision first. */
@@ -27,7 +33,7 @@ export type Project = {
 };
 
 type Summary = { id: string; title: string; updatedAt: number };
-type Stored = Project & JobState & { owner: string };
+type Stored = Project & JobState & { owner: string; funding?: Funding };
 type Mutation = (previous: Stored | null) => Stored | null | undefined;
 
 const projects = () => db.collection("worldBuilderProjects");
@@ -64,14 +70,22 @@ export async function listProjects(owner: string): Promise<Summary[]> {
  * Returning undefined skips a stale worker write. Only remove returns null.
  * Never contact the provider in this callback, which Firestore can repeat.
  */
-async function change(owner: string, id: string, mutate: Mutation) {
+async function change(
+    owner: string,
+    id: string,
+    mutate: Mutation,
+    invoice?: Invoice
+) {
     return db.runTransaction(async (tx) => {
         const target = ref(owner, id);
         const previous = (await tx.get(target)).data() as Stored;
         const next = mutate(previous ? owned(previous, owner, id) : null);
         if (next === undefined) return null;
+        // Read the library before writing a credit hold. Firestore requires
+        // every transaction read to precede its first write.
+        let records: Summary[] | undefined;
+        const index = library(owner);
         if (!next || next.revision !== previous?.revision) {
-            const index = library(owner);
             const entries: Summary[] =
                 (await tx.get(index)).data()?.entries || [];
             const others = entries.filter((entry) => entry.id !== id);
@@ -84,8 +98,25 @@ async function change(owner: string, id: string, mutate: Mutation) {
                     updatedAt: next.updatedAt,
                 });
             }
-            tx.set(index, { entries: others });
+            records = others;
         }
+        const hold = previous?.funding;
+        const active = next?.job && next.job.status !== "failed";
+        if (active) {
+            if (hold) {
+                if (hold.jobId !== next.job.id)
+                    throw new Error("Mismatched job reservation.");
+                next.funding = hold;
+            } else if (previous?.job?.id === next.job.id) {
+                // A queued job from a deployment predating prepaid credits.
+                return null;
+            } else {
+                next.funding = await holdCredits(tx, owner, next.job.id);
+            }
+        } else if (hold) {
+            await closeHold(tx, owner, id, hold, invoice);
+        }
+        if (records) tx.set(index, { entries: records });
         if (next) tx.set(target, next);
         else tx.delete(target);
         return next;
@@ -190,19 +221,35 @@ export function claim({ owner, id, jobId }: Ticket) {
     return change(owner, id, (record) => {
         const next = acquire(record, jobId, Date.now());
         if (!next) return undefined;
+        if (!record.funding || record.funding.jobId !== jobId)
+            return {
+                ...forCreator(record),
+                owner,
+                attempt: record.attempt,
+                job: {
+                    ...record.job,
+                    status: "failed",
+                    reason: "This job has no credit reservation. Start a new request.",
+                },
+            };
         return { ...forCreator(record), owner, ...next };
     });
 }
 
 export async function finish(claimed: Stored, result: Outcome) {
     const { owner, id, revision, job } = claimed;
-    const saved = await change(owner, id, (record) => {
-        if (record?.revision !== revision) return undefined;
-        const next = complete(record, claimed, result, Date.now());
-        if (!next) return undefined;
-        if ("plan" in next)
-            return append(owner, id, record, next.plan, job.request);
-        return { ...forCreator(record), owner, ...next };
-    });
+    const saved = await change(
+        owner,
+        id,
+        (record) => {
+            if (record?.revision !== revision) return undefined;
+            const next = complete(record, claimed, result, Date.now());
+            if (!next) return undefined;
+            if ("plan" in next)
+                return append(owner, id, record, next.plan, job.request);
+            return { ...forCreator(record), owner, ...next };
+        },
+        "plan" in result ? result.invoice : undefined
+    );
     return saved?.job?.status === "queued";
 }

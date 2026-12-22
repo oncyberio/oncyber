@@ -1,3 +1,4 @@
+import type { Invoice } from "./creditLedger";
 import type { Plan } from "@features/world-builder/plan";
 
 export type Job = {
@@ -15,7 +16,9 @@ export type JobState = {
     feedback?: { rejected: string; reason: string };
 };
 
-export type Outcome = { plan: Plan } | { reason: string; rejected?: string };
+export type Outcome =
+    | { plan: Plan; invoice?: Invoice }
+    | { reason: string; rejected?: string };
 export const idle: JobState = { job: null, attempt: 0 };
 
 export function queued(id: string, request: string, now: number): JobState {

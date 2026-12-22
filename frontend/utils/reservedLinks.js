@@ -39,6 +39,7 @@ const APP_PATHS = [
     "studio",
     "template",
     "templates",
+    "tempo-client.json",
     "upload",
     "uploader",
     "world-warmup",

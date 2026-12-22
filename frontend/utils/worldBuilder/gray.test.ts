@@ -5,9 +5,15 @@ import {
     dailyUsage,
 } from "@utils/worldScripts/server";
 import { availableMicros, grayLimits, requestHold } from "./gray";
-import { checkBuilderAccess, reserveGray, settleGray } from "./budget";
+import {
+    checkBuilderAccess,
+    checkPurchaseAccess,
+    reserveGray,
+    settleGray,
+} from "./budget";
 import { starter } from "@features/world-builder/plan";
 import { enqueue, getProject, saveProject } from "./project";
+import { balances } from "./creditLedger";
 import { runJob } from "./worker";
 
 // Serialize transactions as Firestore does when they touch the same rollup.
@@ -108,10 +114,16 @@ afterEach(() => {
 
 test("Gray needs an explicit provider, key, and model. The existing script editor keeps its provider", async () => {
     expect((await checkAiAccess("owner")).allowed).toBe(false);
+    expect((await checkBuilderAccess("owner")).allowed).toBe(false);
+    mockDocs.set(balances("owner").path, {
+        balanceMicros: 20000,
+        heldMicros: 0,
+    });
     expect(await checkBuilderAccess("owner")).toEqual({
         allowed: true,
         earlyAccess: true,
         budget: { remainingUsd: 0.1, limitUsd: 0.1 },
+        credits: { balanceMicros: 20000, heldMicros: 0 },
     });
     expect(await checkBuilderAccess("denied")).toMatchObject({
         allowed: false,
@@ -128,6 +140,23 @@ test("Gray needs an explicit provider, key, and model. The existing script edito
     delete process.env.GRAY_API_KEY;
     expect((await checkBuilderAccess("owner")).allowed).toBe(false);
     expect(fetcher).not.toHaveBeenCalled();
+});
+
+test("stop sales before checkout if Gray cannot cover an edit, without requiring prior purchases", async () => {
+    await expect(checkPurchaseAccess("denied")).rejects.toThrow();
+    expect(fetcher).not.toHaveBeenCalled();
+    for (const data of [
+        null,
+        { balance: 1.01 },
+        { balance: 20, usage: 2, limit: 2 },
+    ]) {
+        fetcher.mockResolvedValueOnce(response({ data }));
+        await expect(checkPurchaseAccess("owner")).rejects.toThrow(
+            /temporarily unavailable/
+        );
+    }
+    await expect(checkPurchaseAccess("owner")).resolves.toBeUndefined();
+    expect(mockDocs.size).toBe(0);
 });
 
 test("rejects invalid prices, missing balances, an exhausted key or a deposit below the reserve", async () => {
@@ -271,6 +300,10 @@ test.each([402, 429, 500])(
             plan: starter(),
             note: "new",
         });
+        mockDocs.set(balances("owner").path, {
+            balanceMicros: 20000,
+            heldMicros: 0,
+        });
         const queued = await enqueue("owner", "test", 1, "Add something");
         fetcher
             .mockResolvedValueOnce(key())
@@ -308,6 +341,10 @@ test("a timeout after dispatch keeps a full hold and cannot retry on a second pr
         plan: starter(),
         note: "new",
     });
+    mockDocs.set(balances("owner").path, {
+        balanceMicros: 20000,
+        heldMicros: 0,
+    });
     const queued = await enqueue("owner", "test", 1, "Add something");
     fetcher
         .mockResolvedValueOnce(key())
@@ -324,4 +361,54 @@ test("a timeout after dispatch keeps a full hold and cannot retry on a second pr
     expect((await dailyUsage("owner").get()).data().grayMicros).toBe(
         entry.holdMicros
     );
+});
+
+test("a Gray build requires funding and bills the catalog estimate without charging the operator's risk ceiling", async () => {
+    await saveProject("owner", {
+        id: "test",
+        base: 0,
+        plan: starter(),
+        note: "new",
+    });
+    await expect(enqueue("owner", "test", 1, "Unfunded")).rejects.toThrow(
+        /credits/
+    );
+    expect(fetcher).not.toHaveBeenCalled();
+    const wallet = balances("owner");
+    mockDocs.set(wallet.path, { balanceMicros: 20000, heldMicros: 0 });
+    const queued = await enqueue("owner", "test", 1, "Add something");
+    fetcher
+        .mockResolvedValueOnce(key())
+        .mockResolvedValueOnce(
+            response({
+                model: "demo",
+                choices: [
+                    {
+                        message: {
+                            content: '{"edits":[{"op":"set","time":"night"}]}',
+                        },
+                    },
+                ],
+                usage: { prompt_tokens: 2000, completion_tokens: 500 },
+            })
+        )
+        .mockResolvedValueOnce(
+            response({
+                data: [
+                    {
+                        id: "demo",
+                        pricing_per_million: { prompt: 0.1, completion: "0.4" },
+                    },
+                ],
+            })
+        );
+    await runJob({ owner: "owner", id: "test", jobId: queued.job.id });
+    expect(mockDocs.get(wallet.path)).toEqual({
+        balanceMicros: 19600,
+        heldMicros: 0,
+    });
+    expect(
+        mockDocs.get("worldBuilderCreditUsage/" + queued.job.id)
+    ).toMatchObject({ charged: 400, invoice: { basis: "catalog" } });
+    expect(entries()[0].budgetMicros).toBe(2000);
 });
