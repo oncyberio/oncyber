@@ -563,17 +563,29 @@ export function mainnetVisit(
             if (restoring === task) restoring = undefined;
         }
     }
-    function init() {
-        if ((api && !state.restoreProblem) || controller) return;
-        return run("Opening checkout…", 12000, async (signal) => {
-            const provider = api || (await load());
-            store = await storage;
-            if (signal.aborted) return;
-            await restore(provider, signal);
-            if (signal.aborted) return;
-            ready(provider);
-            if (!order && state.owner && !pending) readBalance();
-        });
+    async function init() {
+        if (controller) return;
+        // Opening Manage is an explicit wallet request. A game's purchase
+        // prompt must still wait for the player's own Continue or Add funds.
+        const managing = state.open && !order;
+        if (!api || state.restoreProblem) {
+            let loaded = false;
+            const label = managing ? "Loading wallet…" : "Opening checkout…";
+            await run(label, 12000, async (signal) => {
+                const provider = api || (await load());
+                store = await storage;
+                if (signal.aborted) return;
+                await restore(provider, signal);
+                if (signal.aborted) return;
+                ready(provider);
+                loaded = true;
+            });
+            if (!loaded) return;
+        }
+        if (!managing || order || !state.open) return;
+        if (state.owner && !pending) readBalance();
+        else if (!state.restoreProblem && needsGameWallet())
+            await chooseEmbedded();
     }
     function readBalance() {
         // Reading the balance must never delay a revoke click or its popup.
@@ -600,9 +612,7 @@ export function mainnetVisit(
             receipt: needsReview ? undefined : state.receipt,
             notice: undefined,
         });
-        if (api && state.owner && !pending && !state.restoreProblem)
-            readBalance();
-        else void init();
+        return init();
     }
     function suggest(offer: Offer) {
         if (

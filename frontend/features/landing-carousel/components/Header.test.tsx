@@ -15,6 +15,10 @@ const mockRead = jest.fn();
 jest.mock("@features/games/commerce/tempo", () => ({
     readWalletPreview: (...args) => mockRead(...args),
 }));
+jest.mock("@features/games/commerce/mainnet/terms", () => ({
+    ...jest.requireActual("@features/games/commerce/mainnet/terms"),
+    ORIGIN: globalThis.location.origin,
+}));
 
 const mockModalProps: any[] = [];
 jest.mock("next/router", () => ({ useRouter: () => ({ asPath: "/" }) }));
@@ -378,6 +382,122 @@ describe("commerce account controls", () => {
         act(async () => {
             await Promise.resolve();
         });
+    describe("private Tempo mainnet balance", () => {
+        const originalMainnet = nodeEnv.TEMPO_MAINNET;
+        const originalFetch = globalThis.fetch;
+        const request = jest.fn();
+        const response = (units: unknown, account = visitor.user.id) => ({
+            ok: true,
+            json: async () => ({ account, units }),
+        });
+        const value = () => document.querySelector(".wallet-value").textContent;
+        const refresh = () =>
+            act(() =>
+                Simulate.click(document.querySelector(".refresh-wallet"))
+            );
+        beforeEach(() => {
+            nodeEnv.TEMPO_MAINNET = true;
+            globalThis.fetch = request.mockReset();
+        });
+        afterEach(() => {
+            nodeEnv.TEMPO_MAINNET = originalMainnet;
+            globalThis.fetch = originalFetch;
+            history.replaceState(null, "", "/");
+        });
+        it("only reads inside the profile and keeps the balance out of the header", async () => {
+            request.mockResolvedValueOnce(response("0"));
+            const manage = jest.fn();
+            const clear = registerCounter(visitor.user.id, manage);
+            try {
+                render({ ...visitor, isAnonymous: true });
+                render(visitor);
+                await act(async () => balanceChanged());
+                expect(request).not.toHaveBeenCalled();
+                open();
+                await settle();
+                expect(request).toHaveBeenCalledTimes(1);
+                expect(request).toHaveBeenCalledWith("/api/commerce/embedded", {
+                    method: "POST",
+                    mode: "same-origin",
+                    credentials: "same-origin",
+                    redirect: "error",
+                    cache: "no-store",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-OC-Embedded": "1",
+                    },
+                    body: JSON.stringify({
+                        action: "balance",
+                        account: visitor.user.id,
+                    }),
+                    signal: expect.any(AbortSignal),
+                });
+                const card = document.querySelector(".account-wallet");
+                expect(card.textContent).toContain("OUSD · Tempo mainnet");
+                expect(value()).toBe("$0.00");
+                request.mockResolvedValueOnce(response("1"));
+                refresh();
+                await settle();
+                expect(value()).toBe("$0.000001");
+                request.mockResolvedValueOnce(response("1234567891"));
+                await act(async () => balanceChanged());
+                expect(value()).toBe("$1,234.567891");
+                expect(trigger().textContent).not.toMatch(/Test|\$/);
+                expect(trigger().getAttribute("aria-label")).not.toMatch(
+                    /Test|\$/
+                );
+                expect(mockRead).not.toHaveBeenCalled();
+                act(() =>
+                    Simulate.click(card.querySelector("[data-account-item]"))
+                );
+                expect(manage).toHaveBeenCalledTimes(1);
+                await act(async () => balanceChanged());
+                expect(request).toHaveBeenCalledTimes(3);
+            } finally {
+                clear();
+            }
+        });
+        it("requests preview login only on the test link and never invents a zero balance", async () => {
+            history.replaceState(null, "", "/?privyTest=1");
+            request
+                .mockResolvedValueOnce(response("0", "wrong-account"))
+                .mockResolvedValueOnce(response(0))
+                .mockResolvedValueOnce(response("0.00"))
+                .mockResolvedValueOnce({ ok: false })
+                .mockResolvedValueOnce(response("240000"));
+            render(visitor);
+            open();
+            await settle();
+            expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({
+                action: "balance",
+                account: visitor.user.id,
+                previewLogin: true,
+            });
+            for (let i = 0; i < 4; i++) {
+                expect(value()).toBe("Balance unavailable");
+                refresh();
+                await settle();
+            }
+            expect(value()).toBe("$0.24");
+        });
+        it("cancels a pending read when accounts change and ignores its result", async () => {
+            let resolve;
+            request.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+            render(visitor);
+            open();
+            await settle();
+            expect(value()).toBe("Checking balance…");
+            const { signal } = request.mock.calls[0][1];
+            render({ ...visitor, user: { id: "other" } });
+            expect(signal.aborted).toBe(true);
+            expect(request).toHaveBeenCalledTimes(1);
+            request.mockResolvedValueOnce(response("20000", "other"));
+            open();
+            await settle();
+            await act(async () => resolve(response("100000000")));
+            expect(value()).toBe("$0.02");
+        });
+    });
     it("shades the area behind the immersive account without a pill or lettering shadow", async () => {
         render(visitor, { immersive: true });
         await settle();

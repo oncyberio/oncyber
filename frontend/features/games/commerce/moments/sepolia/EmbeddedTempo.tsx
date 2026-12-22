@@ -289,11 +289,17 @@ export async function connectEmbedded(
                     } catch (error) {
                         if (
                             attempt >= 2 ||
-                            !["preview-sync", "preview-proof"].includes(
-                                error?.message
-                            )
+                            ![
+                                "preview-sync",
+                                "preview-proof",
+                                "preview-migration",
+                            ].includes(error?.message)
                         )
                             throw error;
+                        // Once the server has seen a wallet, an empty read
+                        // during sync or upgrade cannot authorize creation.
+                        if (error?.message !== "preview-proof")
+                            expectWallet = true;
                         await new Promise((done) =>
                             setTimeout(done, attempt ? 800 : 300)
                         );

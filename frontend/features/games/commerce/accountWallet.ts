@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { nodeEnv } from "@env";
 import { isTrustedContentHostWindow } from "@features/content-host/security";
-import { ORIGIN } from "./mainnet/terms";
+import { decimalAmount, ORIGIN } from "./mainnet/terms";
 import stand from "./lemonade.json";
 
 type Payer = {
@@ -10,7 +10,12 @@ type Payer = {
     privy?: boolean;
     cents: number | null;
 };
-type Preview = { key: string; payer?: Payer | null; failed?: boolean };
+type Preview = {
+    key: string;
+    payer?: Payer | null;
+    amount?: string;
+    failed?: boolean;
+};
 const signal = "oc.tempo.balance";
 
 // Direct park visits reuse the active controller. No order or provider
@@ -38,19 +43,53 @@ export function balanceChanged() {
     } catch {}
 }
 
+// A profile read only uses the Oncyber session. It must never initialize
+// the signing SDK, prompt for login or provision an embedded wallet.
+async function mainnetBalance(account: string, signal: AbortSignal) {
+    const previewLogin =
+        new URLSearchParams(location.search).get("privyTest") === "1";
+    const response = await fetch("/api/commerce/embedded", {
+        method: "POST",
+        mode: "same-origin",
+        credentials: "same-origin",
+        redirect: "error",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-OC-Embedded": "1" },
+        body: JSON.stringify({
+            action: "balance",
+            account,
+            previewLogin: previewLogin || undefined,
+        }),
+        signal,
+    });
+    if (!response.ok) throw Error("balance");
+    const data = await response.json();
+    if (
+        data?.account !== account ||
+        typeof data.units !== "string" ||
+        !/^(0|[1-9]\d{0,77})$/.test(data.units)
+    )
+        throw Error("balance");
+    const units = BigInt(data.units);
+    if (units >= 1n << 256n) throw Error("balance");
+    return { key: account, amount: "$" + decimalAmount(units, true) };
+}
+
 export function useAccountWallet(account: string | undefined, open: boolean) {
     const [state, setState] = useState<Preview>();
     const [revision, refresh] = useState(0);
     const [checking, setChecking] = useState(false);
+    const mainnet = !!nodeEnv.TEMPO_MAINNET;
     const enabled =
         !!account &&
         nodeEnv.GAME_COMMERCE &&
         isTrustedContentHostWindow() &&
-        (!nodeEnv.TEMPO_MAINNET ||
+        (!mainnet ||
             (typeof location !== "undefined" && location.origin === ORIGIN));
+    const active = enabled && (!mainnet || open);
     const key = account;
     useEffect(() => {
-        if (!enabled) return;
+        if (!active) return;
         const invalidate = () => refresh((n) => n + 1);
         const storage = (e: StorageEvent) => {
             if (e.key === signal || !e.key) invalidate();
@@ -61,44 +100,56 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
             window.removeEventListener(signal, invalidate);
             window.removeEventListener("storage", storage);
         };
-    }, [enabled]);
+    }, [active]);
     useEffect(() => {
-        if (!enabled || nodeEnv.TEMPO_MAINNET) {
+        if (!active) {
             setState(undefined);
+            setChecking(false);
             return;
         }
         let live = true;
+        const controller = new AbortController();
+        const timeout = mainnet
+            ? setTimeout(() => controller.abort(), 12_000)
+            : undefined;
         setChecking(true);
-        // Lazy loads only for signed-in visitors to the commerce preview.
-        void import("./tempo")
-            .then((api) => api.readWalletPreview(account, stand.commerce))
-            .then((payer) => {
-                if (live) setState({ key, payer });
+        const read: Promise<Preview> = mainnet
+            ? mainnetBalance(key, controller.signal)
+            : import("./tempo")
+                  .then((api) => api.readWalletPreview(key, stand.commerce))
+                  .then((payer) => ({ key, payer }));
+        void read
+            .then((value) => {
+                if (live) setState(value);
             })
             .catch(() => {
                 if (live) setState({ key, failed: true });
             })
             .finally(() => {
+                clearTimeout(timeout);
                 if (live) setChecking(false);
             });
         return () => {
             live = false;
+            clearTimeout(timeout);
+            controller.abort();
         };
-    }, [enabled, key, revision]);
+    }, [active, key, mainnet, revision]);
     // A returning visitor may have received more funds outside Oncyber.
     useEffect(() => {
-        if (open && enabled && !checking) refresh((n) => n + 1);
+        if (!mainnet && open && enabled && !checking) refresh((n) => n + 1);
     }, [open]);
     if (!enabled) return null;
-    const current = state?.key === key ? state : undefined;
+    const current = active && state?.key === key ? state : undefined;
     const payer = current?.payer;
-    const amount =
-        payer?.cents == null
-            ? undefined
-            : (payer.cents / 100).toLocaleString("en-US", {
-                  style: "currency",
-                  currency: "USD",
-              });
+    const amount = mainnet
+        ? current?.amount
+        : payer?.cents == null
+        ? undefined
+        : (payer.cents / 100).toLocaleString("en-US", {
+              style: "currency",
+              currency: "USD",
+          });
     return {
         payer,
         amount,
@@ -106,9 +157,8 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
         address: payer
             ? payer.address.slice(0, 6) + "…" + payer.address.slice(-4)
             : undefined,
-        mainnet: !!nodeEnv.TEMPO_MAINNET,
-        loading:
-            !nodeEnv.TEMPO_MAINNET && payer === undefined && !current?.failed,
+        mainnet,
+        loading: active && !current,
         failed: !!current?.failed || payer?.cents === null,
         refresh: () => refresh((n) => n + 1),
     };

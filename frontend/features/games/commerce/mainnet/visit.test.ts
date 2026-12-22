@@ -323,6 +323,73 @@ test("an OUSD transfer has to match the buyer, order, merchant and exact price o
     ).toBe(true);
 });
 
+test("Manage opens the game wallet once and refreshes an existing wallet without funding or charging", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(),
+        addFunds: jest.fn(),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const connectEmbedded = jest.fn(async () => signer);
+    const { visit, api, view } = checkout({ connectEmbedded });
+    api.balance.mockResolvedValueOnce(0n);
+    const opening = visit.manage();
+    visit.manage();
+    await opening;
+    expect(view()).toMatchObject({
+        open: true,
+        owner,
+        embedded: true,
+        balance: 0n,
+    });
+    expect(view().funding).toBeFalsy();
+    visit.close();
+    await visit.manage();
+    await flush();
+    expect(view().balance).toBe(CAP);
+    expect(connectEmbedded).toHaveBeenCalledTimes(1);
+    expect(api.balance).toHaveBeenCalledTimes(2);
+    for (const action of [
+        signer.once,
+        signer.sendCashout,
+        signer.addFunds,
+        api.connect,
+        api.fund,
+        api.once,
+    ])
+        expect(action).not.toHaveBeenCalled();
+});
+
+test("only explicit Manage or retry can start a wallet session, even if a game loaded the checkout", async () => {
+    const connectEmbedded = jest.fn().mockRejectedValue(Error("account"));
+    const { visit, ask, view } = checkout({ connectEmbedded });
+    await visit.resume();
+    ask();
+    await flush();
+    expect(connectEmbedded).not.toHaveBeenCalled();
+    visit.close();
+    await visit.manage();
+    expect(view().message).toMatch(/game wallet/);
+    await visit.resume();
+    visit.manage();
+    expect(connectEmbedded).toHaveBeenCalledTimes(1);
+    await visit.init();
+    expect(connectEmbedded).toHaveBeenCalledTimes(2);
+});
+
+test("closing Manage before checkout loads cancels the wallet request", async () => {
+    const connectEmbedded = jest.fn();
+    const { visit, ask, view } = checkout({ connectEmbedded });
+    const opening = visit.manage();
+    visit.close();
+    ask();
+    await opening;
+    await flush();
+    expect(view()).toMatchObject({ buying: true, ready: true });
+    expect(connectEmbedded).not.toHaveBeenCalled();
+});
+
 test("closing embedded sign-in clears the portal and a cancelled balance read drops the signer", async () => {
     const signer = {
         address: owner,
@@ -334,17 +401,15 @@ test("closing embedded sign-in clears the portal and a cancelled balance read dr
         .fn(async () => signer)
         .mockImplementationOnce(stalled);
     const { api, view, visit } = checkout({ connectEmbedded });
-    visit.manage();
+    const login = visit.manage();
     await flush();
-    expect(connectEmbedded).not.toHaveBeenCalled();
-    const login = visit.chooseEmbedded();
+    expect(connectEmbedded).toHaveBeenCalledTimes(1);
     expect(view().connectingEmbedded).toBe(true);
     visit.close();
     await login;
     expect(view().connectingEmbedded).toBe(false);
-    visit.manage();
     api.balance.mockImplementationOnce(stalled);
-    const balance = visit.chooseEmbedded();
+    const balance = visit.manage();
     await flush();
     expect(view().embedded).toBe(true);
     visit.stop();
@@ -466,9 +531,7 @@ test("a Privy game wallet receives at its own address and never opens a Tempo ac
     const { visit, view, api } = checkout({
         connectEmbedded: async () => signer,
     });
-    visit.manage();
-    await flush();
-    await visit.chooseEmbedded();
+    await visit.manage();
     await visit.connect();
     expect(view()).toMatchObject({ owner, funding: true, embedded: true });
     await visit.fund();

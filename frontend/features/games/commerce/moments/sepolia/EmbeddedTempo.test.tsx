@@ -395,6 +395,10 @@ describe("temporary wallet sign-in link", () => {
         ["preview-mismatch", "preview-mismatch"],
         ["preview-session", "preview-session"],
         ["preview-signer", "preview-signer"],
+        ["preview-owner", "preview-owner"],
+        ["preview-policy", "preview-policy"],
+        ["preview-multiple", "preview-multiple"],
+        ["preview-upgrade", "preview-upgrade"],
         ["preview-provider", "preview-provider"],
         ["preview-credentials", "preview-credentials"],
         ["unsafe provider error", "preview-verify"],
@@ -439,16 +443,36 @@ describe("temporary wallet sign-in link", () => {
         expect(mockPost).toHaveBeenCalledTimes(3);
     });
 
-    test("the first server read may lag behind a successful sign-in", async () => {
-        mockPost.mockResolvedValueOnce({
-            ok: false,
-            status: 403,
-            json: async () => ({ issue: "preview-proof" }),
-        });
-        expect((await start()).address).toBe(owner);
-        expect(mockLogin).not.toHaveBeenCalled();
-        expect(mockPost).toHaveBeenCalledTimes(3);
+    test("a wallet upgrade cannot start a second wallet even if the client list is empty", async () => {
+        mockWallets.pop();
+        mockPost
+            .mockResolvedValueOnce({
+                ok: false,
+                status: 403,
+                json: async () => ({ issue: "preview-migration" }),
+            })
+            .mockResolvedValue(
+                response({ ...preview, subject, needs: "create" })
+            );
+        await expect(start()).rejects.toThrow("preview-sync");
+        expect(mockPost).toHaveBeenCalledTimes(4);
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(mockSign).not.toHaveBeenCalled();
     });
+
+    test.each(["preview-proof", "preview-migration"])(
+        "a lagging server read can recover from %s",
+        async (issue) => {
+            mockPost.mockResolvedValueOnce({
+                ok: false,
+                status: 403,
+                json: async () => ({ issue }),
+            });
+            expect((await start()).address).toBe(owner);
+            expect(mockLogin).not.toHaveBeenCalled();
+            expect(mockPost).toHaveBeenCalledTimes(3);
+        }
+    );
 
     test.each([
         app,

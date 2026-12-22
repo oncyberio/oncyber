@@ -98,7 +98,11 @@ export default function Header({
             ? `${wallet.slice(0, 6)}…${wallet.slice(-4)}`
             : wallet);
     const [authOpen, setAuthOpen] = useState(false);
-    const [accountOpen, setAccountOpen] = useState(false);
+    const [openFor, setOpenFor] = useState<string>();
+    const accountOpen = !!openFor && openFor === user?.id;
+    function setAccountOpen(open: boolean) {
+        setOpenFor(open ? user?.id : undefined);
+    }
     const [friendsOpen, setFriendsOpen] = useState(false);
     const accountButton = useRef<HTMLButtonElement>(null);
     const openingFocus = useRef<"first" | "last">("first");
@@ -122,7 +126,10 @@ export default function Header({
         : username
         ? `@${username}`
         : t("My account");
-    const summary = preview?.amount ? `${t("Test")} ${preview.amount}` : "";
+    const summary =
+        preview?.amount && !preview.mainnet
+            ? `${t("Test")} ${preview.amount}`
+            : "";
     const detail = preview?.address ?? accountDetail;
     function closeAccountMenu() {
         setAccountOpen(false);

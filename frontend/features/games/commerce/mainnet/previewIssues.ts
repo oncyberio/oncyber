@@ -16,7 +16,17 @@ export const previewIssues = {
     "preview-sync":
         "Your game wallet is still syncing with Privy. Try again in a moment.",
     "preview-signer":
-        "This game wallet doesn’t support secure payments on Tempo. No funds were moved.",
+        "Privy returned an unexpected wallet for this account. Payment is paused.",
+    "preview-multiple":
+        "Privy found more than one game wallet. Oncyber needs to confirm which one to use.",
+    "preview-policy":
+        "Oncyber requires a game wallet you control directly. Imported and delegated wallets can’t pay here.",
+    "preview-owner":
+        "Privy couldn’t confirm that only you control this game wallet. Payment is paused.",
+    "preview-upgrade":
+        "Oncyber needs to enable Unified Wallets in Privy before this wallet can pay on Tempo.",
+    "preview-migration":
+        "Privy hasn’t finished upgrading your game wallet for Tempo. Try again in a moment.",
     "preview-verify": "Couldn’t complete the wallet check. Please try again.",
 };
 

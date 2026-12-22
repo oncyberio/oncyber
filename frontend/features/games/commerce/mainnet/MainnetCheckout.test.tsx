@@ -31,6 +31,7 @@ afterEach(() => {
 function checkout(initial: Partial<State> = {}) {
     const visit = {
         ...mainnetVisit(jest.fn(), () => true, jest.fn()),
+        init: jest.fn(),
         close: jest.fn(),
         confirm: jest.fn(),
         connect: jest.fn(),
@@ -576,22 +577,51 @@ test.each([
     }
 );
 
-test("wallet management never offers a receipt recovery screen", () => {
+test("Manage shows the wallet while connecting and keeps the same screen for a verified zero balance", () => {
+    const wallet = { buying: false, embeddedAvailable: true };
+    const { render } = checkout({ ...wallet, busy: "Loading wallet…" });
+    const balance = host.querySelector("h2");
+    expect(balance.textContent).toBe("— OUSD");
+    expect(host.textContent).toContain("Game wallet · Tempo mainnet");
+    expect(host.textContent).toContain("Verifying…");
+    expect(host.textContent).not.toMatch(
+        /Your wallet|Open wallet|Try again|Cash out|Add funds/
+    );
+    render({ ...wallet, owner: spending, embedded: true, balance: 0n });
+    expect(host.querySelector("h2")).toBe(balance);
+    expect(balance.textContent).toBe("0.00 OUSD");
+    expect(button("Add funds")).toBeDefined();
+    expect(button("Cash out")).toBeDefined();
+    expect(button("Refresh balance")).toBeDefined();
+});
+
+test("a failed wallet connection offers a retry without offering receipt recovery or a wallet switch", () => {
     const { visit } = checkout({
         buying: false,
         needsReview: true,
         embeddedAvailable: true,
+        message: "Couldn’t open your game wallet. Please try again.",
     });
-    expect(host.textContent).toContain("Your wallet");
+    expect(host.querySelector('[role="alert"]').textContent).toContain(
+        "game wallet"
+    );
     expect(button("Check payment")).toBeUndefined();
     expect(button(pay)).toBeUndefined();
     expect(host.textContent).not.toMatch(
-        /Use Tempo Wallet|Continue with Privy|Disconnect/
+        /Open wallet|Use Tempo Wallet|Continue with Privy|Disconnect/
     );
-    act(() => button("Open wallet").click());
+    act(() => button("Try again").click());
+    expect(visit.init).toHaveBeenCalledTimes(1);
     expect(visit.connect).not.toHaveBeenCalled();
-    expect(visit.chooseEmbedded).toHaveBeenCalledWith();
     expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("direct Tempo users choose when to connect", () => {
+    const { visit } = checkout({ buying: false });
+    expect(visit.connect).not.toHaveBeenCalled();
+    act(() => button("Continue with Tempo").click());
+    expect(visit.connect).toHaveBeenCalledWith(false);
+    expect(visit.chooseEmbedded).not.toHaveBeenCalled();
 });
 
 test("the spending wallet remains bound and a personal cash-out destination can be unlinked", () => {

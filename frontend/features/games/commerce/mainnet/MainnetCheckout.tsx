@@ -272,7 +272,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
             ? record.started + 120000
             : undefined
     );
-    const walletHome = !!(manage && owner && !stage);
+    const walletHome = manage && !stage && !!(owner || openGameWallet);
     const wallet = manage
         ? walletView({
               view,
@@ -321,8 +321,6 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
             : buying && canDeposit && fundingValue === "0.10"
             ? "10¢ covers " + drinks(CAP) + " with auto-pay fees."
             : "Choose a network and token in Tempo."
-        : walletIssue
-        ? "Oncyber"
         : wallet.sub;
     // Privy's prompts mount outside the dialog. Release the browser's
     // top layer before paint, keeping this same sheet above the game.
@@ -474,20 +472,26 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                             )}
                             <h2
                                 ref={heading}
-                                aria-live={activity ? "polite" : undefined}
+                                aria-live={
+                                    activity || walletHome
+                                        ? "polite"
+                                        : undefined
+                                }
                                 tabIndex={-1}
                                 className={walletHome ? "balance" : undefined}
                             >
-                                {walletHome && balance != null ? (
+                                {walletHome ? (
                                     <>
-                                        {decimalAmount(balance, true)}{" "}
+                                        {owner && balance != null
+                                            ? decimalAmount(balance, true)
+                                            : "—"}{" "}
                                         <span>OUSD</span>
                                     </>
                                 ) : (
                                     title
                                 )}
                             </h2>
-                            {walletHome ? (
+                            {walletHome && owner ? (
                                 <button
                                     type="button"
                                     className="link network"
@@ -498,7 +502,13 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     {sub} <Icon name="refresh" size={15} />
                                 </button>
                             ) : (
-                                <p>{sub}</p>
+                                <p
+                                    className={
+                                        walletHome ? "link network" : undefined
+                                    }
+                                >
+                                    {sub}
+                                </p>
                             )}
                         </div>
                         {buyer && !walletIssue && (
@@ -605,13 +615,15 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                         Couldn’t check auto-pay. Automatic
                                         purchases are off here.
                                     </p>
-                                    <button
-                                        className="link"
-                                        disabled={locked}
-                                        onClick={visit.init}
-                                    >
-                                        Check again
-                                    </button>
+                                    {!(manage && openGameWallet) && (
+                                        <button
+                                            className="link"
+                                            disabled={locked}
+                                            onClick={visit.init}
+                                        >
+                                            Check again
+                                        </button>
+                                    )}
                                     {!openGameWallet && <WalletLinks />}
                                 </div>
                             ) : (
@@ -774,7 +786,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                 )}
                             </span>
                         </ActionButton>
-                        {walletHome && (
+                        {walletHome && owner && (
                             <ActionButton
                                 disabled={locked}
                                 onClick={() => {

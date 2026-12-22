@@ -33,7 +33,7 @@ function ethereumWallets(verified: Link[]) {
     return wallets;
 }
 
-// Normalize only server-fetched Ethereum links for the invited SIWE test.
+// Normalize only server-fetched Ethereum links for SIWE and profile reads.
 // Privy's current wallet fields may be present without the older aliases.
 // Never derive signing authority or delegation flags from the client.
 export function previewWalletLinks(links: Link[]) {
@@ -65,7 +65,9 @@ export function previewWalletLinks(links: Link[]) {
 export const embeddedLink = (l: Link) =>
     l.connector_type === "embedded" ||
     l.wallet_client === "privy" ||
-    l.wallet_client_type === "privy";
+    l.wallet_client_type === "privy" ||
+    l.wallet_client === "privy-v2" ||
+    l.wallet_client_type === "privy-v2";
 
 function ethereum(value: unknown): value is string {
     return (
@@ -118,7 +120,7 @@ export function principal(
 
 // An Oncyber session and Privy session must prove the same primary login.
 // A linked parent must also be a verified external wallet on this Privy user.
-export function deliveryFor(
+export function verifiedWallets(
     person: Principal,
     subject: string,
     links: Link[],
@@ -159,13 +161,30 @@ export function deliveryFor(
             wallets.some((l) => l.connector_type !== "embedded")) &&
         !wallets.some(
             (l) =>
-                l.connector_type !== "embedded" &&
+                !embeddedLink(l) &&
                 l.wallet_client === "unknown" &&
-                l.wallet_client_type !== "privy" &&
                 l.address?.toLowerCase() === person.parent
         )
     )
-        return { needs: "link" as const, parent: person.parent };
+        return null;
+    return wallets;
+}
+
+export function deliveryFor(
+    person: Principal,
+    subject: string,
+    links: Link[],
+    network?: "tempo",
+    customSubject?: string
+) {
+    const wallets = verifiedWallets(
+        person,
+        subject,
+        links,
+        network,
+        customSubject
+    );
+    if (!wallets) return { needs: "link" as const, parent: person.parent };
     const embedded = wallets.filter(embeddedLink);
     if (!embedded.length) return { needs: "create" as const };
     const wallet = embedded[0];

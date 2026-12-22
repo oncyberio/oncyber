@@ -48,7 +48,10 @@ export function walletView({
         run: () => void,
         disabled = false
     ) => ({ title, sub, body, action: { label, run, disabled }, stage });
-    const network = embedded ? "Game wallet · Tempo mainnet" : "Tempo mainnet";
+    const network =
+        embedded || (!owner && view.embeddedAvailable)
+            ? "Game wallet · Tempo mainnet"
+            : "Tempo mainnet";
     const recipient = (to: string) => (
         <div className="destination">
             <p>
@@ -57,16 +60,28 @@ export function walletView({
             <code dir="ltr">{to}</code>
         </div>
     );
+    if (!owner && view.embeddedAvailable)
+        return main(
+            "Game wallet",
+            network,
+            <div className="group">
+                <div className="line">
+                    <span>Spending wallet</span>
+                    <span className="suffix">
+                        {view.busy ? "Verifying…" : "Unavailable"}
+                    </span>
+                </div>
+            </div>,
+            "Try again",
+            visit.init
+        );
     if (!owner)
         return main(
-            "Your wallet",
+            "Tempo wallet",
             "See your balance, add funds or cash out.",
             null,
-            view.embeddedAvailable ? "Open wallet" : "Continue with Tempo",
-            () =>
-                view.embeddedAvailable
-                    ? visit.chooseEmbedded()
-                    : visit.connect(false)
+            "Continue with Tempo",
+            () => visit.connect(false)
         );
     if (stage === "link")
         return main(
@@ -308,7 +323,7 @@ export function walletView({
         );
     }
     return main(
-        balance === undefined ? "Your wallet" : amount(balance),
+        balance === undefined ? "Wallet balance" : amount(balance),
         network,
         <>
             <div className="group">

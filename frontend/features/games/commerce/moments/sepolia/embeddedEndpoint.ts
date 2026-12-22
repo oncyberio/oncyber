@@ -2,17 +2,13 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { isSiteAdmin } from "@utils/siteAdmins";
-import { ORIGIN, RECIPIENT, OUSD, address, same } from "../../mainnet/terms";
+import { ORIGIN, RECIPIENT, OUSD, same } from "../../mainnet/terms";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
 import type { PreviewIssue } from "../../mainnet/previewIssues";
 import { tempoPrivyApp } from "../../mainnet/serverConfig";
 import { GameWalletConflict, gameSession, gameSubject } from "./oncyberSession";
-import {
-    principal,
-    deliveryFor,
-    embeddedLink,
-    previewWalletLinks,
-} from "./identity";
+import { principal, deliveryFor } from "./identity";
+import { previewSigner, profileBalance } from "./tempoAccount";
 
 // Temporary, explicit SIWE pilot on dev-commerce only. Pin the tester
 // independently of any change to an ENS name or a merchant payout address.
@@ -20,6 +16,11 @@ const previewTester = "0x76DB02500F7631d57BC2DcDCa9d4cf782b99E119";
 const previewLogin = z.literal(true).optional();
 const request = z.union([
     z.strictObject({ action: z.literal("available"), previewLogin }),
+    z.strictObject({
+        action: z.literal("balance"),
+        account: z.string().min(1).max(128),
+        previewLogin,
+    }),
     z.strictObject({
         action: z.literal("session"),
         account: z.string().min(1).max(128),
@@ -55,13 +56,14 @@ async function identify(account: string) {
     return { person, googleEmail: provider?.email };
 }
 
-// This endpoint attests the active user and signer only. It cannot create a
-// wallet, handle a game message, hold a user signing key or send a payment.
+// The host can read the active user's balance or attest their signer. This
+// route cannot create wallets, handle game messages or send payments.
 export default async function embedded(
     req: NextApiRequest,
     res: NextApiResponse<
         | EmbeddedApp
         | EmbeddedIdentity
+        | { account: string; units: string }
         | (EmbeddedApp & { jwt: string })
         | { issue: PreviewIssue }
     >
@@ -104,7 +106,8 @@ export default async function embedded(
             typeof account !== "string" ||
             !account ||
             account.includes("/") ||
-            account.length > 128
+            account.length > 128 ||
+            ("account" in parsed.data && parsed.data.account !== account)
         )
             return res.status(403).end();
         const { person, googleEmail } = await identify(account);
@@ -135,12 +138,18 @@ export default async function embedded(
         if (interactive) stage = "preview-provider";
         const { PrivyClient } = await import("./provider");
         const privy = new PrivyClient(credentials);
+        if (parsed.data.action === "balance") {
+            const units = await profileBalance(
+                privy,
+                person,
+                app.appId,
+                !!key,
+                googleEmail
+            );
+            return res.json({ account, units });
+        }
         if (parsed.data.action === "session") {
-            if (
-                !key ||
-                parsed.data.appId !== app.appId ||
-                parsed.data.account !== account
-            )
+            if (!key || parsed.data.appId !== app.appId)
                 return res.status(403).end();
             const jwt = await gameSession(
                 privy,
@@ -160,36 +169,11 @@ export default async function embedded(
         const user = await privy.users()._get(verified.user_id);
         if (user.is_guest || user.frozen_at || user.id !== verified.user_id)
             return deny("preview-session");
-        if (interactive) stage = "preview-verify";
         const pilotWallets = interactive
-            ? previewWalletLinks(user.linked_accounts)
+            ? await previewSigner(privy, person, user, app.appId)
             : undefined;
-        if (pilotWallets) {
-            // A prior JWT binding must also agree. Never substitute it for
-            // the verified external wallet required by deliveryFor below.
-            const links = user.linked_accounts.filter(
-                (l) => l.type === "custom_auth"
-            );
-            if (
-                links.length &&
-                (links.length !== 1 ||
-                    !(links[0].verified_at > 0) ||
-                    links[0].custom_user_id !== gameSubject(app.appId, account))
-            )
-                return res.status(409).end();
-            // A wallet can be visible before its verification data has
-            // propagated. It must never be mistaken for an absent wallet.
-            if (
-                pilotWallets.some(
-                    (l) =>
-                        embeddedLink(l) &&
-                        (!(l.verified_at > 0) ||
-                            (!l.id && l.recovery_method === "privy-v2"))
-                )
-            )
-                return deny("preview-sync");
-            stage = "preview-signer";
-        }
+        if (typeof pilotWallets === "string") return deny(pilotWallets);
+        if (interactive) stage = "preview-signer";
         const result = deliveryFor(
             person,
             user.id,
@@ -197,20 +181,7 @@ export default async function embedded(
             "tempo",
             key ? gameSubject(app.appId, account) : undefined
         );
-        if (result.needs === "link") {
-            const external = (pilotWallets ?? []).filter(
-                (l) => !embeddedLink(l)
-            );
-            const mismatch =
-                !external.some((l) => same(l.address, account)) &&
-                external.some(
-                    (l) =>
-                        l.verified_at > 0 &&
-                        l.wallet_client === "unknown" &&
-                        address(l.address)
-                );
-            return deny(mismatch ? "preview-mismatch" : "preview-proof");
-        }
+        if (result.needs === "link") return deny("preview-proof");
         if (result.needs === "create")
             return res.json({ ...app, subject: user.id, needs: "create" });
 

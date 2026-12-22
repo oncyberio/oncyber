@@ -62,9 +62,13 @@ request a signature or provide payment data at checkout.
 
 ### Cash out to a personal wallet
 
-1. Open **Account → Wallet** while in Luna Luna, or select **Wallet** on
-   the payment receipt. **Open wallet** connects your game wallet. Direct
-   accounts use **Continue with Tempo**. The game has no wallet permissions.
+1. Open **Account** in Luna Luna to see the OUSD balance on Tempo. This
+   read uses your Oncyber session and never creates a wallet or prompts
+   for a signature. An empty wallet shows **$0.00**. If the balance is
+   unavailable, use the refresh button. Select **Manage wallet** to open
+   wallet controls directly, or select **Wallet** on the payment receipt.
+   Direct accounts use **Continue with Tempo**. The game has no wallet
+   permissions.
 2. Choose **Cash out**. In a browser with an injected Ethereum wallet,
    select an account you control that can receive OUSD on Tempo. Sign the
    link message there. It binds the destination to this spending account,
@@ -148,6 +152,14 @@ Privy session or asks you to sign in with the same wallet. A conflicting
 session blocks checkout. Only the verified embedded wallet can pay.
 **Pay 2¢** spends real OUSD on Tempo mainnet and network fees may apply.
 
+Tempo requires a Unified embedded wallet. If the test says the app is
+in legacy mode, check the embedded wallet settings for the Privy app
+used by this preview. For an existing wallet, let Privy complete its
+upgrade and verify the original address before funding. The test never
+forces migration. When Privy omits signing flags, the server checks the
+wallet and its owner quorum against the signed-in user. An explicit
+restriction, ambiguous ownership or an additional signer blocks payment.
+
 This link skips the publisher's live drafts, even with `&live`. On a
 regular preview, loading a [live draft](live.md) disables checkout before
 the draft runs. Open the wallet test link to play the published release.
@@ -187,7 +199,7 @@ accounts before rollout.
    account needs reconciliation. Stop and check the original user binding.
    Never share request bodies or response tokens when troubleshooting.
 
-Once enabled, **Continue**, **Add funds** or **Open wallet** starts the
+Once enabled, **Continue**, **Add funds** or **Manage wallet** starts the
 exchange. The host validates the Oncyber cookie and issues a 60-second
 token for this app, with the exact preview origin as issuer. Privy verifies
 the token. The server then checks the returned Privy user’s verified

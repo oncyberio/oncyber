@@ -37,14 +37,12 @@ export function WalletCard({
                     {t("Wallet")}
                 </strong>
                 <span>
-                    {view.mainnet ? "Tempo mainnet" : t("Tempo testnet")}
+                    {view.mainnet ? "OUSD · Tempo mainnet" : t("Tempo testnet")}
                 </span>
             </div>
             <div className="wallet-info">
                 <span className="wallet-value" role="status">
-                    {view.mainnet ? (
-                        "OUSD"
-                    ) : amount ? (
+                    {amount ? (
                         <bdi>{amount}</bdi>
                     ) : failed ? (
                         t("Balance unavailable")
@@ -86,11 +84,11 @@ export function WalletCard({
                         : t("Set up wallet")}
                     <Icon name="forward" size={16} />
                 </ActionButton>
-                {(payer || failed) && (
+                {(view.mainnet || payer || failed) && (
                     <button
                         className="refresh-wallet"
                         type="button"
-                        disabled={checking}
+                        disabled={checking || loading}
                         aria-label={t("Refresh balance")}
                         title={t("Refresh balance")}
                         onClick={view.refresh}
