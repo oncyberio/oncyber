@@ -3,7 +3,13 @@ import { SpeechBubbles, SPEECH_SHOW_MS } from "@features/lobby/speechBubbles";
 import type { Worker } from "./address";
 
 export type Anchor = { x: number; y: number; scale: number };
-export type Answer = { person: Worker; text: string; at: number };
+export type Answer = {
+    person: Worker;
+    text: string;
+    at: number;
+    /** One bubble each, in order, in place of splitting `text` by length. */
+    lines?: readonly string[];
+};
 
 /** Keep each line below the shared bubble's 140-character limit. */
 export function phrases(text: string) {
@@ -33,7 +39,7 @@ export function WorkerSpeech({
     useEffect(() => {
         const bubbles = new SpeechBubbles(layer.current);
         const { person, text, at } = answer;
-        const lines = phrases(text);
+        const lines = answer.lines ?? phrases(text);
         let frame: number;
         const draw = () => {
             const now = Date.now();

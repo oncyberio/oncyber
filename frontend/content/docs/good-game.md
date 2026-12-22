@@ -150,10 +150,19 @@ avatar kit (`docs/games/avatar-kit.md`) expands it smoothly and holds through wo
 breaks. A custom renderer uses the same `tag.wave` for the bars and width.
 The avatar check sends a speaking peer and checks `avatarVoiceWaves`.
 
-For a nearby character (`docs/games/voice-chat.md#talking-with-a-character`), use
-`createCharacterTag` from the avatar kit. Check the single chat target at both
+For a nearby character (`docs/games/voice-chat.md#talking-with-a-character`), declare
+`npcs` in `game.json`. Use one `npc` or `npcs` connection per scene.
+Give guests useful written directions and test the private recipient when
+the visitor changes focus. Dispose of the connection on exit. For a custom
+label use `createCharacterTag` from the avatar kit. Check the single chat target at both
 pointer sizes. The label stays still when the visitor hovers or taps.
 Hide it while the character's reply bubble is visible.
+
+What a visitor writes in the chat stands over their avatar, as in the lobby.
+A game with name tags reports them with `connectSpeech` from
+`@oncyber/game-runtime/speech` and hides the tag of whoever is speaking; the
+page draws the line and never hands the game the text
+(chat lines over avatars (`docs/games/voice-chat.md#chat-lines-over-avatars`)).
 
 Use the host pixel ratio once. Avoid a second adaptive downscaler.
 If a large static shadow map makes the player's shadow blocky, use a
@@ -165,6 +174,21 @@ The page owns its dock. Offer secondary actions with
 `connectGameMenu` (`docs/games/contract.md#game-actions-in-more`) and remove the local
 fallback only after acknowledgement. Keep the game clear of duplicate
 avatar, sound, lobby and fullscreen buttons.
+
+Settings are the page's too. What a visitor can set (graphics, look
+sensitivity, effects) goes in Settings, the first row of More, with
+`connectGameSettings` (`docs/games/contract.md#game-settings-in-more`): the page draws
+the controls in the site's interface, the same in every world. A game
+draws no settings panel of its own, except as the fallback until the page
+confirms.
+
+Place a game's own panels in two spots only. A presentation, meaning a
+card with a title and something to press (Play together, Join, Enter
+solo, a gathering count with its buttons), sits centred above the
+page's control panel. Passive status with nothing to press (a score,
+lives, a timer, "Waiting for a challenger") sits bottom right, its
+bottom edge level with the control panel and the chat input. Nothing of
+the game's covers the chat, bottom left.
 
 ### 3. Respect the party
 

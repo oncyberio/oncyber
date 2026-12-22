@@ -131,7 +131,11 @@ afterAll(() => {
     process.env = env;
 });
 
-async function request(path: string[], method = "GET") {
+async function request(
+    path: string[],
+    method = "GET",
+    requestHeaders: Record<string, string> = {}
+) {
     const headers: Record<string, unknown> = {};
     let body = "";
     let status = 0;
@@ -144,7 +148,10 @@ async function request(path: string[], method = "GET") {
     res.setHeader = (name: string, value: unknown) =>
         void (headers[name.toLowerCase()] = value);
     res.status = (code: number) => ((status = code), res);
-    await handler({ method, query: { path } } as any, res);
+    await handler(
+        { method, query: { path }, headers: requestHeaders } as any,
+        res
+    );
     return { status, headers, body };
 }
 const asked = () => get.mock.calls.map(([url]) => url.href);
@@ -170,6 +177,27 @@ test("a pinned release is fetched from its gateway and sent with the release hea
         ])}; ${SANDBOX}`,
     });
     expect(asked()).toEqual([`${GATEWAY}network.json`, `${GATEWAY}index.html`]);
+});
+
+test("the policy names the host it was asked at beside 'self' (iOS 26)", async () => {
+    const { headers } = await request(["ace", CURRENT, "index.html"], "GET", {
+        host: "internal.vercel.app",
+        "x-forwarded-host": "oncyber.com",
+        "x-forwarded-proto": "https",
+    });
+    const policy = String(headers["content-security-policy"]);
+    expect(policy).toContain(
+        "script-src 'self' https://oncyber.com 'wasm-unsafe-eval'"
+    );
+    expect(policy).toContain("style-src 'self' https://oncyber.com");
+    expect(policy).toContain(SANDBOX);
+    // A host that is not a host name adds nothing.
+    const odd = await request(["ace", CURRENT, "index.html"], "GET", {
+        host: "evil.com/ 'unsafe-eval'",
+    });
+    expect(odd.headers["content-security-policy"]).toBe(
+        `${gameContentSecurityPolicy(["cyber.mypinata.cloud"])}; ${SANDBOX}`
+    );
 });
 
 test("content types come from the route's table", async () => {

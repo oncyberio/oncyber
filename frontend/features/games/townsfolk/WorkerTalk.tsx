@@ -7,6 +7,8 @@ import { GameControl, GameGlass } from "../interface/gameControls";
 import { gameChrome } from "../interface/gameChrome";
 import { readGameMessage } from "../contract/gameContract";
 import { soundStore } from "../contract/gameAudio";
+import type { GameFrame } from "../publish/gameRelease";
+import { npcLine, npcVoice, npcWorker } from "./npcCast";
 import {
     PARK,
     parkLine,
@@ -15,14 +17,18 @@ import {
     type ParkTurn,
 } from "./parkCast";
 import { addressesWorker, type Worker } from "./address";
-import { guideAnswer, repeats } from "./guide";
+import { guideAnswer, repeats, stopOf } from "./guide";
+import { gestureCue, type Gesture, type GestureCue } from "./gestures";
 import { localReply } from "./localReply";
 import { listenOnce, recognizer, sayLine } from "./speech";
 import { WorkerSpeech, phrases, type Answer } from "./WorkerSpeech";
+import { tourLines } from "./parkTour";
 
 type Phase = "idle" | "listening" | "thinking" | "speaking";
 type Host = {
     active: boolean;
+    gameId?: string;
+    npcCast?: GameFrame["npcCast"];
     blocked: boolean;
     counterRef?: (node: HTMLDivElement | null) => void;
     fromGame(event: MessageEvent): boolean;
@@ -44,18 +50,28 @@ type Turn = ParkTurn & { person: Worker; id: string; sentAt: number };
 export function useWorkerTalk(props: Host) {
     const host = useRef(props);
     host.current = props;
-    // Rejoining the same park can replace the transport id several times.
-    // Only leaving this visit or changing accounts should reset the composer.
-    const visit = useMemo(() => ({}), [props.active, props.account]);
+    const { gameId = PARK, npcCast } = props;
+    // Keep the composer across room reconnects, never across games, accounts
+    // or revisions (even when two revisions share the same build).
+    const visit = useMemo(
+        () => ({}),
+        [props.active, props.account, gameId, npcCast?.revision]
+    );
+    // Hide old rows and offers on the very first render of a new visit,
+    // before the previous visit's effect has had a chance to clean up.
+    const owner = useRef(visit);
+    const sameVisit = owner.current === visit;
     const [inWorld, setInWorld] = useState(false);
     const bubble = useRef(false);
-    const [worker, setWorker] = useState<Worker>();
+    const [nearby, setWorker] = useState<Worker>();
+    const worker = sameVisit ? nearby : undefined;
     const [phase, setPhase] = useState<Phase>("idle");
     const [notice, setNotice] = useState("");
     const [answer, setAnswer] = useState<Answer>();
     const [recipient, setRecipient] = useState<string>();
     const [request, setRequest] = useState<{ id: string; nonce: number }>();
-    const [history, setHistory] = useState<Turn[]>([]);
+    const [rows, setHistory] = useState<Turn[]>([]);
+    const history = sameVisit ? rows : [];
     const current = useRef<Worker>();
     const mode = useRef<Phase>("idle");
     const generation = useRef(0);
@@ -65,10 +81,16 @@ export function useWorkerTalk(props: Host) {
     const focused = useRef(false);
     const [facing, setFacing] = useState(false);
     const activity = useRef("");
+    // The tour stop the guide last spoke at, so a repeated offer of the
+    // same stop does not start the lines again.
+    const toured = useRef("");
     const cancel = useRef<() => void>();
     const hide = useRef<ReturnType<typeof setTimeout>>();
     const [recording, setRecording] = useState(false);
-    const Engine = props.active && recognizer();
+    const Engine =
+        props.active &&
+        (!npcCast || (worker && npcVoice(npcCast.npcs, worker.cast))) &&
+        recognizer();
 
     function place() {
         const el = box.current;
@@ -91,7 +113,12 @@ export function useWorkerTalk(props: Host) {
                 (top < 134 ? Math.max(top + 36, 76) : top - 124) + "px"
             );
     }
-    function acting(next: Phase, beat = false, visible = bubble.current) {
+    function acting(
+        next: Phase,
+        beat = false,
+        visible = bubble.current,
+        cue: GestureCue = {}
+    ) {
         const cast = current.current?.cast;
         if (!cast) return;
         if (next === mode.current && !beat && visible === bubble.current)
@@ -102,6 +129,8 @@ export function useWorkerTalk(props: Host) {
             phase: next,
             beat,
             bubble: visible,
+            // What the worker does with their body on this line or page.
+            ...(next === "speaking" ? cue : {}),
         });
         if (next === mode.current) return;
         mode.current = next;
@@ -122,9 +151,39 @@ export function useWorkerTalk(props: Host) {
     }
     function leave() {
         stop();
+        toured.current = "";
         current.current = undefined;
         setWorker(undefined);
         setRequest(undefined);
+    }
+    // The guide's lines at a tour stop: one bubble each, a beat to the
+    // game as each appears, and idle again once the last has gone.
+    function guide(person: Worker, lines: readonly string[]) {
+        if (
+            host.current.blocked ||
+            document.hidden ||
+            mode.current === "thinking" ||
+            mode.current === "listening"
+        )
+            return false;
+        stop();
+        const id = generation.current;
+        setAnswer({ person, text: lines.join(" "), lines, at: Date.now() });
+        const said = (line: string) => gestureCue(line, undefined, stopOf);
+        acting("speaking", true, true, said(lines[0]));
+        const beats = lines.slice(1).map((line, page) =>
+            setTimeout(() => {
+                if (id === generation.current)
+                    acting("speaking", true, bubble.current, said(line));
+            }, (page + 1) * SPEECH_SHOW_MS)
+        );
+        cancel.current = () => beats.forEach(clearTimeout);
+        hide.current = setTimeout(() => {
+            if (id !== generation.current) return;
+            setAnswer(undefined);
+            acting("idle", false, false);
+        }, lines.length * SPEECH_SHOW_MS);
+        return true;
     }
     function open(person: Worker) {
         if (host.current.blocked || document.hidden) return;
@@ -137,11 +196,18 @@ export function useWorkerTalk(props: Host) {
         open(current.current);
     }
     useEffect(() => {
-        if (!props.active) return;
+        owner.current = visit;
+        if (!props.active || (!npcCast && gameId !== PARK)) return;
+        const resolve = (cast: unknown) => {
+            if (typeof cast !== "string") return;
+            // Keep the same actor as the frame updates its screen position.
+            if (current.current?.cast === cast) return current.current;
+            return npcCast ? npcWorker(npcCast.npcs, cast) : parkWorker(cast);
+        };
         const receive = (event: MessageEvent) => {
             if (
                 !host.current.fromGame(event) ||
-                readGameMessage(event.data?.type, PARK)?.kind !==
+                readGameMessage(event.data?.type, gameId)?.kind !==
                     "character-near"
             )
                 return;
@@ -156,7 +222,7 @@ export function useWorkerTalk(props: Host) {
                 inWorldTag,
                 talkWidth,
             } = event.data;
-            const person = parkWorker(cast);
+            const person = resolve(cast);
             if (
                 !person ||
                 !Number.isFinite(x) ||
@@ -181,7 +247,9 @@ export function useWorkerTalk(props: Host) {
                 setFacing(attentive);
             }
             activity.current =
-                typeof cue === "string" && observation(cue) ? cue : "";
+                !npcCast && typeof cue === "string" && observation(cue)
+                    ? cue
+                    : "";
             position.current = {
                 x,
                 y,
@@ -191,7 +259,19 @@ export function useWorkerTalk(props: Host) {
                     : 5.5,
             };
             place();
-            if (open === true) type();
+            const lines = npcCast ? null : tourLines(person.cast, cue);
+            const stopAt = lines ? (cue as string) : "";
+            if (stopAt !== toured.current) {
+                const was = toured.current;
+                toured.current = stopAt;
+                if (lines) {
+                    // Mid-conversation the tour waits its turn: the game
+                    // carries on when no cue comes back.
+                    if (!guide(person, lines)) toured.current = "";
+                } else if (was) stop();
+            }
+            // A frame must not switch the recipient under a typing visitor.
+            if (open === true && (!npcCast || !host.current.chatOpen)) type();
         };
         const background = () => {
             if (document.hidden) stop();
@@ -219,12 +299,16 @@ export function useWorkerTalk(props: Host) {
             setHistory([]);
             setRecipient(undefined);
         };
-    }, [props.active, props.account]);
+    }, [visit]);
 
     const chatting = !!worker && props.chatOpen && recipient === worker.id;
+    // A creator frame controls the label position. Keep Speak at a fixed
+    // place inside the private thread, never on a moving frame target.
+    const threadOnly = !!npcCast;
+    const micBlocked = props.roomMic || (threadOnly && (!chatting || !facing));
     useEffect(() => {
         if (!worker) return;
-        if (props.blocked || (props.roomMic && recording)) {
+        if (props.blocked || (micBlocked && recording)) {
             stop();
             return;
         }
@@ -233,7 +317,7 @@ export function useWorkerTalk(props: Host) {
             (mode.current === "idle" || mode.current === "listening")
         )
             acting(chatting ? "listening" : "idle");
-    }, [props.blocked, props.roomMic, recording, worker, chatting, phase]);
+    }, [props.blocked, micBlocked, recording, worker, chatting, phase]);
 
     function append(person: Worker, from: ParkTurn["from"], text: string) {
         const turn = {
@@ -250,6 +334,7 @@ export function useWorkerTalk(props: Host) {
         const text = raw.trim().slice(0, 500);
         if (
             !person ||
+            owner.current !== visit ||
             !text ||
             host.current.blocked ||
             document.hidden ||
@@ -259,7 +344,7 @@ export function useWorkerTalk(props: Host) {
         stop();
         const id = generation.current;
         const turns: ParkTurn[] = history
-            .filter((t) => t.person === person)
+            .filter((t) => t.person.cast === person.cast)
             .slice(-14)
             .map(({ from, text }) => ({ from, text }));
         turns.push({ from: "visitor", text });
@@ -277,18 +362,27 @@ export function useWorkerTalk(props: Host) {
     ) {
         const abort = new AbortController();
         cancel.current = () => abort.abort();
-        // Answer park questions locally. Leave the host's existing fallback
-        // and the current in-world chat anchor intact for other questions.
-        let line = guideAnswer(person, turns);
+        // The park guide and the on-device park prompt are Luna-only.
+        let line = npcCast ? undefined : guideAnswer(person, turns);
+        let given: Gesture | undefined,
+            modelLine = "";
         if (!line && host.current.account) {
             try {
                 const api = (await import("@api/townsfolk/_api")).default;
                 if (id !== generation.current) return;
                 const reply = await api
                     .opts({ timeout: 16500, signal: abort.signal })
-                    .say({ cast: person.cast, turns, activity: seen });
+                    .say({
+                        cast: person.cast,
+                        turns,
+                        ...(npcCast
+                            ? { gameId, revision: npcCast.revision }
+                            : { activity: seen }),
+                    });
                 if (reply?.text && !reply.written) {
                     line = reply.text;
+                    given = "gesture" in reply ? reply.gesture : undefined;
+                    modelLine = reply.text;
                 }
             } catch {
                 /* A visitor can still talk to this worker offline. */
@@ -296,10 +390,15 @@ export function useWorkerTalk(props: Host) {
         }
         if (id !== generation.current) return;
         if (line && repeats(turns, line)) line = undefined;
-        if (!line) line = await localReply(person, turns, seen, abort.signal);
+        if (!line && !npcCast)
+            line = await localReply(person, turns, seen, abort.signal);
         if (line && repeats(turns, line)) line = undefined;
         if (id !== generation.current) return;
-        const text = line || parkLine(person, turns, seen);
+        const text =
+            line ||
+            (npcCast ? npcLine(person, turns) : parkLine(person, turns, seen));
+        // The model's gesture goes with the model's own line only.
+        if (text !== modelLine) given = undefined;
         const lang = /^Moin, ich/.test(text)
             ? "de"
             : voice
@@ -309,14 +408,21 @@ export function useWorkerTalk(props: Host) {
             if (id !== generation.current) return;
             append(person, "townsperson", text);
             setAnswer({ person, text, at: Date.now() });
-            acting("speaking", true, true);
+            const cue = gestureCue(
+                text,
+                given,
+                npcCast ? () => undefined : stopOf
+            );
+            acting("speaking", true, true, cue);
             const setting = soundStore().get();
             cancel.current = sayLine(
                 text,
                 lang,
                 person.pitch,
                 person.rate,
-                setting.muted ? 0 : setting.volume,
+                // Keep the timed acting for silent replies. Creator NPCs
+                // only read a reply aloud after the visitor chooses Speak.
+                setting.muted || (npcCast && !voice) ? 0 : setting.volume,
                 () => acting("speaking", true),
                 () => {
                     if (id === generation.current) acting("idle");
@@ -336,9 +442,16 @@ export function useWorkerTalk(props: Host) {
             stop();
             return;
         }
-        if (!focused.current) return;
+        if (
+            !focused.current ||
+            (threadOnly && !chatting) ||
+            current.current !== worker ||
+            host.current.blocked ||
+            document.hidden
+        )
+            return;
         if (host.current.roomMic) {
-            type();
+            if (!threadOnly) type();
             setNotice("Mute your room mic first, or type here.");
             return;
         }
@@ -352,14 +465,14 @@ export function useWorkerTalk(props: Host) {
                 if (id !== generation.current) return;
                 if (final) {
                     const person = current.current;
-                    if (startTurn(text, true)) open(person);
+                    if (startTurn(text, true) && !threadOnly) open(person);
                 } else setNotice(text);
             },
             (message) => {
                 if (id !== generation.current) return;
                 setRecording(false);
                 setNotice(message);
-                type();
+                if (!threadOnly) type();
             }
         );
     }
@@ -367,7 +480,7 @@ export function useWorkerTalk(props: Host) {
     const base = props.conversation;
     // Empty recipient ids mean "global" to LobbyChat. Keep local messages
     // private during the initial connection and a transient reconnect.
-    const self = base?.sessionId || "local:park";
+    const self = base?.sessionId || (npcCast ? "local:npc" : "local:park");
     const messages: LobbyMessage[] = history.map(
         ({ from, text, person, sentAt, id }) => {
             const own = from === "visitor";
@@ -405,12 +518,14 @@ export function useWorkerTalk(props: Host) {
                     )
                   : base.messages,
               sendMessage(text, to) {
-                  if (to?.startsWith("townsfolk:luna-"))
+                  // Never fall through to the room, even for a stale DM.
+                  if (to?.startsWith("townsfolk:"))
                       return to === current.current?.id && startTurn(text);
-                  // A direct salutation in global chat opens a private thread.
-                  // No matching of other players' speech or ambient group chat.
+                  // Only park attendants support greetings in Global. A
+                  // creator's choice of name can never capture public chat.
                   const person = current.current;
                   if (
+                      !npcCast &&
                       !to &&
                       person &&
                       focused.current &&
@@ -440,15 +555,24 @@ export function useWorkerTalk(props: Host) {
             {recording ? "Stop" : "Speak"}
         </GameControl>
     );
+    const threadMic =
+        threadOnly && chatting && (facing || recording) && dictation;
     return {
         social,
-        directRequest: request,
+        directRequest: sameVisit ? request : undefined,
         onDirectChange: setRecipient,
         notice:
-            available && hint ? (
-                <div role="status" className="native-chat-notice">
-                    {hint}
-                </div>
+            available && (!threadOnly || chatting) && (threadMic || hint) ? (
+                <>
+                    {threadMic && (
+                        <div className="native-chat-notice">{threadMic}</div>
+                    )}
+                    {hint && (
+                        <div role="status" className="native-chat-notice">
+                            {hint}
+                        </div>
+                    )}
+                </>
             ) : null,
         node: available && (
             <>
@@ -486,7 +610,7 @@ export function useWorkerTalk(props: Host) {
                                             ? worker.name + "…"
                                             : worker.name}
                                     </Talk>
-                                    {dictation}
+                                    {!threadOnly && dictation}
                                 </Card>
                             )}
                             {props.counterRef &&

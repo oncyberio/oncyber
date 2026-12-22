@@ -30,7 +30,7 @@ const rides = [
         "04",
         "Swing Boats",
         "Christian Ludwig Attersee",
-        "Take the dirt path past the concert shell to the tall red frame east of the Music Machine.",
+        "Take the dirt path past the concert shell to the tall red frame by the crosswalk.",
     ],
     [
         /\b(brauer|carousel of dreams|animal carousel|bird mounts?|flying birds?|take flight|firebird|fly a bird|fly on a bird)\b/,
@@ -89,13 +89,6 @@ const rides = [
         "Head beyond the Ferris wheel. Choose Open at the stage, then try Trio or Solo.",
     ],
     [
-        /\bmusic machine\b/,
-        "16",
-        "Music Machine",
-        "",
-        "At the crosswalk by the Swing Boats choose Wind up. Try Reverse to send the wheels the other way.",
-    ],
-    [
         /\b(flower dial|flowers?|meadow)\b/,
         "17",
         "Flower Dial",
@@ -136,6 +129,13 @@ function topic(text: string) {
         ] as const;
     return rides.find((row) => row[0].test(text));
 }
+/** The stop number a line is about ("03"), for a worker pointing toward it. */
+export function stopOf(line: string): string | undefined {
+    const text = line.toLowerCase();
+    const said = /\bstop (\d\d)\b/.exec(text);
+    if (said) return said[1];
+    return topic(text)?.[1] || undefined;
+}
 const music = [
     [
         /\b(por una cabeza|gardel|opening tango)\b/,
@@ -160,12 +160,6 @@ const music = [
         "Odeon",
         "Ernesto Nazareth",
         "the grand piano with the orchestra in this Brazilian tango",
-    ],
-    [
-        /\b(cakewalk|debussy)\b/,
-        "Golliwogg’s Cakewalk",
-        "Claude Debussy",
-        "the skipping finale of Children’s Corner",
     ],
     [
         /\b(entertainer|joplin)\b/,
@@ -367,13 +361,13 @@ export function guideAnswer(
             "On touch, tap the view button, then swipe around your seat."
         );
     if (
-        /\b(playlist|programme|program|what songs|which songs|what pieces|all six|what do they play)\b/.test(
+        /\b(playlist|programme|program|what songs|which songs|what pieces|all five|what do they play)\b/.test(
             q
         )
     )
         return say(
-            "They play Por Una Cabeza, Morning Mood, Sobre las olas, Odeon, Debussy’s Cakewalk and The Entertainer.",
-            "Gardel opens, then Grieg, Rosas, Nazareth, Debussy and Joplin. Press the left and right arrows at the stage to choose."
+            "They play Por Una Cabeza, Morning Mood, Sobre las olas, Odeon and The Entertainer, then the brass band takes over.",
+            "Gardel opens, then Grieg, Rosas, Nazareth and Joplin. Press the left and right arrows at the stage to choose."
         );
     if (
         /\b(pause|playback|stop the music|leave|exit)\b/.test(q) &&

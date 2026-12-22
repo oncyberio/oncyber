@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
+import PersonPortrait from "./PersonPortrait";
 import Icon from "../landing-carousel/components/Icon";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
@@ -61,10 +62,86 @@ type Props = {
     moderation?: PeopleModeration | null;
     /** People speaking now, marked in the list. */
     talking?: readonly string[];
+    /**
+     * Who you hear now, from the room's voice plan: their faces in a row
+     * above the list, with the voice area you are in.
+     */
+    hearing?: VoiceHearing | null;
     children?: React.ReactNode;
     /** Where these people are, for the count line: "lobby" or "space". */
     place?: string;
 };
+
+export type VoiceHearing = {
+    /** People whose microphones reach you. */
+    people: readonly string[];
+    /** The voice area you are in, as it reads ("Chess bench"). */
+    area?: string;
+};
+
+/** Faces shown in the row; the rest are counted. */
+export const HEARING_FACES = 8;
+
+/** Who you hear, as a row of faces; whoever is speaking gets a ring. */
+export function HearingSection({
+    hearing,
+    players,
+    talking,
+}: {
+    hearing: VoiceHearing;
+    players: readonly Person[];
+    talking?: readonly string[];
+}) {
+    const count = hearing.people.length;
+    const shown = hearing.people.slice(0, HEARING_FACES);
+    const more = count - shown.length;
+    const heading = `${
+        count ? `You hear ${count} ${count === 1 ? "person" : "people"}` : ""
+    }${count && hearing.area ? " · " : ""}${hearing.area ?? ""}`;
+    return (
+        <section className="people-hearing" aria-label="Who you hear">
+            {heading && <h3>{heading}</h3>}
+            {count ? (
+                <ul aria-label="People you hear" className="hearing-faces">
+                    {shown.map((id) => {
+                        const person = players.find((p) => p.id === id);
+                        const name = person?.name || "Someone";
+                        const speaking = !!talking?.includes(id);
+                        return (
+                            <li
+                                key={id}
+                                title={name}
+                                className={speaking ? "speaking" : undefined}
+                            >
+                                <PersonPortrait
+                                    name={name}
+                                    avatar={person?.avatar}
+                                    size={28}
+                                />
+                                <span className="hearing-name">
+                                    {name}
+                                    {speaking ? ", speaking" : ""}
+                                </span>
+                            </li>
+                        );
+                    })}
+                    {more > 0 && (
+                        <li
+                            className="hearing-more"
+                            aria-label={`${more} more`}
+                        >
+                            +{more}
+                        </li>
+                    )}
+                </ul>
+            ) : (
+                <p className="voice-note">
+                    Nobody is close enough to hear. Walk up to someone to talk.
+                </p>
+            )}
+        </section>
+    );
+}
 
 export type PeopleModeration = {
     /** Turn their microphone off; they can turn it on again. */
@@ -351,6 +428,7 @@ export default function LobbyPeoplePanel({
     onTravelAll,
     moderation,
     talking,
+    hearing,
     children,
     place = "lobby",
 }: Props) {
@@ -521,6 +599,13 @@ export default function LobbyPeoplePanel({
                 <p id="lobby-people-status" role="status">
                     {nearbyStatus}
                 </p>
+                {hearing && (
+                    <HearingSection
+                        hearing={hearing}
+                        players={players}
+                        talking={talking}
+                    />
+                )}
                 {voice && (
                     <VoiceSection
                         voice={voice}
@@ -542,19 +627,11 @@ export default function LobbyPeoplePanel({
                         {listed.map((player) => (
                             <li key={player.id} data-person={player.id}>
                                 <div className="person-row">
-                                    {player.avatar ? (
-                                        <img
-                                            className="person-photo"
-                                            src={player.avatar}
-                                            alt=""
-                                            loading="lazy"
-                                        />
-                                    ) : (
-                                        <span
-                                            className="person-dot"
-                                            aria-hidden="true"
-                                        />
-                                    )}
+                                    <PersonPortrait
+                                        name={player.name}
+                                        avatar={player.avatar}
+                                        size={26}
+                                    />
                                     <span className="person-name">
                                         {player.name}
                                     </span>
@@ -737,6 +814,52 @@ const Panel = styled.section`
         padding-bottom: 8px;
         border-bottom: 1px solid #ffffff14;
     }
+    .people-hearing {
+        margin-bottom: 12px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid ${base.color.line.subtle};
+    }
+    .people-hearing h3 {
+        margin: 0 0 6px;
+        color: ${base.color.secondary};
+        font: 500 11px/20px var(--oc-font, sans-serif);
+    }
+    .hearing-faces {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .hearing-faces li {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: ${base.color.line.soft};
+        color: ${base.color.ink};
+        font: 500 11px/1 var(--oc-font, sans-serif);
+        box-shadow: 0 0 0 1px ${base.color.line.default};
+        transition: box-shadow ${base.motion.fast}ms ${base.motion.ease};
+    }
+    .hearing-faces li.speaking {
+        box-shadow: 0 0 0 2px ${lobby.color.micOn};
+    }
+    .hearing-faces .hearing-more {
+        background: none;
+        color: ${base.color.muted};
+    }
+    .hearing-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
     .people-voice h3 {
         margin: 0;
         color: #c2c2bd;
@@ -891,14 +1014,6 @@ const Panel = styled.section`
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: 13px;
-    }
-    .person-photo {
-        width: 26px;
-        height: 26px;
-        border-radius: 50%;
-        object-fit: cover;
-        flex: none;
-        background: ${base.color.line.faint};
     }
     /* button.person-add: the generic button rule above would otherwise
        win and shrink the + to its 11px label size. */

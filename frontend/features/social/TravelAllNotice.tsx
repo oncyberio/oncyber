@@ -78,12 +78,16 @@ export default function TravelAllNotice({
     inline?: boolean;
 }) {
     if (!travel) return null;
-    const Notice = inline ? "article" : Card;
+    const Notice = inline ? "article" : TravelCard;
     return (
         <Notice
             className={inline ? "group-notice voice-request-notice" : undefined}
             role="alertdialog"
-            aria-label={`${travel.name} is taking everyone to ${travel.destination.title}`}
+            aria-label={
+                travel.own
+                    ? `You are taking everyone to ${travel.destination.title}`
+                    : `${travel.name} is taking everyone to ${travel.destination.title}`
+            }
             data-travel-all
         >
             <small>
@@ -99,7 +103,13 @@ export default function TravelAllNotice({
                     />
                 )}
                 <span>
-                    <strong>{travel.name}</strong> is taking everyone to{" "}
+                    {travel.own ? (
+                        "You are taking everyone to "
+                    ) : (
+                        <>
+                            <strong>{travel.name}</strong> is taking everyone to{" "}
+                        </>
+                    )}
                     <strong>{travel.destination.title}</strong>.
                 </span>
             </p>
@@ -119,7 +129,7 @@ export default function TravelAllNotice({
     );
 }
 
-const Card = styled.article`
+export const TravelCard = styled.article`
     ${lobbyPanelSurface}
     position: fixed;
     z-index: 40;

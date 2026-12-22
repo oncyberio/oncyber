@@ -263,7 +263,8 @@ test("answers the world's hello with a guest, to the world's origin", () => {
             message: {
                 type: "oncyber:game:identity",
                 guest: true,
-                name: "Guest",
+                // Guests carry their number (1b0cb229): "Guest #234".
+                name: expect.stringMatching(/^Guest #\d+$/),
                 pfp: expect.any(String),
                 avatarUrl: "/avatars/square.vrm",
                 avatarId: "square",

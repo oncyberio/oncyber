@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
+import npcRules from "../../frontend/features/games/townsfolk/npcRules.js";
 import { STARTER_ID } from "./layout.mjs";
 
 /** The devices a game can claim (games/runtime/src/devices.ts). */
@@ -85,6 +86,8 @@ export function partySizesOf(manifest) {
 export function checkListing(manifest, { build = null, sizes = null } = {}) {
     const findings = [];
     const add = (code, message) => findings.push({ code, message });
+    const npcError = npcRules.npcProblem(manifest?.npcs);
+    if (npcError) add("NPC_CAST", npcError);
     const listing = manifest?.listing;
     if (!record(listing)) {
         add(

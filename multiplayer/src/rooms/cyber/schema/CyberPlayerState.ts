@@ -8,7 +8,39 @@ import { performance } from "perf_hooks";
 import { LOGS } from "../../../utils/Logs";
 import { checkIsMod } from "../../../utils/isMod";
 
+const MOTION = ["positionX", "positionY", "positionZ", "rotation", "animation", "floor", "moveMs"] as const;
+
 export class Player extends Schema {
+    // A client may skip any number of intermediate strides. Encode absolute
+    // values for every field touched in this walk, even if a later step only
+    // changed one coordinate. This is server-only, outside the wire schema.
+    private strideFields?: Set<number>;
+
+    // Separate only ordinary stride updates. Leave new players, metadata,
+    // interaction codes, starts, stops and action changes in the common patch.
+    // The authoritative pose always stays on this player (including for voice).
+    takeStride(): "stride" | "sync" | undefined {
+        const tree = this.$changes;
+        if (!tree.changed) return;
+        const { indexes, fieldsByIndex } = this._definition;
+        const moves = MOTION.some((key) => tree.changes.has(indexes[key]));
+        if (!moves) return;
+        if (tree.refId !== undefined && this.moveMs !== undefined && (this.animation === 1 || this.animation === 2) && !tree.changes.has(indexes.animation) && Array.from(tree.changes.keys()).every((i) => (MOTION as readonly string[]).includes(fieldsByIndex[i]))) {
+            const fields = (this.strideFields ??= new Set<number>());
+            for (const index of tree.changes.keys()) fields.add(index);
+            tree.discard();
+            return "stride";
+        }
+        // Complete any skipped strides even if the stop only changed animation.
+        this.markStride();
+        this.strideFields?.clear();
+        return "sync";
+    }
+
+    markStride() {
+        this.strideFields?.forEach((index) => this.$changes.change(index));
+    }
+
     @type("float32") positionX: number = 0;
 
     @type("float32") positionY: number = 0;

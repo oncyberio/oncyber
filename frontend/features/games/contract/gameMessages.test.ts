@@ -102,6 +102,10 @@ function pageKinds(file: string, source: string) {
         "load-failed",
         // Who a result's player is.
         "cpu",
+        // What a game's setting is (gameSettings.ts).
+        "toggle",
+        "choice",
+        "range",
     ]);
     const found: string[] = [];
     for (const spelling of spellings)

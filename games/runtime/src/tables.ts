@@ -33,6 +33,20 @@ export const TABLE_PLAY_MS = 15 * 60_000;
 export const TABLE_RESULT_BYTES = 1000;
 /** Activities one visitor can be kept told about. */
 export const TABLE_WATCHED = 16;
+/** Coalesce changes to a table's public display between room ticks. */
+const DISPLAY_INTERVAL_MS = 250;
+
+/** An explicit room-wide snapshot. Never derive this from private packets. */
+export function readTableDisplay(input: any) {
+    const table: unknown = input?.table;
+    const value: unknown = input?.value;
+    return typeof table === "string" &&
+        /^t[1-9][0-9]{0,30}$/.test(table) &&
+        typeof value === "string" &&
+        /^[ -~]{1,256}$/.test(value)
+        ? { table, value }
+        : null;
+}
 
 export interface TableProfile {
     name: string;
@@ -66,6 +80,7 @@ export interface Table {
     endsAt: number;
     seed: number;
     nextOrder: number;
+    display?: { value: string; nextAt: number; pending?: string };
 }
 export type TableEndReason = "finished" | "alone" | "timeout" | "empty";
 export interface TableEnd {
@@ -79,6 +94,8 @@ export type TableRefusal = "busy" | "full" | "limit" | "invalid" | "seated";
 export interface TableChanges {
     changed: Table[];
     ended: TableEnd[];
+    /** A display-only change doesn't resend the roster to the players. */
+    noticeOnly?: Set<Table>;
     /** A join the rules turned down, for the one who asked. */
     refused?: { activity: string; why: TableRefusal };
 }
@@ -304,6 +321,48 @@ export class MatchTables {
         return out;
     }
 
+    private display(session: string, message: any, now: number): TableChanges {
+        const out: TableChanges = { changed: [], ended: [] };
+        const table = this.tableOf(session);
+        const snapshot = readTableDisplay(message);
+        if (
+            !table ||
+            !snapshot ||
+            table.id !== snapshot.table ||
+            table.activity !== message.activity ||
+            table.phase !== "playing" ||
+            table.parallel ||
+            now >= table.endsAt ||
+            !table.host ||
+            !table.members.some(
+                (m) =>
+                    m.id === table.host &&
+                    m.session === session &&
+                    m.state === "here"
+            )
+        )
+            return out;
+        const last = table.display;
+        if (last) {
+            // A return to the visible position cancels a pending update.
+            if (snapshot.value === last.value) {
+                delete last.pending;
+                return out;
+            }
+            if (now < last.nextAt) {
+                last.pending = snapshot.value;
+                return out;
+            }
+        }
+        table.display = {
+            value: snapshot.value,
+            nextAt: now + DISPLAY_INTERVAL_MS,
+        };
+        out.changed.push(table);
+        out.noticeOnly = new Set([table]);
+        return out;
+    }
+
     /** Call about four times a second: countdowns, drops and time limits. */
     tick(now: number): TableChanges {
         const out: TableChanges = { changed: [], ended: [] };
@@ -324,9 +383,23 @@ export class MatchTables {
                 out.ended.push(this.close(table, "empty", null));
             else if (now >= table.endsAt)
                 out.ended.push(this.close(table, "timeout", null));
-            else if (table.members.length !== before) {
-                this.settle(table);
-                out.changed.push(table);
+            else {
+                const pending =
+                    table.display && now >= table.display.nextAt
+                        ? table.display.pending
+                        : undefined;
+                if (pending)
+                    table.display = {
+                        value: pending,
+                        nextAt: now + DISPLAY_INTERVAL_MS,
+                    };
+                if (table.members.length !== before) {
+                    this.settle(table);
+                    out.changed.push(table);
+                } else if (pending) {
+                    out.changed.push(table);
+                    (out.noticeOnly ??= new Set()).add(table);
+                }
             }
         }
         return out;
@@ -338,6 +411,7 @@ export class MatchTables {
             activity: table.activity,
             table: table.id,
             phase: table.phase,
+            ...(table.parallel ? { parallel: true } : {}),
             host: table.host,
             min: table.min,
             max: table.max,
@@ -371,9 +445,13 @@ export class MatchTables {
         const playing = this.tables.filter(
             (t) => t.activity === activity && t.phase === "playing"
         );
+        const shown = playing.find((t) => !t.parallel && t.display);
         return {
             activity,
             phase: "idle" as const,
+            ...(shown?.display
+                ? { display: { table: shown.id, value: shown.display.value } }
+                : {}),
             waiting: open
                 ? {
                       count: open.members.length,
@@ -392,7 +470,7 @@ export class MatchTables {
     }
 
     /**
-     * A request from a session ({ op: "join" | "leave" | "start" | "end" |
+     * A request from a session ({ op: "join" | "leave" | "start" | "end" | "display" |
      * "sync", ... }) and who hears what because of it: [session, message]
      * pairs, in the order to send them. `sessions` is everyone in the room.
      * Asking about an activity (joining it, or "sync") is also how a session
@@ -405,6 +483,12 @@ export class MatchTables {
         now: number
     ): TableMail {
         const op = message?.op;
+        if (op === "display")
+            return this.announce(
+                this.display(session, message, now),
+                sessions,
+                now
+            );
         const watching = this.people.get(session)?.watching;
         const about = readTableOptions(message)?.activity;
         if (
@@ -475,6 +559,7 @@ export class MatchTables {
         const activities = new Set<string>();
         for (const table of changes.changed) {
             activities.add(table.activity);
+            if (changes.noticeOnly?.has(table)) continue;
             const view = this.view(table, now);
             for (const member of table.members)
                 if (member.state === "here")
@@ -492,13 +577,42 @@ export class MatchTables {
                 if (member.state === "here")
                     mail.push([member.session, { ...view, self: member.id }]);
         }
+        // Local rooms pass an iterator, which must survive multiple activities.
+        const audience = activities.size > 1 ? [...sessions] : sessions;
         for (const activity of activities) {
             const notice = this.notice(activity, now);
-            for (const session of sessions) {
+            // A final move can be followed immediately by end(). Send it
+            // to watchers before clearing the display, never to the players.
+            const last = changes.ended.find(
+                ({ table, why }) =>
+                    table.activity === activity &&
+                    why === "finished" &&
+                    table.display?.pending
+            );
+            const final: typeof notice | null = last?.table.display?.pending
+                ? {
+                      activity,
+                      phase: "idle",
+                      waiting: null,
+                      busy: true,
+                      playing: last.members.length,
+                      display: {
+                          table: last.table.id,
+                          value: last.table.display.pending,
+                      },
+                  }
+                : null;
+            for (const session of audience) {
                 if (!this.people.get(session)?.watching.has(activity)) continue;
                 const seat = this.tableOf(session);
-                if (!seat || seat.activity !== activity)
-                    mail.push([session, notice]);
+                if (seat?.activity === activity) continue;
+                if (
+                    final &&
+                    last &&
+                    !last.members.some((m) => m.session === session)
+                )
+                    mail.push([session, final]);
+                mail.push([session, notice]);
             }
         }
         return mail;

@@ -31,6 +31,8 @@ import {
     phoneHeaderRight,
 } from "./experienceChrome";
 import PointerLockHint, { usePointerLocked } from "./PointerLockHint";
+import SoundHint from "@features/sound/SoundHint";
+import { watchMuteSoundKey } from "@features/sound/soundKey";
 // The site's header, with its account menu. It is drawn by the page: in a
 // framed world it is never rendered, and so never fetched.
 const Header = dynamic(
@@ -116,6 +118,11 @@ export interface ExperienceShellProps {
     children?: React.ReactNode;
     showHeader?: boolean;
     /**
+     * M turns the place's sound off and on (features/sound). A page that
+     * takes M through its own key handling (a game) passes false.
+     */
+    soundKey?: boolean;
+    /**
      * The space connection machine's own state (multiplayerConnection.ts),
      * shown as `data-state` for browser tests and agents to wait on.
      */
@@ -180,6 +187,7 @@ export default function ExperienceShell({
     chat,
     children,
     showHeader = true,
+    soundKey,
     connectionState,
     spaceId,
     onTitleClick,
@@ -247,6 +255,10 @@ export default function ExperienceShell({
     // and a press comes back here. The world's own stays laid out, unseen,
     // so what opens from a button still opens beside it.
     useWorldDock(framedWorld ? actions : null, connection);
+    useEffect(
+        () => (soundKey === false ? undefined : watchMuteSoundKey()),
+        [soundKey]
+    );
     return (
         <Shell
             data-experience-chrome
@@ -427,7 +439,10 @@ export default function ExperienceShell({
                                         {action.label.slice(0, 1)}
                                     </span>
                                 )}
-                                {action.micStatus && (
+                                {/* Only a live mic gets a dot (green);
+                                    off or waiting shows none (Rayan,
+                                    2026-12-19). */}
+                                {action.micStatus === "live" && (
                                     <span
                                         aria-hidden="true"
                                         data-mic-status={action.micStatus}
@@ -460,6 +475,7 @@ export default function ExperienceShell({
                     !!chat?.open || actions.some((action) => action.expanded)
                 }
             />
+            <SoundHint />
             {children}
         </Shell>
     );
@@ -614,6 +630,7 @@ const Shell = styled.div`
     }
     .experience-title {
         min-width: 0;
+        text-shadow: ${lobbyTokens.header.textShadow};
         font-size: 14px;
         font-weight: 400;
         /* Even line boxes stay on whole pixels beside the 40/44px controls. */
@@ -681,6 +698,10 @@ const Shell = styled.div`
     .experience-title .presence-status,
     .experience-title .presence-reason {
         line-height: 16px;
+    }
+    /* Lighter than elsewhere: this line sits straight on the world. */
+    .experience-title .presence-status {
+        color: ${lobbyTokens.color.tooltipInk};
     }
     .experience-dock {
         position: absolute;
@@ -761,14 +782,8 @@ const Shell = styled.div`
         border-radius: 50%;
         box-sizing: content-box;
         border: 2px solid ${baseTokens.color.paperInk};
-        background: ${lobbyTokens.color.micOff};
-        pointer-events: none;
-    }
-    .experience-dock-item > button > [data-mic-status="live"] {
         background: ${lobbyTokens.color.micOn};
-    }
-    .experience-dock-item > button > [data-mic-status="pending"] {
-        background: ${lobbyTokens.color.micPending};
+        pointer-events: none;
     }
     /* The lobby's count: a live dot and the number, under the button's
        corner. */

@@ -14,7 +14,8 @@ import { ChatEventHandlers } from "./events/ChatEventsHandler";
 import { MatchChannel } from "./events/MatchChannelHandler";
 
 import { MatchTablesHandler } from "./events/MatchTablesHandler";
-import { MATCH_ROSTER_MAX, isGameRoom, isPartyRoom, roomPatchHz } from "./match/limits";
+import { MATCH_ROSTER_MAX, isGameRoom, isLunaPark, isPartyRoom, roomPatchHz } from "./match/limits";
+import { LunaMovement } from "./lunaMovement";
 
 import { PlayersCount } from "../../shared/events/PlayersCount";
 
@@ -22,6 +23,10 @@ import { LOGS } from "../../utils/Logs";
 import { provesUser } from "../../identity/oncyberToken";
 import { checkIsMod, isSiteAdmin } from "../../utils/isMod";
 import { admitToWorld } from "../../identity/worldAccess";
+import { VoiceDirector, VOICE_PLAN_MS } from "./voice/VoiceDirector";
+
+/** Gallery rooms count about 1.9 units a metre; game rooms count metres. */
+const GALLERY_UNITS_PER_METER = 1.9;
 
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS);
 
@@ -51,6 +56,9 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     // Game rooms, public or a party's: matchmaking tables.
     public matchTables: MatchTablesHandler | null = null;
 
+    // Who connects to whom for voice (docs/voice-crowded-worlds.md).
+    public voice: VoiceDirector;
+
     onCreate(options: any) {
         let lastServerTime = 0;
         let patchHz = ROOM_CONFIG.tickRate;
@@ -62,7 +70,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
             if (now - lastServerTime >= 1000) {
                 this.state.serverTime = now;
                 // Recheck on the existing clock so joins, leaves and reconnects
-                // cannot create multiple timers. Only small game rooms speed up.
+                // cannot create multiple timers. Non-game rooms stay at 5 Hz.
                 const next = roomPatchHz(options?.label, this.clients.length);
                 if (next !== patchHz) {
                     patchHz = next;
@@ -83,6 +91,9 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
         this.setPatchRate(1000 / patchHz);
 
+        this.voice = new VoiceDirector(this, isGameRoom(options?.label) ? 1 : GALLERY_UNITS_PER_METER);
+        this.clock.setInterval(() => this.voice.tick(), VOICE_PLAN_MS);
+
         const cyberState = new CyberState();
 
         // message listeners and handlers
@@ -95,6 +106,12 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.matchTables = MatchTablesHandler.for(this, options?.label);
 
         this.setState(cyberState);
+        if (isLunaPark(options?.label)) {
+            // setState installs the stock serializer, so replace it afterwards.
+            const movement = new LunaMovement((id) => this.matchTables?.tables.tableOf(id));
+            movement.reset(cyberState);
+            this.setSerializer(movement);
+        }
 
         this.playersCount = new PlayersCount(this);
     }
@@ -220,6 +237,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.userAttributes.delete(client.sessionId);
         this.chatRate.delete(client.sessionId);
         this.rtcRate.delete(client.sessionId);
+        this.voice?.leave(client.sessionId);
 
         if (this.state.players.has(client.sessionId)) {
             const player = this.state.players.get(client.sessionId);

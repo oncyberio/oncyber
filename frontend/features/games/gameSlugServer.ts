@@ -38,3 +38,25 @@ export async function publishedGameHoldsLink(
     if (!GAME_SLUG.test(name)) return false;
     return (await get(gameLinkRef(name))).exists;
 }
+
+const LINKED_CACHE_MS = 60_000;
+let linkedCache: { at: number; ids: string[] } | null = null;
+
+/**
+ * The ids of the games holding a short address (world search lists
+ * those by title). Read at most once a minute per server.
+ */
+export async function linkedGameIds(now = Date.now()): Promise<string[]> {
+    if (linkedCache && now - linkedCache.at < LINKED_CACHE_MS)
+        return linkedCache.ids;
+    const snap = await db.collection(GAME_LINKS).limit(200).get();
+    const ids = Array.from(
+        new Set(
+            snap.docs
+                .map((doc) => doc.data()?.game)
+                .filter((id): id is string => typeof id === "string" && !!id)
+        )
+    );
+    linkedCache = { at: now, ids };
+    return ids;
+}

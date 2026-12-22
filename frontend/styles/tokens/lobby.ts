@@ -19,6 +19,8 @@ export const lobbyTokens = {
         noticeAction: "#e9edf5",
         noticeMuted: "#a4adbb",
         micOn: "#46e99a",
+        /** The dot beside how many people are here now. */
+        live: "#46e99a",
         micOff: "#ff6161",
         micPending: "#ffc554",
         meta: "#969daa",
@@ -47,6 +49,9 @@ export const lobbyTokens = {
         /** A phone's left and right gutter, slim so the row spreads wide
          * (Rayan, 2026-12-04); the notch's safe area still wins. */
         phoneGutter: 10,
+        /** The place's name and head count sit straight on the world;
+         * this keeps them readable over bright sky. */
+        textShadow: "0 1px 3px #000000b3, 0 0 12px #00000080",
     },
     /** Chat floats over the world without a panel behind it. */
     chat: {

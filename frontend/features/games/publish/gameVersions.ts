@@ -1,10 +1,12 @@
 import { z } from "zod";
+import type { NpcDefinition } from "../townsfolk/npcCast";
 import type { HostFeature } from "./gameRelease";
 import {
     PUBLISH_ID,
     PUBLISH_KEEP_RELEASES,
     RELEASE_ID,
     PublishRefused,
+    directNpcCast,
     type PublishedGame,
     type PublishedRelease,
     type PublishBegin,
@@ -76,6 +78,7 @@ export type Revision = {
     ancestors: number[];
     wasLive?: boolean;
     hostFeatures?: HostFeature[];
+    npcs?: NpcDefinition[];
 };
 export type Book = {
     live: number;
@@ -96,6 +99,7 @@ export function snapshot(game: PublishedGame, parts: string[] = []): Snapshot {
     };
 }
 export function bookOf(game: PublishedGame): Book {
+    const npcs = directNpcCast(game)?.npcs;
     return (
         game.versions ?? {
             live: 1,
@@ -113,6 +117,7 @@ export function bookOf(game: PublishedGame): Book {
                     source: false,
                     ancestors: [],
                     wasLive: true,
+                    ...(npcs ? { npcs } : {}),
                 },
             ],
         }
@@ -157,7 +162,8 @@ export function stagedGame(
     built: PublishedGame,
     input: Stage,
     now: Date,
-    features: HostFeature[] = []
+    features: HostFeature[] = [],
+    npcs: NpcDefinition[] = []
 ) {
     checkBranch(game, input);
     const book = bookOf(game);
@@ -177,6 +183,7 @@ export function stagedGame(
         number,
         ancestors,
         hostFeatures: features,
+        ...(npcs.length ? { npcs } : {}),
         release: built.current,
         created: now.toISOString(),
         message: input.message,
@@ -210,8 +217,10 @@ export function stagedGame(
         if (assets.size <= PUBLISH_KEEP_RELEASES) break;
         if (!retained.has(key)) assets.delete(key);
     }
+    // The original direct cast now belongs exclusively to revision 1.
+    const { npcCast, ...existing } = game;
     const record: PublishedGame = {
-        ...game,
+        ...existing,
         releases: [...assets.values()],
         versions: {
             live: book.live,

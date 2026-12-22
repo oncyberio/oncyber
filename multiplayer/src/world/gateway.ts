@@ -6,6 +6,7 @@ import { performance } from "perf_hooks";
 import { CrowdModel, Person, TokenBucket } from "../rooms/crowd/core";
 import { profile, Profile } from "../rooms/crowd/protocol";
 import { SharedWorld, SharedWorldData, ActorPose, blankPose, VOICE_STRIDE, VOICE_PICKS, VOICE_HEARERS } from "./shared";
+import { stageReach } from "../voice/plan";
 import { STAGE_ACTIONS, STAGE_VOICE_EXIT_RADIUS, STAGE_VOICE_RADIUS, StageRole, StageSnapshot } from "./stage";
 import { InterestIndex } from "./interest";
 import { decodeMovement, encodeMotionPose, encodePose, encodeSnapshotParts } from "../../protocol/lobby-v2";
@@ -61,6 +62,9 @@ interface Connection {
     voice: number[];
     /** "listenOnly|speakOnly" as last sent, so a direction change is resent. */
     voiceKey: string;
+    /** From rtc-ready / voice-flags: how many listeners this browser can send to. */
+    voicePhone?: boolean;
+    voiceUpload?: number;
     stageRevision: number;
     pins: number[];
     ack: any;
@@ -318,7 +322,10 @@ export class WorldGateway {
                 text = data.data.text.trim().slice(0, 500);
             if (!Number.isSafeInteger(to) || String(to) !== data.to || to === c.id || !this.members.has(to) || !text) return;
             this.options.post({ type: "relay", from: c.id, to: [to], event: "chat-peer", data: { from: sessionId, to: String(to), server_ts: Date.now(), profile: { username: c.person.profile.username, avatar: c.person.profile.avatar }, data: { type: "MESSAGE", text } } });
-        } else if (type === "rtc-ready") {
+        } else if (type === "rtc-ready" || type === "voice-flags") {
+            if (typeof data?.phone === "boolean") c.voicePhone = data.phone;
+            if (typeof data?.upload === "number" && Number.isFinite(data.upload) && data.upload > 0) c.voiceUpload = Math.min(100000, data.upload);
+            if (type === "voice-flags") return;
             c.person.voiceReady = !c.activeWorld && data?.enabled !== false;
             Atomics.store(this.shared.voice, c.slot * VOICE_STRIDE, Number(c.person.voiceReady));
             if (!c.person.voiceReady) {
@@ -542,12 +549,15 @@ export class WorldGateway {
         const peers: number[] = [],
             scores: number[] = [];
         if (!this.speakers.has(c.id)) return peers;
+        // The same reach as a stage in game rooms and galleries: 100 from a
+        // desktop, 30 from a phone, fewer when the measured upload is low.
+        const limit = Math.min(VOICE_HEARERS, stageReach({ phone: c.voicePhone, uploadKbps: c.voiceUpload }));
         for (const [id, pose] of this.actors) {
             if (id === c.id || this.speakers.has(id)) continue;
             const member = this.members.get(id);
             if (!member || !this.picked(member.slot, c.id)) continue;
             const distance = Math.hypot(pose.x - c.pose.x, pose.z - c.pose.z);
-            if (distance <= STAGE_VOICE_EXIT_RADIUS) this.rank(peers, scores, id, distance, VOICE_HEARERS);
+            if (distance <= STAGE_VOICE_EXIT_RADIUS) this.rank(peers, scores, id, distance, limit);
         }
         return peers;
     }

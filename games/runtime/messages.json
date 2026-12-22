@@ -27,6 +27,13 @@
             "page": "commerce/WorldCheckout.tsx",
             "doc": "docs/games/commerce.md"
         },
+        "park-teleport": {
+            "from": "both",
+            "sdk": null,
+            "note": "Luna Luna handles this optional People action in the park's own guarded frame bridge.",
+            "page": "room/useParkTravel.ts",
+            "doc": "docs/games/contract.md"
+        },
         "movement-hint": {
             "from": "game",
             "sdk": "page.ts",
@@ -342,6 +349,36 @@
             "page": "social/gameSocial.ts",
             "doc": "docs/games/voice-chat.md"
         },
+        "speech": {
+            "from": "page",
+            "sdk": "speech.ts",
+            "page": "social/VisitorSpeech.tsx",
+            "doc": "docs/games/voice-chat.md"
+        },
+        "speech-at": {
+            "from": "game",
+            "sdk": "speech.ts",
+            "page": "social/VisitorSpeech.tsx",
+            "doc": "docs/games/voice-chat.md"
+        },
+        "voice-areas": {
+            "from": "game",
+            "sdk": "voice.ts",
+            "page": "social/useGameSocial.ts",
+            "doc": "docs/games/voice-chat.md"
+        },
+        "voice-group": {
+            "from": "game",
+            "sdk": "voice.ts",
+            "page": "social/useGameSocial.ts",
+            "doc": "docs/games/voice-chat.md"
+        },
+        "voice-plan": {
+            "from": "page",
+            "sdk": "voice.ts",
+            "page": "social/gameSocial.ts",
+            "doc": "docs/games/voice-chat.md"
+        },
         "avatar-picker": {
             "from": "game",
             "sdk": "avatar.ts",
@@ -451,6 +488,24 @@
         "menu-action": {
             "from": "page",
             "sdk": "gameMenu.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
+        },
+        "settings": {
+            "from": "game",
+            "sdk": "gameSettings.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
+        },
+        "settings-ready": {
+            "from": "page",
+            "sdk": "gameSettings.ts",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
+        },
+        "setting-change": {
+            "from": "page",
+            "sdk": "gameSettings.ts",
             "page": "GamePage.tsx",
             "doc": "docs/games/contract.md"
         }

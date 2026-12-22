@@ -49,9 +49,18 @@ export interface LobbyTravelPeer {
 export type LobbyRevealMode = "native" | "immediate";
 export interface LobbyDestinationEntryOptions {
     reducedMotion: boolean;
+    /**
+     * On departure only: the visitor leaves for another world, not for the
+     * lobby. The world goes dark at once and the avatar plays the lobby's
+     * trip where it stands (features/lobby/worldToWorldTravel.ts).
+     */
+    worldTravel?: boolean;
     travelView?: LobbyTravelView;
     portalView?: import("./lobbyPortalPreview").LobbyPortalView;
 }
+/** A lobby party sends up to 7; a room leaving together (world to world,
+ * features/lobby/worldToWorldTravel.ts) up to 39 around the visitor. */
+export const MAX_TRAVEL_PEERS = 39;
 /** Bound and copy message data so mutable renderer vectors cannot change a sent pose. */
 export function readLobbyTravelView(value: unknown): LobbyTravelView | null {
     const view = value as LobbyTravelView;
@@ -106,7 +115,7 @@ export function readLobbyTravelView(value: unknown): LobbyTravelView | null {
         (view.spawnOffset !== undefined && !slot(view.spawnOffset)) ||
         (peers !== undefined &&
             (!Array.isArray(peers) ||
-                peers.length > 7 ||
+                peers.length > MAX_TRAVEL_PEERS ||
                 new Set(peers.map((peer) => peer?.id)).size !== peers.length ||
                 peers.some(
                     (peer) =>

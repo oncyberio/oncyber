@@ -5,6 +5,7 @@ import {
     type LobbyAvatarSource,
 } from "@features/lobby/avatarSelection";
 import { LOBBY_GUEST_PORTRAIT } from "@features/lobby/lobbyIdentity";
+import { guestId, guestName } from "@utils/guestIdentity";
 import { readVisitorIdentity, type VisitorIdentity } from "./gameIdentity";
 
 /** What the page reads from the account to present its visitor. */
@@ -42,7 +43,7 @@ export async function presentAccount(
         name:
             typeof account?.username === "string" && account.username.trim()
                 ? account.username.slice(0, 120)
-                : GUEST_IDENTITY.name,
+                : guestName(guestId()),
         pfp:
             typeof account?.avatar === "string" && account.avatar
                 ? account.avatar

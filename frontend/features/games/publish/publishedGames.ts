@@ -29,6 +29,7 @@ import {
     type SavedDeclarations,
 } from "../saved/savedData";
 import { isSiteAdmin } from "@utils/siteAdmins";
+import { PARK, parseNpcs, type NpcDefinition } from "../townsfolk/npcCast";
 
 /** Limits of one release and of one account (docs/games/publishing.md). */
 export const PUBLISH_MAX_BYTES = 30 * 1024 * 1024;
@@ -449,7 +450,7 @@ export const publishEntrySchema = z
 
 export const publishBeginSchema = z.object({
     id: z.string().regex(PUBLISH_ID),
-    // Only the relevant declarations are kept (saves, shared play and SDK features).
+    // Keep only saves, shared play, SDK features and the revision's NPCs.
     manifest: z
         .record(z.string(), z.unknown())
         .refine(
@@ -526,6 +527,8 @@ export interface PublishedRelease {
 
 export interface PublishedGame {
     versions?: import("./gameVersions").Book;
+    /** Direct publishes only. Once versioned, each row owns its own cast. */
+    npcCast?: { revision: string; npcs: NpcDefinition[] };
     id: string;
     owner: string;
     status: PublishedStatus;
@@ -623,6 +626,31 @@ export function publishedSaved(
     return Object.keys(declared).length ? { ...declared } : null;
 }
 
+export function checkedNpcs(id: string, value: unknown): NpcDefinition[] {
+    const npcs = parseNpcs(value);
+    if (!npcs) throw new PublishRefused("Invalid npcs in game.json.");
+    if (npcs.length && id === PARK)
+        throw new PublishRefused("This game uses the park's own cast.");
+    return npcs;
+}
+
+// Editing only game.json can change the cast without changing any build file.
+function makeNpcCast(release: string, npcs: NpcDefinition[] | null) {
+    if (!npcs?.length) return;
+    const revision = createHash("sha256")
+        .update(JSON.stringify([release, npcs]))
+        .digest("hex")
+        .slice(0, 32);
+    return { revision, npcs };
+}
+
+/** Recheck a direct cast both for visits and for migration to revision 1. */
+export function directNpcCast(game: PublishedGame) {
+    if (game.versions || !game.npcCast || game.id === PARK) return;
+    const cast = makeNpcCast(game.current, parseNpcs(game.npcCast.npcs));
+    if (cast?.revision === game.npcCast.revision) return cast;
+}
+
 /**
  * The moves of a record (docs/state-machines.md):
  *
@@ -689,6 +717,8 @@ export function planPublish(options: {
     release: PublishedRelease;
     /** The `saved` block of the release's game.json, as it was sent. */
     saved?: unknown;
+    /** The cast for a direct publish. Staged casts belong to the new row. */
+    npcs?: unknown;
     /** The release is one place for everyone (`sharedPlace`). */
     together?: boolean;
     now: Date;
@@ -704,6 +734,7 @@ export function planPublish(options: {
     // What this release saves replaces what the last one did: a key it no
     // longer declares is refused from now on, and its values are left alone.
     const saved = publishedSaved(options.saved, house);
+    const npcCast = makeNpcCast(release.release, checkedNpcs(id, options.npcs));
     const problem = publishIdProblem(id);
     if (problem) refuse(problem);
     assertOwner(record, owner, id);
@@ -741,6 +772,7 @@ export function planPublish(options: {
             entry,
             current: release.release,
             releases,
+            ...(npcCast ? { npcCast } : {}),
             ...(saved ? { saved } : {}),
             // Like `saved`, what the current release says.
             ...(options.together ? { together: true } : {}),
@@ -894,12 +926,35 @@ export function registeredGameEntry(record: PublishedGame): GameEntry {
 
 /** The frame of a registered game: its current release, from this site's route. */
 export function registeredGameFrame(record: PublishedGame): GameFrame {
-    const live = record.versions?.rows.find(
-        (row) =>
-            row.number === record.versions.live &&
-            row.release === record.current
-    );
+    const { versions } = record;
+    const live =
+        Array.isArray(versions?.rows) && Number.isSafeInteger(versions.live)
+            ? versions.rows.find(
+                  (row) =>
+                      row?.number === versions.live &&
+                      row.release === record.current
+              )
+            : undefined;
+    let npcCast: GameFrame["npcCast"];
+    if (
+        (live?.npcs || record.npcCast) &&
+        record.id !== PARK &&
+        servedRelease(record, record.current)
+    ) {
+        if (!versions) npcCast = directNpcCast(record);
+        else if (live?.wasLive === true && live.number > 0) {
+            const npcs = parseNpcs(live.npcs);
+            // Creating the first draft leaves the direct release live.
+            // Keep its existing chat identity through that change and rollback.
+            if (npcs?.length)
+                npcCast =
+                    live.number === 1
+                        ? makeNpcCast(record.current, npcs)
+                        : { revision: live.number, npcs };
+        }
+    }
     return {
+        ...(npcCast ? { npcCast } : {}),
         ...(live?.hostFeatures?.length
             ? { hostFeatures: live.hostFeatures }
             : {}),

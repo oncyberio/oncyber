@@ -4,6 +4,8 @@ import type { Room } from "colyseus.js";
 import { VoiceChatState, VoiceChatProvider } from "./VoiceChatProvider";
 import { AgoraChannel } from "./AgoraChannel";
 import { ColyseusSignaling } from "./ColyseusSignaling";
+import { WebRTCClient } from "./WebRTCClient";
+import { isPhone, type VoicePlan } from "./voicePlan";
 import { Role, Events, ChannelType, TypedEmitter } from "./types";
 
 type VoiceJoinOptions = {
@@ -28,6 +30,9 @@ export class AgoraVoiceChatProvider extends TypedEmitter {
     private shareRequest = 0;
     private roleRequest = 0;
     private session: VoiceJoinOptions | null = null;
+    private transport: ColyseusSignaling | null = null;
+    /** The room's voice plan (who connects to whom); null in a room without one. */
+    public plan: VoicePlan | null = null;
     private joining: Promise<unknown> | null = null;
 
     private _channels: [AgoraChannel, AgoraChannel] = [
@@ -191,7 +196,28 @@ export class AgoraVoiceChatProvider extends TypedEmitter {
 
             // One transport for both channels (they share the WebRTCClient
             // singleton); started once on the first channel's init.
-            const transport = new ColyseusSignaling(room);
+            // Galleries keep the old voice for now: most visitors' pages
+            // don't report their microphone yet, so a plan would fill each
+            // listener's few places with silent neighbours and drop the
+            // speaker (26pov, 2026-12-19). Games and worlds use the plan.
+            const transport = new ColyseusSignaling(room, { plan: false });
+            this.transport = transport;
+            transport.onPlan((plan) => {
+                if (this.transport !== transport) return;
+                // Warm peers keep a silent sender: walking closer is a track swap.
+                WebRTCClient.instance.prewarmMic = true;
+                this.plan = plan;
+                plan.peers.forEach((peer) =>
+                    this.setMicGated(peer.id, !peer.send)
+                );
+                this.emit(Events.VOICE_PLAN, plan);
+            });
+            transport.setFlags({
+                mic:
+                    !!this._channels[0].hasStream &&
+                    !!this._channels[0].enabled,
+                phone: isPhone(),
+            });
 
             // Join an RTC channel.
             await Promise.all(
@@ -221,6 +247,11 @@ export class AgoraVoiceChatProvider extends TypedEmitter {
         this.roleRequest++;
         this.session = null;
         this.joining = null;
+        this.transport = null;
+        if (this.plan) {
+            this.plan = null;
+            this.emit(Events.VOICE_PLAN, null);
+        }
         this.state = VoiceChatState.Disconnected;
         this.role = "audience";
         return Promise.all(this._channels.map((ch) => ch.leave()));
@@ -397,6 +428,8 @@ export class AgoraVoiceChatProvider extends TypedEmitter {
                 this.emit(Events.SHARING_STOPPED);
         };
         _videoTrack?.addEventListener("ended", ended);
+        // The plan connects a sharer to everyone in reach.
+        this.transport?.setFlags({ sharing: true });
         await channel.publish(shareStream, () => {
             _videoTrack?.removeEventListener("ended", ended);
             stream.getTracks().forEach((track) => track.stop());
@@ -407,6 +440,7 @@ export class AgoraVoiceChatProvider extends TypedEmitter {
     private async disableLoopback(): Promise<boolean> {
         //
         this.shareRequest++;
+        this.transport?.setFlags({ sharing: false });
         return this._channels[1].unpublish();
     }
 
@@ -448,6 +482,7 @@ export class AgoraVoiceChatProvider extends TypedEmitter {
         const channel = this._channels[0];
 
         const enabled = !b;
+        this.transport?.setFlags({ mic: enabled });
         //
         if (enabled && !channel.hasStream) {
             //

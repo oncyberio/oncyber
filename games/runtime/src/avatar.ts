@@ -33,6 +33,13 @@ export interface PageAvatar {
     url: string;
     /** The size the visitor set for it (above 0, at most 4), if any. */
     scale?: number;
+    /**
+     * How to show the change, when the page made it rather than the
+     * visitor: "collision" dissolves the old body out and the new one in
+     * with the camera-collision fade's cell pattern. A game that doesn't
+     * know it swaps as for any choice.
+     */
+    transition?: "collision";
 }
 
 const text = (value: unknown, max: number) =>
@@ -64,6 +71,9 @@ export function readAvatarMessage(
         url: url.href,
         ...(typeof scale === "number" && scale > 0 && scale <= 4
             ? { scale }
+            : {}),
+        ...(message.transition === "collision"
+            ? { transition: "collision" as const }
             : {}),
     };
 }

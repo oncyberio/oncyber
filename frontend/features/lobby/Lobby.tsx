@@ -61,6 +61,11 @@ import LobbyGroupNotices from "./LobbyGroupNotices";
 import LobbyVoiceRequests from "./LobbyVoiceRequests";
 import { useLobbySocialHandoff } from "@features/games/social/lobbySocialHandoff";
 import LobbySummonNotice from "./LobbySummonNotice";
+import TravelChoiceNotice, {
+    askTravelChoice,
+    asksTravelChoice,
+    clearTravelChoice,
+} from "@features/social/TravelChoice";
 import TravelAllNotice, {
     useTravelAll,
 } from "@features/social/TravelAllNotice";
@@ -714,6 +719,33 @@ export default function Lobby({
         if (!everyone || !social.sendTravelAll(everyone)) return;
         // The admin goes along, once the lobby has the message.
         setTimeout(() => journey.go(destination), TRAVEL_ALL_LEAD_MS);
+    };
+    // An admin travelling with others in the lobby is asked in the chat
+    // first: take everyone, or go alone.
+    useEffect(() => clearTravelChoice, []);
+    const chooseTravel = (destination: LobbyDestination) => {
+        clearTravelChoice();
+        const everyone = travelDestinationOf(destination);
+        const others = Math.max(0, population - 1);
+        if (
+            social.protocol === "v2" &&
+            asksTravelChoice({
+                moderator: !!social.stage?.role,
+                others,
+                destination: everyone,
+                forEveryone: false,
+            })
+        ) {
+            setExploreOpen(false);
+            askTravelChoice({
+                destination: everyone,
+                others,
+                onEveryone: () => takeEveryone(destination),
+                onAlone: () => openPortal(destination),
+            });
+            return;
+        }
+        openPortal(destination);
     };
     // The party a trip chosen inside a world is proposed to: the one in the
     // chat, or the only one there is.
@@ -1706,7 +1738,7 @@ export default function Lobby({
                                 onSelect={
                                     exploreForEveryone
                                         ? takeEveryone
-                                        : openPortal
+                                        : chooseTravel
                                 }
                             />
                         )}
@@ -1949,6 +1981,7 @@ export default function Lobby({
                     data-visible={
                         entered || revealing || preparingReturn || undefined
                     }
+                    data-staging={journey.stagingReveal || undefined}
                     data-portal-live={
                         (portalActivated && journey.admitted && !entered) ||
                         undefined
@@ -2068,6 +2101,7 @@ export default function Lobby({
                     }
                     notices={
                         <>
+                            <TravelChoiceNotice />
                             <LobbySummonNotice
                                 summon={social.summon}
                                 onGo={(id) => social.teleportTo(id, true)}
@@ -2772,6 +2806,14 @@ const DestinationFrame = styled.iframe`
     background: #050607;
     opacity: 0;
     pointer-events: none;
+    /* While the destination stands the visitor for its reveal it has to be
+       drawn. A fully transparent frame is not, and a game inside it (a
+       frame of its own) then gets no animation frames: it appears showing
+       the picture it drew before, for a frame. Barely there is enough for
+       it to draw, and nothing of it is seen. */
+    &[data-staging] {
+        opacity: 0.01;
+    }
     &[data-visible] {
         opacity: 1;
     }

@@ -92,6 +92,7 @@ import {
     createResolutionGovernor,
 
     createSharpenGate,
+    arrivalGraceMs,
 
     defaultQuality,
 
@@ -288,6 +289,9 @@ export default class Api extends EditorApi {
             capFps: Mediator.frameCap?.maxFps ?? 0,
 
             browserCapped: lowBatteryCapped,
+
+            // Longer on desktop: a slow start there is not a slow machine.
+            graceMs: arrivalGraceMs({ isMobile: IS_MOBILE }),
         })
 
         this._governorConsumer = ( frameMs ) => {
@@ -822,7 +826,8 @@ export default class Api extends EditorApi {
 
         this.cancelRoomSharpening()
 
-        const gate = createSharpenGate()
+        // A desktop waits out a slow start before judging; phones keep 3 s.
+        const gate = createSharpenGate( IS_MOBILE ? {} : { settleMs: arrivalGraceMs() } )
 
         const consume = ( frameMs ) => {
 

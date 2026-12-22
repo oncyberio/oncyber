@@ -10,7 +10,7 @@ const branch = "dev-commerce";
 const host = "oncyber-git-" + branch + "-oncyber.vercel.app";
 const origin = "https://" + host;
 const park = "luna-luna-1987";
-const release = "4d830067801948ea";
+const release = "80db03e81496da92";
 
 export function parkDeployment(headers?: ParkHeaders) {
     const deployment = process.env.VERCEL_DEPLOYMENT_ID;
@@ -53,6 +53,11 @@ export function previewPark(
     // and party rooms still use Arena's supported social and party grammar.
     const branchRoom = park + "--" + branch + "-" + release;
     const best = { scope: "visitor", stateVersion: 1, maxBytes: 128 } as const;
+    // A visitor's record against each opponent at the chess and checkers
+    // tables. Theirs alone, like the bests.
+    const boards = { scope: "visitor", stateVersion: 1, maxBytes: 8192 } as const;
+    // What the visitor chose under Settings in More (graphics, exposure...).
+    const settings = { scope: "visitor", stateVersion: 1, maxBytes: 512 } as const;
     return {
         game: {
             ...game,
@@ -60,13 +65,16 @@ export function previewPark(
             socialRoom: "oncyber-" + branchRoom + "-social-v1",
             together: true,
             relay: false,
-            saved: { cans: best, river: best, inflatable: best },
+            saved: { cans: best, river: best, inflatable: best, boards, settings },
         },
         // Build from scratch. Never inherit checkout or live-release grants.
         frame: {
             source: "branch",
             src: build.root + "index.html",
             branchRoom,
+            // Saves outlive a release: the room is new with each build, a
+            // visitor's bests and records are not.
+            savedNamespace: park + "--" + branch,
             release,
         },
     };

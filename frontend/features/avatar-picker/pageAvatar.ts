@@ -52,7 +52,7 @@ const text = (value: unknown, max: number) =>
 export function readAvatarMessage(
     message: any,
     origin: string
-): TravelAvatar | null {
+): (TravelAvatar & { transition?: "collision" }) | null {
     const address = text(message?.avatarUrl, 2048);
     if (!address) return null;
     let url: URL;
@@ -70,6 +70,9 @@ export function readAvatarMessage(
         url: url.href,
         ...(typeof scale === "number" && scale > 0 && scale <= 4
             ? { scale }
+            : {}),
+        ...(message.transition === "collision"
+            ? { transition: "collision" as const }
             : {}),
     };
 }

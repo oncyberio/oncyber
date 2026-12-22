@@ -60,20 +60,61 @@ voice.isTalking(id); // or ask per frame
 ```
 
 Without `setPoses`, a voice's volume follows the room poses the game already
-sends with `pose` (full within 4 m, silent past 60 m). Send poses when the
-visitor hears from somewhere else (a camera far from the avatar, a seat, a
-court) or when players stand where the room doesn't know. A player left out
-of `players` keeps the room's rule. Volume follows distance today; `h` is
-kept for left and right.
+sends with `pose`. Send poses when the visitor hears from somewhere else (a
+camera far from the avatar, a seat, a court) or when players stand where the
+room doesn't know. A player left out of `players` keeps the room's rule. On
+desktop, `h` sets left and right.
+
+### Who hears whom in a crowd
+
+The room decides ([voice in crowded worlds](../voice-crowded-worlds.md)).
+Each visitor hears the people inside a hearing circle that grows until it
+holds about eight voices: with two players in a world they hear each other
+anywhere (up to 100 m), in a crowd the circle shrinks to 20 m. A voice is
+full within 3 m and fades to the circle's edge. People just past the circle
+stay connected with their microphone paused, so walking closer brings a
+voice back at once.
+
+A game can change that in two ways, both optional:
+
+```js
+// 3. Areas: everyone at the bench hears each other at full volume, people
+//    outside hear them as a murmur. Send the same list from every visitor.
+voice.setAreas([
+    {
+        id: "chess",
+        mode: "group",
+        shape: { kind: "circle", x: 4, z: -2, r: 2.5 },
+    },
+    {
+        id: "bandstand",
+        mode: "stage",
+        shape: { kind: "box", x: 0, z: 30, w: 20, d: 14 },
+    },
+]);
+
+// 4. Groups with no place: a boat's crew, a team. "private" hears nobody else.
+voice.joinGroup("boat-3"); // voice.joinGroup(null) to leave
+
+// Where the visitor is and who they hear, to show it in the game.
+voice.onPlan(({ area, hearing }) => {});
+```
+
+A match can do the group for you: `createMatchmaker({ voice: "group" })`
+puts its players in one group while it plays ([matchmaking.md](matchmaking.md)).
+On a stage, a moderator picks who speaks; everyone inside hears them.
 
 Add the alias to the game's `vite.config.js` next to the other runtime
 aliases (see `games/lantern-tag/vite.config.js`). Without the runtime, the same
 two messages work directly:
 
-| From | Kind      | Meaning                                                         |
-| ---- | --------- | --------------------------------------------------------------- |
-| game | `voice`   | `{ listener: { x, y, z, h }, players: [{ id, x, y, z }] }`      |
-| page | `talking` | `{ ids, self }`: room ids of everyone talking, and whether you. |
+| From | Kind          | Meaning                                                                  |
+| ---- | ------------- | ------------------------------------------------------------------------ |
+| game | `voice`       | `{ listener: { x, y, z, h }, players: [{ id, x, y, z }] }`               |
+| page | `talking`     | `{ ids, self }`: room ids of everyone talking, and whether you.          |
+| game | `voice-areas` | `{ areas: [{ id, mode, shape }] }`: group, stage or open areas, up to 32 |
+| game | `voice-group` | `{ id, mode }`: join a group (`group` or `private`); `id: null` leaves   |
+| page | `voice-plan`  | `{ area, hearing }`: the visitor's area and the room ids they hear       |
 
 ## What the page does
 
@@ -107,6 +148,49 @@ for a party, else the game's `room`, else its `socialRoom` (both from
 Chat uses the same message as spaces and the lobby (`chat-channel`,
 `{ type: "MESSAGE", text }`), at most one a second.
 
+## Chat lines over avatars
+
+In the lobby, what someone writes stands over their avatar for a few
+seconds, in place of their name tag. A game gets the same with one helper,
+and still never sees the text: the page says only **who** has a line on
+screen (`speech`, room ids), the game answers with where those people's name
+tags are drawn (`speech-at`), and the page draws the line there with the
+lobby's own transition.
+
+```js
+import { connectSpeech } from "@oncyber/game-runtime/speech";
+
+const speech = connectSpeech({ redraw });
+
+// In the pass that draws name tags, every drawn frame:
+const at = [];
+for (const p of everyone) {
+    // everyone: the peers and, in third person, the visitor's own body
+    const said = speech.speaking(p.id) && p.tagOnScreen;
+    p.tag.visible = p.tagOnScreen && !said; // the page stands in for it
+    if (said)
+        at.push({ id: p.id, x: p.tagX, y: p.tagY, scale: p.pixelsPerMetre });
+}
+speech.place(at);
+```
+
+-   `x` and `y` are the centre of the name tag as fractions of the game's
+    viewport from the upper left; `scale` is CSS pixels per metre at the
+    tag, so the line starts at the tag's size.
+-   Report a person only while their tag would be drawn: in front of the
+    camera, not hidden behind a wall, not the visitor's own body in first
+    person. Leave them out and the page draws nothing for them.
+-   Hide your own tag for a person you report. The page draws its twin and
+    pushes it out with the line, then brings it back.
+-   `place()` is cheap to call every frame: an unchanged frame is not sent
+    again, and nothing is sent while nobody is speaking (`speech.any`).
+-   Ids are room ids, the ones in `peers` and `self`. The page ignores a
+    place for anyone who has no line on screen, so a game cannot put words
+    over a visitor.
+
+A game with name tags that skips this still has the chat panel; the lines
+just don't appear in the world.
+
 ## The check
 
 `pnpm games:check <id>` runs a `social` stage for every game
@@ -134,12 +218,100 @@ finding `STAGE_SOCIAL`.
 -   Party chat: the lobby's party conversation still opens over the game
     (and hides this panel while it is open) rather than being this chat.
 -   A visit that doesn't start in the lobby has no history to carry.
--   Left and right panning from the listener's heading.
+-   Left and right is desktop only: on a phone speaker it risks echo.
 
 ## Talking with a character
 
-A page with a registered cast can offer a private conversation. The current
-cast belongs to Luna Luna 1987. Unregistered games keep their usual controls.
+### Give a character a voice
+
+Declare your cast once in `game.json`. For example, a harbour game can give
+Marin two lines for visitors who play without model access.
+
+```json
+{
+    "npcs": [
+        {
+            "id": "marin",
+            "name": "Marin",
+            "role": "Boatwright",
+            "avatar": "tide",
+            "personality": "A patient boatwright who explains things with sailing stories.",
+            "knowledge": "Ferries leave from the east pier. Ring the brass bell to call one.",
+            "voice": true,
+            "lines": [
+                "Looking for the ferry? Follow the blue rope to the east pier.",
+                "Give the brass bell a ring. The ferryman will hear it."
+            ]
+        }
+    ]
+}
+```
+
+```js
+import { npc } from "@oncyber/game-runtime/townsfolk";
+
+const talk = npc({ id: "marin" }, { range: 3 });
+
+// Pass the visible head position in viewport fractions from the top left.
+// Your game supplies distance in world units, facing and line of sight.
+function updateGuide(visible, distance, facing, x, y) {
+    if (visible) talk.update({ distance, facing, x, y });
+    else talk.leave();
+    // Drive your own actor with talk.phase and talk.gesture on each new talk.beat.
+}
+
+function onTalkPressed() {
+    talk.open();
+}
+
+function onSceneExit() {
+    talk.dispose();
+}
+```
+
+Call `updateGuide` every frame and bind `onTalkPressed` to the game's talk
+action (T on desktop). The host supplies a clickable conversation target.
+Your game draws the character. When drawing a name tag yourself, pass
+`inWorldTag: true`, `talkWidth` and `pixelsPerMetre` to `update`, and hide the
+tag while `talk.bubbleVisible`. The default range is three game units.
+
+You can also pass the full definition to `npc`. With several characters,
+use one `npcs(manifest.npcs)` connection. Update it once per frame with an
+array of visible candidates, each with `id`, `distance`, `facing`, `x` and
+`y`. Animate just the character named by `talk.focused`. The nearest
+character the visitor faces gets focus. Ties favour the current one.
+
+-   Use up to eight characters and 6,000 compact JSON characters total.
+    Each needs a unique `id` (1–24 lowercase letters, digits or hyphens,
+    starting with a letter), `name` (32 characters), `personality` (320)
+    and `knowledge` (1,000). Keep fields plain text without markup or links.
+-   Optional fields include `role` (60), `lines` (up to five, 180 each),
+    `voice` (defaults to false) and `avatar` (same format as an id).
+    The page can use regular portraits such as `tide`, `summer` and `lemon`.
+    Custom keys get a default portrait. All fields are public. Never put
+    secrets or personal data in a character card.
+-   A visitor chooses a private recipient. Global messages stay global.
+    A signed-in visitor's submitted turn can use the host's text model
+    with up to ten recent turns for that character. The host rechecks the
+    active cast and uses the same daily per-account budget across games.
+    A guest, an exhausted budget or a service failure uses the character's
+    lines, falling back to the first sentence of `knowledge`.
+-   **Speak** appears inside the NPC’s private chat. It requires
+    `voice: true`, browser support, a muted room mic and
+    a visitor action. Recognition can use the browser vendor's servers.
+    Spoken questions can receive a spoken answer when sound is on.
+    Typing stays silent. The game receives acting cues only.
+-   Run `oncyber check` to validate the declaration. The host uses the
+    current published cast, including after a rollback. Refresh after
+    changing a cast. A standalone tab, dev
+    launcher or private revision preview cannot call the hosted NPC service
+    through this helper. Test with a guest and a signed-in visitor on the
+    published game. Check that leaving range cancels replies and that
+    turning away never sends a private message to the room.
+
+### Existing Luna Luna attendants
+
+Luna Luna keeps its built-in cast and the lower-level bridge.
 Use `connectTownsfolk({redraw})` from `@oncyber/game-runtime/townsfolk`.
 Call `offer(cast, x, y)` while the worker is in view and in reach, using a
 point above the head in fractions of the viewport from the upper left.
@@ -203,6 +375,14 @@ head. Check that the chat has switched to **Direct message**. A visitor
 with the same name can have the same heading. If you're unsure who will
 receive your message, reopen the chat from the worker's own label before
 sending. Replies use the lobby's speech bubbles and the worker's portrait.
+
+Pip, the park's guide, speaks his tour the same way. The game offers him
+with an `activity` of the stop he is standing at (`tour-arch`,
+`tour-boats`, ...), and the page shows that stop's lines one bubble at a
+time (`townsfolk/parkTour.ts`). The game gets `character-cue` back:
+`speaking` with a `beat` as each line appears, then `idle` when the last
+has gone. The game sends no text. A line for a character is never drawn by
+the game itself: text above anyone's head is this one bubble.
 
 In **Global**, a recognized greeting can open a private conversation with
 the worker you're facing. **Everyone in the room may see your message**

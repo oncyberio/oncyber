@@ -11,6 +11,7 @@ import {
 import { UserContext } from "@components/context/UserContext";
 import { useRouter } from "next/router";
 import { goToExperience } from "@utils/experienceNavigation";
+import TravelChoiceNotice from "@features/social/TravelChoice";
 import TravelAllNotice, {
     useTravelAll,
 } from "@features/social/TravelAllNotice";
@@ -33,15 +34,22 @@ import {
 } from "../frame/gameIdentity";
 import { parkIdentity, rememberParkOutfit } from "./parkAvatar";
 import { accountIdentity } from "../frame/accountIdentity";
-import { GameRoom, type GamePose, type GameRoomState } from "./room/gameRoom";
+import {
+    GameRoom,
+    voiceAreaName,
+    type GamePose,
+    type GameRoomState,
+} from "./room/gameRoom";
 import type { GameEntry } from "./catalog";
 import { useGameCredits } from "./interface/GameCreditsPanel";
 import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
+import { readGameSettings, type GameSetting } from "./contract/gameSettings";
 import { isGamePhoto, photoRequest } from "./interface/gamePhoto";
 import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
     committedFrame,
     frameBase,
+    LOCAL_RELEASES_PATH,
     type GameFrame,
 } from "./publish/gameRelease";
 import {
@@ -65,9 +73,19 @@ import {
     type GameRoomMember,
 } from "./contract/gameContract";
 import { useWorkerTalk } from "./townsfolk/WorkerTalk";
+import { VisitorSpeech } from "./social/VisitorSpeech";
+import LobbySummonNotice from "@features/lobby/LobbySummonNotice";
+import { useParkTravel } from "./room/useParkTravel";
 import { PARK } from "./townsfolk/parkCast";
 import postcard from "./commerce/moments/preview.json";
 import { previewSite } from "./commerce/moments/previewSite";
+import {
+    LUNA_TURN_DELAY_MS,
+    LUNA_TURN_ON,
+    lunaArrivalAvatar,
+    lunaPickerHides,
+} from "./lunaAvatars";
+import { AVATAR_KIND, avatarMessage } from "@features/avatar-picker/pageAvatar";
 import { useGameSocial } from "./social/useGameSocial";
 import { CHAT_TEXT_MAX } from "./social/gameSocial";
 import ExperienceShell from "@features/content-host/ExperienceShell";
@@ -79,6 +97,7 @@ import { GAME_CHAT_ATTRIBUTE } from "./contract/gameInput";
 import GameInputLayer from "./interface/GameInputLayer";
 import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
+import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { TablesBridge, tableActivity } from "./room/gameTables";
@@ -156,9 +175,28 @@ export default function GamePage({
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
     const preview = gameFrame?.preview;
+    // Only the server-selected live release can offer its published cast.
+    // The park keeps its own attendants, including on its branch builds.
+    const npcCast =
+        GAME !== PARK &&
+        game.registered &&
+        gameFrame?.source === "hosted" &&
+        preview === undefined &&
+        gameFrame.release &&
+        gameFrame.src ===
+            `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html` &&
+        gameFrame.npcCast?.npcs.length
+            ? gameFrame.npcCast
+            : undefined;
+    const hasWorkers = GAME === PARK || !!npcCast;
     const branchRoom =
         gameFrame?.source === "branch" ? gameFrame.branchRoom : undefined;
     const isolated = !!preview || !!branchRoom;
+    // A branch build keeps its saves in this browser, under the branch's
+    // name so the next build of the branch reads them.
+    const savedNamespace = branchRoom
+        ? gameFrame?.savedNamespace ?? branchRoom
+        : undefined;
     const title = `${game.title} · ${game.tagline}`;
     const {
         userData,
@@ -189,6 +227,8 @@ export default function GamePage({
     const cancelPhoto = useRef<(() => void) | null>(null);
     const accountId = signedInAccount(profile.current);
     const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
+    // What the game lets a visitor set, shown under Settings in More.
+    const [gameSettings, setGameSettings] = useState<GameSetting[]>([]);
     const [ready, setReady] = useState(false);
     const [movement, setMovement] = useState<MovementMode | null>(null);
     const [error, setError] = useState("");
@@ -307,6 +347,7 @@ export default function GamePage({
         send,
         fromGame,
         selfName: identity?.name,
+        selfAvatar: identity?.pfp,
         room,
         roomState,
     });
@@ -346,6 +387,18 @@ export default function GamePage({
         inParty: !!party,
         name: identity?.name || "Someone",
     });
+    const parkTravel = useParkTravel(
+        GAME === PARK &&
+            playsInRoom &&
+            ready &&
+            !preview &&
+            !error &&
+            !departure.leaving &&
+            !travelAll.travel
+            ? room
+            : null,
+        postGame.current
+    );
     const leave = useRef(departure.leave);
     useEffect(
         () => () => cancelPhoto.current?.(),
@@ -360,6 +413,7 @@ export default function GamePage({
         fromGame,
         post: (kind, data) => postGame.current(kind, data),
         allowed: () => sentIdentityRef.current && !error,
+        pickerHides: GAME === PARK ? lunaPickerHides : undefined,
         onChosen: (avatarUrl) => {
             wornAvatar.current = avatarUrl;
             if (hasPostcard && accountId) rememberParkOutfit(accountId);
@@ -417,7 +471,14 @@ export default function GamePage({
         let contractReported = false;
         let approved: GameIdentity | null = null;
         const inJourney = isLobbyDestination();
-        let revealed = !inJourney;
+        // Arriving from another world (a gallery's search, a portal): the
+        // trip's last frame covers the page (utils/nativeWorldTravel.ts)
+        // and its view is the one the visitor crouched in. The game is
+        // staged in that view under the cover, exactly as the lobby stages
+        // it, and the cover lifts on the game standing them up.
+        const worldTrip = claimWorldArrival(inJourney);
+        const onTrip = inJourney || !!worldTrip;
+        let revealed = !onTrip;
         let announcedEntry = false;
         let hints: ReturnType<typeof movementHints> | undefined;
         let focusFrame = 0;
@@ -443,7 +504,7 @@ export default function GamePage({
             if (sentEnter || !sentIdentity || dialect.current === "legacy")
                 return;
             sentEnter = true;
-            post("enter", enterMessage(inJourney, view, tripNow()));
+            post("enter", enterMessage(onTrip, view, tripNow()));
         };
         announceParty(
             gameParty(readLobbyGroupCohort()) ??
@@ -463,7 +524,7 @@ export default function GamePage({
                     ...MOTION_OFFER,
                 });
                 announceTrip.current(true);
-                if (!inJourney) sendEnter();
+                if (!onTrip) sendEnter();
                 setIdentity(approved);
             }
         };
@@ -482,6 +543,7 @@ export default function GamePage({
                     frame.current?.focus();
                 sendEnter();
                 post("entered");
+                if (GAME === PARK && LUNA_TURN_ON) turnIntoRegular();
                 if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
                     hints = movementHints(
                         GAME,
@@ -492,8 +554,29 @@ export default function GamePage({
                 }
             });
         };
+        // Luna Luna: a visitor who arrives as anything but one of the
+        // Regulars turns into one, a moment after they are seen
+        // (lunaAvatars.ts). The game plays the change with the
+        // camera-collision fade where it knows `transition`.
+        let regularTimer: ReturnType<typeof setTimeout> | undefined;
+        const turnIntoRegular = () => {
+            const regular = lunaArrivalAvatar(
+                wornAvatar.current ?? approved?.avatarUrl
+            );
+            if (!regular) return;
+            regularTimer = setTimeout(() => {
+                if (disposed || failed || wornAvatar.current) return;
+                wornAvatar.current = regular.url;
+                roomNow.current?.setAvatar(regular.url);
+                post(AVATAR_KIND, {
+                    ...avatarMessage(regular),
+                    transition: "collision",
+                });
+            }, LUNA_TURN_DELAY_MS);
+        };
         const disposeGame = () => {
             if (disposed) return;
+            clearTimeout(regularTimer);
             disposed = true;
             entryLifetime.abort();
             cancelAnimationFrame(focusFrame);
@@ -543,6 +626,7 @@ export default function GamePage({
         }
         const fail = (message: string, code: string) => {
             failed = true;
+            worldTrip?.lift(true);
             watchdog.stop();
             setStalled(false);
             setError(message);
@@ -614,10 +698,20 @@ export default function GamePage({
                 if (greeted && dialect.current !== message.dialect) {
                     cancelPhoto.current?.();
                     setMenuItems([]);
+                    setGameSettings([]);
                 }
                 greeted = true;
                 dialect.current = message.dialect;
                 deliverIdentity();
+            } else if (
+                type === "park-teleport" &&
+                GAME === PARK &&
+                greeted &&
+                !failed &&
+                dialect.current === "contract" &&
+                message.dialect === "contract"
+            ) {
+                parkTravel.setAvailable(event.data.available === true);
             } else if (
                 type === "menu" &&
                 greeted &&
@@ -630,6 +724,19 @@ export default function GamePage({
                 if (!items.some(isGamePhoto)) cancelPhoto.current?.();
                 setMenuItems(items);
                 post("menu-ready", { ids: items.map(({ id }) => id) });
+            } else if (
+                type === "settings" &&
+                greeted &&
+                !failed &&
+                dialect.current === "contract" &&
+                message.dialect === "contract"
+            ) {
+                // The game's list is the truth: its values replace the
+                // panel's, so a change the game refused shows as refused.
+                const list = readGameSettings(event.data.settings);
+                if (!list) return;
+                setGameSettings(list);
+                post("settings-ready", { ids: list.map(({ id }) => id) });
             } else if (type === "ready" && !prepared && !failed) {
                 prepared = true;
                 watchdog.stop();
@@ -637,7 +744,17 @@ export default function GamePage({
                 setError("");
                 setReady(true);
                 lobbyDestinationPrepared();
-                announceEntry();
+                if (worldTrip && !revealed) {
+                    // The lobby would ask for this once the game is ready.
+                    void stageArrival({ travelView: worldTrip.view }).then(
+                        () => {
+                            if (disposed) return;
+                            revealed = true;
+                            worldTrip.lift();
+                            announceEntry();
+                        }
+                    );
+                } else announceEntry();
             } else if (type === "exit" && greeted) {
                 leave.current();
             } else if (type === "error" && greeted && !prepared) {
@@ -692,6 +809,7 @@ export default function GamePage({
                 }
                 // A direct visit has no lobby trip to cancel. Accept a late
                 // ready from this frame until the visitor chooses to retry.
+                worldTrip?.lift(true);
                 setStalled(true);
                 setError(
                     message || `${gameName} is taking longer than expected.`
@@ -700,6 +818,7 @@ export default function GamePage({
         );
         return () => {
             disposeGame();
+            worldTrip?.lift(true);
             clearTimeout(fallback);
             watchdog.stop();
             window.removeEventListener("message", receive);
@@ -717,7 +836,7 @@ export default function GamePage({
                 published: preview ? undefined : game.saved,
                 house: game.house === true,
                 remote: isolated ? null : createRemoteSavedStore(),
-                localNamespace: branchRoom,
+                localNamespace: savedNamespace,
                 documentId: () => documentGeneration.current,
                 fromGame,
                 send: (message) => send.current(message),
@@ -726,7 +845,7 @@ export default function GamePage({
                 // id the game reads from the trip in `enter` and `party`.
                 party: () => tripNow()?.id ?? null,
             }),
-        [GAME, accountId, gameFrame?.src, branchRoom]
+        [GAME, accountId, gameFrame?.src, savedNamespace]
     );
 
     // A game can ask about its tables before the room below exists (it
@@ -819,7 +938,10 @@ export default function GamePage({
         };
         // The room passes on a moderator's commands only.
         gameRoom.onCommand = (from, command) => {
-            if (command.type !== TRAVEL_ALL_COMMAND) return;
+            if (command.type !== TRAVEL_ALL_COMMAND) {
+                parkTravel.receive.current(gameRoom, from, command);
+                return;
+            }
             const sender = gameRoom.state.contacts.find(
                 (contact) => contact.id === from
             );
@@ -914,6 +1036,13 @@ export default function GamePage({
             : voiceLive
             ? ("live" as const)
             : ("off" as const);
+    // The voice area the visitor is in, beside the head count.
+    const areaName = roomState?.voiceArea
+        ? voiceAreaName(roomState.voiceArea.id)
+        : "";
+    const areaLabel = areaName
+        ? ` · ${areaName} (${roomState.voiceArea.count})`
+        : "";
     const backToGame = () => frame.current?.focus();
     // On a phone the chat is a dock button already (ExperienceShell).
     const phone = useMediaQuery(nativePhoneControlsQuery);
@@ -933,10 +1062,16 @@ export default function GamePage({
                       avatar: identity?.pfp || "",
                   },
                   contacts: roomState?.contacts ?? [],
+                  goTo: parkTravel.goTo,
                   talking: social.state?.talking ?? [],
+                  // Only once the room plans voice; older rooms connect everyone.
+                  hearing: roomState?.voiceHeard
+                      ? { people: roomState.voiceHeard, area: areaName }
+                      : null,
                   moderation:
                       room && roomState?.moderator
                           ? {
+                                summonAll: parkTravel.summonAll,
                                 mute: (id) => room.mute(id),
                                 remove: (id) => room.remove(id),
                                 travelAll: (destination) =>
@@ -978,6 +1113,21 @@ export default function GamePage({
                     request.cancel();
                     postGame.current("menu-action", { id });
                 }
+            },
+        },
+        settings: {
+            items: gameSettings,
+            change: (id, value) => {
+                // Show it at once; the game applies it and may answer
+                // with its own list.
+                setGameSettings((list) =>
+                    list.map((setting) =>
+                        setting.id === id
+                            ? ({ ...setting, value } as GameSetting)
+                            : setting
+                    )
+                );
+                postGame.current("setting-change", { id, value });
             },
         },
         onCredits: credits.show,
@@ -1051,7 +1201,9 @@ export default function GamePage({
         !liveStatus &&
         gameFrame?.source === "hosted";
     const staff = useWorkerTalk({
-        active: park,
+        active: !preview && hasWorkers && ready && !error && !departure.leaving,
+        gameId: GAME,
+        npcCast,
         account: accountId || undefined,
         name: identity?.name,
         avatar: identity?.pfp,
@@ -1069,19 +1221,23 @@ export default function GamePage({
         showChat: () => setChatShown(true),
     });
     const chat =
-        ready && !error && (roomLabel || GAME === PARK)
+        ready && !error && (roomLabel || hasWorkers)
             ? {
                   social: staff.social,
                   directRequest: staff.directRequest,
-                  onDirectChange:
-                      GAME === PARK ? staff.onDirectChange : undefined,
+                  onDirectChange: hasWorkers ? staff.onDirectChange : undefined,
                   open: chatOpen && !chatHidden,
                   onOpenChange: setChatOpen,
                   hidden: chatHidden,
                   spaceLabel: party ? "party" : "game",
                   maxMessageLength: CHAT_TEXT_MAX,
                   // The game already shows voice activity on avatar badges.
-                  notices: staff.notice,
+                  notices: (
+                      <>
+                          <TravelChoiceNotice />
+                          {staff.notice}
+                      </>
+                  ),
                   inputRef: chatInput,
                   inputAttributes: { [GAME_CHAT_ATTRIBUTE]: "" },
                   returnFocusRef: frame,
@@ -1225,7 +1381,10 @@ export default function GamePage({
                 sandbox={CONTENT_SANDBOX}
                 onLoad={() => {
                     cancelPhoto.current?.();
-                    documentGeneration.current++;
+                    if (documentGeneration.current++ && GAME === PARK) {
+                        parkTravel.setAvailable(false);
+                        postGame.current("park-teleport", { probe: true });
+                    }
                 }}
                 referrerPolicy="no-referrer"
                 allow={`${CONTENT_PERMISSIONS}; gamepad *`}
@@ -1269,10 +1428,25 @@ export default function GamePage({
                     login={walletConnection}
                 />
             )}
+            {/* What visitors write, over their avatars (voice-chat.md). */}
+            <VisitorSpeech
+                game={GAME}
+                active={ready && !error && !departure.leaving}
+                messages={social.conversation.messages}
+                self={room?.sessionId || ""}
+                selfName={identity?.name}
+                selfPhoto={identity?.pfp}
+                contacts={roomState?.contacts ?? []}
+                frame={frame}
+                fromGame={fromGame}
+                post={postGame.current}
+            />
             {departure.offer}
             {!departure.leaving && (
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>
                     <ExperienceShell
+                        // M comes through the game's input layer here.
+                        soundKey={false}
                         // The avatar picker owns the bottom of the screen
                         // while it is open, as over a space.
                         dockAway={avatarPicker.isOpen}
@@ -1300,7 +1474,7 @@ export default function GamePage({
                                                 party
                                                     ? "in your party"
                                                     : crowdLabel
-                                            }`
+                                            }${areaLabel}`
                                           : undefined,
                                   }
                                 : undefined
@@ -1313,6 +1487,8 @@ export default function GamePage({
                                       message:
                                           "A moderator removed you from this world.",
                                   }
+                                : parkTravel.message
+                                ? { message: parkTravel.message }
                                 : roomState?.voiceError && ready && !error
                                 ? { message: roomState.voiceError }
                                 : undefined
@@ -1323,6 +1499,14 @@ export default function GamePage({
                 </PhoneDock>
             )}
             {ready && !error && credits.panel}
+            {parkTravel.summon && (
+                <LobbySummonNotice
+                    standalone
+                    summon={parkTravel.summon}
+                    onGo={parkTravel.go}
+                    onStay={parkTravel.stay}
+                />
+            )}
             <TravelAllNotice
                 travel={travelAll.travel}
                 left={travelAll.left}
@@ -1345,7 +1529,8 @@ export default function GamePage({
                         checkoutBusy ||
                         !!dockPanels.panel ||
                         !!credits.panel ||
-                        media.prompting
+                        media.prompting ||
+                        !!parkTravel.summon
                     }
                     game={GAME}
                     frame={frame}

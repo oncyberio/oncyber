@@ -28,7 +28,7 @@ const input = {
     jump: { keyboard: ["Space"], touch: "button", gamepad: "button-a" },
     hit: { touch: "button:Hit", gamepad: ["left-bumper", "right-bumper"] },
     roster: { touch: "roster" },
-    mute: { keyboard: ["KeyM"] },
+    mute: { keyboard: ["KeyN"] },
 };
 const pad = (buttons = {}, axes = [0, 0, 0, 0]) => ({
     axes,

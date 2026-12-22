@@ -10,7 +10,20 @@ export interface BrowserGameAudio extends GameAudio<AudioContext, GainNode> {
      * owns the setting: it saves it and sends it back to every listener.
      */
     requestMuted(muted: boolean): void;
+    /**
+     * Tell the page the visitor hears the game's sound now, for its one-time
+     * "Mute Sound [M]" label. Sent by itself the first time sound through
+     * `output` is loud enough to notice; call it for sound that goes around
+     * `output`, or when the player walks into a place with sound.
+     */
+    announceSound(): void;
 }
+
+/** Peak (0 to 1) of the game's sound that counts as heard. */
+export const SOUNDING_PEAK = 0.02;
+/** How often the SDK listens for that, and for how many checks in a row. */
+const SOUNDING_EVERY_MS = 250;
+const SOUNDING_CHECKS = 2;
 
 /**
  * The game's sound output in a browser frame. Call it once, before `hello`.
@@ -132,6 +145,26 @@ export function connectGameAudio(id?: string): BrowserGameAudio {
     // Ask the page for the visitor's setting; it answers with `<id>:audio`.
     post("audio", { hello: true });
 
+    // The first time the game is heard, the page shows its sound key once.
+    let announced = false;
+    let loud = 0;
+    const announceSound = () => {
+        if (announced) return;
+        announced = true;
+        clearInterval(listening);
+        post("audio", { sounding: true });
+    };
+    const listening = embedded
+        ? setInterval(() => {
+              const facts = audio.inspect();
+              loud =
+                  audio.audible && facts.audioInput >= SOUNDING_PEAK
+                      ? loud + 1
+                      : 0;
+              if (loud >= SOUNDING_CHECKS) announceSound();
+          }, SOUNDING_EVERY_MS)
+        : undefined;
+
     const close = audio.dispose;
     return Object.assign(audio, {
         requestMuted(muted: boolean) {
@@ -147,7 +180,9 @@ export function connectGameAudio(id?: string): BrowserGameAudio {
                     /* blocked */
                 }
         },
+        announceSound,
         dispose() {
+            clearInterval(listening);
             window.removeEventListener("message", receive);
             for (const type of GESTURES)
                 window.removeEventListener(type, gesture, { capture: true });

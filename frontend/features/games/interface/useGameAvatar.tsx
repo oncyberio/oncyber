@@ -31,6 +31,8 @@ export function useGameAvatar(options: {
     allowed(): boolean;
     /** The address of the avatar the visitor chose. */
     onChosen(avatarUrl: string): void;
+    /** Catalogue avatars this game's picker leaves out. */
+    pickerHides?: (id: string) => boolean;
 }) {
     const latest = useRef(options);
     latest.current = options;
@@ -38,7 +40,7 @@ export function useGameAvatar(options: {
         const message = avatarMessage(avatar);
         latest.current.onChosen(message.avatarUrl);
         latest.current.post(AVATAR_KIND, message);
-    });
+    }, options.pickerHides);
     const open = useRef(picker.open);
     open.current = picker.open;
     const { game } = options;

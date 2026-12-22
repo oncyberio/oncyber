@@ -70,11 +70,17 @@ export default async function parkAsset(req, res) {
     res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
+    // Only the opaque-origin game needs CORS. No credentials or header
+    // reflection. A refusal carries it too, so the game reads a status
+    // instead of an unexplained network failure.
+    res.setHeader("Vary", "Origin");
+    if (req.headers.origin === "null")
+        res.setHeader("Access-Control-Allow-Origin", "null");
     const build = parkDeployment(req.headers);
     if (!build ||
-        inventory.checkpoint !== "c0ed2e1c9933907a4a0b82a81be1eb64b4a85fb0389848bdeaec899448c14895" ||
-        inventory.release !== "4d830067801948ea9ba234d44eea48ad0ce2ce8267ebb47efd631152e62ea285" ||
-        inventory.sha256 !== "f5b8fc2ddbf64628eca339aabab0eb015275ddd196fe6583c0f66b66381d3f9b" ||
+        inventory.checkpoint !== "ca7bea90e19e7618f6557fbd88f24c1d27589263870dbb0ffe80de93e69c880f" ||
+        inventory.release !== "80db03e81496da925592c565055d3a924d7a1e4f4ce47d5499d6eaa7b8cb13d9" ||
+        inventory.sha256 !== "1e4c16d28212ea6d8f8067d5592a8c151e771ba4528b3d68b511d3e32b452a96" ||
         killSwitchForRelease(gameKillSwitch("luna-luna-1987"), build.release).paused
     ) return stop(404);
     const { deployment, release, root } = build;
@@ -103,14 +109,21 @@ export default async function parkAsset(req, res) {
     const data = await load(item).catch(() => null);
     if (!data) return stop(503);
     if (game) {
+        res.removeHeader("Access-Control-Allow-Origin");
         res.setHeader("Content-Security-Policy", policy(build));
         res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
     } else {
-        // Only the opaque-origin game needs CORS. No credentials or header reflection.
-        res.setHeader("Vary", "Origin");
-        if (req.headers.origin === "null")
-            res.setHeader("Access-Control-Allow-Origin", "null");
         res.setHeader("Accept-Ranges", "bytes");
+        // The address names this deployment and this release, and the bytes
+        // were just checked against the release's inventory: a file never
+        // changes under its address. Browsers keep it, and the CDN answers
+        // whole-file requests without running this function again. The
+        // frame document above stays uncached and keeps every check.
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        if (range === undefined) {
+            res.setHeader("CDN-Cache-Control", "max-age=31536000");
+            res.setHeader("Vercel-CDN-Cache-Control", "max-age=31536000");
+        }
     }
     const [start, end] = slice;
     res.statusCode = range === undefined ? 200 : 206;

@@ -1,9 +1,11 @@
 import * as seats from "@utils/arena/join";
 import {
     GameRoom,
+    heardIn,
     MAX_PAGE_PEERS,
     nearest,
     reconnectAfterLeave,
+    voiceAreaName,
 } from "./gameRoom";
 
 function fakeRoom(players: Record<string, object>) {
@@ -341,6 +343,67 @@ describe("voice after a room socket interruption", () => {
     });
 });
 
+describe("a first join that fails", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => {
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+
+    // Fire the due timers, then let the join they started settle.
+    const pass = async (ms: number) => {
+        jest.advanceTimersByTime(ms);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+    };
+
+    it("keeps asking for a seat, and says offline only after the quick retries", async () => {
+        jest.spyOn(console, "warn").mockImplementation(() => {});
+        const seat = jest
+            .spyOn(seats, "requestSeat")
+            .mockRejectedValue(new Error("The game room is unavailable."));
+        const onChange = jest.fn();
+        const game = new GameRoom(
+            { userId: "u", name: "Me", pfp: "", avatarUrl: "" },
+            onChange,
+            "oncyber-test-social-v1"
+        );
+        await game.connect();
+        // Still connecting: the next try is already on its way.
+        expect(game.state.status).toBe("connecting");
+        for (const delay of [500, 1000, 2000, 4000]) {
+            await pass(delay);
+            expect(game.state.status).toBe("connecting");
+        }
+        expect(seat).toHaveBeenCalledTimes(5);
+        // The quick retries are spent: offline, yet it goes on asking.
+        await pass(8000);
+        expect(seat).toHaveBeenCalledTimes(6);
+        expect(game.state.status).toBe("error");
+
+        // The room server answers at last: the visitor is in.
+        const room = {
+            ...fakeRoom({}),
+            id: "room",
+            onMessage: jest.fn(),
+            onLeave: jest.fn(),
+            leave: jest.fn(),
+        };
+        seat.mockResolvedValue({ reservation: {} });
+        jest.spyOn(seats, "takeSeat").mockResolvedValue(room as any);
+        jest.spyOn(game as any, "voiceIn").mockReturnValue({
+            listen: jest.fn(),
+            close: jest.fn(),
+        });
+        await pass(8000);
+        expect(game.state.status).toBe("connected");
+        await game.close();
+        // Closed for good: nothing asks again.
+        const asked = seat.mock.calls.length;
+        await pass(30_000);
+        expect(seat).toHaveBeenCalledTimes(asked);
+    });
+});
+
 describe("moderator commands", () => {
     const command = (type: string, data: object) => ({
         type: "RTM_COMMAND",
@@ -438,6 +501,48 @@ describe("moderator commands", () => {
         await game.close();
     });
 
+    it("uses the live room for park landings and rechecks moderator status", async () => {
+        const mod = {
+            isAdmin: true,
+            animation: 0,
+            positionX: -10,
+            positionY: 0,
+            positionZ: 21,
+        };
+        const { game, handlers, room } = await joined({
+            me: {},
+            mod,
+            z: {},
+            ada: {},
+            idle: { ...mod, animation: -1 },
+        });
+        const heard = jest.fn();
+        game.onCommand = heard;
+        const ask = command("SUMMON_COMMAND", { place: "luna-luna-1987" });
+        expect(game.broadcast(ask)).toBe(false);
+        handlers.get("chat-channel")({ from: "ada", data: ask });
+        expect(heard).not.toHaveBeenCalled();
+        handlers.get("chat-channel")({ from: "mod", data: ask });
+        expect(heard).toHaveBeenCalledWith("mod", ask.command);
+        expect(game.parkDestination("me")).toBeNull();
+        expect(game.parkDestination("idle")).toBeNull();
+        expect(game.parkDestination("z")).toBeNull();
+        expect(game.parkDestination("mod", true)).toEqual({
+            target: { x: -10, y: 0, z: 21, a: 0 },
+            slot: 2,
+        });
+        mod.positionX = 32;
+        expect(game.parkDestination("mod", true).target.x).toBe(32);
+        mod.isAdmin = false;
+        expect(game.parkDestination("mod", true)).toBeNull();
+        expect(game.parkDestination("mod").slot).toBe(0);
+        mod.positionX = Infinity;
+        expect(game.parkDestination("mod")).toBeNull();
+        room.state.players.delete("mod");
+        expect(game.parkDestination("mod")).toBeNull();
+        await game.close();
+    });
+
     it("passes a moderator's other commands on, and lets only a moderator send", async () => {
         const { game, room, handlers, onChange } = await joined({
             me: {},
@@ -497,4 +602,21 @@ describe("moderator commands", () => {
         expect(heard).not.toHaveBeenCalled();
         await mine.game.close();
     });
+});
+
+test("a voice area reads as a place, and a match as yours", () => {
+    expect(voiceAreaName("chess-bench")).toBe("Chess bench");
+    expect(voiceAreaName("table:boats:t1")).toBe("your match");
+    expect(voiceAreaName("--")).toBe("");
+});
+
+test("the people you hear are the plan's heard peers, not the warm ones", () => {
+    const peers = new Map([
+        ["a", { id: "a", hear: true, send: true, mode: "near" as const }],
+        ["b", { id: "b", hear: false, send: false, mode: "near" as const }],
+        ["c", { id: "c", hear: true, send: false, mode: "stage" as const }],
+    ]);
+    expect(
+        heardIn({ radius: 20, floor: 0, unitsPerMeter: 1, area: null, peers })
+    ).toEqual(["a", "c"]);
 });

@@ -1,10 +1,10 @@
 /**
  * The page's half of keys and focus for games (docs/games/keys-focus.md).
- * Escape releases pointer lock. The page owns Enter (chat) and, with Cmd or
- * Ctrl held, the shortcuts of its control panel (Cmd+M, sound). A game
- * hands those over when it has focus, and gets no input while the visitor
- * types in the page or a page menu is open. Every other key, M on its own
- * included, is the game's.
+ * Escape releases pointer lock. The page owns Enter (chat), M (sound, as in
+ * galleries and the lobby: features/sound) and, with Cmd or Ctrl held, the
+ * shortcuts of its control panel (Cmd+M, sound too). A game hands those
+ * over when it has focus, and gets no input while the visitor types in the
+ * page or a page menu is open. Every other key is the game's.
  *
  * No imports and no framework: the games check loads this file as it is
  * (scripts/games/keysCheck.mjs), so the check exercises the code the site
@@ -12,12 +12,14 @@
  */
 
 /** Keys the page owns, by `KeyboardEvent.code`. Same table as games/runtime/src/keys.ts. */
-export const GAME_RESERVED_KEYS: Readonly<Record<string, "unlock" | "chat">> =
-    Object.freeze({
-        Escape: "unlock",
-        Enter: "chat",
-        NumpadEnter: "chat",
-    });
+export const GAME_RESERVED_KEYS: Readonly<
+    Record<string, "unlock" | "chat" | "mute">
+> = Object.freeze({
+    Escape: "unlock",
+    Enter: "chat",
+    NumpadEnter: "chat",
+    KeyM: "mute",
+});
 /**
  * With Cmd or Ctrl held, these are the page's too: its control panel's
  * shortcuts. Same table as `PAGE_CHORDS` in games/runtime/src/keys.ts.
@@ -148,14 +150,13 @@ export function createGameInputHost(
                 code?: unknown;
                 mod?: unknown;
             };
-            // A chord says so; a bare key that was once the page's (M, in
-            // builds from before) is the game's now and does nothing here.
             if (mod === true) {
                 if (own(GAME_PAGE_CHORDS, code))
                     options.intent(GAME_PAGE_CHORDS[code]);
             } else if (own(GAME_RESERVED_KEYS, code)) {
                 // Older builds still forward Escape on a native unlock.
-                if (GAME_RESERVED_KEYS[code] === "chat") options.intent("chat");
+                const intent = GAME_RESERVED_KEYS[code];
+                if (intent !== "unlock") options.intent(intent);
             }
             return true;
         },
@@ -202,8 +203,12 @@ export function createGameInputHost(
                     (event.metaKey || event.ctrlKey) &&
                     !event.altKey &&
                     own(GAME_PAGE_CHORDS, event.code);
+                const modified = event.metaKey || event.ctrlKey || event.altKey;
                 const intent = chord
                     ? GAME_PAGE_CHORDS[event.code]
+                    : // M with another modifier is the system's.
+                    modified && GAME_RESERVED_KEYS[event.code] === "mute"
+                    ? undefined
                     : GAME_RESERVED_KEYS[event.code];
                 if (!intent) return;
                 if (isTypingTarget(event.target)) {

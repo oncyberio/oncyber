@@ -2,10 +2,16 @@ import type { Room } from "colyseus.js";
 import { requestSeat, takeSeat } from "@utils/arena/join";
 import { RoomVoice, type VoiceState } from "../../frame/roomVoice";
 import {
+    planPan,
+    planVolume,
+    type VoicePlan,
+} from "@utils/voiceChat/voicePlan";
+import {
     isPagePacket,
     voiceVolume,
     type GameSocial,
     type SocialRoom,
+    type VoicePlace,
 } from "../social/gameSocial";
 import {
     KICK_COMMAND,
@@ -68,7 +74,28 @@ export type GameRoomState = {
     moderator: boolean;
     /** A moderator removed this visitor: the room is closed for good. */
     removed: boolean;
+    /** The voice area the visitor is in (a bench, a match), from the room's plan. */
+    voiceArea?: { id: string; mode: string; count: number } | null;
+    /** Who the visitor hears now (their microphones reach them), from the plan. */
+    voiceHeard?: string[];
 };
+
+/** The people whose voices reach this visitor, in the plan's order. */
+export function heardIn(plan: VoicePlan) {
+    const ids: string[] = [];
+    for (const peer of plan.peers.values()) if (peer.hear) ids.push(peer.id);
+    return ids;
+}
+
+/** How an area reads to a visitor: "chess-bench" is "Chess bench"; a match is "your match". */
+export function voiceAreaName(id: string) {
+    if (id.startsWith("table:")) return "your match";
+    const words = id
+        .replace(/[_.:-]+/g, " ")
+        .trim()
+        .toLowerCase();
+    return words ? words[0].toUpperCase() + words.slice(1) : "";
+}
 
 /**
  * The avatar kit renders the first 32 even if a game requests a larger
@@ -133,6 +160,9 @@ export class GameRoom implements SocialRoom {
     /** The page's chat and voice layer: chat on this room goes to it. */
     social: GameSocial | null = null;
     private voiceGain: ((id: string) => number | null) | null = null;
+    private voicePlace: ((id: string) => VoicePlace | null) | null = null;
+    /** The room's voice plan changed: who you hear, the area you are in. */
+    onVoicePlan: ((plan: VoicePlan) => void) | null = null;
     /** Voice in the room the page is in now (./roomVoice). */
     private voice: RoomVoice | null = null;
     private room: Room | null = null;
@@ -146,6 +176,8 @@ export class GameRoom implements SocialRoom {
     private relayAt = 0;
     private closed = false;
     private attempts = 0;
+    /** This visit has held a seat at least once. */
+    private joined = false;
     private retry: ReturnType<typeof setTimeout> | null = null;
     /** Told each time the room connects (and null when it is lost). */
     onRoom: ((room: Room | null) => void) | null = null;
@@ -158,6 +190,7 @@ export class GameRoom implements SocialRoom {
     }
     private last = new Map<string, string>();
     private distances = new Map<string, number>();
+    private positions = new Map<string, { x: number; z: number }>();
     private visible = new Set<string>();
     state: GameRoomState = {
         status: "connecting",
@@ -188,14 +221,52 @@ export class GameRoom implements SocialRoom {
     }
 
     private voiceIn(room: Room) {
-        return new RoomVoice(room, {
+        const voice: RoomVoice = new RoomVoice(room, {
             // Where the game placed this player, else their room pose.
-            volume: (id) =>
-                this.voiceGain?.(id) ??
-                voiceVolume(this.distances.get(id) ?? Infinity),
+            volume: (id) => {
+                const plan = voice.plan;
+                if (!plan)
+                    return (
+                        this.voiceGain?.(id) ??
+                        voiceVolume(this.distances.get(id) ?? Infinity)
+                    );
+                const placed = this.voicePlace?.(id);
+                return planVolume(
+                    plan,
+                    id,
+                    placed?.meters ??
+                        (this.distances.get(id) ?? Infinity) /
+                            plan.unitsPerMeter
+                );
+            },
+            pan: (id) => {
+                const placed = this.voicePlace?.(id);
+                if (placed) return placed.pan;
+                const at = this.positions.get(id);
+                return at && this.pose
+                    ? planPan(
+                          { x: this.pose.x, z: this.pose.z, h: this.pose.h },
+                          at
+                      )
+                    : 0;
+            },
             onChange: (voiceState, voiceError) =>
                 this.update({ voiceState, voiceError }),
+            onPlan: (plan) => {
+                const area = plan.area;
+                const before = this.state.voiceArea;
+                if (
+                    (area?.id ?? null) !== (before?.id ?? null) ||
+                    (area?.count ?? 0) !== (before?.count ?? 0)
+                )
+                    this.update({ voiceArea: area });
+                const heard = heardIn(plan);
+                if (heard.join() !== (this.state.voiceHeard ?? []).join())
+                    this.update({ voiceHeard: heard });
+                this.onVoicePlan?.(plan);
+            },
         });
+        return voice;
     }
 
     async connect() {
@@ -274,6 +345,7 @@ export class GameRoom implements SocialRoom {
             if (this.held && this.held.roomId !== room.id) this.cancelResume();
             this.voice = this.voiceIn(room);
             this.attempts = 0;
+            this.joined = true;
             this.onRoom?.(room);
             this.sendPose();
             this.update({ status: "connected" });
@@ -297,9 +369,13 @@ export class GameRoom implements SocialRoom {
                 });
         } catch (error) {
             console.warn("[game room] room:", error);
-            // A first join that fails stays failed; a rejoin keeps trying.
-            if (this.attempts) this.lost(true);
-            else this.update({ status: "error" });
+            // Keep trying, on a first join too: a room server that is
+            // still waking, or one refused request, must not leave the
+            // visitor offline for the whole visit. After the quick
+            // retries the page says so, and the room goes on asking.
+            this.lost(true);
+            if (!this.joined && this.attempts > RECONNECT_DELAYS.length)
+                this.update({ status: "error" });
         }
     }
 
@@ -363,6 +439,33 @@ export class GameRoom implements SocialRoom {
             !!id &&
             (this.room?.state as any)?.players?.get?.(id)?.isAdmin === true
         );
+    }
+
+    /** Read the current session, even if it was outside the render budget.
+     * Neither the command payload nor a display name can choose coordinates. */
+    parkDestination(id: string, group = false) {
+        const players = (this.room?.state as any)?.players;
+        if (!id || id === this.sessionId || this.state.status !== "connected")
+            return null;
+        const p = players?.get?.(id);
+        if (!p || (group && !this.moderates(id))) return null;
+        const { positionX: x, positionY: y, positionZ: z, animation: a } = p;
+        if (
+            ![x, y, z, a].every(Number.isFinite) ||
+            !Number.isInteger(a) ||
+            a < 0 ||
+            a > 31
+        )
+            return null;
+        let slot = 0;
+        if (group) {
+            // Stable spread around the host, independent of roster order.
+            if (!players.get(this.sessionId)) return null;
+            players.forEach((_: unknown, other: string) => {
+                if (other !== id && other < this.sessionId) slot++;
+            });
+        }
+        return { target: { x, y, z, a }, slot };
     }
 
     /** A room command arrived. Anyone's but a moderator's is dropped. */
@@ -504,6 +607,7 @@ export class GameRoom implements SocialRoom {
             if (placed) {
                 seen.add(id);
                 this.last.set(id, key);
+                this.positions.set(id, { x: pose.x, z: pose.z });
                 this.distances.set(
                     id,
                     Math.hypot(
@@ -532,6 +636,7 @@ export class GameRoom implements SocialRoom {
             if (!seen.has(id)) {
                 this.last.delete(id);
                 this.distances.delete(id);
+                this.positions.delete(id);
             }
         // Reuse the existing room sample, before the game limits it to
         // nearby avatars. Movement alone must not re-render the chat.
@@ -613,6 +718,27 @@ export class GameRoom implements SocialRoom {
     setVoiceGain(gain: ((id: string) => number | null) | null) {
         this.voiceGain = gain;
         this.voice?.updateVolumes();
+    }
+    /** Where the game placed each voice, for the voice plan's volume and pan. */
+    setVoicePlace(place: ((id: string) => VoicePlace | null) | null) {
+        this.voicePlace = place;
+        this.voice?.updateVolumes();
+    }
+    /** The room's voice plan, or null in a room without one. */
+    voicePlan() {
+        return this.voice?.plan ?? null;
+    }
+    /** Join (or leave, with null) a voice group: a crew, a table. */
+    joinVoiceArea(id: string | null, mode: "group" | "private" = "group") {
+        try {
+            this.room?.send("voice-area", id ? { id, mode } : null);
+        } catch {}
+    }
+    /** The voice areas the game marks (multiplayer/src/voice/plan.ts). */
+    setVoiceAreas(areas: unknown[]) {
+        try {
+            this.room?.send("voice-areas", areas);
+        } catch {}
     }
 
     /** Join the voice mesh without a microphone, so you hear people nearby. */

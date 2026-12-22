@@ -13,12 +13,15 @@
  * release id from `loadGameFrame` (gameReleaseServer.ts): the page in its
  * props, the lobby from /api/games/paused.
  */
+import type { NpcDefinition } from "../townsfolk/npcCast";
 
 export type HostFeature = "commerce" | "moments";
 
 export interface GameFrame {
     /** Supported by this promoted build. The host independently grants access. */
     hostFeatures?: HostFeature[];
+    /** The live revision's cast. The server resolves it again for each reply. */
+    npcCast?: { revision: number | string; npcs: NpcDefinition[] };
     /** A retained build in an isolated visit. */
     preview?: number;
     /** The frame's `src`: the release's `index.html`. */
@@ -33,6 +36,12 @@ export interface GameFrame {
     source: "hosted" | "committed" | "draft" | "dev" | "branch";
     /** Private to the review build, never selected by a game message. */
     branchRoom?: string;
+    /**
+     * Where a review build's saved values are kept in the browser. One per
+     * branch, not per release: a new build of the branch reads what the
+     * last one saved, as a new release of a published game does.
+     */
+    savedNamespace?: string;
 }
 
 export interface HostedRelease {

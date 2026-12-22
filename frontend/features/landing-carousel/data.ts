@@ -365,7 +365,11 @@ export async function fetchSpaceSearch(
         if (!result.success || !Array.isArray(result.exhibits))
             throw new Error("Search is temporarily unavailable.");
         return {
-            cards: toLandingCards(result.exhibits),
+            // Published games that answer the text come first.
+            cards: [
+                ...staffPickGameCards(result.games),
+                ...toLandingCards(result.exhibits),
+            ],
             cursor: result.cursor || "",
             hasMore: !!result.hasMore,
             total: null,

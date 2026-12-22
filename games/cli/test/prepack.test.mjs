@@ -8,11 +8,11 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const pkg = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-test("the package can be made: every file the check tool loads comes along", (t) => {
+test("the package can be made: every file the check tool loads comes along", async (t) => {
     const out = mkdtempSync(join(tmpdir(), "oncyber-sdk-"));
     t.after(() => rmSync(out, { recursive: true, force: true }));
     const said = execFileSync(
@@ -33,6 +33,7 @@ test("the package can be made: every file the check tool loads comes along", (t)
         "health/gameDisabled.ts",
         "health/healthFindings.ts",
         "publish/networkPolicy.js",
+        "townsfolk/npcRules.js",
         "room/gameParty.ts",
         "catalog.generated.ts",
     ])
@@ -64,4 +65,31 @@ test("the package can be made: every file the check tool loads comes along", (t)
     for (const part of ["games/runtime", "scripts/games", "docs/games"])
         assert.ok(existsSync(join(out, part)), part);
     assert.ok(existsSync(join(out, "docs/games/multiplayer.md")));
+    // Exercise the shipped helper and CLI rule outside the checkout.
+    const moduleAt = (file) => import(pathToFileURL(join(out, file)).href);
+    const { npc } = await moduleAt("games/runtime/src/townsfolk.ts");
+    const { checkListing } = await moduleAt("scripts/games/listing.mjs");
+    const marin = {
+        id: "marin",
+        name: "Marin",
+        personality: "Friendly",
+        knowledge: "The ferry leaves from the east pier.",
+    };
+    const errors = (npcs) =>
+        checkListing({ npcs }).findings.filter((f) => f.code === "NPC_CAST");
+    assert.deepEqual(errors([marin]), []);
+    assert.equal(errors([marin, marin]).length, 1);
+    const offers = [];
+    const win = Object.assign(new EventTarget(), {
+        location: new URL("https://example.org"),
+        parent: { postMessage: (data) => offers.push(data) },
+    });
+    const guide = npc(marin, { window: win });
+    guide.update({ distance: 2, facing: true, x: 0.5, y: 0.2 });
+    guide.open();
+    assert.equal(offers.at(-1).cast, "npc-marin");
+    assert.equal(offers.at(-1).open, true);
+    assert.equal(JSON.stringify(offers).includes("ferry"), false);
+    guide.dispose();
+    assert.equal(offers.at(-1).cast, "");
 });

@@ -162,6 +162,24 @@ function releaseContentSecurityPolicy(published, options = {}) {
 }
 
 /**
+ * A policy with the address it is served from written beside each 'self'.
+ *
+ * A game's frame has an opaque origin twice over: the page's frame carries
+ * a sandbox attribute and the policy a sandbox directive. Safari on iOS 26
+ * then lets 'self' match nothing, so the release's own script and styles
+ * are refused and the game never starts. Naming the origin keeps the same
+ * reach (the release's own host) in every browser.
+ *
+ * @param {string} policy
+ * @param {string | null | undefined} origin such as "https://oncyber.com"
+ */
+function withOwnOrigin(policy, origin) {
+    if (!origin || !/^https?:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(origin))
+        return policy;
+    return policy.replace(/'self'/g, `'self' ${origin}`);
+}
+
+/**
  * Header rules for next.config.js: every file of every published game gets a
  * policy. A game with no network.json (or a broken one) reaches only its own
  * files, and so does the folder's own address, which a host answers with the
@@ -224,4 +242,5 @@ module.exports = {
     gameNetworkHeaders,
     RELEASE_SANDBOX,
     releaseContentSecurityPolicy,
+    withOwnOrigin,
 };

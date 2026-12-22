@@ -1,6 +1,11 @@
 import { passwordRefusalMessage } from "@components/_3DExhibit-v2/utils/gating";
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
+import {
+    askTravelChoice,
+    asksTravelChoice,
+    clearTravelChoice,
+} from "@features/social/TravelChoice";
 import { phoneDockStyles } from "./phoneDock";
 import React, { useEffect, useRef, useState } from "react";
 import { useVrm } from "@components/context/VrmContext";
@@ -43,7 +48,9 @@ import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
 import {
     TRAVEL_ALL_COMMAND,
     TRAVEL_ALL_LEAD_MS,
+    TRAVEL_ALL_OWN_EVENT,
     travelDestinationOf,
+    type TravelDestination,
 } from "@features/social/travelAll";
 import SpaceTravelAll from "./SpaceTravelAll";
 import type { LobbyDestination } from "@features/lobby/sceneTypes";
@@ -220,15 +227,26 @@ export default function NativeExperienceChrome({
             searchButton.current?.focus();
         }
     }, [searchOpen]);
-    const selectDestination = (destination: LobbyDestination) => {
-        setSearchOpen(false);
-        const everyone =
-            searchForEveryone && room.isMod && travelDestinationOf(destination);
-        if (everyone) {
-            MultiplayerService.current?.sendCommand(TRAVEL_ALL_COMMAND, {
-                destination: everyone,
-            });
-            // The moderator goes along, once the room has the message.
+    // A moderator travelling from a room with people in it is asked first:
+    // take everyone, or go alone (TravelChoice).
+    const travelOthers = Math.max(0, (room.numOfUsers || 0) - 1);
+    const travelEveryone = (
+        destination: LobbyDestination,
+        everyone: TravelDestination
+    ) => {
+        MultiplayerService.current?.sendCommand(TRAVEL_ALL_COMMAND, {
+            destination: everyone,
+        });
+        // The moderator counts down with the room, so every trip starts
+        // together (SpaceTravelAll answers by cancelling the event).
+        // Unanswered, they go along once the room has the message.
+        const counting = !window.dispatchEvent(
+            new CustomEvent(TRAVEL_ALL_OWN_EVENT, {
+                detail: everyone,
+                cancelable: true,
+            })
+        );
+        if (!counting)
             setTimeout(
                 () =>
                     goToExperience(destination.href, (href) =>
@@ -236,11 +254,35 @@ export default function NativeExperienceChrome({
                     ),
                 TRAVEL_ALL_LEAD_MS
             );
-            return;
-        }
+    };
+    const travelAlone = (destination: LobbyDestination) => {
         // In a party, the lobby takes the trip and asks the party along.
         if (requestLobbyPartyTravel(destination)) return;
         goToExperience(destination.href, (href) => router.push(href));
+    };
+    // A question left in the chat goes when this room does.
+    useEffect(() => clearTravelChoice, []);
+    const selectDestination = (destination: LobbyDestination) => {
+        setSearchOpen(false);
+        clearTravelChoice();
+        const everyone = room.isMod ? travelDestinationOf(destination) : null;
+        if (searchForEveryone && everyone)
+            return travelEveryone(destination, everyone);
+        if (
+            asksTravelChoice({
+                moderator: !!room.isMod,
+                others: travelOthers,
+                destination: everyone,
+                forEveryone: searchForEveryone,
+            })
+        )
+            return askTravelChoice({
+                destination: everyone,
+                others: travelOthers,
+                onEveryone: () => travelEveryone(destination, everyone),
+                onAlone: () => travelAlone(destination),
+            });
+        travelAlone(destination);
     };
     useEffect(() => {
         if (!searchOpen) return;

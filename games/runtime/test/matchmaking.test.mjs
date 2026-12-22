@@ -335,6 +335,294 @@ function party(names, options = {}) {
     };
 }
 
+test("a public display is opt-in, scoped to one activity and visible on late sync", () => {
+    const { players, local, advance } = party(["a", "b", "watcher"], {
+        activity: "chess",
+        max: 2,
+        open: true,
+    });
+    const [a, b, watcher] = players.map((p) => p.maker);
+    const other = createMatchmaker({
+        activity: "checkers",
+        transport: players[2].transport,
+    });
+    const unregistered = local.connect("not watching");
+    const unrelated = [];
+    unregistered.listen((...args) => unrelated.push(args));
+    a.join();
+    b.join();
+    assert.equal(a.display("too soon"), false);
+    advance(TABLE_GRACE_MS);
+    assert.equal(watcher.state.display, undefined);
+    assert.equal(b.display("not host"), false);
+    assert.equal(watcher.display("not playing"), false);
+    const changes = [];
+    a.on("change", () => changes.push("a"));
+    b.on("change", () => changes.push("b"));
+    watcher.on("change", (s) => changes.push(s.display));
+    a.channel.state({ private: 1 });
+    b.channel.event({ private: 2 }, a.state.self);
+    advance(250);
+    assert.deepEqual(players[2].seen, []);
+    assert.deepEqual(changes, []);
+    const value = "8/8/8/8/8/8/8/8 w - - 0 1";
+    const expected = { table: a.state.table, value };
+    assert.equal(a.display(value), true);
+    assert.deepEqual(changes, [expected]);
+    assert.deepEqual(watcher.state.display, expected);
+    assert.equal(watcher.state.phase, "idle");
+    assert.equal(watcher.state.members.length, 0);
+    assert.equal(other.state.display, undefined);
+    assert.deepEqual(unrelated, []);
+    assert.equal(a.state.display, undefined);
+    assert.equal(b.state.display, undefined);
+    const late = createMatchmaker({
+        activity: "chess",
+        transport: unregistered,
+    });
+    assert.deepEqual(late.state.display, expected);
+    assert.equal(unrelated.length, 1);
+    assert.deepEqual(Object.keys(unrelated[0][1].state.display), [
+        "table",
+        "value",
+    ]);
+    assert.equal(unrelated[0][1].state.members, undefined);
+    assert.equal(unrelated[0][1].state.host, undefined);
+    assert.equal(unrelated[0][1].state.result, undefined);
+    watcher.join();
+    assert.deepEqual(players[2].seen, [["refused", { why: "busy" }]]);
+    assert.deepEqual(watcher.state.display, expected);
+});
+
+test("the server checks host, phase, table, activity, size and lifetime itself", () => {
+    const all = ["a", "b", "c"];
+    const t = room(all);
+    t.request("c", { op: "sync", activity: "chess" }, all, 0);
+    for (const name of ["a", "b"])
+        t.request(name, { op: "join", activity: "chess" }, all, 0);
+    const table = t.tableOf("a").id;
+    const display = { op: "display", activity: "chess", table, value: "ok" };
+    assert.deepEqual(t.request("a", display, all, 0), []);
+    t.start("a", 10);
+    for (const who of ["b", "c", "missing"])
+        assert.deepEqual(t.request(who, display, all, 20), []);
+    for (const fields of [
+        { table: "t0" },
+        { table: "t100" },
+        { table: undefined },
+        { activity: "checkers" },
+        { activity: undefined },
+        ...["", "x".repeat(257), "a\n", "\t", "é", "\x7f", null, [], 0].map(
+            (value) => ({ value })
+        ),
+    ])
+        assert.deepEqual(
+            t.request("a", { ...display, ...fields }, all, 20),
+            []
+        );
+    assert.equal(t.notice("chess", 20).display, undefined);
+    const value = " ~".repeat(128);
+    const mail = t.request("a", { ...display, value }, all, 20);
+    assert.deepEqual(
+        mail.map(([to]) => to),
+        ["c"]
+    );
+    assert.deepEqual(mail[0][1].display, { table, value });
+    assert.deepEqual(t.request("a", display, all, TABLE_PLAY_MS + 10), []);
+    t.tick(TABLE_PLAY_MS + 10);
+    assert.equal(t.notice("chess", TABLE_PLAY_MS + 10).display, undefined);
+});
+
+test("display bursts coalesce, deduplicate and flush before a finished game clears", () => {
+    const { players, advance } = party(["a", "b", "c"], { max: 2 });
+    const [a, b, watcher] = players.map((p) => p.maker);
+    a.join();
+    b.join();
+    advance(TABLE_GRACE_MS);
+    const table = a.state.table;
+    const shown = [];
+    watcher.on("change", (state) => shown.push(state.display?.value));
+    a.display("first");
+    a.display("second");
+    a.display("third");
+    advance(249, 249);
+    assert.deepEqual(shown, ["first"]);
+    advance(1, 1);
+    assert.deepEqual(shown, ["first", "third"]);
+    a.display("fourth");
+    a.display("third");
+    advance(250);
+    a.display("third");
+    assert.deepEqual(shown, ["first", "third"]);
+    a.display("fifth");
+    a.display("mate");
+    a.end({ private: "result" });
+    assert.deepEqual(shown, ["first", "third", "fifth", "mate", undefined]);
+    assert.deepEqual(players[2].seen, []);
+    assert.equal(watcher.state.display, undefined);
+    a.join();
+    b.join();
+    advance(TABLE_GRACE_MS);
+    assert.notEqual(table, a.state.table);
+    players[0].transport.send("table", {
+        op: "display",
+        activity: "boats",
+        value: "stale",
+        table,
+    });
+    advance(250);
+    assert.equal(watcher.state.display, undefined);
+    assert.equal(a.display("new game"), true);
+    assert.deepEqual(watcher.state.display, {
+        table: a.state.table,
+        value: "new game",
+    });
+});
+
+test("a display follows the match across host migration, never the old host", () => {
+    const { players, local, advance } = party(["a", "b", "c"], { max: 2 });
+    const [a, b, watcher] = players.map((p) => p.maker);
+    a.join();
+    b.join();
+    advance(TABLE_GRACE_MS);
+    a.display("opening");
+    local.disconnect(players[0].transport);
+    assert.equal(b.state.isHost, true);
+    assert.equal(watcher.state.display.value, "opening");
+    const back = local.connect("A again", "a");
+    const returning = createMatchmaker({ activity: "boats", transport: back });
+    assert.equal(returning.state.isHost, false);
+    assert.equal(returning.display("wrong host"), false);
+    b.display("second");
+    back.send("table", {
+        op: "display",
+        activity: "boats",
+        table: b.state.table,
+        value: "stale",
+    });
+    advance(250);
+    assert.equal(watcher.state.display.value, "second");
+    b.leave();
+    returning.leave();
+    advance(250);
+    assert.equal(watcher.state.display, undefined);
+});
+
+test("a synchronous host display at start or takeover follows the room notice", () => {
+    const { players, local, advance } = party(["a", "b", "watcher"], {
+        max: 2,
+    });
+    const [a, b, watcher] = players.map((p) => p.maker);
+    a.on("start", () => a.display("opening"));
+    b.on("change", (s) => {
+        if (s.phase === "playing" && s.isHost) b.display("takeover");
+    });
+    a.join();
+    b.join();
+    advance(TABLE_GRACE_MS);
+    assert.equal(watcher.state.display?.value, "opening");
+    advance(250);
+    local.disconnect(players[0].transport);
+    assert.equal(watcher.state.display?.value, "takeover");
+});
+
+test("parallel tables never accept a public display, even after host change", () => {
+    const { players, local, advance } = party(["a", "watcher"], {
+        max: 2,
+        parallel: true,
+    });
+    const [a, watcher] = players.map((p) => p.maker);
+    const back = local.connect("b", "b");
+    const b = createMatchmaker({ activity: "boats", transport: back });
+    a.join();
+    b.join();
+    advance(TABLE_GRACE_MS);
+    assert.equal(a.display("parallel"), false);
+    a.leave();
+    assert.equal(b.state.isHost, true);
+    assert.equal(b.display("parallel"), false);
+    back.send("table", {
+        op: "display",
+        activity: "boats",
+        table: b.state.table,
+        value: "parallel",
+    });
+    assert.equal(watcher.state.display, undefined);
+});
+
+test("two simultaneous boards share a transport and both flush to the same watcher", () => {
+    const { players, local, advance } = party(["a", "b", "c"], { max: 2 });
+    const [a, b, watcher] = players.map((p) => p.maker);
+    const chess = (transport) =>
+        createMatchmaker({ activity: "chess", max: 2, transport });
+    const d = chess(local.connect("d")),
+        e = chess(local.connect("e"));
+    const also = chess(players[2].transport);
+    for (const maker of [a, b, d, e]) maker.join();
+    advance(TABLE_GRACE_MS);
+    a.display("boats");
+    d.display("chess");
+    a.display("boats again");
+    d.display("chess again");
+    advance(250);
+    assert.equal(watcher.state.display.value, "boats again");
+    assert.equal(also.state.display.value, "chess again");
+});
+
+test("the SDK filters malformed public data and forgets it when the room drops", () => {
+    let hear;
+    const sent = [];
+    const maker = createMatchmaker({
+        transport: {
+            send: (...args) => sent.push(args),
+            listen: (fn) => {
+                hear = fn;
+                return () => {};
+            },
+        },
+    });
+    const display = { table: "t1", value: "show" };
+    const idle = {
+        activity: "",
+        phase: "idle",
+        busy: true,
+        playing: 2,
+        display,
+    };
+    for (const fields of [
+        { display: { table: "t1", value: "x".repeat(257) } },
+        { display: { table: "x", value: "board" } },
+        { busy: false },
+        { playing: 0 },
+    ]) {
+        hear("table", { state: { ...idle, ...fields } });
+        assert.equal(maker.state.display, undefined);
+    }
+    hear("table", { state: idle });
+    assert.deepEqual(maker.state.display, display);
+    hear("table", { state: { activity: "", offline: true } });
+    assert.equal(maker.state.display, undefined);
+    hear("table", {
+        state: {
+            activity: "",
+            phase: "playing",
+            host: "a",
+            self: "a",
+            table: "t1",
+        },
+    });
+    sent.length = 0;
+    for (const v of ["", "\n", "x".repeat(257), null, []])
+        assert.equal(maker.display(v), false);
+    assert.deepEqual(sent, []);
+    assert.equal(maker.display("show"), true);
+    assert.deepEqual(sent, [
+        ["table", { op: "display", activity: "", ...display }],
+    ]);
+    maker.dispose();
+    assert.equal(maker.display("after dispose"), false);
+});
+
 test("two players: join, count down together, race, finish", () => {
     const { players, advance } = party(["ada", "bo", "cy"]);
     const [ada, bo, cy] = players;
@@ -563,11 +851,33 @@ test("an answer for another activity is no answer", () => {
     time = 1000;
     maker.update();
     assert.deepEqual(sent, ["sync", "sync"]);
-    // "No room yet" is an answer: the page asks the room itself later.
+    // "No room yet" is the page's answer, not the room's: the asking
+    // goes on, slowly, until the room itself has spoken.
     hear("table", { state: { activity: "boats", offline: true } });
-    time = 9000;
+    time = 3000;
     maker.update();
     assert.deepEqual(sent, ["sync", "sync"]);
+    time = 5000;
+    maker.update();
+    assert.deepEqual(sent, ["sync", "sync", "sync"]);
+    hear("table", { state: { activity: "boats", phase: "idle" } });
+    assert.equal(maker.state.online, true);
+    time = 60_000;
+    maker.update();
+    assert.equal(sent.length, 3);
+    // The room drops: the page says so, and the asking starts again, so
+    // a lost answer after the reconnect cannot leave the game offline.
+    hear("table", { state: { activity: "boats", offline: true } });
+    assert.equal(maker.state.online, false);
+    time = 64_000;
+    maker.update();
+    assert.equal(sent.length, 4);
+    time = 66_000;
+    maker.update();
+    assert.equal(sent.length, 4);
+    time = 68_000;
+    maker.update();
+    assert.equal(sent.length, 5);
 });
 
 test("a page that never answers: the game goes on alone", () => {
@@ -621,4 +931,42 @@ test("with no page at all the same rules run for one player", () => {
     maker.start();
     assert.equal(maker.state.phase, "playing");
     assert.deepEqual(seen, [1]);
+});
+
+test("a match with voice puts its players in one voice group while it plays", () => {
+    const { players, advance } = party(["ada", "bo"], {
+        activity: "chess",
+        min: 2,
+        max: 2,
+        open: true,
+        voice: "group",
+    });
+    const sent = [];
+    for (const p of players) {
+        const send = p.transport.send.bind(p.transport);
+        p.transport.send = (kind, data) => {
+            if (kind === "voice-group") sent.push([p.name, data]);
+            return send(kind, data);
+        };
+    }
+    const [ada, bo] = players;
+    ada.maker.join();
+    bo.maker.join();
+    advance(3000);
+    assert.equal(ada.maker.state.phase, "playing");
+    const id = `table:chess:${ada.maker.state.table}`;
+    assert.deepEqual(sent, [
+        ["ada", { id, mode: "group" }],
+        ["bo", { id, mode: "group" }],
+    ]);
+    assert.match(id, /^[\w:.-]{1,64}$/);
+    sent.length = 0;
+    ada.maker.end({ winner: "ada" });
+    assert.deepEqual(
+        sent.map(([name, data]) => [name, data.id]),
+        [
+            ["ada", null],
+            ["bo", null],
+        ]
+    );
 });

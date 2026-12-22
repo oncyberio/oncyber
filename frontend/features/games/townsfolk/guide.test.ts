@@ -23,7 +23,7 @@ test("artist, directions and a follow-up work from one counter", () => {
 test("the show has a real running order", () => {
     const ask = conversation("luna-music");
     expect(ask("Who wrote Odeon?")).toMatch(/Nazareth/);
-    expect(ask("Which piece comes after it?")).toMatch(/Debussy/);
+    expect(ask("Which piece comes after it?")).toMatch(/Joplin|Entertainer/);
     expect(ask("Who wrote the Entertainer?")).toMatch(/Joplin/);
     expect(ask("How can I conduct?")).toMatch(/Conduct the orchestra.*fader/);
 });
@@ -78,7 +78,7 @@ test("Fritzi remembers the music through short follow-ups, then switches to a ri
     expect(ask("how do you do that?")).toMatch(/spoon/);
     expect(ask("who wrote it?")).toMatch(/Nazareth/);
     expect(ask("can i play it?")).toMatch(/Odeon.*fader/);
-    expect(ask("and what comes after it?")).toMatch(/Debussy/);
+    expect(ask("and what comes after it?")).toMatch(/Joplin|Entertainer/);
     expect(ask("what’s up with the wheel?")).toMatch(/Basquiat/);
     expect(ask("can i share it?")).toMatch(/Two/);
     expect(ask("thanks fritz")).toMatch(/Any time/);
@@ -161,7 +161,6 @@ test("the mixer is on the stage, with a separate marching programme", () => {
     expect(ask("How do I switch to the marching band?")).toMatch(
         /8.*marching band/
     );
-    expect(ask("What about the Music Machine?")).toMatch(/Wind up.*Reverse/);
 });
 
 test("a question after the river gets a real answer before any activity reaction", () => {
@@ -216,7 +215,6 @@ test.each<[string, RegExp]>([
     ["Who made Night Owl?", /Park edition.*20/],
     ["Which stop is the Flower Dial?", /stop 17/],
     ["What number is the Spiral Labyrinth?", /separate Spiral Labyrinth link/],
-    ["Which stop is the Music Machine?", /stop 16/],
     ["What number is Night Owl?", /stop 20/],
     ["Which stop is the Concert Stage?", /stop 12/],
     ["Where is the Flower Dial?", /painted animals.*Open the flowers/],

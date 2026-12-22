@@ -9,7 +9,12 @@ import {
     versionList,
     type Stage,
 } from "./gameVersions";
-import type { PublishedGame, PublishedRelease } from "./publishedGames";
+import {
+    registeredGameFrame,
+    type PublishedGame,
+    type PublishedRelease,
+} from "./publishedGames";
+import { parseNpcs, type NpcDefinition } from "../townsfolk/npcCast";
 const now = new Date("2026-01-01");
 const asset = (n: number): PublishedRelease => ({
     backend: "local",
@@ -30,7 +35,12 @@ const initial: PublishedGame = {
     status: "listed",
     together: true,
 };
-function push(game: PublishedGame, n: number, branch = "main") {
+function push(
+    game: PublishedGame,
+    n: number,
+    branch = "main",
+    npcs?: NpcDefinition[]
+) {
     const base = bookOf(game);
     const input: Stage = {
         parent: base.heads[branch] ?? 1,
@@ -48,9 +58,53 @@ function push(game: PublishedGame, n: number, branch = "main") {
             releases: [...game.releases, asset(n)].slice(-20),
         },
         input,
-        now
+        now,
+        [],
+        npcs
     ).record;
 }
+test("NPCs follow the promoted revision even when two casts share a build", () => {
+    const guide = {
+        id: "fern",
+        name: "Fern",
+        personality: "A patient guide who enjoys finding rare flowers.",
+        knowledge: "The garden closes at sunset. Roses grow near the pond.",
+    };
+    const second = { revision: 2, npcs: parseNpcs([guide])! };
+    const third = {
+        revision: 3,
+        npcs: parseNpcs([{ ...guide, name: "Hazel" }])!,
+    };
+    let game = push(initial, 2, "main", second.npcs);
+    const cast = () => registeredGameFrame(game).npcCast;
+    const change = (revision: number, action: "promote" | "rollback") => {
+        const generation = bookOf(game).generation;
+        game = changeGame(
+            game,
+            { id: game.id, revision, action, generation },
+            snapshot(game),
+            now
+        );
+    };
+    expect(cast()).toBeUndefined();
+    change(2, "promote");
+    expect(cast()).toEqual(second);
+    game = push(game, 2, "main", third.npcs);
+    expect(cast()).toEqual(second);
+    change(3, "promote");
+    expect(cast()).toEqual(third);
+    change(2, "rollback");
+    expect(cast()).toEqual(second);
+
+    // Fail closed on stale metadata and invalid stored declarations.
+    expect(
+        registeredGameFrame({ ...game, current: initial.current }).npcCast
+    ).toBeUndefined();
+    game.versions!.rows[1].npcs = [{ ...second.npcs[0], id: "" }];
+    expect(cast()).toBeUndefined();
+    change(1, "rollback");
+    expect(cast()).toBeUndefined();
+});
 test("history rotates without evicting live, pinned or branch builds", () => {
     let game = push(initial, 2, "demo");
     game = push(game, 3);

@@ -18,6 +18,8 @@
  *
  * When a slug is set, /<slug> is the game's canonical address: both
  * addresses answer, and both say so in their canonical link.
+ * /games/<slug> and /spaces/<slug> lead to /<slug> too, for a game's slug
+ * and for a space's link alike (gameRouteServer.ts, `gameHoldingSlug`).
  */
 import { isReservedLink } from "@utils/reservedLinks";
 import { GAMES, type GameEntry } from "./catalog";

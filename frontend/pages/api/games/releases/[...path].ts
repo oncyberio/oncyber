@@ -18,6 +18,7 @@ import { publishingEnabled } from "@features/games/publish/publishedGames";
 import {
     NETWORK_FILE,
     releaseContentSecurityPolicy,
+    withOwnOrigin,
 } from "@features/games/publish/networkPolicy";
 
 /**
@@ -89,7 +90,12 @@ export const config = { api: { responseLimit: false } };
 const PAGE_FILE = /\.(html?|xhtml|svg|xml)$/i;
 
 /** The headers of every file of a release, whatever it is read from. */
-function releaseHeaders(res: NextApiResponse, path: string, policy: string) {
+function releaseHeaders(
+    req: NextApiRequest,
+    res: NextApiResponse,
+    path: string,
+    policy: string
+) {
     res.setHeader(
         "Content-Type",
         TYPES[extname(path).toLowerCase()] ?? "application/octet-stream"
@@ -103,7 +109,30 @@ function releaseHeaders(res: NextApiResponse, path: string, policy: string) {
     } else
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Content-Security-Policy", policy);
+    res.setHeader(
+        "Content-Security-Policy",
+        withOwnOrigin(policy, requestOrigin(req))
+    );
+}
+
+/**
+ * The address this file was asked for at, for the policy: the host the
+ * visitor's browser used, over https unless the proxy says otherwise.
+ */
+export function requestOrigin(req: NextApiRequest): string | null {
+    const first = (value: string | string[] | undefined) =>
+        String(Array.isArray(value) ? value[0] : value ?? "")
+            .split(",")[0]
+            .trim()
+            .toLowerCase();
+    const host =
+        first(req.headers?.["x-forwarded-host"]) || first(req.headers?.host);
+    if (!/^[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(host)) return null;
+    const proto = first(req.headers?.["x-forwarded-proto"]);
+    const local = /^(localhost|127\.0\.0\.1)(:|$)/.test(host);
+    return `${
+        proto === "http" || (local && proto !== "https") ? "http" : "https"
+    }://${host}`;
 }
 
 /** A failure is never cached: only a release's files are immutable. */
@@ -213,7 +242,7 @@ async function servePinned(
         return refuse(res, status === 404 ? 404 : 502);
     }
     // The type is this route's, by extension; the gateway's is not used.
-    releaseHeaders(res, rest[rest.length - 1], policy);
+    releaseHeaders(req, res, rest[rest.length - 1], policy);
     const length = headers["content-length"];
     if (typeof length === "string" && /^[0-9]+$/.test(length))
         res.setHeader("Content-Length", length);
@@ -296,7 +325,7 @@ async function serveStored(
     }
     if (!found || found.encoding) return refuse(res, 404);
     // The type is this route's, by extension; the bucket's is not used.
-    releaseHeaders(res, rest[rest.length - 1], sent);
+    releaseHeaders(req, res, rest[rest.length - 1], sent);
     res.setHeader("Content-Length", found.bytes);
     if (req.method === "HEAD") return res.status(200).end();
     res.status(200);
@@ -378,7 +407,7 @@ export default async function handler(
     const published = await readFile(resolve(folder, NETWORK_FILE), "utf8")
         .then(JSON.parse)
         .catch(() => null);
-    releaseHeaders(res, file, releaseContentSecurityPolicy(published));
+    releaseHeaders(req, res, file, releaseContentSecurityPolicy(published));
     if (req.method === "HEAD") return res.status(200).end();
     res.status(200);
     createReadStream(file).pipe(res);

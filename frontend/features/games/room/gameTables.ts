@@ -6,7 +6,7 @@
  * the game's frame. It works in any game room, public or a party's.
  *
  * From the game: `table` ({ op: "join" | "leave" | "start" | "end" |
- * "sync", ... }) and `table-data` ({ data, to? }).
+ * "sync" | "display", ... }) and `table-data` ({ data, to? }).
  * To the game: `table` ({ state }), `table-data` ({ from, data }) and
  * `table-limit` ({ dropped }).
  *
@@ -26,7 +26,7 @@ export const TABLE_OP_RATE = 5;
 export const TABLE_OP_BURST = 10;
 /** Activities the page keeps in step for one game. */
 const WATCHED_MAX = 16;
-const TABLE_OPS = ["join", "leave", "start", "end", "sync"];
+const TABLE_OPS = ["join", "leave", "start", "end", "sync", "display"];
 const ACTIVITY = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const RESULT_BYTES = 1000;
 
@@ -35,7 +35,9 @@ const RESULT_BYTES = 1000;
  * page keeps these from the moment the frame can speak (GamePage.tsx).
  */
 export function tableActivity(message: unknown): string | null {
-    const activity = readTableRequest(message)?.activity;
+    const request = readTableRequest(message);
+    if (request?.op === "display") return null;
+    const activity = request?.activity;
     return typeof activity === "string" ? activity : null;
 }
 
@@ -44,14 +46,26 @@ export function readTableRequest(message: any): Record<string, unknown> | null {
     const op = message?.op;
     if (!TABLE_OPS.includes(op)) return null;
     const out: Record<string, unknown> = { op };
-    if (op === "join" || op === "sync") {
-        const activity = message.activity ?? "";
+    if (op === "join" || op === "sync" || op === "display") {
+        const activity =
+            op === "display" ? message.activity : message.activity ?? "";
         if (
             typeof activity !== "string" ||
             (activity !== "" && !ACTIVITY.test(activity))
         )
             return null;
         out.activity = activity;
+    }
+    if (op === "display") {
+        if (
+            typeof message.table !== "string" ||
+            !/^t[1-9][0-9]{0,30}$/.test(message.table) ||
+            typeof message.value !== "string" ||
+            !/^[ -~]{1,256}$/.test(message.value)
+        )
+            return null;
+        out.table = message.table;
+        out.value = message.value;
     }
     if (op === "join") {
         for (const key of ["min", "max", "countdown"])
@@ -152,10 +166,15 @@ export class TablesBridge {
         const request = readTableRequest(message);
         if (!request) return false;
         const activity = request.activity;
-        if (typeof activity === "string" && this.watched.size < WATCHED_MAX)
+        if (
+            request.op !== "display" &&
+            typeof activity === "string" &&
+            this.watched.size < WATCHED_MAX
+        )
             this.watched.add(activity);
         if (!this.room) {
-            if (typeof activity === "string") this.offline(activity);
+            if (request.op !== "display" && typeof activity === "string")
+                this.offline(activity);
             return false;
         }
         if (!this.ops.take(this.now())) return false;

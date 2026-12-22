@@ -56,6 +56,7 @@ boats.update();
 | `open`                   | Gathering with no countdown, until enough players are in              |
 | `waiting`                | While idle: `{ count, max, names, open }` of the table others are at  |
 | `playing`, `busy`        | While idle: how many are in a match, and that no table can open yet   |
+| `display`                | While idle, an optional public snapshot `{ table, value }`            |
 | `online`                 | False until the room has answered                                     |
 
 `boats.secondsLeft()` is the whole seconds left on the countdown, your
@@ -96,22 +97,59 @@ A member whose connection drops during a match is marked `"away"` and
 their place is held for 20 seconds. Say what happens to their boat
 meanwhile. Before the start a drop is simply a leave.
 
+## Showing a board to spectators
+
+For a non-parallel match, the current host can share a short public
+position. Anyone in the room watching that activity can see it, including
+late arrivals. Keep private information out of it. The room never sends
+the players' channel packets, hands or results to spectators.
+
+```js
+// At the start, after a move, and on taking over as host.
+if (board.state.isHost) board.display(encodePosition(position));
+
+board.on("change", ({ phase, display }) => {
+    if (phase !== "idle") return;
+    if (!display) return clearSpectatorBoard();
+    const view = decodeAndValidatePosition(display.value);
+    if (view) drawSpectatorBoard(display.table, view);
+});
+```
+
+Send a complete position of 1–256 printable ASCII characters, including
+spaces. Treat it as untrusted data for drawing only. A spectator stays
+idle and never needs to join a table or submit a move. Show a neutral
+board if the host, page or room does not support a display.
+
+`display()` returns whether the SDK sent the request. Delivery is not
+acknowledged. Updates share the page and room budget of five table
+requests per second. Send only on changes. The room skips duplicates,
+combines updates within 250 ms and clears the display at the end. On
+`end()` it forwards the final pending position before clearing. Each
+match has its own table id, so reset spectator animations on a new id.
+
 ## Options
 
-| Option      | Default | Meaning                                              |
-| ----------- | ------- | ---------------------------------------------------- |
-| `activity`  | `""`    | The part of the game; lowercase letters, digits, `-` |
-| `min`       | 2       | Fewest players a match starts with (1 allows solo)   |
-| `max`       | 8       | Most players at the table, up to 8                   |
-| `countdown` | 15      | Seconds from the first join to the start             |
-| `parallel`  | false   | Let another table gather while one plays             |
-| `open`      | false   | Wait for `min` players with no time limit            |
+| Option      | Default | Meaning                                                               |
+| ----------- | ------- | --------------------------------------------------------------------- |
+| `activity`  | `""`    | The part of the game; lowercase letters, digits, `-`                  |
+| `min`       | 2       | Fewest players a match starts with (1 allows solo)                    |
+| `max`       | 8       | Most players at the table, up to 8                                    |
+| `countdown` | 15      | Seconds from the first join to the start                              |
+| `parallel`  | false   | Let another table gather while one plays                              |
+| `open`      | false   | Wait for `min` players with no time limit                             |
+| `voice`     | none    | `"group"` or `"private"`: players share a voice group while they play |
 
 With `open`, there is no countdown: the table waits until `min` players
 are in, however long that takes, then starts three seconds later. Use it
 for a seat someone takes and waits in, like a chess board: the first
 player sees `state.open`, everyone else sees `state.waiting` with their
 name ("Play against Ada"). Leaving the seat closes the table.
+
+With `voice: "group"`, the players of a match hear each other clearly
+wherever they are while it plays (a boat's crew across the river), and
+hear everyone else as a murmur; `"private"` hears nobody else. They go
+back to the room's usual voice when it ends ([voice-chat.md](voice-chat.md)).
 
 Without `parallel`, one match of an activity runs at a time and others
 see `busy` until it ends. Turn it on when two groups can play side by
@@ -139,7 +177,8 @@ with two browsers before you call it done.
 ## Messages
 
 `table` from the game is `{ op, ... }` with `op` one of `join`, `leave`,
-`start`, `end`, `sync`; to the game it is `{ state }`. `table-data` is
+`start`, `end`, `sync`, `display`. A public snapshot uses
+`{ op: "display", activity, table, value }`. To the game it is `{ state }`. `table-data` is
 `{ data, to? }` from the game and `{ from, data }` to it. `table-limit`
 is `{ dropped }`: packets of this game's that broke the channel's limits.
 

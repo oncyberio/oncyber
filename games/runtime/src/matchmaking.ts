@@ -32,8 +32,10 @@ import { pageOrigin } from "./pageOrigin.ts";
 import { createMatchChannel, type MatchPacket } from "./match.ts";
 import {
     MatchTables,
+    readTableDisplay,
     readTableOptions,
     type TableEndReason,
+    type TableMail,
     type TableRefusal,
 } from "./tables.ts";
 
@@ -53,6 +55,12 @@ export interface MatchmakerOptions {
      * chess board. `countdown` is not used. Default false.
      */
     open?: boolean;
+    /**
+     * Put the players of a match in one voice group while it plays: they
+     * hear each other clearly wherever they are, others as a murmur
+     * (`"group"`), or nobody else at all (`"private"`). Default: none.
+     */
+    voice?: "group" | "private";
     /** How long to wait for the page before playing on alone, ms. */
     patience?: number;
     /** Where requests go; the page by default, or a local room. */
@@ -105,6 +113,8 @@ export interface MatchmakerState {
     playing: number;
     /** While idle: a match is on and no new table can gather yet. */
     busy: boolean;
+    /** While idle: the host's optional public snapshot for this activity. */
+    display?: { table: string; value: string };
 }
 export type MatchEndReason = TableEndReason | "offline";
 type Handlers = {
@@ -222,10 +232,19 @@ export function createLocalTables(now: () => number = () => Date.now()) {
     >();
     const sessions = new Map<TableTransport, string>();
     let next = 0;
-    const post = (mail: [string, Record<string, unknown>][]) => {
-        for (const [session, state] of mail)
-            for (const handler of [...(ends.get(session) ?? [])])
-                handler("table", { state });
+    // A start handler can immediately display the opening position. Finish
+    // delivering the current room update first, as the socket would.
+    const batches: TableMail[] = [];
+    const post = (mail: TableMail) => {
+        if (!mail.length || batches.push(mail) > 1) return;
+        try {
+            for (const batch of batches)
+                for (const [session, state] of batch)
+                    for (const handler of [...(ends.get(session) ?? [])])
+                        handler("table", { state });
+        } finally {
+            batches.length = 0;
+        }
     };
     const tick = () =>
         post(tables.announce(tables.tick(now()), ends.keys(), now()));
@@ -330,6 +349,8 @@ export function createMatchmaker(
     // table left behind is not this player's, and a new join waits.
     let leaving = false;
     let rejoin = false;
+    let parallel = asked.parallel;
+    let disposed = false;
     // Until the room answers once, the first question is asked again: a
     // page still loading may not have been listening for it.
     let answered = false;
@@ -341,6 +362,18 @@ export function createMatchmaker(
         state = next;
         if (JSON.stringify(previous) !== JSON.stringify(next))
             fire("change", next);
+        if (options.voice) {
+            const was = previous.phase === "playing",
+                is = next.phase === "playing";
+            if (is && (!was || previous.table !== next.table))
+                transport.send("voice-group", {
+                    id: `table:${asked.activity || "game"}:${next.table}`
+                        .replace(/[^\w:.-]/g, "-")
+                        .slice(0, 64),
+                    mode: options.voice,
+                });
+            else if (was && !is) transport.send("voice-group", { id: null });
+        }
         if (previous.phase !== "playing" && next.phase === "playing")
             fire("start", next);
     }
@@ -357,8 +390,17 @@ export function createMatchmaker(
         if (kind !== "table") return;
         const message = data.state;
         if (!message || text(message.activity, 32) !== asked.activity) return;
-        answered = true;
         const time = now();
+        // "No room yet" answers for the page, not for the room: keep
+        // asking, slowly, until the room itself says where things stand.
+        // The page asks again too when the room connects, but the room
+        // drops requests past its rate, and nothing else would retry.
+        if (message.offline !== true) answered = true;
+        else if (answered || syncEvery < SYNC_RETRY_MAX_MS) {
+            answered = false;
+            syncAt = time;
+            syncEvery = SYNC_RETRY_MAX_MS;
+        }
         if (message.offline === true) {
             const was = state;
             set({ ...IDLE, min: asked.min, max: asked.max });
@@ -376,6 +418,7 @@ export function createMatchmaker(
         const self = text(message.self, 64);
         if (message.phase === "gathering" || message.phase === "playing") {
             if (leaving) return;
+            parallel = message.parallel === true || asked.parallel;
             askedAt = null;
             const before = state.members;
             // A returning player's packets start again from a low sequence.
@@ -442,11 +485,18 @@ export function createMatchmaker(
             set({ ...IDLE, online: true, min: asked.min, max: asked.max });
             fire("end", { why: "empty", result: null, members: was.members });
         }
+        const display =
+            message.phase === "idle" &&
+            message.busy === true &&
+            count(message.playing)
+                ? readTableDisplay(message.display)
+                : null;
         set({
             ...IDLE,
             online: true,
             min: asked.min,
             max: asked.max,
+            ...(display ? { display } : {}),
             waiting:
                 waiting && count(waiting.count) > 0
                     ? {
@@ -533,6 +583,27 @@ export function createMatchmaker(
             if (state.phase === "gathering" && state.isHost)
                 transport.send("table", { op: "start" });
         },
+        /**
+         * Publish only what everyone in the room may see. Call on a change
+         * to a non-parallel table. True means sent, not acknowledged.
+         */
+        display(value: string) {
+            if (
+                disposed ||
+                parallel ||
+                !state.isHost ||
+                state.phase !== "playing"
+            )
+                return false;
+            const snapshot = readTableDisplay({ table: state.table, value });
+            if (!snapshot) return false;
+            transport.send("table", {
+                op: "display",
+                activity: asked.activity,
+                ...snapshot,
+            });
+            return true;
+        },
         /** The host ends the match for everyone with a small result. */
         end(result?: unknown) {
             if (state.phase !== "playing" || !state.isHost) return;
@@ -566,6 +637,7 @@ export function createMatchmaker(
             }
         },
         dispose() {
+            disposed = true;
             if (state.phase === "playing") channel.flush();
             if (state.phase !== "idle")
                 transport.send("table", { op: "leave" });
