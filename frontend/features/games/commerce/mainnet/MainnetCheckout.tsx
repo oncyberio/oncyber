@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
 import { registerCounter } from "../accountWallet";
 import { connectFrame, foreground } from "../social/bridge";
 import { CheckoutBrand } from "./CheckoutBrand";
-import { Sheet, Toast } from "./checkoutStyle";
+import { Sheet, Toast, paidHold } from "./checkoutStyle";
 import { amount, catalog, RECIPIENT, ORIGIN, PRICE } from "./terms";
 import { mainnetVisit, type State, type MainnetVisit } from "./visit";
 
@@ -80,16 +81,22 @@ function WalletLinks({ receipt }: { receipt?: string }) {
     );
 }
 
-type SheetProps = { view: State; visit: MainnetVisit };
+type SheetProps = {
+    view: State;
+    visit: MainnetVisit;
+    closing?: boolean;
+    paid?: boolean;
+};
 
-export function CheckoutSheet({ view, visit }: SheetProps) {
+export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     const [allow, setAllow] = useState(false);
     const [returned, setReturned] = useState(false);
     const ref = useRef<HTMLDialogElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
     const { buying, busy, grant, owner, receipt, ready, checking, balance } =
         view;
-    const locked = !!busy || !ready;
+    const pending = !!busy && !paid;
+    const locked = !!busy || !ready || closing;
     const funding = !!(view.funding && owner && !returned && !checking);
     const buyer = buying && !funding;
     const manage = !checking && !funding && !buying;
@@ -121,10 +128,33 @@ export function CheckoutSheet({ view, visit }: SheetProps) {
         setReturned(false);
         if (!view.funding) void visit.connect();
     };
+    const action = !ready
+        ? { label: "Retry connection", run: visit.init }
+        : checking
+        ? { label: "Check payment", run: visit.retry }
+        : funding
+        ? { label: "Deposit OUSD", run: visit.fund }
+        : buyer
+        ? {
+              label: grant
+                  ? "Pay 2¢ from limit"
+                  : allow
+                  ? "Allow 10¢ and buy for 2¢"
+                  : "Pay 2¢ with Tempo",
+              run: () => visit.confirm(allow && !grant),
+          }
+        : { label: "Add funds", run: addFunds };
+    const label = paid ? "Paid 2¢" : busy || action.label;
+    const dismiss = () => {
+        if (closing) return;
+        visit.close();
+    };
     return (
         <Sheet
             ref={ref}
             data-game-overlay="purchase"
+            data-closing={closing || undefined}
+            data-paid={paid || undefined}
             aria-label={
                 funding
                     ? "Add funds"
@@ -134,31 +164,32 @@ export function CheckoutSheet({ view, visit }: SheetProps) {
             }
             onCancel={(event) => {
                 event.preventDefault();
-                if (funding && !busy) back();
-                else visit.close();
+                if (funding && !busy && !closing) back();
+                else dismiss();
             }}
             onClick={(event) => {
-                if (event.target === event.currentTarget) visit.close();
+                if (event.target === event.currentTarget) dismiss();
             }}
         >
             <aside>
                 <header>
-                    <CheckoutBrand busy={!!busy} />
+                    <CheckoutBrand busy={pending} />
                     <button
                         type="button"
                         aria-label="Close"
-                        onClick={visit.close}
+                        disabled={!!busy || closing}
+                        onClick={dismiss}
                     >
                         <Icon name="close" size={20} />
                     </button>
                 </header>
                 <div className="scroll">
-                    <div className="content">
+                    <div className="content" key={title}>
                         {funding && (
                             <button
                                 className="back link"
                                 type="button"
-                                disabled={!!busy}
+                                disabled={locked}
                                 onClick={back}
                             >
                                 <Icon name="back" size={18} />
@@ -225,7 +256,7 @@ export function CheckoutSheet({ view, visit }: SheetProps) {
                         )}
                         {!checking &&
                             !funding &&
-                            (grant ? (
+                            (grant && !(buyer && allow && busy) ? (
                                 <div className="limit">
                                     <div className="line">
                                         <span>Luna Luna limit</span>
@@ -260,6 +291,7 @@ export function CheckoutSheet({ view, visit }: SheetProps) {
                                         <span>Auto-pay in Luna Luna</span>
                                         <input
                                             aria-label="Auto-pay in Luna Luna"
+                                            aria-describedby="lemonade-cap"
                                             type="checkbox"
                                             checked={allow}
                                             disabled={locked}
@@ -267,91 +299,84 @@ export function CheckoutSheet({ view, visit }: SheetProps) {
                                                 setAllow(event.target.checked)
                                             }
                                         />
-                                        <small>
-                                            {allow
-                                                ? "Up to 10¢ for this drink, later lemonades and fees. Ends in 15 minutes or when you leave."
-                                                : "10¢ limit for 15 minutes, including fees"}
+                                        <small id="lemonade-cap">
+                                            Up to 10¢ for lemonade and fees.
+                                            Ends in 15 minutes or when you
+                                            leave.
                                         </small>
                                     </label>
                                 )
                             ))}
-                        <footer>
-                            {view.message && <p role="alert">{view.message}</p>}
-                            {busy ? (
-                                <>
-                                    <p role="status">{busy}</p>
-                                    <ActionButton onClick={visit.stop}>
-                                        Stop waiting
-                                    </ActionButton>
-                                </>
-                            ) : !ready ? (
-                                <ActionButton onClick={visit.init}>
-                                    Retry connection
-                                </ActionButton>
-                            ) : checking ? (
-                                <ActionButton
-                                    $variant="white"
-                                    onClick={visit.retry}
-                                >
-                                    Check payment
-                                </ActionButton>
-                            ) : funding ? (
-                                <ActionButton
-                                    $variant="white"
-                                    onClick={visit.fund}
-                                >
-                                    Deposit OUSD
-                                    <Icon name="arrow" size={17} />
-                                </ActionButton>
-                            ) : buyer ? (
-                                <ActionButton
-                                    $variant="white"
-                                    onClick={() =>
-                                        visit.confirm(allow && !grant)
-                                    }
-                                >
-                                    <img
-                                        src="/icons/lock.svg"
-                                        alt=""
-                                        width="17"
-                                        height="17"
-                                    />
-                                    {grant
-                                        ? "Pay 2¢ from limit"
-                                        : allow
-                                        ? "Allow 10¢ and buy for 2¢"
-                                        : "Pay 2¢ with Tempo"}
-                                </ActionButton>
-                            ) : (
-                                <>
-                                    <ActionButton
-                                        $variant="white"
-                                        onClick={addFunds}
-                                    >
-                                        Add funds
-                                    </ActionButton>
-                                    <button
-                                        type="button"
-                                        className="link"
-                                        onClick={visit.close}
-                                    >
-                                        Done
-                                    </button>
-                                </>
-                            )}
-                            {buyer && !checking ? (
-                                <small>
-                                    {amount(PRICE)} + network fee · Tempo
-                                    mainnet
-                                </small>
-                            ) : (
-                                <WalletLinks
-                                    receipt={funding ? undefined : receipt}
-                                />
-                            )}
-                        </footer>
+                        {(manage || checking) && (
+                            <WalletLinks receipt={receipt} />
+                        )}
                     </div>
                 </div>
+                <footer>
+                    {view.message && <p role="alert">{view.message}</p>}
+                    <ActionButton
+                        data-main-action
+                        aria-live="polite"
+                        aria-atomic="true"
+                        $variant="white"
+                        disabled={!!busy || closing || paid}
+                        onClick={action.run}
+                    >
+                        <span
+                            className="action-label"
+                            key={pending ? "pending" : label}
+                        >
+                            {paid ? (
+                                <Icon
+                                    className="tick"
+                                    name="check"
+                                    size={21}
+                                    strokeWidth={2.4}
+                                />
+                            ) : busy ? (
+                                <span className="spinner" aria-hidden="true" />
+                            ) : ready && buyer && !checking ? (
+                                <img
+                                    src="/icons/lock.svg"
+                                    alt=""
+                                    width="17"
+                                    height="17"
+                                />
+                            ) : null}
+                            {pending ? <span key={label}>{label}</span> : label}
+                            {!busy && !paid && funding && (
+                                <Icon name="arrow" size={17} />
+                            )}
+                        </span>
+                    </ActionButton>
+                    <div className="support">
+                        {pending ? (
+                            <button
+                                className="link"
+                                type="button"
+                                disabled={closing}
+                                onClick={visit.stop}
+                            >
+                                Stop waiting
+                            </button>
+                        ) : buyer && !checking ? (
+                            <small>
+                                {amount(PRICE)} + network fee · Tempo mainnet
+                            </small>
+                        ) : funding ? (
+                            <WalletLinks />
+                        ) : manage ? (
+                            <button
+                                className="link"
+                                type="button"
+                                disabled={closing}
+                                onClick={dismiss}
+                            >
+                                Done
+                            </button>
+                        ) : null}
+                    </div>
+                </footer>
             </aside>
         </Sheet>
     );
@@ -368,6 +393,13 @@ export function MainnetCheckout({
     onClose?: () => void;
 }) {
     const [view, set] = useState<State>({ open: false });
+    // Keep only the presentation alive through the exit. Receipt verification
+    // and fulfillment in the game never wait for a CSS animation.
+    const [sheet, setSheet] = useState<State>();
+    const session = useRef(0);
+    const visible = !!sheet;
+    const closing = visible && !view.open;
+    const paid = closing && !!view.notice;
     const ref = useRef<MainnetVisit>();
     const close = useRef(onClose);
     close.current = onClose;
@@ -376,6 +408,7 @@ export function MainnetCheckout({
             close.current?.();
             return;
         }
+        let open = false;
         const visit = mainnetVisit(
             async () =>
                 (
@@ -383,8 +416,10 @@ export function MainnetCheckout({
                 ).openTempo(),
             foreground,
             (value) => {
+                if (value.open && !open) session.current++;
+                open = value.open;
+                if (open) setSheet(value);
                 set(value);
-                if (!frame && !value.open) close.current?.();
             }
         );
         ref.current = visit;
@@ -410,16 +445,37 @@ export function MainnetCheckout({
         };
     }, [frame, account]);
     useEffect(() => {
-        if (!view.open) return;
+        if (!closing) return;
+        const reduced = window.matchMedia?.(
+            "(prefers-reduced-motion: reduce)"
+        ).matches;
+        const delay =
+            (paid ? paidHold : 0) + (reduced ? 0 : base.motion.standard);
+        const timer = setTimeout(() => {
+            setSheet(undefined);
+            if (!frame) close.current?.();
+        }, delay);
+        return () => clearTimeout(timer);
+    }, [closing, paid, frame]);
+    useEffect(() => {
+        if (!visible) return;
         document.exitPointerLock?.();
         onBusyChange?.(true);
         return () => {
             onBusyChange?.(false);
             frame?.current?.focus();
         };
-    }, [view.open, onBusyChange, frame]);
-    if (view.open && ref.current)
-        return <CheckoutSheet view={view} visit={ref.current} />;
+    }, [visible, onBusyChange, frame]);
+    if (sheet && ref.current)
+        return (
+            <CheckoutSheet
+                key={session.current}
+                view={sheet}
+                visit={ref.current}
+                closing={closing}
+                paid={paid}
+            />
+        );
     if (view.grant && !view.busy)
         return (
             <Toast role="status">

@@ -36,9 +36,18 @@ function checkout(initial: Partial<State> = {}) {
         retry: jest.fn(),
         stop: jest.fn(),
     };
-    function render(changes: Partial<State>) {
+    function render(changes: Partial<State>, paid = false) {
         const view = { open: true, ready: true, buying: true, ...changes };
-        act(() => root.render(<CheckoutSheet visit={visit} view={view} />));
+        act(() =>
+            root.render(
+                <CheckoutSheet
+                    visit={visit}
+                    view={view}
+                    closing={paid}
+                    paid={paid}
+                />
+            )
+        );
     }
     render(initial);
     return { visit, render };
@@ -87,6 +96,7 @@ test("opting into the limit changes the review without approving it", () => {
 
 test("funding is a separate step and returning never charges the player", () => {
     const { visit, render } = checkout();
+    const action = button(pay);
     act(() => button("Add funds").click());
     expect(visit.connect).toHaveBeenCalledTimes(1);
     expect(visit.fund).not.toHaveBeenCalled();
@@ -96,9 +106,11 @@ test("funding is a separate step and returning never charges the player", () => 
     expect(host.textContent).not.toContain(RECIPIENT);
     expect(button(pay)).toBeUndefined();
     expect(checkbox()).toBeNull();
+    expect(button("Deposit OUSD")).toBe(action);
     act(() => button("Deposit OUSD").click());
     expect(visit.fund).toHaveBeenCalledTimes(1);
     act(() => button("Back").click());
+    expect(button(pay)).toBe(action);
     expect(button(pay).disabled).toBe(false);
     expect(host.textContent).toContain(RECIPIENT);
     expect(host.textContent).not.toContain(owner);
@@ -131,4 +143,36 @@ test("a pending receipt offers a lookup without a second purchase", () => {
     act(() => button("Check payment").click());
     expect(visit.retry).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("the pay button stays put and inert through approval, verification and success", () => {
+    const { visit, render } = checkout();
+    const action = button(pay);
+    const toggle = checkbox();
+    act(() => toggle.click());
+    expect(button(allow)).toBe(action);
+    act(() => action.click());
+    render({ busy: "Confirm in Tempo…" });
+    expect(button("Confirm in Tempo…")).toBe(action);
+    expect(button("Stop waiting")).not.toBe(action);
+    expect(action.disabled).toBe(true);
+    act(() => action.click());
+    const grant = {
+        address: "0x" + "12".repeat(20),
+        expires: 1234,
+        remaining: BigInt(100000),
+    };
+    const verifying = { busy: "Verifying payment…", grant };
+    render(verifying);
+    expect(checkbox()).toBe(toggle);
+    expect(button("Verifying payment…")).toBe(action);
+    expect(button("Paid 2¢")).toBeUndefined();
+    act(() => action.click());
+    render(verifying, true);
+    expect(button("Paid 2¢")).toBe(action);
+    expect(button("Stop waiting")).toBeUndefined();
+    expect(action.disabled).toBe(true);
+    act(() => action.click());
+    expect(visit.confirm).toHaveBeenCalledTimes(1);
+    expect(visit.stop).not.toHaveBeenCalled();
 });

@@ -1,4 +1,4 @@
-import styled from "styled-components";
+import styled, { keyframes } from "styled-components";
 import { ActionButton } from "@styles/brand";
 import { sidebarScroll, sidebarSurface } from "@styles/brand/sidebar";
 import {
@@ -6,6 +6,21 @@ import {
     baseTokens as base,
     lobbyTokens as lobby,
 } from "@styles/tokens";
+
+export const paidHold = base.motion.enter * 3;
+
+const reveal = keyframes`
+    from { opacity: 0; transform: translateY(6px); }
+`;
+const fade = keyframes`
+    from { opacity: 0; }
+`;
+const spin = keyframes`
+    to { transform: rotate(1turn); }
+`;
+const draw = keyframes`
+    from { stroke-dashoffset: 24; }
+`;
 
 export const Sheet = styled.dialog`
     ${sidebarSurface("right")}
@@ -16,6 +31,13 @@ export const Sheet = styled.dialog`
     font-variant-numeric: tabular-nums;
     color-scheme: dark;
 
+    > aside {
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr);
+    }
+    &[data-closing] > aside {
+        pointer-events: none;
+    }
     > aside > header {
         padding-top: max(var(--pad), env(safe-area-inset-top));
         padding-bottom: 0;
@@ -27,8 +49,7 @@ export const Sheet = styled.dialog`
         ${sidebarScroll}
         display: flex;
         flex-direction: column;
-        padding: var(--gap) var(--gap)
-            max(var(--gap), env(safe-area-inset-bottom));
+        padding: var(--gap) var(--gap) 0;
     }
     .content {
         margin: auto;
@@ -37,7 +58,7 @@ export const Sheet = styled.dialog`
         display: grid;
         grid-template-columns: minmax(0, 1fr);
         gap: var(--gap);
-        padding-bottom: clamp(0px, 8dvh, 72px);
+        padding-bottom: var(--gap);
     }
     h2,
     p,
@@ -241,17 +262,49 @@ export const Sheet = styled.dialog`
     }
     footer {
         display: grid;
-        gap: 12px;
+        grid-template-columns: minmax(0, 360px);
+        justify-content: center;
+        padding: 0 var(--gap)
+            max(env(safe-area-inset-bottom), clamp(12px, 36svh - 212px, 104px));
         text-align: center;
-        justify-items: center;
     }
     footer > ${ActionButton} {
         width: 100%;
-        min-height: 48px;
+        min-height: 52px;
         font-size: 16px;
         letter-spacing: -0.01em;
         white-space: normal;
+        touch-action: manipulation;
+    }
+    footer > ${ActionButton}:disabled {
+        cursor: default;
+        opacity: 1;
+    }
+    .action-label,
+    .support {
+        display: flex;
+        align-items: center;
+        justify-content: center;
         gap: 8px;
+    }
+    .support {
+        min-height: 48px;
+    }
+    .support button,
+    .support a {
+        min-height: 44px;
+        padding: 0 var(--pad);
+        font-size: ${base.font.size.md}px;
+    }
+    .spinner {
+        width: 16px;
+        height: 16px;
+        border: 2px solid currentColor;
+        border-left-color: transparent;
+        border-radius: 50%;
+    }
+    .tick path {
+        stroke-dasharray: 24;
     }
     footer small,
     .links a {
@@ -260,9 +313,7 @@ export const Sheet = styled.dialog`
     }
     footer p {
         color: var(--oc-ink);
-    }
-    footer .link {
-        min-height: 32px;
+        margin-bottom: var(--pad);
     }
     .links {
         display: flex;
@@ -282,9 +333,6 @@ export const Sheet = styled.dialog`
         h2 {
             font-size: 26px;
         }
-        .content {
-            padding-bottom: var(--gap);
-        }
     }
     @media (max-width: 350px), (max-height: 560px) {
         --gap: 16px;
@@ -294,6 +342,55 @@ export const Sheet = styled.dialog`
         }
         footer > ${ActionButton} {
             font-size: ${base.font.size.body}px;
+        }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        &[data-closing][data-paid] > aside,
+        &[data-closing][data-paid]::backdrop {
+            animation-delay: ${paidHold}ms;
+        }
+        .content,
+        footer p {
+            animation: ${reveal} var(--oc-enter) var(--oc-ease);
+        }
+        .action-label,
+        .spinner + span,
+        .support > * {
+            animation: ${fade} var(--oc-fast) var(--oc-ease);
+        }
+        .spinner {
+            animation: ${spin} calc(4 * var(--oc-standard)) linear infinite;
+        }
+        .tick path {
+            animation: ${draw} var(--oc-enter) var(--oc-ease);
+        }
+        .group button,
+        .auto input,
+        > aside > header > button {
+            transition: opacity var(--oc-standard) var(--oc-ease),
+                background-color var(--oc-fast) var(--oc-ease);
+        }
+        .suffix svg {
+            transition: transform var(--oc-standard) var(--oc-ease);
+        }
+        @supports (interpolate-size: allow-keywords) {
+            details::details-content {
+                interpolate-size: allow-keywords;
+                height: 0;
+                overflow: clip;
+                transition: height var(--oc-standard) var(--oc-ease),
+                    content-visibility var(--oc-standard) allow-discrete;
+            }
+            details[open]::details-content {
+                height: auto;
+            }
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .auto input,
+        .auto input::before,
+        .line {
+            transition: none;
         }
     }
     @media (forced-colors: active) {
@@ -322,6 +419,9 @@ export const Toast = styled.div`
     font: ${base.font.weight.medium} ${base.font.size.body}px / 1.4
         ${action.type.family};
     pointer-events: none;
+    @media (prefers-reduced-motion: no-preference) {
+        animation: ${fade} var(--oc-standard) var(--oc-ease);
+    }
     button {
         pointer-events: auto;
         border: 0;
