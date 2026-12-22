@@ -1,6 +1,84 @@
-# Game purchases on the Tempo testnet
+# Game commerce
 
-A signed-in visitor can pay for consumables from the game. Oncyber displays
+For **purchases, inventory, gifts and shared goals**, start with the
+[SDK and local simulator](social-sdk.md). For a **testnet bottle purchase**,
+see [the original Luna Luna pilot](#visit-the-luna-luna-pilot). Neither
+mode uses real money. The game can request a product by ID. Only Oncyber
+can show a payment review or configure a spending limit.
+
+## Try social commerce on a configured preview
+
+1. Sign in to [Luna Luna](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987).
+   Open **Game wallet** and choose **Get $1 in test credits**. Each account
+   can do this once. Signing in never creates a crypto wallet.
+2. At a stand offering paid bottles, ask for a lemonade. Buy one for 2¢ or
+   select **Don’t ask again for this game** and confirm 10¢ total. That
+   leaves 8¢ for this game for up to 15 minutes. The limit covers eligible
+   purchases across the catalog, up to $1 total. Changing the release or
+   payment terms invalidates the limit. Remove it in **Game wallet**.
+3. Have a second signed-in player in the same room choose **Game wallet →
+   Allow gifts and tips** and confirm. Receiving starts off. Choose that
+   player under **People → Send or gift**. Compare their player code with
+   the one in their wallet. Send credits, buy them a gift or give them a
+   giftable item from inventory. Each action needs a separate confirmation.
+   A player who reconnects must be selected again.
+4. Refresh the recipient's **Game wallet** to check inventory and activity.
+   Credits and receiving preferences follow the account. Inventory stays
+   in the game. **Limits and privacy** lets you freeze the wallet, remove
+   all game allowances or set a daily spending limit. The default is $1
+   per UTC day. Lowering it cancels all test credit allowances.
+
+### Enable the sandbox on the host
+
+-   Leave `GAME_SOCIAL_COMMERCE` blank by default. Set it to `sandbox`
+    before building and on the Next.js server. Use the exact dev-commerce
+    preview URL above or a local development server on loopback with
+    `FIRESTORE_EMULATOR_HOST`. Other deployments, pull requests and drafts
+    cannot use the API. The game needs a live registered release. The
+    preview can also run the matching bundled Luna Luna branch build.
+-   Use an isolated test Firestore project. Deny all direct client reads
+    and writes to `gameSandboxLedger` and `gameSandboxPolicies`. Check for
+    broader rules that grant access. The rules in `local-dev/firestore.rules`
+    cover the emulator only. The host API authenticates a session and
+    rechecks the release, publisher, prices and policy in a transaction.
+-   For player transfers and challenges, run the matching arena server
+    with the same test accounts and sign-in configuration. Set the same
+    dedicated `GAME_ROOM_PROOF_SECRET` on both servers, using at least 32
+    random bytes distinct from the sign-in key. Keep it out of the client.
+    See [private game room proofs](../../multiplayer/README.md#private-game-room-proofs).
+    Proofs expire within 15 seconds. The host obtains a fresh one before
+    confirming a transfer. No game message can name a payout wallet.
+-   A policy document at `gameSandboxPolicies/<game-id>` is optional.
+    Set `disabled: true` to stop the sandbox for a game. Only an operator
+    can configure `splits` or `targets` and the document's `owner` must
+    equal the registered publisher. Each split has an account ID in
+    `account` and a share in basis points in `bps`. The total may not
+    exceed 10,000. The publisher gets the remainder.
+-   With `targets: true`, the publisher can sponsor a free target challenge
+    from **Game wallet**. The room checks four hits in five shots within
+    15 seconds. A player can win 10¢ from the pool once per UTC day.
+    This separate demo does not use Luna Luna's shooting stand or accept
+    scores from games. Scripts can hit the targets. Keep payouts simulated.
+
+### Optional testnet transfers between players
+
+On the [configured Privy preview](#optional-privy-preview), also set
+`GAME_TEMPO_TIPS=moderato`. Both players must explicitly link a Privy game
+wallet in **Game wallet**. The registration lasts 24 hours. The receiver
+must also allow incoming gifts and tips. The sender needs test AlphaUSD
+on Moderato. Sandbox credits cannot fund a blockchain transaction.
+
+Review the address and amount each time. Addresses and transfers are public
+on the testnet. The server reserves each transfer once against a separate
+daily budget capped at the lower of $1 and the selected daily limit. A
+disconnect can leave a reservation pending even if the transaction went
+through. Check the testnet receipt before trying again. No game allowance
+can cover a player transfer.
+
+## Original bottle checkout
+
+With the social sandbox off, the existing pilot applies to compatible hosted
+park releases. A signed-in visitor can pay for consumables from the game. Oncyber displays
 the item, charges the approved price and keeps the wallet outside the frame.
 This pilot uses AlphaUSD test tokens on Moderato (chain 42431). It is off by
 default. Test tokens have no cash value.
@@ -70,7 +148,13 @@ for separate purchase confirmation. Use the faucet for this pilot.
 
 ## Connecting the bottle control
 
-The preview uses the pinned release overlay in
+The dev-commerce preview serves the bundled park from its own branch
+room. Only the reviewed pack `80db03e81496da92` on its exact deployment
+path gets the 2¢ lemonade checkout. It uses the original pilot unless the
+social sandbox is configured and the player has signed in. Branch frames
+inherit no minting permissions from the published park.
+
+The earlier hosted release uses the pinned release overlay in
 `scripts/games/fixtures/luna-moments/bottle.patch`. Both the page and
 the isolated frame build read the commerce block from
 `frontend/features/games/commerce/lemonade.json`. The page requires the

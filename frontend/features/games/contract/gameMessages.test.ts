@@ -100,6 +100,12 @@ function pageKinds(file: string, source: string) {
         "stage",
         "stage-failed",
         "load-failed",
+        // Ledger inventory classes and authenticated private room proofs.
+        // None of these are game-frame messages.
+        "consumable",
+        "collectible",
+        "pair",
+        "reward",
         // Who a result's player is.
         "cpu",
         // What a game's setting is (gameSettings.ts).

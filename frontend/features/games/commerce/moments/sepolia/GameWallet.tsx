@@ -94,13 +94,17 @@ export function connectGameWallet(
                         w.address.toLowerCase() === address.toLowerCase()
                 );
 
-            async function identify() {
+            async function identify(registerTips = false) {
                 assertLive();
                 const token = await getAccessToken();
                 assertLive();
                 if (!token) throw unavailable;
                 const result = await post<Identity>(
-                    { action: "game-wallet", token },
+                    {
+                        action: "game-wallet",
+                        token,
+                        ...(registerTips ? { registerTips: true } : {}),
+                    },
                     signal
                 );
                 assertLive();
@@ -155,6 +159,14 @@ export function connectGameWallet(
                 resolve({
                     address,
                     dispose,
+                    async registerTips() {
+                        await verify();
+                        if (
+                            document.hidden ||
+                            (await identify(true)).wallet !== address
+                        )
+                            throw unavailable;
+                    },
                     async send(data, consent) {
                         await verify();
                         if (consent?.aborted || document.hidden)

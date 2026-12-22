@@ -50,6 +50,7 @@ type Props = {
     sort?: { nearby: boolean; onToggle(): void };
     /** Walk up to someone, like Teleport in spaces. */
     onGoTo?(id: string): void;
+    onSendGift?(id: string): void;
     /** Admins: ask everyone further away to come here. */
     onSummonAll?(): void;
     /** Admins: send everyone here to another world. */
@@ -291,6 +292,7 @@ function PersonActions({
     person,
     voice,
     onGoTo,
+    onSendGift,
     onSummonAll,
     onTravelAll,
     moderation,
@@ -302,6 +304,7 @@ function PersonActions({
     style?: React.CSSProperties;
     voice?: LobbyVoiceControls | null;
     onGoTo?(id: string): void;
+    onSendGift?(id: string): void;
     onSummonAll?(): void;
     onTravelAll?(): void;
     moderation?: PeopleModeration | null;
@@ -327,6 +330,15 @@ function PersonActions({
             data-person={person.id}
             style={style}
         >
+            {!person.isLocal && onSendGift && (
+                <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => onSendGift(person.id)}
+                >
+                    Send or gift
+                </button>
+            )}
             {!person.isLocal && onGoTo && (
                 <button
                     type="button"
@@ -424,6 +436,7 @@ export default function LobbyPeoplePanel({
     party,
     sort,
     onGoTo,
+    onSendGift,
     onSummonAll,
     onTravelAll,
     moderation,
@@ -488,7 +501,7 @@ export default function LobbyPeoplePanel({
     /** Whether "•••" would open on anything for this person. */
     const hasActions = (player: Person) =>
         admin ||
-        (!player.isLocal && !!onGoTo) ||
+        (!player.isLocal && (!!onGoTo || !!onSendGift)) ||
         (player.isLocal
             ? !!moderation && !!(onSummonAll || onTravelAll)
             : !!moderation &&
@@ -706,6 +719,13 @@ export default function LobbyPeoplePanel({
                     person={menuPerson}
                     style={anchor}
                     voice={voice}
+                    onSendGift={
+                        onSendGift &&
+                        ((id) => {
+                            setOpen(null);
+                            onSendGift(id);
+                        })
+                    }
                     onGoTo={
                         onGoTo &&
                         ((id) => {

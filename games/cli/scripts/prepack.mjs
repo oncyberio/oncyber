@@ -86,6 +86,9 @@ copy("games/kits", {
         /^games\/kits\/[^/]+\/scripts(\/|$)/.test(path),
 });
 copy("games/lantern-tag");
+// The local multiplayer simulator shares the host's pure test-credit ledger.
+// It needs only Node's built-ins, with no access to the host's data adapter.
+copy("frontend/features/games/commerce/social/ledger.ts");
 // The procedural figure (@oncyber/figure) and the crowd material it reads,
 // where its relative import expects it.
 copy("frontend/features/procedural-avatar/figure", { skip: isTest });

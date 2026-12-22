@@ -2,6 +2,10 @@ import { useContext, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { nodeEnv } from "@env";
 import stand from "./commerce/lemonade.json";
+import { SocialCheckout } from "./commerce/social/SocialCheckout";
+import { SocialRoom } from "./commerce/social/bridge";
+import { catalogFor, isCommercePark } from "./commerce/social/catalog";
+import type { Visit } from "./commerce/social/visit";
 import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
 import {
@@ -364,6 +368,8 @@ export default function GamePage({
     });
     // Enter is the page's key for chat (docs/games/keys-focus.md).
     const [chatOpen, setChatOpen] = useState(false);
+    const [paymentsRoom] = useState(() => new SocialRoom());
+    const walletPanel = useRef<Visit | null>(null);
     const [checkoutBusy, setCheckoutBusy] = useState(false);
     // The postcard bridge lives for the whole frame visit.
     const checkoutActive = useRef(false);
@@ -933,6 +939,7 @@ export default function GamePage({
         );
         tables.watch(askedTables.current);
         gameRoom.onRoom = (joined) => {
+            if (nodeEnv.SOCIAL_COMMERCE) paymentsRoom.attach(joined);
             match?.attach(joined);
             tables.attach(joined);
         };
@@ -1017,7 +1024,14 @@ export default function GamePage({
             setRoomState(null);
             void gameRoom.close();
         };
-    }, [identity, roomLabel, relay, playsInRoom]);
+    }, [
+        identity,
+        roomLabel,
+        relay,
+        playsInRoom,
+        nodeEnv.SOCIAL_COMMERCE ? accountId : null,
+        paymentsRoom,
+    ]);
 
     // Removed by a moderator: say so, then back to where they came from.
     const removed = !!roomState?.removed;
@@ -1052,6 +1066,23 @@ export default function GamePage({
         base: frameBase(GAME, gameFrame),
         onClose: backToGame,
     });
+    const parkCheckout = !!game.registered && isCommercePark(GAME, gameFrame);
+    const gameWallet =
+        nodeEnv.SOCIAL_COMMERCE &&
+        isSignedIn &&
+        !!accountId &&
+        ready &&
+        !error &&
+        !departure.leaving &&
+        !liveStatus &&
+        preview === undefined &&
+        !!game.registered &&
+        !!gameFrame?.release &&
+        previewSite(location.origin) &&
+        ((gameFrame.source === "hosted" &&
+            gameFrame.src ===
+                `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html`) ||
+            parkCheckout);
     const dockPanels = useGameDockPanels({
         users: roomLabel
             ? {
@@ -1063,6 +1094,9 @@ export default function GamePage({
                   },
                   contacts: roomState?.contacts ?? [],
                   goTo: parkTravel.goTo,
+                  sendGift: gameWallet
+                      ? (id) => walletPanel.current?.open(id)
+                      : undefined,
                   talking: social.state?.talking ?? [],
                   // Only once the room plans voice; older rooms connect everyone.
                   hearing: roomState?.voiceHeard
@@ -1141,6 +1175,16 @@ export default function GamePage({
     // The dock, as a space has it (features/content-host/ExperienceShell):
     // the page's own buttons over every game.
     const actions = [
+        ...(gameWallet
+            ? [
+                  {
+                      id: "game-wallet",
+                      label: "Game wallet",
+                      icon: "wallet",
+                      onClick: () => walletPanel.current?.open(),
+                  },
+              ]
+            : []),
         ...(roomLabel
             ? [
                   {
@@ -1199,7 +1243,7 @@ export default function GamePage({
         nodeEnv.GAME_COMMERCE &&
         park &&
         !liveStatus &&
-        gameFrame?.source === "hosted";
+        (gameFrame?.source === "hosted" || parkCheckout);
     const staff = useWorkerTalk({
         active: !preview && hasWorkers && ready && !error && !departure.leaving,
         gameId: GAME,
@@ -1272,7 +1316,7 @@ export default function GamePage({
     const collecting = hasPostcard && selling;
     const checkoutEnabled =
         selling &&
-        (legacy || (shared && shared.includes("commerce"))) &&
+        (parkCheckout || legacy || (shared && shared.includes("commerce"))) &&
         previewSite(location.origin);
     const guestArrival = useRef(!accountId);
     useEffect(() => {
@@ -1416,7 +1460,24 @@ export default function GamePage({
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
             {collecting && !mintAccount && guestPrint}
-            {checkoutEnabled && (
+            {gameWallet && (
+                <SocialCheckout
+                    key={JSON.stringify([GAME, accountId, frameSrc])}
+                    site={{
+                        game: GAME,
+                        release: gameFrame.release,
+                        branch: !!branchRoom,
+                    }}
+                    title={gameName}
+                    products={catalogFor(GAME, gameFrame.products)}
+                    account={accountId}
+                    frame={frame}
+                    room={paymentsRoom}
+                    controls={walletPanel}
+                    onBusyChange={setCheckoutBusy}
+                />
+            )}
+            {checkoutEnabled && !gameWallet && (
                 <WorldCheckout
                     key={JSON.stringify([GAME, frameSrc])}
                     title={gameName}

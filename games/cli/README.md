@@ -10,6 +10,13 @@ The site's half of publishing is described in
 [docs/games/publishing.md](../../docs/games/publishing.md); this package is
 the command's half.
 
+## Local multiplayer checkout
+
+Run `npx oncyber dev --commerce --players 4` to try the SDK with four
+sandboxed players and simulated balances. Add `--game` after building to
+load your own game into each frame. See `npx oncyber docs social-sdk` for
+sample products, the API and failure tests. No sign-in or wallet required.
+
 ## Static texture variants
 
 Marked imports such as `import rock from "./rock.png?texture=color"`

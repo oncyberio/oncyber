@@ -6,6 +6,11 @@ const decode = (part: string) => JSON.parse(Buffer.from(part.replace(/-/g, "+").
 
 /** The account the token was issued to, or undefined when it does not verify. */
 export function verifyOncyberToken(token: unknown, secret = process.env.SECRET_JWT_KEY, now = Date.now()): string | undefined {
+    return verifyOncyberSession(token, secret, now)?.user;
+}
+
+/** Room commerce needs the verified expiry as well as the account. */
+export function verifyOncyberSession(token: unknown, secret = process.env.SECRET_JWT_KEY, now = Date.now()): { user: string; expiresAt?: number } | undefined {
     if (!secret || typeof token !== "string" || token.length > 4096) return undefined;
     const parts = token.split(".");
     if (parts.length !== 3) return undefined;
@@ -16,7 +21,8 @@ export function verifyOncyberToken(token: unknown, secret = process.env.SECRET_J
         if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return undefined;
         const claims = decode(parts[1]);
         if (typeof claims.exp === "number" && claims.exp * 1000 <= now) return undefined;
-        return typeof claims.user === "string" ? claims.user : undefined;
+        if (typeof claims.user !== "string") return undefined;
+        return { user: claims.user, expiresAt: Number.isSafeInteger(claims.exp) ? claims.exp * 1000 : undefined };
     } catch {
         return undefined;
     }

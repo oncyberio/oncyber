@@ -20,6 +20,8 @@ export type HostFeature = "commerce" | "moments";
 export interface GameFrame {
     /** Supported by this promoted build. The host independently grants access. */
     hostFeatures?: HostFeature[];
+    /** Public prices only. Payment routing stays on the server. */
+    products?: import("../../../../games/runtime/src/storefront").Storefront["products"];
     /** The live revision's cast. The server resolves it again for each reply. */
     npcCast?: { revision: number | string; npcs: NpcDefinition[] };
     /** A retained build in an isolated visit. */

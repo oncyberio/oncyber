@@ -14,6 +14,7 @@ import { ChatEventHandlers } from "./events/ChatEventsHandler";
 import { MatchChannel } from "./events/MatchChannelHandler";
 
 import { MatchTablesHandler } from "./events/MatchTablesHandler";
+import { GameSocialHandler } from "./events/GameSocialHandler";
 import { MATCH_ROSTER_MAX, isGameRoom, isLunaPark, isPartyRoom, roomPatchHz } from "./match/limits";
 import { LunaMovement } from "./lunaMovement";
 
@@ -55,6 +56,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
     // Game rooms, public or a party's: matchmaking tables.
     public matchTables: MatchTablesHandler | null = null;
+    private gameSocial: GameSocialHandler | null = null;
 
     // Who connects to whom for voice (docs/voice-crowded-worlds.md).
     public voice: VoiceDirector;
@@ -97,9 +99,10 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         const cyberState = new CyberState();
 
         // message listeners and handlers
-        PlayersEventHandlers(this, isGameRoom(options?.label));
+        this.gameSocial = GameSocialHandler.for(this, options?.label);
+        PlayersEventHandlers(this, isGameRoom(options?.label), this.gameSocial?.enabled);
 
-        ChatEventHandlers(this);
+        ChatEventHandlers(this, this.gameSocial?.enabled);
 
         this.matchChannel = MatchChannel.for(this, options?.label);
 
@@ -166,7 +169,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         let isMod = false;
 
         try {
-            // A game's room takes the proof as `proof`: it names a moderator
+            // A game's room takes the session as `proof` for moderation and optional commerce
             // and leaves the account's other window in the room, which is how
             // a game gets tried with two windows.
             isMod = isGameRoom(this.metadata.spaceId) ? isSiteAdmin(options.userId, options.proof) : await checkIsMod(options.userId, this.metadata.exhibitId, options.token);
@@ -179,8 +182,10 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
         const player = new Player(client);
 
+        // A commerce room's shared schema carries only the visit identifier.
+        // Its verified account mapping lives in the private room handler.
         player.assign({
-            userId: options.userId,
+            userId: this.gameSocial?.enabled ? client.sessionId : options.userId,
 
             username: options.username,
 
@@ -200,7 +205,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
             rotation: Number(options.rotationY),
 
-            walletId: options.userId,
+            walletId: this.gameSocial?.enabled ? "" : options.userId,
 
             VRM: options.VRM,
         });
@@ -220,6 +225,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.matchChannel?.join(client, options);
 
         this.matchTables?.join(client, options);
+        this.gameSocial?.join(client, options);
 
         LOGS.roomOnJoin(player, "cyber");
     }
@@ -232,6 +238,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.matchChannel?.leave(client, consented);
 
         this.matchTables?.leave(client, consented);
+        this.gameSocial?.leave(client);
 
         // Session-keyed realtime data is not part of the schema player.
         this.userAttributes.delete(client.sessionId);
@@ -255,6 +262,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     }
 
     async onDispose() {
+        this.gameSocial?.dispose();
         // The match channel (and its physics world) goes first, whatever
         // the players count does.
         try {

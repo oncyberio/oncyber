@@ -8,6 +8,9 @@ import { CheckoutError, FundingIssue, WalletStep } from "./checkout";
 import { activityKey, saveReceipt } from "./walletActivity";
 import { CHAIN, TOKEN, type EmbeddedPayer } from "./privyFunding";
 import { limitScope, worldLimit, worldPayer, type Limit } from "./worldLimit";
+import { confirmsPayment } from "./social/tempoPeer";
+
+export { confirmsPayment };
 
 const RPC = "https://rpc.moderato.tempo.xyz";
 const UNITS = 10_000; // one cent
@@ -17,26 +20,7 @@ const abi = new utils.Interface([
     "function approve(address,uint256) returns (bool)",
     "function transferWithMemo(address,uint256,bytes32)",
     "function transferFromWithMemo(address,address,uint256,bytes32) returns (bool)",
-    "event Transfer(address indexed from,address indexed to,uint256 amount)",
 ]);
-
-/** A successful call alone is insufficient, including a token returning false. */
-export function confirmsPayment(
-    logs: readonly Pick<providers.Log, "address" | "topics" | "data">[],
-    owner: string,
-    recipient: string,
-    cents: number
-) {
-    return logs.some((log) => {
-        if (
-            log.address.toLowerCase() !== TOKEN ||
-            log.topics[0] !== abi.getEventTopic("Transfer")
-        )
-            return false;
-        const { from, to, amount } = abi.parseLog(log).args;
-        return from === owner && to === recipient && amount.eq(cents * UNITS);
-    });
-}
 
 const network = () =>
     new providers.StaticJsonRpcProvider(

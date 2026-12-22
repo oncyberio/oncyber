@@ -29,6 +29,7 @@ import {
     type SavedDeclarations,
 } from "../saved/savedData";
 import { isSiteAdmin } from "@utils/siteAdmins";
+import { parseStorefront } from "../../../../games/runtime/src/storefront";
 import { PARK, parseNpcs, type NpcDefinition } from "../townsfolk/npcCast";
 
 /** Limits of one release and of one account (docs/games/publishing.md). */
@@ -529,6 +530,7 @@ export interface PublishedGame {
     versions?: import("./gameVersions").Book;
     /** Direct publishes only. Once versioned, each row owns its own cast. */
     npcCast?: { revision: string; npcs: NpcDefinition[] };
+    products?: GameFrame["products"];
     id: string;
     owner: string;
     status: PublishedStatus;
@@ -692,6 +694,14 @@ export function planBegin(options: {
     return { ...publisher, uploads: publisher.uploads + 1 };
 }
 
+export function publishedProducts(commerce: unknown) {
+    if (commerce === undefined) return;
+    const { shop, problem } = parseStorefront(commerce);
+    if (!shop) throw new PublishRefused(problem.message);
+    // Neither a new upload nor the game frame may redirect the creator payout.
+    return shop.products;
+}
+
 /**
  * An experience that is one place for everyone who comes (docs/games/party.md,
  * `shared`): its game.json is `"format": "world"` with a `party.shared`
@@ -719,6 +729,7 @@ export function planPublish(options: {
     saved?: unknown;
     /** The cast for a direct publish. Staged casts belong to the new row. */
     npcs?: unknown;
+    products?: GameFrame["products"];
     /** The release is one place for everyone (`sharedPlace`). */
     together?: boolean;
     now: Date;
@@ -773,6 +784,7 @@ export function planPublish(options: {
             current: release.release,
             releases,
             ...(npcCast ? { npcCast } : {}),
+            ...(options.products ? { products: options.products } : {}),
             ...(saved ? { saved } : {}),
             // Like `saved`, what the current release says.
             ...(options.together ? { together: true } : {}),
@@ -953,8 +965,16 @@ export function registeredGameFrame(record: PublishedGame): GameFrame {
                         : { revision: live.number, npcs };
         }
     }
+    const rawProducts = versions
+        ? live?.wasLive === true && live.number > 0 && live.products
+        : record.products;
+    const products =
+        rawProducts && servedRelease(record, record.current)
+            ? parseStorefront({ products: rawProducts }).shop?.products
+            : undefined;
     return {
         ...(npcCast ? { npcCast } : {}),
+        ...(products ? { products } : {}),
         ...(live?.hostFeatures?.length
             ? { hostFeatures: live.hostFeatures }
             : {}),

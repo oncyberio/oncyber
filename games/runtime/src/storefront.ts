@@ -1,7 +1,16 @@
 /** Shared by the CLI, publisher, page and game. Prices are whole US cents. */
 export interface Storefront {
-    recipient: string;
-    products: Record<string, { name: string; cents: number }>;
+    /** Legacy test-token pilot only. Social commerce resolves the publisher on the host. */
+    recipient?: string;
+    products: Record<string, StoreProduct>;
+}
+export interface StoreProduct {
+    name: string;
+    cents: number;
+    giftable?: boolean;
+    persistent?: boolean;
+    collectible?: boolean;
+    goalCents?: number;
 }
 
 export const MAX_CENTS = 100;
@@ -22,9 +31,10 @@ export function parseStorefront(raw: unknown) {
         );
     const { recipient } = raw;
     if (
-        typeof recipient !== "string" ||
-        !/^0x[0-9a-fA-F]{40}$/.test(recipient) ||
-        /^0x0{40}$/.test(recipient)
+        recipient !== undefined &&
+        (typeof recipient !== "string" ||
+            !/^0x[0-9a-fA-F]{40}$/.test(recipient) ||
+            /^0x0{40}$/.test(recipient))
     )
         return invalid(
             "commerce.recipient",
@@ -34,7 +44,10 @@ export function parseStorefront(raw: unknown) {
     if (!entries.length || entries.length > 32)
         return invalid("commerce.products", "must contain 1–32 products");
     const products: Storefront["products"] = {};
+    let goalSeen = false;
     for (const [id, item] of entries) {
+        if (id === "constructor")
+            return invalid("commerce.products", "constructor is reserved");
         if (!/^[a-z][a-z0-9-]{0,31}$/.test(id))
             return invalid(
                 "commerce.products",
@@ -63,9 +76,44 @@ export function parseStorefront(raw: unknown) {
                 path + ".cents",
                 "must be a whole number from 1 to " + MAX_CENTS
             );
-        products[id] = { name: item.name.trim(), cents: item.cents };
+        const entry: StoreProduct = {
+            name: item.name.trim(),
+            cents: item.cents,
+        };
+        for (const flag of ["giftable", "persistent", "collectible"] as const) {
+            if (item[flag] === undefined) continue;
+            if (typeof item[flag] !== "boolean")
+                return invalid(path + "." + flag, "must be a boolean");
+            entry[flag] = item[flag];
+        }
+        if (item.goalCents !== undefined) {
+            const goal = item.goalCents;
+            if (
+                typeof goal !== "number" ||
+                !Number.isInteger(goal) ||
+                goal < entry.cents ||
+                goal > 1_000_000 ||
+                goal % entry.cents !== 0
+            )
+                return invalid(
+                    path + ".goalCents",
+                    "must be a positive multiple of cents up to 1000000"
+                );
+            if (entry.giftable || entry.persistent || entry.collectible)
+                return invalid(path, "a shared goal cannot also be an item");
+            if (goalSeen)
+                return invalid(
+                    path,
+                    "only one shared goal is supported per game"
+                );
+            goalSeen = true;
+            entry.goalCents = goal;
+        }
+        products[id] = entry;
     }
-    return { shop: { recipient, products }, problem: null };
+    const shop: Storefront = { products };
+    if (typeof recipient === "string") shop.recipient = recipient;
+    return { shop, problem: null };
 }
 
 export function readStorefront(raw: unknown): Storefront | null {

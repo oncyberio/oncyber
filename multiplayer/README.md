@@ -40,6 +40,32 @@ A host may set or stop a scene about once every two seconds, and a world
 whose steps keep taking over 8 ms is stopped and the room told why. The
 arena's WebSocket takes messages of at most 2 MiB.
 
+### Private game room proofs
+
+Game commerce is optional. Configure the same dedicated `GAME_ROOM_PROOF_SECRET`
+on the arena and host API only for an approved test deployment. Use at least 32
+random bytes, separate from `SECRET_JWT_KEY`. Leave it unset to keep ordinary
+rooms unchanged. Both sides must use the same test tenant. Rotate the key on
+both sides together and retire existing sessions when changing environments.
+
+A verified, unexpired Oncyber session at join binds a visit to an account in
+the room's private map. Guests keep playing. When enabled, the game room's
+public player fields contain a session ID and a blank wallet ID. Sign-in and
+account changes require a new visit. The host sends `game-social` with
+`{op:"pair", request, target}` where `target` is the other player's current
+room session ID. Only the requester receives the opaque reply. A proof lasts
+at most 15 seconds and attests co-presence at issuance. Obtain a fresh one
+on confirmation. The host API checks the game, room, both visits, accounts and
+confirmation terms, then consumes the proof ID inside the ledger transaction.
+
+The optional `targets-v1` example accepts `start`, one `shoot` per server
+target, and `finish` or `cancel` on the same private channel. The room scores
+integer coordinates on a 1000 by 1000 board. It issues one outcome for four
+or more hits across five attempts within 15 seconds. Only the commerce API
+can claim that round ID once against a funded test pool. This example has
+no stakes. A scripted client can aim accurately, so never use it to pay out
+money. Ordinary match reports and player-run physics cannot authorize rewards.
+
 ## Shared world with WebTransport (protocol v2)
 
 The new shared-world service uses CPU workers over shared authoritative state,

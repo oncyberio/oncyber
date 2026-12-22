@@ -42,6 +42,7 @@ export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
     /** Who the visitor hears, once the room plans voice. */
     hearing?: VoiceHearing | null;
     goTo?(id: string): void;
+    sendGift?(id: string): void;
     /**
      * Given to a moderator only: the tools a space's moderator has. False
      * from a tool means the room did not take it.
@@ -306,6 +307,13 @@ export function useGameDockPanels({
                         }
                         talking={users.talking}
                         hearing={users.hearing}
+                        onSendGift={
+                            users.sendGift &&
+                            ((id) => {
+                                close("people");
+                                users.sendGift(id);
+                            })
+                        }
                         onGoTo={
                             users.goTo &&
                             ((id) => {

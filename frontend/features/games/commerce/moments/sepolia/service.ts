@@ -11,7 +11,11 @@ const session = { token: z.string().min(16).max(8192) };
 export const requestSchema = z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("available") }),
     z.strictObject({ action: z.literal("verify"), ...session }),
-    z.strictObject({ action: z.literal("game-wallet"), ...session }),
+    z.strictObject({
+        action: z.literal("game-wallet"),
+        registerTips: z.literal(true).optional(),
+        ...session,
+    }),
     z.strictObject({
         action: z.literal("starter"),
         ...session,

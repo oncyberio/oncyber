@@ -7,6 +7,7 @@ export interface EmbeddedPayer {
     address: string;
     send(data: string, consent?: AbortSignal): Promise<string>;
     addFunds?(): Promise<void>;
+    registerTips?(): Promise<void>;
     dispose(): void;
 }
 

@@ -234,7 +234,25 @@ The game's package.json names the site these talk to ("oncyber": { "site":
             site === STARTER_SITE ? ", oncyber.io" : ""
         }), so none of them needs --site.`);
     },
-    dev: ({ rest }, { cwd }) => npmRun(readProject(cwd), "dev", rest),
+    async dev({ flags, rest }, { cwd }) {
+        if (!flags.commerce) {
+            if (flags.players || flags.game)
+                throw new UsageError(
+                    "--players and --game require --commerce",
+                    "dev"
+                );
+            return npmRun(readProject(cwd), "dev", rest);
+        }
+        if (rest.length)
+            throw new UsageError(
+                "--commerce cannot forward Vite arguments",
+                "dev"
+            );
+        const { serveCommerce } = await import("./commerce/serve.mjs");
+        const { server, url } = await serveCommerce(cwd, flags);
+        console.log("Oncyber · Simulated checkout · No real money", url);
+        await new Promise((resolve) => server.once("close", resolve));
+    },
     build: (_, { cwd }) => npmRun(readProject(cwd), "build"),
     // The check holds the code as it is now: it builds first, so an edit
     // since the last build is never passed on an old one.

@@ -15,14 +15,17 @@ type RtcRateRoom = Room<CyberState> & {
 
 type VoiceRoom = Room<CyberState> & { voice?: VoiceDirector };
 
-export function PlayersEventHandlers(room: Room<CyberState>, game = false) {
+export function PlayersEventHandlers(room: Room<CyberState>, game = false, privateIdentity = false) {
     // Messages can race a leave/kick: the sender's player may already be gone
     // from the state map, so every handler has to tolerate a missing player.
     room.onMessage("move", (client, data) => {
         room.state.players.get(client.sessionId)?._onMoveMessage(data, game);
     });
 
+    // Legacy worlds send identity in init/login. Commerce-enabled games
+    // bind identity once at admission and rejoin on an account change.
     room.onMessage("init", (client, data) => {
+        if (privateIdentity) return;
         room.state.players.get(client.sessionId)?._onInitMessage(data);
     });
 
@@ -39,6 +42,7 @@ export function PlayersEventHandlers(room: Room<CyberState>, game = false) {
     });
 
     room.onMessage("login", async (client, data) => {
+        if (privateIdentity) return;
         const [token, username, avatar, walletId] = data;
 
         // A login message names any wallet; only a verified session counts.

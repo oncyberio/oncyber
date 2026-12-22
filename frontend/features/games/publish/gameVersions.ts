@@ -79,6 +79,7 @@ export type Revision = {
     wasLive?: boolean;
     hostFeatures?: HostFeature[];
     npcs?: NpcDefinition[];
+    products?: PublishedGame["products"];
 };
 export type Book = {
     live: number;
@@ -118,6 +119,7 @@ export function bookOf(game: PublishedGame): Book {
                     ancestors: [],
                     wasLive: true,
                     ...(npcs ? { npcs } : {}),
+                    ...(game.products ? { products: game.products } : {}),
                 },
             ],
         }
@@ -183,6 +185,7 @@ export function stagedGame(
         number,
         ancestors,
         hostFeatures: features,
+        ...(built.products ? { products: built.products } : {}),
         ...(npcs.length ? { npcs } : {}),
         release: built.current,
         created: now.toISOString(),
@@ -217,8 +220,8 @@ export function stagedGame(
         if (assets.size <= PUBLISH_KEEP_RELEASES) break;
         if (!retained.has(key)) assets.delete(key);
     }
-    // The original direct cast now belongs exclusively to revision 1.
-    const { npcCast, ...existing } = game;
+    // The direct cast and products now belong exclusively to revision 1.
+    const { npcCast, products, ...existing } = game;
     const record: PublishedGame = {
         ...existing,
         releases: [...assets.values()],

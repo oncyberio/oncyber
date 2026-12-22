@@ -182,6 +182,13 @@ const nextConfig = {
             (process.env.VERCEL_ENV === "preview" ? "1" : ""),
         // Luna Luna uses test tokens on this preview only. Local developers
         // can opt in without sharing the flag with other deployments.
+        NEXT_PUBLIC_SOCIAL_COMMERCE:
+            process.env.GAME_SOCIAL_COMMERCE === "sandbox" &&
+            ((commerceHost && previewNetwork && !process.env.VERCEL_GIT_PULL_REQUEST_ID) ||
+                (!process.env.VERCEL_ENV && process.env.NODE_ENV === "development" &&
+                    process.env.FIRESTORE_EMULATOR_HOST))
+                ? "sandbox"
+                : "",
         // No live onramp. The sandbox must be enabled for the *same*
         // chain and token in the existing Privy app before opting in.
         NEXT_PUBLIC_GAME_PRIVY:

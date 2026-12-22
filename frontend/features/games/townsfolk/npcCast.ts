@@ -69,6 +69,7 @@ export function npcWorker(
     return {
         cast,
         id: "townsfolk:" + cast,
+        sellsLemonade: false,
         name: npc.name.trim(),
         avatar: "/models/regulars/" + portrait + ".webp",
         role: npc.role?.trim() || "Local guide",

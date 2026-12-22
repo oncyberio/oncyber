@@ -100,6 +100,7 @@ import {
     recordSlug,
     registeredGameEntry,
     registeredGameFrame,
+    publishedProducts,
     releaseFilesProblem,
     releaseIdOf,
     releaseManifestText,
@@ -122,6 +123,7 @@ export interface PendingUpload {
     version?: Stage;
     features?: ReturnType<typeof hostFeatures>;
     npcs?: NpcDefinition[];
+    products?: ReturnType<typeof publishedProducts>;
     id: string;
     owner: string;
     game: string;
@@ -465,6 +467,7 @@ export async function beginPublish(
         : undefined;
     // Validate the manifest before creating an upload.
     const npcs = checkedNpcs(input.id, input.manifest.npcs);
+    const products = publishedProducts(input.manifest.commerce);
     const saved = publishedSaved(input.manifest.saved, houseOwner(owner));
     const together = sharedPlace(input.manifest);
     const upload: PendingUpload = {
@@ -474,6 +477,7 @@ export async function beginPublish(
             ? { version: input.version, features: hostFeatures(input.manifest) }
             : {}),
         ...(npcs.length ? { npcs } : {}),
+        ...(products ? { products } : {}),
         game: input.id,
         release,
         files: files.map(({ path, bytes, sha256 }) => ({
@@ -828,6 +832,7 @@ export async function finishPublish(
             id: game,
             entry: upload.entry,
             saved: upload.saved,
+            products: upload.products,
             npcs,
             together: upload.together === true,
             release: stored,
@@ -883,6 +888,7 @@ export async function finishPublish(
                 id: game,
                 entry: upload.entry,
                 saved: upload.saved,
+                products: upload.products,
                 npcs,
                 together: upload.together === true,
                 release: stored,
@@ -1163,6 +1169,7 @@ async function previewGame(record: PublishedGame, version: unknown) {
     game.relay = false;
     const frame = registeredGameFrame(target);
     delete frame.hostFeatures;
+    delete frame.products;
     delete frame.npcCast;
     return { game, frame: { ...frame, preview: row.number } };
 }

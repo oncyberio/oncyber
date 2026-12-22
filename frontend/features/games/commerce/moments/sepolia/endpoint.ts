@@ -162,6 +162,23 @@ export default async function moments(
             },
             parsed.data
         );
+        // The payout target is the server-attested embedded wallet only.
+        // Linking is explicit and does not switch on incoming transfers.
+        if (parsed.data.action === "game-wallet" && parsed.data.registerTips) {
+            if (
+                process.env.GAME_TEMPO_TIPS !== "moderato" ||
+                process.env.GAME_SOCIAL_COMMERCE !== "sandbox" ||
+                !("wallet" in result) ||
+                !result.wallet ||
+                result.wallet.toLowerCase() === account.toLowerCase()
+            )
+                return res.status(403).end();
+            const { tipKey } = await import("../../social/tipKey");
+            await db
+                .collection("gameSandboxLedger")
+                .doc(tipKey(account))
+                .set({ address: result.wallet, at: Date.now() });
+        }
         return res.json(result);
     } catch {
         // No third-party exception text, wallet details or tokens in responses or logs.

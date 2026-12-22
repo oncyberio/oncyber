@@ -1441,3 +1441,30 @@ test("park People actions require a supporting park and resolve the host again o
     await fromGame({ type, available: false });
     expect(mockDock.users.goTo).toBeUndefined();
 });
+
+test.each([
+    ["dev", false, "80db03e81496da92", false],
+    ["approved commerce preview", true, "80db03e81496da92", true],
+    ["different branch pack", true, "1111111111111111", false],
+] as const)("only the reviewed park gets its own lemonade checkout on %s", async (_, enabled, release, charge) => {
+    const before = nodeEnv.GAME_COMMERCE;
+    nodeEnv.GAME_COMMERCE = enabled;
+    const branchRoom = PARK + "--dev-commerce-" + release;
+    const src = "/api/luna-park/dpl_1234567890/" + release + "/index.html";
+    try {
+        await mount(PARK, { source: "branch", src, release, branchRoom }, {
+            ...GAMES.garden, id: PARK, registered: true, together: true,
+            room: null, socialRoom: "oncyber-" + branchRoom + "-social-v1",
+        });
+        await fromGame({ type: "oncyber:game:hello", contract: 3 });
+        await wait();
+        await fromGame({ type: "oncyber:game:ready" });
+        await wait(60);
+        expect(last("oncyber:game:commerce-ready")?.prices).toEqual(
+            charge ? {lemonade:2} : undefined
+        );
+        expect(types()).not.toContain("oncyber:game:moments-ready");
+    } finally {
+        nodeEnv.GAME_COMMERCE = before;
+    }
+});

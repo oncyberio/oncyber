@@ -15,6 +15,18 @@
             "page": "commerce/moments/bridge.ts",
             "doc": "docs/games/moments.md"
         },
+        "social-request": {
+            "from": "game",
+            "sdk": "commerce.ts",
+            "page": "commerce/social/bridge.ts",
+            "doc": "docs/games/social-sdk.md"
+        },
+        "social-result": {
+            "from": "page",
+            "sdk": "commerce.ts",
+            "page": "commerce/social/bridge.ts",
+            "doc": "docs/games/social-sdk.md"
+        },
         "purchase": {
             "from": "game",
             "sdk": "commerce.ts",

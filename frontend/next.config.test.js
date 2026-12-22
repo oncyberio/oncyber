@@ -14,6 +14,8 @@ const variables = [
     "VERCEL",
     "VERCEL_GIT_REPO_OWNER",
     "VERCEL_GIT_REPO_SLUG",
+    "VERCEL_GIT_PULL_REQUEST_ID",
+    "GAME_SOCIAL_COMMERCE",
 ];
 const saved = Object.fromEntries(
     variables.map((name) => [name, process.env[name]])
@@ -343,4 +345,23 @@ test("the Privy game wallet and sandbox funding require separate preview flags",
             PRIVY_GAME_ONRAMP: "production",
         }).env.NEXT_PUBLIC_GAME_PRIVY
     ).toBe("moderato");
+});
+
+test("the social wallet is opt-in only on the trusted commerce branch", () => {
+    const preview = {
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "dev-commerce",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+        GAME_SOCIAL_COMMERCE: "sandbox",
+    };
+    const flag = (override) =>
+        loadConfig({ ...preview, ...override }).env.NEXT_PUBLIC_SOCIAL_COMMERCE;
+    expect(flag({})).toBe("sandbox");
+    expect(flag({ GAME_SOCIAL_COMMERCE: "" })).toBe("");
+    expect(flag({ VERCEL_GIT_PULL_REQUEST_ID: "18" })).toBe("");
+    expect(flag({ VERCEL_GIT_REPO_OWNER: "other" })).toBe("");
+    expect(flag({ VERCEL_ENV: "production" })).toBe("");
+    expect(flag({ VERCEL_GIT_COMMIT_REF: "dev" })).toBe("");
 });

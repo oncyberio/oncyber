@@ -28,6 +28,7 @@ test("the package can be made: every file the check tool loads comes along", asy
     // The page's rules, in the folders the check tool reads them from.
     const page = join(out, "frontend/features/games");
     for (const file of [
+        "commerce/social/ledger.ts",
         "contract/gameContract.ts",
         "contract/gameInput.ts",
         "health/gameDisabled.ts",
@@ -65,6 +66,7 @@ test("the package can be made: every file the check tool loads comes along", asy
     for (const part of ["games/runtime", "scripts/games", "docs/games"])
         assert.ok(existsSync(join(out, part)), part);
     assert.ok(existsSync(join(out, "docs/games/multiplayer.md")));
+    assert.ok(existsSync(join(out, "docs/games/social-sdk.md")));
     // Exercise the shipped helper and CLI rule outside the checkout.
     const moduleAt = (file) => import(pathToFileURL(join(out, file)).href);
     const { npc } = await moduleAt("games/runtime/src/townsfolk.ts");

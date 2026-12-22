@@ -157,3 +157,168 @@ test("one build follows its parent checkout capability, prices and shutdown with
     assert.equal(counter.available, false);
     assert.equal(listeners.size, 0);
 });
+
+const catalog = {
+    products: {
+        lemonade: { name: "Lemonade", cents: 2, giftable: true },
+        ticket: { name: "Season ticket", cents: 80, persistent: true },
+        poster: { name: "Poster", cents: 5, collectible: true },
+        fireworks: { name: "Light up the sky", cents: 10, goalCents: 100 },
+    },
+};
+test("publisher-resolved catalogs accept flags and exact shared goal increments", () => {
+    assert.deepEqual(validateGameJson({ name: "Park", commerce: catalog }), []);
+    const products = {
+        ...catalog.products,
+        second: catalog.products.fireworks,
+    };
+    assert.match(
+        validateGameJson({ name: "Park", commerce: { products } })[0].message,
+        /only one shared goal/
+    );
+    for (const invalid of [
+        { giftable: 1 },
+        { persistent: "true" },
+        { collectible: null },
+        { goalCents: 0 },
+        { goalCents: 5 },
+        { goalCents: 1_000_002 },
+        { goalCents: 2, giftable: true },
+    ]) {
+        const item = { name: "Lemonade", cents: 2, ...invalid };
+        assert.equal(
+            validateGameJson({ name: "Park", commerce: { products: { item } } })
+                .length,
+            1
+        );
+    }
+});
+
+function simulator() {
+    let sent;
+    const location = new URL(
+        "http://localhost:1234/#oncyber-page=http%3A%2F%2Flocalhost%3A5555"
+    );
+    const parent = {
+        postMessage(data, origin, [port]) {
+            sent = { data, origin, port };
+        },
+    };
+    const store = connectCommerce(catalog, { location, parent });
+    return {
+        store,
+        get last() {
+            return sent;
+        },
+        reply(data) {
+            sent.port.postMessage({
+                type: "oncyber:game:social-result",
+                request: sent.data.request,
+                ...data,
+            });
+        },
+    };
+}
+
+test("social requests use the current visit and omit wallet, amount and recipient overrides", async () => {
+    const sim = simulator();
+    const { store } = sim;
+    for (const fields of [
+        { action: "gift", product: "lemonade", playerId: "nearby" },
+        { action: "consume", product: "lemonade" },
+        { action: "collect", product: "poster" },
+        { action: "contribute", product: "fireworks" },
+        { action: "openProfile", playerId: "nearby" },
+    ]) {
+        const pending =
+            fields.action === "openProfile"
+                ? store.openProfile(fields.playerId)
+                : store[fields.action](fields.product, fields.playerId, {
+                      cents: 99,
+                  });
+        const { data, origin } = sim.last;
+        assert.equal(origin, "http://localhost:5555");
+        assert.deepEqual(data, {
+            type: "oncyber:game:social-request",
+            request: data.request,
+            ...fields,
+        });
+        assert.equal((await store.buy("lemonade")).reason, "busy");
+        sim.reply({ pending: true });
+        sim.reply({ request: "wrong", ok: true });
+        sim.reply({ ok: true, order: data.request, wallet: "ignored" });
+        assert.deepEqual(
+            await pending,
+            fields.action === "openProfile"
+                ? { ok: true }
+                : { ok: true, order: data.request }
+        );
+        assert.equal(store.pending, false);
+    }
+    store.dispose();
+});
+
+test("unknown products, direct addresses and invalid combinations never reach the host", async () => {
+    const sim = simulator();
+    const { store } = sim;
+    for (const result of [
+        store.gift("missing", "a"),
+        store.openProfile(""),
+        store.gift("lemonade", shop.recipient),
+        store.openProfile("with space"),
+        store.gift("ticket", "a"),
+        store.collect("ticket"),
+        store.consume("ticket"),
+        store.consume("fireworks"),
+        store.contribute("poster"),
+        store.buy("fireworks"),
+        store.buy("poster"),
+    ])
+        assert.equal((await result).reason, "unavailable");
+    assert.equal(sim.last, undefined);
+});
+
+test("inventory filters private fields and rejects unknown products and invalid quantities", async () => {
+    const sim = simulator();
+    const pending = sim.store.inventory();
+    sim.reply({
+        ok: true,
+        items: { lemonade: 2 },
+        balance: 4,
+        account: "ignored",
+    });
+    assert.deepEqual(await pending, { ok: true, items: { lemonade: 2 } });
+    for (const items of [
+        { another: 1 },
+        [],
+        { lemonade: -1 },
+        { ticket: 1.5 },
+        null,
+    ]) {
+        const pending = sim.store.inventory();
+        sim.reply({ ok: true, items });
+        assert.equal((await pending).ok, false);
+    }
+    const intent = sim.store.collect("poster");
+    sim.reply({ ok: true, order: "stale" });
+    assert.equal((await intent).ok, false);
+});
+
+test("disposing a pending gift signals cancellation and keeps the same private receipt channel", async () => {
+    const sim = simulator();
+    const pending = sim.store.gift("lemonade", "other");
+    const cancelled = new Promise(
+        (resolve) => (sim.last.port.onmessage = ({ data }) => resolve(data))
+    );
+    sim.store.dispose();
+    assert.deepEqual(await cancelled, {
+        request: sim.last.data.request,
+        cancel: true,
+    });
+    sim.reply({ ok: false, reason: "cancelled" });
+    assert.deepEqual(await pending, { ok: false, reason: "cancelled" });
+    assert.deepEqual(await sim.store.inventory(), {
+        ok: false,
+        reason: "unavailable",
+    });
+});
