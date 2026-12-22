@@ -20,6 +20,7 @@ const asset = (n: number): PublishedRelease => ({
     check: "self-reported",
     renderer: "webgpu",
     gameplay: "passed",
+    uiSeparation: "passed",
     gamepad: "unclaimed",
 });
 const initial: PublishedGame = {
@@ -57,7 +58,7 @@ function push(game: PublishedGame, n: number, branch = "main") {
 test("unverified previews cannot go live, but old live games remain recoverable", () => {
     const preview = push(initial, 2);
     preview.releases = preview.releases.map(
-        ({ renderer, gameplay, gamepad, ...build }) => build
+        ({ renderer, gameplay, uiSeparation, gamepad, ...build }) => build
     );
     const change = { id: preview.id, revision: 2, generation: 1 };
     for (const action of ["promote", "republish"] as const) {
@@ -86,7 +87,7 @@ test("unverified previews cannot go live, but old live games remain recoverable"
 });
 
 test.each(["promote", "republish"] as const)(
-    "%s requires gameplay and the target revision's controller check",
+    "%s requires gameplay and the target revision's UI and controller checks",
     (action) => {
         const preview = push(initial, 2);
         if (action === "republish") preview.status = "unpublished";
@@ -103,6 +104,12 @@ test.each(["promote", "republish"] as const)(
         delete build.gameplay;
         expect(change).toThrow(/gameplay/);
         build.gameplay = "passed";
+        delete build.uiSeparation;
+        expect(change).toThrow(/UI separation/);
+        build.uiSeparation = "passed";
+        delete data.uiSeparation;
+        expect(change).toThrow(/UI separation/);
+        data.uiSeparation = "passed";
         // Rechecking identical files with a controller cannot qualify this
         // revision, nor can dropping the claim invalidate its own pass.
         build.gamepad = "passed";

@@ -326,6 +326,7 @@ describe("what begin takes", () => {
             status: "passed",
             renderer: "webgpu",
             gameplay: "passed",
+            uiSeparation: "passed",
             gamepad: "unclaimed",
             checkedAt: NOW.toISOString(),
             release: releaseIdOf(files),
@@ -416,6 +417,8 @@ describe("what begin takes", () => {
         [{ check: { ...input.check, renderer: "webgl2" } }],
         [{ check: { ...input.check, gameplay: undefined } }],
         [{ check: { ...input.check, gameplay: "failed" } }],
+        [{ check: { ...input.check, uiSeparation: undefined } }],
+        [{ check: { ...input.check, uiSeparation: "failed" } }],
         [{ check: { ...input.check, gamepad: undefined } }],
         [{ check: { ...input.check, gamepad: "failed" } }],
         [{ check: { ...input.check, status: undefined } }],
@@ -663,6 +666,7 @@ describe("the record's moves", () => {
             const release = stored(id, {
                 renderer: "webgpu",
                 gameplay: "passed",
+                uiSeparation: "passed",
                 gamepad,
             });
             const result = publish(prior, { release });

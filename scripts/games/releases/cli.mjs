@@ -178,10 +178,11 @@ try {
             published.check?.status !== "passed" ||
             published.check.renderer !== "webgpu" ||
             published.check.gameplay !== "passed" ||
+            published.check.uiSeparation !== "passed" ||
             published.check.gamepad !== gamepad
         )
             fail(
-                `Check WebGPU, gameplay and claimed devices again. Run pnpm games:publish ${id}`
+                `Check WebGPU, gameplay, UI separation and claimed devices again. Run pnpm games:publish ${id}`
             );
         const files = listBuild(dir);
         // Only what passed its check is uploaded: the folder must still be

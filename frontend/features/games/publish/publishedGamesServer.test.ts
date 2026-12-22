@@ -115,6 +115,7 @@ const inputFor = (id: string, build = BUILD) => {
             status: "passed",
             renderer: "webgpu",
             gameplay: "passed",
+            uiSeparation: "passed",
             gamepad: "unclaimed",
             checkedAt: NOW.toISOString(),
             release: releaseIdOf(files),
@@ -294,6 +295,7 @@ describe("mode site, end to end", () => {
                     check: "self-reported",
                     renderer: "webgpu",
                     gameplay: "passed",
+                    uiSeparation: "passed",
                     gamepad: "unclaimed",
                     thumbnail: true,
                 },
@@ -495,6 +497,7 @@ describe("what an upload refuses", () => {
     test.each([
         ["renderer", /WebGPU/],
         ["gameplay", /gameplay/],
+        ["uiSeparation", /UI separation/],
         ["gamepad", /gamepad/],
     ] as const)(
         "an upload begun before the %s check must start over",
@@ -542,13 +545,21 @@ describe("what an upload refuses", () => {
     });
 });
 
-describe("gameplay and controller checks", () => {
-    test("begin also rejects a missing gameplay check before writing", async () => {
-        const input = inputFor("my-game");
-        delete input.check.gameplay;
-        await expect(beginPublish("user-a", input)).rejects.toThrow(/gameplay/);
-        expect(memoryDocs.size).toBe(0);
-    });
+describe("gameplay, UI and controller checks", () => {
+    test.each([
+        ["gameplay", /gameplay/],
+        ["uiSeparation", /UI separation/],
+    ] as const)(
+        "begin rejects a missing %s check before writing",
+        async (field, message) => {
+            const input = inputFor("my-game");
+            delete input.check[field];
+            await expect(beginPublish("user-a", input)).rejects.toThrow(
+                message
+            );
+            expect(memoryDocs.size).toBe(0);
+        }
+    );
 
     test("malformed manifest devices cannot disguise a claim", async () => {
         const input = inputFor("my-game");
@@ -888,6 +899,37 @@ describe("editable game versions", () => {
             staged.release
         );
     });
+    test("a fresh UI check for identical files qualifies only the new preview", async () => {
+        const original = await publish(owner, id);
+        const first = await prepareVersion(original.release);
+        await writePart(owner, {
+            ...first,
+            index: 0,
+            bytes: bytes.toString("base64"),
+        });
+        const old = await finishPublish(owner, first);
+        // Simulate a preview staged before UI checks were required.
+        delete memoryDocs.get(`gameVersionData/${id}.2`)!.uiSeparation;
+        const game = memoryDocs.get(`publishedGames/${id}`)!;
+        for (const build of game.releases) delete build.uiSeparation;
+        expect((await loadRegisteredGame(id))?.frame.release).toBe(
+            original.release
+        );
+        const second = await prepareVersion(original.release, "2", "updated");
+        const checked = await finishPublish(owner, second);
+        expect(checked.release).toBe(old.release);
+        const { generation } = await listVersions(owner, id);
+        const promote = (revision: number) =>
+            changeVersion(owner, {
+                id,
+                revision,
+                generation,
+                action: "promote",
+            });
+        await expect(promote(2)).rejects.toThrow(/UI separation/);
+        expect((await promote(3)).live).toBe(3);
+    });
+
     test("two agents start from the same checkout, only the first can finish on that branch", async () => {
         const initial = await publish(owner, id);
         const first = await prepareVersion(initial.release);
@@ -953,6 +995,23 @@ describe("the procedures", () => {
             false
         );
         expect(opts("mine").schema.safeParse(undefined).success).toBe(true);
+    });
+
+    test("private staging also requires UI separation evidence", () => {
+        const input = inputFor("my-game");
+        const version = {
+            branch: "preview",
+            parent: 1,
+            expected: null,
+            baseRelease: input.check.release,
+            message: "New UI",
+            parts: [sha256("source")],
+        };
+        const stage = () =>
+            opts("stage").schema.safeParse({ ...input, version });
+        expect(stage().success).toBe(true);
+        delete input.check.uiSeparation;
+        expect(stage().success).toBe(false);
     });
 
     test("nothing set: anyone signed in publishes", async () => {
@@ -1566,6 +1625,7 @@ describe("mode pinata, against a stand-in", () => {
                 check: "self-reported",
                 renderer: "webgpu",
                 gameplay: "passed",
+                uiSeparation: "passed",
                 gamepad: "unclaimed",
             },
         ]);

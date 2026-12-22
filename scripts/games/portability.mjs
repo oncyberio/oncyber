@@ -1,89 +1,36 @@
 // The static contract scan never executes the game. Only the local
 // gameplay check loads the author's test and its rule dependencies.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export function sourceFiles(dir) {
+import { scanModules } from "./ui-separation.mjs";
+
+export function sourceFiles(dir, pattern = /\.(js|ts|mjs)$/) {
     if (!existsSync(dir)) return [];
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const path = join(dir, entry.name);
         if (entry.isDirectory())
-            return entry.name === "node_modules" ? [] : sourceFiles(path);
+            return entry.name === "node_modules"
+                ? []
+                : sourceFiles(path, pattern);
         return entry.isFile() &&
-            /\.(js|ts|mjs)$/.test(entry.name) &&
+            pattern.test(entry.name) &&
             !/\.test\./.test(entry.name)
             ? [path]
             : [];
     });
 }
 
-const checks = [
-    [
-        /(?<![\w$.])(?:globalThis\.)?(document|window|navigator)\s*\??\./,
-        "Use context.graphics for size and keep browser UI and device access in ui.js or host.js.",
-    ],
-    [
-        /(?<![\w$.])(?:globalThis\.)?(localStorage|sessionStorage|indexedDB)\s*\??\./,
-        "Use the host's saved data service.",
-    ],
-    [
-        /(?<![\w$.])(?:globalThis\.)?(fetch|WebSocket|XMLHttpRequest|EventSource)\s*\(/,
-        "Use context.services or the host's party link.",
-    ],
-    [
-        /(?<![\w$.])(?:globalThis\.)?(requestAnimationFrame|cancelAnimationFrame)\s*\(/,
-        "Use update(seconds) for gameplay and let the host schedule rendering.",
-    ],
-    [
-        /\bnew\s+(?:window\.)?(AudioContext|Audio|webkitAudioContext)\s*\(/,
-        "Use context.audio and keep sound creation in sound.js.",
-    ],
-    [
-        /(?:\bnew\s+(?:\w+\.)?|\.)(WebGLRenderer|WebGPURenderer|getContext)\s*\(/,
-        "Create the renderer in renderer.js using context.graphics.",
-    ],
-];
-
-export function portability(
-    source,
-    manifest,
-    files = sourceFiles(join(source, "src"))
-) {
-    const game = manifest?.runtime?.entries?.game ?? "src/game.js";
-    const entry =
-        typeof game === "string" &&
-        files.find((path) => resolve(path) === resolve(source, game));
-    const findings = [];
-    const checked = [];
-    for (const path of files) {
-        const file = relative(source, path).replaceAll("\\", "/");
-        if (
-            path !== entry &&
-            !/^src\/(?:(?:round|match|rules)\.(?:js|mjs|ts)$|logic\/)/.test(
-                file
-            )
-        )
-            continue;
-        checked.push(file);
-        // Ignore prose and quoted examples, preserving line numbers. Only
-        // the first use per family is useful on a large existing game.
-        const code = readFileSync(path, "utf8").replace(
-            /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\x60(?:\\.|[^\x60\\])*\x60/g,
-            (text) => text.replace(/[^\n]/g, " ")
-        );
-        for (const [pattern, advice] of checks) {
-            const match = code.match(pattern);
-            if (!match) continue;
-            const line = code.slice(0, match.index).split("\n").length;
-            findings.push({
-                code: "GAME_PORTABILITY",
-                message: `${file}:${line} uses ${match[1]}. ${advice}`,
-            });
-        }
-    }
-    return { checked, findings, entry: entry && relative(source, entry) };
+export function portability(source, manifest, files) {
+    const list = (dir) => sourceFiles(dir, /\.[cm]?[jt]sx?$/);
+    return scanModules(
+        source,
+        manifest,
+        files ?? list(join(source, "src")),
+        list
+    );
 }
 
 /** Run locally with a fresh module graph on restore. Bound hangs in game
@@ -121,6 +68,7 @@ export function checkGameplay(
             killSignal: "SIGKILL",
             input: JSON.stringify({
                 entry: scan.entry,
+                reachable: scan.reachable,
                 actions: Object.keys(manifest?.runtime?.input ?? {}),
             }),
         }

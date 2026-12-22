@@ -143,6 +143,10 @@ export function readCheck({ reports, manifest }, release) {
         throw new Error(
             "This build needs a browser-free gameplay check. Run `npx oncyber check --portability` then `npx oncyber check`."
         );
+    if (report.uiSeparation !== "passed")
+        throw new Error(
+            "This build needs a UI separation check. Run `npx oncyber check` again."
+        );
     const claimed = manifest?.devices?.includes("gamepad");
     const pad = report.devices?.profiles?.gamepad;
     if (
@@ -159,6 +163,7 @@ export function readCheck({ reports, manifest }, release) {
         status: "passed",
         renderer: "webgpu",
         gameplay: report.gameplay,
+        uiSeparation: report.uiSeparation,
         gamepad: report.gamepad,
         checkedAt: report.checkedAt,
         release,
@@ -209,6 +214,13 @@ export async function passedCheckStands(project) {
             readdirSync(project.reports).some((name) =>
                 name.endsWith("-textures.json")
             )
+        )
+            return false;
+        // A nested host can import the parent game's rules, templates or
+        // renderer. The timestamp walk below only covers the host itself.
+        if (
+            existsSync(join(project.dir, "../package.json")) &&
+            existsSync(join(project.dir, "../src"))
         )
             return false;
         if (!thumbnail) return false;

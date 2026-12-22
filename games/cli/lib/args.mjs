@@ -62,7 +62,7 @@ export const COMMANDS = {
             only: "these stages alone, in seconds, to try a fix: --only party,keys (a failed check names them). Not a whole check",
             "no-build": "check ./dist as it is",
             portability:
-                "scan gameplay and replay test/gameplay.mjs without a browser or build. See `npx oncyber docs contract`",
+                "check UI separation and replay test/gameplay.mjs without a browser or build. See `npx oncyber docs contract`",
             video: "record the bot's run to .check/bot.webm",
             headed: "show the browser, one stage at a time",
         },
@@ -487,7 +487,7 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber check --only <stages>      a few stages alone, in seconds, to try a
                                      fix: party, keys, devices, ... (a failed
                                      check says which). Not a whole check
-  oncyber check --portability        check rules and JSON restore without a browser
+  oncyber check --portability        check UI separation, rules and JSON restore
   oncyber look <file> [export]       one thing the game draws, alone: six views
                                      on one sheet and its numbers, in seconds
                                      (a module's export, or a .glb / .vrm)

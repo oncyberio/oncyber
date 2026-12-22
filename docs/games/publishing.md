@@ -167,6 +167,7 @@ Input:
         "status": "passed",
         "renderer": "webgpu",
         "gameplay": "passed",
+        "uiSeparation": "passed",
         "gamepad": "passed",
         "checkedAt": "<ISO date>",
         "release": "<16 hex>"
@@ -222,15 +223,23 @@ Input:
     `md5` is optional: the file's MD5, 32 hex digits. Only mode `storage`
     uses it, to have the storage refuse other bytes as they arrive. It is
     no part of the release id, and a release is verified by its SHA-256s.
--   `check` must say `passed` with `renderer` set to `webgpu`, the
-    [gameplay check](contract.md#keeping-gameplay-portable) marked
-    `passed` and the `release` id of `files`. Use `passed` for `gamepad`
-    when the game claims controller support and `unclaimed` otherwise.
-    The site records the CLI's
-    [browser check](contract.md#rendering-with-webgpu) as **self-reported**.
-    It does not run the game itself. Existing releases stay playable and
-    previously live versions can be rolled back. A preview needs this check
-    before promotion, as does a game being republished.
+-   `check` must say `passed` for the `release` id of `files`.
+    The [browser check](contract.md#rendering-with-webgpu) must observe
+    a WebGPU frame and report `renderer` as `webgpu`. Both `uiSeparation`
+    (the source scan) and `gameplay` (the browser-free rule replay)
+    must be `passed`. The
+    [design warnings](interface.md#the-check) under `ui` are advisory.
+    Use `passed` for `gamepad` when the game claims controller support
+    and `unclaimed` otherwise.
+-   The site records the CLI's results as **self-reported**. It does not
+    run the game itself. Existing releases stay playable and previously
+    live versions can be rolled back. A preview needs these results before
+    promotion, as does a game being republished.
+-   Both direct uploads and version previews use this `check` object.
+    If a cached report lacks either result, update the SDK and run
+    `npx oncyber check --portability` to find
+    [migration issues](contract.md#moving-an-existing-game). Then run
+    `npx oncyber check` to write a fresh report for the build.
 
 Output:
 
@@ -495,6 +504,9 @@ One record per game in the `publishedGames` collection:
             "bytes": 1650000,
             "check": "self-reported",
             "renderer": "webgpu",
+            "gameplay": "passed",
+            "uiSeparation": "passed",
+            "gamepad": "passed",
             "thumbnail": true
         }
     ],

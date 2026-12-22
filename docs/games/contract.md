@@ -89,16 +89,60 @@ the same rules with a different screen, controller and renderer.
     `renderer.js` and painted textures in `world.js`. A new host can replace
     those pieces independently.
 
-`npx oncyber check --portability` scans the entry in `runtime.entries.game`
-(default `src/game.js`), `src/round`, `src/match`, `src/rules` and files
-under `src/logic/` for common direct browser calls. Move those calls to
-the host or presentation modules. `GAME_PORTABILITY` blocks publication.
+Run `npx oncyber check --portability` while editing. It scans the source
+and replays one rule without building or opening a browser. Publishing
+requires both `uiSeparation` and `gameplay` to be `passed` in the full
+check. The quick command leaves the last full report unchanged.
 
-The same command runs `test/gameplay.mjs` locally without a browser or a
-build. It leaves your last full check report unchanged. The full check
-requires this test too. Both starters include one. For an existing game,
-start with a rule that responds to a named action. Here is the rooftop
-example with the walker beside the sculpture.
+### Which imports the check follows
+
+The scan starts at `runtime.entries.game` (default `src/game.js`). It also
+checks the `round`, `match` and `rules` modules in `src/` and files in
+`src/logic/` and `src/rules/`, even if the entry doesn't import them yet.
+It follows local JavaScript and TypeScript imports, re-exports, literal
+dynamic imports and `require()` calls. Use literal paths such as
+`"./movement.js"`. The scan resolves relative paths, `@/` and `/src/`.
+A nested host can share its parent package's `../src/`. Type-only imports
+and installed packages stay outside the scan.
+
+-   **Game entry.** Connect the rules to the UI and to the adapters for
+    `renderer`, `platform`, `world` and `sound` here. Each adapter can be
+    a module or a directory under `src/`. The gameplay scan stops at
+    those adapters. The host imports the entry and supplies its context.
+    Importing `host.js` from the game fails.
+-   **Gameplay helpers.** Accept plain values and return the next state.
+    Helpers cannot import those adapters or the UI. Direct browser calls
+    such as `document.querySelector`, `fetch`, `localStorage` and
+    `requestAnimationFrame` in gameplay raise `GAME_PORTABILITY`.
+-   **Interface.** Import `createUi` directly from `./ui.js` in the entry.
+    Assign its result to a local variable. Call methods as statements,
+    such as `ui.showScore(score)`. Reading properties, using return
+    values, destructuring the handle or passing it to a helper fails.
+    Send user actions back through callbacks. Keep the game entry and
+    rule imports out of the UI and its helpers. The scan follows local
+    UI imports to check this boundary. Put static HTML and CSS
+    in [separate files](interface.md#separating-the-interface).
+    `UI_SEPARATION` blocks publication, including when a dependency
+    cannot be checked.
+
+### Moving an existing game
+
+1. Keep the host's page setup and services. Move the HUD markup and
+   styles into `src/ui.html` and `src/ui.css`. Connect controls in
+   `src/ui.js`. Let the game own values it used to read from the page.
+   In Luna Luna, opening and closing the photo preview sends a boolean.
+   Movement checks that flag each tick without inspecting a dialog.
+2. Connect renderer and platform code in the entry. Move one real
+   decision, such as switching the view from a ride seat, into a function
+   in `src/rules.js`. Use it for both button presses and controller input.
+3. Exercise the function in `test/gameplay.mjs`. Fix the files and lines
+   reported by `npx oncyber check --portability`, then run
+   `npx oncyber check` to record the results for the build.
+
+### Testing a rule
+
+Both starters include `test/gameplay.mjs`. The rooftop example starts
+the walker beside the sculpture.
 
 ```js
 import { PLINTH, keepOnRoof } from "../src/rules.js";
@@ -114,10 +158,12 @@ export default function step(
 }
 ```
 
-Use a relative ES module import of a real rule from `src/`. The game
-entry must import that module too, directly or through other local modules.
-The check follows static imports of JavaScript or type-strippable TypeScript
-(`.js`, `.mjs`, `.ts`). Only the test and the rules it imports run.
+Use a relative ES module import of a real rule from `src/`. A nested host
+can also replay rules it imports from its parent package's `../src/`.
+The game entry must reach the rule directly or through other gameplay
+modules. For this replay use static, relative imports of
+JavaScript or type-strippable TypeScript (`.js`, `.mjs`, `.ts`).
+Only the test and the rules it imports run.
 They receive standard JavaScript without browser APIs or Node services.
 No test helper or extra update loop ships with the game.
 

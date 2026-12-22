@@ -144,12 +144,21 @@ test("the check's word is taken only for the build it checked", async () => {
             () => readCheck({ reports: dir }, committed.release),
             /browser-free gameplay/
         );
-        write({
+        const checked = {
             ...report,
             renderer: "webgpu",
             gameplay: "passed",
             gamepad: "unclaimed",
-        });
+            ui: { screens: [], starter: null },
+        };
+        for (const uiSeparation of [undefined, null, "failed", "skipped"]) {
+            write({ ...checked, uiSeparation });
+            assert.throws(
+                () => readCheck({ reports: dir }, committed.release),
+                /UI separation/
+            );
+        }
+        write({ ...checked, uiSeparation: "passed" });
         assert.throws(
             () =>
                 readCheck(
@@ -162,6 +171,7 @@ test("the check's word is taken only for the build it checked", async () => {
             status: "passed",
             renderer: "webgpu",
             gameplay: "passed",
+            uiSeparation: "passed",
             gamepad: "unclaimed",
             checkedAt: "2026-11-17T00:00:00.000Z",
             release: committed.release,

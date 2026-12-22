@@ -256,6 +256,7 @@ async function check() {
     const files = bundleFiles();
     const scan = staticScan(files);
     scan.findings.push(...contract.findings);
+    const uiSeparation = contract.gameplayScan?.uiSeparation === "passed" ? "passed" : "failed";
     scan.findings.push(...(await savedStaticFindings({ id, manifest })));
     scan.findings.push(...rights.findings);
     let chromium;
@@ -455,6 +456,7 @@ async function check() {
             version: 1,
             game: id,
             checkedAt: new Date().toISOString(),
+            uiSeparation,
             // No `seconds`: this run stopped early, and the next one is told how long a whole check takes.
             status: "failed",
             scope: lifecycle ? "scenario" : "boot",
@@ -516,6 +518,7 @@ async function check() {
         checkedAt: new Date().toISOString(),
         renderer: drawn?.renderer ?? null,
         gameplay: gameplay?.status ?? "skipped",
+        uiSeparation,
         gamepad: devices?.report?.declared.includes("gamepad") ? devices.report.profiles.gamepad?.status ?? "failed" : "unclaimed",
         // How long the whole check took here, said before the next one (set once the last stage ends).
         seconds: 0,
@@ -615,6 +618,7 @@ if (command === "publish") {
 const { result, files } = await check();
 if (command === "publish") {
     if (result.status !== "passed") fail("check failed; nothing published");
+    if (result.uiSeparation !== "passed") fail("UI separation must pass before publishing");
     const version = createHash("sha256").update(files.map((f) => `${f.path}:${f.sha256}`).join("\n")).digest("hex").slice(0, 16);
     const release = {
         version: 1,
@@ -622,7 +626,7 @@ if (command === "publish") {
         name: manifest.name ?? id,
         release: version,
         publishedAt: new Date().toISOString(),
-        check: { status: result.status, checkedAt: result.checkedAt, renderer: result.renderer, gameplay: result.gameplay, gamepad: result.gamepad, backend: result.run?.backend, frames: result.run?.frames },
+        check: { status: result.status, checkedAt: result.checkedAt, renderer: result.renderer, gameplay: result.gameplay, uiSeparation: result.uiSeparation, gamepad: result.gamepad, backend: result.run?.backend, frames: result.run?.frames },
         files,
     };
     writeFileSync(join(out, "release.json"), JSON.stringify(release, null, 2) + "\n");

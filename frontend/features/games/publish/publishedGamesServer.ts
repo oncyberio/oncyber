@@ -138,6 +138,7 @@ export interface PendingUpload {
     checkedAt: string;
     renderer: "webgpu";
     gameplay: "passed";
+    uiSeparation: "passed";
     gamepad: "passed" | "unclaimed";
     manifestGamepad: boolean;
     mode: UploadMode;
@@ -479,6 +480,7 @@ export async function beginPublish(
         checkedAt: input.check.checkedAt,
         renderer: input.check.renderer,
         gameplay: input.check.gameplay,
+        uiSeparation: input.check.uiSeparation,
         gamepad: input.check.gamepad,
         manifestGamepad,
         mode: target.mode,
@@ -800,6 +802,7 @@ export async function finishPublish(
         check: "self-reported",
         renderer: upload.renderer,
         gameplay: upload.gameplay,
+        uiSeparation: upload.uiSeparation,
         gamepad: upload.gamepad,
     };
     let undo = async () => {};

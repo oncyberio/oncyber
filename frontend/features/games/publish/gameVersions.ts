@@ -87,13 +87,15 @@ export type Book = {
 export type Snapshot = Pick<PublishedGame, "entry" | "saved" | "together"> & {
     parts: string[];
     local?: boolean;
-    // Revisions can have identical files but different device declarations.
+    // Identical files can come from different source or device declarations.
+    uiSeparation?: PublishedRelease["uiSeparation"];
     gamepad?: PublishedRelease["gamepad"];
 };
 export function snapshot(game: PublishedGame, parts: string[] = []): Snapshot {
     const build = game.releases.find((r) => r.release === game.current);
     return {
         entry: game.entry,
+        ...(build?.uiSeparation ? { uiSeparation: build.uiSeparation } : {}),
         ...(build?.gamepad ? { gamepad: build.gamepad } : {}),
         ...(game.saved ? { saved: game.saved } : {}),
         ...(game.together ? { together: true } : {}),
@@ -266,11 +268,18 @@ export function changeGame(
     } else {
         const build = game.releases.find((r) => r.release === row.release);
         if (!build) throw new PublishRefused("Build no longer retained.");
-        // A later check of the same files cannot qualify an older preview
-        // with different controller bindings. Only rollback can restore it.
+        // Rechecking identical files cannot qualify a different revision's
+        // source or controller bindings. Rollback restores only past live work.
         if (input.action !== "rollback")
             requirePublishCheck(
-                { ...build, gamepad: build.gamepad ? data.gamepad : undefined },
+                {
+                    ...build,
+                    uiSeparation:
+                        build.uiSeparation === "passed"
+                            ? data.uiSeparation
+                            : undefined,
+                    gamepad: build.gamepad ? data.gamepad : undefined,
+                },
                 data.entry
             );
         if (input.action === "rollback") {

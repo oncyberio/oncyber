@@ -451,6 +451,8 @@ export const WEBGPU_REQUIRED =
     "Publishing requires a WebGPU check. Update the Oncyber SDK, run the game check with WebGPU and submit the checked build again.";
 const GAMEPLAY_REQUIRED =
     "Publishing requires a passing browser-free gameplay check. Update the Oncyber SDK and check the game again.";
+const UI_SEPARATION_REQUIRED =
+    "Publishing requires a passing UI separation check. Update the Oncyber SDK and check the game again.";
 const GAMEPAD_REQUIRED =
     "Publishing requires a gamepad check result. Games claiming gamepad support must pass the controller check.";
 
@@ -482,6 +484,7 @@ export const publishBeginSchema = z.object({
         status: z.literal("passed"),
         renderer: z.literal("webgpu", { error: WEBGPU_REQUIRED }),
         gameplay: z.literal("passed", { error: GAMEPLAY_REQUIRED }),
+        uiSeparation: z.literal("passed", { error: UI_SEPARATION_REQUIRED }),
         gamepad: z.enum(["passed", "unclaimed"], { error: GAMEPAD_REQUIRED }),
         checkedAt: z
             .string()
@@ -533,18 +536,23 @@ export interface PublishedRelease {
     /** Older builds can still be played and restored by rollback. */
     renderer?: "webgpu";
     gameplay?: "passed";
+    uiSeparation?: "passed";
     gamepad?: "passed" | "unclaimed";
     /** A `thumbnail.jpg` is stored beside the release's files. */
     thumbnail?: boolean;
 }
 
 export function requirePublishCheck(
-    check: Pick<PublishedRelease, "renderer" | "gameplay" | "gamepad">,
+    check: Pick<
+        PublishedRelease,
+        "renderer" | "gameplay" | "uiSeparation" | "gamepad"
+    >,
     entry: PublishedEntry,
     manifestGamepad = false
 ) {
     if (check.renderer !== "webgpu") refuse(WEBGPU_REQUIRED);
     if (check.gameplay !== "passed") refuse(GAMEPLAY_REQUIRED);
+    if (check.uiSeparation !== "passed") refuse(UI_SEPARATION_REQUIRED);
     if (
         check.gamepad !== "passed" &&
         (check.gamepad !== "unclaimed" ||
@@ -760,6 +768,9 @@ export function planPublish(options: {
                   ...listed,
                   ...(release.renderer ? { renderer: release.renderer } : {}),
                   ...(release.gameplay ? { gameplay: release.gameplay } : {}),
+                  ...(release.uiSeparation
+                      ? { uiSeparation: release.uiSeparation }
+                      : {}),
                   ...(release.gamepad ? { gamepad: release.gamepad } : {}),
                   ...(release.thumbnail ? { thumbnail: true } : {}),
               }

@@ -50,10 +50,13 @@ done:
    players, formats, arrival, devices, the interface, kits, sound and
    pausing, leaving and results, saved data, what the bot can inspect, how
    the bot plays. The check fails while a section is empty.
-3. Keep `test/gameplay.mjs` tied to a real rule used by the game. Run
-   `npx oncyber check --portability` to test an action and JSON
-   restore (`docs/games/contract.md#keeping-gameplay-portable`) without a browser.
-   Keep browser calls in the host and presentation modules.
+3. Separate gameplay (`docs/games/contract.md#keeping-gameplay-portable`) from the
+   interface (`docs/games/interface.md#separating-the-interface`). Connect `createUi`
+   in the game entry. Send it values with calls like `ui.score(points)`.
+   Receive actions through callbacks. Keep static layout in `ui.html`,
+   styles in `ui.css` and event handlers in `ui.js`. Run
+   `npx oncyber check --portability` to scan imports and replay one real
+   rule via `test/gameplay.mjs`, including a JSON restore.
 4. Write the renderer for WebGPU (`docs/games/contract.md#rendering-with-webgpu`).
    Keep the starter's `three/webgpu` setup and use TSL for custom effects.
    Port existing WebGL before publishing. The check watches what draws
@@ -396,7 +399,7 @@ game has not asked for (no `departure`, `locomotion` or `saved` in
 | social             | two visitors from a lobby keep their chat and voice in the game                                            | `STAGE_SOCIAL`, `SOCIAL_OWN_VOICE`                                                                                                                                                                                  | `docs/games/voice-chat.md`                                       |
 | keys               | no raw listeners, and the page's keys and typing never reach the game                                      | `RAW_KEY_LISTENER`, `RAW_KEYBOARD_LOCK`, `RAW_POINTER_LOCK`, `KEYS_*`                                                                                                                                               | `docs/games/keys-focus.md`                                       |
 | safe area          | the HUD sits under no page overlay at desktop and phone sizes                                              | `SAFE_AREA_BOOT`, `SAFE_AREA_EMPTY`, `SAFE_AREA_IGNORED`, `SAFE_AREA_OVERLAP`                                                                                                                                       | `docs/games/safe-area.md`                                        |
-| gameplay           | a real rule responds to input without a browser and survives JSON restore                                  | `GAME_PORTABILITY`, `GAMEPLAY_FAILED`                                                                                                                                                                               | contract.md (`docs/games/contract.md#keeping-gameplay-portable`) |
+| gameplay           | a real rule responds to input without a browser and survives JSON restore                                  | `GAME_PORTABILITY`, `UI_SEPARATION`, `GAMEPLAY_FAILED`                                                                                                                                                              | contract.md (`docs/games/contract.md#keeping-gameplay-portable`) |
 | devices            | every claimed device plays the scenario through its own controls                                           | `PHONE_FAILED`, `GAMEPAD_FAILED`, `NO_DEVICE_LAYER`, `NO_TOUCH_CONTROLS`, `NO_GAMEPAD_BINDINGS`, `CONTROL_*`, `TOUCH_*`, `PROFILE_CRASHED`                                                                          | `docs/games/devices.md`                                          |
 | locomotion         | (`"locomotion": "lobby"`) forward held for two seconds covers the lobby's distance                         | `STAGE_LOCOMOTION`                                                                                                                                                                                                  | `docs/games/locomotion.md`                                       |
 | avatars            | others are drawn as their avatars, the visitor arrives in the arrival pose and moves on the lobby's clips  | `AVATAR_CAMERA`, `AVATAR_DOUBLE_JUMP`, `AVATAR_IDLE`, `AVATAR_RULE`, `AVATAR_BOOT`, `AVATAR_INSPECT`, `AVATAR_OTHERS`, `AVATAR_ARRIVAL`, `AVATAR_ENTERED`, `AVATAR_MOTION`, `AVATAR_GPU_LOST`, `TAGS_THROUGH_WALLS` | `docs/games/avatar-kit.md`                                       |
@@ -410,14 +413,15 @@ game has not asked for (no `departure`, `locomotion` or `saved` in
 | process: `handoff` | the first frame matches the lobby's last: camera, lens, crouch, empty hands                                | `HANDOFF_*`                                                                                                                                                                                                         | rule 2                                                           |
 | process: `video`   | with `--video`: the bot's run was recorded for review (skipped otherwise)                                  | `VIDEO_MISSING`                                                                                                                                                                                                     | rule 5                                                           |
 
-An interface that is not the game's own is a warning: one that still wears
-the starter's look (`UI_STARTER`: at least two of Lantern Tag's palette,
-typeface and icon are still in the game) or is built from the UI kit's
-plain elements (`UI_PLAIN`); see interface.md (`docs/games/interface.md#the-check`). So
-is a build that still greets in its own prefix (`CONTRACT_LEGACY_PREFIX`),
-and a brief that is still the starter's (`BRIEF_STARTER`: a game made with
-`oncyber new` starts with Lantern Tag's brief under a note; rewrite it and
-delete the note); warnings never block.
+Publishing requires `uiSeparation` and `gameplay` to pass. The first
+checks source boundaries. The second replays a rule without a browser.
+Fix `UI_SEPARATION` by moving DOM reads into the UI and keeping game
+state in the game. The design warnings (`docs/games/interface.md#the-check`)
+`UI_STARTER` and `UI_PLAIN` remain advisory.
+
+Other warnings include a greeting with the game's old prefix
+(`CONTRACT_LEGACY_PREFIX`) and a brief that still carries the starter's
+note (`BRIEF_STARTER`). Rewrite the brief and delete the note.
 `BRIEF_INSPECT` names the keys the brief promises that the game never
 reported, then the ones it did report: a renamed key is the usual cause.
 

@@ -376,7 +376,8 @@ export async function convertWebGL({ dir }, { write = true } = {}) {
     const { sourceFiles } = await import(
         pathToFileURL(sdk("scripts/games/portability.mjs")).href
     );
-    const files = sourceFiles(src)
+    const paths = sourceFiles(src);
+    const files = paths
         .map((abs) => ({
             abs,
             path: relative(dir, abs).replaceAll("\\", "/"),
@@ -417,6 +418,10 @@ export async function convertWebGL({ dir }, { write = true } = {}) {
             file.edits.push([start, end, value]);
     }
 
+    const { sharedRenderer } = await import(
+        pathToFileURL(sdk("scripts/games/local-modules.mjs")).href
+    );
+    if (sharedRenderer(dir, paths, sourceFiles)) return skip();
     const blockers = plan(files);
     if (blockers.length) return skip(...blockers);
     if (files.some((f) => f.edits.length)) {

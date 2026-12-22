@@ -207,7 +207,7 @@ export default function createGame(context) {
                 // Its light flies from the lantern to the count.
                 ui.caught(lanternOnScreen());
             } else if (event.type === "joined")
-                notice(`${nameOf(event.id)} joined the round`);
+                ui.notice(`${nameOf(event.id)} joined the round`);
             else if (event.type === "merged") {
                 // Two rounds started at once: this one follows the other.
                 void results("abandon");
@@ -269,8 +269,6 @@ export default function createGame(context) {
         state.screen = next;
         ui.screen(next, { party: match.format !== manifest.party.solo });
     }
-
-    const notice = (text) => ui.notice(text);
 
     /**
      * Where the lantern the visitor stands at is on the screen, in CSS
@@ -797,7 +795,7 @@ export default function createGame(context) {
     });
     link?.on("arrived", ({ member, late }) => {
         if (late && match.versus)
-            notice(`${member.name} arrived: they can join this round`);
+            ui.notice(`${member.name} arrived: they can join this round`);
     });
 
     bridge.peers = (players) => kit?.setPeers(players);

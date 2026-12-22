@@ -151,7 +151,7 @@ export function contractFindings({
     }
     // A game's own message prefix still works, but it is the old form.
     const own = new RegExp(`["'\`]${id}:(?:(?:${KINDS})\\b)?["'\`]`);
-    const files = sourceFiles(join(source, "src"));
+    const files = sourceFiles(join(source, "src"), /\.[cm]?[jt]sx?$/);
     const gameplayScan = manifest?.runtime
         ? portability(source, manifest, files)
         : undefined;

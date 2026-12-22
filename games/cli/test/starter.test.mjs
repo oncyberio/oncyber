@@ -49,6 +49,18 @@ async function replayGameplay(folder) {
     return { idle, next };
 }
 
+function checkInterface(folder) {
+    const read = (file) => readFileSync(join(folder, "src", file), "utf8");
+    const game = read("game.js");
+    const ui = read("ui.js");
+    assert.match(game, /import \{ createUi \} from "\.\/ui\.js"/);
+    assert.doesNotMatch(game, /\bdocument\.|\bquerySelector\(/);
+    assert.match(ui, /from "\.\/ui\.html\?raw"/);
+    assert.match(ui, /from "\.\/ui\.css\?inline"/);
+    assert.doesNotMatch(ui, /from "\.\/(?:game|rules|round|match)\.js"/);
+    assert.match(read("ui.html"), /data-hud="title-card"/);
+}
+
 test("the starter has every file a game is held to, and none of the template's leftovers", () => {
     for (const file of [
         "BRIEF.md",
@@ -111,7 +123,10 @@ test("the starter is named as asked, and speaks as itself", () => {
     // The title's logo is drawn from the manifest's name, a word at a
     // time: nothing in the interface spells the starter's.
     assert.match(read("src/game.js"), /name: manifest\.name,/);
-    assert.match(read("src/ui.js"), /<h1 class="logo"><\/h1>/);
+    checkInterface(target);
+    assert.match(read("src/ui.html"), /<h1 class="logo"><\/h1>/);
+    assert.match(read("src/ui.html"), /<template id="option-template">/);
+    assert.match(read("src/ui.html"), /<template id="row-template">/);
 });
 
 test("the config is a few lines, and the source says where to start", () => {
@@ -306,6 +321,7 @@ test("--experience writes a place: format world, one shared party, no rounds", a
                 path
             );
     const manifest = JSON.parse(readFileSync(at("game.json"), "utf8"));
+    checkInterface(place);
     assert.equal(manifest.name, "Sun Deck");
     assert.equal(manifest.format, "world");
     assert.deepEqual(manifest.runtime.input.camera.keyboard, ["KeyQ"]);

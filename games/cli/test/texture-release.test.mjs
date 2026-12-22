@@ -144,6 +144,7 @@ test("a guarded preview publishes both texture variants but snapshots only origi
             checkedAt: new Date(Date.now() + 10000).toISOString(),
             renderer: "webgpu",
             gameplay: "passed",
+            uiSeparation: "passed",
             gamepad: "passed",
             devices: {
                 profiles: { gamepad: { claimed: true, status: "passed" } },

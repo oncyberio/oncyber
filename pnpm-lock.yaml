@@ -47,6 +47,12 @@ importers:
 
   .:
     devDependencies:
+      '@babel/parser':
+        specifier: 7.29.7
+        version: 7.29.7
+      '@babel/traverse':
+        specifier: 7.29.7
+        version: 7.29.7(supports-color@5.5.0)
       husky:
         specifier: ^7.0.0
         version: 7.0.4

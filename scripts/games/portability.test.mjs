@@ -73,10 +73,14 @@ test("the rules cannot rely on browser globals, Node services or a browser-only 
         "requestAnimationFrame",
     ]) {
         write("src/move.ts", move.replace("velocity * 3", api + ".value"));
-        fails(new RegExp(api + " is not defined"));
+        fails(
+            api === "process"
+                ? /process is not defined/
+                : new RegExp("uses " + api)
+        );
     }
     write("src/move.ts", 'import "./ui.js";' + move);
-    fails(/document is not defined/);
+    fails(/Gameplay helpers cannot import src\/ui/);
     write("src/move.ts", 'import "node:fs";' + move);
     fails(/node:fs/);
 });

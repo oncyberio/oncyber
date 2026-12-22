@@ -237,13 +237,13 @@ const commands = {
         const experience = flags.experience === true;
         const change = experience
             ? `Rewrite BRIEF.md for your place, then change src/world.js (the place),
-  src/game.js (arrival, walking, what changes over time) and src/ui.css
-  with src/ui.js (the interface: draw your place's own). Your own models
+  src/game.js (arrival, walking, what changes over time) and the interface
+  in src/ui.html, src/ui.css and src/ui.js. Your own models
   go in public/models/ (\`npx oncyber docs models\`).
   npx oncyber look src/world.js createWorld`
             : `Rewrite BRIEF.md for your game, then change src/world.js (the world),
   src/round.js (the rules), src/match.js (the party's match) and
-  src/ui.css with src/ui.js (the interface: draw your game's own).
+  src/ui.html, src/ui.css and src/ui.js (layout, style and UI actions).
   npx oncyber look src/world.js createLantern`;
         console.log(`${at}/ created: the starter ${
             experience ? "experience" : "game"
@@ -286,7 +286,14 @@ The game's package.json names the site these talk to ("oncyber": { "site":
             const scan = portability(project.dir, project.manifest);
             const result = checkGameplay(project.dir, project.manifest, scan);
             if (scan.checked.length)
-                console.log(`Scanned ${scan.checked.join(", ")}`);
+                console.log(
+                    `Scanned ${scan.checked.slice(0, 6).join(", ")}` +
+                        (scan.checked.length > 6
+                            ? ` and ${scan.checked.length - 6} more`
+                            : "")
+                );
+            if (scan.uiSeparation === "passed")
+                console.log("UI separation passed.");
             for (const finding of result.findings)
                 console.log(`  ${finding.code} ${finding.message}`);
             if (result.status !== "passed") return 1;

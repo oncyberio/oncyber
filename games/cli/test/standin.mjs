@@ -167,6 +167,7 @@ export async function createStandin({
                 check.release !== release ||
                 check.renderer !== "webgpu" ||
                 check.gameplay !== "passed" ||
+                check.uiSeparation !== "passed" ||
                 check.gamepad !==
                     (entry.devices.includes("gamepad") ? "passed" : "unclaimed")
             )

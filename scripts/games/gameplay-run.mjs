@@ -8,10 +8,15 @@ import { isDeepStrictEqual } from "node:util";
 import { createContext, SourceTextModule, runInContext } from "node:vm";
 import { sourceFiles } from "./portability.mjs";
 
-const { entry, actions } = JSON.parse(readFileSync(0, "utf8"));
+const { entry, actions, reachable } = JSON.parse(readFileSync(0, "utf8"));
 const root = process.cwd();
 const test = join(root, "test/gameplay.mjs");
 const sources = new Set(sourceFiles(join(root, "src")));
+// The parent already checked and resolved these shared files. Never
+// enumerate other projects or let a test pull in arbitrary outside files.
+for (const name of reachable)
+    if (name.startsWith("../src/") && /\.(js|mjs|ts)$/.test(name))
+        sources.add(resolve(root, name));
 const code = new Map();
 
 function load(path, context) {
@@ -39,26 +44,6 @@ function dependency(specifier, parent) {
         base.replace(/\.js$/, ".ts"),
         ...["js", "mjs", "ts"].map((ext) => join(base, "index." + ext)),
     ].find((path) => sources.has(path));
-}
-
-// Parse the game's local imports without evaluating the renderer, UI or
-// any other presentation code. A detached copy of the starter test must
-// not pass once the actual game stops importing those rules.
-function sharedWithGame(tested) {
-    const seen = new Set();
-    const pending = [resolve(root, entry)];
-    const context = createContext();
-    for (const path of pending) {
-        if (seen.has(path) || !sources.has(path)) continue;
-        if (tested.has(path)) return true;
-        seen.add(path);
-        const module = load(path, context);
-        for (const specifier of module.dependencySpecifiers) {
-            const child = dependency(specifier, module);
-            if (child) pending.push(child);
-        }
-    }
-    return false;
 }
 
 async function create() {
@@ -108,7 +93,7 @@ function snapshot(state) {
 
 try {
     const live = await create();
-    if (!sharedWithGame(live.modules))
+    if (!reachable.some((file) => live.modules.has(resolve(root, file))))
         throw Error(
             `Import a real rule also imported by ${entry}. The test and game share no local module.`
         );

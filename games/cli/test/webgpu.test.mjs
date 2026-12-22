@@ -216,3 +216,30 @@ test("no automatic rewrite when options or startup are unsafe", async (t) => {
         assert.ok(!existsSync(join(project.dir, ".oncyber")));
     }
 });
+
+test("a nested host can use its parent's lazy WebGPU renderer and keep an explicit GL fallback", async (t) => {
+    const root = fixture(
+        t,
+        "export const graphics = () => import('./gpu.ts');"
+    );
+    root.write("package.json", "{}");
+    root.write(
+        "src/gpu.ts",
+        'export const attach = (canvas: HTMLCanvasElement) => canvas.getContext("webgpu");'
+    );
+    const dir = join(root.dir, "host");
+    mkdirSync(join(dir, "src"), { recursive: true });
+    root.write("host/src/game.js", old);
+    assert.deepEqual((await convertWebGL({ dir }, { write: false })).changed, [
+        "src/game.js",
+    ]);
+    root.write(
+        "host/src/renderer.js",
+        'export {graphics} from "../../src/game.js";'
+    );
+    assert.deepEqual(await convertWebGL({ dir }), {
+        changed: [],
+        blockers: [],
+    });
+    assert.equal(root.read("host/src/game.js"), old);
+});

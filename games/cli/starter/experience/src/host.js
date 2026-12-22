@@ -48,7 +48,7 @@ import manifest from "../game.json";
 import scenario from "../scenario.json";
 import createGame, { bridge } from "./game.js";
 // The interface's typeface, from the kit's shelf. The interface itself is
-// the game's: src/ui.js and src/ui.css, which src/game.js brings.
+// the game's. The live entry brings ui.js, ui.html and ui.css together.
 import "@oncyber/game-ui/type/cinzel.css";
 
 // One copy of each for every version of the game: a live draft carries

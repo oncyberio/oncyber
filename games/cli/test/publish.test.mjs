@@ -72,6 +72,7 @@ async function game(id, files = {}) {
             checkedAt: "2026-11-17T12:00:00.000Z",
             renderer: "webgpu",
             gameplay: "passed",
+            uiSeparation: "passed",
             gamepad: "passed",
             devices: {
                 profiles: { gamepad: { claimed: true, status: "passed" } },
@@ -525,6 +526,9 @@ test("a passing check stands for publishing until a file of the game changes", a
     for (const changed of [
         { gameplay: undefined },
         { gameplay: "failed" },
+        { uiSeparation: undefined, ui: { screens: [], starter: null } },
+        { uiSeparation: "failed" },
+        { uiSeparation: "skipped" },
         { gamepad: "unclaimed" },
         { gamepad: "failed" },
         { devices: undefined },
@@ -544,7 +548,7 @@ test("a passing check stands for publishing until a file of the game changes", a
                 project,
                 site: { rpc: () => assert.fail("contacted site") },
             }),
-            /gameplay|gamepad/
+            /gameplay|UI separation|gamepad/
         );
     }
     writeFileSync(
@@ -564,6 +568,21 @@ test("a passing check stands for publishing until a file of the game changes", a
             checkedAt,
         })
     );
+    assert.equal(await passedCheckStands(project), false);
+});
+
+test("a nested host cannot reuse a check after changes in the shared parent source", async () => {
+    const project = await game("nested/host");
+    const checked = join(project.reports, "check.json");
+    const report = JSON.parse(readFileSync(checked, "utf8"));
+    writeFileSync(
+        checked,
+        JSON.stringify({ ...report, checkedAt: new Date().toISOString() })
+    );
+    assert.equal(await passedCheckStands(project), true);
+    mkdirSync(join(project.dir, "../src"));
+    writeFileSync(join(project.dir, "../package.json"), "{}");
+    writeFileSync(join(project.dir, "../src/ride.ts"), "document.body");
     assert.equal(await passedCheckStands(project), false);
 });
 

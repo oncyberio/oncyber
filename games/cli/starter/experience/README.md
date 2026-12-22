@@ -12,13 +12,20 @@ npm install --save-dev playwright   # the check's browser (`npx playwright insta
 npx oncyber dev        # the place alone: add ?arrive or ?party=3 to the address
 npx oncyber look src/world.js createWorld   # one thing alone: six views and its numbers, in seconds
 npx oncyber check      # every check a published experience is held to; done is this exiting 0
-npx oncyber check --portability  # test a movement rule and JSON restore without a browser
+npx oncyber check --portability  # scan imports and replay a movement rule without a browser
 npx oncyber check --only party   # one stage again after a fix, in seconds
 npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the link
 npx oncyber live --once --note "what changed"   # live drafts into your open ?live page (a development or preview site)
 ```
 
+Keep the camera choice in `src/game.js`. The button calls the same action
+as a controller. Pass values to `ui.screen(next)` and other methods as
+statements. `src/ui.js` imports `./ui.html?raw` and `./ui.css?inline`
+so live drafts can replace both. Keep inline HTML out of JavaScript.
+
+Publishing requires `uiSeparation` and `gameplay` to pass. Keep
+`src/rules.js` free of UI and renderer imports.
 The starter's `test/gameplay.mjs` walks into the sculpture and checks
 that sliding along it still works after a JSON save. Update the test
 when you change the rules. If you claim gamepad support, the scenario
@@ -78,9 +85,11 @@ Standalone builds offer a **View** button. Switch back to watch your avatar.
 | `BRIEF.md`      | What the place is. Rewrite it first; the check reads it.             |
 | `game.json`     | The manifest: name, listing, devices, input, party, assets, credits. |
 | `src/world.js`  | The place: everything a visitor sees, one function for each thing.   |
-| `src/ui.css`    | The interface's look. It is the starter's: draw your place's own.    |
+| `src/ui.html`   | The title card, HUD, camera button and sign.                         |
+| `src/ui.css`    | The colours, type and motion that give your place its own look.      |
 | `src/ui.js`     | The interface: the title card and the sign on the roof.              |
 | `src/game.js`   | The lifecycle: arrival, walking, avatars, the sun, leaving.          |
+| `src/rules.js`  | Movement and collisions on the roof, tested without a browser.       |
 | `src/host.js`   | The browser host: the page bridge and every runtime helper.          |
 | `src/motion.js` | Fallback clips for hosts without the lobby's animations.             |
 | `src/sound.js`  | Every sound, synthesised.                                            |

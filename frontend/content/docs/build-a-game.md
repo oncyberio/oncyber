@@ -55,12 +55,23 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    starting with a letter. Keep rules in plain functions you can test without
    a browser (`src/round.js`, `src/match.js` or `src/logic/`). In the game
    entry use `update(seconds)`, declared actions, `context.graphics` and
-   host services. Keep browser calls in the host, UI, sound and renderer.
-   Keep `test/gameplay.mjs` in sync with a real rule the game imports.
-   Export a declared `action` and a default `step(state, input, seconds)`.
-   Run `npx oncyber check --portability` while editing. Publishing requires
-   this action to change state without a browser and the next step to
-   match after JSON restore. See `docs/games/contract.md`. Games claiming
+   host services. Wire the renderer, platform, world, sound and UI adapters
+   in the game entry. Keep these imports out of gameplay helpers.
+   **Separate the interface.** Put static HTML in `src/ui.html`, styles
+   in `src/ui.css` and controls in `src/ui.js`. Both starters import
+   `./ui.html?raw` and `./ui.css?inline` there. The host can also mount
+   the files at startup. Keep inline HTML out of JavaScript. Import
+   `createUi` directly in the game entry. Call methods as statements,
+   like `ui.view(firstPerson)`, and receive actions through callbacks.
+   Store the camera choice in game state so buttons and controllers
+   share one rule. See `docs/games/interface.md`.
+   **Test a rule.** In `test/gameplay.mjs` import a real rule used by
+   the game. Export a declared `action` and a default
+   `step(state, input, seconds)`. Run `npx oncyber check --portability`
+   while editing. Publishing requires both the source scan
+   (`uiSeparation`) and the rule replay (`gameplay`) to pass. The action
+   must change state without a browser and the next step must match
+   after JSON restore. See `docs/games/contract.md`. Games claiming
    gamepad support must play the scenario through the controller. Include
    a nonzero action and bind every scenario action in `runtime.input`.
    **Write WebGPU.** Keep the starter's `WebGPURenderer` from `three/webgpu`,
@@ -216,8 +227,8 @@ experience:
 So never build a splash or loading bar, sign-in, an avatar picker, walk
 or run clips for an avatar, a chat box, a microphone or mute button,
 sockets or matchmaking, or storage.
-You write what is inside the frame: the world (three.js, or any
-renderer), its rules, and an interface of its own.
+You write the world inside the frame, its WebGPU renderer, its rules and
+an interface of its own.
 
 The frame has no cookies, storage, popups or code built at runtime, and
 reaches only the network hosts `game.json` declares: ship everything you
@@ -230,10 +241,11 @@ and sound ship as they are, so keep them small (`docs/games/models.md`).
 -   **A new game** (rounds, a score, a winner): the steps above.
 -   **A new place** (a hangout, a gallery, a show, a toy): the same with
     `npx oncyber new <id> --experience`. Page: `docs/games/experience.md`.
--   **Bring an experience you already made** (a three.js scene, a Vite or
-    plain HTML project): don't rewrite it, move it into a starter and
-    keep what makes it theirs. Read `docs/games/bring.md` first: what to
-    ask the person once, and where each part of their project goes.
+-   **Bring an experience you already made.** Read `docs/games/bring.md`.
+    Keep its world and its look. Move direct browser calls into the
+    host or presentation modules, replace control reads with actions,
+    and test one shared rule. See `docs/games/contract.md` for migration
+    steps. Run a full check before publishing to refresh older reports.
 -   **Change a space you already have** (a gallery or world made in
     Oncyber's studio): not a game, no check, a push is live.
     `npx oncyber world spaces`, then `world pull` / `world push` for its
