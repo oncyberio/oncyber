@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { nodeEnv } from "@env";
 import Icon from "@features/landing-carousel/components/Icon";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
 import { ActionButton } from "../interface/gameControls";
@@ -80,19 +81,9 @@ function SpendingLimit({
                 </>
             )}
             <p aria-live="polite" className="remainder">
-                {after ? (
-                    <>
-                        <b>{priceLabel(cents)} now</b>. Press E again to spend
-                        another {priceLabel(cents)} per bottle, up to{" "}
-                        <strong>{priceLabel(after)}</strong> more. Revoke
-                        anytime in Account → Wallet.
-                    </>
-                ) : (
-                    <>
-                        <b>One purchase only.</b> You’ll be asked again the next
-                        time you buy here.
-                    </>
-                )}
+                <b>{priceLabel(cents)} now</b>, then up to{" "}
+                <strong>{priceLabel(after)}</strong> more without asking in Luna
+                Luna on this browser. Revoke anytime in Account → Wallet.
             </p>
         </section>
     );
@@ -167,9 +158,9 @@ function PaymentDetails({
                 )}
             </dl>
             <p>
-                The limit stays on this browser for Luna Luna. Each purchase
-                takes the displayed price from your wallet. Revoke in Account →
-                Wallet before clearing site data. Reject unlimited approvals.
+                A single purchase sends the displayed price once. Only an
+                explicit limit allows future purchases in Luna Luna on this
+                browser. Revoke in Account → Wallet before clearing site data.
             </p>
         </section>
     );
@@ -194,13 +185,12 @@ export function CheckoutPanel({
 }) {
     const { wallet, progress, funds } = view;
     const item = view.product && shop.products[view.product];
-    const [limit, setLimit] = useState(Math.max(10, item?.cents ?? 0));
+    const initialLimit = item ? spendingLimits(item.cents)[0] : undefined;
+    const [limit, setLimit] = useState(initialLimit);
     const [details, setDetails] = useState(false);
     const dialog = useRef<HTMLDialogElement>(null);
     const navigation = useRef<HTMLButtonElement>(null);
     const guest = !!signIn;
-    const loginAddress =
-        account && /^0x[a-f0-9]{40}$/i.test(account) ? account : undefined;
     const navigating = useRef(false);
     const toggleDetails = () => {
         navigating.current = true;
@@ -210,11 +200,11 @@ export function CheckoutPanel({
         const el = dialog.current;
         // Wallet sign-in may open its own portaled dialog. Keep those
         // controls reachable until this becomes a payment approval.
-        if (guest) el.show();
+        if (guest || view.providerOpen) el.show();
         else el.showModal();
         el.focus();
         return () => el.close();
-    }, [guest]);
+    }, [guest, view.providerOpen]);
     useEffect(() => {
         if (navigating.current) navigation.current?.focus();
     }, [details]);
@@ -222,14 +212,23 @@ export function CheckoutPanel({
     const revoke = !!funds?.remaining || funds?.unexpectedApproval;
     const covered = item && !blocked && funds?.remaining >= item.cents;
     const choosing = !guest && item && !blocked && !revoke;
-    const low = funds && funds.balance < (covered ? item?.cents : limit);
+    const granting = choosing && !!view.settingLimit;
+    const low =
+        funds && item && funds.balance < (granting ? limit : item.cents);
+    const needsFees = funds?.needsFees && (granting || covered);
     const price = item && priceLabel(item.cents);
 
     const walletRow = wallet && (
         <section className="wallet row">
             <Icon name="wallet" size={20} />
             <div>
-                <h3>{wallet.external ? "Your wallet" : "Browser wallet"}</h3>
+                <h3>
+                    {wallet.privy
+                        ? "Privy game wallet"
+                        : wallet.external
+                        ? "Your wallet"
+                        : "Browser wallet"}
+                </h3>
                 <small>{shortAddress(wallet.address)}</small>
             </div>
             <strong>{funds ? priceLabel(funds.balance) : "—"}</strong>
@@ -278,32 +277,37 @@ export function CheckoutPanel({
                     </ActionButton>
                 </>
             );
-        if (!wallet && (loginAddress || view.walletAction))
+        // Existing external grants can still be used and revoked. New
+        // purchases use a dedicated payer, never the login wallet.
+        if (!wallet && view.walletAction)
             return (
                 <ActionButton
                     $variant="white"
                     disabled={!!progress}
                     onClick={() => visit.connect(true)}
                 >
-                    {view.walletAction ||
-                        (progress
-                            ? "Checking wallet…"
-                            : "Use signed-in wallet")}
+                    {view.walletAction}
                 </ActionButton>
             );
-        if (!wallet && (choosing || !item))
+        if (
+            !wallet ||
+            (wallet.external && funds && !revoke && !blocked && item)
+        )
             return (
                 <>
+                    {nodeEnv.GAME_PRIVY && account && (
+                        <ActionButton
+                            $variant="white"
+                            disabled={!!progress}
+                            onClick={() => visit.useGameWallet(true)}
+                        >
+                            Use Privy game wallet
+                        </ActionButton>
+                    )}
                     <ActionButton
-                        $variant="white"
+                        $variant={nodeEnv.GAME_PRIVY ? undefined : "white"}
                         disabled={!!progress}
-                        onClick={() => visit.connect(true)}
-                    >
-                        Connect external wallet
-                    </ActionButton>
-                    <ActionButton
-                        disabled={!!progress}
-                        onClick={() => visit.connect(false)}
+                        onClick={() => visit.useGameWallet()}
                     >
                         Use browser test wallet
                     </ActionButton>
@@ -324,13 +328,13 @@ export function CheckoutPanel({
             wallet &&
             funds &&
             !blocked &&
-            (funds.balance === 0 || funds.needsFees)
+            (funds.balance === 0 || (funds.remaining && funds.needsFees))
         )
             return (
                 <>
                     <p>
                         {funds.balance === 0
-                            ? "Request test dollars for this wallet and gas for Luna Luna."
+                            ? "Request test dollars for this wallet."
                             : "Luna Luna needs test gas to process purchases."}
                     </p>
                     <ActionButton
@@ -355,15 +359,13 @@ export function CheckoutPanel({
                     Done
                 </ActionButton>
             );
-        if (low || funds?.needsFees)
+        if (low || needsFees)
             return (
                 <>
                     <p className="verify">
                         {low
                             ? "Request test dollars for your wallet" +
-                              (funds.needsFees
-                                  ? " and gas for Luna Luna."
-                                  : ".")
+                              (needsFees ? " and gas for Luna Luna." : ".")
                             : "Your funds stay in your wallet. The Luna Luna spender needs test gas."}
                     </p>
                     <ActionButton
@@ -377,18 +379,15 @@ export function CheckoutPanel({
             );
         return (
             <>
-                {choosing && wallet?.external && funds && (
-                    <p className="verify">
-                        Approve exactly{" "}
-                        <b>{(limit / 100).toFixed(2)} AlphaUSD</b> for{" "}
-                        <code>{shortAddress(wallet.spender)}</code>.
-                    </p>
-                )}
                 <ActionButton
                     $variant="white"
                     disabled={!!progress || (!!wallet && !funds)}
                     onClick={
-                        covered ? visit.resume : () => visit.approve(limit)
+                        covered
+                            ? visit.resume
+                            : granting
+                            ? () => visit.approve(limit)
+                            : visit.buyOnce
                     }
                 >
                     <svg
@@ -403,9 +402,9 @@ export function CheckoutPanel({
                         <rect x="3.5" y="8.5" width="13" height="10" rx="2.5" />
                         <path d="M6 8V5.7a4 4 0 0 1 8 0V8M10 12v3" />
                     </svg>
-                    {covered
-                        ? "Buy for " + price
-                        : `Allow ${priceLabel(limit)} and buy for ${price}`}
+                    {granting
+                        ? `Allow ${priceLabel(limit)} and buy for ${price}`
+                        : "Buy for " + price}
                 </ActionButton>
             </>
         );
@@ -417,10 +416,10 @@ export function CheckoutPanel({
             aria-label={item ? "Oncyber checkout" : "Manage wallet"}
             data-game-overlay="purchase"
             data-manage={!item || undefined}
-            data-guest={guest || undefined}
+            data-guest={guest || view.providerOpen || undefined}
             onKeyDown={(event) => {
                 event.stopPropagation();
-                if (guest && event.key === "Escape") {
+                if ((guest || view.providerOpen) && event.key === "Escape") {
                     if (details) toggleDetails();
                     else visit.close();
                 }
@@ -455,7 +454,7 @@ export function CheckoutPanel({
                     <button
                         type="button"
                         aria-label="Close"
-                        disabled={!!progress}
+                        disabled={!!view.submitting || (!item && !!progress)}
                         onClick={visit.close}
                     >
                         <Icon name="close" size={20} />
@@ -468,18 +467,28 @@ export function CheckoutPanel({
                 ) : !item ? (
                     <WalletOverview
                         account={account}
-                        loginAddress={loginAddress}
                         shop={shop}
                         view={view}
                         visit={visit}
                         title={title}
                     />
                 ) : (
-                    <div className="body" key="order">
-                        <div className="preview">
-                            <img src={cover} alt={item.name} />
-                        </div>
+                    <div
+                        className="body"
+                        key="order"
+                        data-grant={granting || undefined}
+                    >
+                        {!granting && (
+                            <div className="preview">
+                                <img src={cover} alt={item.name} />
+                            </div>
+                        )}
                         <section className="purchase">
+                            {granting && (
+                                <div className="preview">
+                                    <img src={cover} alt="" />
+                                </div>
+                            )}
                             <div>
                                 <h2>
                                     <bdi>{item.name}</bdi>
@@ -495,35 +504,50 @@ export function CheckoutPanel({
                                 <h3>Sign in to Oncyber</h3>
                                 {signIn}
                                 <p>
-                                    Next, choose a spending limit. Signing in
-                                    won’t buy anything.
+                                    You’ll review the purchase after signing in.
                                 </p>
                             </section>
                         )}
-                        {!wallet && loginAddress && !guest && (
-                            <section className="wallet row">
-                                <Icon name="wallet" size={20} />
-                                <div>
-                                    <h3>Signed-in wallet</h3>
-                                    <small>{shortAddress(loginAddress)}</small>
-                                </div>
-                            </section>
-                        )}
-                        {choosing && !wallet && !loginAddress && (
+                        {choosing && (!wallet || wallet.external) && (
                             <p>
-                                Keep test dollars in your wallet. Set a Luna
-                                Luna limit after connecting. Unused allowance
-                                stays available here on this browser.
+                                Choose a game wallet. Purchases won’t use your
+                                sign-in wallet.
                             </p>
                         )}
-                        {choosing && wallet && !view.funding && (
-                            <SpendingLimit
-                                cents={item.cents}
-                                limit={limit}
-                                select={setLimit}
-                                disabled={!!progress}
-                            />
-                        )}
+                        {choosing &&
+                            wallet &&
+                            !wallet.external &&
+                            !view.funding && (
+                                <section className="consent">
+                                    <label>
+                                        <input
+                                            type="checkbox"
+                                            checked={granting}
+                                            disabled={!!progress}
+                                            onChange={(event) => {
+                                                setLimit(initialLimit);
+                                                visit.setLimitMode(
+                                                    event.currentTarget.checked
+                                                );
+                                            }}
+                                        />
+                                        Don’t ask again for this game
+                                    </label>
+                                    {granting ? (
+                                        <SpendingLimit
+                                            cents={item.cents}
+                                            limit={limit}
+                                            select={setLimit}
+                                            disabled={!!progress}
+                                        />
+                                    ) : (
+                                        <p>
+                                            One purchase only. We’ll ask again
+                                            next time.
+                                        </p>
+                                    )}
+                                </section>
+                            )}
                         {!choosing && walletRow}
                         {revoke && (
                             <section className="allowance">
@@ -585,6 +609,17 @@ export function CheckoutPanel({
                             )}
                             {view.error && <p role="alert">{view.error}</p>}
                             {progress && <p role="status">{progress}</p>}
+                            {view.onramp &&
+                                !blocked &&
+                                !guest &&
+                                !view.waitingForFunds && (
+                                    <ActionButton
+                                        disabled={!!progress}
+                                        onClick={visit.addFunds}
+                                    >
+                                        Add funds with Privy · Sandbox
+                                    </ActionButton>
+                                )}
                             {actions()}
                         </>
                     )}

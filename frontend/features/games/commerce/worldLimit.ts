@@ -7,6 +7,7 @@ import type { Storefront } from "../../../../games/runtime/src/storefront";
 export type Limit = {
     owner: string;
     testKey?: string;
+    privy?: boolean;
     spenderKey: string;
     remaining: number;
     pending: boolean;
@@ -14,7 +15,7 @@ export type Limit = {
 type Envelope = {
     // Public payer only. The account menu can read this without opening the
     // encrypted signing material. Never use this field to authorize payments.
-    payer?: { address: string; external: boolean };
+    payer?: { address: string; external: boolean; privy?: boolean };
     revision: number;
     key: CryptoKey;
     iv: Uint8Array;
@@ -81,7 +82,11 @@ export async function worldPayer(scope: string, io = transact) {
     // Older checkout records have no public index. Read the original owner
     // without migrating the record or invalidating another tab's revision.
     const { value } = await worldLimit(scope, async () => record);
-    return { address: value.owner, external: !value.testKey };
+    return {
+        address: value.owner,
+        external: !value.testKey && !value.privy,
+        ...(value.privy && { privy: true }),
+    };
 }
 
 export async function worldLimit(scope: string, io = transact) {
@@ -126,7 +131,8 @@ export async function worldLimit(scope: string, io = transact) {
                         iv,
                         payer: {
                             address: limit.owner,
-                            external: !limit.testKey,
+                            external: !limit.testKey && !limit.privy,
+                            ...(limit.privy && { privy: true }),
                         },
                         revision: (stored?.revision ?? 0) + 1,
                     });

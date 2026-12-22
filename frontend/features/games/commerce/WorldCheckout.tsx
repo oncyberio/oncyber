@@ -175,7 +175,7 @@ export function WorldCheckout({
                 port.close();
             };
             // An opaque game can't prove which key was pressed. Require a
-            // recent gesture in the foreground and a capped world grant.
+            // recent foreground gesture, then host confirmation or an existing cap.
             if (
                 !isPurchaseMessage(event.data) ||
                 gamePauseHeld() ||
@@ -253,6 +253,10 @@ export function WorldCheckout({
             {receipt && !view.progress && (
                 <Receipt role="status" aria-live="polite">
                     {receipt}
+                    {view.funds?.remaining > 0 &&
+                        ` · ${priceLabel(
+                            view.funds.remaining
+                        )} left in Luna Luna`}
                 </Receipt>
             )}
         </>

@@ -391,3 +391,26 @@ test("receipt checks require both ordered transfers from the correct contract", 
         checkTransfers(c, contract, [mint, { ...transfer, address: wallet }])
     ).toBe(false);
 });
+
+test("game wallet identity verifies the account without requesting funding or a mint", async () => {
+    const ctx = { ...context(), funding: jest.fn() };
+    const input = { action: "game-wallet" as const, token };
+    expect(requestSchema.safeParse(input).success).toBe(true);
+    expect(requestSchema.safeParse({ ...input, wallet: parent }).success).toBe(
+        false
+    );
+    expect(await serve(ctx, input)).toEqual({
+        account,
+        needs: "ready",
+        wallet,
+    });
+    expect(ctx.verify).toHaveBeenCalledWith(token);
+    for (const callback of [
+        ctx.quote,
+        ctx.publish,
+        ctx.store.reserve,
+        ctx.authorize,
+        ctx.funding,
+    ])
+        expect(callback).not.toHaveBeenCalled();
+});

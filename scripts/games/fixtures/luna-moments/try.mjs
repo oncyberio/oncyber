@@ -72,6 +72,23 @@ const panels = await esbuild.build({
     ...shared,
     entryPoints: [fileURLToPath(new URL("./panels.tsx", import.meta.url))],
     metafile: true,
+    // WalletOverview can normally fetch an account preview. Keep the offline
+    // fixture independent of both the real account and its lazy RPC adapter.
+    define: { ...shared.define, "process.env": "{}" },
+    plugins: [
+        {
+            name: "offline-wallet",
+            setup(build) {
+                build.onResolve({ filter: /^\.\/accountWallet$/ }, () => ({
+                    path: "accountWallet",
+                    namespace: "simulation",
+                }));
+                build.onLoad({ filter: /.*/, namespace: "simulation" }, () => ({
+                    contents: "export const useAccountWallet = () => null;",
+                }));
+            },
+        },
+    ],
 });
 esbuild.stop();
 assert(
@@ -94,6 +111,8 @@ for (const file of [
     "fonts/SpaceMono/SpaceMono-Regular.woff2",
     "icons/generated-v2/reload.png",
     "game-media/lemonade.webp",
+    "brand/oncyber-original.svg",
+    "brand/oncyber-wordmark-white.png",
 ])
     files.set("/" + file, await readFile(join(repo, "frontend/public", file)));
 const fonts = `<style>
@@ -173,6 +192,8 @@ try {
                     ? "font/woff2"
                     : req.url.endsWith(".png")
                     ? "image/png"
+                    : req.url.endsWith(".svg")
+                    ? "image/svg+xml"
                     : "image/webp",
             });
             res.end(files.get(req.url));

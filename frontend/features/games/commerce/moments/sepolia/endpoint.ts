@@ -42,6 +42,11 @@ export default async function moments(
         return res.status(404).end();
     const parsed = requestSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).end();
+    if (
+        parsed.data.action === "game-wallet" &&
+        process.env.PRIVY_GAME_WALLET !== "moderato"
+    )
+        return res.status(404).end();
     try {
         // Do not allow the Privy token in the JSON body to become the Oncyber session.
         const account = await auth({

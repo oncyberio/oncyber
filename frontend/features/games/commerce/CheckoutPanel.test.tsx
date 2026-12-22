@@ -70,9 +70,10 @@ test("the price, selected limit and wallet approval stay distinct as the player 
                         product: "lemonade",
                         wallet: {
                             address: "0x" + "2".repeat(40),
-                            external: true,
+                            external: false,
                             spender: "0x" + "3".repeat(40),
                         },
+                        settingLimit: true,
                         funds: { balance: 1000, remaining: 0 },
                     }}
                 />
@@ -110,7 +111,7 @@ test("the price, selected limit and wallet approval stay distinct as the player 
                 slider.dispatchEvent(new Event("input", { bubbles: true }));
             });
         for (const [i, dollars] of [1, 5, 10, 20, 100].entries()) {
-            select(i + 4);
+            select(i + 3);
             expect(selected()).toBe("$" + dollars);
             expect(slider.getAttribute("aria-valuetext")).toBe(
                 "$" + dollars.toFixed(2)
@@ -126,10 +127,10 @@ test("the price, selected limit and wallet approval stay distinct as the player 
         }
         expect(approve).not.toHaveBeenCalled();
         select(0);
-        expect(selected()).toBe("2¢");
+        expect(selected()).toBe("10¢");
         expect(host.querySelector(".purchase .amount").textContent).toBe("2¢");
         expect(host.querySelector(".remainder").textContent).toContain(
-            "One purchase only"
+            "without asking"
         );
         const details = () =>
             host.querySelector<HTMLButtonElement>(".network button");
@@ -141,14 +142,12 @@ test("the price, selected limit and wallet approval stay distinct as the player 
         expect(confirm().textContent).toContain("Back to checkout");
         act(() => confirm().click());
         expect(document.activeElement).toBe(details());
-        expect(selected()).toBe("2¢");
-        expect(host.querySelector("footer").textContent).toContain(
-            "0.02 AlphaUSD"
-        );
-        expect(confirm().textContent).toBe("Allow 2¢ and buy for 2¢");
+        expect(selected()).toBe("10¢");
+        expect(host.querySelector("footer").textContent).toContain("Allow 10¢");
+        expect(confirm().textContent).toBe("Allow 10¢ and buy for 2¢");
         expect(approve).not.toHaveBeenCalled();
         act(() => confirm().click());
-        expect(approve).toHaveBeenCalledWith(2);
+        expect(approve).toHaveBeenCalledWith(10);
         act(() => host.querySelector("dialog").click());
         expect(dismiss).toHaveBeenCalledTimes(1);
 
@@ -166,7 +165,7 @@ test("the price, selected limit and wallet approval stay distinct as the player 
                         product: "lemonade",
                         wallet: {
                             address: "0x" + "2".repeat(40),
-                            external: true,
+                            external: false,
                             spender: fees,
                         },
                         funds: { balance: 1000, remaining: 0, needsFees: true },

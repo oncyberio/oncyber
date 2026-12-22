@@ -196,14 +196,12 @@ function Transactions({ scope, shop }: { scope?: string; shop: Storefront }) {
 export function WalletOverview({
     view,
     account,
-    loginAddress,
     shop,
     visit,
     title,
 }: {
     view: CheckoutView;
     account?: string | null;
-    loginAddress?: string;
     shop: Storefront;
     visit: Checkout;
     title: string;
@@ -213,11 +211,10 @@ export function WalletOverview({
     // preview is read-only and cannot authorize a payment or a revocation.
     const previewBalance = useAccountWallet(
         !wallet && !progress ? account || undefined : undefined,
-        loginAddress,
         false
     );
     const payer = wallet ?? previewBalance?.payer;
-    const address = payer?.address ?? loginAddress;
+    const address = payer?.address;
     const balance =
         funds?.balance ?? (!wallet ? previewBalance?.payer?.cents : undefined);
     const scope =
@@ -259,11 +256,11 @@ export function WalletOverview({
                     </span>
                     <div>
                         <strong>
-                            {payer?.external === false
-                                ? "Browser wallet"
-                                : loginAddress
-                                ? "Signed-in wallet"
-                                : "Your wallet"}
+                            {payer.privy
+                                ? "Privy game wallet"
+                                : payer.external
+                                ? "External wallet"
+                                : "Browser wallet"}
                         </strong>
                         <Copy
                             value={address}

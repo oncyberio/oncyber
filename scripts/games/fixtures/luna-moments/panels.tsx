@@ -64,6 +64,9 @@ async function sampleCheckout() {
                 remaining = cents;
                 return funds();
             },
+            buyOnce: async () => {
+                balance -= 2;
+            },
             charge: async () => {
                 balance -= 2;
                 remaining -= 2;
@@ -74,7 +77,7 @@ async function sampleCheckout() {
     );
     if (page === "/allowance") {
         visit.manage();
-        await visit.connect(true);
+        await visit.connect(false);
     } else {
         visit.request(
             {
@@ -88,7 +91,7 @@ async function sampleCheckout() {
             },
             2
         );
-        if (page !== "/wallet") await visit.connect(true);
+        if (page !== "/wallet") await visit.connect(false);
     }
     window.addEventListener("pagehide", () => visit.dispose(), { once: true });
 }

@@ -1,6 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 
 // No dependencies, no login or provider calls on an unconfigured deployment.
+export async function openGameWallet() {
+    return undefined;
+}
 export async function prepareHost() {
     return undefined;
 }

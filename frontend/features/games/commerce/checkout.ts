@@ -29,7 +29,11 @@ export interface Order {
 export interface CheckoutView {
     open: boolean;
     product?: string;
-    wallet?: Pick<WorldWallet, "address" | "external" | "spender">;
+    wallet?: Pick<WorldWallet, "address" | "external" | "spender" | "privy">;
+    settingLimit?: boolean;
+    onramp?: boolean;
+    submitting?: boolean;
+    providerOpen?: boolean;
     funds?: Funds;
     progress?: string;
     waitingForFunds?: boolean;
@@ -74,6 +78,7 @@ export function checkout(
     let order: Order | undefined;
     let deadline: ReturnType<typeof setTimeout>;
     let charging = false;
+    let approval: AbortController | undefined;
     let waiting: AbortController | undefined;
     let last = -Infinity;
 
@@ -83,11 +88,16 @@ export function checkout(
     function finish(result: Outcome) {
         clearTimeout(deadline);
         waiting?.abort();
-        order?.reply(result);
+        approval?.abort();
+        approval = undefined;
+        const completed = order;
         order = undefined;
+        completed?.reply(result);
         show({
             open: false,
             product: undefined,
+            settingLimit: false,
+            submitting: false,
             waitingForFunds: false,
             funding: undefined,
             progress: undefined,
@@ -106,6 +116,8 @@ export function checkout(
     }
     const emptyWallet = {
         wallet: undefined,
+        onramp: false,
+        providerOpen: false,
         funds: undefined,
         stopped: false,
         walletAction: undefined,
@@ -143,7 +155,8 @@ export function checkout(
         } finally {
             if (!signal.aborted) {
                 charging = false;
-                if (!order || before === order) show({ progress: undefined });
+                if (!order || before === order)
+                    show({ progress: undefined, providerOpen: false });
             }
         }
     }
@@ -204,25 +217,28 @@ export function checkout(
             }
         }
     }
-    async function pay() {
+    async function pay(once = false) {
         const current = order;
         if (!current || !wallet || !active() || lifetime.signal.aborted)
             return finish("cancelled");
         const { cents } = shop.products[current.product];
         if (
+            !view.funds ||
             view.funds.unexpectedApproval ||
-            view.funds.needsFees ||
-            view.funds.remaining < cents ||
-            view.funds.balance < cents
+            view.funds.balance < cents ||
+            (once
+                ? view.funds.remaining !== 0 || wallet.external
+                : view.funds.needsFees || view.funds.remaining < cents)
         )
             return show({ open: true });
-        show({ progress: "Paying…" });
+        show({ progress: "Paying…", submitting: true });
         clearTimeout(deadline);
         charging = true;
         current.paying?.();
         const payer = wallet;
         try {
-            await payer.charge(current.product, current.request);
+            if (once) await payer.buyOnce(current.product, current.request);
+            else await payer.charge(current.product, current.request);
         } catch (error) {
             if (payer !== wallet || lifetime.signal.aborted) {
                 charging = false;
@@ -236,8 +252,9 @@ export function checkout(
         if (payer !== wallet || lifetime.signal.aborted) return finish("paid");
         show({
             funds: {
+                ...view.funds,
                 balance: view.funds.balance - cents,
-                remaining: view.funds.remaining - cents,
+                remaining: once ? 0 : view.funds.remaining - cents,
             },
         });
         finish("paid");
@@ -262,7 +279,7 @@ export function checkout(
                 return next.reply("busy");
             last = now;
             order = next;
-            show({ product: next.product });
+            show({ product: next.product, settingLimit: false });
             // Retire the request before the SDK closes its own port.
             deadline = setTimeout(() => {
                 if (order !== next || charging) return;
@@ -278,10 +295,14 @@ export function checkout(
         cancel(request: string) {
             if (!order || order.request !== request || charging) return;
             const progress = view.progress;
+            if (!wallet && progress) {
+                lifetime.abort();
+                lifetime = new AbortController();
+                show({ providerOpen: false });
+            }
             finish("cancelled");
-            // A wallet prompt can still finish. Keep access to the resulting
-            // allowance, and prevent another order until that prompt settles.
-            if (progress) show({ progress });
+            // A cancelled grant must settle or be reviewed before any new order.
+            if (progress && wallet) show({ progress });
         },
         manage() {
             if (view.progress || order || !active()) return;
@@ -290,6 +311,7 @@ export function checkout(
                 void controller.connect(false, true);
         },
         close() {
+            if (order && !charging) return controller.cancel(order.request);
             if (!view.progress) {
                 if (
                     view.stopped &&
@@ -304,7 +326,30 @@ export function checkout(
             if (order && view.open && !wallet)
                 return controller.connect(false, true, false);
         },
-        connect(external: boolean, restore = false, payOnRestore = true) {
+        useGameWallet(privy = false) {
+            if (
+                view.progress ||
+                view.stopped ||
+                !view.open ||
+                !active() ||
+                view.funds?.remaining ||
+                view.funds?.unexpectedApproval
+            )
+                return;
+            if (wallet) {
+                if (!wallet.external || !view.funds) return;
+                wallet.dispose();
+                wallet = undefined;
+                show(emptyWallet);
+            }
+            return controller.connect(false, false, false, privy);
+        },
+        connect(
+            external: boolean,
+            restore = false,
+            payOnRestore = true,
+            privy = false
+        ) {
             if (wallet || !active()) return;
             const account = signedAccount?.();
             if (signedAccount && !account) return;
@@ -312,18 +357,26 @@ export function checkout(
             return run(
                 restore
                     ? "Checking Luna Luna allowance…"
+                    : privy
+                    ? "Opening Privy game wallet…"
                     : external
                     ? "Connecting wallet…"
                     : "Opening test wallet…",
                 async () => {
                     const { signal } = lifetime;
+                    if (privy) show({ providerOpen: true });
                     const connected = await connect(
                         shop,
                         external,
                         signal,
                         changed,
                         account
-                            ? { account, restore, login: signedWallet?.() }
+                            ? {
+                                  account,
+                                  restore,
+                                  login: signedWallet?.(),
+                                  privy,
+                              }
                             : undefined
                     );
                     if (signal.aborted || current !== order)
@@ -332,7 +385,13 @@ export function checkout(
                     wallet = connected;
                     const { address, spender } = wallet;
                     show({
-                        wallet: { address, external: wallet.external, spender },
+                        wallet: {
+                            address,
+                            external: wallet.external,
+                            spender,
+                            privy: wallet.privy,
+                        },
+                        onramp: !!wallet.addFunds,
                         walletAction: undefined,
                     });
                     const funds = await wallet.read();
@@ -343,6 +402,7 @@ export function checkout(
                     if (
                         current &&
                         order === current &&
+                        restore &&
                         payOnRestore &&
                         funds.remaining &&
                         !funds.unexpectedApproval
@@ -370,11 +430,13 @@ export function checkout(
                         wallet: {
                             address: payer.address,
                             external: payer.external,
+                            privy: payer.privy,
                             spender: payer.spender,
                         },
                     });
                     if (
                         !fees &&
+                        (view.settingLimit || funds.remaining > 0) &&
                         funds.needsFees &&
                         order === current &&
                         active()
@@ -387,6 +449,7 @@ export function checkout(
                                 wallet: {
                                     address: payer.address,
                                     external: payer.external,
+                                    privy: payer.privy,
                                     spender: payer.spender,
                                 },
                             });
@@ -407,29 +470,75 @@ export function checkout(
                             address: payer.address,
                             spender: payer.spender,
                             external: payer.external,
+                            privy: payer.privy,
                         },
                     });
             });
         },
-        // Signing in or funding never authorizes a transfer.
+        // Opening the limit picker is not consent. Never infer a grant from
+        // a connection, top-up, saved payer, or the price of a single item.
+        setLimitMode(enabled: boolean) {
+            if (
+                !order ||
+                !view.open ||
+                view.progress ||
+                !wallet ||
+                wallet.external ||
+                view.stopped ||
+                view.funds?.remaining ||
+                view.funds?.unexpectedApproval
+            )
+                return;
+            show({ settingLimit: enabled });
+        },
+        buyOnce() {
+            if (
+                !order ||
+                !view.open ||
+                view.settingLimit ||
+                view.stopped ||
+                view.funding ||
+                !active() ||
+                !wallet ||
+                wallet.external ||
+                !view.funds ||
+                view.funds.remaining ||
+                view.funds.unexpectedApproval ||
+                view.funds.balance < shop.products[order.product].cents
+            )
+                return;
+            return run("Paying…", () => pay(true));
+        },
+        addFunds() {
+            const payer = wallet;
+            if (!payer?.addFunds || !view.open || !active() || view.stopped)
+                return;
+            return run("Adding funds…", async () => {
+                show({ providerOpen: true });
+                try {
+                    await payer.addFunds();
+                } finally {
+                    if (wallet === payer) show({ providerOpen: false });
+                }
+                if (wallet !== payer || lifetime.signal.aborted) return;
+                const funds = await waitForFunds(payer);
+                if (wallet === payer) show({ funds });
+            });
+        },
         async approve(cents: number) {
             if (
                 !order ||
+                !view.open ||
+                !view.settingLimit ||
+                wallet?.external ||
                 view.progress ||
                 view.stopped ||
                 view.funding ||
                 !active() ||
-                !Number.isSafeInteger(cents) ||
                 !spendingLimits(shop.products[order.product].cents).includes(
                     cents
-                )
-            )
-                return;
-            const current = order;
-            if (
+                ) ||
                 lifetime.signal.aborted ||
-                order !== current ||
-                !active() ||
                 !wallet ||
                 !view.funds ||
                 view.funds.needsFees ||
@@ -438,23 +547,54 @@ export function checkout(
                 view.funds.balance < cents
             )
                 return;
-            return run(
-                wallet.external
-                    ? "Confirm the limit in your wallet…"
-                    : "Setting allowance…",
-                async () => {
-                    const payer = wallet;
-                    const funds = await payer.allow(cents);
+            const current = order;
+            return run("Setting allowance…", async () => {
+                const payer = wallet;
+                const grant = new AbortController();
+                approval = grant;
+                try {
+                    const funds = await payer.allow(cents, grant.signal);
                     if (payer !== wallet || lifetime.signal.aborted) return;
+                    if (
+                        current !== order ||
+                        grant.signal.aborted ||
+                        !active() ||
+                        funds.unexpectedApproval ||
+                        funds.remaining !== cents ||
+                        funds.needsFees ||
+                        funds.balance < shop.products[current.product].cents
+                    ) {
+                        grant.abort();
+                        show({
+                            funds: {
+                                ...funds,
+                                remaining: 0,
+                                unexpectedApproval: true,
+                            },
+                        });
+                        if (current === order && !active()) finish("cancelled");
+                        return;
+                    }
                     show({ funds });
-                    if (current !== order) return;
                     await pay();
+                } catch (error) {
+                    grant.abort();
+                    throw error;
+                } finally {
+                    if (approval === grant) approval = undefined;
                 }
-            );
+            });
         },
         resume() {
             const current = order;
-            if (!current || !wallet || view.stopped) return;
+            if (
+                !current ||
+                !wallet ||
+                view.stopped ||
+                !view.funds?.remaining ||
+                view.settingLimit
+            )
+                return;
             return run("Checking allowance…", async () => {
                 const funds = await wallet.read();
                 if (order !== current) return;
@@ -474,8 +614,10 @@ export function checkout(
         },
         dispose() {
             lifetime.abort();
+            // An old document must never deliver to a replacement session,
+            // even if its already-broadcast payment confirms later.
+            finish("cancelled");
             wallet?.dispose();
-            if (!charging) finish("cancelled");
         },
     };
     return controller;

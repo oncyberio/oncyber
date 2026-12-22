@@ -32,7 +32,6 @@ test("the signed-in wallet can see local receipts before switching networks, wit
                 <WalletOverview
                     view={view}
                     account={account}
-                    loginAddress={address}
                     shop={shop}
                     title="Luna Luna 1987"
                     visit={visit}

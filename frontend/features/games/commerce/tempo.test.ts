@@ -146,7 +146,7 @@ test("a lost faucet reply recovers from balances, with separate owner and fee cr
     wallet.dispose();
 });
 
-test("an external owner approves only the selected cap, restores without prompts and blocks an ambiguous payment", async () => {
+test("a legacy external cap can only be spent or revoked and blocks an ambiguous payment", async () => {
     const chainId = utils.hexValue(42431);
     const shop = {
         recipient,
@@ -213,29 +213,18 @@ test("an external owner approves only the selected cap, restores without prompts
             account: owner,
             restore,
         });
-    const first = await connect(true);
-    expect(first.address).toBe(owner);
-    expect(first.spender).toBeUndefined();
+    expect(await connect(true)).toBeUndefined();
+    expect(walletCalls).toHaveLength(0);
     expect(saved).toBeUndefined();
-    expect(await first.read()).toMatchObject({
-        balance: 100,
-        remaining: 0,
-        needsFees: true,
-    });
-    first.dispose();
     const wallet = await connect();
     expect(walletCalls).not.toContain("eth_requestAccounts");
     expect(saved.testKey).toBeUndefined();
-    await wallet.allow(10);
-    expect(approvals).toEqual([
-        expect.objectContaining({
-            from: owner.toLowerCase(),
-            chainId,
-            to: token,
-            value: "0x0",
-            data: calls.encodeFunctionData("approve", [wallet.spender, 100000]),
-        }),
-    ]);
+    await expect(wallet.buyOnce("lemonade", "direct")).rejects.toThrow();
+    await expect(wallet.allow(10)).rejects.toThrow();
+    expect(approvals).toHaveLength(0);
+    // Simulate a legacy, already-approved grant persisted by an older build.
+    saved.remaining = 10;
+    allowed = BigNumber.from(100000);
     wallet.dispose();
     walletCalls.length = 0;
     active = recipient;
@@ -245,11 +234,7 @@ test("an external owner approves only the selected cap, restores without prompts
     expect(returning.spender).toBe(wallet.spender);
     expect((await returning.read()).remaining).toBe(10);
     const key = history.activityKey(owner, owner, shop);
-    expect(recorded).toHaveBeenCalledWith(
-        key,
-        expect.objectContaining({ cents: 10, product: undefined }),
-        undefined
-    );
+    expect(recorded).not.toHaveBeenCalled();
     const paymentHash = utils.id("payment");
     send.mockResolvedValueOnce({
         hash: paymentHash,
@@ -285,13 +270,14 @@ test("an external owner approves only the selected cap, restores without prompts
         "Review"
     );
     expect(send).toHaveBeenCalledTimes(2);
-    expect(recorded).toHaveBeenCalledTimes(2);
+    expect(recorded).toHaveBeenCalledTimes(1);
     expect(
         walletCalls.every((method) =>
             ["eth_accounts", "eth_chainId"].includes(method)
         )
     ).toBe(true);
     await interrupted.allow(0);
+    expect(approvals).toHaveLength(1);
     expect(recorded).toHaveBeenLastCalledWith(
         key,
         expect.objectContaining({ cents: 0, product: undefined }),
@@ -385,9 +371,14 @@ test("the header only reads the chosen test payer and distinguishes an RPC failu
         .spyOn(rpc, "call")
         .mockResolvedValue(utils.hexZeroPad("0x00", 32));
     (worldPayer as jest.Mock).mockResolvedValue(null);
-    expect(await readWalletPreview("google", undefined, shop)).toBeNull();
+    expect(await readWalletPreview("google", shop)).toBeNull();
+    expect(await readWalletPreview(owner, shop)).toBeNull();
     expect(send).not.toHaveBeenCalled();
-    expect(await readWalletPreview(owner, owner, shop)).toEqual({
+    (worldPayer as jest.Mock).mockResolvedValue({
+        address: owner,
+        external: true,
+    });
+    expect(await readWalletPreview(owner, shop)).toEqual({
         address: owner,
         cents: 0,
         external: true,
@@ -397,7 +388,7 @@ test("the header only reads the chosen test payer and distinguishes an RPC failu
         external: false,
     });
     call.mockResolvedValue(utils.hexZeroPad(utils.hexValue(129999), 32));
-    expect(await readWalletPreview(owner, owner, shop)).toEqual({
+    expect(await readWalletPreview(owner, shop)).toEqual({
         address: recipient,
         cents: 12,
         external: false,
@@ -406,7 +397,7 @@ test("the header only reads the chosen test payer and distinguishes an RPC failu
         recipient.slice(2).toLowerCase()
     );
     call.mockRejectedValue(Error("offline"));
-    expect((await readWalletPreview(owner, owner, shop)).cents).toBeNull();
+    expect((await readWalletPreview(owner, shop)).cents).toBeNull();
     expect(send.mock.calls.every(([method]) => method === "eth_chainId")).toBe(
         true
     );
@@ -446,9 +437,8 @@ test("a wallet login uses its provider and switches only on a deliberate action,
             restore,
             login,
         });
-    await expect(start(true)).rejects.toMatchObject({
-        label: "Switch to Tempo testnet",
-    });
+    await expect(start(true)).resolves.toBeUndefined();
+    expect(calls).toHaveLength(0);
     expect(calls).not.toContain("wallet_switchEthereumChain");
     expect(save).not.toHaveBeenCalled();
     active = recipient;
@@ -704,3 +694,102 @@ test.each(["45", undefined])(
         });
     }
 );
+
+test("a direct purchase signs one exact transfer with the browser payer, never an approval", async () => {
+    const rpc = providers.StaticJsonRpcProvider.prototype;
+    const calls = new utils.Interface([
+        "function balanceOf(address) view returns (uint256)",
+        "function allowance(address,address) view returns (uint256)",
+        "function transferWithMemo(address,uint256,bytes32)",
+    ]);
+    jest.spyOn(rpc, "send").mockResolvedValue(utils.hexValue(42431));
+    jest.spyOn(rpc, "call").mockImplementation(async (tx) => {
+        const { name, args } = calls.parseTransaction({
+            data: String(tx.data),
+        });
+        return calls.encodeFunctionResult(name, [
+            name === "balanceOf" && args[0] === wallet.address ? 1000000 : 0,
+        ]);
+    });
+    jest.spyOn(rpc, "getGasPrice").mockResolvedValue(BigNumber.from(1));
+    jest.spyOn(rpc, "estimateGas").mockResolvedValue(BigNumber.from(80000));
+    jest.spyOn(rpc, "getTransactionCount").mockResolvedValue(0);
+    const wallet = await openWorldWallet(
+        { recipient, products: { lemonade: { name: "Lemonade", cents: 2 } } },
+        false,
+        new AbortController().signal,
+        jest.fn()
+    );
+    const broadcast = jest
+        .spyOn(rpc, "sendTransaction")
+        .mockImplementation(async (raw) => {
+            const tx = utils.parseTransaction(await raw);
+            expect(tx.from).toBe(wallet.address);
+            expect(tx.to.toLowerCase()).toBe(token);
+            expect(tx.chainId).toBe(42431);
+            expect(tx.value.isZero()).toBe(true);
+            expect(tx.data).toBe(
+                calls.encodeFunctionData("transferWithMemo", [
+                    recipient,
+                    20000,
+                    utils.id("one"),
+                ])
+            );
+            return { hash: tx.hash } as providers.TransactionResponse;
+        });
+    jest.spyOn(rpc, "waitForTransaction").mockResolvedValue({
+        status: 1,
+        to: token,
+        from: wallet.address,
+        logs: [
+            {
+                address: token,
+                ...events.encodeEventLog(events.getEvent("Transfer"), [
+                    wallet.address,
+                    recipient,
+                    20000,
+                ]),
+            },
+        ],
+    } as providers.TransactionReceipt);
+    expect((await wallet.read()).needsFees).toBe(true);
+    await wallet.buyOnce("lemonade", "one");
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect((await wallet.read()).remaining).toBe(0);
+    await expect(wallet.charge("lemonade", "another")).rejects.toThrow();
+    wallet.dispose();
+});
+
+test("closing checkout while an allowance is being estimated cannot broadcast it", async () => {
+    const rpc = providers.StaticJsonRpcProvider.prototype;
+    jest.spyOn(rpc, "send").mockResolvedValue(utils.hexValue(42431));
+    jest.spyOn(rpc, "call").mockImplementation(async (tx) =>
+        utils.defaultAbiCoder.encode(
+            ["uint256"],
+            [String(tx.data).startsWith("0x70a08231") ? 1000000 : 0]
+        )
+    );
+    jest.spyOn(rpc, "getGasPrice").mockResolvedValue(BigNumber.from(1));
+    jest.spyOn(rpc, "getTransactionCount").mockResolvedValue(0);
+    const grant = new AbortController();
+    const estimate = jest
+        .spyOn(rpc, "estimateGas")
+        .mockImplementation(async () => {
+            grant.abort();
+            return BigNumber.from(80000);
+        });
+    const broadcast = jest
+        .spyOn(rpc, "sendTransaction")
+        .mockRejectedValue(Error("unexpected"));
+    const wallet = await openWorldWallet(
+        { recipient, products: { lemonade: { name: "Lemonade", cents: 2 } } },
+        false,
+        new AbortController().signal,
+        jest.fn()
+    );
+    await expect(wallet.allow(10, grant.signal)).rejects.toThrow();
+    expect(estimate).toHaveBeenCalledTimes(1);
+    expect(broadcast).not.toHaveBeenCalled();
+    await expect(wallet.charge("lemonade", "late")).rejects.toThrow();
+    wallet.dispose();
+});

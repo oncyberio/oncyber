@@ -5,7 +5,6 @@ import { randomUUID } from "crypto";
 import { manageAtCounter } from "./accountWallet";
 import { WorldCheckout } from "./WorldCheckout";
 import { openWorldWallet } from "./tempo";
-import { WalletStep } from "./checkout";
 import { gamePauseHeld } from "../contract/gamePause";
 import stand from "./lemonade.json";
 
@@ -146,7 +145,13 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         mount("one");
         expect(text()).not.toContain("Continue with Google");
         expect(openWorldWallet).not.toHaveBeenCalled();
-        await act(async () => button("Connect external wallet").click());
+        await act(async () => button("Use browser test wallet").click());
+        expect(text()).not.toContain("Spending limit");
+        const checkbox = container.querySelector<HTMLInputElement>(
+            "input[type=checkbox]"
+        );
+        expect(checkbox.checked).toBe(false);
+        act(() => checkbox.click());
         expect(text()).toContain("Spending limit");
         expect(wallet.fund).not.toHaveBeenCalled();
         await act(async () => button("Fund my wallet").click());
@@ -156,7 +161,7 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
             button("Allow 10¢ and buy for 2¢").click();
         });
         expect(wallet.fund).toHaveBeenCalledTimes(1);
-        expect(wallet.allow).toHaveBeenCalledWith(10);
+        expect(wallet.allow).toHaveBeenCalledWith(10, expect.any(AbortSignal));
         expect(wallet.charge).toHaveBeenCalledWith("lemonade", first.request);
         expect(first.replies().every((r) => r.pending === true)).toBe(true);
         expect(text()).not.toContain("You spent");
@@ -168,7 +173,7 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         expect(gamePauseHeld()).toBe(false);
         expect(busy).toHaveBeenLastCalledWith(false);
         expect(text()).toContain("You spent 2¢");
-        expect(text()).not.toContain("left");
+        expect(text()).toContain("8¢ left");
         expect(text()).not.toContain("Manage");
         expect(document.activeElement).toBe(frame.current);
         now.mockReturnValue(24000);
@@ -188,7 +193,7 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
             order: direct.request,
         });
         expect(busy).toHaveBeenLastCalledWith(false);
-        expect(text()).not.toContain("left");
+        expect(text()).toContain("6¢ left");
         expect(text()).not.toContain("Manage");
         expect(manageAtCounter("someone-else")).toBe(false);
         await act(async () => {
@@ -230,7 +235,7 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
     }
 });
 
-test("E opens guest sign-in, then recognizes the logged-in wallet without offering a second one", async () => {
+test("a signed-in address does not become the game payer or need a network switch", async () => {
     const id = "0x" + "a".repeat(40);
     const frame = { current: document.createElement("iframe") };
     const host = document.createElement("div");
@@ -253,9 +258,10 @@ test("E opens guest sign-in, then recognizes the logged-in wallet without offeri
         allow = jest.fn(),
         charge = jest.fn();
     const wallet = {
-        address: id,
-        external: true,
-        read: async () => ({ remaining: 0, balance: 0, needsFees: true }),
+        address: "0x" + "b".repeat(40),
+        external: false,
+        read: async () => ({ remaining: 0, balance: 2, needsFees: true }),
+        buyOnce: jest.fn(),
         fund,
         allow,
         charge,
@@ -263,9 +269,7 @@ test("E opens guest sign-in, then recognizes the logged-in wallet without offeri
     };
     (openWorldWallet as jest.Mock)
         .mockReset()
-        .mockRejectedValueOnce(
-            new WalletStep("Switch to Tempo testnet", "Use Tempo")
-        )
+        .mockResolvedValueOnce(undefined)
         .mockResolvedValueOnce(wallet);
     const mount = async (account?: string) =>
         act(async () =>
@@ -302,14 +306,17 @@ test("E opens guest sign-in, then recognizes the logged-in wallet without offeri
         });
         expect(host.textContent).toContain("Continue with Google");
         await mount(id);
-        expect(host.textContent).toContain("0xaaaa…aaaa");
-        expect(host.textContent).not.toContain("Connect external wallet");
-        expect(host.textContent).not.toContain("Use browser test wallet");
-        const switcher = Array.from(host.querySelectorAll("button")).find(
-            (b) => b.textContent === "Switch to Tempo testnet"
-        );
-        await act(async () => switcher.click());
-        expect(host.textContent).toContain("Fund my wallet");
+        const action = (text: string) =>
+            Array.from(host.querySelectorAll("button")).find(
+                (b) => b.textContent === text
+            )!;
+        expect(host.textContent).not.toContain("Switch to Tempo");
+        await act(async () => action("Use browser test wallet").click());
+        expect(host.textContent).not.toContain("Spending limit");
+        expect(host.textContent).toContain("Don’t ask again for this game");
+        await act(async () => action("Buy for 2¢").click());
+        expect(wallet.buyOnce).toHaveBeenCalledTimes(1);
+        expect(host.textContent).toContain("You spent 2¢");
         expect(fund).not.toHaveBeenCalled();
         expect(allow).not.toHaveBeenCalled();
         expect(charge).not.toHaveBeenCalled();

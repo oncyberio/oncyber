@@ -477,11 +477,7 @@ describe("commerce account controls", () => {
         await settle();
         open();
         await settle();
-        expect(mockRead).toHaveBeenCalledWith(
-            "google-id",
-            undefined,
-            expect.any(Object)
-        );
+        expect(mockRead).toHaveBeenCalledWith("google-id", expect.any(Object));
         expect(trigger().textContent).toContain("@a_real_name");
         expect(document.body.textContent).toContain("Set up wallet");
         expect(document.body.textContent).not.toContain("google-id");

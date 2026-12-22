@@ -161,6 +161,24 @@ export async function post<T>(body: unknown, signal: AbortSignal): Promise<T> {
     return response.json();
 }
 export async function prepareHost(account: string, signal: AbortSignal) {
+    const capability = await verifiedApp(account, signal);
+    if (capability)
+        return (host: Host) => attachWallet(host, capability, signal);
+}
+
+export async function openGameWallet(
+    account: string,
+    restore: boolean,
+    signal: AbortSignal,
+    changed: () => void
+) {
+    const capability = await verifiedApp(account, signal);
+    if (!capability || signal.aborted) return;
+    const { connectGameWallet } = await import("./sepolia/GameWallet");
+    return connectGameWallet(capability, restore, signal, changed);
+}
+
+async function verifiedApp(account: string, signal: AbortSignal) {
     const preflight = new AbortController();
     const abort = () => preflight.abort();
     if (signal.aborted) return;
@@ -187,5 +205,5 @@ export async function prepareHost(account: string, signal: AbortSignal) {
         !["google", "wallet"].includes(capability.method)
     )
         return;
-    return (host: Host) => attachWallet(host, capability, signal);
+    return capability;
 }

@@ -3,7 +3,12 @@ import { nodeEnv } from "@env";
 import { isTrustedContentHostWindow } from "@features/content-host/security";
 import stand from "./lemonade.json";
 
-type Payer = { address: string; external: boolean; cents: number | null };
+type Payer = {
+    address: string;
+    external: boolean;
+    privy?: boolean;
+    cents: number | null;
+};
 type Preview = { key: string; payer?: Payer | null; failed?: boolean };
 const signal = "oc.tempo.balance";
 
@@ -32,17 +37,13 @@ export function balanceChanged() {
     } catch {}
 }
 
-export function useAccountWallet(
-    account: string | undefined,
-    primary: string | undefined,
-    open: boolean
-) {
+export function useAccountWallet(account: string | undefined, open: boolean) {
     const [state, setState] = useState<Preview>();
     const [revision, refresh] = useState(0);
     const [checking, setChecking] = useState(false);
     const enabled =
         !!account && nodeEnv.GAME_COMMERCE && isTrustedContentHostWindow();
-    const key = JSON.stringify([account, primary]);
+    const key = account;
     useEffect(() => {
         if (!enabled) return;
         const invalidate = () => refresh((n) => n + 1);
@@ -65,9 +66,7 @@ export function useAccountWallet(
         setChecking(true);
         // Lazy loads only for signed-in visitors to the commerce preview.
         void import("./tempo")
-            .then((api) =>
-                api.readWalletPreview(account, primary, stand.commerce)
-            )
+            .then((api) => api.readWalletPreview(account, stand.commerce))
             .then((payer) => {
                 if (live) setState({ key, payer });
             })

@@ -8,6 +8,8 @@ const variables = [
     "VERCEL_ENV",
     "VERCEL_GIT_COMMIT_REF",
     "MOMENTS_NETWORK",
+    "PRIVY_GAME_WALLET",
+    "PRIVY_GAME_ONRAMP",
     "LUNA_SHARED_BUILD",
     "VERCEL",
     "VERCEL_GIT_REPO_OWNER",
@@ -255,7 +257,12 @@ test.each([
             VERCEL_GIT_REPO_OWNER: owner,
             VERCEL_GIT_REPO_SLUG: "oncyber",
             MOMENTS_NETWORK: "sepolia",
+            PRIVY_GAME_WALLET: "moderato",
+            PRIVY_GAME_ONRAMP: "moderato-alphausd-sandbox",
         });
+        expect(config.env.NEXT_PUBLIC_GAME_PRIVY).toBe(
+            enabled ? "moderato-sandbox" : ""
+        );
         expect(config.env.NEXT_PUBLIC_GAME_POSTCARD).toBe("");
         expect(config.env.NEXT_PUBLIC_MOMENT_TRIAL).toBe(
             enabled ? "sepolia" : ""
@@ -310,4 +317,30 @@ describe("which arena a preview plays on", () => {
             })
         ).toBe("https://example.test");
     });
+});
+
+test("the Privy game wallet and sandbox funding require separate preview flags", () => {
+    const preview = {
+        LUNA_SHARED_BUILD: "1",
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "dev-commerce",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+        MOMENTS_NETWORK: "sepolia",
+    };
+    expect(loadConfig(preview).env.NEXT_PUBLIC_GAME_PRIVY).toBe("");
+    expect(
+        loadConfig({
+            ...preview,
+            PRIVY_GAME_ONRAMP: "moderato-alphausd-sandbox",
+        }).env.NEXT_PUBLIC_GAME_PRIVY
+    ).toBe("");
+    expect(
+        loadConfig({
+            ...preview,
+            PRIVY_GAME_WALLET: "moderato",
+            PRIVY_GAME_ONRAMP: "production",
+        }).env.NEXT_PUBLIC_GAME_PRIVY
+    ).toBe("moderato");
 });

@@ -121,6 +121,11 @@ export const nodeEnv = {
     GAMES_PREVIEW: process.env.GAMES_PREVIEW,
     MOMENT_TRIAL: process.env.NEXT_PUBLIC_MOMENT_TRIAL === "sepolia",
     GAME_POSTCARD: process.env.NEXT_PUBLIC_GAME_POSTCARD === "1",
+    GAME_PRIVY:
+        process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato" ||
+        process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato-sandbox",
+    GAME_PRIVY_SANDBOX:
+        process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato-sandbox",
     GAME_COMMERCE: process.env.NEXT_PUBLIC_GAME_COMMERCE === "moderato",
     // "1" says each load stage in the browser console as it happens; on by
     // itself on a Vercel preview (next.config.js). Read in

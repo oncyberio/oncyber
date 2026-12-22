@@ -11,6 +11,7 @@ const session = { token: z.string().min(16).max(8192) };
 export const requestSchema = z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("available") }),
     z.strictObject({ action: z.literal("verify"), ...session }),
+    z.strictObject({ action: z.literal("game-wallet"), ...session }),
     z.strictObject({
         action: z.literal("starter"),
         ...session,
@@ -93,6 +94,13 @@ export async function serve(
     body: Exclude<Request, { action?: "available" }>
 ) {
     const { subject, delivery } = await ctx.verify(body.token);
+    // Identity-only checkout. Never quote, fund or mint a postcard here.
+    if (body.action === "game-wallet")
+        return {
+            account: ctx.account,
+            needs: delivery.needs,
+            wallet: delivery.needs === "ready" ? delivery.wallet : undefined,
+        };
     if (body.action === "verify") {
         if (delivery.needs !== "ready" || !ctx.funding) return delivery;
         const starter = await ctx.funding({

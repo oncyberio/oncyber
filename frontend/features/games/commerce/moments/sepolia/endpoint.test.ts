@@ -110,3 +110,18 @@ test("capability has only public fields, and disappears when the issuer is unava
     mockReady.mockRejectedValueOnce(new Error("mock failure"));
     expect((await check()).status).toHaveBeenCalledWith(403);
 });
+
+test("game wallet requests fail closed without the dedicated preview flag", async () => {
+    const saved = process.env.PRIVY_GAME_WALLET;
+    try {
+        delete process.env.PRIVY_GAME_WALLET;
+        const res = await check({
+            body: { action: "game-wallet", token: "x".repeat(18) },
+        });
+        expect(res.status).toHaveBeenCalledWith(404);
+        expect(auth).not.toHaveBeenCalled();
+    } finally {
+        if (saved === undefined) delete process.env.PRIVY_GAME_WALLET;
+        else process.env.PRIVY_GAME_WALLET = saved;
+    }
+});

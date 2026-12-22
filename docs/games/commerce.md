@@ -14,38 +14,59 @@ their original bottle behavior.
 
 1. Guests see the item, price and Google or Ethereum sign-in in the
    sidebar. Signing in preserves the waiting order. It costs nothing.
-2. **Connect external wallet** and select Tempo Moderato, or choose
-   **Use browser test wallet**. If needed, **Fund my wallet** requests
-   test dollars for that wallet and test gas for the separate spending
-   address. **Fund test gas** only funds that address. Check the balance
-   before retrying a failed request. If the automatic faucet fails, the
-   panel shows which address needs funds and links to Tempo's faucet.
-   Funding alone never grants a limit.
-3. Tap, drag or use arrow keys to choose the Luna Luna limit. It defaults
-   to 10¢ and offers one bottle, 10¢, 25¢, 50¢, $1, $5, $10, $20 and $100
-   in test dollars. **Allow 10¢ and buy for 2¢** sets the
-   cap and buys the first drink. Pick **2¢** for just one. Check the
-   spender and amount in **Payment details** and approve in the wallet.
-   Unused dollars stay in the wallet and remain spendable elsewhere.
-4. After a verified transfer the avatar opens the bottle and Oncyber
-   shows **You spent 2¢**. Each subsequent E press purchases directly
-   while the balance and allowance cover the price. **Account → Wallet** shows
-   the remaining amount and lets you revoke it. Revoke before clearing
-   site data. The park keeps running while the sidebar owns input.
+2. Choose **Use browser test wallet** or, on a configured preview,
+   **Use Privy game wallet**. This is a separate payer. Signing in to
+   Oncyber never creates one. **Fund my wallet** requests test dollars
+   from the faucet. Check the balance before retrying if a request times
+   out. A top-up cannot buy an item or set a limit.
+3. For one bottle, leave **Don’t ask again for this game** unchecked.
+   **Buy for 2¢** confirms one payment. The next bottle asks again.
+4. To opt in to automatic purchases, check the box. Choose a total limit
+   from 10¢, 25¢, 50¢, $1, $5, $10, $20 or $100 in test dollars. The
+   separate spending address may need **Fund test gas** first. Review
+   the amount, then press **Allow 10¢ and buy for 2¢** to buy one bottle
+   and leave 8¢ for Luna Luna. Closing the panel before confirmation
+   cancels the order. Moving the slider never approves it.
+5. After a verified transfer the avatar opens the bottle. With a limit,
+   subsequent presses pay automatically while the balance and remaining
+   allowance cover the price. **Account → Wallet** shows what is left.
+   Choose **Remove allowance** to stop automatic purchases. Revoke before
+   clearing site data. Unused funds stay in the game wallet.
 
 ## Wallet in the account sidebar
 
-Open the profile picture to see the Tempo test balance, copy the address,
-refresh the balance or manage the Luna Luna allowance. The number beside
-the address is the wallet's AlphaUSD balance, separate from the spending
-limit. It excludes the Sepolia postcard balance. A failed read shows an
-unavailable balance. Viewing the account cannot create a wallet or approve
-a purchase.
+The profile menu shows the selected payer's AlphaUSD balance on Moderato.
+It excludes the login wallet and the Sepolia postcard balance. A failed
+read shows an unavailable balance. Viewing the account cannot create a
+wallet or approve a purchase. A previously approved external wallet can
+still cover its original limit and revoke it. It cannot grant a new one
+or sign a one-off payment.
 
-Checkout reuses the signed-in Ethereum wallet when its active address
-matches. A network switch, unlocking the wallet and funding each require
-an explicit action. An account without an Ethereum wallet can choose one
-during setup. Opening the wallet directly has no bottle order attached.
+## Optional Privy preview
+
+This integration uses the existing [Privy pilot](moments-sepolia.md) on
+the approved dev-commerce preview origin. Its server must pass the existing
+account and application checks. Set `PRIVY_GAME_WALLET=moderato` there
+to offer the wallet. Privy sign-in uses the same verified Oncyber identity.
+Automatic creation at login is off. Only an explicit wallet choice can
+create an embedded account. Restoring a saved payer never initiates a login
+or creates a replacement. A linked sign-in address cannot be the payer.
+
+Fiat funding is off by default. The pinned Privy React SDK (3.53.1)
+exposes experimental `useAddFunds` for dashboard-enabled onramps, including
+Stripe where supported. This does **not** establish that a provider supports
+AlphaUSD on Moderato. Leave `PRIVY_GAME_ONRAMP` unset unless Privy and the
+provider confirm a sandbox route for that exact asset, network and app.
+Eligibility, minimums, identity checks and payment methods depend on the
+provider and region.
+
+Only `PRIVY_GAME_ONRAMP=moderato-alphausd-sandbox` with the wallet enabled
+shows **Add funds with Privy · Sandbox**. It requests fiat funding in sandbox
+mode to the verified embedded address on `eip155:42431` for AlphaUSD
+(`0x20c0000000000000000000000000000000000001`). There is no production
+route or asset fallback. Neither a submitted nor a confirmed onramp status
+credits a balance locally. Checkout reads the token balance again and waits
+for separate purchase confirmation. Use the faucet for this pilot.
 
 ## Connecting the bottle control
 
@@ -125,25 +146,23 @@ the host storefront and takes the recipient only from that storefront. It
 acknowledges the request and sends the final `purchase-result` on a dedicated
 MessagePort. The game receives no balance, wallet address, key or provider.
 
-The page saves a dedicated spending key after a visitor chooses a wallet.
-It is scoped to the signed-in account, Luna Luna, wallet, network, token,
-recipient and catalog. The same browser and branch origin can restore it
-on the next visit. Sign-out disconnects the wallet. An external wallet
-must still expose the original account on the correct network to resume
-without a prompt. The testnet faucet supplies the spender's transaction
-fees. The payer grants an exact TIP-20 `approve` limit. Each
-`transferFromWithMemo` spends the declared amount and includes a hash
-of the order id. The page requires a successful receipt with the expected
-token, sender, recipient and amount. Revocation sets the allowance to zero
-on chain.
+A one-off order uses TIP-20 `transferWithMemo` directly from the game
+wallet. No allowance or separate fee wallet funding is needed. An opt-in
+limit uses an exact `approve` for a dedicated spending key. This key is
+scoped to the signed-in account, Luna Luna, wallet, network, token,
+recipient and catalog on this browser and origin. Sign-out disconnects
+the wallet. The faucet can supply the spending key's transaction fees.
+Each automatic purchase uses `transferFromWithMemo`. Both payment methods
+include a hash of the order ID and require a successful receipt with the
+expected token, sender, recipient and amount. Revocation sets the allowance
+to zero on chain.
 
 Only Oncyber constructs transactions. The game cannot supply a signing
 method, transaction data, token, spender, recipient override or limit.
-The page rejects purchase requests with any extra fields. The owner's
-only checkout transaction is an exact AlphaUSD approval for this world's
-spending key, or a zero approval to revoke. The developer's payout
-address never receives a spending permission. Purchases use the spending
-key, and do not prompt the owner for a transaction or a message signature.
+The page rejects purchase requests with any extra fields. The developer's
+payout address never receives a spending permission. A new allowance stays
+blocked for future orders until its first transfer succeeds. If an approval
+was already submitted when checkout closed, review and revoke it in Wallet.
 
 The token contract enforces the approval. The host also tracks the limit
 chosen at checkout and reduces it on each purchase. If the on-chain amount
@@ -156,7 +175,7 @@ can request automatic purchases up to the limit. Browser activation cannot
 prove which key was pressed.
 The host saves the spending key and optional browser test wallet in
 IndexedDB, encrypted with a non-exportable Web Crypto key on this origin.
-It never stores an external wallet's private key. This protects against
+It never stores the private key of a Privy or external wallet. This protects against
 plaintext disclosure in storage. Code running on the host origin can still
 use the stored key. The token approval limits the spender's amount and
 does not enforce the game identity or recipient. This is a testnet pilot.

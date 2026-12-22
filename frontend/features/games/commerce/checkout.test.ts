@@ -32,6 +32,9 @@ function visit(balance = 100) {
             remaining = cents;
             return read();
         }),
+        buyOnce: jest.fn(async () => {
+            balance -= 2;
+        }),
         charge: jest.fn(async () => {
             balance -= 2;
             remaining -= 2;
@@ -81,6 +84,7 @@ test("only a wallet choice creates a wallet, five bottles consume one allowance"
     expect(ask()).toHaveBeenCalledWith("busy");
     await session.connect(false);
     expect(wallet.allow).not.toHaveBeenCalled();
+    session.setLimitMode(true);
     const paying = session.approve(10);
     await session.approve(10);
     await paying;
@@ -110,11 +114,12 @@ test.each([100, 500, 1000, 2000, 10000])(
         const { wallet, session, ask, view } = visit(15000);
         const reply = ask();
         await session.connect(false);
-        for (const invalid of [101, 9999, 10001])
+        session.setLimitMode(true);
+        for (const invalid of [2, 101, 9999, 10001])
             await session.approve(invalid);
         expect(wallet.allow).not.toHaveBeenCalled();
         await session.approve(cap);
-        expect(wallet.allow).toHaveBeenCalledWith(cap);
+        expect(wallet.allow).toHaveBeenCalledWith(cap, expect.any(AbortSignal));
         expect(wallet.charge).toHaveBeenCalledTimes(1);
         expect(reply).toHaveBeenCalledWith("paid");
         expect(view().funds.remaining).toBe(cap - 2);
@@ -131,6 +136,7 @@ test("funding trouble identifies the payer and blocks resubmission until a fresh
     );
     await session.fund();
     await session.fund();
+    session.setLimitMode(true);
     await session.approve(10);
     expect(view().funding).toEqual({ address: wallet.address, fees: false });
     expect(wallet.fund).toHaveBeenCalledTimes(1);
@@ -192,6 +198,7 @@ test("another world, a changed wallet and a revoked allowance all need approval"
         b = visit();
     a.ask();
     await a.session.connect(false);
+    a.session.setLimitMode(true);
     await a.session.approve(10);
     b.ask();
     expect(b.view().open).toBe(true);
@@ -215,6 +222,7 @@ test("a late approval cannot spend after the document or account changes", async
     const { session, wallet, ask } = visit();
     const reply = ask();
     await session.connect(false);
+    session.setLimitMode(true);
     const pending = session.approve(10);
     session.dispose();
     await pending;
@@ -227,6 +235,7 @@ test("an unconfirmed transfer never grants a bottle or retries", async () => {
     const reply = ask();
     await session.connect(false);
     wallet.charge.mockRejectedValueOnce(new Error("timeout"));
+    session.setLimitMode(true);
     await session.approve(10);
     expect(reply.mock.calls).toEqual([["failed"]]);
     expect(view().stopped).toBe(true);
@@ -272,9 +281,11 @@ test("an oversized approval blocks the first order and refresh cannot reopen spe
     const unsafe = { balance: 100, remaining: 0, unexpectedApproval: true };
     wallet.allow.mockResolvedValueOnce(unsafe);
     wallet.read.mockResolvedValue(unsafe);
+    session.setLimitMode(true);
     await session.approve(10);
     await session.refresh();
     await session.resume();
+    session.setLimitMode(true);
     await session.approve(25);
     expect(wallet.allow).toHaveBeenCalledTimes(1);
     expect(wallet.charge).not.toHaveBeenCalled();
@@ -286,17 +297,21 @@ test("an oversized approval blocks the first order and refresh cannot reopen spe
     session.dispose();
 });
 
-test("a late approval after a cancelled request leaves an allowance but never buys", async () => {
+test("a late grant after cancellation is blocked until reviewed and revoked", async () => {
     const { session, ask, wallet, view } = visit();
     const id = randomUUID();
     const reply = ask(id);
     await session.connect(false);
+    session.setLimitMode(true);
     const pending = session.approve(10);
     session.cancel(id);
     await pending;
     expect(wallet.charge).not.toHaveBeenCalled();
     expect(reply.mock.calls).toEqual([["cancelled"]]);
-    expect(view().funds.remaining).toBe(10);
+    expect(view().funds).toMatchObject({
+        remaining: 0,
+        unexpectedApproval: true,
+    });
     await session.revoke();
     expect(view().funds.remaining).toBe(0);
     session.dispose();
@@ -310,6 +325,7 @@ test("switching accounts during confirmation settles the original order once", a
     wallet.charge.mockReturnValueOnce(
         new Promise<void>((done) => (confirm = done))
     );
+    session.setLimitMode(true);
     const pending = session.approve(10);
     await nextTurn();
     expect(wallet.charge).toHaveBeenCalledTimes(1);
@@ -326,6 +342,7 @@ test("an idle order expires without removing the funded wallet", async () => {
     const { session, ask, wallet, view } = visit();
     ask();
     await session.connect(false);
+    session.setLimitMode(true);
     await session.approve(10);
     jest.advanceTimersByTime(800);
     wallet.read.mockResolvedValueOnce({ remaining: 8, balance: 0 });
@@ -347,6 +364,7 @@ test.each([false, true])(
         const reply = ask();
         await session.connect(false);
         let release: () => void;
+        if (fees) session.setLimitMode(true);
         if (fees)
             wallet.fund.mockResolvedValueOnce({
                 balance: 100,
@@ -426,4 +444,124 @@ test("stopping a funding wait never starts gas funding or overwrites a successfu
     expect(wallet.allow).not.toHaveBeenCalled();
     expect(wallet.charge).not.toHaveBeenCalled();
     session.dispose();
+});
+
+test("a one-off confirmation makes one direct payment and the next order asks again", async () => {
+    const { session, wallet, ask, view } = visit(2);
+    const id = randomUUID();
+    const reply = ask(id);
+    await session.connect(false);
+    await session.approve(10);
+    expect(wallet.allow).not.toHaveBeenCalled();
+    await Promise.all([session.buyOnce(), session.buyOnce()]);
+    expect(reply.mock.calls).toEqual([["paid"]]);
+    expect(wallet.buyOnce).toHaveBeenCalledTimes(1);
+    expect(wallet.buyOnce).toHaveBeenCalledWith("lemonade", id);
+    expect(wallet.charge).not.toHaveBeenCalled();
+    expect(wallet.allow).not.toHaveBeenCalled();
+    expect(view().funds).toMatchObject({ remaining: 0, balance: 0 });
+    jest.advanceTimersByTime(800);
+    expect(ask(id)).toHaveBeenCalledWith("unavailable");
+    const next = ask();
+    expect(view().open).toBe(true);
+    expect(view().settingLimit).toBe(false);
+    session.close();
+    expect(next.mock.calls).toEqual([["cancelled"]]);
+    session.dispose();
+});
+
+test.each([false, true])(
+    "closing the confirmation (limit %s) cannot pay or grant",
+    async (grant) => {
+        const { session, wallet, ask, view } = visit();
+        const reply = ask();
+        await session.connect(false);
+        await session.approve(10);
+        session.setLimitMode(grant);
+        if (grant) await session.buyOnce();
+        session.close();
+        await session.buyOnce();
+        await session.approve(10);
+        expect(reply.mock.calls).toEqual([["cancelled"]]);
+        expect(wallet.buyOnce).not.toHaveBeenCalled();
+        expect(wallet.allow).not.toHaveBeenCalled();
+        expect(wallet.charge).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(800);
+        ask();
+        expect(view().settingLimit).toBe(false);
+        session.dispose();
+    }
+);
+
+test("a failed one-off confirmation never fulfills or falls back to an approval", async () => {
+    const { session, wallet, ask, view } = visit();
+    const reply = ask();
+    await session.connect(false);
+    wallet.buyOnce.mockRejectedValueOnce(new Error("uncertain"));
+    await session.buyOnce();
+    expect(view().stopped).toBe(true);
+    expect(reply.mock.calls).toEqual([["failed"]]);
+    expect(wallet.allow).not.toHaveBeenCalled();
+    expect(wallet.charge).not.toHaveBeenCalled();
+    session.dispose();
+});
+
+test("a changed cap between approval and transfer blocks fulfillment", async () => {
+    const { session, wallet, ask, view } = visit();
+    const reply = ask();
+    await session.connect(false);
+    session.setLimitMode(true);
+    wallet.allow.mockResolvedValueOnce({ balance: 100, remaining: 25 });
+    await session.approve(10);
+    expect(view().funds).toMatchObject({
+        unexpectedApproval: true,
+        remaining: 0,
+    });
+    expect(wallet.charge).not.toHaveBeenCalled();
+    session.close();
+    expect(reply.mock.calls).toEqual([["cancelled"]]);
+    session.dispose();
+});
+
+test("a submitted top-up only refreshes the observed balance and waits for a separate confirmation", async () => {
+    const { session, ask, wallet, view } = visit(0);
+    const addFunds = jest.fn(async () => {});
+    Object.assign(wallet, { privy: true, addFunds });
+    const reply = ask();
+    await session.connect(false);
+    expect(view().onramp).toBe(true);
+    await session.addFunds();
+    await session.buyOnce();
+    expect(view().funds.balance).toBe(0);
+    expect(wallet.buyOnce).not.toHaveBeenCalled();
+    wallet.read.mockResolvedValueOnce({ balance: 100, remaining: 0 });
+    await session.refresh();
+    expect(view().funds.balance).toBe(100);
+    expect(addFunds).toHaveBeenCalledTimes(1);
+    expect(wallet.allow).not.toHaveBeenCalled();
+    expect(wallet.charge).not.toHaveBeenCalled();
+    expect(reply).not.toHaveBeenCalled();
+    await session.buyOnce();
+    expect(wallet.buyOnce).toHaveBeenCalledTimes(1);
+    expect(reply.mock.calls).toEqual([["paid"]]);
+    session.dispose();
+});
+
+test("a closed game cannot fulfill a late one-off payment in the next session", async () => {
+    const { wallet, session, ask } = visit();
+    const reply = ask();
+    await session.connect(false);
+    let settle: () => void;
+    wallet.buyOnce.mockReturnValueOnce(
+        new Promise<void>((done) => {
+            settle = done;
+        })
+    );
+    const pending = session.buyOnce();
+    expect(wallet.buyOnce).toHaveBeenCalledTimes(1);
+    session.dispose();
+    settle();
+    await pending;
+    expect(reply.mock.calls).toEqual([["cancelled"]]);
+    expect(wallet.allow).not.toHaveBeenCalled();
 });

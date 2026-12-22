@@ -165,6 +165,17 @@ export const Panel = styled.dialog`
         gap: 12px;
         overflow-wrap: anywhere;
     }
+    .purchase .preview {
+        flex: none;
+        width: 52px;
+        height: 60px;
+    }
+    .body[data-grant] {
+        gap: 14px;
+    }
+    .body[data-grant] .amount {
+        margin-left: auto;
+    }
     .purchase > div {
         min-width: 0;
     }
@@ -464,6 +475,32 @@ export const Panel = styled.dialog`
     }
     .limit small {
         font: ${base.font.size.xs}px var(--oc-mono);
+    }
+    .consent,
+    .consent label {
+        display: flex;
+        gap: 10px;
+    }
+    .consent {
+        flex-direction: column;
+    }
+    .consent label {
+        align-items: center;
+        min-height: 36px;
+        color: var(--oc-ink);
+        cursor: pointer;
+    }
+    .consent input[type="checkbox"] {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        margin: 0;
+        accent-color: var(--oc-ink);
+        cursor: inherit;
+    }
+    .consent input:focus-visible {
+        outline: ${base.focus.width}px solid var(--oc-ink);
+        outline-offset: ${base.focus.offset}px;
     }
     .scale {
         display: flex;

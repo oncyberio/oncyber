@@ -182,6 +182,17 @@ const nextConfig = {
             (process.env.VERCEL_ENV === "preview" ? "1" : ""),
         // Luna Luna uses test tokens on this preview only. Local developers
         // can opt in without sharing the flag with other deployments.
+        // No live onramp. The sandbox must be enabled for the *same*
+        // chain and token in the existing Privy app before opting in.
+        NEXT_PUBLIC_GAME_PRIVY:
+            sepoliaPilot &&
+            previewNetwork &&
+            commerceHost &&
+            process.env.PRIVY_GAME_WALLET === "moderato"
+                ? process.env.PRIVY_GAME_ONRAMP === "moderato-alphausd-sandbox"
+                    ? "moderato-sandbox"
+                    : "moderato"
+                : "",
         NEXT_PUBLIC_MOMENT_TRIAL: sepoliaPilot ? "sepolia" : "",
         NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
         NEXT_PUBLIC_GAME_COMMERCE:

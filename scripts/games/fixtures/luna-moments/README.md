@@ -52,5 +52,11 @@ For a quick look at the panels alone, open `/collect`, `/checkout`,
 `/allowance` or `/wallet` on that same local server. Those routes use
 a sample score and in-memory balances. They load no game renderer, wallet
 provider or account service. The normal root route uses the real game.
+On `/checkout`, **Buy for 2¢** simulates one bottle. Check **Don’t ask
+again for this game** to reveal the separate limit picker. The checkbox
+alone must never buy anything. Closing either view cancels the order.
+`/wallet` starts before wallet selection. `/allowance` starts with 8¢
+left and lets you test removal.
+
 Use `--check-panels` on the server command to verify the separate preview
 bundle without starting a server. Pass `--port=58939` to reuse a free port.

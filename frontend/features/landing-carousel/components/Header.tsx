@@ -109,7 +109,6 @@ export default function Header({
     const [managing, setManaging] = useState<string>();
     const preview = useAccountWallet(
         signedIn && isSignedIn ? String(user.id) : undefined,
-        signedIn && userData?.type !== "web2" ? String(user.id) : undefined,
         accountOpen
     );
     // This reported placeholder is presentation only. Do not hide other
