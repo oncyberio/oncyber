@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { nodeEnv } from "@env";
 import { isTrustedContentHostWindow } from "@features/content-host/security";
+import { ORIGIN } from "./mainnet/terms";
 import stand from "./lemonade.json";
 
 type Payer = {
@@ -42,7 +43,11 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
     const [revision, refresh] = useState(0);
     const [checking, setChecking] = useState(false);
     const enabled =
-        !!account && nodeEnv.GAME_COMMERCE && isTrustedContentHostWindow();
+        !!account &&
+        nodeEnv.GAME_COMMERCE &&
+        isTrustedContentHostWindow() &&
+        (!nodeEnv.TEMPO_MAINNET ||
+            (typeof location !== "undefined" && location.origin === ORIGIN));
     const key = account;
     useEffect(() => {
         if (!enabled) return;
@@ -58,7 +63,7 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
         };
     }, [enabled]);
     useEffect(() => {
-        if (!enabled) {
+        if (!enabled || nodeEnv.TEMPO_MAINNET) {
             setState(undefined);
             return;
         }
@@ -101,7 +106,9 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
         address: payer
             ? payer.address.slice(0, 6) + "…" + payer.address.slice(-4)
             : undefined,
-        loading: payer === undefined && !current?.failed,
+        mainnet: !!nodeEnv.TEMPO_MAINNET,
+        loading:
+            !nodeEnv.TEMPO_MAINNET && payer === undefined && !current?.failed,
         failed: !!current?.failed || payer?.cents === null,
         refresh: () => refresh((n) => n + 1),
     };

@@ -16,6 +16,7 @@ const variables = [
     "VERCEL_GIT_REPO_SLUG",
     "VERCEL_GIT_PULL_REQUEST_ID",
     "GAME_SOCIAL_COMMERCE",
+    "GAME_TEMPO_MAINNET",
 ];
 const saved = Object.fromEntries(
     variables.map((name) => [name, process.env[name]])
@@ -206,8 +207,20 @@ test.each([
                 isServer: true,
                 webpack: { NormalModuleReplacementPlugin: replacement },
             });
-            if (enabled) expect(replacement).not.toHaveBeenCalled();
-            else {
+            // The independent payment adapter stays stubbed on these builds.
+            const replaced = (id) =>
+                replacement.mock.calls.some(([re]) => re.test(id));
+            expect(replaced("@features/games/commerce/mainnet/sdk")).toBe(true);
+            if (enabled) {
+                expect(replaced("@features/games/commerce/moments/live")).toBe(
+                    false
+                );
+                expect(
+                    replaced(
+                        "@features/games/commerce/moments/sepolia/endpoint"
+                    )
+                ).toBe(false);
+            } else {
                 const [pattern, file] = replacement.mock.calls[0];
                 expect(
                     "@features/games/commerce/moments/sepolia/endpoint"
@@ -364,4 +377,27 @@ test("the social wallet is opt-in only on the trusted commerce branch", () => {
     expect(flag({ VERCEL_GIT_REPO_OWNER: "other" })).toBe("");
     expect(flag({ VERCEL_ENV: "production" })).toBe("");
     expect(flag({ VERCEL_GIT_COMMIT_REF: "dev" })).toBe("");
+});
+
+test("real Tempo checkout defaults on for the owned commerce preview only", () => {
+    const preview = {
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "dev-commerce",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+    };
+    const network = (flags) =>
+        loadConfig({ ...preview, ...flags }).env.NEXT_PUBLIC_GAME_COMMERCE;
+    expect(network({})).toBe("mainnet");
+    for (const flags of [
+        { VERCEL: "" },
+        { VERCEL_ENV: "production" },
+        { VERCEL_GIT_COMMIT_REF: "dev" },
+        { VERCEL_GIT_REPO_OWNER: "fork" },
+        { VERCEL_GIT_REPO_SLUG: "other" },
+        { VERCEL_GIT_PULL_REQUEST_ID: "43" },
+        { GAME_TEMPO_MAINNET: "off" },
+    ])
+        expect(network(flags)).toBe("");
 });

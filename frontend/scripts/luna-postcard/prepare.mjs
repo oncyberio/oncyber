@@ -89,6 +89,33 @@ async function hostedFile(base, name) {
     return Buffer.from(await response.arrayBuffer());
 }
 
+function install(kit) {
+    // Isolate the optional wallet packages. Never pass app secrets to
+    // npm, run install scripts, or install the compiler on the server.
+    execFileSync(
+        "npm",
+        [
+            "ci",
+            "--prefix",
+            kit,
+            "--omit=dev",
+            "--legacy-peer-deps",
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
+        ],
+        {
+            cwd: kit,
+            stdio: "inherit",
+            env: {
+                PATH: process.env.PATH,
+                HOME: process.env.HOME,
+                CI: "1",
+            },
+        }
+    );
+}
+
 if (
     process.argv[1] === fileURLToPath(import.meta.url) &&
     process.env.VERCEL_ENV === "preview" &&
@@ -97,6 +124,15 @@ if (
     // Match next.config.js. Promoted games already include the bottle hook.
     if (process.env.LUNA_SHARED_BUILD === "0")
         await prepare(join(frontend, "public/game-builds"), hostedFile);
+    if (
+        process.env.VERCEL === "1" &&
+        process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
+        process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
+        !process.env.VERCEL_GIT_PULL_REQUEST_ID &&
+        process.env.GAME_TEMPO_MAINNET !== "off"
+    ) {
+        install(join(dirname(config), "../mainnet/sdk"));
+    }
     const kit = join(dirname(config), "sepolia");
     const pilot = await json(join(kit, "pilot.json"));
     if (
@@ -105,30 +141,7 @@ if (
         process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
         (process.env.MOMENTS_NETWORK ?? pilot.network) === "sepolia"
     ) {
-        // Isolate the optional wallet packages. Never pass app secrets to
-        // npm, run install scripts, or install the compiler on the server.
-        execFileSync(
-            "npm",
-            [
-                "ci",
-                "--prefix",
-                kit,
-                "--omit=dev",
-                "--legacy-peer-deps",
-                "--ignore-scripts",
-                "--no-audit",
-                "--no-fund",
-            ],
-            {
-                cwd: kit,
-                stdio: "inherit",
-                env: {
-                    PATH: process.env.PATH,
-                    HOME: process.env.HOME,
-                    CI: "1",
-                },
-            }
-        );
+        install(kit);
         console.log("Installed isolated Sepolia preview packages");
         const env = {};
         for (const name of [

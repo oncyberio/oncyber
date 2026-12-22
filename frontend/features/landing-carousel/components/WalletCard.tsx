@@ -36,11 +36,15 @@ export function WalletCard({
                     <Icon name="wallet" size={19} />
                     {t("Wallet")}
                 </strong>
-                <span>{t("Tempo testnet")}</span>
+                <span>
+                    {view.mainnet ? "Tempo mainnet" : t("Tempo testnet")}
+                </span>
             </div>
             <div className="wallet-info">
                 <span className="wallet-value" role="status">
-                    {amount ? (
+                    {view.mainnet ? (
+                        "OUSD"
+                    ) : amount ? (
                         <bdi>{amount}</bdi>
                     ) : failed ? (
                         t("Balance unavailable")
@@ -77,7 +81,7 @@ export function WalletCard({
             )}
             <div className="wallet-actions">
                 <ActionButton data-account-item $shape="pill" onClick={manage}>
-                    {payer || failed || loading
+                    {view.mainnet || payer || failed || loading
                         ? t("Manage wallet")
                         : t("Set up wallet")}
                     <Icon name="forward" size={16} />

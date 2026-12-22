@@ -127,7 +127,10 @@ export const nodeEnv = {
         process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato-sandbox",
     GAME_PRIVY_SANDBOX:
         process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato-sandbox",
-    GAME_COMMERCE: process.env.NEXT_PUBLIC_GAME_COMMERCE === "moderato",
+    TEMPO_MAINNET: process.env.NEXT_PUBLIC_GAME_COMMERCE === "mainnet",
+    GAME_COMMERCE:
+        process.env.NEXT_PUBLIC_GAME_COMMERCE === "mainnet" ||
+        process.env.NEXT_PUBLIC_GAME_COMMERCE === "moderato",
     // "1" says each load stage in the browser console as it happens; on by
     // itself on a Vercel preview (next.config.js). Read in
     // utils/loadTimings.ts.

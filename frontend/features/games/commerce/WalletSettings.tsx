@@ -1,3 +1,5 @@
+import { nodeEnv } from "@env";
+import { MainnetCheckout } from "./mainnet/MainnetCheckout";
 import { useEffect, useRef, useState } from "react";
 import { isTrustedContentHostWindow } from "@features/content-host/security";
 import { CheckoutPanel } from "./CheckoutPanel";
@@ -7,7 +9,16 @@ import stand from "./lemonade.json";
 
 /** Outside the park there is no frame, message listener or purchase request.
  * Reuse the same connection, funding and revocation controls as the counter. */
-export default function WalletSettings({
+export default function WalletSettings(
+    props: Parameters<typeof TestWalletSettings>[0]
+) {
+    return nodeEnv.TEMPO_MAINNET ? (
+        <MainnetCheckout account={props.account} onClose={props.onClose} />
+    ) : (
+        <TestWalletSettings {...props} />
+    );
+}
+function TestWalletSettings({
     account,
     login,
     onClose,

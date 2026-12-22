@@ -6,6 +6,8 @@ import { SocialCheckout } from "./commerce/social/SocialCheckout";
 import { SocialRoom } from "./commerce/social/bridge";
 import { catalogFor } from "./commerce/social/catalog";
 import type { Visit } from "./commerce/social/visit";
+import { MainnetCheckout } from "./commerce/mainnet/MainnetCheckout";
+import { ORIGIN as TEMPO_ORIGIN } from "./commerce/mainnet/terms";
 import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
 import {
@@ -1078,6 +1080,7 @@ export default function GamePage({
     const shared = hostedPark && gameFrame.hostFeatures;
     const gameWallet =
         nodeEnv.SOCIAL_COMMERCE &&
+        !(GAME === PARK && nodeEnv.TEMPO_MAINNET) &&
         isSignedIn &&
         !!accountId &&
         ready &&
@@ -1307,7 +1310,9 @@ export default function GamePage({
     const checkoutEnabled =
         selling &&
         (legacy || (shared && shared.includes("commerce"))) &&
-        previewSite(location.origin);
+        (nodeEnv.TEMPO_MAINNET
+            ? !legacy && !!game.registered && location.origin === TEMPO_ORIGIN
+            : previewSite(location.origin));
     const guestArrival = useRef(!accountId);
     useEffect(() => {
         if (!hasPostcard || !accountId || !guestArrival.current) return;
@@ -1467,7 +1472,15 @@ export default function GamePage({
                     onBusyChange={setCheckoutBusy}
                 />
             )}
-            {checkoutEnabled && !gameWallet && (
+            {checkoutEnabled && nodeEnv.TEMPO_MAINNET && (
+                <MainnetCheckout
+                    key={JSON.stringify([GAME, accountId, frameSrc])}
+                    account={isSignedIn ? accountId : undefined}
+                    frame={frame}
+                    onBusyChange={setCheckoutBusy}
+                />
+            )}
+            {checkoutEnabled && !nodeEnv.TEMPO_MAINNET && !gameWallet && (
                 <WorldCheckout
                     key={JSON.stringify([GAME, frameSrc])}
                     title={gameName}

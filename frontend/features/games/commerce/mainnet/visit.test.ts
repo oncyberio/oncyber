@@ -1,0 +1,306 @@
+/** @jest-environment node */
+import { mainnetVisit, type State } from "./visit";
+import {
+    CAP,
+    CHAIN,
+    PRICE,
+    OUSD,
+    RECIPIENT,
+    LIFETIME,
+    exactGrant,
+    matchesPayment,
+} from "./terms";
+
+const owner = "0x" + "12".repeat(20);
+const transaction = "0x" + "34".repeat(32);
+const payment = { address: owner, transaction };
+const activation = { isActive: true };
+const stalled = () => new Promise<never>(() => {});
+const flush = async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+};
+const clock = () => Math.floor(Date.now() / 1000);
+const next = () => jest.advanceTimersByTime(6000);
+const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+const priorCrypto = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+let dispose: () => void;
+beforeEach(() => {
+    jest.useFakeTimers();
+    activation.isActive = true;
+    Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: { userActivation: activation },
+    });
+    Object.defineProperty(globalThis, "crypto", {
+        configurable: true,
+        value: require("node:crypto").webcrypto,
+    });
+});
+afterEach(() => {
+    dispose?.();
+    jest.useRealTimers();
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else Reflect.deleteProperty(globalThis, "navigator");
+    if (priorCrypto) Object.defineProperty(globalThis, "crypto", priorCrypto);
+    else Reflect.deleteProperty(globalThis, "crypto");
+});
+
+function checkout() {
+    let state: State = { open: false };
+    const api = {
+        once: jest.fn(async () => payment),
+        spend: jest.fn(async () => payment),
+        balance: jest.fn(async () => CAP),
+        connect: jest.fn(async () => owner),
+        fund: jest.fn(async () => {}),
+        verify: jest.fn(async () => true),
+        authorize: jest.fn(async () => ({
+            address: owner,
+            expires: clock() + LIFETIME,
+            remaining: CAP,
+        })),
+        remaining: jest.fn(async () => CAP - PRICE - BigInt(400)),
+        revoke: jest.fn(async () => {}),
+        forget: jest.fn(),
+    };
+    const load = jest.fn(async () => api),
+        active = jest.fn(() => true);
+    const visit = mainnetVisit(load, active, (s) => {
+        state = s;
+    });
+    dispose = visit.dispose;
+    let id = 0;
+    function ask(product = "lemonade") {
+        const finish = jest.fn();
+        visit.suggest({
+            request: String(++id),
+            product,
+            action: "buy",
+            finish,
+        });
+        return finish;
+    }
+    return { api, ask, active, visit, load, view: () => state };
+}
+
+test("only a foreground lemonade order loads Tempo, then waits for host confirmation", async () => {
+    const { ask, api, visit, active, load, view } = checkout();
+    expect(ask("other")).toHaveBeenCalledWith({
+        ok: false,
+        reason: "unavailable",
+    });
+    active.mockReturnValueOnce(false);
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "unavailable" });
+    expect(load).not.toHaveBeenCalled();
+    const finish = ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(api.once).not.toHaveBeenCalled();
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+    const paying = visit.confirm(false);
+    visit.confirm(false);
+    await paying;
+    expect(api.once).toHaveBeenCalledTimes(1);
+    const id = api.once.mock.calls[0] as unknown[];
+    expect(id[0]).toMatch(/^0x[a-f0-9]{64}$/);
+    expect(api.verify).toHaveBeenCalledWith(payment, id[0], expect.anything());
+    expect(finish).toHaveBeenCalledWith({ ok: true });
+    expect(api.authorize).not.toHaveBeenCalled();
+    expect(api.connect).not.toHaveBeenCalled();
+    next();
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(api.once).toHaveBeenCalledTimes(1);
+});
+
+test("a missing receipt permits another lookup but never another payment", async () => {
+    const { ask, api, visit, view } = checkout();
+    api.verify.mockResolvedValueOnce(false);
+    const finish = ask();
+    await flush();
+    await visit.confirm(false);
+    expect(view().checking).toBe(true);
+    expect(finish).not.toHaveBeenCalled();
+    await visit.confirm(false);
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+    await visit.retry();
+    expect(api.once).toHaveBeenCalledTimes(1);
+    expect(api.verify).toHaveBeenCalledTimes(2);
+    expect(finish).toHaveBeenCalledWith({ ok: true });
+});
+
+test("a funding popup can stall or be stopped without submitting the order", async () => {
+    const { ask, api, visit, view } = checkout();
+    const finish = ask();
+    await flush();
+    await visit.connect();
+    expect(view().balance).toBe(CAP);
+    api.fund.mockImplementation(stalled);
+    const attempt = visit.fund();
+    jest.advanceTimersByTime(90001);
+    await attempt;
+    expect(view().busy).toBeUndefined();
+    expect(view().message).toMatch(/too long/);
+    const retry = visit.fund();
+    visit.stop();
+    await retry;
+    expect(view().busy).toBeUndefined();
+    await visit.refresh();
+    expect(view().message).toBeUndefined();
+    expect(api.once).not.toHaveBeenCalled();
+    expect(api.spend).not.toHaveBeenCalled();
+    expect(api.authorize).not.toHaveBeenCalled();
+    visit.close();
+    expect(finish).toHaveBeenCalledWith({ ok: false, reason: "cancelled" });
+});
+
+test("a blocked connection or RPC does not trap the panel", async () => {
+    const { visit, api, view } = checkout();
+    visit.manage();
+    await flush();
+    api.connect.mockImplementationOnce(stalled);
+    const connect = visit.connect();
+    jest.advanceTimersByTime(65000);
+    await connect;
+    expect(view().busy).toBeUndefined();
+    await visit.connect();
+    api.balance.mockImplementationOnce(stalled);
+    const refresh = visit.refresh();
+    jest.advanceTimersByTime(10000);
+    await refresh;
+    expect(view().busy).toBeUndefined();
+    expect(view().message).toMatch(/too long/);
+});
+
+test("limited purchases track actual fees and cannot enlarge the budget", async () => {
+    const { visit, ask, api, view } = checkout();
+    ask();
+    await flush();
+    await visit.confirm(true);
+    expect(view().grant.remaining).toBe(CAP - PRICE - BigInt(400));
+    expect(api.spend).toHaveBeenCalledTimes(1);
+    expect(api.once).not.toHaveBeenCalled();
+    next();
+    // Even a valid receipt cannot restore an old, larger chain balance.
+    const paid = ask();
+    await flush();
+    expect(paid).toHaveBeenCalledWith({ ok: true });
+    expect(api.spend).toHaveBeenCalledTimes(2);
+    expect(view().grant).toBeUndefined();
+    next();
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(api.authorize).toHaveBeenCalledTimes(1);
+    expect(api.spend).toHaveBeenCalledTimes(2);
+});
+
+test.each(["close", "revoke", "expire", "inactive", "too soon"])(
+    "no automatic order after %s",
+    async (reason) => {
+        const { visit, api, ask, view } = checkout();
+        ask();
+        await flush();
+        await visit.confirm(true);
+        if (reason === "close") visit.reset();
+        if (reason === "revoke") {
+            visit.manage();
+            await visit.revoke();
+            visit.close();
+        }
+        if (reason === "expire") jest.advanceTimersByTime(LIFETIME * 1000);
+        if (reason === "inactive") activation.isActive = false;
+        if (reason !== "too soon") next();
+        ask();
+        await flush();
+        expect(view().open).toBe(true);
+        expect(api.spend).toHaveBeenCalledTimes(1);
+        expect(api.once).not.toHaveBeenCalled();
+    }
+);
+test("a different account cannot spend after a funding connection", async () => {
+    const { visit, api, ask, view } = checkout();
+    ask();
+    await flush();
+    await visit.connect();
+    api.authorize.mockResolvedValueOnce({
+        address: "0x" + "22".repeat(20),
+        remaining: CAP,
+        expires: clock() + 100,
+    });
+    await visit.confirm(true);
+    expect(view().grant).toBeUndefined();
+    expect(api.spend).not.toHaveBeenCalled();
+    expect(api.forget).toHaveBeenCalled();
+});
+test("a lost or aborted payment response does not serve or retry the drink", async () => {
+    const { visit, api, ask, view } = checkout();
+    const finish = ask();
+    await flush();
+    api.spend.mockImplementationOnce(stalled);
+    const payment = visit.confirm(true);
+    await flush();
+    visit.stop();
+    await payment;
+    expect(finish).toHaveBeenCalledWith({ ok: false, reason: "failed" });
+    expect(view().grant).toBeUndefined();
+    expect(view().message).toMatch(/unconfirmed/);
+    expect(api.spend).toHaveBeenCalledTimes(1);
+    expect(api.once).not.toHaveBeenCalled();
+});
+test("scope is one cumulative 10¢ OUSD transfer-with-memo grant to the shop", () => {
+    const limits = [{ token: OUSD, limit: CAP }];
+    const call = {
+        address: OUSD,
+        selector: "0x95777d59",
+        recipients: [RECIPIENT],
+    };
+    const signed = { chainId: CHAIN, limits, scopes: [call] };
+    const check = (
+        fields: Partial<Parameters<typeof exactGrant>[0]>,
+        seconds = LIFETIME
+    ) => exactGrant({ ...signed, ...fields }, clock() + seconds, clock());
+    expect(check({})).toBe(true);
+    expect(check({}, 0)).toBe(false);
+    expect(check({}, LIFETIME + 1)).toBe(false);
+    expect(check({ chainId: 42431 })).toBe(false);
+    expect(check({ limits: [] })).toBe(false);
+    expect(check({ limits: [...limits, ...limits] })).toBe(false);
+    expect(check({ limits: [{ ...limits[0], period: 60 }] })).toBe(false);
+    expect(check({ limits: [{ token: owner, limit: CAP }] })).toBe(false);
+    expect(check({ limits: [{ token: OUSD, limit: CAP + BigInt(1) }] })).toBe(
+        false
+    );
+    expect(check({ scopes: "any" })).toBe(false);
+    expect(check({ scopes: [call, call] })).toBe(false);
+    expect(check({ scopes: [{ ...call, recipients: [] }] })).toBe(false);
+    expect(
+        check({ scopes: [{ ...call, recipients: [RECIPIENT, owner] }] })
+    ).toBe(false);
+    expect(check({ scopes: [{ ...call, selector: "0x095ea7b3" }] })).toBe(
+        false
+    );
+});
+
+test("an OUSD transfer has to match the buyer, order, merchant and exact price once", () => {
+    const memo = "0x" + "56".repeat(32);
+    const args = { from: owner, to: RECIPIENT, amount: PRICE, memo };
+    const row = { args };
+    const accepts = (overrides: Partial<typeof args>) =>
+        matchesPayment([{ args: { ...args, ...overrides } }], owner, memo);
+    expect(accepts({})).toBe(true);
+    expect(accepts({ amount: PRICE + BigInt(1) })).toBe(false);
+    expect(accepts({ from: RECIPIENT })).toBe(false);
+    expect(accepts({ to: owner })).toBe(false);
+    expect(accepts({ memo: transaction })).toBe(false);
+    expect(matchesPayment([], owner, memo)).toBe(false);
+    expect(matchesPayment([row, row], owner, memo)).toBe(false);
+    expect(
+        matchesPayment(
+            [row, { args: { ...args, memo: transaction } }],
+            owner,
+            memo
+        )
+    ).toBe(true);
+});

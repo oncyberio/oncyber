@@ -1,14 +1,66 @@
 # Game commerce
 
-For **purchases, inventory, gifts and shared goals**, start with the
-[SDK and local simulator](social-sdk.md). For a **testnet bottle purchase**,
-see [the original Luna Luna pilot](#visit-the-luna-luna-pilot). Neither
-mode uses real money. The game can request a product by ID. Only Oncyber
-can show a payment review or configure a spending limit.
+[Luna Luna on dev-commerce](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987)
+uses **real OUSD on Tempo mainnet** for lemonade. For your own games, use
+the [SDK and local simulator](social-sdk.md) to test purchases, inventory,
+gifts and shared goals with test credits. No game can select a network,
+request a signature or provide payment data at checkout.
+
+## Visit the Luna Luna pilot
+
+1. Walk up to a lemonade stand. Press **E · Open a bottle · 2¢** or tap
+   the same control. Guests and signed-in visitors can use checkout.
+   Signing in to Oncyber does not start a Tempo session.
+2. **Add funds** asks Tempo to confirm your deposit address. Check that
+   address before sending funds. Use **Deposit OUSD** or send OUSD on
+   Tempo to **Your Tempo address**, then **Refresh**. Allow pop-ups.
+   Keep enough OUSD for network fees. Funding does not buy a drink.
+3. **Pay 2¢ with Tempo** asks Tempo to confirm one 0.02 OUSD payment.
+   Check that the recipient matches **Pay to**. The next order asks again.
+4. For repeat purchases, opt in to **Allow up to 10¢ in Luna Luna**.
+   This covers the first drink, later lemonades and fees. It can cover
+   fewer than five drinks. The visit ends on exit, reload or account
+   change. The permission expires after at most 15 minutes. Select the remaining
+   amount at the top of the game, then **Remove allowance** to revoke it
+   in Tempo. Signed-in players can also open **Account → Wallet**.
+5. **Stop waiting** stops the local wait. A submitted transaction can
+   still settle. Keep the page open and use **Check payment** for a
+   pending receipt. If the status is unclear, check [Tempo Wallet](https://wallet.tempo.xyz)
+   before ordering again. There is no automatic refund or cross-device
+   recovery for a bottle if you leave before the receipt arrives.
+
+### Mainnet boundaries
+
+-   The build and browser restrict payment to the owned `dev-commerce`
+    preview at the exact origin above and the promoted Luna Luna release.
+    Set `GAME_TEMPO_MAINNET=off` and redeploy to disable new checkouts.
+    Production, other branches, drafts and retained previews stay off.
+-   The host pins chain 4217, OUSD
+    (`0x20c0000000000000000000006a37DA5C996874BE`, six decimals), a
+    20,000-unit price and merchant `0xCa24d739DE03Ac3035FD16a028A6E5b601B63040`
+    in `frontend/features/games/commerce/mainnet/terms.ts`. Use a payer
+    distinct from the merchant. The merchant address is never a deposit address.
+-   One-time checkout uses the official Tempo payment window without an
+    access key. Repeat checkout checks the signed Tempo access key for
+    one non-renewing limit of 100,000 units and one allowed call,
+    `transferWithMemo`, to that merchant on OUSD. The key stays in
+    memory on the host. Leaving drops local access. On-chain expiry and
+    revocation are independent of page state.
+-   The host requests a new 32-byte memo for each order. Fulfillment
+    requires a successful mainnet receipt and a matching token event for
+    the memo, sender, merchant and amount. Automatic purchases require
+    recent browser activation in the focused game. Activation cannot
+    prove which key was pressed. A game with a grant can request
+    purchases up to that grant. Use individual payments for full review.
+-   This flow never authorizes gifts, peer transfers, NFT mints or other
+    game items. Those experiments have separate settings and permissions.
 
 ## Try social commerce on a configured preview
 
-1. Sign in to [Luna Luna](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987).
+Use a registered game with the social sandbox enabled. Luna Luna on
+`dev-commerce` reserves its bottle counter for the mainnet pilot.
+
+1. Sign in to the game.
    Open **Game wallet** and choose **Get $1 in test credits**. Each account
    can do this once. Signing in never creates a crypto wallet.
 2. At a stand offering paid bottles, ask for a lemonade. Buy one for 2¢ or
@@ -32,7 +84,7 @@ can show a payment review or configure a spending limit.
 
 -   Leave `GAME_SOCIAL_COMMERCE` blank by default. Set it to `sandbox`
     before building and on the Next.js server. Use the exact dev-commerce
-    preview URL above or a local development server on loopback with
+    preview origin above or a local development server on loopback with
     `FIRESTORE_EMULATOR_HOST`. Other deployments, pull requests and drafts
     cannot use the API. The game needs a live registered release. The
     preview uses the same promoted game as production.
@@ -75,20 +127,12 @@ disconnect can leave a reservation pending even if the transaction went
 through. Check the testnet receipt before trying again. No game allowance
 can cover a player transfer.
 
-## Original bottle checkout
+## Local Moderato bottle checkout
 
-With the social sandbox off, the existing pilot applies to compatible hosted
-park releases. A signed-in visitor can pay for consumables from the game. Oncyber displays
-the item, charges the approved price and keeps the wallet outside the frame.
-This pilot uses AlphaUSD test tokens on Moderato (chain 42431). It is off by
-default. Test tokens have no cash value.
-
-## Visit the Luna Luna pilot
-
-Open [Luna Luna on dev-commerce](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987)
-and approach a lemonade stand. Press **E · Open a bottle · 2¢** or tap
-the same action. There is one order per press. Other park builds keep
-their original bottle behavior.
+For local testing only, use `NEXT_PUBLIC_GAME_COMMERCE=moderato` on a
+development server. A compatible promoted park release uses AlphaUSD on
+Tempo Moderato (chain 42431). These test tokens have no cash value.
+The following steps describe that test checkout.
 
 1. Guests see the item, price and Google or Ethereum sign-in in the
    sidebar. Signing in preserves the waiting order. It costs nothing.
@@ -111,7 +155,7 @@ their original bottle behavior.
    Choose **Remove allowance** to stop automatic purchases. Revoke before
    clearing site data. Unused funds stay in the game wallet.
 
-## Wallet in the account sidebar
+### Test wallet in the account sidebar
 
 The profile menu shows the selected payer's AlphaUSD balance on Moderato.
 It excludes the login wallet and the Sepolia postcard balance. A failed
@@ -120,9 +164,9 @@ wallet or approve a purchase. A previously approved external wallet can
 still cover its original limit and revoke it. It cannot grant a new one
 or sign a one-off payment.
 
-## Optional Privy preview
+### Optional Privy test integration
 
-This integration uses the existing [Privy pilot](moments-sepolia.md) on
+The mainnet bottle counter ignores these test options. The test integration uses the existing [Privy pilot](moments-sepolia.md) on
 the approved dev-commerce preview origin. Its server must pass the existing
 account and application checks. Set `PRIVY_GAME_WALLET=moderato` there
 to offer the wallet. Privy sign-in uses the same verified Oncyber identity.
@@ -155,7 +199,8 @@ request checkout. The site and release must both support commerce.
 
 The game's existing bottle prompt uses the SDK's `store.available` to
 show the price when the parent advertises a matching catalog. The host
-checks the purchase against `frontend/features/games/commerce/lemonade.json`.
+checks the purchase against its own mainnet terms or, for local Moderato
+tests, `frontend/features/games/commerce/lemonade.json`.
 Without checkout, the park keeps its free bottle interaction.
 See [shared builds](versions.md) for the one pre-SDK rollback path.
 
@@ -220,7 +265,9 @@ the host storefront and takes the recipient only from that storefront. It
 acknowledges the request and sends the final `purchase-result` on a dedicated
 MessagePort. The game receives no balance, wallet address, key or provider.
 
-A one-off order uses TIP-20 `transferWithMemo` directly from the game
+### How the local Moderato wallet enforces test limits
+
+A one-off test order uses TIP-20 `transferWithMemo` directly from the game
 wallet. No allowance or separate fee wallet funding is needed. An opt-in
 limit uses an exact `approve` for a dedicated spending key. This key is
 scoped to the signed-in account, Luna Luna, wallet, network, token,

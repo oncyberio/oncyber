@@ -20,6 +20,15 @@ const postcardPath = GAME_BUILDS_PATH + "/" + postcard.folder;
 const commerceHost =
     process.env.VERCEL_ENV === "preview" &&
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
+// Real payments are exclusive to the owned branch preview. The page and
+// payment adapter separately enforce the precise origin at runtime.
+const tempoMainnet =
+    commerceHost &&
+    process.env.VERCEL === "1" &&
+    process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
+    process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
+    !process.env.VERCEL_GIT_PULL_REQUEST_ID &&
+    process.env.GAME_TEMPO_MAINNET !== "off";
 // Follow the registry by default. Only a deliberate rollback prepares
 // the retired postcard overlay, which targets one pre-SDK release.
 const sharedPark = commerceHost && process.env.LUNA_SHARED_BUILD !== "0";
@@ -182,8 +191,7 @@ const nextConfig = {
         NEXT_PUBLIC_LOAD_STAGES:
             process.env.NEXT_PUBLIC_LOAD_STAGES ||
             (process.env.VERCEL_ENV === "preview" ? "1" : ""),
-        // Luna Luna uses test tokens on this preview only. Local developers
-        // can opt in without sharing the flag with other deployments.
+        // The test ledger and real Luna Luna checkout are separate.
         NEXT_PUBLIC_SOCIAL_COMMERCE:
             process.env.GAME_SOCIAL_COMMERCE === "sandbox" &&
             ((commerceHost && previewNetwork && !process.env.VERCEL_GIT_PULL_REQUEST_ID) ||
@@ -205,11 +213,11 @@ const nextConfig = {
         NEXT_PUBLIC_MOMENT_TRIAL: sepoliaPilot ? "sepolia" : "",
         NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
         NEXT_PUBLIC_GAME_COMMERCE:
-            process.env.VERCEL_ENV === "preview" &&
-            process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
+            tempoMainnet
+                ? "mainnet"
+                : !process.env.VERCEL_ENV && process.env.NODE_ENV === "development" &&
+                  process.env.NEXT_PUBLIC_GAME_COMMERCE === "moderato"
                 ? "moderato"
-                : process.env.NODE_ENV === "development"
-                ? process.env.NEXT_PUBLIC_GAME_COMMERCE || ""
                 : "",
         // A games preview plays on the arena in Paris (Fly app
         // oncyber-arena), which runs this branch's multiplayer code (party
@@ -280,6 +288,14 @@ const nextConfig = {
                         __dirname,
                         "features/games/commerce/moments/disabled.ts"
                     )
+                )
+            );
+        }
+        if (!tempoMainnet && webpack) {
+            config.plugins.push(
+                new webpack.NormalModuleReplacementPlugin(
+                    /^@features\/games\/commerce\/mainnet\/sdk$/,
+                    path.join(__dirname, "features/games/commerce/mainnet/disabled.ts")
                 )
             );
         }
