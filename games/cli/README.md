@@ -52,6 +52,16 @@ npm install --save-dev playwright   # `npx playwright install chromium` only if 
 
 (`PW_CHANNEL=chrome` checks in an installed Chrome instead.)
 
+## WebGPU
+
+Both starters use `three/webgpu`. For a WebGL game, preview the conversion
+with `npx oncyber webgpu --dry-run`, then run `npx oncyber webgpu`.
+`publish` and `push` also try supported conversions before building and
+keep the originals in `.oncyber/webgpu-*/`. Port custom shaders and GL
+calls using `npx oncyber docs contract`. Run `npx oncyber check --only renderer`
+to try a fix. Publishing requires a full check that sees WebGPU drawing
+to the game canvas. Use `PW_CHANNEL=chrome` if headless Chromium loses the GPU.
+
 ## Multiplayer
 
 Run `npx oncyber docs multiplayer` in a project with this SDK. Both starters

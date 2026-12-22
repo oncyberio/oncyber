@@ -165,6 +165,7 @@ Input:
     ],
     "check": {
         "status": "passed",
+        "renderer": "webgpu",
         "checkedAt": "<ISO date>",
         "release": "<16 hex>"
     }
@@ -218,9 +219,12 @@ Input:
     `md5` is optional: the file's MD5, 32 hex digits. Only mode `storage`
     uses it, to have the storage refuse other bytes as they arrive. It is
     no part of the release id, and a release is verified by its SHA-256s.
--   `check`: the command's own check result. It must say `passed`, and its
-    `release` must be the release id of `files`. It is recorded as
-    **self-reported**: the site has not run it.
+-   `check` must say `passed` with `renderer` set to `webgpu` and the
+    `release` id of `files`. The site records the CLI's
+    [browser check](contract.md#rendering-with-webgpu) as **self-reported**.
+    It does not run the game itself. Existing releases stay playable and
+    previously live versions can be rolled back. A preview needs this check
+    before promotion, as does a game being republished.
 
 Output:
 
@@ -484,6 +488,7 @@ One record per game in the `publishedGames` collection:
             "files": 15,
             "bytes": 1650000,
             "check": "self-reported",
+            "renderer": "webgpu",
             "thumbnail": true
         }
     ],

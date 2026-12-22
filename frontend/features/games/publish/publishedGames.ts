@@ -447,6 +447,9 @@ export const publishEntrySchema = z
         };
     });
 
+export const WEBGPU_REQUIRED =
+    "Publishing requires a WebGPU check. Update the Oncyber SDK, run the game check with WebGPU and submit the checked build again.";
+
 export const publishBeginSchema = z.object({
     id: z.string().regex(PUBLISH_ID),
     // Only the relevant declarations are kept (saves, shared play and SDK features).
@@ -473,6 +476,7 @@ export const publishBeginSchema = z.object({
         .max(PUBLISH_MAX_FILES),
     check: z.object({
         status: z.literal("passed"),
+        renderer: z.literal("webgpu", { error: WEBGPU_REQUIRED }),
         checkedAt: z
             .string()
             .max(40)
@@ -520,6 +524,8 @@ export interface PublishedRelease {
     bytes: number;
     /** The creator's own check: the site has not run it. */
     check: "self-reported";
+    /** Older builds can still be played and restored by rollback. */
+    renderer?: "webgpu";
     /** A `thumbnail.jpg` is stored beside the release's files. */
     thumbnail?: boolean;
 }
@@ -723,12 +729,12 @@ export function planPublish(options: {
         ...(record?.releases ?? []).filter(
             (stored) => stored.release !== release.release
         ),
-        // A release never changes: one already listed keeps its entry. Its
-        // card picture is not one of its files, so one that arrives with a
-        // later publish of the same release is taken.
+        // Identical files keep their storage entry. A newer check or card
+        // picture can arrive with a later publish of the same build.
         listed
             ? {
                   ...listed,
+                  ...(release.renderer ? { renderer: release.renderer } : {}),
                   ...(release.thumbnail ? { thumbnail: true } : {}),
               }
             : release,
@@ -808,13 +814,19 @@ export function planLink(
 // ---------------------------------------------------------------------------
 // What the site serves from a record
 
+export function hasCurrentBuild(record: PublishedGame): boolean {
+    return (
+        !publishIdProblem(record.id) &&
+        record.releases.some((stored) => stored.release === record.current)
+    );
+}
+
 /** A game with a page: published, and its current release still listed. */
 export function publishedGameLive(record: PublishedGame | null): boolean {
     return (
         !!record &&
         (record.status === "unlisted" || record.status === "listed") &&
-        !publishIdProblem(record.id) &&
-        record.releases.some((stored) => stored.release === record.current)
+        hasCurrentBuild(record)
     );
 }
 

@@ -8,6 +8,7 @@
 // swaps in without reloading. Each helper is the runtime's; the docs are
 // under docs/games/.
 import * as THREE from "three";
+import * as GPU from "three/webgpu";
 import * as VRM from "@pixiv/three-vrm";
 import { GAME_MESSAGE_PREFIX } from "@oncyber/game-runtime";
 import { connectGameAudio } from "@oncyber/game-runtime/audio-browser";
@@ -51,7 +52,7 @@ import "@oncyber/game-ui/type/fredoka.css";
 
 // One copy of each for every version of the game: a live draft carries
 // none of its own (game.json "live.shared").
-shareModules({ three: THREE, "@pixiv/three-vrm": VRM });
+shareModules({ three: THREE, "three/webgpu": GPU, "@pixiv/three-vrm": VRM });
 
 const params = new URLSearchParams(location.search);
 const canvas = document.querySelector("#stage");
@@ -481,7 +482,7 @@ async function start() {
             await runCheck({
                 session,
                 scenario,
-                backend: "webgl2",
+                backend: session.inspect().backend,
                 bootMs: performance.now() - bootStart,
                 frame,
                 pauseHostClock: (paused) => {

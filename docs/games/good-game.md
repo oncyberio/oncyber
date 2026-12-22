@@ -48,7 +48,11 @@ done:
    elapsed time and let the UI read the result. Run
    `npx oncyber check --portability` in the game's folder to catch direct
    [browser dependencies](contract.md#keeping-gameplay-portable) early.
-4. Build, then run `pnpm games:check <id>` until it passes.
+4. Write the renderer for [WebGPU](contract.md#rendering-with-webgpu).
+   Keep the starter's `three/webgpu` setup and use TSL for custom effects.
+   Port existing WebGL before publishing. The check watches what draws
+   to the canvas, including when the renderer falls back to WebGL.
+5. Build, then run `pnpm games:check <id>` until it passes.
 
 A game is a lifecycle ([contract.md](contract.md)): `prepare`, `enter`,
 `update`, `suspend`, `restore`, `dispose`, `inspect`, behind a host that
@@ -160,6 +164,8 @@ page draws the line and never hands the game the text
 ([chat lines over avatars](voice-chat.md#chat-lines-over-avatars)).
 
 Use the host pixel ratio once. Avoid a second adaptive downscaler.
+Test [the widest view](world-design.md#profile-the-widest-view) as well as
+the entrance. Check zoom, distant shadows and text on a dense display.
 If a large static shadow map makes the player's shadow blocky, use a
 separate projection for the local rig with `avatarShadowFrame` from
 `@oncyber/kit-look`. Keep peers on the

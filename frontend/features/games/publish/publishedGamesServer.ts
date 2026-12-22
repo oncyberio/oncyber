@@ -80,6 +80,8 @@ import {
     PublishRefused,
     RELEASE_MANIFEST,
     UPLOAD_ID,
+    WEBGPU_REQUIRED,
+    hasCurrentBuild,
     houseOwner,
     mayPublish,
     planBegin,
@@ -129,6 +131,7 @@ export interface PendingUpload {
     /** The release is one place for everyone (`sharedPlace`). */
     together?: boolean;
     checkedAt: string;
+    renderer: "webgpu";
     mode: UploadMode;
     createdAt: number;
     expiresAt: number;
@@ -408,6 +411,7 @@ export async function beginPublish(
 ) {
     const idProblem = publishIdProblem(input.id);
     if (idProblem) refuse(idProblem);
+    if (input.check.renderer !== "webgpu") refuse(WEBGPU_REQUIRED);
     const filesProblem = releaseFilesProblem(input.files);
     if (filesProblem)
         refuse(`This build cannot be published: ${filesProblem}.`);
@@ -447,6 +451,7 @@ export async function beginPublish(
         ...(saved ? { saved } : {}),
         ...(together ? { together } : {}),
         checkedAt: input.check.checkedAt,
+        renderer: input.check.renderer,
         mode: target.mode,
         createdAt: now.getTime(),
         expiresAt: now.getTime() + PUBLISH_UPLOAD_TTL_MS,
@@ -737,6 +742,8 @@ export async function finishPublish(
             await clearStaged(storage.bucket, upload.id);
         refuse("This upload expired; begin again.");
     }
+    // A pending upload may have started before the WebGPU requirement.
+    if (upload.renderer !== "webgpu") refuse(WEBGPU_REQUIRED);
     const { game, release, files } = upload;
     const gameRef = db.collection(GAMES).doc(game);
     // Before anything is stored under the id: it is free, or this account's.
@@ -762,6 +769,7 @@ export async function finishPublish(
         files: files.length,
         bytes: files.reduce((sum, file) => sum + file.bytes, 0),
         check: "self-reported",
+        renderer: upload.renderer,
     };
     let undo = async () => {};
     if (upload.mode === "site") {
@@ -1017,7 +1025,13 @@ function checkVersionWrite(game: PublishedGame | null, version?: Stage) {
             );
         return;
     }
-    if (!game || !publishedGameLive(game))
+    // Taken-down games with branches may need a WebGPU build before they
+    // can be republished. Staging keeps the game and its previews offline.
+    if (
+        !game ||
+        !hasCurrentBuild(game) ||
+        (game.status === "unpublished" && !game.versions)
+    )
         throw new PublishRefused(
             "First publish this game normally, then create a branch."
         );

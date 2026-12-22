@@ -142,6 +142,7 @@ test("a guarded preview publishes both texture variants but snapshots only origi
         JSON.stringify({
             status: "passed",
             checkedAt: new Date(Date.now() + 10000).toISOString(),
+            renderer: "webgpu",
             hosted: { release: info.release },
         })
     );

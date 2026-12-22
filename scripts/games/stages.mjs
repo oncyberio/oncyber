@@ -10,6 +10,7 @@ export const FIRST_VISIT = [
     "scenario",
     "lifecycle",
     "frames",
+    "renderer",
     "sound",
     "loading",
     "health",
@@ -39,6 +40,7 @@ export const STAGE_PAGE = {
     scenario: "contract",
     lifecycle: "contract",
     frames: "scene-profile",
+    renderer: "contract",
     sound: "sound",
     loading: "loading-and-pausing",
     health: "field-health",
@@ -187,7 +189,15 @@ export async function launchBrowser(chromium, options = {}) {
     // Chrome's own updater reaches out at start; a check talks to nobody.
     options = {
         ...options,
-        args: [...(options.args ?? []), "--disable-component-update"],
+        args: [
+            ...(options.args ?? []),
+            // The macOS headless shell can expose WebGPU but lose the
+            // device on its first canvas frame without GPU compositing.
+            ...(process.platform === "darwin" && options.headless !== false
+                ? ["--enable-gpu"]
+                : []),
+            "--disable-component-update",
+        ],
     };
     try {
         return await chromium.launch({

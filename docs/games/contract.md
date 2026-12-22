@@ -99,6 +99,37 @@ build, browser or change to your last check report. The regular check shows
 This is a source scan. It can miss aliases and indirect calls. It doesn't
 follow imports, test shaders or prove a game runs on native hardware.
 
+## Rendering with WebGPU
+
+New games and experiences start with `WebGPURenderer` from `three/webgpu`.
+Use the canvas from `context.graphics`, await `renderer.init()` in `prepare`
+before drawing and use `await renderer.compileAsync(scene, camera)` to warm
+up materials. Standard Three materials work. For custom effects, use node
+materials and `three/tsl`, or WGSL for direct WebGPU. For VRM avatars pass
+`mtoonMaterialType: MToonNodeMaterial` from `@pixiv/three-vrm/nodes` in the
+options to `loadVRM`. Use `nameTagMode: "sprite"` in `createAvatarKit`
+because the batched labels use a WebGL shader.
+
+For an existing WebGL game, in the game's folder:
+
+1. Run `npx oncyber webgpu --dry-run` to see the proposed files or blockers.
+2. Run `npx oncyber webgpu` for a supported Three renderer. The command
+   saves originals in `.oncyber/webgpu-*/`. A fresh `publish` or `push`
+   tries this conversion automatically before the build. A plain `check`
+   leaves the source alone.
+3. For a custom renderer, port GL calls, GLSL hooks and postprocessing by
+   hand or with a coding agent. Preserve the lighting, controls and camera.
+   Compare the same scene before and after, including avatars and shadows.
+4. Try `npx oncyber check --only renderer`, then run `npx oncyber check`.
+   If the browser loses the device or falls back on a GPU-capable machine,
+   try `PW_CHANNEL=chrome npx oncyber check` with Chrome installed.
+
+The full check must observe a WebGPU draw submitted to a visible canvas
+during the first visit. A game can fall back to WebGL on other devices.
+A WebGL or mixed run fails with `WEBGPU_REQUIRED`, even if the game reports
+WebGPU. The check observes render passes on the main thread. It cannot
+verify a worker-only renderer or a canvas updated solely by texture copies.
+
 ## Rules for a coding agent
 
 1. **Implement the lifecycle.** The game module's default export is a

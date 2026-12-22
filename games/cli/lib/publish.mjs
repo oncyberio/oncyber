@@ -135,7 +135,11 @@ export function readCheck({ reports }, release) {
         throw new Error(
             "the build changed after it was checked: run `npx oncyber check` again"
         );
-    return { status: "passed", checkedAt: report.checkedAt, release };
+    if (report.renderer !== "webgpu")
+        throw new Error(
+            "This build needs a WebGPU check. Run `npx oncyber webgpu` then `npx oncyber check`."
+        );
+    return { status: "passed", renderer: "webgpu", checkedAt: report.checkedAt, release };
 }
 
 /** Not the game's source: what is built, installed or reported. */
@@ -174,7 +178,7 @@ export async function passedCheckStands(project) {
         const report = JSON.parse(
             readFileSync(join(project.reports, "check.json"), "utf8")
         );
-        if (report.status !== "passed") return false;
+        if (report.status !== "passed" || report.renderer !== "webgpu") return false;
         const { release, thumbnail, files } = await describeRelease(project);
         // Older checks predate conversion. Inputs can also live outside the
         // game directory. Rebuild texture projects on publish, even when a

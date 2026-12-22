@@ -89,6 +89,14 @@ const source = gameSource(root, id);
 const out = gameOut(root, id);
 const reports = gameReports(root, id);
 if (!existsSync(join(source, "game.json"))) fail(`${shown(root, join(source, "game.json"))} not found`);
+if (command === "publish") {
+    // Read the manifest after conversion: a starter may now share three/webgpu.
+    try {
+        execFileSync(process.execPath, [join(root, "games/cli/bin/oncyber.mjs"), "webgpu"], { cwd: source, stdio: "inherit" });
+    } catch {
+        fail("could not prepare the WebGPU build; nothing published");
+    }
+}
 const manifest = JSON.parse(readFileSync(join(source, "game.json"), "utf8"));
 // Games on the lifecycle play their scenario; others only prove they boot,
 // which passes only for a game the catalog doesn't list (contract-check.mjs).
@@ -318,6 +326,16 @@ async function check() {
             if (thrown) console.error(stageLine((Date.now() - checkStarted) / 1000, "the rest", "not run", thrown.stage === "silent" ? "the game gave no report" : "the game threw"));
             // The scene profile's reading, before the stages below resize and pause the game.
             drawn = await readScene(page);
+            if (!thrown) {
+                const observed = drawn?.renderer;
+                told("renderer", observed === "webgpu" ? "passed" : "failed", observed ?? "no visible GPU output");
+                if (observed !== "webgpu") scan.findings.push({
+                    code: "WEBGPU_REQUIRED",
+                    message: observed === "device lost"
+                        ? "The WebGPU device was lost. Check again with PW_CHANNEL=chrome on a machine with WebGPU."
+                        : `The game must present WebGPU frames. Observed ${observed ?? "no visible GPU output"}. Run \`npx oncyber webgpu\`, port any custom shaders to TSL or WGSL, and check again in a WebGPU-capable browser (PW_CHANNEL=chrome). A WebGL fallback cannot qualify a release.`
+                });
+            }
             firstFrame = await page.evaluate(() => ({ at: window.__loading?.firstFrame?.at ?? null, origin: performance.timeOrigin })).catch(() => null);
             greeted = await page.evaluate(() => window.__contract ?? null);
             ui = await scanInterface(page, { source, sdk: root, guide: outside ? "`npx oncyber docs interface`" : "docs/games/interface.md" });
@@ -490,6 +508,7 @@ async function check() {
         version: 1,
         game: id,
         checkedAt: new Date().toISOString(),
+        renderer: drawn?.renderer ?? null,
         // How long the whole check took here, said before the next one (set once the last stage ends).
         seconds: 0,
         status: report?.status === "passed" && report.stages.every((s) => s.status === "passed" || s.status === "skipped") && social?.status === "passed" && !gameError && !scan.findings.length && !(report.bootOnly && pageErrors.length) && safeArea?.status !== "failed" && avatars.status === "passed" && party.status !== "failed" && !devices?.blocking.length && loading?.status !== "failed" && locomotion?.status !== "failed" && saved.status === "passed" && !listing?.findings.length && !health.findings.length && !hosted.findings.length ? "passed" : "failed",
@@ -595,7 +614,7 @@ if (command === "publish") {
         name: manifest.name ?? id,
         release: version,
         publishedAt: new Date().toISOString(),
-        check: { status: result.status, checkedAt: result.checkedAt, backend: result.run?.backend, frames: result.run?.frames },
+        check: { status: result.status, checkedAt: result.checkedAt, renderer: result.renderer, backend: result.run?.backend, frames: result.run?.frames },
         files,
     };
     writeFileSync(join(out, "release.json"), JSON.stringify(release, null, 2) + "\n");

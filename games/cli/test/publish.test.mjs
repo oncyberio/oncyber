@@ -70,6 +70,7 @@ async function game(id, files = {}) {
         JSON.stringify({
             status: "passed",
             checkedAt: "2026-11-17T12:00:00.000Z",
+            renderer: "webgpu",
             hosted: { release },
         })
     );
@@ -501,6 +502,20 @@ test("a passing check stands for publishing until a file of the game changes", a
     rmSync(join(project.dir, "src"), { recursive: true });
     assert.equal(await passedCheckStands(project), true);
 
+    for (const renderer of [undefined, "mixed", "webgl"]) {
+        writeFileSync(
+            checked,
+            JSON.stringify({ ...report, checkedAt, renderer })
+        );
+        assert.equal(await passedCheckStands(project), false);
+        await assert.rejects(
+            publishGame({
+                project,
+                site: { rpc: () => assert.fail("contacted site") },
+            }),
+            /WebGPU/
+        );
+    }
     // A failed check, or one on another build, never stands.
     writeFileSync(
         checked,

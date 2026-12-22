@@ -6,6 +6,7 @@
 // presses is the interface (ui.js): the game tells it what is true and
 // never touches the page itself.
 import * as THREE from "three";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createKTX2Loader } from "@oncyber/kit-models";
 import {
     createAvatarKit,
@@ -681,6 +682,8 @@ export default function createGame(context) {
     // -------------------------------------------------------------- lifecycle
 
     async function prepare() {
+        // The backend must be ready before model decoders ask about texture formats.
+        await renderer.init();
         // The page shows it, in the game's words.
         const progress = (value, label) =>
             context.loading.progress(value, label);
@@ -690,6 +693,8 @@ export default function createGame(context) {
         bearer = createBearer(HEIGHT);
         kit = createAvatarKit({
             services,
+            // The batched name tags use a WebGL-only shader.
+            nameTagMode: "sprite",
             // Preview the fitted body without moving the camera.
             onWear() {
                 if (!booted || leaving.active) return;
@@ -705,7 +710,10 @@ export default function createGame(context) {
                 // The same loader reads your own models' KTX2 textures:
                 // createModelLoader(renderer) in @oncyber/kit-models.
                 ktx ??= createKTX2Loader(renderer);
-                return loadVRM(bytes, { ktx2: ktx });
+                return loadVRM(bytes, {
+                    ktx2: ktx,
+                    mtoonMaterialType: MToonNodeMaterial,
+                });
             },
             height: HEIGHT,
             // This game's forward is -z; the kit's avatars face +z.
@@ -722,7 +730,7 @@ export default function createGame(context) {
         resize();
         placePlayer(walker.state);
         placeCamera();
-        renderer.compile(scene, camera);
+        await renderer.compileAsync(scene, camera);
         progress(0.7, "Finding your avatar…");
         // The visitor's own avatar; the bearer is the fallback.
         await Promise.race([
@@ -856,6 +864,7 @@ export default function createGame(context) {
         );
         return {
             booted,
+            backend: renderer.backend.isWebGPUBackend ? "webgpu" : "webgl2",
             screen: state.screen,
             position: [round2(feet.x), round2(feet.z)],
             // While arriving: the handoff as it is drawn this frame.

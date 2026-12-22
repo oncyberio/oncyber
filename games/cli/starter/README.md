@@ -19,6 +19,11 @@ npx oncyber publish    # build, check, upload; prints the game's link
 npx oncyber live --once --note "what changed"   # live drafts into your open ?live page (a development or preview site)
 ```
 
+Keep the WebGPU renderer in `src/renderer.js`. Write custom effects in TSL.
+When bringing in WebGL code, use `npx oncyber webgpu --dry-run` to review
+the conversion and `npx oncyber check --only renderer` to test the result.
+Publishing requires a full check with WebGPU drawing to the canvas.
+
 Live drafts work on a development server or a preview site (`--site local`,
 or the preview's URL), not on oncyber.io: there, change the code and run
 `npx oncyber publish` again.

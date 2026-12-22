@@ -2,6 +2,7 @@
 // their Oncyber avatars, walk around a sculpture, and watch the golden
 // hour run down. There are no rounds and no results ("format": "world").
 import * as THREE from "three";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createModelLoader } from "@oncyber/kit-models";
 import {
     createAvatarKit,
@@ -374,6 +375,8 @@ export default function createGame(context) {
     );
 
     async function prepare() {
+        // The backend must be ready before model decoders ask about texture formats.
+        await renderer.init();
         const progress = (value, label) =>
             context.loading.progress(value, label);
         progress(0.1, "Climbing the stairs…");
@@ -387,6 +390,8 @@ export default function createGame(context) {
         figure = createFigure(HEIGHT);
         kit = createAvatarKit({
             services,
+            // The batched name tags use a WebGL-only shader.
+            nameTagMode: "sprite",
             // Preview each choice while the picker still holds the clock.
             onWear() {
                 if (!booted || leaving.active) return;
@@ -396,7 +401,11 @@ export default function createGame(context) {
             // The lobby's own clips come from the page (`services.motion`,
             // host.js); these made in code only stand in where it has none.
             motion: async () => createMotion(),
-            load: (b) => loadVRM(b, { ktx2: models.ktx2 }),
+            load: (bytes) =>
+                loadVRM(bytes, {
+                    ktx2: models.ktx2,
+                    mtoonMaterialType: MToonNodeMaterial,
+                }),
             height: HEIGHT,
             heading: Math.PI,
             standIn: false,
@@ -409,7 +418,7 @@ export default function createGame(context) {
         resize();
         placePlayer(walker.state);
         placeCamera();
-        renderer.compile(scene, camera);
+        await renderer.compileAsync(scene, camera);
         progress(0.7, "Finding your avatar…");
         await Promise.race([
             kit.loadSelf(),
@@ -514,6 +523,7 @@ export default function createGame(context) {
         const sun = golden();
         return {
             booted,
+            backend: renderer.backend.isWebGPUBackend ? "webgpu" : "webgl2",
             screen: state.screen,
             walkingCamera: state.firstPerson ? "first-person" : "follow",
             jumps: walker.shown.jumpCount,

@@ -5,6 +5,7 @@ import {
     PUBLISH_KEEP_RELEASES,
     RELEASE_ID,
     PublishRefused,
+    WEBGPU_REQUIRED,
     type PublishedGame,
     type PublishedRelease,
     type PublishBegin,
@@ -259,8 +260,12 @@ export function changeGame(
             r.number === row.number ? { ...r, pinned } : r
         );
     } else {
-        if (!game.releases.some((r) => r.release === row.release))
-            throw new PublishRefused("Build no longer retained.");
+        const build = game.releases.find((r) => r.release === row.release);
+        if (!build) throw new PublishRefused("Build no longer retained.");
+        // Rollbacks only restore previously live revisions. An older preview
+        // still needs a WebGPU check before promotion or republication.
+        if (input.action !== "rollback" && build.renderer !== "webgpu")
+            throw new PublishRefused(WEBGPU_REQUIRED);
         if (input.action === "rollback") {
             if (!row.wasLive || row.number === book.live)
                 throw new PublishRefused(

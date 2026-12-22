@@ -18,6 +18,7 @@ const asset = (n: number): PublishedRelease => ({
     files: 3,
     publishedAt: now.toISOString(),
     check: "self-reported",
+    renderer: "webgpu",
 });
 const initial: PublishedGame = {
     id: "my-game",
@@ -51,6 +52,35 @@ function push(game: PublishedGame, n: number, branch = "main") {
         now
     ).record;
 }
+test("unverified previews cannot go live, but old live games remain recoverable", () => {
+    const preview = push(initial, 2);
+    preview.releases = preview.releases.map(({ renderer, ...build }) => build);
+    const change = { id: preview.id, revision: 2, generation: 1 };
+    for (const action of ["promote", "republish"] as const) {
+        const game: PublishedGame = {
+            ...preview,
+            status: action === "republish" ? "unpublished" : "listed",
+        };
+        expect(() =>
+            changeGame(game, { ...change, action }, snapshot(game), now)
+        ).toThrow(/WebGPU/);
+    }
+    preview.releases[1].renderer = "webgpu";
+    const live = changeGame(
+        preview,
+        { ...change, action: "promote" },
+        snapshot(preview),
+        now
+    );
+    const restored = changeGame(
+        live,
+        { id: live.id, revision: 1, generation: 2, action: "rollback" },
+        snapshot(initial),
+        now
+    );
+    expect(restored.current).toBe(initial.current);
+});
+
 test("history rotates without evicting live, pinned or branch builds", () => {
     let game = push(initial, 2, "demo");
     game = push(game, 3);

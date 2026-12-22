@@ -36,6 +36,16 @@ export const COMMANDS = {
         max: 0,
         flags: {},
     },
+    webgpu: {
+        usage: "webgpu [--dry-run]",
+        about: "Convert supported Three.js WebGL code to WebGPU with a local backup. Reports custom work that needs a port. Run the browser check afterwards.",
+        max: 0,
+        flags: { "dry-run": false },
+        help: {
+            "dry-run": "review the proposed files and blockers without writing",
+        },
+        more: "contract",
+    },
     check: {
         usage: "check [--only <stages>] [--no-build] [--video] [--headed] | check --portability",
         about: "Builds, then runs the checks a published game is held to, in a real browser: about 90 s. It names each stage as it ends; findings come last, with the page that holds each rule. Exits 0 when the game passes. The report is .oncyber/check.json, the screenshots are in .check/.",
@@ -102,7 +112,7 @@ export const COMMANDS = {
     },
     publish: {
         usage: "publish [--fresh] [--video] [--headed] [--site <site>]",
-        about: "Builds, checks and, when the check passes, uploads the game; prints its link. Right after a passing check with no source changed, it sends that build as it is. It is a draft: it runs at its link and shows under the owner's My games.",
+        about: "Converts supported WebGL sources with a backup, builds, checks WebGPU rendering and uploads the game. Reuses an unchanged passing WebGPU build. Prints the draft link.",
         max: 0,
         flags: { fresh: false, video: false, headed: false, site: true },
         help: {
@@ -146,7 +156,7 @@ export const COMMANDS = {
     },
     push: {
         usage: 'push -m "what changed" [--root ..] [--dry-run]',
-        about: "Create a playable preview and upload private project source. First review the file list using --dry-run.",
+        about: "Convert supported WebGL sources with a backup, check WebGPU rendering and upload a preview and its private source. First review the file list using --dry-run.",
         max: 0,
         flags: {
             site: true,
@@ -470,6 +480,7 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber new <id> --experience      a place to be together instead: no rounds
   oncyber dev                        in a game folder: the game alone, on a local port
   oncyber build                      build the game to ./dist
+  oncyber webgpu [--dry-run]         convert supported WebGL code before publishing
   oncyber check [--video]            build, then the checks a published game is
                                      held to (--no-build checks ./dist as it is).
                                      It names each stage as it ends, about 90 s

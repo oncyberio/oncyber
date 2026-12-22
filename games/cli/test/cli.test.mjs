@@ -92,6 +92,52 @@ test("portability checks both starters without installing, building or publishin
     );
 });
 
+test("publish and push stop before the build or upload for a custom WebGL shader", async () => {
+    const cwd = gameFolder("http://localhost:4010");
+    const env = { ONCYBER_SESSION_TOKEN: "local-test" };
+    mkdirSync(join(cwd, "src"));
+    const path = join(cwd, "src/game.js");
+    const code = `import * as THREE from "three";
+        async function prepare() {
+            const renderer = new THREE.WebGLRenderer();
+            const material = new THREE.ShaderMaterial();
+        }`;
+    writeFileSync(path, code);
+    for (const argv of [
+        ["webgpu", "--dry-run"],
+        ["publish"],
+        ["push", "-m", "test"],
+    ]) {
+        const result = await run(argv, { cwd, env });
+        assert.equal(result.code, 1);
+        assert.match(result.error, /src\/game.js:4 .*GLSL/);
+        assert.equal(readFileSync(path, "utf8"), code);
+    }
+});
+
+test("publish converts a supported renderer before building and keeps the original", async () => {
+    const cwd = gameFolder("http://localhost:4010");
+    const env = { ONCYBER_SESSION_TOKEN: "local-test" };
+    mkdirSync(join(cwd, "src"));
+    const path = join(cwd, "src/game.js");
+    const code = `import * as THREE from "three";
+        async function prepare() {
+            const renderer = new THREE.WebGLRenderer();
+        }`;
+    writeFileSync(path, code);
+    const preview = await run(["webgpu", "--dry-run"], { cwd });
+    assert.equal(preview.code, 0);
+    assert.match(preview.text, /would convert src\/game.js/);
+    assert.equal(readFileSync(path, "utf8"), code);
+    // No build script in this fixture: stop before launching a browser or connecting.
+    const result = await run(["publish"], { cwd, env });
+    assert.equal(result.code, 1);
+    assert.match(result.error, /no "build" script/);
+    const backup = result.text.match(/Original files saved in (.+)/)[1];
+    assert.equal(readFileSync(join(cwd, backup, "src/game.js"), "utf8"), code);
+    assert.match(readFileSync(path, "utf8"), /await renderer\.init\(\)/);
+});
+
 test("oncyber new: the game names oncyber.io, and the next steps need no flag", async () => {
     const made = await run(["new", "sky-run", "--name", "Sky Run"]);
     assert.equal(made.code, 0);

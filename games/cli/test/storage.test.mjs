@@ -71,6 +71,7 @@ async function game(id, files = {}) {
         JSON.stringify({
             status: "passed",
             checkedAt: "2026-11-17T12:00:00.000Z",
+            renderer: "webgpu",
             hosted: { release },
         })
     );

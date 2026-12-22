@@ -126,13 +126,23 @@ test("the check's word is taken only for the build it checked", async () => {
             () => readCheck({ reports: dir }, committed.release),
             /changed after/
         );
-        write({
+        const report = {
             status: "passed",
             checkedAt: "2026-11-17T00:00:00.000Z",
             hosted: { release: committed.release },
-        });
+            run: { backend: "webgpu" },
+        };
+        for (const renderer of [undefined, "webgl", "mixed", null]) {
+            write({ ...report, renderer });
+            assert.throws(
+                () => readCheck({ reports: dir }, committed.release),
+                /WebGPU/
+            );
+        }
+        write({ ...report, renderer: "webgpu" });
         assert.deepEqual(readCheck({ reports: dir }, committed.release), {
             status: "passed",
+            renderer: "webgpu",
             checkedAt: "2026-11-17T00:00:00.000Z",
             release: committed.release,
         });

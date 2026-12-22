@@ -143,6 +143,36 @@ async function versionAction(parsed, context) {
     const { versionCommand } = await import("./versions.mjs");
     return versionCommand(parsed, context.cwd, requireLogin(context));
 }
+// Convert before collecting preview source so the archived files are the
+// ones built and tested. Check alone always leaves the source untouched.
+async function webgpu(project, { write = true, explicit = false } = {}) {
+    const { convertWebGL } = await import("./webgpu.mjs");
+    const { blockers, changed, backup } = await convertWebGL(project, {
+        write,
+    });
+    if (blockers.length) {
+        throw new Error(
+            "WebGPU port needed before publishing.\n" +
+                blockers.join("\n") +
+                "\nPort these paths, then run `npx oncyber check --only renderer`."
+        );
+    }
+    if (changed.length) {
+        console.log(
+            `WebGPU: ${write ? "converted" : "would convert"} ${changed.join(
+                ", "
+            )}`
+        );
+        if (backup) console.log(`Original files saved in ${backup}`);
+        if (write) return readProject(project.dir);
+    } else if (explicit) {
+        console.log(
+            "No automatic edits found. Verify rendering with `npx oncyber check --only renderer`."
+        );
+    }
+    return project;
+}
+
 const commands = {
     versions: versionAction,
     branch: versionAction,
@@ -156,10 +186,11 @@ const commands = {
     unpin: versionAction,
     drop: versionAction,
     async push({ flags }, context) {
-        const project = readProject(context.cwd);
+        let project = readProject(context.cwd);
         const { inspectSource, startPush } = await import("./versions.mjs");
         if (flags["dry-run"]) return inspectSource(project, flags.root);
         const site = requireLogin(context);
+        project = await webgpu(project);
         const preview = await startPush(project, site, flags);
         const built = await npmRun(project, "build");
         if (built !== 0) return 1;
@@ -236,6 +267,12 @@ The game's package.json names the site these talk to ("oncyber": { "site":
     },
     dev: ({ rest }, { cwd }) => npmRun(readProject(cwd), "dev", rest),
     build: (_, { cwd }) => npmRun(readProject(cwd), "build"),
+    async webgpu({ flags }, { cwd }) {
+        await webgpu(readProject(cwd), {
+            write: !flags["dry-run"],
+            explicit: true,
+        });
+    },
     // The check holds the code as it is now: it builds first, so an edit
     // since the last build is never passed on an old one.
     async check({ flags }, { cwd }) {
@@ -484,7 +521,7 @@ Ask the person for the code the page shows after Authorize, then
     },
     async publish({ flags }, context) {
         const { cwd } = context;
-        const project = readProject(cwd);
+        let project = readProject(cwd);
         // Before the minutes of building and checking, not after.
         const connection = requireLogin(context);
         // A check that passed on this very build, with nothing changed
@@ -494,6 +531,7 @@ Ask the person for the code the page shows after Authorize, then
                 "oncyber: the last check passed on this build and nothing changed since; publishing it (--fresh builds and checks again)"
             );
         else {
+            project = await webgpu(project);
             const built = await npmRun(project, "build");
             if (built !== 0) {
                 console.error("oncyber: the build failed; nothing published");

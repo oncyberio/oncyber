@@ -73,7 +73,10 @@ without version history still use the ordinary publish path.
   revision. `oncyber rollback v3` deliberately restores a previous live
   version, including its entry and save declarations. Stored player values
   are unchanged. Review save compatibility first. `republish` is an explicit
-  return from takedown to unlisted visibility.
+  return from takedown to unlisted visibility. Promotion and republication
+  require a WebGPU check. If all versions predate that check, push a new
+  build on a branch first. The game and its previews stay offline until
+  you explicitly republish the checked version.
 
 The checks protect cooperating writers. The server verifies build files
 and ancestry but does not run the source to prove a declared merge or SDK

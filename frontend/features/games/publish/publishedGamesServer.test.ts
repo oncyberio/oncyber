@@ -113,6 +113,7 @@ const inputFor = (id: string, build = BUILD) => {
         files,
         check: {
             status: "passed",
+            renderer: "webgpu",
             checkedAt: NOW.toISOString(),
             release: releaseIdOf(files),
         },
@@ -289,6 +290,7 @@ describe("mode site, end to end", () => {
                     files: 4,
                     bytes: listOf(BUILD).reduce((sum, f) => sum + f.bytes, 0),
                     check: "self-reported",
+                    renderer: "webgpu",
                     thumbnail: true,
                 },
             ],
@@ -486,6 +488,14 @@ describe("what an upload refuses", () => {
         expect(existsSync(join(staged(), "thumbnail.jpg"))).toBe(false);
     });
 
+    test("an upload begun before the WebGPU check must start over", async () => {
+        delete memoryDocs.get(`gameUploads/${uploadId}`)!.renderer;
+        await expect(
+            finishPublish("user-a", { uploadId }, { now: NOW })
+        ).rejects.toThrow(/WebGPU/);
+        expect(memoryDocs.has("publishedGames/my-game")).toBe(false);
+    });
+
     test("an upload past its half hour", async () => {
         const late = NOW.getTime() + PUBLISH_UPLOAD_TTL_MS + 1;
         expect(
@@ -655,7 +665,11 @@ describe("editable game versions", () => {
     const id = "branch-game",
         owner = "creator";
     const bytes = Buffer.from("owner-only source");
-    async function prepareVersion(release: string, value = "2") {
+    async function prepareVersion(
+        release: string,
+        value = "2",
+        branch = "effects"
+    ) {
         const build = { ...BUILD, "assets/a.js": "export default " + value };
         const input = inputFor(id, build);
         input.entry.title = "Preview " + value;
@@ -663,7 +677,7 @@ describe("editable game versions", () => {
         const begun = await beginPublish(owner, {
             ...input,
             version: {
-                branch: "effects",
+                branch,
                 parent: 1,
                 baseRelease: release,
                 expected: null,
@@ -769,6 +783,57 @@ describe("editable game versions", () => {
         expect(returned.status).toBe("unlisted");
         expect((await loadRegisteredGame(id))?.frame.release).toBe(
             ready.release
+        );
+    });
+    test("an unpublished game still needs a normal publish before its first branch", async () => {
+        const original = await publish(owner, id);
+        await unpublishGame(owner, id);
+        await expect(prepareVersion(original.release)).rejects.toThrow(
+            /First publish/
+        );
+    });
+    test("a taken-down legacy game can stage WebGPU privately until explicit republish", async () => {
+        const original = await publish(owner, id);
+        const first = await prepareVersion(original.release);
+        await writePart(owner, {
+            ...first,
+            index: 0,
+            bytes: bytes.toString("base64"),
+        });
+        await finishPublish(owner, first);
+        await unpublishGame(owner, id);
+        const record = memoryDocs.get(`publishedGames/${id}`)!;
+        for (const build of record.releases) delete build.renderer;
+        await expect(
+            changeVersion(owner, {
+                id,
+                revision: 1,
+                generation: record.versions.generation,
+                action: "republish",
+            })
+        ).rejects.toThrow(/WebGPU/);
+
+        const upload = await prepareVersion(original.release, "3", "webgpu");
+        const staged = await finishPublish(owner, upload);
+        expect(staged).toMatchObject({ status: "unpublished", version: 3 });
+        expect(await loadRegisteredGame(id)).toBeNull();
+        expect(await loadRegisteredGame(id, "3")).toBeNull();
+        expect(
+            (await fetchRelease([id, staged.release, "index.html"])).status
+        ).toBe(404);
+        const { generation, live } = await listVersions(owner, id);
+        expect(live).toBe(1);
+        const target = { id, revision: 3, generation };
+        await expect(
+            changeVersion(owner, { ...target, action: "promote" })
+        ).rejects.toThrow(/Republish/);
+        const restored = await changeVersion(owner, {
+            ...target,
+            action: "republish",
+        });
+        expect(restored).toMatchObject({ status: "unlisted", live: 3 });
+        expect((await loadRegisteredGame(id))?.frame.release).toBe(
+            staged.release
         );
     });
     test("two agents start from the same checkout, only the first can finish on that branch", async () => {
@@ -1447,6 +1512,7 @@ describe("mode pinata, against a stand-in", () => {
                 files: 4,
                 bytes: expect.any(Number),
                 check: "self-reported",
+                renderer: "webgpu",
             },
         ]);
 

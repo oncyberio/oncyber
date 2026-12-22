@@ -12,12 +12,14 @@ any existing account, travel or picker choice. Keep a stand-in while it loads.
 
 ```js
 import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createKTX2Loader } from "@oncyber/kit-models";
 
 const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
 const kit = createAvatarKit({
     services, // with services.motion: the lobby's own clips, from the page
-    load: (bytes) => loadVRM(bytes, { ktx2 }),
+    nameTagMode: "sprite",
+    load: (bytes) => loadVRM(bytes, { ktx2, mtoonMaterialType: MToonNodeMaterial }),
     height: 1.75,
     // Draw with the current camera. Keep music and simulation running.
     onWear: () => renderer.render(scene, camera),
@@ -202,6 +204,7 @@ one copy of each (a game made with `oncyber new`: nothing to alias).
 
 ```js
 import { createAvatarKit, createPoseSender, arrivalFraming, loadVRM } from "@oncyber/avatar-kit";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createKTX2Loader } from "@oncyber/kit-models";
 
 const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
@@ -210,7 +213,8 @@ const kit = createAvatarKit({
     // motion(set): the lobby's own clips, which the page hands over
     services,
     motion: async () => createMotion(), // stand-ins where a page hands none
-    load: (bytes) => loadVRM(bytes, { ktx2 }),
+    nameTagMode: "sprite",
+    load: (bytes) => loadVRM(bytes, { ktx2, mtoonMaterialType: MToonNodeMaterial }),
     height: 1.75,
 });
 scene.add(kit.self.root, kit.group); // the visitor, and everyone else
@@ -266,7 +270,8 @@ What it does:
     The animation follows speech activity and holds across short pauses.
     For a local tag, call `tag.setTalking(voice.selfTalking)` and then
     `tag.update(seconds)` once per frame. The kit updates peer tags.
--   **Shared 3D labels.** In a browser, the default Three.js WebGL renderer
+-   **Shared 3D labels.** Keep `nameTagMode: "sprite"` on WebGPU.
+    In older games, the Three.js WebGL renderer
     draws visible player and character tags together in one instanced draw
     per scene. Attach each `tag.object` to its rig and call `tag.dispose()`
     on removal. The kit shares the text and portrait textures. Motion and

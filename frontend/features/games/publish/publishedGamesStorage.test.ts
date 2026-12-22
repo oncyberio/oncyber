@@ -92,6 +92,7 @@ const inputFor = (id: string, build = BUILD, md5 = true) => {
         files,
         check: {
             status: "passed",
+            renderer: "webgpu",
             checkedAt: NOW.toISOString(),
             release: releaseIdOf(files),
         },
@@ -571,6 +572,7 @@ describe("mode storage, end to end", () => {
                     backend: "storage",
                     files: 4,
                     check: "self-reported",
+                    renderer: "webgpu",
                     thumbnail: true,
                 },
             ],

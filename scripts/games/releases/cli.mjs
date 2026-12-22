@@ -168,6 +168,13 @@ try {
         const published = JSON.parse(
             readFileSync(join(dir, "release.json"), "utf8")
         );
+        if (
+            published.check?.status !== "passed" ||
+            published.check.renderer !== "webgpu"
+        )
+            fail(
+                `A passing WebGPU check is required. Run pnpm games:publish ${id}`
+            );
         const files = listBuild(dir);
         // Only what passed its check is uploaded: the folder must still be
         // the release its release.json describes.

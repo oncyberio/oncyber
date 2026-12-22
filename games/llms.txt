@@ -51,6 +51,13 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    entry use `update(seconds)`, declared actions, `context.graphics` and
    host services. Keep browser calls in the host, UI, sound and renderer.
    Run `npx oncyber check --portability` while editing (see `docs/games/contract.md`).
+   **Write WebGPU.** Keep the starter's `WebGPURenderer` from `three/webgpu`,
+   await `renderer.init()` in `prepare` and use node materials or `three/tsl`
+   for custom shaders. For an existing WebGL game run `npx oncyber webgpu --dry-run`,
+   then `npx oncyber webgpu`. Port any remaining GL calls and effects, compare
+   the views and run `npx oncyber check --only renderer`. Publishing requires
+   a full check with WebGPU drawing to the visible canvas. A fallback on
+   older devices is fine. If the check loses the GPU, try `PW_CHANNEL=chrome`.
 2. **Check.** `npx oncyber check` takes 1 to 3 minutes (more with no
    GPU: set `GAMES_CHECK_TIMEOUT_S=600`), so give it a long timeout or
    run it in the background and read `.oncyber/check.json`. Each finding
@@ -158,6 +165,13 @@ exports first, since earlier SDK builds may lack these helpers.
 -   Use `graphics.pixelRatio` once, without another automatic scale.
     For a close player shadow, use `avatarShadowFrame` from
     `@oncyber/kit-look` to fit a separate projection to the local avatar. Keep distant objects on a shared map.
+-   Profile the widest view as well as the entrance. At Luna Luna’s wheel
+    we update transforms once per frame, bake fixed supports, keep moving
+    cabin shadows live and draw only visible shells in the camera pass.
+    Keep offscreen casters and seat IDs intact. On dense screens try
+    `pixelRatioFor({ width, height, devicePixelRatio, pixelBudget: 2560 * 1440 })`
+    from `@oncyber/kit-look` in the host. Compare at fixed quality first,
+    then test Auto and zoom. See `docs/games/world-design.md`.
 -   Offer up to five secondary actions in More with `connectGameMenu`
     from `@oncyber/game-runtime/game-menu`. Keep a local fallback until
     `onReady`. Leave the dock controls and credits to the page.
@@ -252,7 +266,7 @@ before the page.
 | Results                 | One result per finished match; the page shows the card and passes it to the party             | `@oncyber/game-runtime/results`   | `docs/games/results.md`                           |
 | Saved data              | A few values kept per visitor                                                                 | `@oncyber/game-runtime/saved`     | `docs/games/saved-data.md`                        |
 | World design            | Six Luna Luna guides plus web performance, instancing, textures and procedural scenery         |                                   | `docs/games/world-design.md`                      |
-| The toon look           | Oncyber's toon shading, ink lines and bloom                                                   | `@oncyber/kit-look/three`         | `docs/games/look.md`                              |
+| The toon look           | Toon materials, ink and bloom in TSL                                                         | `@oncyber/kit-look/webgpu`        | `docs/games/look.md`                              |
 | An interface of its own | Title, HUD and menus drawn from the game's world, with motion helpers and typefaces           | `@oncyber/game-ui/juice`          | `docs/games/interface.md`, `docs/games/ui-kit.md` |
 | The world in code       | One function for each thing; `npx oncyber look` draws it from six sides with its numbers      |                                   | `docs/games/shapes.md`                            |
 | Your own model files    | `.glb` files in `public/models/`, made light at build, loaded through the host                | `@oncyber/kit-models`             | `docs/games/models.md`                            |

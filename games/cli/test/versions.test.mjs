@@ -171,6 +171,7 @@ test("real checked release uses stage, sends only missing source, supports pull 
     writeFileSync(
         join(p.reports, "check.json"),
         JSON.stringify({
+            renderer: "webgpu",
             hosted: { release: info.release },
             status: "passed",
             checkedAt: new Date().toISOString(),
