@@ -56,6 +56,19 @@ const checkbox = () =>
 const pay = "Pay 2¢ with Tempo";
 const allow = "Allow 10¢ and buy for 2¢";
 
+test("the sheet uses both frontend Aeonik registrations before the open fallback", () => {
+    checkout();
+    const stack = getComputedStyle(host.querySelector("dialog"))
+        .getPropertyValue("--oc-font")
+        .split(",")
+        .map((name) => name.trim());
+    expect(stack.slice(0, 3)).toEqual([
+        '"Oncyber Sans"',
+        '"Aeonik"',
+        '"SpaceGrotesk"',
+    ]);
+});
+
 test("the default approval buys one drink only", () => {
     const { visit } = checkout();
     expect(checkbox().checked).toBe(false);

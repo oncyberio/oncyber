@@ -9,6 +9,8 @@ import {
 
 export const Sheet = styled.dialog`
     ${sidebarSurface("right")}
+    /* The frontend registers Aeonik as both Oncyber Sans and Aeonik. */
+    --oc-font: ${action.type.family};
     --gap: ${base.radius.panel}px;
     --pad: ${base.radius.card}px;
     font-variant-numeric: tabular-nums;
@@ -317,7 +319,8 @@ export const Toast = styled.div`
     box-shadow: ${lobby.glass.shadow};
     border-radius: 24px;
     z-index: 15;
-    font: 500 14px/1.4 var(--oc-font, sans-serif);
+    font: ${base.font.weight.medium} ${base.font.size.body}px / 1.4
+        ${action.type.family};
     pointer-events: none;
     button {
         pointer-events: auto;
