@@ -37,7 +37,6 @@ export interface State {
     message?: string;
     receipt?: string;
     checking?: boolean;
-    checked?: boolean;
     needsReview?: boolean;
     grant?: Grant;
     owner?: string;
@@ -48,6 +47,7 @@ export interface State {
     deposit?: "received" | "closed";
     embedded?: boolean;
     embeddedAvailable?: boolean;
+    embeddedFunding?: boolean;
     connectingEmbedded?: boolean;
     automaticAvailable?: boolean;
     personal?: PersonalState;
@@ -98,9 +98,16 @@ export function mainnetVisit(
         controller: AbortController | undefined;
     const review = paymentReview(account);
     let pending:
-        | { payment: Payment; memo: string; grant?: Grant; automatic?: boolean }
+        | {
+              payment: Payment;
+              memo: string;
+              grant?: Grant;
+              automatic?: boolean;
+              offer?: Offer;
+          }
         | undefined = review.lookup;
     let needsReview = review.interrupted;
+    let lookup: AbortController | undefined;
     function markPayment(unsettled: boolean) {
         needsReview = unsettled;
         review.save(unsettled, pending);
@@ -214,6 +221,8 @@ export function mainnetVisit(
     function end(bought = false, reason: "failed" | "cancelled" = "cancelled") {
         clearTimeout(idle);
         const prior = order;
+        if (pending?.offer)
+            pending = { payment: pending.payment, memo: pending.memo };
         invalidateAuto();
         order = undefined;
         controller?.abort();
@@ -227,7 +236,6 @@ export function mainnetVisit(
             open: false,
             buying: false,
             checking: false,
-            checked: false,
             connectingEmbedded: false,
             funding: false,
             deposit: undefined,
@@ -275,6 +283,16 @@ export function mainnetVisit(
             await Promise.race([work(signal), stopped]);
         } catch (error) {
             if (controller !== local || disposed) return;
+            // Only a definite rejection before an approval is safe to clear.
+            // A closed popup or a lost response can still hide a real payment.
+            const registration =
+                !pending &&
+                !embedded &&
+                !usingLimit &&
+                (error?.code === "invalid_client" ||
+                    error?.code === "invalid_redirect_uri" ||
+                    error?.reason === "invalid_redirect_uri" ||
+                    error?.reason === "invalid_client");
             const denied =
                 error?.code === 4001 ||
                 error?.code === "access_denied" ||
@@ -301,35 +319,44 @@ export function mainnetVisit(
                 inactive:
                     "Return to Oncyber to review your limit again. No drink was purchased.",
                 declined: "Transfer cancelled.",
+                funding:
+                    "Funding closed or unavailable. You can still send OUSD on Tempo to the address above.",
                 popup: "Allow wallet pop-ups and review the transfer again. Nothing was sent.",
                 removal:
                     "Auto cash-out stopped here. Revoke the key in Tempo or let it expire within 15 minutes.",
                 unconfirmed: "Check your wallet activity before sending again.",
             };
             const beforeSigning =
-                usingLimit && !pending && error?.notSubmitted === true;
-            const message =
-                (!charging || beforeSigning) &&
-                typeof reason === "string" &&
-                Object.hasOwn(walletError, reason)
-                    ? walletError[reason]
-                    : state.connectingEmbedded
-                    ? "Couldn’t verify your game wallet. Check your sign-in and try again."
-                    : !order && reason === "funds"
-                    ? "Leave enough OUSD for the network fee."
-                    : !order && reason === "account"
-                    ? "Use a different personal wallet that you control on Tempo."
-                    : error?.message === "funds"
-                    ? insufficient
-                    : error?.message === "account"
-                    ? "Check your Tempo address. Use the same account and a different address from the shop."
-                    : denied
-                    ? "Tempo was closed or blocked. Allow pop-ups to continue."
-                    : charging
-                    ? uncertain
-                    : signal.aborted
-                    ? timedOut
-                    : "Couldn’t reach Tempo. Please try again.";
+                (usingLimit || !!embedded) &&
+                !pending &&
+                error?.notSubmitted === true;
+            const message = registration
+                ? "Tempo couldn’t verify this checkout. No payment was submitted."
+                : (!charging || beforeSigning) &&
+                  typeof reason === "string" &&
+                  Object.hasOwn(walletError, reason)
+                ? walletError[reason]
+                : state.connectingEmbedded
+                ? "Couldn’t verify your game wallet. Check your sign-in and try again."
+                : !order && reason === "funds"
+                ? "Leave enough OUSD for the network fee."
+                : !order && reason === "account"
+                ? "Use a different personal wallet that you control on Tempo."
+                : error?.message === "funds"
+                ? insufficient
+                : error?.message === "account"
+                ? "Check your Tempo address. Use the same account and a different address from the shop."
+                : denied && embedded
+                ? "Payment cancelled."
+                : denied
+                ? "Tempo was closed or blocked. Allow pop-ups to continue."
+                : charging
+                ? uncertain
+                : embedded && order && !state.funding
+                ? "Couldn’t complete this payment. Please try again."
+                : signal.aborted
+                ? timedOut
+                : "Couldn’t reach Tempo. Please try again.";
             if (charging) {
                 // A competing tab may own the latest key revision. Never erase
                 // its consent or report an uncertain charge for a pre-sign failure.
@@ -360,15 +387,24 @@ export function mainnetVisit(
                     } else drop();
                 }
                 if (!pending) {
-                    if (beforeSigning || denied || reason === "funds")
+                    if (
+                        beforeSigning ||
+                        registration ||
+                        denied ||
+                        reason === "funds"
+                    )
                         markPayment(false);
-                    else end(false, "failed");
+                    else {
+                        end(false, "failed");
+                        show({ message });
+                        return;
+                    }
                 }
             }
             show({
                 open: true,
-                checking: needsReview,
-                message,
+                checking: !!order && needsReview,
+                message: needsReview && order ? undefined : message,
                 connectingEmbedded: false,
             });
         } finally {
@@ -436,9 +472,40 @@ export function mainnetVisit(
             automaticAvailable: !!options.gameVisit && !!provider.sweep,
         });
     }
+    // A known hash can be rechecked silently. Never use a stored receipt to
+    // pick a wallet, deliver an item to a later order or retry a transfer.
+    async function settlePrevious() {
+        const receipt = pending;
+        if (!receipt || receipt.offer || lookup || disposed || !active())
+            return;
+        const task = (lookup = new AbortController());
+        const timeout = setTimeout(() => task.abort(), 18000);
+        try {
+            const provider = api || (await load());
+            if (task.signal.aborted || pending !== receipt) return;
+            const ok = await provider.verify(
+                receipt.payment,
+                receipt.memo,
+                task.signal
+            );
+            if (!ok || task.signal.aborted || pending !== receipt || disposed)
+                return;
+            pending = undefined;
+            markPayment(false);
+            last = performance.now();
+            void recordPurchase(account, receipt.payment);
+            show({ checking: false, receipt: undefined });
+        } catch {
+            // Leave the duplicate guard in place until the player reviews it.
+        } finally {
+            clearTimeout(timeout);
+            if (lookup === task) lookup = undefined;
+        }
+    }
     // Entering the park with no prior opt-in never opens or loads Tempo.
     // A real interaction supersedes this background read.
     async function resume(event?: StorageEvent) {
+        if (!event && pending && !controller) await settlePrevious();
         if (
             disposed ||
             controller ||
@@ -483,7 +550,7 @@ export function mainnetVisit(
     }
     function init() {
         if ((api && !state.restoreProblem) || controller) return;
-        return run("Opening Tempo…", 12000, async (signal) => {
+        return run("Opening checkout…", 12000, async (signal) => {
             const provider = api || (await load());
             store = await storage;
             if (signal.aborted) return;
@@ -513,9 +580,9 @@ export function mainnetVisit(
             return;
         show({
             open: true,
-            message: needsReview && !pending ? uncertain : undefined,
-            checking: needsReview,
-            receipt: needsReview ? pending?.payment.transaction : state.receipt,
+            message: undefined,
+            checking: false,
+            receipt: needsReview ? undefined : state.receipt,
             notice: undefined,
         });
         if (api && state.owner && !pending && !state.restoreProblem)
@@ -530,12 +597,12 @@ export function mainnetVisit(
             offer.product !== "lemonade"
         )
             return offer.finish({ ok: false, reason: "unavailable" });
-        if (needsReview) manage();
-        if (order || controller || state.open || needsReview || personal.busy())
+        if (order || controller || state.open || personal.busy())
             return offer.finish({ ok: false, reason: "busy" });
         order = offer;
         idle = setTimeout(close, 120000);
         const auto =
+            !needsReview &&
             state.grant &&
             allowed(state.grant) &&
             performance.now() - last > 5500 &&
@@ -544,11 +611,15 @@ export function mainnetVisit(
         show({
             open: !auto,
             buying: true,
+            checking: needsReview,
+            receipt: needsReview ? pending?.payment.transaction : undefined,
             message: undefined,
             notice: undefined,
         });
         if (auto) return void pay("allowance");
         void init();
+        if (pending) void settlePrevious();
+        else if (embedded && state.owner && !needsReview) readBalance();
     }
     async function verify(signal: AbortSignal) {
         const receipt = pending;
@@ -557,15 +628,7 @@ export function mainnetVisit(
         if (signal.aborted) return;
         if (!ok) throw Error("unconfirmed");
         const { transaction, address: owner } = receipt.payment;
-        if (!order) {
-            // A previous frame has no live fulfillment channel. Verify only
-            // the receipt. Never attach it to a new order or choose its payer.
-            pending = undefined;
-            markPayment(false);
-            void recordPurchase(account, receipt.payment);
-            show({ checked: true, receipt: transaction, message: undefined });
-            return;
-        }
+        if (!order || receipt.offer !== order || receipt !== pending) return;
         show({ receipt: transaction, owner, balance: undefined });
         if (receipt.grant && state.grant === receipt.grant) {
             try {
@@ -671,43 +734,101 @@ export function mainnetVisit(
                 const id = memo();
                 show({ receipt: undefined });
                 usingLimit = !!grant;
-                charging = true;
-                markPayment(true);
+                // Tempo Wallet can submit as soon as the popup opens. With
+                // Privy the host controls broadcast, so a failed login, quote
+                // or signature cannot leave a spurious pending purchase.
+                if (!embedded) {
+                    charging = true;
+                    markPayment(true);
+                }
                 last = performance.now();
                 const signer =
                     paymentMode === "once" ? state.owner : state.grant.address;
-                const payment = await (paymentMode === "once"
-                    ? embedded
-                        ? embedded.once(id, signal)
-                        : api.once(id, signal, state.owner)
-                    : api.spend(
-                          id,
-                          signal,
-                          () =>
-                              intent === order &&
-                              allowed(grant) &&
-                              (!automatic ||
-                                  (automaticOrder === intent &&
-                                      focused() &&
-                                      performance.now() < deadline &&
-                                      navigator.userActivation?.isActive ===
-                                          true))
-                      ));
+                const submitted = (payment: Payment) => {
+                    if (
+                        signal.aborted ||
+                        intent !== order ||
+                        !hash(payment?.transaction) ||
+                        !address(payment.address) ||
+                        same(payment.address, RECIPIENT) ||
+                        (signer && !same(signer, payment.address))
+                    )
+                        throw Error("unconfirmed");
+                    charging = true;
+                    pending = {
+                        payment,
+                        memo: id,
+                        grant,
+                        automatic,
+                        offer: intent,
+                    };
+                    markPayment(true);
+                    show({
+                        receipt: payment.transaction,
+                        busy: "Verifying payment…",
+                    });
+                };
+                if (embedded) {
+                    try {
+                        const result = await embedded.once(
+                            id,
+                            signal,
+                            submitted
+                        );
+                        if (!pending) submitted(result);
+                    } catch (error) {
+                        // After broadcast, even a lost RPC reply can be
+                        // resolved by looking up the locally computed hash.
+                        if (pending?.offer !== intent || signal.aborted)
+                            throw error;
+                    }
+                } else {
+                    const payment =
+                        paymentMode === "once"
+                            ? await api.once(id, signal, state.owner)
+                            : await api.spend(
+                                  id,
+                                  signal,
+                                  () =>
+                                      intent === order &&
+                                      allowed(grant) &&
+                                      (!automatic ||
+                                          (automaticOrder === intent &&
+                                              focused() &&
+                                              performance.now() < deadline &&
+                                              navigator.userActivation
+                                                  ?.isActive === true))
+                              );
+                    if (signal.aborted) return;
+                    submitted(payment);
+                }
                 if (signal.aborted) return;
-                if (
-                    !hash(payment.transaction) ||
-                    !address(payment.address) ||
-                    same(payment.address, RECIPIENT) ||
-                    (signer && !same(signer, payment.address))
-                )
-                    throw Error("unconfirmed");
-                pending = { payment, memo: id, grant, automatic };
-                review.save(true, pending);
-                show({
-                    receipt: payment.transaction,
-                    busy: "Verifying payment…",
-                });
-                await verify(signal);
+                try {
+                    await verify(signal);
+                } catch (error) {
+                    // Bear a short RPC delay inside the existing progress
+                    // state. Only the read is retried, never the payment.
+                    if (signal.aborted || pending?.offer !== intent)
+                        throw error;
+                    await new Promise<void>((resolve) => {
+                        const timer = setTimeout(resolve, 2500);
+                        signal.addEventListener(
+                            "abort",
+                            () => {
+                                clearTimeout(timer);
+                                resolve();
+                            },
+                            { once: true }
+                        );
+                    });
+                    if (
+                        signal.aborted ||
+                        pending?.offer !== intent ||
+                        !active()
+                    )
+                        throw error;
+                    await verify(signal);
+                }
             }
         );
     }
@@ -762,18 +883,19 @@ export function mainnetVisit(
             owner: undefined,
             balance: undefined,
             embedded: false,
+            embeddedFunding: false,
             connectingEmbedded: false,
             funding: false,
             receipt: undefined,
         });
     }
-    function chooseEmbedded() {
+    function chooseEmbedded(funding = false) {
         if (
             !options.connectEmbedded ||
             !api ||
             !state.open ||
             state.owner ||
-            pending
+            (order && needsReview)
         )
             return;
         return run("Connecting…", 90000, async (signal) => {
@@ -806,10 +928,17 @@ export function mainnetVisit(
             show({
                 connectingEmbedded: false,
                 embedded: true,
+                embeddedFunding: !!session.addFunds,
                 owner: session.address,
                 busy: "Checking balance…",
             });
             await refresh(signal);
+            if (
+                !signal.aborted &&
+                embedded === session &&
+                (funding || (order && state.balance <= PRICE))
+            )
+                show({ funding: true, deposit: undefined });
         });
     }
     if (needsReview) show({});
@@ -842,7 +971,14 @@ export function mainnetVisit(
                 disconnect();
         },
         checkAllowance() {
-            if (!state.open || !order || state.grant || embedded || !api)
+            if (
+                !state.open ||
+                !order ||
+                needsReview ||
+                state.grant ||
+                embedded ||
+                !api
+            )
                 return;
             if (!screeningEnabled) {
                 const allowanceCheck = localScreen({
@@ -896,17 +1032,39 @@ export function mainnetVisit(
         dismissUnconfirmed() {
             if (!state.open || controller || !state.checking || !needsReview)
                 return;
+            const current = order && pending?.offer === order;
+            lookup?.abort();
             pending = undefined;
             markPayment(false);
-            show({ receipt: undefined });
-            end(false, "failed");
+            show({ receipt: undefined, checking: false, message: undefined });
+            if (current) end(false, "failed");
+            else armIdle();
         },
-        retry: () =>
-            pending &&
-            run("Checking receipt…", 22000, async (signal) => {
-                charging = true;
-                await verify(signal);
-            }),
+        addEmbeddedFunds() {
+            const wallet = embedded;
+            if (
+                !wallet?.addFunds ||
+                !state.open ||
+                !state.funding ||
+                !same(wallet.address, state.owner) ||
+                (order && needsReview) ||
+                state.deposit === "received"
+            )
+                return;
+            return run("Adding funds…", 90000, async (signal) => {
+                await wallet.addFunds(signal);
+                if (
+                    signal.aborted ||
+                    wallet !== embedded ||
+                    !same(wallet.address, state.owner)
+                )
+                    return;
+                // Privy can return while the route is still pending. Only an
+                // observed balance increase counts as a deposit.
+                show({ busy: "Checking balance…", deposit: "received" });
+                await refresh(signal);
+            });
+        },
         connect: (funding = true) =>
             api &&
             state.open &&
@@ -965,6 +1123,8 @@ export function mainnetVisit(
             clearTimeout(toast);
             controller?.abort();
             restoring?.abort();
+            lookup?.abort();
+            lookup = undefined;
             drop(true);
             disconnect();
             end();
@@ -978,6 +1138,8 @@ export function mainnetVisit(
             disposed = true;
             clearTimeout(toast);
             restoring?.abort();
+            lookup?.abort();
+            lookup = undefined;
             drop(true);
             disconnect();
             end();

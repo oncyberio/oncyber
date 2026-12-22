@@ -118,10 +118,10 @@ test("retains only the latest twelve distinct receipts", async () => {
 test("the visit adds lemonade only when the receipt check succeeds", async () => {
     const provider = {
         once: jest.fn(async () => payment),
-        verify: jest
-            .fn()
-            .mockResolvedValueOnce(false)
-            .mockResolvedValueOnce(true),
+        verify: jest.fn(async () => {
+            expect(await readActivity(account, owner)).toEqual([]);
+            return true;
+        }),
         forget: jest.fn(),
     };
     const visit = mainnetVisit(
@@ -139,8 +139,7 @@ test("the visit adds lemonade only when the receipt check succeeds", async () =>
             finish: jest.fn(),
         });
         await visit.confirm(false);
-        expect(await readActivity(account, owner)).toEqual([]);
-        await visit.retry();
+        expect(provider.verify).toHaveBeenCalledTimes(1);
         expect(await readActivity(account, owner)).toMatchObject([
             {
                 category: "lemonade",

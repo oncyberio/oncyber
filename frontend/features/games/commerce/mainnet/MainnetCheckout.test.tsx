@@ -34,7 +34,9 @@ function checkout(initial: Partial<State> = {}) {
         confirm: jest.fn(),
         connect: jest.fn(),
         fund: jest.fn(),
-        retry: jest.fn(),
+        dismissUnconfirmed: jest.fn(),
+        chooseEmbedded: jest.fn(),
+        addEmbeddedFunds: jest.fn(),
         stop: jest.fn(),
     };
     function render(changes: Partial<State>, paid = false) {
@@ -157,17 +159,66 @@ test("the player can stop a stalled deposit without submitting again", () => {
     expect(visit.fund).not.toHaveBeenCalled();
 });
 
-test("a pending receipt offers a lookup without a second purchase", () => {
+test("an unresolved payment only guards the ordinary checkout", () => {
     const { visit } = checkout({
         checking: true,
         receipt: "0x" + "34".repeat(32),
     });
-    expect(button(pay)).toBeUndefined();
-    expect(button("Add funds")).toBeUndefined();
+    expect(host.querySelector("h2").textContent).toBe("Cold lemonade");
+    expect(button("Check payment")).toBeUndefined();
+    expect(button(pay).disabled).toBe(true);
+    expect(button("Add funds").disabled).toBe(true);
     expect(checkbox()).toBeNull();
-    act(() => button("Check payment").click());
-    expect(visit.retry).toHaveBeenCalledTimes(1);
+    act(() => button(pay).click());
+    act(() => button("I reviewed my activity").click());
+    expect(visit.dismissUnconfirmed).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("Privy is primary only on deliberate interaction and direct Tempo is opt-in", () => {
+    const { visit } = checkout({ embeddedAvailable: true });
+    expect(checkbox()).toBeNull();
+    expect(visit.chooseEmbedded).not.toHaveBeenCalled();
+    act(() => button("Continue with Privy").click());
+    expect(visit.chooseEmbedded).toHaveBeenCalledWith();
+    act(() => button("Add funds").click());
+    expect(visit.chooseEmbedded).toHaveBeenCalledWith(true);
+    expect(visit.confirm).not.toHaveBeenCalled();
+    expect(visit.connect).not.toHaveBeenCalled();
+    act(() =>
+        Array.from(host.querySelectorAll("button"))
+            .find((el) => el.textContent.includes("Use Tempo Wallet"))
+            .click()
+    );
+    expect(checkbox().checked).toBe(false);
+    expect(visit.connect).not.toHaveBeenCalled();
+    act(() => button(pay).click());
+    expect(visit.confirm).toHaveBeenCalledWith(false);
+});
+
+test("funding the embedded account has an address fallback and stays separate from Pay", () => {
+    const view = {
+        embedded: true,
+        embeddedFunding: true,
+        owner: "0x" + "12".repeat(20),
+        balance: 0n,
+    };
+    const { visit, render } = checkout({ ...view, funding: true });
+    expect(host.textContent).toContain(view.owner);
+    expect(host.textContent).not.toContain("Open Tempo Wallet");
+    act(() => button("Add funds with Privy").click());
+    expect(visit.addEmbeddedFunds).toHaveBeenCalledTimes(1);
+    render({ ...view, funding: true, deposit: "received" });
+    expect(button("Add funds with Privy")).toBeUndefined();
+    expect(button("Check balance")).toBeDefined();
+    render({ ...view, funding: true, balance: 100000n });
+    expect(button("Back to checkout")).toBeDefined();
+    expect(visit.confirm).not.toHaveBeenCalled();
+    render({ ...view, balance: 100000n });
+    act(() => button(pay).click());
+    expect(visit.confirm).toHaveBeenCalledWith(false);
+    expect(visit.connect).not.toHaveBeenCalled();
+    expect(visit.fund).not.toHaveBeenCalled();
 });
 
 test("the pay button stays put and inert through approval, verification and success", () => {
@@ -439,22 +490,16 @@ test.each([
     }
 );
 
-test("a recovered receipt has no payment action and cannot fulfill a new order", () => {
-    const review = {
+test("wallet management never offers a receipt recovery screen", () => {
+    const { visit } = checkout({
         buying: false,
-        checking: true,
-        receipt: "0x" + "34".repeat(32),
-    };
-    const { visit, render } = checkout(review);
-    expect(host.textContent).toMatch(/won’t charge you again/);
-    act(() => button("Check payment").click());
-    expect(visit.retry).toHaveBeenCalledTimes(1);
-    render({ ...review, checked: true });
-    expect(host.textContent).toContain("Payment verified");
-    expect(host.textContent).toContain("No new order was placed");
+        needsReview: true,
+        embeddedAvailable: true,
+    });
+    expect(host.textContent).toContain("Your wallet");
     expect(button("Check payment")).toBeUndefined();
     expect(button(pay)).toBeUndefined();
-    act(() => button("Done").click());
-    expect(visit.close).toHaveBeenCalledTimes(1);
+    act(() => button("Continue with Privy").click());
+    expect(visit.chooseEmbedded).toHaveBeenCalledWith();
     expect(visit.confirm).not.toHaveBeenCalled();
 });

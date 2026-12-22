@@ -112,7 +112,7 @@ test("cancellation before preparation cannot start a signing operation", async (
     expect(sign).not.toHaveBeenCalled();
 });
 
-test("wrong chain, contract recipient, failed simulation or high fees stop before Privy", async () => {
+test("wrong chain, contract recipient, failed simulation, high fees or low funds stop before Privy", async () => {
     const rpc = {
         getChainId: jest.fn().mockResolvedValue(4217),
         getCode: jest.fn().mockResolvedValue("0x"),
@@ -133,18 +133,32 @@ test("wrong chain, contract recipient, failed simulation or high fees stop befor
     await expect(attempt()).rejects.toThrow("account");
     rpc.simulateContract.mockRejectedValueOnce(Error("reverted"));
     await expect(attempt()).rejects.toThrow("reverted");
+    // A high fee cannot be solved by funding, even with a full wallet.
     rpc.getGasPrice.mockResolvedValueOnce(100_000_000_000n);
-    await expect(attempt()).rejects.toThrow("funds");
+    await expect(attempt()).rejects.toMatchObject({
+        message: "fee",
+        notSubmitted: true,
+    });
+    rpc.readContract.mockResolvedValueOnce(PRICE);
+    await expect(attempt()).rejects.toMatchObject({
+        message: "funds",
+        notSubmitted: true,
+    });
     expect(sign).not.toHaveBeenCalled();
+    // Exactly the fee cap and a balance equal to the total are sufficient.
+    rpc.estimateContractGas.mockResolvedValueOnce(248_976n);
+    rpc.getGasPrice.mockResolvedValueOnce(10_000_000_000n);
+    rpc.readContract.mockResolvedValueOnce(PRICE + 5000n);
     await expect(attempt()).rejects.toThrow("invalid");
+    expect(sign).toHaveBeenCalledTimes(1);
     expect(sign).toHaveBeenCalledWith(
         expect.objectContaining({
             type: 118,
             chainId: 4217,
             from: owner,
             feeToken: OUSD,
-            gasLimit: 41024n,
-            maxFeePerGas: 2_000_000_000n,
+            gasLimit: 250_000n,
+            maxFeePerGas: 20_000_000_000n,
             calls: [{ to: OUSD, data: expect.stringMatching(/^0x95777d59/) }],
         })
     );

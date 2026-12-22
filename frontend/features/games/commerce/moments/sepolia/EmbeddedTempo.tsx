@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
     PrivyProvider,
+    useAddFunds,
     useLogin,
     usePrivy,
     useWallets,
@@ -12,7 +13,14 @@ import {
 import { useSignTransaction } from "@privy-io/react-auth/tempo";
 import { tempo } from "viem/chains";
 import { nodeEnv } from "@env";
-import { CHAIN, ORIGIN, same, address } from "../../mainnet/terms";
+import {
+    CHAIN,
+    ORIGIN,
+    OUSD,
+    same,
+    address,
+    type Payment,
+} from "../../mainnet/terms";
 import type { CashoutQuote } from "../../mainnet/cashout";
 import type {
     EmbeddedTempo,
@@ -78,7 +86,7 @@ export async function connectEmbedded(
         const root = createRoot(element);
         let closed = false,
             connected = false,
-            sending = false;
+            busy = false;
         const timer = setTimeout(dispose, 85000);
         const spent = new Set<string>();
         function dispose() {
@@ -105,6 +113,7 @@ export async function connectEmbedded(
             const { wallets, ready: loaded } = useWallets();
             const { createWallet } = useCreateWallet();
             const { signTransaction } = useSignTransaction();
+            const { addFunds } = useAddFunds();
             const current = useRef({
                 ready,
                 authenticated,
@@ -113,6 +122,7 @@ export async function connectEmbedded(
                 loaded,
                 getAccessToken,
                 signTransaction,
+                addFunds,
             });
             current.current = {
                 ready,
@@ -122,6 +132,7 @@ export async function connectEmbedded(
                 loaded,
                 getAccessToken,
                 signTransaction,
+                addFunds,
             };
             const loggingIn = useRef(false);
             const subject = useRef<string>();
@@ -222,16 +233,17 @@ export async function connectEmbedded(
                 if (!signer()) throw Error("account");
                 async function send(
                     request: string | CashoutQuote,
-                    abort: AbortSignal
+                    abort: AbortSignal,
+                    beforeBroadcast?: (payment: Payment) => void
                 ) {
                     live(abort);
-                    if (sending || navigator.userActivation?.isActive === false)
+                    if (busy || navigator.userActivation?.isActive === false)
                         throw Error("unavailable");
                     const transfer = embeddedTerms(owner, request);
                     const key = transfer.memo.toLowerCase();
                     if (spent.has(key)) throw Error("expired");
                     spent.add(key);
-                    sending = true;
+                    busy = true;
                     try {
                         return await sendEmbedded(
                             transfer,
@@ -257,19 +269,59 @@ export async function connectEmbedded(
                                 // prompt must not result in a late broadcast.
                                 await recheck(abort);
                                 return signedTransaction;
-                            }
+                            },
+                            beforeBroadcast
                         );
                     } finally {
-                        sending = false;
+                        busy = false;
                     }
                 }
                 clearTimeout(timer);
                 connected = true;
                 resolve({
                     address: owner,
-                    async once(memo, abort) {
+                    async addFunds(abort) {
+                        live(abort);
+                        if (busy || !navigator.userActivation?.isActive)
+                            throw Error("unavailable");
+                        busy = true;
+                        try {
+                            await recheck(abort);
+                            live(abort);
+                            if (!navigator.userActivation?.isActive)
+                                throw Error("unavailable");
+                            // Privy handles route selection and source approval.
+                            // The verified destination never comes from the game.
+                            abort.addEventListener("abort", lost, {
+                                once: true,
+                            });
+                            try {
+                                await current.current.addFunds({
+                                    destination: {
+                                        address: owner,
+                                        chain: `eip155:${CHAIN}`,
+                                        asset: OUSD,
+                                    },
+                                    fiat: { environment: "production" },
+                                    crypto: {},
+                                });
+                            } catch {
+                                // Unsupported routes and dismissal leave the
+                                // manual OUSD deposit option available.
+                                throw Error("funding");
+                            } finally {
+                                abort.removeEventListener("abort", lost);
+                                // Even a completed funding flow isn't proof of
+                                // settlement. The host reads the OUSD balance.
+                                await recheck(abort);
+                            }
+                        } finally {
+                            busy = false;
+                        }
+                    },
+                    async once(memo, abort, beforeBroadcast) {
                         if (typeof memo !== "string") throw Error("invalid");
-                        return send(memo, abort);
+                        return send(memo, abort, beforeBroadcast);
                     },
                     async sendCashout(quote, abort) {
                         if (!quote || typeof quote !== "object")

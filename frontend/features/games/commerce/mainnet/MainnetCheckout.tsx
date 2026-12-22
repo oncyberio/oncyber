@@ -221,6 +221,7 @@ type SheetProps = {
 };
 
 export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
+    const [direct, setDirect] = useState(false);
     const [allow, setAllow] = useState(false);
     const [returned, setReturned] = useState(false);
     const ref = useRef<HTMLDialogElement>(null);
@@ -243,12 +244,19 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         if (!funding || increase) submitted.current = undefined;
     }, [funding, increase, view.account]);
     const buyer = buying && !funding;
-    const manage = !checking && !funding && !buying;
+    const manage = !funding && !buying;
+    const canChoose =
+        view.embeddedAvailable && !owner && !grant && !view.restoreProblem;
+    const preferPrivy = canChoose && !direct;
+    const privyFunding = view.embedded && view.embeddedFunding;
+    const lowBalance =
+        view.embedded && balance !== undefined && balance <= PRICE;
     const [value, change] = useState("");
     const addFunds = () => {
         setAllow(false);
         setReturned(false);
-        if (!view.funding) void visit.connect();
+        if (preferPrivy) void visit.chooseEmbedded(true);
+        else if (!view.funding) void visit.connect();
     };
     const { stage, record, quote } = view.personal || {};
     const deadlinePassed = useDeadline(
@@ -292,20 +300,16 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         ? increase
             ? "Balance updated"
             : "Add funds"
-        : checking
-        ? view.checked
-            ? "Payment verified"
-            : "Check payment"
         : buyer
         ? catalog.lemonade.name
         : wallet.title;
-    const sub = checking
-        ? "Cold lemonade · Luna Luna 1987"
-        : buyer
+    const sub = buyer
         ? "Luna Luna 1987"
         : funding
         ? increase
             ? "+" + amount(increase) + " received"
+            : privyFunding
+            ? "Use Privy or send OUSD on Tempo."
             : view.embedded
             ? "Receive OUSD on Tempo mainnet."
             : buying && canDeposit && fundingValue === "0.10"
@@ -329,7 +333,13 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         heading.current?.focus({ preventScroll: true });
         ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
     }, [screen]);
-    const autoPay = allow && !view.embedded && !view.restoreProblem && !grant;
+    const autoPay =
+        allow &&
+        !checking &&
+        !preferPrivy &&
+        !view.embedded &&
+        !view.restoreProblem &&
+        !grant;
     const limitBlocked =
         autoPay &&
         !grant &&
@@ -338,18 +348,14 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
             view.allowanceCheck === "block");
     const action = !ready
         ? { label: "Retry connection", run: visit.init }
-        : checking
-        ? view.checked
-            ? { label: "Done", run: visit.close }
-            : receipt
-            ? { label: "Check payment", run: visit.retry }
-            : { label: "I checked my activity", run: visit.dismissUnconfirmed }
         : funding
         ? increase
             ? {
                   label: buying ? "Back to checkout" : "Back to wallet",
                   run: back,
               }
+            : privyFunding && view.deposit !== "received"
+            ? { label: "Add funds with Privy", run: visit.addEmbeddedFunds }
             : view.embedded || view.deposit === "received"
             ? { label: "Check balance", run: visit.refresh }
             : {
@@ -360,6 +366,10 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                       void visit.fund(fundingValue);
                   },
               }
+        : buyer && !checking && preferPrivy
+        ? { label: "Continue with Privy", run: () => visit.chooseEmbedded() }
+        : buyer && !checking && lowBalance
+        ? { label: "Add funds", run: addFunds }
         : buyer
         ? {
               label: "Pay " + cents(PRICE),
@@ -425,7 +435,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                     )}
                     <div className="content" key={screen}>
                         <div className="hero">
-                            {buyer && !checking && (
+                            {buyer && (
                                 <img
                                     src="/game-media/lemonade.webp"
                                     alt=""
@@ -480,20 +490,22 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                 <p>{sub}</p>
                             )}
                         </div>
-                        {buyer && !checking && (
+                        {buyer && (
                             <div className="group">
                                 <button
                                     type="button"
                                     className="line"
                                     aria-label="Add funds"
-                                    disabled={locked}
+                                    disabled={locked || checking}
                                     onClick={addFunds}
                                 >
                                     <span>
                                         <Icon name="wallet" size={20} />
                                         {balance !== undefined
                                             ? amount(balance)
-                                            : "Tempo wallet"}
+                                            : preferPrivy || view.embedded
+                                            ? "Game wallet"
+                                            : "Tempo Wallet"}
                                     </span>
                                     <span className="add">
                                         <Icon name="plus" size={16} />
@@ -501,16 +513,18 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     </span>
                                 </button>
                                 <Address address={RECIPIENT} />
-                                {view.embeddedAvailable && !owner && !allow && (
+                                {canChoose && !checking && !allow && (
                                     <button
                                         type="button"
                                         className="line"
                                         disabled={locked}
-                                        onClick={visit.chooseEmbedded}
+                                        onClick={() => setDirect(!direct)}
                                     >
-                                        Use game wallet{" "}
+                                        {direct
+                                            ? "Use game wallet"
+                                            : "Use Tempo Wallet"}
                                         <span className="suffix">
-                                            Privy{" "}
+                                            {direct ? "Privy" : "Auto-pay"}
                                             <Icon name="arrow" size={16} />
                                         </span>
                                     </button>
@@ -574,13 +588,16 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                         {funding && !increase && view.deposit && (
                             <p className="deposit-status" role="status">
                                 {view.deposit === "received"
-                                    ? "Tempo reported a deposit. Check your balance before adding more."
+                                    ? view.embedded
+                                        ? "Funding submitted. Your balance will update when it arrives."
+                                        : "Tempo reported a deposit. Check your balance before adding more."
                                     : "Deposits can take a few minutes. Check your balance before adding more."}
                             </p>
                         )}
                         {!checking &&
                             !wallet?.stage &&
                             !view.embedded &&
+                            !preferPrivy &&
                             !funding &&
                             (grant && !(buyer && allow && busy) ? (
                                 <Budget
@@ -629,7 +646,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     </label>
                                 )
                             ))}
-                        {buyer && view.embedded && (
+                        {buyer && !checking && view.embedded && (
                             <p>
                                 Only this drink. You’ll spend 0.02 OUSD plus a
                                 fee of up to 0.005 OUSD.
@@ -643,26 +660,36 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     it without asking again.
                                 </p>
                             )}
-                        {checking && (
-                            <>
-                                <p>
-                                    {view.checked
-                                        ? "Your 2¢ payment went through. No new order was placed."
-                                        : receipt && !buying
-                                        ? "Check your previous payment on Tempo. This won’t charge you again or open a bottle."
-                                        : "The payment may still settle. Dismissing this warning won’t cancel it."}
+                        {buyer && checking && (
+                            <div className="limit">
+                                <p role="status" id="payment-status">
+                                    A previous payment may still settle.{" "}
+                                    {(receipt || !view.embedded) && (
+                                        <a
+                                            className="link"
+                                            href={
+                                                receipt
+                                                    ? "https://explore.tempo.xyz/tx/" +
+                                                      receipt
+                                                    : "https://wallet.tempo.xyz"
+                                            }
+                                            rel="noopener noreferrer"
+                                            target="_blank"
+                                        >
+                                            View activity{" "}
+                                            <Icon name="arrow" size={15} />
+                                        </a>
+                                    )}
                                 </p>
-                                <WalletLinks receipt={receipt} />
-                                {receipt && !view.checked && (
-                                    <button
-                                        className="link"
-                                        disabled={locked}
-                                        onClick={visit.dismissUnconfirmed}
-                                    >
-                                        I checked my activity · Dismiss
-                                    </button>
-                                )}
-                            </>
+                                <button
+                                    type="button"
+                                    className="link"
+                                    disabled={locked}
+                                    onClick={visit.dismissUnconfirmed}
+                                >
+                                    I reviewed my activity
+                                </button>
+                            </div>
                         )}
                         {manage &&
                             !wallet.stage &&
@@ -677,8 +704,10 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                         <ActionButton
                             data-main-action
                             aria-describedby={
-                                ready && buyer && !checking && !pending
-                                    ? autoPay
+                                ready && buyer && !pending
+                                    ? checking
+                                        ? "payment-status"
+                                        : autoPay
                                         ? "lemonade-cap drink-terms"
                                         : grant
                                         ? "budget-left drink-terms"
@@ -693,6 +722,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                 !!busy ||
                                 closing ||
                                 paid ||
+                                (ready && buyer && checking) ||
                                 limitBlocked ||
                                 (canDeposit && !fundingAmount(fundingValue)) ||
                                 (!!review && approved !== review) ||
@@ -760,12 +790,6 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                             >
                                 Stop waiting
                             </button>
-                        ) : checking ? (
-                            <small>
-                                {view.checked
-                                    ? "Tempo mainnet"
-                                    : "Closing this panel keeps the warning."}
-                            </small>
                         ) : buyer ? (
                             <small id="drink-terms">
                                 {amount(PRICE)}
@@ -966,8 +990,7 @@ export function MainnetCheckout({
             />
         );
     if (
-        (view.needsReview ||
-            view.grant ||
+        (view.grant ||
             view.restoreProblem ||
             view.personal?.sweep ||
             (view.notice && view.owner)) &&
@@ -983,9 +1006,7 @@ export function MainnetCheckout({
                     <Icon name={view.notice ? "check" : "wallet"} size={16} />
                     <span key={view.notice || "balance"}>
                         {view.notice && <>{view.notice} · </>}
-                        {view.needsReview ? (
-                            "Check 2¢ payment"
-                        ) : view.grant ? (
+                        {view.grant ? (
                             view.paused ? (
                                 "Auto-pay paused"
                             ) : (

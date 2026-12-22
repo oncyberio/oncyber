@@ -18,6 +18,7 @@ const verified = {
 };
 const mockCreate = jest.fn(),
     mockSign = jest.fn(),
+    mockFund = jest.fn(),
     mockDisconnect = jest.fn(),
     mockPost = jest.fn();
 let mockWallets: {
@@ -57,6 +58,7 @@ jest.mock(
         useLogin: () => ({ login: jest.fn() }),
         useWallets: () => ({ ready: true, wallets: mockWallets }),
         useCreateWallet: () => ({ createWallet: mockCreate }),
+        useAddFunds: () => ({ addFunds: mockFund }),
     }),
     { virtual: true }
 );
@@ -149,4 +151,135 @@ test("cancellation cannot dispatch a pending payment", async () => {
     abort.abort();
     await expect(payer.once(memo, abort.signal)).rejects.toThrow();
     expect(mockSign).not.toHaveBeenCalled();
+});
+
+describe("Privy funding", () => {
+    const original = Object.getOwnPropertyDescriptor(
+        navigator,
+        "userActivation"
+    );
+    const activation = { isActive: true };
+
+    beforeEach(() => {
+        activation.isActive = true;
+        Object.defineProperty(navigator, "userActivation", {
+            configurable: true,
+            value: activation,
+        });
+        mockFund.mockResolvedValue({ method: "fiat", status: "submitted" });
+    });
+    afterEach(() => {
+        if (original)
+            Object.defineProperty(navigator, "userActivation", original);
+        else Reflect.deleteProperty(navigator, "userActivation");
+    });
+
+    test("only opens on request, targeting the verified Tempo OUSD wallet, without purchasing", async () => {
+        const payer = await start();
+        expect(mockFund).not.toHaveBeenCalled();
+        expect(mockCreate).not.toHaveBeenCalled();
+        await expect(payer.addFunds(lifetime.signal)).resolves.toBeUndefined();
+        expect(mockFund).toHaveBeenCalledTimes(1);
+        expect(mockFund).toHaveBeenCalledWith({
+            destination: {
+                address: owner,
+                chain: "eip155:4217",
+                asset: "0x20c0000000000000000000006a37DA5C996874BE",
+            },
+            crypto: {},
+            fiat: { environment: "production" },
+        });
+        expect(mockPost).toHaveBeenCalledTimes(4);
+        expect(mockSign).not.toHaveBeenCalled();
+        expect(sendEmbedded).not.toHaveBeenCalled();
+    });
+
+    test("requires an active user gesture and a live funding attempt", async () => {
+        const payer = await start();
+        activation.isActive = false;
+        await expect(payer.addFunds(lifetime.signal)).rejects.toThrow(
+            "unavailable"
+        );
+        activation.isActive = true;
+        const request = new AbortController();
+        request.abort();
+        await expect(payer.addFunds(request.signal)).rejects.toThrow(
+            "unavailable"
+        );
+        mockPost.mockImplementationOnce(async () => {
+            activation.isActive = false;
+            return response(verified);
+        });
+        await expect(payer.addFunds(lifetime.signal)).rejects.toThrow(
+            "unavailable"
+        );
+        expect(mockFund).not.toHaveBeenCalled();
+        expect(mockDisconnect).not.toHaveBeenCalled();
+    });
+
+    test.each(["before", "after"])(
+        "rechecks the account %s the provider, closing on change",
+        async (when) => {
+            const payer = await start();
+            if (when === "after")
+                mockPost.mockResolvedValueOnce(response(verified));
+            mockPost.mockResolvedValueOnce(
+                response({ ...verified, walletId: "other" })
+            );
+            await act(async () => {
+                await expect(payer.addFunds(lifetime.signal)).rejects.toThrow(
+                    "account"
+                );
+            });
+            expect(mockFund).toHaveBeenCalledTimes(when === "before" ? 0 : 1);
+            expect(mockDisconnect).toHaveBeenCalledTimes(1);
+            expect(mockSign).not.toHaveBeenCalled();
+        }
+    );
+
+    test("provider refusal leaves the verified address and manual deposit path available", async () => {
+        const payer = await start();
+        mockFund.mockRejectedValueOnce(Error("UNSUPPORTED_ROUTE"));
+        await expect(payer.addFunds(lifetime.signal)).rejects.toThrow(
+            "funding"
+        );
+        expect(mockDisconnect).not.toHaveBeenCalled();
+        expect(mockFund).toHaveBeenCalledTimes(1);
+        expect(payer.address).toBe(owner);
+        expect(mockSign).not.toHaveBeenCalled();
+        await expect(payer.addFunds(lifetime.signal)).resolves.toBeUndefined();
+    });
+
+    test("no second request or payment can start while funding, and abort closes the session", async () => {
+        const payer = await start();
+        const abort = new AbortController();
+        let open: () => void;
+        const shown = new Promise<void>((resolve) => {
+            open = resolve;
+        });
+        let finish: () => void;
+        mockFund.mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    finish = resolve;
+                    open();
+                })
+        );
+        const pending = payer.addFunds(abort.signal);
+        await shown;
+        await expect(payer.addFunds(lifetime.signal)).rejects.toThrow(
+            "unavailable"
+        );
+        await expect(payer.once(memo, lifetime.signal)).rejects.toThrow(
+            "unavailable"
+        );
+        await act(async () => {
+            abort.abort();
+            finish();
+            await expect(pending).rejects.toThrow("account");
+        });
+        expect(mockDisconnect).toHaveBeenCalledTimes(1);
+        expect(mockSign).not.toHaveBeenCalled();
+        expect(mockFund).toHaveBeenCalledTimes(1);
+    });
 });

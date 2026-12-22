@@ -15,6 +15,7 @@ import {
 } from "../../mainnet/cashout";
 import {
     CHAIN,
+    MAX_DRINK_FEE,
     OUSD,
     PRICE,
     RECIPIENT,
@@ -46,7 +47,7 @@ export function embeddedTerms(
             to: RECIPIENT,
             memo: request,
             units: PRICE,
-            fee: 5000n,
+            fee: MAX_DRINK_FEE,
             expires: time + 30,
         };
     }
@@ -111,7 +112,8 @@ export async function checkedEnvelope(request: SignRequest, raw: Hex) {
 export async function sendEmbedded(
     transfer: Transfer,
     check: () => void,
-    sign: (request: SignRequest) => Promise<Hex>
+    sign: (request: SignRequest) => Promise<Hex>,
+    beforeBroadcast?: (payment: Payment) => void
 ): Promise<Payment> {
     const { owner, to, units, fee, memo, expires } = transfer;
     const live = () => {
@@ -162,7 +164,10 @@ export async function sendEmbedded(
     if ((code && code !== "0x") || !Number.isSafeInteger(nonce) || nonce < 0)
         throw Error("account");
     const reserve = gasReserve(estimate, price);
-    if (reserve > fee || balance < units + reserve) throw Error("funds");
+    if (reserve > fee)
+        throw Object.assign(Error("fee"), { notSubmitted: true });
+    if (balance < units + reserve)
+        throw Object.assign(Error("funds"), { notSubmitted: true });
     live();
     const request: SignRequest = {
         type: 118,
@@ -180,13 +185,14 @@ export async function sendEmbedded(
     live();
     const serializedTransaction = await checkedEnvelope(request, raw);
     live();
+    // Only the host broadcasts. Save the exact hash before the network can
+    // accept the payment and lose the response.
+    const expected = keccak256(serializedTransaction);
+    beforeBroadcast?.({ address: owner, transaction: expected });
     const transaction = await client.sendRawTransaction({
         serializedTransaction,
     });
-    if (
-        !hash(transaction) ||
-        transaction.toLowerCase() !== keccak256(serializedTransaction)
-    )
+    if (!hash(transaction) || transaction.toLowerCase() !== expected)
         throw Error("unconfirmed");
     return { address: owner, transaction };
 }

@@ -11,24 +11,30 @@ request a signature or provide payment data at checkout.
 1. Walk up to a lemonade stand. Press **E · Open a bottle · 2¢** or tap
    the same control. Guests and signed-in visitors can use checkout.
    Signing in to Oncyber does not start a Tempo session.
-2. **Add funds** opens a separate screen after Tempo confirms the account.
-   Start with the suggested 10¢, choose another amount or enter your own,
-   then select **Deposit OUSD**.
-   Tempo shows the supported networks and tokens. After your balance
-   increases, the browser remembers the requested amount for your signed-in
-   account. You still confirm each deposit. Use the deposit address Tempo gives you for
-   that pair. Only send OUSD on Tempo directly to **Your Tempo address**.
-   Keep the screen open to check for incoming OUSD for up to 90 seconds.
-   After an increase, choose **Back to checkout**. You can also refresh
-   manually. A deposit can still arrive after you close the Tempo window.
-   Check your balance before adding more. Funding never buys a drink.
-   With a Privy game wallet, copy its address and send only OUSD on Tempo
-   directly. The Tempo Account deposit window is for direct accounts.
-3. Expand **Pay to** to review the full shop address. With auto-pay off,
-   **Pay 2¢** asks Tempo to confirm one 0.02 OUSD payment. Tempo sponsors the
-   network fee on this route. If it offers a swap or deposit, review
-   what you’ll spend before confirming. The next order asks again.
-4. For repeat purchases, switch on **Auto-pay in Luna Luna** and choose
+2. When [Privy is configured](#optional-providers-on-dev-commerce),
+   signed-in players without a connected wallet or existing allowance
+   can choose **Continue with Privy**. Verify the same Google account or
+   wallet you used for Oncyber. Only then does Oncyber connect or create
+   a game wallet. With a low balance, checkout opens **Add funds**.
+   **Add funds with Privy** shows available funding routes for OUSD on
+   Tempo. Check the source, fees and destination before approving.
+   You can also copy **Your Tempo address** and send OUSD on Tempo directly.
+   Only a balance increase confirms that funds have arrived.
+3. For **Use Tempo Wallet**, guests or builds without Privy, **Add funds**
+   asks Tempo to confirm the account. Choose the suggested 10¢, a preset
+   or a custom amount and select **Deposit OUSD**. Tempo shows supported
+   networks and tokens. Use the deposit address it gives for that pair.
+   After an increase, the browser remembers the requested amount for
+   your signed-in account. Both flows check for incoming OUSD for up to
+   90 seconds. You can also refresh manually. A deposit can arrive later.
+   Check the balance before adding more. Funding never buys a drink.
+4. Choose **Back to checkout**. Expand **Pay to** to review the shop
+   address. **Pay 2¢** pays for one drink. A game wallet signs only that
+   purchase, with up to 0.5¢ in network fees. With a direct Tempo account
+   and auto-pay off, Tempo confirms the payment and sponsors the network
+   fee. If offered a swap or deposit, review what you’ll spend first.
+5. For repeat purchases with a direct Tempo account, turn on
+   **Auto-pay in Luna Luna** and choose
    **Pay 2¢**. The 10¢ limit covers the first drink, later lemonades and
    fees. It never refills. The host rejects auto-pay fees above 0.5¢ per
    drink. The in-game count reserves that maximum for each drink, so 10¢
@@ -43,21 +49,19 @@ request a signature or provide payment data at checkout.
    this browser. Choose **Remove allowance** and confirm in Tempo to
    revoke the key. Cancelling revocation leaves auto-pay paused. A pending
    payment may still settle. Auto cash-out has its own separate control.
-5. **Stop waiting** stops the local wait. A submitted transaction can
-   still settle. Keep the page open and use **Check payment** for a
-   pending receipt. If the status is unclear, check [Tempo Wallet](https://wallet.tempo.xyz)
-   before ordering again. There is no automatic refund or cross-device
-   recovery for a bottle if you leave before the receipt arrives.
-   With session storage available, a warning survives a reload in the
-   same tab. If you were signed in and the host received a transaction
-   hash, select **Check 2¢ payment** then **Check payment** to verify it
-   on Tempo. Checking a previous visit never resends money, reopens a
-   bottle or fulfills a new order. Dismissing the warning never pays.
+6. **Stop waiting** ends the local wait. A submitted transaction can
+   still settle. The host retries a missing receipt once while the order
+   is open. For signed-in players with session storage, it also rechecks
+   a known transaction in the same tab after a reload. This never resends
+   money or fulfills a new order. If the outcome stays uncertain, Pay
+   stays disabled in checkout until you review your activity. Acknowledging
+   the warning never pays. Leaving before confirmation can lose the bottle.
+   There is no automatic refund or cross-device recovery.
 
 ### Cash out to a personal wallet
 
 1. Open **Account → Wallet** while in Luna Luna, or select **Wallet** on
-   the payment receipt. **Continue with Tempo** connects a spending account
+   the payment receipt. **Continue with Privy** or **Continue with Tempo** connects a spending account
    without giving the game any permission.
 2. Choose **Cash out**. In a browser with an injected Ethereum wallet,
    select an account you control that can receive OUSD on Tempo. Sign the
@@ -93,14 +97,18 @@ set a recipient or trigger a withdrawal.
 
 ### Optional providers on dev-commerce
 
--   For **Use a game wallet**, configure a dedicated Privy app for the
+-   For **Continue with Privy**, configure a dedicated Privy app for the
     preview origin with Google or wallet login, Unified wallets
     (`privy-v2`) and Tempo transaction support. Disable automatic wallet
     creation on login. Set `PRIVY_GAME_WALLET=tempo-mainnet`,
     `PRIVY_TEMPO_APP_ID` and `PRIVY_TEMPO_APP_SECRET`, then rebuild.
     Use a different app from the sandbox. The player must already be
     signed in to Oncyber, choose this option and verify a matching identity.
-    Embedded wallets support individual purchases and cash-outs only.
+    Enable the desired funding providers in Privy and confirm that they
+    can deliver OUSD on chain 4217. The SDK requests available crypto and
+    production fiat routes to the verified game wallet. Availability varies.
+    Keep the app secret server-side. An embedded wallet supports individual
+    purchases and cash-outs. Direct Tempo handles recurring allowances.
 -   Set the server-only `GAME_TEMPO_SCREEN_KEY` to a dedicated OpenAI API
     key and rebuild to add risk screening for signed-in players. The server
     sends the action and coarse risk flags to the Responses API. Addresses,
@@ -125,7 +133,11 @@ set a recipient or trigger a withdrawal.
     20,000-unit price and merchant `0xCa24d739DE03Ac3035FD16a028A6E5b601B63040`
     in `frontend/features/games/commerce/mainnet/terms.ts`. Use a payer
     distinct from the merchant. The merchant address is never a deposit address.
--   One-time checkout uses the official Tempo payment window without an
+-   The direct Tempo SDK uses the public [client metadata](https://oncyber-git-dev-commerce-oncyber.vercel.app/tempo-client.json)
+    URL as its client ID. Serve that JSON without login or redirects.
+    The only redirect URI is the exact preview origin above with a trailing
+    slash. Verify both values in the Tempo window after deploying.
+-   Direct one-time checkout uses the official Tempo payment window without an
     access key. Repeat checkout checks the signed Tempo access key for
     one non-renewing limit of 100,000 units and one allowed call,
     `transferWithMemo`, to that merchant on OUSD. For a remembered

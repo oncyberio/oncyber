@@ -44,7 +44,11 @@ export function openTempo() {
         transport: transport(),
         cacheTime: 0,
     });
+    // Publish one explicit public client for every popup. A popup posts
+    // back to this exact origin, regardless of the current game route.
     const config = () => ({
+        clientId: `${ORIGIN}/tempo-client.json`,
+        redirectUri: `${ORIGIN}/`,
         chain: CHAIN,
         scope: "",
         accessKey: /** @type {const} */ (false),

@@ -63,11 +63,16 @@ export function walletView({
             "Connect to see your balance, add funds or cash out.",
             view.embeddedAvailable ? (
                 <div className="group">
-                    {row("Use a game wallet", visit.chooseEmbedded, "Privy")}
+                    {row("Use Tempo Wallet", () => visit.connect(false))}
                 </div>
             ) : null,
-            "Continue with Tempo",
-            () => visit.connect(false)
+            view.embeddedAvailable
+                ? "Continue with Privy"
+                : "Continue with Tempo",
+            () =>
+                view.embeddedAvailable
+                    ? visit.chooseEmbedded()
+                    : visit.connect(false)
         );
     if (stage === "link")
         return main(

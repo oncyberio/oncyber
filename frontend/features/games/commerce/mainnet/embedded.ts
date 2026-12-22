@@ -4,7 +4,12 @@ import type { Payment } from "./terms";
 
 export interface EmbeddedTempo {
     readonly address: string;
-    once(memo: string, signal: AbortSignal): Promise<Payment>;
+    addFunds?(signal: AbortSignal): Promise<void>;
+    once(
+        memo: string,
+        signal: AbortSignal,
+        beforeBroadcast?: (payment: Payment) => void
+    ): Promise<Payment>;
     sendCashout(quote: CashoutQuote, signal: AbortSignal): Promise<Payment>;
     dispose(): void;
 }
