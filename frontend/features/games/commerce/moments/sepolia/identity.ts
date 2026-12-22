@@ -12,6 +12,7 @@ type Link = {
     address?: string;
     verified_at?: number;
     subject?: string;
+    custom_user_id?: string;
     chain_type?: string;
     wallet_client?: string;
     wallet_client_type?: string;
@@ -77,13 +78,26 @@ export function deliveryFor(
     person: Principal,
     subject: string,
     links: Link[],
-    network?: "tempo"
+    network?: "tempo",
+    customSubject?: string
 ) {
     if (!subject || !subject.startsWith("did:privy:"))
         throw Error("Missing subject");
     const verified = links.filter((l) => l.verified_at > 0);
+    // Only the Tempo endpoint may use a server-issued Oncyber subject.
+    // A pre-existing Google link must still agree with that identity.
+    if (customSubject) {
+        const bindings = verified.filter((l) => l.type === "custom_auth");
+        if (
+            network !== "tempo" ||
+            bindings.length !== 1 ||
+            bindings[0].custom_user_id !== customSubject
+        )
+            throw Error("Wrong Oncyber account");
+    }
     if (
         person.method === "google" &&
+        (!customSubject || verified.some((l) => l.type === "google_oauth")) &&
         (!person.googleSubject ||
             !verified.some(
                 (l) =>
@@ -99,6 +113,8 @@ export function deliveryFor(
     );
     if (
         person.parent &&
+        (!customSubject ||
+            wallets.some((l) => l.connector_type !== "embedded")) &&
         !wallets.some(
             (l) =>
                 l.connector_type !== "embedded" &&

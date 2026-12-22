@@ -221,7 +221,6 @@ type SheetProps = {
 };
 
 export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
-    const [direct, setDirect] = useState(false);
     const [allow, setAllow] = useState(false);
     const [returned, setReturned] = useState(false);
     const ref = useRef<HTMLDialogElement>(null);
@@ -245,9 +244,8 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     }, [funding, increase, view.account]);
     const buyer = buying && !funding;
     const manage = !funding && !buying;
-    const canChoose =
-        view.embeddedAvailable && !owner && !grant && !view.restoreProblem;
-    const preferPrivy = canChoose && !direct;
+    const openGameWallet = view.embeddedAvailable && !owner && !grant;
+    const gameWallet = openGameWallet || view.embedded;
     const privyFunding = view.embedded && view.embeddedFunding;
     const lowBalance =
         view.embedded && balance !== undefined && balance <= PRICE;
@@ -255,7 +253,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     const addFunds = () => {
         setAllow(false);
         setReturned(false);
-        if (preferPrivy) void visit.chooseEmbedded(true);
+        if (openGameWallet) void visit.chooseEmbedded(true);
         else if (!view.funding) void visit.connect();
     };
     const { stage, record, quote } = view.personal || {};
@@ -334,12 +332,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
     }, [screen]);
     const autoPay =
-        allow &&
-        !checking &&
-        !preferPrivy &&
-        !view.embedded &&
-        !view.restoreProblem &&
-        !grant;
+        allow && !checking && !gameWallet && !view.restoreProblem && !grant;
     const limitBlocked =
         autoPay &&
         !grant &&
@@ -366,8 +359,8 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                       void visit.fund(fundingValue);
                   },
               }
-        : buyer && !checking && preferPrivy
-        ? { label: "Continue with Privy", run: () => visit.chooseEmbedded() }
+        : buyer && !checking && openGameWallet
+        ? { label: "Continue", run: () => visit.chooseEmbedded() }
         : buyer && !checking && lowBalance
         ? { label: "Add funds", run: addFunds }
         : buyer
@@ -398,6 +391,8 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                     ? "Add funds"
                     : buying
                     ? "Luna Luna checkout"
+                    : gameWallet
+                    ? "Game wallet"
                     : "Tempo wallet"
             }
             onCancel={(event) => {
@@ -503,7 +498,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                         <Icon name="wallet" size={20} />
                                         {balance !== undefined
                                             ? amount(balance)
-                                            : preferPrivy || view.embedded
+                                            : gameWallet
                                             ? "Game wallet"
                                             : "Tempo Wallet"}
                                     </span>
@@ -513,22 +508,6 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     </span>
                                 </button>
                                 <Address address={RECIPIENT} />
-                                {canChoose && !checking && !allow && (
-                                    <button
-                                        type="button"
-                                        className="line"
-                                        disabled={locked}
-                                        onClick={() => setDirect(!direct)}
-                                    >
-                                        {direct
-                                            ? "Use game wallet"
-                                            : "Use Tempo Wallet"}
-                                        <span className="suffix">
-                                            {direct ? "Privy" : "Auto-pay"}
-                                            <Icon name="arrow" size={16} />
-                                        </span>
-                                    </button>
-                                )}
                             </div>
                         )}
                         {wallet?.body}
@@ -597,7 +576,6 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                         {!checking &&
                             !wallet?.stage &&
                             !view.embedded &&
-                            !preferPrivy &&
                             !funding &&
                             (grant && !(buyer && allow && busy) ? (
                                 <Budget
@@ -618,10 +596,11 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     >
                                         Check again
                                     </button>
-                                    <WalletLinks />
+                                    {!openGameWallet && <WalletLinks />}
                                 </div>
                             ) : (
-                                buyer && (
+                                buyer &&
+                                !openGameWallet && (
                                     <label className="auto">
                                         <span>Auto-pay in Luna Luna</span>
                                         <input
@@ -664,7 +643,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                             <div className="limit">
                                 <p role="status" id="payment-status">
                                     A previous payment may still settle.{" "}
-                                    {(receipt || !view.embedded) && (
+                                    {(receipt || !gameWallet) && (
                                         <a
                                             className="link"
                                             href={
@@ -695,7 +674,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                             !wallet.stage &&
                             receipt &&
                             !view.account &&
-                            !view.embedded && <WalletLinks receipt={receipt} />}
+                            !gameWallet && <WalletLinks receipt={receipt} />}
                     </div>
                 </div>
                 <footer>

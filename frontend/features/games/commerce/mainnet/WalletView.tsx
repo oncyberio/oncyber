@@ -60,15 +60,9 @@ export function walletView({
     if (!owner)
         return main(
             "Your wallet",
-            "Connect to see your balance, add funds or cash out.",
-            view.embeddedAvailable ? (
-                <div className="group">
-                    {row("Use Tempo Wallet", () => visit.connect(false))}
-                </div>
-            ) : null,
-            view.embeddedAvailable
-                ? "Continue with Privy"
-                : "Continue with Tempo",
+            "See your balance, add funds or cash out.",
+            null,
+            view.embeddedAvailable ? "Open wallet" : "Continue with Tempo",
             () =>
                 view.embeddedAvailable
                     ? visit.chooseEmbedded()
@@ -328,16 +322,19 @@ export function walletView({
                     </summary>
                     <div className="expanded">
                         <code dir="ltr">{owner}</code>
-                        {!grant && !sweep && (
-                            <button
-                                className="link"
-                                type="button"
-                                disabled={locked}
-                                onClick={visit.disconnect}
-                            >
-                                Disconnect
-                            </button>
-                        )}
+                        {!embedded &&
+                            !view.embeddedAvailable &&
+                            !grant &&
+                            !sweep && (
+                                <button
+                                    className="link"
+                                    type="button"
+                                    disabled={locked}
+                                    onClick={visit.disconnect}
+                                >
+                                    Disconnect
+                                </button>
+                            )}
                     </div>
                 </details>
                 {wallet && (

@@ -18,6 +18,7 @@ export type EmbeddedApp = {
     account: string;
     appId: string;
     method: "google" | "wallet";
+    oncyberSession?: boolean;
 };
 export type EmbeddedIdentity = EmbeddedApp & { subject: string } & (
         | { needs: "create" }

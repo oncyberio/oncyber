@@ -36,6 +36,7 @@ function checkout(initial: Partial<State> = {}) {
         fund: jest.fn(),
         dismissUnconfirmed: jest.fn(),
         chooseEmbedded: jest.fn(),
+        revoke: jest.fn(),
         addEmbeddedFunds: jest.fn(),
         stop: jest.fn(),
     };
@@ -175,25 +176,44 @@ test("an unresolved payment only guards the ordinary checkout", () => {
     expect(visit.confirm).not.toHaveBeenCalled();
 });
 
-test("Privy is primary only on deliberate interaction and direct Tempo is opt-in", () => {
-    const { visit } = checkout({ embeddedAvailable: true });
-    expect(checkbox()).toBeNull();
-    expect(visit.chooseEmbedded).not.toHaveBeenCalled();
-    act(() => button("Continue with Privy").click());
-    expect(visit.chooseEmbedded).toHaveBeenCalledWith();
+test.each([false, true])(
+    "an unconnected player has one game wallet, including on a failed allowance restore (%s)",
+    (restoreProblem) => {
+        const { visit } = checkout({ embeddedAvailable: true, restoreProblem });
+        expect(host.textContent).toContain("Game wallet");
+        expect(host.textContent).not.toMatch(
+            /Use Tempo Wallet|Use game wallet|Continue with Privy|Open Tempo Wallet/
+        );
+        expect(Boolean(button("Check again"))).toBe(restoreProblem);
+        expect(button(pay)).toBeUndefined();
+        expect(checkbox()).toBeNull();
+        expect(visit.chooseEmbedded).not.toHaveBeenCalled();
+        act(() => button("Continue").click());
+        expect(visit.chooseEmbedded).toHaveBeenCalledWith();
+        act(() => button("Add funds").click());
+        expect(visit.chooseEmbedded).toHaveBeenCalledWith(true);
+        expect(visit.confirm).not.toHaveBeenCalled();
+        expect(visit.connect).not.toHaveBeenCalled();
+    }
+);
+
+test("an existing direct allowance retains its funding and revoke controls", () => {
+    const view = {
+        owner: spending,
+        embeddedAvailable: true,
+        grant: { address: spending, remaining: 79600n, expires: 1900000000 },
+    };
+    const { visit, render } = checkout(view);
+    expect(checkbox().checked).toBe(true);
+    expect(button("Continue")).toBeUndefined();
+    act(() => button("Remove allowance").click());
+    expect(visit.revoke).toHaveBeenCalledTimes(1);
     act(() => button("Add funds").click());
-    expect(visit.chooseEmbedded).toHaveBeenCalledWith(true);
+    expect(visit.connect).toHaveBeenCalledWith();
+    render({ ...view, funding: true });
+    expect(button("Deposit OUSD")).toBeDefined();
+    expect(visit.chooseEmbedded).not.toHaveBeenCalled();
     expect(visit.confirm).not.toHaveBeenCalled();
-    expect(visit.connect).not.toHaveBeenCalled();
-    act(() =>
-        Array.from(host.querySelectorAll("button"))
-            .find((el) => el.textContent.includes("Use Tempo Wallet"))
-            .click()
-    );
-    expect(checkbox().checked).toBe(false);
-    expect(visit.connect).not.toHaveBeenCalled();
-    act(() => button(pay).click());
-    expect(visit.confirm).toHaveBeenCalledWith(false);
 });
 
 test("funding the embedded account has an address fallback and stays separate from Pay", () => {
@@ -215,6 +235,7 @@ test("funding the embedded account has an address fallback and stays separate fr
     expect(button("Back to checkout")).toBeDefined();
     expect(visit.confirm).not.toHaveBeenCalled();
     render({ ...view, balance: 100000n });
+    expect(checkbox()).toBeNull();
     act(() => button(pay).click());
     expect(visit.confirm).toHaveBeenCalledWith(false);
     expect(visit.connect).not.toHaveBeenCalled();
@@ -499,7 +520,36 @@ test("wallet management never offers a receipt recovery screen", () => {
     expect(host.textContent).toContain("Your wallet");
     expect(button("Check payment")).toBeUndefined();
     expect(button(pay)).toBeUndefined();
-    act(() => button("Continue with Privy").click());
+    expect(host.textContent).not.toMatch(
+        /Use Tempo Wallet|Continue with Privy|Disconnect/
+    );
+    act(() => button("Open wallet").click());
+    expect(visit.connect).not.toHaveBeenCalled();
     expect(visit.chooseEmbedded).toHaveBeenCalledWith();
     expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("the spending wallet remains bound and a personal cash-out destination can be unlinked", () => {
+    const wallet = {
+        address: receiving,
+        owner: spending,
+        issued: 100,
+        expires: 200,
+        nonce: "test",
+        signature: "signature",
+    };
+    const view = { buying: false, owner: spending, personal: { wallet } };
+    const { render } = checkout({
+        ...view,
+        embedded: true,
+        embeddedAvailable: true,
+    });
+    expect(button("Disconnect")).toBeUndefined();
+    expect(button("Unlink personal wallet")).toBeDefined();
+    expect(button("Cash out")).toBeDefined();
+    render({ ...view, embeddedAvailable: true });
+    expect(button("Disconnect")).toBeUndefined();
+    expect(button("Unlink personal wallet")).toBeDefined();
+    render(view);
+    expect(button("Disconnect")).toBeDefined();
 });

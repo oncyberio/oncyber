@@ -1,4 +1,7 @@
 /** @jest-environment node */
+import { generateKeyPairSync } from "crypto";
+import jwt from "jsonwebtoken";
+import { gameSubject } from "./oncyberSession";
 import handler from "../../../../../pages/api/commerce/embedded";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { PrivyClient } from "./provider";
@@ -10,14 +13,26 @@ const token = "privy-identity-token";
 const id = "did:privy:signed-in";
 const mockGetUser = jest.fn();
 const mockVerify = jest.fn();
+const mockByWallet = jest.fn();
+const mockByEmail = jest.fn();
+const mockFirebaseUser = jest.fn();
+const mockAccount = jest.fn();
 jest.mock("@utils/middlewares/authMiddleware", () => ({ auth: jest.fn() }));
 jest.mock("@utils/firebaseAdmin", () => ({
+    auth: () => ({ getUser: mockFirebaseUser }),
     db: {
         collection: () => ({
             doc: (key: string) => ({
                 get: async () => ({
                     exists: true,
-                    data: () => ({ type: "web3", walletId: key }),
+                    data: () => mockAccount(key),
+                    ref: {
+                        collection: () => ({
+                            limit: () => ({
+                                get: async () => ({ size: 0, docs: [] }),
+                            }),
+                        }),
+                    },
                 }),
             }),
         }),
@@ -26,7 +41,11 @@ jest.mock("@utils/firebaseAdmin", () => ({
 jest.mock("./provider", () => ({
     PrivyClient: jest.fn().mockImplementation(() => ({
         utils: () => ({ auth: () => ({ verifyAccessToken: mockVerify }) }),
-        users: () => ({ _get: mockGetUser }),
+        users: () => ({
+            _get: mockGetUser,
+            getByWalletAddress: mockByWallet,
+            getByEmailAddress: mockByEmail,
+        }),
     })),
 }));
 
@@ -96,7 +115,12 @@ beforeEach(() => {
         PRIVY_APP_ID: "visitor",
         PRIVY_APP_SECRET: "visitor-only",
     };
+    delete process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
     jest.clearAllMocks();
+    mockAccount.mockImplementation((key: string) => ({
+        type: "web3",
+        walletId: key,
+    }));
     (auth as jest.Mock).mockResolvedValue(account);
     mockVerify.mockResolvedValue({ user_id: id });
     mockGetUser.mockResolvedValue({ id, linked_accounts: [parent, embedded] });
@@ -215,4 +239,206 @@ test("only a matching primary account with no existing wallet may provision", as
         });
         expect((await call()).status).toHaveBeenCalledWith(403);
     }
+});
+
+describe("Oncyber session exchange", () => {
+    const { privateKey, publicKey } = generateKeyPairSync("ec", {
+        namedCurve: "prime256v1",
+        publicKeyEncoding: { type: "spki", format: "pem" },
+        privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    });
+    const body = { action: "session", account, appId: app.appId };
+    const sub = gameSubject(app.appId, account);
+    const binding = {
+        type: "custom_auth",
+        custom_user_id: sub,
+        verified_at: 1,
+    };
+    const options: jwt.VerifyOptions = {
+        algorithms: ["ES256"],
+        issuer: ORIGIN,
+        audience: app.appId,
+        subject: sub,
+    };
+    beforeEach(() => {
+        process.env.PRIVY_GAME_JWT_PRIVATE_KEY = privateKey.replace(
+            /\n/g,
+            "\\n"
+        );
+        mockByWallet.mockRejectedValue({ status: 404 });
+        mockByEmail.mockRejectedValue({ status: 404 });
+    });
+
+    test("only a session request gets a short-lived, account- and app-bound proof", async () => {
+        const available = await call({ body: { action: "available" } });
+        expect(available.json).toHaveBeenCalledWith({
+            ...app,
+            oncyberSession: true,
+        });
+        expect(mockByWallet).not.toHaveBeenCalled();
+
+        const res = await call({ body });
+        expect(mockByWallet).toHaveBeenCalledWith({ address: account });
+        const result = res.json.mock.calls[0][0];
+        expect(result).toEqual({
+            ...app,
+            oncyberSession: true,
+            jwt: expect.any(String),
+        });
+        const claims = jwt.verify(
+            result.jwt,
+            publicKey,
+            options
+        ) as jwt.JwtPayload;
+        expect(claims).toEqual({
+            sub,
+            aud: app.appId,
+            iss: ORIGIN,
+            jti: expect.any(String),
+            iat: expect.any(Number),
+            exp: claims.iat + 60,
+        });
+        expect(claims.sub).not.toContain(account);
+        expect(claims.sub).not.toBe(gameSubject("other-app", account));
+        expect(claims.sub).not.toBe(gameSubject(app.appId, wallet));
+        expect(() =>
+            jwt.verify(result.jwt, publicKey, {
+                ...options,
+                clockTimestamp: claims.exp,
+            })
+        ).toThrow(/expired/);
+        expect(JSON.stringify(result)).not.toContain("PRIVATE KEY");
+
+        mockByWallet.mockResolvedValueOnce({
+            id,
+            linked_accounts: [parent, binding, embedded],
+        });
+        const again = await call({ body });
+        const retry = jwt.verify(
+            again.json.mock.calls[0][0].jwt,
+            publicKey,
+            options
+        ) as jwt.JwtPayload;
+        expect(retry.jti).not.toBe(claims.jti);
+    });
+
+    test("a mismatched origin, account, app, cookie or missing signing key never gets a JWT", async () => {
+        const crossOrigin = await call({
+            body,
+            headers: { ...request.headers, origin: "https://other.test" },
+        });
+        expect(crossOrigin.status).toHaveBeenCalledWith(404);
+        expect(crossOrigin.json).not.toHaveBeenCalled();
+        expect(auth).not.toHaveBeenCalled();
+        for (const patch of [{ account: wallet }, { appId: "other" }]) {
+            const denied = await call({ body: { ...body, ...patch } });
+            expect(denied.status).toHaveBeenCalledWith(403);
+            expect(denied.json).not.toHaveBeenCalled();
+        }
+        (auth as jest.Mock).mockRejectedValueOnce(Error("no session"));
+        expect((await call({ body })).status).toHaveBeenCalledWith(403);
+        delete process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
+        expect((await call({ body })).status).toHaveBeenCalledWith(403);
+        process.env.PRIVY_GAME_JWT_PRIVATE_KEY = "invalid key";
+        expect((await call({ body })).status).toHaveBeenCalledWith(403);
+        expect(mockByWallet).not.toHaveBeenCalled();
+    });
+
+    test("an unresolved previous Privy identity or lookup failure cannot cause a new wallet", async () => {
+        for (const prior of [
+            { linked_accounts: [parent, embedded] },
+            { linked_accounts: [{ ...binding, custom_user_id: "another" }] },
+            { linked_accounts: [{ ...binding, verified_at: 0 }] },
+            { linked_accounts: [binding], frozen_at: 1 },
+            { linked_accounts: [binding], is_guest: true },
+        ]) {
+            mockByWallet.mockResolvedValueOnce({ id, ...prior });
+            const blocked = await call({ body });
+            expect(blocked.status).toHaveBeenCalledWith(403);
+            expect(blocked.json).not.toHaveBeenCalled();
+        }
+        mockByWallet.mockRejectedValueOnce({ status: 503 });
+        const failed = await call({ body });
+        expect(failed.status).toHaveBeenCalledWith(403);
+        expect(failed.json).not.toHaveBeenCalled();
+    });
+
+    test("only the exact verified custom identity may create or use a user-owned Unified wallet", async () => {
+        mockGetUser.mockResolvedValueOnce({ id, linked_accounts: [binding] });
+        expect((await call()).json).toHaveBeenCalledWith({
+            ...app,
+            oncyberSession: true,
+            subject: id,
+            needs: "create",
+        });
+        mockGetUser.mockResolvedValueOnce({
+            id,
+            linked_accounts: [binding, embedded],
+        });
+        expect((await call()).json).toHaveBeenCalledWith({
+            ...app,
+            oncyberSession: true,
+            subject: id,
+            needs: "ready",
+            wallet,
+            walletId: "key",
+        });
+        for (const linked_accounts of [
+            [parent, embedded],
+            [parent, { ...binding, verified_at: 0 }],
+            [{ ...binding, custom_user_id: "another" }, embedded],
+            [binding, binding, embedded],
+            [binding, { ...parent, address: wallet }, embedded],
+            [binding, { ...embedded, delegated: true }],
+            [binding, { ...embedded, imported: true }],
+            [binding, { ...embedded, recovery_method: "privy" }],
+        ]) {
+            mockGetUser.mockResolvedValueOnce({ id, linked_accounts });
+            expect((await call()).status).toHaveBeenCalledWith(403);
+        }
+    });
+
+    test("Google lookup can block a duplicate but only the Oncyber UID identifies the player", async () => {
+        const uid = "GoogleUser42";
+        const email = "player@example.test";
+        (auth as jest.Mock).mockResolvedValue(uid);
+        mockAccount.mockReturnValue({
+            type: "web2",
+            walletId: uid.toLowerCase(),
+            providerId: "google.com",
+        });
+        mockFirebaseUser.mockResolvedValue({
+            providerData: [
+                { providerId: "google.com", uid: "provider-42", email },
+            ],
+        });
+        const googleSession = { body: { ...body, account: uid } };
+        mockByEmail.mockResolvedValueOnce({ id, linked_accounts: [embedded] });
+        expect((await call(googleSession)).status).toHaveBeenCalledWith(403);
+        expect(mockByEmail).toHaveBeenCalledWith({ address: email });
+        expect(mockByWallet).not.toHaveBeenCalled();
+        const res = await call(googleSession);
+        const custom_user_id = gameSubject(app.appId, uid);
+        jwt.verify(res.json.mock.calls[0][0].jwt, publicKey, {
+            ...options,
+            subject: custom_user_id,
+        });
+        const custom = { ...binding, custom_user_id };
+        mockGetUser.mockResolvedValueOnce({
+            id,
+            linked_accounts: [custom, embedded],
+        });
+        expect((await call()).json).toHaveBeenCalledWith(
+            expect.objectContaining({ account: uid, method: "google", wallet })
+        );
+        mockGetUser.mockResolvedValueOnce({
+            id,
+            linked_accounts: [
+                custom,
+                embedded,
+                { type: "google_oauth", subject: "another", verified_at: 1 },
+            ],
+        });
+        expect((await call()).status).toHaveBeenCalledWith(403);
+    });
 });

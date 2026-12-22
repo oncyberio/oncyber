@@ -6,6 +6,7 @@ import {
     PrivyProvider,
     useAddFunds,
     useLogin,
+    useSubscribeToJwtAuthWithFlag,
     usePrivy,
     useWallets,
     useCreateWallet,
@@ -45,7 +46,10 @@ function guard(signal: AbortSignal) {
 async function attest<T extends EmbeddedApp>(
     account: string,
     signal: AbortSignal,
-    token?: string
+    request:
+        | { action: "verify"; token: string }
+        | { action: "session"; account: string; appId: string }
+        | { action: "available" } = { action: "available" }
 ): Promise<T> {
     guard(signal);
     const response = await fetch("/api/commerce/embedded", {
@@ -55,9 +59,7 @@ async function attest<T extends EmbeddedApp>(
         redirect: "error",
         cache: "no-store",
         headers: { "Content-Type": "application/json", "X-OC-Embedded": "1" },
-        body: JSON.stringify(
-            token ? { action: "verify", token } : { action: "available" }
-        ),
+        body: JSON.stringify(request),
         signal,
     });
     if (!response.ok) throw Error("account");
@@ -107,9 +109,51 @@ export async function connectEmbedded(
         }
         signal.addEventListener("abort", dispose, { once: true });
 
+        // Privy may ask more than once while its auth state settles. Keep the
+        // exchange in this visit only. Never expose the Oncyber cookie to it.
+        let exchange: Promise<string | undefined> | undefined;
+        let expires = 0;
+        async function getExternalJwt() {
+            if (closed || signal.aborted || !app.oncyberSession) return;
+            if (!exchange || Date.now() >= expires) {
+                expires = Date.now() + 45000;
+                exchange = attest<EmbeddedApp & { jwt: string }>(
+                    account,
+                    signal,
+                    {
+                        action: "session",
+                        account,
+                        appId: app.appId,
+                    }
+                )
+                    .then((result) => {
+                        if (
+                            closed ||
+                            !result.oncyberSession ||
+                            result.appId !== app.appId ||
+                            result.method !== app.method ||
+                            !result.jwt
+                        )
+                            throw Error("account");
+                        return result.jwt;
+                    })
+                    .catch(() => {
+                        lost();
+                        return undefined;
+                    });
+            }
+            return exchange;
+        }
+
         function Session() {
             const { ready, authenticated, user, getAccessToken } = usePrivy();
             const { login } = useLogin({ onError: lost });
+            const { state: sync } = useSubscribeToJwtAuthWithFlag({
+                enabled: !!app.oncyberSession,
+                isAuthenticated: !!app.oncyberSession,
+                getExternalJwt,
+                onError: lost,
+            });
             const { wallets, ready: loaded } = useWallets();
             const { createWallet } = useCreateWallet();
             const { signTransaction } = useSignTransaction();
@@ -166,15 +210,15 @@ export async function connectEmbedded(
                 const token = await current.current.getAccessToken();
                 live(abort);
                 if (!token) throw Error("account");
-                const result = await attest<EmbeddedIdentity>(
-                    account,
-                    abort,
-                    token
-                );
+                const result = await attest<EmbeddedIdentity>(account, abort, {
+                    action: "verify",
+                    token,
+                });
                 live(abort);
                 if (
                     result.appId !== app.appId ||
                     result.method !== app.method ||
+                    result.oncyberSession !== app.oncyberSession ||
                     result.subject !== subject.current
                 )
                     throw Error("account");
@@ -342,8 +386,18 @@ export async function connectEmbedded(
                     return lost();
                 waiting.current?.();
                 if (!ready || subject.current) return;
+                if (app.oncyberSession && sync.status !== "done") {
+                    if (
+                        sync.status === "error" ||
+                        sync.status === "not-enabled"
+                    )
+                        lost();
+                    return;
+                }
                 if (!authenticated) {
-                    if (loggingIn.current) return;
+                    // A failed session exchange must never trigger another
+                    // sign-in method or let a stale Privy session sign.
+                    if (app.oncyberSession || loggingIn.current) return;
                     loggingIn.current = true;
                     try {
                         login({ loginMethods: [app.method] });
@@ -355,7 +409,7 @@ export async function connectEmbedded(
                 if (!loaded || !user?.id) return;
                 subject.current = user.id;
                 void connect().catch(lost);
-            }, [ready, authenticated, loaded, user?.id, wallets]);
+            }, [ready, authenticated, loaded, user?.id, wallets, sync.status]);
             return null;
         }
         root.render(
@@ -367,6 +421,7 @@ export async function connectEmbedded(
                     defaultChain: tempo,
                     embeddedWallets: {
                         ethereum: { createOnLogin: "off" },
+                        solana: { createOnLogin: "off" },
                         showWalletUIs: true,
                     },
                 }}

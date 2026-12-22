@@ -16,6 +16,9 @@ const verified = {
     walletId: "key",
     wallet: owner,
 };
+const mockLogin = jest.fn();
+const mockSync = jest.fn();
+const mockAuthenticated = jest.fn();
 const mockCreate = jest.fn(),
     mockSign = jest.fn(),
     mockFund = jest.fn(),
@@ -51,11 +54,12 @@ jest.mock(
         },
         usePrivy: () => ({
             ready: true,
-            authenticated: true,
+            authenticated: mockAuthenticated(),
             user: { id: "did:privy:buyer" },
             getAccessToken: async () => "example",
         }),
-        useLogin: () => ({ login: jest.fn() }),
+        useLogin: () => ({ login: mockLogin }),
+        useSubscribeToJwtAuthWithFlag: (options) => mockSync(options),
         useWallets: () => ({ ready: true, wallets: mockWallets }),
         useCreateWallet: () => ({ createWallet: mockCreate }),
         useAddFunds: () => ({ addFunds: mockFund }),
@@ -75,6 +79,8 @@ const response = (data: unknown) => ({ ok: true, json: async () => data });
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     jest.resetAllMocks();
+    mockSync.mockReturnValue({ state: { status: "not-enabled" } });
+    mockAuthenticated.mockReturnValue(true);
     lifetime = new AbortController();
     mockWallets = [
         { linked: true, address: account, walletClientType: "metamask" },
@@ -282,4 +288,48 @@ describe("Privy funding", () => {
         expect(mockSign).not.toHaveBeenCalled();
         expect(mockFund).toHaveBeenCalledTimes(1);
     });
+});
+
+test("session sync waits for Oncyber and never launches Privy login or an external wallet", async () => {
+    const sessionApp = { ...app, oncyberSession: true };
+    mockPost
+        .mockReset()
+        .mockResolvedValueOnce(response(sessionApp))
+        .mockResolvedValueOnce(response({ ...sessionApp, jwt: "short-lived" }))
+        .mockResolvedValue(response({ ...verified, oncyberSession: true }));
+    let synced = false;
+    mockAuthenticated.mockImplementation(() => synced);
+    mockSync.mockImplementation(({ enabled, getExternalJwt }) => {
+        const React = require("react");
+        const [status, setStatus] = React.useState("loading");
+        React.useEffect(() => {
+            if (!enabled) return;
+            void getExternalJwt().then((token) => {
+                synced = token === "short-lived";
+                setStatus("done");
+            });
+        }, []);
+        return { state: { status } };
+    });
+    const payer = await start();
+    expect(payer.address).toBe(owner);
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockPost.mock.calls.map(([, req]) => JSON.parse(req.body))).toEqual([
+        { action: "available" },
+        { action: "session", account, appId: app.appId },
+        { action: "verify", token: "example" },
+    ]);
+});
+test("failed Oncyber sync cannot use a cached Privy account or open another login", async () => {
+    mockPost
+        .mockReset()
+        .mockResolvedValueOnce(response({ ...app, oncyberSession: true }));
+    mockSync.mockReturnValue({ state: { status: "error" } });
+    await expect(start()).rejects.toThrow("account");
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
 });

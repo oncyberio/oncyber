@@ -94,7 +94,12 @@ export function mainnetVisit(
     const storage = consentStore(account);
     let store: Awaited<typeof storage>;
     let restoring: AbortController | undefined;
-    let state: State = { open: false, account },
+    const initial = {
+        open: false,
+        account,
+        embeddedAvailable: !!options.connectEmbedded,
+    };
+    let state: State = initial,
         controller: AbortController | undefined;
     const review = paymentReview(account);
     let pending:
@@ -468,7 +473,6 @@ export function mainnetVisit(
         show({
             ready: true,
             rememberAvailable: !!store && !!api.restoreGrant,
-            embeddedAvailable: !!options.connectEmbedded,
             automaticAvailable: !!options.gameVisit && !!provider.sweep,
         });
     }
@@ -664,6 +668,12 @@ export function mainnetVisit(
         show({ notice: "Lemonade paid · 2¢" });
         toast = setTimeout(() => show({ notice: undefined }), 4500);
     }
+    // Choose the payer in the host. A restored direct grant keeps its
+    // original address. An unconnected game wallet must never fall through
+    // to a direct payment, even after an error or a stale button click.
+    function needsGameWallet() {
+        return !!options.connectEmbedded && !state.owner;
+    }
     function pay(paymentMode: "once" | "authorize" | "allowance") {
         const intent = order,
             provider = api;
@@ -672,6 +682,7 @@ export function mainnetVisit(
         if (
             !intent ||
             !provider ||
+            needsGameWallet() ||
             needsReview ||
             (paymentMode === "authorize" &&
                 (state.grant || state.restoreProblem)) ||
@@ -960,6 +971,7 @@ export function mainnetVisit(
         chooseEmbedded,
         disconnect() {
             if (
+                !options.connectEmbedded &&
                 !order &&
                 !controller &&
                 !pending &&
@@ -977,6 +989,7 @@ export function mainnetVisit(
                 needsReview ||
                 state.grant ||
                 embedded ||
+                needsGameWallet() ||
                 !api
             )
                 return;
@@ -1066,30 +1079,38 @@ export function mainnetVisit(
             });
         },
         connect: (funding = true) =>
-            api &&
-            state.open &&
-            run("Continue in Tempo…", 65000, async (signal) => {
-                const owner = state.owner || (await api.connect(signal));
-                if (signal.aborted) return;
-                if (
-                    !address(owner) ||
-                    same(owner, RECIPIENT) ||
-                    (state.grant && !same(owner, state.grant.address))
-                )
-                    throw Error("account");
-                show({
-                    owner,
-                    deposit: undefined,
-                    funding,
-                    busy: "Checking balance…",
-                });
-                await refresh(signal);
-            }),
+            needsGameWallet()
+                ? chooseEmbedded(funding)
+                : api &&
+                  state.open &&
+                  run(
+                      embedded ? "Checking balance…" : "Continue in Tempo…",
+                      65000,
+                      async (signal) => {
+                          const owner =
+                              state.owner || (await api.connect(signal));
+                          if (signal.aborted) return;
+                          if (
+                              !address(owner) ||
+                              same(owner, RECIPIENT) ||
+                              (state.grant && !same(owner, state.grant.address))
+                          )
+                              throw Error("account");
+                          show({
+                              owner,
+                              deposit: undefined,
+                              funding,
+                              busy: "Checking balance…",
+                          });
+                          await refresh(signal);
+                      }
+                  ),
         fund: (value = "0.10") =>
             fundingAmount(value) &&
             api &&
             state.open &&
             state.funding &&
+            state.owner &&
             !embedded &&
             state.deposit !== "received" &&
             run("Continue in Tempo…", 90000, async (signal) => {
@@ -1131,7 +1152,7 @@ export function mainnetVisit(
             api = undefined;
             if (pending)
                 pending = { payment: pending.payment, memo: pending.memo };
-            state = { open: false, account };
+            state = initial;
             show({});
         },
         dispose() {

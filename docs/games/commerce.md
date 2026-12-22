@@ -12,15 +12,17 @@ request a signature or provide payment data at checkout.
    the same control. Guests and signed-in visitors can use checkout.
    Signing in to Oncyber does not start a Tempo session.
 2. When [Privy is configured](#optional-providers-on-dev-commerce),
-   signed-in players without a connected wallet or existing allowance
-   can choose **Continue with Privy**. Verify the same Google account or
-   wallet you used for Oncyber. Only then does Oncyber connect or create
-   a game wallet. With a low balance, checkout opens **Add funds**.
+   signed-in players select **Continue** to open their game wallet.
+   Checkout uses the Oncyber session when [single sign-on](#oncyber-single-sign-on)
+   is configured. Otherwise Privy may ask you to verify your Google account
+   or wallet. Only after this step can checkout create a wallet. With a
+   low balance, checkout opens **Add funds**.
    **Add funds with Privy** shows available funding routes for OUSD on
    Tempo. Check the source, fees and destination before approving.
    You can also copy **Your Tempo address** and send OUSD on Tempo directly.
    Only a balance increase confirms that funds have arrived.
-3. For **Use Tempo Wallet**, guests or builds without Privy, **Add funds**
+3. Guests, visitors with a restored direct allowance and builds without
+   Privy use direct Tempo. Checkout has no wallet switcher. **Add funds**
    asks Tempo to confirm the account. Choose the suggested 10¢, a preset
    or a custom amount and select **Deposit OUSD**. Tempo shows supported
    networks and tokens. Use the deposit address it gives for that pair.
@@ -61,8 +63,8 @@ request a signature or provide payment data at checkout.
 ### Cash out to a personal wallet
 
 1. Open **Account → Wallet** while in Luna Luna, or select **Wallet** on
-   the payment receipt. **Continue with Privy** or **Continue with Tempo** connects a spending account
-   without giving the game any permission.
+   the payment receipt. **Open wallet** connects your game wallet. Direct
+   accounts use **Continue with Tempo**. The game has no wallet permissions.
 2. Choose **Cash out**. In a browser with an injected Ethereum wallet,
    select an account you control that can receive OUSD on Tempo. Sign the
    link message there. It binds the destination to this spending account,
@@ -97,14 +99,14 @@ set a recipient or trigger a withdrawal.
 
 ### Optional providers on dev-commerce
 
--   **Continue with Privy** defaults to Oncyber’s existing visitor app.
+-   Game wallets default to Oncyber’s existing Privy visitor app.
     Scope the server-only `PRIVY_APP_ID` and `PRIVY_APP_SECRET` pair to
     the Vercel preview. The same visitor may have the same embedded address
     on Sepolia and Tempo. Neither the postcard issuer nor the starter pool
     pays for purchases. Allow the preview origin in Privy and enable
     Google or wallet login, Unified wallets (`privy-v2`) and Tempo support.
     Keep automatic creation on login off. Only after a signed-in visitor
-    chooses Privy and verifies the same identity can a wallet be created.
+    opens checkout or wallet management and confirms intent can a wallet be created.
 -   Leave `PRIVY_GAME_WALLET` unset or use `tempo-mainnet`. Set `off` to
     keep only direct Tempo, or `moderato` for the test wallet. To isolate
     mainnet in another Privy app, set both `PRIVY_TEMPO_APP_ID` and
@@ -127,6 +129,35 @@ set a recipient or trigger a withdrawal.
 -   Verify each provider separately with a controlled account before
     broader rollout. Neither provider enables arbitrary smart contract
     calls, other assets, or real-money peer transfers.
+
+### Oncyber single sign-on
+
+The Privy app credentials identify Oncyber to the provider. To let the app
+accept an existing Oncyber login, configure JWT-based authentication in
+Privy. Keep automatic wallet creation off. Use a dedicated ES256 signing
+key for this preview and register its public verification key with Privy.
+Store only the private PEM in the server-side Vercel preview variable
+`PRIVY_GAME_JWT_PRIVATE_KEY`. Never share Oncyber’s session secret,
+the Privy app secret or users’ cookies with the verifier.
+
+Before enabling, reconcile existing Privy users with their Oncyber accounts.
+The external ID is `gameSubject(appId, account)` in
+`frontend/features/games/commerce/moments/sepolia/oncyberSession.ts`.
+Link that ID to the original verified Privy user. Confirm existing addresses
+for both Google and wallet users, including Google-only accounts that an
+email lookup might miss. The checkout rejects conflicting identities it
+finds and cannot merge users or move balances. Test with existing and new
+accounts before rollout.
+
+Once enabled, **Continue**, **Add funds** or **Open wallet** starts the
+exchange. The host validates the Oncyber cookie and issues a 60-second
+token for this app, with the exact preview origin as issuer. Privy verifies
+the token. The server then checks the returned Privy user’s verified
+`custom_auth` link and the user-controlled wallet before use. Failed
+exchanges cannot start another sign-in method or a direct Tempo purchase.
+The login token never authorizes a purchase. A payment needs its own
+confirmation. Without the signing key the normal Privy verification flow
+remains available.
 
 ### Mainnet boundaries
 

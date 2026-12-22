@@ -721,3 +721,44 @@ test("Privy distinguishes a failed signature from a lost broadcast response and 
     expect(signer.once).toHaveBeenCalledTimes(2);
     expect(api.once).not.toHaveBeenCalled();
 });
+
+test("a signed-in visit cannot switch to direct Tempo while waiting for its game wallet or after a failed connection", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(async () => payment),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const connectEmbedded = jest
+        .fn(async () => signer)
+        .mockRejectedValueOnce(Error("account"));
+    const { visit, view, ask, api } = checkout({ connectEmbedded });
+    ask();
+    expect(view().embeddedAvailable).toBe(true);
+    await flush();
+    await visit.confirm(false);
+    await visit.chooseEmbedded();
+    expect(view().owner).toBeUndefined();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    await visit.confirm(false);
+    expect(view().allowanceCheck).toBeUndefined();
+    await visit.connect();
+    expect(connectEmbedded).toHaveBeenCalledTimes(2);
+    expect(view()).toMatchObject({ embedded: true, owner, funding: true });
+    visit.close();
+    visit.manage();
+    await flush();
+    visit.disconnect();
+    expect(view()).toMatchObject({ embedded: true, owner });
+    expect(signer.dispose).not.toHaveBeenCalled();
+    for (const fn of [
+        api.connect,
+        api.fund,
+        api.authorize,
+        api.spend,
+        api.once,
+        signer.once,
+    ])
+        expect(fn).not.toHaveBeenCalled();
+});

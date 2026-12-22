@@ -4,10 +4,16 @@ import { auth } from "@utils/middlewares/authMiddleware";
 import { ORIGIN, RECIPIENT, OUSD, same } from "../../mainnet/terms";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
 import { tempoPrivyApp } from "../../mainnet/serverConfig";
+import { gameSession, gameSubject } from "./oncyberSession";
 import { principal, deliveryFor } from "./identity";
 
 const request = z.union([
     z.strictObject({ action: z.literal("available") }),
+    z.strictObject({
+        action: z.literal("session"),
+        account: z.string().min(1).max(128),
+        appId: z.string().min(1).max(128),
+    }),
     z.strictObject({
         action: z.literal("verify"),
         token: z.string().min(16).max(8192),
@@ -19,24 +25,31 @@ async function identify(account: string) {
     const doc = await db.collection("users").doc(account).get();
     if (!doc.exists) throw Error("account");
     const data = doc.data()!;
-    if (data.type !== "web2") return principal(account, data, []);
+    if (data.type !== "web2")
+        return { person: principal(account, data, []), googleEmail: undefined };
     const google = await firebase().getUser(account);
     if (google.disabled) throw Error("account");
     const links = await doc.ref.collection("linkedAccounts").limit(65).get();
     if (links.size > 64) throw Error("account");
-    return principal(
+    const provider = google.providerData.find(
+        (p) => p.providerId === "google.com"
+    );
+    const person = principal(
         account,
         data,
         links.docs.map((l) => ({ id: l.id, data: l.data() })),
-        google.providerData.find((p) => p.providerId === "google.com")?.uid
+        provider?.uid
     );
+    return { person, googleEmail: provider?.email };
 }
 
 // This endpoint attests the active user and signer only. It cannot create a
 // wallet, handle a game message, hold a user signing key or send a payment.
 export default async function embedded(
     req: NextApiRequest,
-    res: NextApiResponse<EmbeddedApp | EmbeddedIdentity>
+    res: NextApiResponse<
+        EmbeddedApp | EmbeddedIdentity | (EmbeddedApp & { jwt: string })
+    >
 ) {
     res.setHeader("Cache-Control", "private, no-store");
     const credentials = tempoPrivyApp(process.env);
@@ -70,16 +83,34 @@ export default async function embedded(
             account.length > 128
         )
             return res.status(403).end();
-        const person = await identify(account);
+        const { person, googleEmail } = await identify(account);
+        const key = process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
         const app = {
             appId: credentials.appId,
             account,
             method: person.method,
+            ...(key ? { oncyberSession: true } : {}),
         };
         if (parsed.data.action === "available") return res.json(app);
 
         const { PrivyClient } = await import("./provider");
         const privy = new PrivyClient(credentials);
+        if (parsed.data.action === "session") {
+            if (
+                !key ||
+                parsed.data.appId !== app.appId ||
+                parsed.data.account !== account
+            )
+                return res.status(403).end();
+            const jwt = await gameSession(
+                privy,
+                app.appId,
+                person,
+                googleEmail,
+                key
+            );
+            return res.json({ ...app, jwt });
+        }
         const verified = await privy
             .utils()
             .auth()
@@ -91,7 +122,8 @@ export default async function embedded(
             person,
             user.id,
             user.linked_accounts,
-            "tempo"
+            "tempo",
+            key ? gameSubject(app.appId, account) : undefined
         );
         if (result.needs === "link") return res.status(403).end();
         if (result.needs === "create")
