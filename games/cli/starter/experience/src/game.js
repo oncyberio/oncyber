@@ -29,6 +29,7 @@ import { describeArrival } from "@oncyber/game-runtime/arrival";
 import { kept } from "@oncyber/game-runtime/live";
 import manifest from "../game.json";
 import { createMotion } from "./motion.js";
+import { createRenderer } from "./renderer.js";
 import { createSound } from "./sound.js";
 import { createUi } from "./ui.js";
 import { createFigure, createWorld, keepOnRoof } from "./world.js";
@@ -61,11 +62,7 @@ export default function createGame(context) {
     const config = bridge.config;
     const link = bridge.link;
 
-    const renderer = new THREE.WebGLRenderer({
-        canvas: graphics.canvas,
-        antialias: graphics.pixelRatio >= 1,
-        powerPreference: "high-performance",
-    });
+    const renderer = createRenderer(graphics);
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0xe89a6a, 60, 170);
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 400);
@@ -271,7 +268,6 @@ export default function createGame(context) {
     function stageDeparture() {
         if (leaving.active) return Promise.resolve(departureShot());
         setScreen("arrival");
-        document.body.classList.add("leaving");
         state.firstPerson = false;
         walker.place({ y: 0 });
         jump.clear();

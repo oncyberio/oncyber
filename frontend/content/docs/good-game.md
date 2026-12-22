@@ -50,7 +50,11 @@ done:
    players, formats, arrival, devices, the interface, kits, sound and
    pausing, leaving and results, saved data, what the bot can inspect, how
    the bot plays. The check fails while a section is empty.
-3. Build, then run `pnpm games:check <id>` until it passes.
+3. Keep rules playable in a test without a browser. Pass in actions and
+   elapsed time and let the UI read the result. Run
+   `npx oncyber check --portability` in the game's folder to catch direct
+   browser dependencies (`docs/games/contract.md#keeping-gameplay-portable`) early.
+4. Build, then run `pnpm games:check <id>` until it passes.
 
 A game is a lifecycle (`docs/games/contract.md`): `prepare`, `enter`,
 `update`, `suspend`, `restore`, `dispose`, `inspect`, behind a host that

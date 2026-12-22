@@ -12,6 +12,7 @@ npm install --save-dev playwright   # the check's browser (`npx playwright insta
 npx oncyber dev        # the place alone: add ?arrive or ?party=3 to the address
 npx oncyber look src/world.js createWorld   # one thing alone: six views and its numbers, in seconds
 npx oncyber check      # every check a published experience is held to; done is this exiting 0
+npx oncyber check --portability  # scan gameplay for browser dependencies, no build needed
 npx oncyber check --only party   # one stage again after a fix, in seconds
 npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the link

@@ -8,8 +8,9 @@
 // After: enter() must have received that visit.
 //
 // games.mjs calls these; nothing here launches a browser.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { portability, sourceFiles } from "./portability.mjs";
 import {
     CONTRACT_VERSION,
     GAME_MESSAGE_PREFIX,
@@ -31,18 +32,6 @@ export function isListed(root, id) {
                 readFileSync(catalog, "utf8")
             )
         );
-    });
-}
-
-function sourceFiles(dir) {
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory())
-            return entry.name === "node_modules" ? [] : sourceFiles(path);
-        return /\.(js|ts|mjs)$/.test(entry.name) && !/\.test\./.test(entry.name)
-            ? [path]
-            : [];
     });
 }
 
@@ -162,7 +151,10 @@ export function contractFindings({
     }
     // A game's own message prefix still works, but it is the old form.
     const own = new RegExp(`["'\`]${id}:(?:(?:${KINDS})\\b)?["'\`]`);
-    const speaksOwn = sourceFiles(join(source, "src")).filter((path) =>
+    const files = sourceFiles(join(source, "src"));
+    if (manifest?.runtime)
+        warnings.push(...portability(source, manifest, files).warnings);
+    const speaksOwn = files.filter((path) =>
         own.test(readFileSync(path, "utf8"))
     );
     if (speaksOwn.length)

@@ -52,7 +52,11 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    rounds instead). Rewrite `BRIEF.md` first, then change the code where
    the source says `STARTER:`. Keep `src/host.js`: it connects the game
    to the page. The id is 3 to 32 lowercase letters, digits or dashes,
-   starting with a letter.
+   starting with a letter. Keep rules in plain functions you can test without
+   a browser (`src/round.js`, `src/match.js` or `src/logic/`). In the game
+   entry use `update(seconds)`, declared actions, `context.graphics` and
+   host services. Keep browser calls in the host, UI, sound and renderer.
+   Run `npx oncyber check --portability` while editing (see `docs/games/contract.md`).
 2. **Check.** `npx oncyber check` takes 1 to 3 minutes (more with no
    GPU: set `GAMES_CHECK_TIMEOUT_S=600`), so give it a long timeout or
    run it in the background and read `.oncyber/check.json`. Each finding

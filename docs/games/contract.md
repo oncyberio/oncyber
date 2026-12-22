@@ -73,6 +73,32 @@ what it may ask for; the runtime refuses anything else with
 -   To add one: list the name, answer it in the host's `call`, pass plain
     JSON both ways.
 
+## Keeping gameplay portable
+
+Keep `portable-v1` and the web entry. A future host should be able to run
+the same rules with a different screen, controller and renderer.
+
+-   Put rules in plain functions. For example, pass a ride's current angle,
+    brake action and elapsed seconds into a step function. Test its return
+    value without creating a canvas. Save plain data in `suspend()`.
+-   In the game entry use `update(seconds)`, `context.input`, `pressed` and
+    `deltas`. Use `context.graphics.width` and `height` for the viewport.
+    Keep asset loading, saves and networking behind services or the party link.
+-   Let `host.js` talk to the page, `ui.js` draw the HUD and `sound.js`
+    use the game's audio output. The starters put renderer setup in
+    `renderer.js` and painted textures in `world.js`. A new host can replace
+    those pieces independently.
+
+`npx oncyber check --portability` scans the entry in `runtime.entries.game`
+(default `src/game.js`), `src/round`, `src/match`, `src/rules` and files
+under `src/logic/` for common direct browser calls. Use `.js`, `.mjs` or
+`.ts` under `src/`. It exits 1 on warnings or a missing entry, without a
+build, browser or change to your last check report. The regular check shows
+`GAME_PORTABILITY` as advice and still allows web publishing.
+
+This is a source scan. It can miss aliases and indirect calls. It doesn't
+follow imports, test shaders or prove a game runs on native hardware.
+
 ## Rules for a coding agent
 
 1. **Implement the lifecycle.** The game module's default export is a

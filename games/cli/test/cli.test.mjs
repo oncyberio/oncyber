@@ -59,6 +59,39 @@ function gameFolder(site) {
     return dir;
 }
 
+test("portability checks both starters without installing, building or publishing", async () => {
+    for (const [id, ...options] of [
+        ["test-game"],
+        ["test-world", "--experience"],
+    ]) {
+        assert.equal((await run(["new", id, ...options])).code, 0);
+        const cwd = join(home, id);
+        const scan = () => run(["check", "--portability"], { cwd });
+        const clean = await scan();
+        assert.equal(clean.code, 0, clean.text);
+        assert.match(clean.text, /src\/game.js/);
+        assert.match(
+            readFileSync(join(cwd, "src/renderer.js"), "utf8"),
+            /graphics.canvas/
+        );
+        mkdirSync(join(cwd, "src/logic"));
+        writeFileSync(join(cwd, "src/logic/ride.ts"), "globalThis.fetch(url)");
+        const dirty = await scan();
+        assert.equal(dirty.code, 1);
+        assert.match(
+            dirty.text,
+            /GAME_PORTABILITY src\/logic\/ride.ts:1 uses fetch/
+        );
+    }
+    const cwd = gameFolder();
+    assert.equal((await run(["check", "--portability"], { cwd })).code, 1);
+    assert.notEqual(
+        (await run(["check", "--portability", "--only", "party"], { cwd }))
+            .code,
+        0
+    );
+});
+
 test("oncyber new: the game names oncyber.io, and the next steps need no flag", async () => {
     const made = await run(["new", "sky-run", "--name", "Sky Run"]);
     assert.equal(made.code, 0);
@@ -245,7 +278,7 @@ test("a mistake in the command line: one line, that command's usage, exit 2", as
         flag.text,
         [
             "oncyber: oncyber check has no --fast",
-            "usage: npx oncyber check [--only <stages>] [--no-build] [--video] [--headed]",
+            "usage: npx oncyber check [--only <stages>] [--no-build] [--video] [--headed] | check --portability",
             "`npx oncyber check --help` says what each part does.",
         ].join("\n")
     );

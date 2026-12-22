@@ -37,11 +37,12 @@ export const COMMANDS = {
         flags: {},
     },
     check: {
-        usage: "check [--only <stages>] [--no-build] [--video] [--headed]",
+        usage: "check [--only <stages>] [--no-build] [--video] [--headed] | check --portability",
         about: "Builds, then runs the checks a published game is held to, in a real browser: about 90 s. It names each stage as it ends; findings come last, with the page that holds each rule. Exits 0 when the game passes. The report is .oncyber/check.json, the screenshots are in .check/.",
         max: 0,
         flags: {
             "no-build": false,
+            portability: false,
             only: true,
             video: false,
             headed: false,
@@ -50,6 +51,8 @@ export const COMMANDS = {
         help: {
             only: "these stages alone, in seconds, to try a fix: --only party,keys (a failed check names them). Not a whole check",
             "no-build": "check ./dist as it is",
+            portability:
+                "scan gameplay source alone for browser dependencies, without building. Exits 1 on warnings. See `npx oncyber docs contract`",
             video: "record the bot's run to .check/bot.webm",
             headed: "show the browser, one stage at a time",
         },
@@ -473,6 +476,7 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber check --only <stages>      a few stages alone, in seconds, to try a
                                      fix: party, keys, devices, ... (a failed
                                      check says which). Not a whole check
+  oncyber check --portability        scan gameplay for browser dependencies
   oncyber look <file> [export]       one thing the game draws, alone: six views
                                      on one sheet and its numbers, in seconds
                                      (a module's export, or a .glb / .vrm)

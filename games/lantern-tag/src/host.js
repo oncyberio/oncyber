@@ -150,6 +150,7 @@ const departure = createDeparture({
     post: (kind, data) => page.post(kind, data),
     stage(reason) {
         if (!bridge.stageDeparture) throw new Error("NOT_READY");
+        document.body.classList.add("leaving");
         return bridge.stageDeparture(reason);
     },
 });

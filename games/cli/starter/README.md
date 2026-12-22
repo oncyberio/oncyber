@@ -12,6 +12,7 @@ npx oncyber dev        # the game alone: add ?arrive, ?party=3 or ?round=20 to t
 npx oncyber look src/world.js createLantern   # one thing alone: six views and its numbers, in seconds
 npm test               # the rules and the party's match, without a browser
 npx oncyber check      # every check a published game is held to; done is this exiting 0
+npx oncyber check --portability  # scan gameplay for browser dependencies, no build needed
 npx oncyber check --only party   # one stage again after a fix, in seconds
 npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the game's link

@@ -33,6 +33,7 @@ import { matchAuthority } from "@oncyber/game-runtime/roster";
 import manifest from "../game.json";
 import { createMatch } from "./match.js";
 import { createMotion } from "./motion.js";
+import { createRenderer } from "./renderer.js";
 import {
     POSTS,
     ROUND_SECONDS,
@@ -82,11 +83,7 @@ export default function createGame(context) {
     const config = bridge.config;
     const link = bridge.link;
 
-    const renderer = new THREE.WebGLRenderer({
-        canvas: graphics.canvas,
-        antialias: graphics.pixelRatio >= 1,
-        powerPreference: "high-performance",
-    });
+    const renderer = createRenderer(graphics);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x070b18);
     scene.fog = new THREE.Fog(0x070b18, 26, 92);
@@ -294,8 +291,8 @@ export default function createGame(context) {
         ).project(camera);
         if (at.z > 1 || Math.abs(at.x) > 1 || Math.abs(at.y) > 1) return null;
         return {
-            x: (at.x * 0.5 + 0.5) * window.innerWidth,
-            y: (0.5 - at.y * 0.5) * window.innerHeight,
+            x: (at.x * 0.5 + 0.5) * graphics.width,
+            y: (0.5 - at.y * 0.5) * graphics.height,
         };
     }
 
@@ -532,7 +529,6 @@ export default function createGame(context) {
             void results("abandon");
         } else match.clear();
         setScreen("arrival");
-        document.body.classList.add("leaving");
         walker.place({ y: 0 });
         jump.clear();
         state.lift = 0;
