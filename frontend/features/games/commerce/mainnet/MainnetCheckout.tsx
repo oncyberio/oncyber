@@ -1,156 +1,149 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import styled from "styled-components";
-import { lobbyTokens as lobby } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
 import { registerCounter } from "../accountWallet";
-import { Panel } from "../checkoutStyles";
 import { connectFrame, foreground } from "../social/bridge";
-import { amount, catalog, RECIPIENT, ORIGIN } from "./terms";
+import { CheckoutBrand } from "./CheckoutBrand";
+import { Sheet, Toast } from "./checkoutStyle";
+import { amount, catalog, RECIPIENT, ORIGIN, PRICE } from "./terms";
 import { mainnetVisit, type State, type MainnetVisit } from "./visit";
 
-const Sheet = styled(Panel)`
-    .body {
-        gap: 20px;
-        padding-bottom: 16px;
-    }
-    .section {
-        display: grid;
-        gap: 10px;
-        border-top: 1px solid var(--oc-line);
-        padding-top: 18px;
-    }
-    .row {
-        gap: 10px;
-        flex-wrap: wrap;
-    }
-    .price {
-        margin-left: auto;
-        font-size: 30px;
-        letter-spacing: -0.03em;
-        font-weight: 500;
-    }
-    .small {
-        font-size: 13px;
-        line-height: 1.5;
-        color: var(--oc-secondary);
-    }
-    code {
-        display: block;
-        overflow-wrap: anywhere;
-        color: var(--oc-ink);
-        user-select: all;
-    }
-    .link {
-        font: inherit;
-        text-decoration: underline;
-        text-underline-offset: 3px;
-        border: 0;
-        background: none;
-        padding: 0;
-        color: var(--oc-ink);
-        cursor: pointer;
-    }
-    .link:disabled {
-        opacity: 0.5;
-        cursor: default;
-    }
-    a {
-        color: var(--oc-ink);
-        text-underline-offset: 3px;
-    }
-    .opt {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        cursor: pointer;
-    }
-    .opt input {
-        width: 18px;
-        height: 18px;
-        margin: 0;
-        accent-color: var(--oc-ink);
-    }
-    .identity {
-        min-width: 0;
-        display: grid;
-        gap: 6px;
-    }
-    .network {
-        justify-content: center;
-    }
-`;
-const Toast = styled.div`
-    position: fixed;
-    top: max(16px, env(safe-area-inset-top));
-    left: 50%;
-    transform: translateX(-50%);
-    text-align: center;
-    width: max-content;
-    max-width: calc(100vw - 32px);
-    padding: 12px 18px;
-    background: ${lobby.vr.panel};
-    color: ${lobby.color.ink};
-    box-shadow: ${lobby.glass.shadow};
-    border-radius: 24px;
-    z-index: 15;
-    font: 500 14px/1.4 var(--oc-font, sans-serif);
-    pointer-events: none;
-    button {
-        pointer-events: auto;
-        border: 0;
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        cursor: pointer;
-        text-underline-offset: 3px;
-    }
-    button:hover {
-        text-decoration: underline;
-    }
-`;
-
-function Sidebar({ view, visit }: { view: State; visit: MainnetVisit }) {
-    const [allow, setAllow] = useState(false);
+function Address({
+    address,
+    deposit = false,
+}: {
+    address: string;
+    deposit?: boolean;
+}) {
     const [copied, setCopied] = useState(false);
+    const label = deposit ? "Your Tempo address" : "Pay to";
+    return (
+        <details>
+            <summary className="line">
+                <span>{label}</span>
+                <span className="suffix">
+                    <bdi>
+                        {address.slice(0, 6)}…{address.slice(-4)}
+                    </bdi>
+                    <Icon name="chevron" size={16} />
+                </span>
+            </summary>
+            <div className="expanded">
+                <code>{address}</code>
+                {deposit && (
+                    <>
+                        <p>Only send OUSD on Tempo to this address.</p>
+                        <button
+                            className="link"
+                            type="button"
+                            onClick={async () => {
+                                try {
+                                    await navigator.clipboard.writeText(
+                                        address
+                                    );
+                                    setCopied(true);
+                                } catch {
+                                    setCopied(false);
+                                }
+                            }}
+                        >
+                            <Icon name={copied ? "check" : "copy"} size={16} />
+                            {copied ? "Copied" : "Copy address"}
+                        </button>
+                    </>
+                )}
+            </div>
+        </details>
+    );
+}
+
+function WalletLinks({ receipt }: { receipt?: string }) {
+    return (
+        <div className="links">
+            {receipt && (
+                <a
+                    href={"https://explore.tempo.xyz/tx/" + receipt}
+                    rel="noopener noreferrer"
+                    target="_blank"
+                >
+                    View transaction <Icon name="arrow" size={15} />
+                </a>
+            )}
+            <a
+                href="https://wallet.tempo.xyz"
+                rel="noopener noreferrer"
+                target="_blank"
+            >
+                Open Tempo Wallet <Icon name="arrow" size={15} />
+            </a>
+        </div>
+    );
+}
+
+type SheetProps = { view: State; visit: MainnetVisit };
+
+export function CheckoutSheet({ view, visit }: SheetProps) {
+    const [allow, setAllow] = useState(false);
+    const [returned, setReturned] = useState(false);
     const ref = useRef<HTMLDialogElement>(null);
-    const { buying: buyer, busy, grant, owner, receipt, ready } = view;
+    const heading = useRef<HTMLHeadingElement>(null);
+    const { buying, busy, grant, owner, receipt, ready, checking, balance } =
+        view;
     const locked = !!busy || !ready;
-    useEffect(() => {
-        setCopied(false);
-    }, [owner]);
+    const funding = !!(view.funding && owner && !returned && !checking);
+    const buyer = buying && !funding;
+    const manage = !checking && !funding && !buying;
+    const title = funding
+        ? "Add funds"
+        : checking
+        ? "Check payment"
+        : buyer
+        ? catalog.lemonade.name
+        : "Tempo wallet";
+    const sub = checking
+        ? "Cold lemonade · Luna Luna 1987"
+        : buyer
+        ? "Luna Luna 1987"
+        : funding
+        ? "Choose a network and token in Tempo."
+        : "Tempo mainnet";
     useEffect(() => {
         const el = ref.current;
         el.showModal();
         return () => el.close();
     }, []);
+    useEffect(() => {
+        heading.current?.focus({ preventScroll: true });
+        ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
+    }, [title]);
+    const back = () => setReturned(true);
+    const addFunds = () => {
+        setReturned(false);
+        if (!view.funding) void visit.connect();
+    };
     return (
         <Sheet
             ref={ref}
             data-game-overlay="purchase"
-            aria-label={buyer ? "Luna Luna checkout" : "Tempo wallet"}
-            onCancel={(e) => {
-                e.preventDefault();
-                visit.close();
+            aria-label={
+                funding
+                    ? "Add funds"
+                    : buying
+                    ? "Luna Luna checkout"
+                    : "Tempo wallet"
+            }
+            onCancel={(event) => {
+                event.preventDefault();
+                if (funding && !busy) back();
+                else visit.close();
             }}
-            onClick={(e) => {
-                if (e.target === e.currentTarget) visit.close();
+            onClick={(event) => {
+                if (event.target === event.currentTarget) visit.close();
             }}
         >
             <aside>
                 <header>
-                    <div className="brand">
-                        <img
-                            src="/brand/oncyber-original.svg"
-                            width="24"
-                            alt=""
-                        />
-                        <img
-                            src="/brand/oncyber-wordmark-white.png"
-                            width="84"
-                            alt="Oncyber"
-                        />
-                    </div>
+                    <CheckoutBrand busy={!!busy} />
                     <button
                         type="button"
                         aria-label="Close"
@@ -159,208 +152,210 @@ function Sidebar({ view, visit }: { view: State; visit: MainnetVisit }) {
                         <Icon name="close" size={20} />
                     </button>
                 </header>
-                <div className="body">
-                    {buyer ? (
-                        <section className="purchase">
-                            <div className="preview">
-                                <img src="/game-media/lemonade.webp" alt="" />
-                            </div>
-                            <div>
-                                <h2>Cold lemonade</h2>
-                                <p>Luna Luna 1987</p>
-                            </div>
-                            <strong className="price">2¢</strong>
-                        </section>
-                    ) : (
-                        <h2>Tempo wallet</h2>
-                    )}
-                    <section className="section">
-                        <div className="row">
-                            <h3>Tempo mainnet</h3>
+                <div className="scroll">
+                    <div className="content">
+                        {funding && (
                             <button
-                                className="link"
-                                disabled={locked}
-                                onClick={() =>
-                                    view.funding
-                                        ? visit.fund()
-                                        : visit.connect()
-                                }
+                                className="back link"
+                                type="button"
+                                disabled={!!busy}
+                                onClick={back}
                             >
-                                {view.funding ? "Deposit OUSD" : "Add funds"}
+                                <Icon name="back" size={18} />
+                                Back
                             </button>
+                        )}
+                        <div className="hero">
+                            {buyer && !checking && (
+                                <img
+                                    src="/game-media/lemonade.webp"
+                                    alt=""
+                                    width="112"
+                                    height="112"
+                                />
+                            )}
+                            <h2 ref={heading} tabIndex={-1}>
+                                {title}
+                            </h2>
+                            <p>{sub}</p>
                         </div>
-                        {owner && (
-                            <div className="identity">
-                                <div className="row small">
-                                    <span>Your Tempo address</span>
-                                    <button
-                                        className="link"
-                                        onClick={async () => {
-                                            try {
-                                                await navigator.clipboard.writeText(
-                                                    owner
-                                                );
-                                                setCopied(true);
-                                            } catch {
-                                                setCopied(false);
-                                            }
-                                        }}
-                                    >
-                                        {copied ? "Copied" : "Copy"}
-                                    </button>
-                                </div>
-                                <code>{owner}</code>
-                                <div className="row small">
+                        {buyer && !checking && (
+                            <div className="group">
+                                <button
+                                    type="button"
+                                    className="line"
+                                    aria-label="Add funds"
+                                    disabled={locked}
+                                    onClick={addFunds}
+                                >
                                     <span>
-                                        {view.balance !== undefined
-                                            ? amount(view.balance)
-                                            : "OUSD balance"}
+                                        <Icon name="wallet" size={20} />
+                                        {balance !== undefined
+                                            ? amount(balance)
+                                            : "Tempo wallet"}
+                                    </span>
+                                    <span className="add">
+                                        <Icon name="plus" size={16} />
+                                        Add funds
+                                    </span>
+                                </button>
+                                <Address address={RECIPIENT} />
+                            </div>
+                        )}
+                        {(funding || manage) && owner && (
+                            <div className="group">
+                                <div className="line">
+                                    <span>
+                                        {balance === undefined
+                                            ? "OUSD balance"
+                                            : amount(balance)}
                                     </span>
                                     <button
-                                        className="link"
+                                        type="button"
+                                        aria-label="Refresh balance"
+                                        className="link refresh"
                                         disabled={locked}
                                         onClick={visit.refresh}
                                     >
-                                        Refresh
+                                        <Icon name="refresh" size={18} />
                                     </button>
                                 </div>
+                                <Address key={owner} address={owner} deposit />
                             </div>
                         )}
-                        {view.funding && (
-                            <p className="small">
-                                Send OUSD on Tempo to your address above.
-                                Refresh after the transfer arrives.
-                            </p>
-                        )}
-                        {buyer && (
-                            <>
-                                <div className="row">
-                                    <span>Payment</span>
-                                    <strong>0.02 OUSD</strong>
-                                </div>
-                                <p className="small">
-                                    Real funds. A network fee applies.
-                                </p>
-                            </>
-                        )}
-                    </section>
-                    {buyer && (
-                        <section className="section">
-                            <h3>Pay to</h3>
-                            <code>{RECIPIENT}</code>
-                        </section>
-                    )}
-                    {grant ? (
-                        <section className="section">
-                            <div className="row">
-                                <h3>Luna Luna limit</h3>
-                                <strong>{amount(grant.remaining)}</strong>
-                            </div>
-                            <p className="small">
-                                Remaining for lemonade and network fees until{" "}
-                                {new Date(
-                                    grant.expires * 1000
-                                ).toLocaleTimeString([], {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                })}{" "}
-                                or until you leave.
-                            </p>
-                            <button
-                                className="link"
-                                disabled={locked}
-                                onClick={() => {
-                                    setAllow(false);
-                                    visit.revoke();
-                                }}
-                            >
-                                Remove allowance
-                            </button>
-                        </section>
-                    ) : (
-                        buyer &&
-                        !view.checking && (
-                            <section className="section">
-                                <label className="opt">
-                                    <input
-                                        type="checkbox"
-                                        checked={allow}
+                        {!checking &&
+                            !funding &&
+                            (grant ? (
+                                <div className="limit">
+                                    <div className="line">
+                                        <span>Luna Luna limit</span>
+                                        <span>
+                                            {amount(grant.remaining)} left
+                                        </span>
+                                    </div>
+                                    <p>
+                                        Lemonade and fees until{" "}
+                                        {new Date(
+                                            grant.expires * 1000
+                                        ).toLocaleTimeString([], {
+                                            hour: "2-digit",
+                                            minute: "2-digit",
+                                        })}{" "}
+                                        or until you leave.
+                                    </p>
+                                    <button
+                                        className="link"
                                         disabled={locked}
-                                        onChange={(e) =>
-                                            setAllow(e.target.checked)
-                                        }
+                                        onClick={() => {
+                                            setAllow(false);
+                                            void visit.revoke();
+                                        }}
+                                    >
+                                        Remove allowance
+                                    </button>
+                                </div>
+                            ) : (
+                                buyer && (
+                                    <label className="auto">
+                                        <span>Auto-pay in Luna Luna</span>
+                                        <input
+                                            aria-label="Auto-pay in Luna Luna"
+                                            type="checkbox"
+                                            checked={allow}
+                                            disabled={locked}
+                                            onChange={(event) =>
+                                                setAllow(event.target.checked)
+                                            }
+                                        />
+                                        <small>
+                                            {allow
+                                                ? "Up to 10¢ for this drink, later lemonades and fees. Ends in 15 minutes or when you leave."
+                                                : "10¢ limit for 15 minutes, including fees"}
+                                        </small>
+                                    </label>
+                                )
+                            ))}
+                        <footer>
+                            {view.message && <p role="alert">{view.message}</p>}
+                            {busy ? (
+                                <>
+                                    <p role="status">{busy}</p>
+                                    <ActionButton onClick={visit.stop}>
+                                        Stop waiting
+                                    </ActionButton>
+                                </>
+                            ) : !ready ? (
+                                <ActionButton onClick={visit.init}>
+                                    Retry connection
+                                </ActionButton>
+                            ) : checking ? (
+                                <ActionButton
+                                    $variant="white"
+                                    onClick={visit.retry}
+                                >
+                                    Check payment
+                                </ActionButton>
+                            ) : funding ? (
+                                <ActionButton
+                                    $variant="white"
+                                    onClick={visit.fund}
+                                >
+                                    Deposit OUSD
+                                    <Icon name="arrow" size={17} />
+                                </ActionButton>
+                            ) : buyer ? (
+                                <ActionButton
+                                    $variant="white"
+                                    onClick={() =>
+                                        visit.confirm(allow && !grant)
+                                    }
+                                >
+                                    <img
+                                        src="/icons/lock.svg"
+                                        alt=""
+                                        width="17"
+                                        height="17"
                                     />
-                                    Allow up to 10¢ in Luna Luna
-                                </label>
-                                <p className="small">
-                                    {allow
-                                        ? "This drink and later lemonade orders can charge automatically for 15 minutes during this visit. The 10¢ cap includes fees."
-                                        : "One payment only. Ask me again next time."}
-                                </p>
-                            </section>
-                        )
-                    )}
-                    {receipt && (
-                        <a
-                            href={"https://explore.tempo.xyz/tx/" + receipt}
-                            rel="noopener noreferrer"
-                            target="_blank"
-                        >
-                            View transaction
-                        </a>
-                    )}
-                    <div className="funding-help">
-                        <a
-                            href="https://wallet.tempo.xyz"
-                            rel="noopener noreferrer"
-                            target="_blank"
-                        >
-                            Open Tempo Wallet
-                        </a>
+                                    {grant
+                                        ? "Pay 2¢ from limit"
+                                        : allow
+                                        ? "Allow 10¢ and buy for 2¢"
+                                        : "Pay 2¢ with Tempo"}
+                                </ActionButton>
+                            ) : (
+                                <>
+                                    <ActionButton
+                                        $variant="white"
+                                        onClick={addFunds}
+                                    >
+                                        Add funds
+                                    </ActionButton>
+                                    <button
+                                        type="button"
+                                        className="link"
+                                        onClick={visit.close}
+                                    >
+                                        Done
+                                    </button>
+                                </>
+                            )}
+                            {buyer && !checking ? (
+                                <small>
+                                    {amount(PRICE)} + network fee · Tempo
+                                    mainnet
+                                </small>
+                            ) : (
+                                <WalletLinks
+                                    receipt={funding ? undefined : receipt}
+                                />
+                            )}
+                        </footer>
                     </div>
                 </div>
-                <footer>
-                    {view.message && <p role="alert">{view.message}</p>}
-                    {busy ? (
-                        <>
-                            <p role="status">{busy}</p>
-                            <ActionButton onClick={visit.stop}>
-                                Stop waiting
-                            </ActionButton>
-                        </>
-                    ) : !ready ? (
-                        <ActionButton onClick={visit.init}>
-                            Retry connection
-                        </ActionButton>
-                    ) : view.checking ? (
-                        <ActionButton onClick={visit.retry}>
-                            Check payment
-                        </ActionButton>
-                    ) : buyer ? (
-                        <ActionButton
-                            $variant="white"
-                            onClick={() => visit.confirm(allow && !grant)}
-                        >
-                            {grant
-                                ? "Pay 2¢ from limit"
-                                : allow
-                                ? "Allow 10¢ and buy for 2¢"
-                                : "Pay 2¢ with Tempo"}
-                        </ActionButton>
-                    ) : (
-                        <ActionButton $variant="white" onClick={visit.close}>
-                            Done
-                        </ActionButton>
-                    )}
-                    <div className="network">
-                        <small>Tempo mainnet · OUSD</small>
-                    </div>
-                </footer>
             </aside>
         </Sheet>
     );
 }
-
 export function MainnetCheckout({
     account,
     frame,
@@ -424,7 +419,7 @@ export function MainnetCheckout({
         };
     }, [view.open, onBusyChange, frame]);
     if (view.open && ref.current)
-        return <Sidebar view={view} visit={ref.current} />;
+        return <CheckoutSheet view={view} visit={ref.current} />;
     if (view.grant && !view.busy)
         return (
             <Toast role="status">

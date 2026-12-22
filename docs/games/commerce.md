@@ -11,13 +11,17 @@ request a signature or provide payment data at checkout.
 1. Walk up to a lemonade stand. Press **E · Open a bottle · 2¢** or tap
    the same control. Guests and signed-in visitors can use checkout.
    Signing in to Oncyber does not start a Tempo session.
-2. **Add funds** asks Tempo to confirm your deposit address. Check that
-   address before sending funds. Use **Deposit OUSD** or send OUSD on
-   Tempo to **Your Tempo address**, then **Refresh**. Allow pop-ups.
-   Keep enough OUSD for network fees. Funding does not buy a drink.
-3. **Pay 2¢ with Tempo** asks Tempo to confirm one 0.02 OUSD payment.
-   Check that the recipient matches **Pay to**. The next order asks again.
-4. For repeat purchases, opt in to **Allow up to 10¢ in Luna Luna**.
+2. **Add funds** opens a separate screen after Tempo confirms the account.
+   For another network, choose **Deposit OUSD**, then select a supported
+   network and token in Tempo. Use the deposit address Tempo gives you for
+   that pair. Only send OUSD on Tempo directly to **Your Tempo address**.
+   Refresh the balance and choose **Back** to return to checkout.
+   Funding never buys a drink.
+3. Expand **Pay to** to review the full shop address. **Pay 2¢ with Tempo**
+   asks Tempo to confirm one 0.02 OUSD payment plus the network fee.
+   The next order asks again.
+4. For repeat purchases, switch on **Auto-pay in Luna Luna** and choose
+   **Allow 10¢ and buy for 2¢**.
    This covers the first drink, later lemonades and fees. It can cover
    fewer than five drinks. The visit ends on exit, reload or account
    change. The permission expires after at most 15 minutes. Select the remaining

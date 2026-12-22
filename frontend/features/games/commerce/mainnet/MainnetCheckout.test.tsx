@@ -1,0 +1,121 @@
+/** @jest-environment jsdom */
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { CheckoutSheet } from "./MainnetCheckout";
+import { mainnetVisit, type State } from "./visit";
+import { RECIPIENT } from "./terms";
+
+const dialog = HTMLDialogElement.prototype;
+const { showModal, close } = dialog;
+const previousAct = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+let root: ReturnType<typeof createRoot>;
+const host = document.createElement("div");
+
+beforeEach(() => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    dialog.showModal = jest.fn();
+    dialog.close = jest.fn();
+    document.body.append(host);
+    root = createRoot(host);
+});
+
+afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    dialog.showModal = showModal;
+    dialog.close = close;
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = previousAct;
+});
+
+function checkout(initial: Partial<State> = {}) {
+    const visit = {
+        ...mainnetVisit(jest.fn(), () => true, jest.fn()),
+        confirm: jest.fn(),
+        connect: jest.fn(),
+        fund: jest.fn(),
+        retry: jest.fn(),
+        stop: jest.fn(),
+    };
+    function render(changes: Partial<State>) {
+        const view = { open: true, ready: true, buying: true, ...changes };
+        act(() => root.render(<CheckoutSheet visit={visit} view={view} />));
+    }
+    render(initial);
+    return { visit, render };
+}
+
+function button(name: string) {
+    return Array.from(host.querySelectorAll("button")).find(
+        (el) =>
+            (el.getAttribute("aria-label") || el.textContent.trim()) === name
+    );
+}
+
+const checkbox = () =>
+    host.querySelector<HTMLInputElement>('input[type="checkbox"]');
+const pay = "Pay 2¢ with Tempo";
+const allow = "Allow 10¢ and buy for 2¢";
+
+test("the default approval buys one drink only", () => {
+    const { visit } = checkout();
+    expect(checkbox().checked).toBe(false);
+    act(() => button(pay).click());
+    expect(visit.confirm).toHaveBeenCalledWith(false);
+});
+
+test("opting into the limit changes the review without approving it", () => {
+    const { visit } = checkout();
+    act(() => checkbox().click());
+    expect(button(pay)).toBeUndefined();
+    expect(visit.confirm).not.toHaveBeenCalled();
+    act(() => button(allow).click());
+    expect(visit.confirm).toHaveBeenCalledWith(true);
+});
+
+test("funding is a separate step and returning never charges the player", () => {
+    const { visit, render } = checkout();
+    act(() => button("Add funds").click());
+    expect(visit.connect).toHaveBeenCalledTimes(1);
+    expect(visit.fund).not.toHaveBeenCalled();
+    const owner = "0x" + "12".repeat(20);
+    render({ funding: true, owner });
+    expect(host.textContent).toContain(owner);
+    expect(host.textContent).not.toContain(RECIPIENT);
+    expect(button(pay)).toBeUndefined();
+    expect(checkbox()).toBeNull();
+    act(() => button("Deposit OUSD").click());
+    expect(visit.fund).toHaveBeenCalledTimes(1);
+    act(() => button("Back").click());
+    expect(button(pay).disabled).toBe(false);
+    expect(host.textContent).toContain(RECIPIENT);
+    expect(host.textContent).not.toContain(owner);
+    expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("the player can stop a stalled deposit without submitting again", () => {
+    const { visit } = checkout({
+        funding: true,
+        owner: "0x" + "12".repeat(20),
+        busy: "Continue in Tempo…",
+    });
+    expect(button("Deposit OUSD")).toBeUndefined();
+    expect(button(pay)).toBeUndefined();
+    act(() => button("Stop waiting").click());
+    expect(visit.stop).toHaveBeenCalledTimes(1);
+    expect(visit.confirm).not.toHaveBeenCalled();
+    expect(visit.fund).not.toHaveBeenCalled();
+});
+
+test("a pending receipt offers a lookup without a second purchase", () => {
+    const { visit } = checkout({
+        checking: true,
+        receipt: "0x" + "34".repeat(32),
+    });
+    expect(button(pay)).toBeUndefined();
+    expect(button(allow)).toBeUndefined();
+    expect(button("Add funds")).toBeUndefined();
+    expect(checkbox()).toBeNull();
+    act(() => button("Check payment").click());
+    expect(visit.retry).toHaveBeenCalledTimes(1);
+    expect(visit.confirm).not.toHaveBeenCalled();
+});

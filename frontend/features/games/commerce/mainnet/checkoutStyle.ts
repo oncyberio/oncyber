@@ -1,0 +1,334 @@
+import styled from "styled-components";
+import { ActionButton } from "@styles/brand";
+import { sidebarScroll, sidebarSurface } from "@styles/brand/sidebar";
+import {
+    actionTokens as action,
+    baseTokens as base,
+    lobbyTokens as lobby,
+} from "@styles/tokens";
+
+export const Sheet = styled.dialog`
+    ${sidebarSurface("right")}
+    --gap: ${base.radius.panel}px;
+    --pad: ${base.radius.card}px;
+    font-variant-numeric: tabular-nums;
+    color-scheme: dark;
+
+    > aside > header {
+        padding-top: max(var(--pad), env(safe-area-inset-top));
+        padding-bottom: 0;
+    }
+    > aside > header > button {
+        border: none;
+    }
+    .scroll {
+        ${sidebarScroll}
+        display: flex;
+        flex-direction: column;
+        padding: var(--gap) var(--gap)
+            max(var(--gap), env(safe-area-inset-bottom));
+    }
+    .content {
+        margin: auto;
+        width: 100%;
+        max-width: 360px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--gap);
+        padding-bottom: clamp(0px, 8dvh, 72px);
+    }
+    h2,
+    p,
+    small {
+        font: inherit;
+        margin: 0;
+        text-wrap: pretty;
+    }
+    h2 {
+        font-size: 28px;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        outline: none;
+    }
+    p,
+    small,
+    .suffix,
+    .links a {
+        font-size: ${base.font.size.md}px;
+        color: var(--oc-secondary);
+    }
+    .hero {
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+        text-align: center;
+        padding-bottom: 4px;
+    }
+    .hero p {
+        font-size: 16px;
+        line-height: 1.3;
+        max-width: 280px;
+    }
+    .hero img {
+        width: clamp(84px, 15dvh, 136px);
+        height: auto;
+        margin-bottom: var(--pad);
+        filter: drop-shadow(0 8px 12px ${base.color.black});
+    }
+    button:not(${ActionButton}),
+    .links a,
+    summary {
+        font-family: inherit;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+    }
+    button:disabled,
+    input:disabled {
+        opacity: ${action.state.disabledOpacity};
+        cursor: default;
+    }
+    :is(a, button, input, summary):focus-visible {
+        outline: ${base.focus.width}px solid currentColor;
+        outline-offset: ${base.focus.offsetLoose}px;
+    }
+    .line,
+    .link,
+    .links a,
+    .line span {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .line,
+    .link,
+    .links a {
+        color: inherit;
+        background: none;
+        font-size: inherit;
+        font-weight: ${base.font.weight.regular};
+        border: 0;
+        padding: 0;
+        text-decoration: none;
+    }
+    .group {
+        border-radius: var(--oc-radius-control);
+        border: 1px solid var(--oc-line-strong);
+    }
+    .group > * + * {
+        border-top: 1px solid var(--oc-line);
+    }
+    .line {
+        width: 100%;
+        min-height: 54px;
+        justify-content: space-between;
+        padding: 8px var(--pad);
+        text-align: start;
+        flex-wrap: wrap;
+    }
+    .line span {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    .line svg {
+        flex-shrink: 0;
+    }
+    .line .add {
+        font-size: ${base.font.size.md}px;
+        font-weight: ${base.font.weight.medium};
+        background: var(--oc-hover);
+        gap: 4px;
+        padding: 6px 10px;
+        border-radius: ${action.radius.pill}px;
+    }
+    button.line,
+    summary.line {
+        border-radius: var(--oc-radius-control);
+        transition: background-color var(--oc-fast) var(--oc-ease);
+    }
+    button.line:hover:enabled,
+    summary.line:hover {
+        background: var(--oc-surface);
+    }
+    summary {
+        list-style: none;
+    }
+    summary::-webkit-details-marker {
+        display: none;
+    }
+    details[open] .suffix svg {
+        transform: rotate(180deg);
+    }
+    .expanded {
+        display: grid;
+        justify-items: start;
+        gap: 8px;
+        padding: 0 var(--pad) var(--pad);
+    }
+    code {
+        font: ${base.font.size.sm}px / 1.6 var(--oc-mono);
+        user-select: all;
+        overflow-wrap: anywhere;
+    }
+    .auto {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        column-gap: var(--pad);
+        cursor: pointer;
+    }
+    .auto input {
+        appearance: none;
+        width: 38px;
+        height: 22px;
+        margin: 0;
+        padding: 3px;
+        border: none;
+        border-radius: ${action.radius.pill}px;
+        background: ${base.color.line.strong};
+        cursor: pointer;
+        transition: background-color var(--oc-fast) var(--oc-ease);
+    }
+    .auto input:before {
+        content: "";
+        display: block;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--oc-ink);
+        transition: transform var(--oc-standard) var(--oc-ease);
+    }
+    .auto input:checked {
+        background: var(--oc-ink);
+    }
+    .auto input:checked:before {
+        background: var(--oc-panel);
+        transform: translateX(16px);
+    }
+    .auto small {
+        grid-column: 1 / -1;
+        margin-top: 2px;
+    }
+    .auto span,
+    .limit .line {
+        font-size: 16px;
+    }
+    .limit {
+        display: grid;
+        gap: 6px;
+        justify-items: start;
+    }
+    .limit .line {
+        min-height: 0;
+        padding: 0;
+    }
+    .limit button,
+    .expanded button {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+    .refresh {
+        padding: 8px;
+    }
+    .back {
+        justify-self: start;
+        min-height: 36px;
+    }
+    .link:hover:enabled {
+        color: var(--oc-secondary);
+    }
+    footer {
+        display: grid;
+        gap: 12px;
+        text-align: center;
+        justify-items: center;
+    }
+    footer > ${ActionButton} {
+        width: 100%;
+        min-height: 48px;
+        font-size: 16px;
+        letter-spacing: -0.01em;
+        white-space: normal;
+        gap: 8px;
+    }
+    footer small,
+    .links a {
+        font-size: ${base.font.size.md}px;
+        color: var(--oc-muted);
+    }
+    footer p {
+        color: var(--oc-ink);
+    }
+    footer .link {
+        min-height: 32px;
+    }
+    .links {
+        display: flex;
+        gap: var(--pad);
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+    .links a {
+        min-height: 32px;
+        gap: 4px;
+    }
+    .links a:hover {
+        color: var(--oc-ink);
+    }
+    @media (max-width: ${base.breakpoint.phone}px), (max-height: 700px) {
+        --gap: 20px;
+        h2 {
+            font-size: 26px;
+        }
+        .content {
+            padding-bottom: var(--gap);
+        }
+    }
+    @media (max-width: 350px), (max-height: 560px) {
+        --gap: 16px;
+        --pad: 12px;
+        .hero img {
+            display: none;
+        }
+        footer > ${ActionButton} {
+            font-size: ${base.font.size.body}px;
+        }
+    }
+    @media (forced-colors: active) {
+        .auto input {
+            appearance: auto;
+        }
+        .auto input:before {
+            display: none;
+        }
+    }
+`;
+export const Toast = styled.div`
+    position: fixed;
+    top: max(16px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    padding: 12px 18px;
+    background: ${lobby.vr.panel};
+    color: ${lobby.color.ink};
+    box-shadow: ${lobby.glass.shadow};
+    border-radius: 24px;
+    z-index: 15;
+    font: 500 14px/1.4 var(--oc-font, sans-serif);
+    pointer-events: none;
+    button {
+        pointer-events: auto;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        text-underline-offset: 3px;
+    }
+    button:hover {
+        text-decoration: underline;
+    }
+`;
