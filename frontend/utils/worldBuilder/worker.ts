@@ -3,7 +3,6 @@ import { join } from "path";
 import {
     aiModel,
     askForJson,
-    checkAiAccess,
     recordAiUsage,
     reserveAiRequest,
 } from "@utils/worldScripts/server";
@@ -14,6 +13,13 @@ import {
     editGuide,
     validatePlan,
 } from "@features/world-builder/plan";
+import {
+    builderProvider,
+    checkBuilderAccess,
+    reserveGray,
+    settleGray,
+} from "./budget";
+import { grayLimits } from "./gray";
 import { claim, finish, type Ticket } from "./project";
 import type { Outcome } from "./job";
 
@@ -51,12 +57,30 @@ async function generate(
     const plan = validatePlan(history[0].plan);
     // Recheck permission on each lease. Revoked access, expired leases and
     // retries cannot evade the shared, transactionally reserved daily budget.
-    const access = await checkAiAccess(owner);
+    const access = await checkBuilderAccess(owner);
     if (!access.allowed) return { reason: access.reason };
-    const system = brief();
-    const reserved = await reserveAiRequest(owner);
-    if (!reserved.allowed) return { reason: reserved.reason };
-    const model = process.env.WORLD_BUILDER_MODEL || aiModel();
+    const provider = builderProvider();
+    const gray = provider === "gray" ? grayLimits() : undefined;
+    const model = process.env.WORLD_BUILDER_MODEL?.trim() || aiModel();
+    const input = {
+        title: "Oncyber world builder",
+        brief: brief(),
+        context: JSON.stringify({
+            plan,
+            remainingPoints: budget - cost(plan),
+            remainingObjects: 80 - plan.items.length,
+            request: job.request,
+            feedback,
+        }),
+        model,
+        maxTokens: 1800,
+        timeoutMs: 20_000,
+        ...(gray && { gray }),
+    };
+    const reserved = gray
+        ? await reserveGray(owner, id, input, gray)
+        : await reserveAiRequest(owner);
+    if (reserved.allowed === false) return { reason: reserved.reason };
     let usage = {
         model,
         promptTokens: 0,
@@ -65,20 +89,7 @@ async function generate(
     };
     let ok = false;
     try {
-        const reply = await askForJson({
-            title: "Oncyber world builder",
-            brief: system,
-            context: JSON.stringify({
-                plan,
-                remainingPoints: budget - cost(plan),
-                remainingObjects: 80 - plan.items.length,
-                request: job.request,
-                feedback,
-            }),
-            model,
-            maxTokens: 1800,
-            timeoutMs: 20_000,
-        });
+        const reply = await askForJson(input);
         usage = reply.usage;
         let parsed: unknown;
         try {
@@ -112,10 +123,9 @@ async function generate(
             };
         }
     } finally {
-        await recordAiUsage(
-            { userId: owner, experienceId: id, ...usage, ok },
-            "world-builder"
-        );
+        const row = { userId: owner, experienceId: id, ...usage, ok };
+        if ("hold" in reserved) await settleGray(reserved.hold, row);
+        else await recordAiUsage(row, "world-builder");
     }
 }
 

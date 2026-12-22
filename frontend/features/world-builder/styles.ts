@@ -246,6 +246,14 @@ export const Editor = styled.div`
         width: 34px;
         padding: 0;
     }
+    .aiBudget {
+        margin: 10px 20px 0;
+        flex-wrap: wrap;
+        color: var(--studio-secondary);
+    }
+    .aiBudget span {
+        font: var(--studio-font-numeric);
+    }
     .cost {
         margin: 4px 12px 8px;
         font-size: ${base.font.size.sm}px;
@@ -488,6 +496,9 @@ export const Editor = styled.div`
         }
         .composer small {
             display: none;
+        }
+        .aiBudget {
+            margin: 6px 16px 0;
         }
         .cost {
             min-height: 32px;

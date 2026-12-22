@@ -71,9 +71,10 @@ in it.
     are additive. Check for permissive wildcards. See the local emulator
     rules. A project holds its most recent snapshots and pending job.
     Each account has a private index of up to 20 projects.
--   For freeform requests set `OPENROUTER_API_KEY`, the early access list
-    `WORLD_SCRIPTS_AI_ALLOWLIST` and `WORLD_SCRIPTS_AI_DAILY_LIMIT` on the
-    server. The optional `WORLD_BUILDER_MODEL` overrides the shared model.
+-   For freeform requests set the early access list `WORLD_SCRIPTS_AI_ALLOWLIST`
+    and a positive `WORLD_SCRIPTS_AI_DAILY_LIMIT` on the server (e.g. `40`). The default
+    provider uses `OPENROUTER_API_KEY`. Its optional `WORLD_BUILDER_MODEL`
+    overrides the shared model. To use prepaid Gray credits, see below.
     Choose a model that supports JSON object output. Try a small allowlist
     first and compare accepted edits, retries and cost in the usage ledger.
 -   Set a strong server-only `CRON_SECRET`. The production cron in
@@ -90,6 +91,54 @@ in it.
     The reusable SDK template gets the full SDK check in CI. On each web
     publish we check the exact plan, file hashes and arrival. For a new
     custom game or modified source run the full SDK check separately.
+
+## Prepaid Gray inference
+
+1. Use a dedicated [Gray key](https://gray.ai/app/keys) with its own
+   spend limit and a narrow model scope. Manage deposits in
+   [Gray credits](https://gray.ai/app/credits). For a crypto deposit,
+   verify the supported token, network and destination in the console
+   each time. The builder holds no wallet keys and never initiates a
+   deposit or automatic refill.
+2. Store `GRAY_API_KEY` as a server secret. Run
+   `pnpm -C frontend builder:gray` with the key in the environment or
+   `frontend/.env.local`. It reads the key balance, spend window and
+   catalog, then ranks candidates by the quoted cost for 4,000 input
+   and 500 output tokens. This check sends no prompts. Confirm the
+   selected model supports chat completions with JSON object output
+   from a trusted host.
+3. Set `WORLD_BUILDER_MODEL` to that exact ID and
+   `WORLD_BUILDER_PROVIDER=gray` on the server. Start with one
+   allowlisted account. Compare one accepted edit and one repair with
+   [Gray activity](https://gray.ai/app/activity). No other feature is
+   switched. No request falls back to another provider.
+
+### How spending is limited
+
+The defaults in [the example settings](../frontend/.env.example) request
+[Gray flex routing with trusted hosts and price caps](https://github.com/gray-ai-dev/gray-lane/blob/main/workers/packages/routing/src/preferences.ts)
+of $0.50 input and $2 output per million tokens. Check the catalog for
+current rates. Each attempt checks the
+[prepaid balance and key limit](https://github.com/gray-ai-dev/gray-magpie)
+and leaves a $1 reserve. Missing or malformed balances stop generation.
+Default local allowances are $0.02 per attempt, $0.10 per creator and
+$1 across the deployment per UTC day. All are configurable. Setting
+`GRAY_DAILY_USD=0` pauses Gray. Manual and quick edits remain available.
+
+The worker budgets for the prompt's UTF-8 byte count plus 1,024 tokens
+of overhead and 1,800 output tokens at the configured rate caps.
+It reserves this estimate and one shared request in a Firestore
+transaction before each paid call, including a repair. The editor shows
+only the creator's allowance. The provider balance is private.
+
+The server records a row in `aiUsage` per attempt and aggregates integer
+millionths of a dollar in `aiUsageDaily`. Check `basis` and `budgetMicros`.
+A positive reported cost settles the hold. Otherwise valid token counts
+are charged to the local allowance at the price caps. An ambiguous
+failure or missing usage keeps the full estimate. An interrupted worker
+can leave a pending hold for that day. Reconcile against Gray activity.
+Charges can exceed estimates, and other uses of the account can affect
+its balance. Keep a provider-side spend limit as an independent safeguard.
 
 ## Verify
 

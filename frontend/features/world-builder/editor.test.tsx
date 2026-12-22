@@ -153,3 +153,85 @@ test("input entered while saving survives the previous request completing", asyn
     expect(field.value).toBe("Add a pond");
     expect(parent.querySelector("output").textContent).toBe("garden night");
 });
+
+const allowance = (remainingUsd: number) => ({
+    allowed: remainingUsd > 0,
+    earlyAccess: true,
+    budget: { remainingUsd, limitUsd: 0.1 },
+});
+const meter = () => parent.querySelector(".aiBudget")?.textContent;
+
+test("only a personal AI allowance appears, and quick edits stay free when exhausted", async () => {
+    await render("unmetered");
+    expect(meter()).toBeUndefined();
+    jest.mocked(api.access).mockResolvedValue(allowance(0));
+    await render("owner");
+    expect(meter()).toContain("$0.00 of $0.10");
+    await act(async () => button("Night").click());
+    expect(parent.querySelector("output").textContent).toBe("garden night");
+    expect(api.enqueue).not.toHaveBeenCalled();
+    expect(api.access).toHaveBeenCalledTimes(2);
+    await render();
+    expect(meter()).toBeUndefined();
+});
+
+test.each(["completed", "failed", "cancelled"])(
+    "refreshes the budget after a %s build and ignores older access results",
+    async (outcome) => {
+        jest.useFakeTimers();
+        try {
+            let complete: (value: ReturnType<typeof allowance>) => void;
+            jest.mocked(api.access)
+                .mockReturnValueOnce(
+                    new Promise((resolve) => {
+                        complete = resolve;
+                    })
+                )
+                .mockResolvedValue(allowance(0.009812));
+            const job = {
+                id: "job",
+                request: "Repaint",
+                status: "running" as const,
+            };
+            jest.mocked(api.run).mockResolvedValue(undefined);
+            jest.mocked(api.get).mockResolvedValueOnce({
+                ...project(plan),
+                job,
+            });
+            if (outcome === "failed")
+                jest.mocked(api.get).mockResolvedValueOnce({
+                    ...project(plan),
+                    job: { ...job, status: "failed", reason: "Failed" },
+                });
+            jest.mocked(api.cancel).mockResolvedValue(project(plan));
+            await render("owner");
+            expect(api.access).toHaveBeenCalledTimes(1);
+            await act(async () => {
+                if (outcome === "cancelled") button("Stop build").click();
+                else jest.advanceTimersByTime(1100);
+            });
+            expect(api.access).toHaveBeenCalledTimes(2);
+            await act(async () => complete(allowance(0.1)));
+            expect(meter()).toContain("$0.009812 of $0.10");
+        } finally {
+            jest.useRealTimers();
+        }
+    }
+);
+
+test("an open builder sees its allowance renew at midnight UTC", async () => {
+    jest.useFakeTimers();
+    try {
+        jest.setSystemTime(new Date("2026-01-01T23:59:59Z"));
+        jest.mocked(api.access)
+            .mockResolvedValueOnce(allowance(0))
+            .mockResolvedValue(allowance(0.1));
+        await render("owner");
+        await act(async () => {
+            jest.advanceTimersByTime(2000);
+        });
+        expect(meter()).toContain("$0.10 of $0.10");
+    } finally {
+        jest.useRealTimers();
+    }
+});

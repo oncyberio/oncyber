@@ -24,6 +24,11 @@ const Connect = dynamic(() => import("@ui/components/ConnectWallet"), {
 const tabs = ["Build", "Objects", "History"] as const;
 type Panel = (typeof tabs)[number];
 const nice = (text: string) => text[0].toUpperCase() + text.slice(1);
+const usd = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 6,
+});
 const presets: Record<Plan["theme"], string[]> = {
     carnival: ["Paint the booths blue and gold", "Line the path with lamps"],
     garden: ["Add a carousel", "Plant 6 trees on the right"],
@@ -54,6 +59,7 @@ function Workspace({
 }) {
     const b = useBuilder(account, guest);
     const { project, plan, active, busy } = b;
+    const allowance = b.access.budget;
     const [tab, setTab] = useState<Panel>("Build");
     const [selected, select] = useState("");
     const [view, setView] = useState<View>("orbit");
@@ -537,6 +543,22 @@ function Workspace({
                                 </ActionButton>
                             </div>
                         </form>
+                    )}
+                    {tab === "Build" && allowance && (
+                        <small
+                            className="row aiBudget"
+                            role="status"
+                            title="Quick edits are free. Your AI budget resets at midnight UTC."
+                        >
+                            AI budget left today
+                            <span>
+                                {active
+                                    ? "Updating…"
+                                    : usd.format(allowance.remainingUsd) +
+                                      " of " +
+                                      usd.format(allowance.limitUsd)}
+                            </span>
+                        </small>
                     )}
                     <button
                         className="tool cost"

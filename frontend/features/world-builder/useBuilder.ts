@@ -51,15 +51,18 @@ export function useBuilder(
 ) {
     const [project, setProject] = useState<Project>(() => empty());
     const [library, setLibrary] = useState<Library>([]);
-    const [access, setAccess] = useState<{ allowed: boolean; reason?: string }>(
-        { allowed: false }
-    );
+    const [access, setAccess] = useState<
+        Awaited<ReturnType<typeof api.access>>
+    >({
+        allowed: false,
+        earlyAccess: false,
+    });
     const [error, report] = useState("");
     const [busy, setBusy] = useState(true);
     const [memoryOnly, setMemoryOnly] = useState(false);
     const [hasGuest, setHasGuest] = useState(false);
     const job = project.job;
-    const active = job && job.status !== "failed";
+    const active = !!job && job.status !== "failed";
     const lock = useRef(false);
     const plan = project.history[0].plan;
     const selectedKey = "oncyber.worldBuilder.last." + account;
@@ -108,19 +111,6 @@ export function useBuilder(
                 if (!disposed) accept(current);
             }
         }
-        if (account)
-            void api
-                .access({})
-                .then((result) => {
-                    if (!disposed) setAccess(result);
-                })
-                .catch(() => {
-                    if (!disposed)
-                        setAccess({
-                            allowed: false,
-                            reason: "Could not check model access.",
-                        });
-                });
         void load()
             .catch((e) => {
                 if (!disposed) report(errorMessage(e));
@@ -132,6 +122,40 @@ export function useBuilder(
             disposed = true;
         };
     }, [account]);
+    // A finished, cancelled or failed job may have spent credits, including
+    // a repair. Read the server's accounting once per result, never per poll.
+    useEffect(() => {
+        if (!account || active) return;
+        let disposed = false;
+        let timer: ReturnType<typeof setTimeout>;
+        async function refresh() {
+            try {
+                const next = await api.access({});
+                if (disposed) return;
+                setAccess(next);
+                if (next.budget) {
+                    const tomorrow = new Date();
+                    tomorrow.setUTCHours(24, 0, 1, 0);
+                    timer = setTimeout(
+                        refresh,
+                        tomorrow.getTime() - Date.now()
+                    );
+                }
+            } catch {
+                if (!disposed)
+                    setAccess({
+                        allowed: false,
+                        earlyAccess: false,
+                        reason: "Could not check model access.",
+                    });
+            }
+        }
+        void refresh();
+        return () => {
+            disposed = true;
+            clearTimeout(timer);
+        };
+    }, [account, active]);
     useEffect(() => {
         if (!active) return;
         const { id } = project;

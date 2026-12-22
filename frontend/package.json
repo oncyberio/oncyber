@@ -6,6 +6,7 @@
     "scripts": {
         "builder:prepare": "node scripts/world-builder/prepare.mjs",
         "builder:check": "node scripts/world-builder/prepare.mjs --check",
+        "builder:gray": "node --env-file-if-exists=.env.local scripts/world-builder/gray.mjs",
         "dev": "node -v && node scripts/fetch-licensed-fonts.mjs && node scripts/world-builder/prepare.mjs && next dev --port 13000",
         "dev:debug": "cross-env NODE_OPTIONS='--inspect' next dev",
         "build": "node -v && npm -v && node scripts/fetch-licensed-fonts.mjs && node scripts/world-builder/prepare.mjs && next build && node scripts/posthog-sourcemaps.mjs",

@@ -12,6 +12,8 @@
  * the two places a credit balance will plug in: hold the price before the
  * call, charge the call's cost (which OpenRouter reports) after it.
  */
+import type { Transaction } from "firebase-admin/firestore";
+import { grayOrigin, routing, type Limits } from "@utils/worldBuilder/gray";
 import { db, fire } from "@utils/firebaseAdmin";
 import { isSiteAdmin } from "@utils/siteAdmins";
 import { getAccountDoc } from "@api/accounts/authenticate/utils/link";
@@ -82,7 +84,7 @@ export interface AiAccess {
     reason?: string;
 }
 
-function dayKey(now = new Date()) {
+export function dayKey(now = new Date()) {
     return now.toISOString().slice(0, 10).replace(/-/g, "");
 }
 
@@ -206,21 +208,24 @@ export async function revokeEarlyAccess(who: string) {
 
 const TODAYS_LIMIT = "That's today's limit. Try again tomorrow.";
 
-const dailyUsage = (userId: string) =>
-    db.collection("aiUsageDaily").doc(`${userId}_${dayKey()}`);
+export const dailyUsage = (userId: string, day = dayKey()) =>
+    db.collection("aiUsageDaily").doc(`${userId}_${day}`);
 
 /**
  * Whether this account may ask the model now, for showing it. The request
  * itself is let through by `reserveAiRequest`, which counts it.
  */
-export async function checkAiAccess(userId: string): Promise<AiAccess> {
+export async function checkAiAccess(
+    userId: string,
+    configured = !!process.env.OPENROUTER_API_KEY
+): Promise<AiAccess> {
     if (!(await hasEarlyAccess(userId)))
         return {
             allowed: false,
             earlyAccess: false,
             reason: "AI scripts are in early access for now.",
         };
-    if (!process.env.OPENROUTER_API_KEY)
+    if (!configured)
         return {
             allowed: false,
             earlyAccess: true,
@@ -245,18 +250,29 @@ export async function reserveAiRequest(
     userId: string,
     limit: number = dailyLimit()
 ): Promise<{ allowed: boolean; reason?: string }> {
-    const ref = dailyUsage(userId);
-    return db.runTransaction(async (transaction) => {
-        const usage = await transaction.get(ref);
-        const used = usage.exists ? Number(usage.data()?.requests) || 0 : 0;
-        if (used >= limit) return { allowed: false, reason: TODAYS_LIMIT };
-        transaction.set(
-            ref,
-            { userId, day: dayKey(), requests: used + 1 },
-            { merge: true }
-        );
-        return { allowed: true };
+    const day = dayKey();
+    return db.runTransaction(async (tx) => {
+        const previous = (await tx.get(dailyUsage(userId, day))).data();
+        return countAiRequest(tx, userId, day, previous?.requests, limit);
     });
+}
+
+// Gray reserves its dollar budget in the same transaction as this count.
+export function countAiRequest(
+    tx: Transaction,
+    userId: string,
+    day: string,
+    requests: unknown,
+    limit = dailyLimit()
+) {
+    const used = Number(requests) || 0;
+    if (used >= limit) return { allowed: false, reason: TODAYS_LIMIT };
+    tx.set(
+        dailyUsage(userId, day),
+        { userId, day, requests: used + 1 },
+        { merge: true }
+    );
+    return { allowed: true };
 }
 
 /** The model a request is sent to. */
@@ -329,35 +345,46 @@ export async function askForJson(
         model: string;
         maxTokens: number;
         timeoutMs: number;
+        gray?: Limits;
     },
     fetcher: typeof fetch = fetch,
     env: Env = process.env
 ) {
-    const model = input.model;
+    const { model, gray } = input;
+    const key = gray ? env.GRAY_API_KEY?.trim() : env.OPENROUTER_API_KEY;
+    if (!key) throw new Error("No model key configured.");
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), input.timeoutMs);
     let body: any;
     try {
-        const response = await fetcher(OPENROUTER_URL, {
+        const url = gray ? grayOrigin + "/chat/completions" : OPENROUTER_URL;
+        const response = await fetcher(url, {
             method: "POST",
+            redirect: "error",
             signal: stop.signal,
             headers: {
-                Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+                Authorization: `Bearer ${key}`,
                 "Content-Type": "application/json",
-                "X-Title": input.title,
+                ...(gray
+                    ? { "x-gray-routing": routing(gray) }
+                    : { "X-Title": input.title }),
             },
             body: JSON.stringify({
                 model,
                 temperature: 0.4,
                 max_tokens: input.maxTokens,
                 response_format: { type: "json_object" },
-                usage: { include: true },
+                ...(!gray && { usage: { include: true } }),
                 messages: [
                     { role: "system", content: input.brief },
                     { role: "user", content: input.context },
                 ],
             }),
         });
+        if (gray && !response.ok) {
+            // A refusal can contain private workspace spending details.
+            throw new Error("Gray request failed (" + response.status + ").");
+        }
         body = await response.json().catch((): any => null);
         if (!response.ok || !body?.choices?.length)
             throw new Error(
@@ -376,13 +403,17 @@ export async function askForJson(
     } finally {
         clearTimeout(timer);
     }
+    const reported = body.usage?.cost;
+    const cost =
+        typeof reported === "number" ||
+        (typeof reported === "string" && reported.trim())
+            ? Number(reported)
+            : NaN;
     const usage = {
         model: typeof body.model === "string" ? body.model.slice(0, 80) : model,
         promptTokens: Number(body.usage?.prompt_tokens) || 0,
         completionTokens: Number(body.usage?.completion_tokens) || 0,
-        costUsd: Number.isFinite(Number(body.usage?.cost))
-            ? Number(body.usage.cost)
-            : null,
+        costUsd: Number.isFinite(cost) && cost >= 0 ? cost : null,
     };
     return { content: String(body.choices[0].message?.content || ""), usage };
 }

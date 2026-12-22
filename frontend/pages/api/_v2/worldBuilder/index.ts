@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { api, proc } from "@utils/rpc/server";
-import { checkAiAccess } from "@utils/worldScripts/server";
+import { checkBuilderAccess } from "@utils/worldBuilder/budget";
 import {
     cancel,
     enqueue,
@@ -30,7 +30,7 @@ export default api({
     access: proc({
         schema: z.object({}),
         async handler() {
-            return checkAiAccess(account(this.userId));
+            return checkBuilderAccess(account(this.userId));
         },
     }),
     list: proc({
@@ -65,7 +65,7 @@ export default api({
         schema: revision.extend({ request: text }),
         async handler({ id, base, request }) {
             const owner = account(this.userId);
-            const access = await checkAiAccess(owner);
+            const access = await checkBuilderAccess(owner);
             if (!access.allowed) throw new Error(access.reason);
             return enqueue(owner, id, base, request);
         },
