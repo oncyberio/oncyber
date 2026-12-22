@@ -15,6 +15,8 @@ export function gameSubject(appId: string, account: string) {
     );
 }
 
+export class GameWalletConflict extends Error {}
+
 // A JWT login may create a Privy identity. Never replace an existing
 // account found by its verified login with a different, empty wallet.
 // An email lookup can only block issuance, never authorize it.
@@ -48,7 +50,7 @@ export async function gameSession(
                         link.verified_at > 0
                 )
             )
-                throw Error("unlinked");
+                throw new GameWalletConflict();
         } catch (error) {
             // Only an explicit absence means this login is unused.
             if (error?.status !== 404) throw error;

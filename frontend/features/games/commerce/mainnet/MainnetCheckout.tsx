@@ -245,6 +245,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     const buyer = buying && !funding;
     const manage = !funding && !buying;
     const openGameWallet = view.embeddedAvailable && !owner && !grant;
+    const walletIssue = openGameWallet && !checking && view.walletIssue;
     const gameWallet = openGameWallet || view.embedded;
     const privyFunding = view.embedded && view.embeddedFunding;
     const lowBalance =
@@ -313,8 +314,10 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
             : buying && canDeposit && fundingValue === "0.10"
             ? "10¢ covers " + drinks(CAP) + " with auto-pay fees."
             : "Choose a network and token in Tempo."
+        : walletIssue
+        ? "Oncyber"
         : wallet.sub;
-    // Login and signing prompts mount outside the native dialog.
+    // Wallet provisioning, funding and signing prompts mount outside the dialog.
     // Let them take focus. The game remains inert throughout.
     const providerOpen =
         !!view.connectingEmbedded || !!(view.embedded && pending);
@@ -341,6 +344,8 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
             view.allowanceCheck === "block");
     const action = !ready
         ? { label: "Retry connection", run: visit.init }
+        : walletIssue
+        ? { label: buyer ? "Back to game" : "Done", run: visit.close }
         : funding
         ? increase
             ? {
@@ -485,7 +490,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                 <p>{sub}</p>
                             )}
                         </div>
-                        {buyer && (
+                        {buyer && !walletIssue && (
                             <div className="group">
                                 <button
                                     type="button"
@@ -678,12 +683,20 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                     </div>
                 </div>
                 <footer>
-                    {view.message && <p role="alert">{view.message}</p>}
+                    {walletIssue ? (
+                        <p role="alert">
+                            {walletIssue === "wallet-link"
+                                ? "We couldn’t match your existing wallet to this Oncyber account. No funds were moved."
+                                : "Game wallets aren’t set up for this preview yet."}
+                        </p>
+                    ) : (
+                        view.message && <p role="alert">{view.message}</p>
+                    )}
                     <div className="actions">
                         <ActionButton
                             data-main-action
                             aria-describedby={
-                                ready && buyer && !pending
+                                ready && buyer && !pending && !walletIssue
                                     ? checking
                                         ? "payment-status"
                                         : autoPay
@@ -729,7 +742,10 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                         className="spinner"
                                         aria-hidden="true"
                                     />
-                                ) : ready && buyer && !checking ? (
+                                ) : ready &&
+                                  buyer &&
+                                  !checking &&
+                                  !walletIssue ? (
                                     <img
                                         src="/icons/lock.svg"
                                         alt=""
@@ -769,7 +785,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                             >
                                 Stop waiting
                             </button>
-                        ) : buyer ? (
+                        ) : walletIssue ? null : buyer ? (
                             <small id="drink-terms">
                                 {amount(PRICE)}
                                 {autoPay || (grant && !view.paused)

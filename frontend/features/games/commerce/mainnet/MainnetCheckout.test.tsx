@@ -197,6 +197,32 @@ test.each([false, true])(
     }
 );
 
+test.each([true, false])(
+    "a wallet setup issue leaves one clear exit and no sign-in loop (buying %s)",
+    (buying) => {
+        const { visit, render } = checkout({ embeddedAvailable: true, buying });
+        render({
+            embeddedAvailable: true,
+            buying,
+            walletIssue: "wallet-setup",
+        });
+        expect(host.querySelector('[role="alert"]').textContent).toContain(
+            "aren’t set up"
+        );
+        expect(host.textContent).not.toMatch(
+            /sign.in|Add funds|Open wallet|Continue|Pay 2¢|MetaMask/i
+        );
+        render({ embeddedAvailable: true, buying, walletIssue: "wallet-link" });
+        expect(host.querySelector('[role="alert"]').textContent).toContain(
+            "existing wallet"
+        );
+        act(() => button(buying ? "Back to game" : "Done").click());
+        expect(visit.close).toHaveBeenCalledTimes(1);
+        expect(visit.chooseEmbedded).not.toHaveBeenCalled();
+        expect(visit.confirm).not.toHaveBeenCalled();
+    }
+);
+
 test("an existing direct allowance retains its funding and revoke controls", () => {
     const view = {
         owner: spending,

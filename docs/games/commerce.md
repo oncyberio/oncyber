@@ -13,10 +13,10 @@ request a signature or provide payment data at checkout.
    Signing in to Oncyber does not start a Tempo session.
 2. When [Privy is configured](#optional-providers-on-dev-commerce),
    signed-in players select **Continue** to open their game wallet.
-   Checkout uses the Oncyber session when [single sign-on](#oncyber-single-sign-on)
-   is configured. Otherwise Privy may ask you to verify your Google account
-   or wallet. Only after this step can checkout create a wallet. With a
-   low balance, checkout opens **Add funds**.
+   [Single sign-on](#oncyber-single-sign-on) uses the existing Oncyber
+   session. Checkout never asks for a separate Privy login. Only after
+   verifying the account can checkout create a wallet. With a low
+   balance, checkout opens **Add funds**.
    **Add funds with Privy** shows available funding routes for OUSD on
    Tempo. Check the source, fees and destination before approving.
    You can also copy **Your Tempo address** and send OUSD on Tempo directly.
@@ -104,7 +104,7 @@ set a recipient or trigger a withdrawal.
     the Vercel preview. The same visitor may have the same embedded address
     on Sepolia and Tempo. Neither the postcard issuer nor the starter pool
     pays for purchases. Allow the preview origin in Privy and enable
-    Google or wallet login, Unified wallets (`privy-v2`) and Tempo support.
+    JWT authentication, Unified wallets (`privy-v2`) and Tempo support.
     Keep automatic creation on login off. Only after a signed-in visitor
     opens checkout or wallet management and confirms intent can a wallet be created.
 -   Leave `PRIVY_GAME_WALLET` unset or use `tempo-mainnet`. Set `off` to
@@ -132,13 +132,11 @@ set a recipient or trigger a withdrawal.
 
 ### Oncyber single sign-on
 
-The Privy app credentials identify Oncyber to the provider. To let the app
-accept an existing Oncyber login, configure JWT-based authentication in
-Privy. Keep automatic wallet creation off. Use a dedicated ES256 signing
-key for this preview and register its public verification key with Privy.
-Store only the private PEM in the server-side Vercel preview variable
-`PRIVY_GAME_JWT_PRIVATE_KEY`. Never share Oncyber’s session secret,
-the Privy app secret or users’ cookies with the verifier.
+The Privy app credentials identify Oncyber to the provider. A fresh
+browser needs a separate trust configuration to use its Oncyber session.
+Without it, checkout can only reuse a Privy session that the server
+verifies against the same Oncyber account. Otherwise it shows **Back to
+game**. There is no fallback login or wallet picker.
 
 Before enabling, reconcile existing Privy users with their Oncyber accounts.
 The external ID is `gameSubject(appId, account)` in
@@ -149,6 +147,25 @@ email lookup might miss. The checkout rejects conflicting identities it
 finds and cannot merge users or move balances. Test with existing and new
 accounts before rollout.
 
+1. Generate a dedicated P-256 key pair for this preview in a secure
+   environment. In the selected Privy app, enable JWT-based authentication
+   with ES256 and register the **public** verification key. Keep automatic
+   wallet creation off. The issuer is
+   `https://oncyber-git-dev-commerce-oncyber.vercel.app`, the audience is
+   the Privy app ID and the external ID claim is `sub`.
+2. In the linked Oncyber Vercel project, add the **private** PEM as a
+   sensitive server-only variable on Preview → `dev-commerce` and redeploy.
+   With the Vercel CLI, use
+   `vercel env add PRIVY_GAME_JWT_PRIVATE_KEY preview dev-commerce --sensitive < /secure/path/private.pem`.
+   Keep keys outside the repository. Never share the Oncyber session
+   secret, Privy app secret or user cookies with the verifier.
+3. Test in a clean browser signed into Oncyber. Open the lemonade counter
+   and select **Continue**. Expect either the balance or **Add funds**
+   without a login prompt. Test an existing user and confirm the original
+   address before funding. A 409 on the session request means an existing
+   account needs reconciliation. Stop and check the original user binding.
+   Never share request bodies or response tokens when troubleshooting.
+
 Once enabled, **Continue**, **Add funds** or **Open wallet** starts the
 exchange. The host validates the Oncyber cookie and issues a 60-second
 token for this app, with the exact preview origin as issuer. Privy verifies
@@ -156,8 +173,7 @@ the token. The server then checks the returned Privy user’s verified
 `custom_auth` link and the user-controlled wallet before use. Failed
 exchanges cannot start another sign-in method or a direct Tempo purchase.
 The login token never authorizes a purchase. A payment needs its own
-confirmation. Without the signing key the normal Privy verification flow
-remains available.
+confirmation.
 
 ### Mainnet boundaries
 

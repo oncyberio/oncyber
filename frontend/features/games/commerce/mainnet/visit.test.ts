@@ -722,6 +722,38 @@ test("Privy distinguishes a failed signature from a lost broadcast response and 
     expect(api.once).not.toHaveBeenCalled();
 });
 
+test.each(["wallet-setup", "wallet-link"])(
+    "%s cannot fall back to a wallet picker, funding or payment",
+    async (issue) => {
+        const connectEmbedded = jest.fn().mockRejectedValue(Error(issue));
+        const { visit, view, ask, api } = checkout({ connectEmbedded });
+        const finish = ask();
+        await flush();
+        await visit.chooseEmbedded(true);
+        expect(view()).toMatchObject({
+            open: true,
+            connectingEmbedded: false,
+            walletIssue: issue,
+            busy: undefined,
+        });
+        await visit.connect();
+        await visit.confirm(false);
+        await visit.confirm(true);
+        expect(connectEmbedded).toHaveBeenCalledTimes(1);
+        for (const fn of [
+            api.connect,
+            api.once,
+            api.fund,
+            api.authorize,
+            api.spend,
+        ])
+            expect(fn).not.toHaveBeenCalled();
+        visit.close();
+        expect(finish).toHaveBeenCalledWith({ ok: false, reason: "cancelled" });
+        expect(view().walletIssue).toBeUndefined();
+    }
+);
+
 test("a signed-in visit cannot switch to direct Tempo while waiting for its game wallet or after a failed connection", async () => {
     const signer = {
         address: owner,

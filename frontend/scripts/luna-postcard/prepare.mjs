@@ -131,8 +131,14 @@ if (
         await prepare(join(frontend, "public/game-builds"), hostedFile);
     if (tempoConfig.tempoMainnetEnabled(process.env)) {
         install(join(dirname(config), "../mainnet/sdk"));
-        // The Sepolia pilot installs this same kit below when enabled.
-        if (!sepolia && tempoConfig.tempoPrivyApp(process.env)) install(kit);
+        if (tempoConfig.tempoPrivyApp(process.env)) {
+            if (!process.env.PRIVY_GAME_JWT_PRIVATE_KEY)
+                console.warn(
+                    "Game wallets can only reuse verified Privy sessions. Configure PRIVY_GAME_JWT_PRIVATE_KEY and Privy JWT auth for new sessions. See docs/games/commerce.md#oncyber-single-sign-on."
+                );
+            // The Sepolia pilot installs this same kit below when enabled.
+            if (!sepolia) install(kit);
+        }
     }
     if (
         process.env.VERCEL === "1" &&

@@ -290,6 +290,88 @@ describe("Privy funding", () => {
     });
 });
 
+test.each(["google", "wallet"])(
+    "no JWT configuration or cached %s session never opens another login",
+    async (method) => {
+        mockAuthenticated.mockReturnValue(false);
+        mockPost
+            .mockReset()
+            .mockResolvedValueOnce(response({ ...app, method }));
+        await expect(start()).rejects.toThrow("wallet-setup");
+        expect(mockPost).toHaveBeenCalledTimes(1);
+        expect(mockLogin).not.toHaveBeenCalled();
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(mockFund).not.toHaveBeenCalled();
+        expect(mockSign).not.toHaveBeenCalled();
+        expect(document.body.children).toHaveLength(0);
+    }
+);
+
+test("a conflict during session exchange cannot replace an existing game wallet", async () => {
+    mockPost
+        .mockReset()
+        .mockResolvedValueOnce(response({ ...app, oncyberSession: true }))
+        .mockResolvedValueOnce({ ok: false, status: 409 });
+    await expect(start()).rejects.toThrow("wallet-link");
+    expect(mockSync).not.toHaveBeenCalled();
+    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+});
+
+test("completed sync without authentication ends promptly even with a stale wallet list", async () => {
+    mockPost
+        .mockReset()
+        .mockResolvedValueOnce(response({ ...app, oncyberSession: true }))
+        .mockResolvedValueOnce(
+            response({ ...app, oncyberSession: true, jwt: "short-lived" })
+        );
+    mockAuthenticated.mockReturnValue(false);
+    mockSync.mockReturnValue({ state: { status: "done" } });
+    await expect(start()).rejects.toThrow("account");
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockPost).toHaveBeenCalledTimes(2);
+});
+
+test("a returning player waits for the attested signer when wallets lag behind sync", async () => {
+    mockPost
+        .mockReset()
+        .mockResolvedValueOnce(response({ ...app, oncyberSession: true }))
+        .mockResolvedValueOnce(
+            response({ ...app, oncyberSession: true, jwt: "short-lived" })
+        )
+        .mockResolvedValue(response({ ...verified, oncyberSession: true }));
+    let publish: () => void;
+    const expected = mockWallets;
+    mockWallets = [
+        expected[0],
+        { ...expected[1], address: "0x" + "99".repeat(20) },
+    ];
+    mockSync.mockImplementation(() => {
+        const [, render] = require("react").useState(false);
+        publish = () => {
+            mockWallets = expected;
+            render(true);
+        };
+        return { state: { status: "done" } };
+    });
+    let pending: Promise<EmbeddedTempo>;
+    await act(async () => {
+        pending = connectEmbedded(account, lifetime.signal, mockDisconnect);
+        pending.catch(() => {});
+    });
+    expect(mockPost).toHaveBeenCalledTimes(3);
+    await act(async () => {
+        publish();
+    });
+    await expect(pending).resolves.toMatchObject({ address: owner });
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+});
+
 test("session sync waits for Oncyber and never launches Privy login or an external wallet", async () => {
     const sessionApp = { ...app, oncyberSession: true };
     mockPost
@@ -325,10 +407,13 @@ test("session sync waits for Oncyber and never launches Privy login or an extern
 test("failed Oncyber sync cannot use a cached Privy account or open another login", async () => {
     mockPost
         .mockReset()
-        .mockResolvedValueOnce(response({ ...app, oncyberSession: true }));
+        .mockResolvedValueOnce(response({ ...app, oncyberSession: true }))
+        .mockResolvedValueOnce(
+            response({ ...app, oncyberSession: true, jwt: "short-lived" })
+        );
     mockSync.mockReturnValue({ state: { status: "error" } });
     await expect(start()).rejects.toThrow("account");
-    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledTimes(2);
     expect(mockLogin).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
     expect(mockSign).not.toHaveBeenCalled();

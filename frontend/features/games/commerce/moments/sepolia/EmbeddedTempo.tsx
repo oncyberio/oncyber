@@ -1,11 +1,10 @@
-// Host-only, loaded after the signed-in visitor explicitly chooses Privy.
+// Host-only, loaded when a signed-in visitor asks to use the game wallet.
 // No access key grants, session delegation, automatic provisioning or frame API.
 import React, { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
     PrivyProvider,
     useAddFunds,
-    useLogin,
     useSubscribeToJwtAuthWithFlag,
     usePrivy,
     useWallets,
@@ -62,6 +61,8 @@ async function attest<T extends EmbeddedApp>(
         body: JSON.stringify(request),
         signal,
     });
+    if (request.action === "session" && response.status === 409)
+        throw Error("wallet-link");
     if (!response.ok) throw Error("account");
     const result: T = await response.json();
     guard(signal);
@@ -81,6 +82,31 @@ export async function connectEmbedded(
 ): Promise<EmbeddedTempo> {
     if (!account) throw Error("account");
     const app = await attest<EmbeddedApp>(account, signal);
+    // Resolve account conflicts before mounting Privy. Its JWT hook treats
+    // a missing token as a logout, including for an existing browser session.
+    let exchange: Promise<string> | undefined;
+    let expires = 0;
+    function session() {
+        if (!exchange || Date.now() >= expires) {
+            expires = Date.now() + 45000;
+            exchange = attest<EmbeddedApp & { jwt: string }>(account, signal, {
+                action: "session",
+                account,
+                appId: app.appId,
+            }).then((result) => {
+                if (
+                    !result.oncyberSession ||
+                    result.appId !== app.appId ||
+                    result.method !== app.method ||
+                    !result.jwt
+                )
+                    throw Error("account");
+                return result.jwt;
+            });
+        }
+        return exchange;
+    }
+    if (app.oncyberSession) await session();
     guard(signal);
     return new Promise((resolve, reject) => {
         const element = document.createElement("div");
@@ -89,18 +115,24 @@ export async function connectEmbedded(
         let closed = false,
             connected = false,
             busy = false;
-        const timer = setTimeout(dispose, 85000);
+        let timer = setTimeout(dispose, 85000);
+        let resumeSigner: (() => void) | undefined;
         const spent = new Set<string>();
         function dispose() {
+            close("account");
+        }
+        function close(reason: "account" | "wallet-setup") {
             if (closed) return;
             closed = true;
             clearTimeout(timer);
+            resumeSigner?.();
+            resumeSigner = undefined;
             signal.removeEventListener("abort", dispose);
             queueMicrotask(() => {
                 root.unmount();
                 element.remove();
             });
-            if (!connected) reject(Error("account"));
+            if (!connected) reject(Error(reason));
         }
         function lost() {
             if (closed) return;
@@ -109,45 +141,19 @@ export async function connectEmbedded(
         }
         signal.addEventListener("abort", dispose, { once: true });
 
-        // Privy may ask more than once while its auth state settles. Keep the
-        // exchange in this visit only. Never expose the Oncyber cookie to it.
-        let exchange: Promise<string | undefined> | undefined;
-        let expires = 0;
+        // Privy may ask more than once while its auth state settles.
         async function getExternalJwt() {
             if (closed || signal.aborted || !app.oncyberSession) return;
-            if (!exchange || Date.now() >= expires) {
-                expires = Date.now() + 45000;
-                exchange = attest<EmbeddedApp & { jwt: string }>(
-                    account,
-                    signal,
-                    {
-                        action: "session",
-                        account,
-                        appId: app.appId,
-                    }
-                )
-                    .then((result) => {
-                        if (
-                            closed ||
-                            !result.oncyberSession ||
-                            result.appId !== app.appId ||
-                            result.method !== app.method ||
-                            !result.jwt
-                        )
-                            throw Error("account");
-                        return result.jwt;
-                    })
-                    .catch(() => {
-                        lost();
-                        return undefined;
-                    });
+            try {
+                const token = await session();
+                if (!closed && !signal.aborted) return token;
+            } catch {
+                lost();
             }
-            return exchange;
         }
 
         function Session() {
             const { ready, authenticated, user, getAccessToken } = usePrivy();
-            const { login } = useLogin({ onError: lost });
             const { state: sync } = useSubscribeToJwtAuthWithFlag({
                 enabled: !!app.oncyberSession,
                 isAuthenticated: !!app.oncyberSession,
@@ -178,11 +184,9 @@ export async function connectEmbedded(
                 signTransaction,
                 addFunds,
             };
-            const loggingIn = useRef(false);
             const subject = useRef<string>();
             const verified =
                 useRef<Extract<EmbeddedIdentity, { needs: "ready" }>>();
-            const waiting = useRef<() => void>();
 
             function live(abort: AbortSignal) {
                 guard(abort);
@@ -263,16 +267,16 @@ export async function connectEmbedded(
                     throw Error("account");
                 verified.current = initial;
                 const owner = initial.wallet;
-                // A freshly created signer can publish through useWallets a
-                // render after createWallet resolves. Wait only for that address.
-                if (!signer() && created)
+                // After creation or JWT sync, useWallets can still have the
+                // previous list. Give only the attested address time to appear.
+                if (!signer() && (created || app.oncyberSession)) {
+                    clearTimeout(timer);
+                    timer = setTimeout(dispose, 5000);
                     await new Promise<void>((done) => {
-                        waiting.current = () => {
-                            if (!signer()) return;
-                            waiting.current = undefined;
-                            done();
-                        };
+                        resumeSigner = done;
                     });
+                    resumeSigner = undefined;
+                }
                 live(signal);
                 if (!signer()) throw Error("account");
                 async function send(
@@ -384,7 +388,7 @@ export async function connectEmbedded(
                         (connected && !signer()))
                 )
                     return lost();
-                waiting.current?.();
+                if (resumeSigner && signer()) resumeSigner();
                 if (!ready || subject.current) return;
                 if (app.oncyberSession && sync.status !== "done") {
                     if (
@@ -394,19 +398,14 @@ export async function connectEmbedded(
                         lost();
                     return;
                 }
-                if (!authenticated) {
-                    // A failed session exchange must never trigger another
-                    // sign-in method or let a stale Privy session sign.
-                    if (app.oncyberSession || loggingIn.current) return;
-                    loggingIn.current = true;
-                    try {
-                        login({ loginMethods: [app.method] });
-                    } catch {
-                        lost();
-                    }
-                    return;
-                }
-                if (!loaded || !user?.id) return;
+                // Without JWT trust we can only reuse an already authenticated
+                // session. Never launch Privy login or ask for a source wallet.
+                if (!authenticated)
+                    return close(
+                        app.oncyberSession ? "account" : "wallet-setup"
+                    );
+                if (!user?.id) return lost();
+                if (!loaded) return;
                 subject.current = user.id;
                 void connect().catch(lost);
             }, [ready, authenticated, loaded, user?.id, wallets, sync.status]);
@@ -416,7 +415,6 @@ export async function connectEmbedded(
             <PrivyProvider
                 appId={app.appId}
                 config={{
-                    loginMethods: [app.method],
                     supportedChains: [tempo],
                     defaultChain: tempo,
                     embeddedWallets: {

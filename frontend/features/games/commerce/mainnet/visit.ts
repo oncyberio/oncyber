@@ -49,6 +49,7 @@ export interface State {
     embeddedAvailable?: boolean;
     embeddedFunding?: boolean;
     connectingEmbedded?: boolean;
+    walletIssue?: "wallet-setup" | "wallet-link";
     automaticAvailable?: boolean;
     personal?: PersonalState;
     allowanceCheck?: Decision;
@@ -242,6 +243,7 @@ export function mainnetVisit(
             buying: false,
             checking: false,
             connectingEmbedded: false,
+            walletIssue: undefined,
             funding: false,
             deposit: undefined,
             busy: undefined,
@@ -303,6 +305,13 @@ export function mainnetVisit(
                 error?.code === "access_denied" ||
                 /BlockedError|ClosedError|CancelledError/.test(error?.name);
             const reason = error?.message;
+            if (
+                state.connectingEmbedded &&
+                (reason === "wallet-setup" || reason === "wallet-link")
+            ) {
+                show({ walletIssue: reason, connectingEmbedded: false });
+                return;
+            }
             const walletError = {
                 wallet: "Open Oncyber in a wallet browser or enable a browser wallet to link it.",
                 proof: "Link your personal wallet again to verify the address.",
@@ -342,7 +351,7 @@ export function mainnetVisit(
                   Object.hasOwn(walletError, reason)
                 ? walletError[reason]
                 : state.connectingEmbedded
-                ? "Couldn’t verify your game wallet. Check your sign-in and try again."
+                ? "Couldn’t open your game wallet. Please try again."
                 : !order && reason === "funds"
                 ? "Leave enough OUSD for the network fee."
                 : !order && reason === "account"
@@ -905,6 +914,7 @@ export function mainnetVisit(
             !options.connectEmbedded ||
             !api ||
             !state.open ||
+            state.walletIssue ||
             state.owner ||
             (order && needsReview)
         )

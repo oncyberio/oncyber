@@ -354,7 +354,7 @@ describe("Oncyber session exchange", () => {
         ]) {
             mockByWallet.mockResolvedValueOnce({ id, ...prior });
             const blocked = await call({ body });
-            expect(blocked.status).toHaveBeenCalledWith(403);
+            expect(blocked.status).toHaveBeenCalledWith(409);
             expect(blocked.json).not.toHaveBeenCalled();
         }
         mockByWallet.mockRejectedValueOnce({ status: 503 });
@@ -414,7 +414,7 @@ describe("Oncyber session exchange", () => {
         });
         const googleSession = { body: { ...body, account: uid } };
         mockByEmail.mockResolvedValueOnce({ id, linked_accounts: [embedded] });
-        expect((await call(googleSession)).status).toHaveBeenCalledWith(403);
+        expect((await call(googleSession)).status).toHaveBeenCalledWith(409);
         expect(mockByEmail).toHaveBeenCalledWith({ address: email });
         expect(mockByWallet).not.toHaveBeenCalled();
         const res = await call(googleSession);

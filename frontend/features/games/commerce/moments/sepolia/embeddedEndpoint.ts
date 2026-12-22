@@ -4,7 +4,7 @@ import { auth } from "@utils/middlewares/authMiddleware";
 import { ORIGIN, RECIPIENT, OUSD, same } from "../../mainnet/terms";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
 import { tempoPrivyApp } from "../../mainnet/serverConfig";
-import { gameSession, gameSubject } from "./oncyberSession";
+import { GameWalletConflict, gameSession, gameSubject } from "./oncyberSession";
 import { principal, deliveryFor } from "./identity";
 
 const request = z.union([
@@ -144,7 +144,8 @@ export default async function embedded(
             wallet: result.wallet,
             walletId: result.walletId,
         });
-    } catch {
+    } catch (error) {
+        if (error instanceof GameWalletConflict) return res.status(409).end();
         // Provider errors may contain credentials and identity information.
         return res.status(403).end();
     }
