@@ -25,6 +25,17 @@ credentials through Cloudflare's API; the token never reaches browsers),
 otherwise coturn with `TURN_SECRET` + `TURN_HOST`. The lobby world server
 serves the same `/turnCredentials`.
 
+### [Account session key rotation](../docs/session-rotation.md)
+
+Keep `SECRET_JWT_KEY` for existing sessions. To rotate, deploy the verifier
+first and set the same `SESSION_JWT_KEY` and `SESSION_JWT_ROTATE_AT` on the
+arena, Cloud Functions and host before cutover. Use a distinct random key of at least 32 bytes
+and a UTC timestamp in `YYYY-MM-DDTHH:mm:ssZ` format. Both keys verify during
+staging. Old sessions expire at their original deadline or 90 days after
+cutover, whichever comes first. Keep the new key and timestamp after retirement.
+Before removing `SECRET_JWT_KEY`, check any other uses, including the fallback
+for `WORLD_ACCESS_SECRET` on password-protected worlds.
+
 ### Party rooms and server physics
 
 A `CyberRoom` whose label is a party's (`isPartyRoom` in
@@ -44,7 +55,7 @@ arena's WebSocket takes messages of at most 2 MiB.
 
 Game commerce is optional. Configure the same dedicated `GAME_ROOM_PROOF_SECRET`
 on the arena and host API only for an approved test deployment. Use at least 32
-random bytes, separate from `SECRET_JWT_KEY`. Leave it unset to keep ordinary
+random bytes, distinct from both session keys. Leave it unset to keep ordinary
 rooms unchanged. Both sides must use the same test tenant. Rotate the key on
 both sides together and retire existing sessions when changing environments.
 

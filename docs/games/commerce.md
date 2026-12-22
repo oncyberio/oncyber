@@ -132,6 +132,9 @@ set a recipient or trigger a withdrawal.
 
 ### Oncyber single sign-on
 
+[Oncyber account session key rotation](../session-rotation.md) is separate.
+Keep the Oncyber session keys private to the services that verify them.
+
 The Privy app credentials identify Oncyber to the provider. A fresh
 browser needs a separate trust configuration to use its Oncyber session.
 Without it, checkout can only reuse a Privy session that the server

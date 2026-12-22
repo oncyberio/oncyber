@@ -43,6 +43,7 @@ export function verifyRoomProof(
         !secret ||
         secret.trim().length < 32 ||
         secret === process.env.SECRET_JWT_KEY ||
+        secret === process.env.SESSION_JWT_KEY ||
         (kind !== "pair" && kind !== "reward") ||
         !Number.isSafeInteger(now) ||
         !accountId(account) ||

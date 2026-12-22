@@ -4,7 +4,9 @@ import { verifyOncyberSession } from "./oncyberToken";
 /** Only the room and the commerce API share this key. No JWT key fallback. */
 export function commerceSecret() {
     const secret = process.env.GAME_ROOM_PROOF_SECRET;
-    return secret && secret.trim().length >= 32 && secret !== process.env.SECRET_JWT_KEY ? secret : undefined;
+    if (!secret || secret.trim().length < 32) return;
+    if (secret === process.env.SECRET_JWT_KEY || secret === process.env.SESSION_JWT_KEY) return;
+    return secret;
 }
 
 export const sameAccount = (a: string, b: string) => a === b || (/^0x[0-9a-f]{40}$/i.test(a) && a.toLowerCase() === b.toLowerCase());

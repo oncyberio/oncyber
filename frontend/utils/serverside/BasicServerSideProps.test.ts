@@ -1,11 +1,11 @@
 /** @jest-environment node */
 import nookies from "nookies";
-import { auth } from "../middlewares/authMiddleware";
+import { pageSession } from "../auth/session";
 import { fetchUserByWalletIdCached } from "@api/accounts/user/utils";
 import { BasicServerSideProps } from "./BasicServerSideProps";
 
 jest.mock("nookies", () => ({ __esModule: true, default: { get: jest.fn() } }));
-jest.mock("../middlewares/authMiddleware", () => ({ auth: jest.fn() }));
+jest.mock("../auth/session", () => ({ pageSession: jest.fn() }));
 jest.mock(
     "@api/accounts/user/utils",
     () => ({ fetchUserByWalletIdCached: jest.fn() }),
@@ -13,7 +13,7 @@ jest.mock(
 );
 
 const originalEnvironment = process.env.NODE_ENV;
-const mockAuth = auth as jest.Mock;
+const mockAuth = pageSession as jest.Mock;
 const mockProfile = fetchUserByWalletIdCached as jest.Mock;
 const context = () => ({ res: { setHeader: jest.fn() } });
 beforeEach(() => {
@@ -32,7 +32,7 @@ afterEach(() => {
 
 test("fresh authentication and page admission still run on every request", async () => {
     const user = { id: "wallet" };
-    mockAuth.mockResolvedValue("WALLET");
+    mockAuth.mockReturnValue({ user: "WALLET", token: "token" });
     mockProfile.mockResolvedValue(user);
     const page = jest.fn(async (_context, receivedUser, token) => ({
         gatingError:
@@ -100,7 +100,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 describe("prefetch", () => {
     test("the page's read starts with the profile read, not after it", async () => {
         const user = { id: "wallet" };
-        mockAuth.mockResolvedValue("WALLET");
+        mockAuth.mockReturnValue({ user: "WALLET", token: "token" });
         const profile = deferred<typeof user>();
         mockProfile.mockReturnValue(profile.promise);
         const exhibit = deferred<{ experience: string }>();
@@ -160,7 +160,7 @@ describe("prefetch", () => {
     });
 
     test("a page that throws is retried signed out with the same read", async () => {
-        mockAuth.mockResolvedValue("WALLET");
+        mockAuth.mockReturnValue({ user: "WALLET", token: "token" });
         mockProfile.mockResolvedValue({ id: "wallet" });
         const prefetch = jest.fn(async () => ({ experience: "rift" }));
         const page = jest
@@ -184,7 +184,7 @@ describe("prefetch", () => {
     });
 
     test("a failed read fails the page as before, and the retry reads again", async () => {
-        mockAuth.mockResolvedValue("WALLET");
+        mockAuth.mockReturnValue({ user: "WALLET", token: "token" });
         mockProfile.mockResolvedValue({ id: "wallet" });
         const prefetch = jest
             .fn()
