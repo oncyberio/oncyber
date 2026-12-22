@@ -77,9 +77,20 @@ test("a page can show fewer marks and style the button itself", () => {
     act(() => root.unmount());
 });
 
-test("the publish prompt never asks for a copy of the repository", () => {
+test("publishing starts with the project and one short conversation", () => {
     const prompt = publishPrompt("https://oncyber.io");
     expect(prompt).toContain("https://oncyber.io/llms.txt");
+    expect(prompt).toContain("https://oncyber.io/games/llms.txt");
+    expect(prompt).toMatch(/Inspect this folder first/);
+    expect(prompt).toMatch(/starting fresh/);
+    expect(prompt).toMatch(/what you'd keep/);
+    expect(prompt).toContain("up to three");
+    expect(prompt).toContain("skipping anything already answered");
+    expect(prompt).toContain("multiplayer with friends");
+    expect(prompt).toContain("desktop, phone, gamepad");
+    expect(prompt).toMatch(
+        /wait for my reply[\s\S]*checks[\s\S]*publish and share the link/
+    );
     expect(prompt).not.toMatch(/clone|github\.com/i);
 });
 

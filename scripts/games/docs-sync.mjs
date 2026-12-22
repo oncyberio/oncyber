@@ -58,8 +58,44 @@ order: 5.5
 /** The guide as an in-app page: front matter, then the file as written. */
 export const guidePage = (source) => GUIDE_FRONT + source;
 
+// These pages also need to work for an agent reading /llms.txt before
+// installing the CLI. Keep links between them on the same deployment.
+const art = [
+    [
+        "procedural-avatars",
+        "Procedural avatars",
+        "Use @oncyber/figure/actors to style, pose and animate an NPC and credit the included base model.",
+    ],
+    [
+        "animated-crowds",
+        "Batch animated crowds",
+        "Share skeletal poses across instanced characters with individual timing, colours and levels of detail.",
+    ],
+    [
+        "procedural-art",
+        "Procedural 3D art",
+        "Build a lamp from a profile, instance it along a path and check the silhouette and draw calls.",
+    ],
+];
+
+function artPage([slug, title, description], index) {
+    const source = readFileSync(join(repo, `docs/games/${slug}.md`), "utf8");
+    const body = source.replace(/\]\(([a-z-]+)\.md\)/g, (_, name) =>
+        art.some(([topic]) => topic === name)
+            ? `](/docs/${name})`
+            : `](https://github.com/oncyberio/oncyber/blob/main/docs/games/${name}.md)`
+    );
+    return {
+        target: `frontend/content/docs/${slug}.md`,
+        page: `---\ntitle: ${title}\ndescription: ${description}\norder: 6.${
+            index + 6
+        }\n---\n\n${body}`,
+    };
+}
+
 /** Each in-app copy: where it is written and what it should say. */
 export const pages = () => [
+    ...art.map(artPage),
     {
         target: "frontend/content/docs/world-design.md",
         page:

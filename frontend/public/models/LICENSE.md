@@ -21,6 +21,7 @@ credit:
 | File | Title | Author (from metadata) | Declared license |
 | --- | --- | --- | --- |
 | `Summer_L1.vrm` | summer.jpg | NeonGlitch86 | CC0; commercial use: Allow |
+| `figure_male.packed.vrm` | Base_Male | VRoidプロジェクト | CC0 |
 | `Summer_Unlit_1.vrm` | summer.jpg | NeonGlitch86 | CC0; commercial use: Allow |
 | `big.vrm` | summer.jpg | NeonGlitch86 | CC0; commercial use: Allow |
 | `reduced.vrm` | summer.jpg | NeonGlitch86 | CC0; commercial use: Allow |

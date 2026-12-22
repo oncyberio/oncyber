@@ -92,6 +92,7 @@ copy("frontend/features/games/commerce/social/ledger.ts");
 // The procedural figure (@oncyber/figure) and the crowd material it reads,
 // where its relative import expects it.
 copy("frontend/features/procedural-avatar/figure", { skip: isTest });
+copy("frontend/public/models/figure_male.packed.vrm");
 copy("frontend/features/lobby/webgpu/crowdMaterial.ts");
 copy("frontend/features/lobby/touchPad.ts");
 // Runtime movement buttons use the same tokens and artwork as the page.

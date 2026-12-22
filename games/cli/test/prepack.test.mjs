@@ -4,7 +4,13 @@
 // this test runs it, so that is found here and not at the next release.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+    existsSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -58,6 +64,23 @@ test("the package can be made: every file the check tool loads comes along", asy
     assert.deepEqual(readdirSync(join(out, "frontend/features/lobby/webgpu")), [
         "crowdMaterial.ts",
     ]);
+    assert.deepEqual(readdirSync(join(out, "frontend/public/models")), [
+        "figure_male.packed.vrm",
+    ]);
+    // Check the embedded license in the VRM's first GLB chunk before shipping it.
+    const base = readFileSync(
+        join(out, "frontend/public/models/figure_male.packed.vrm")
+    );
+    const gltf = JSON.parse(
+        base.toString("utf8", 20, 20 + base.readUInt32LE(12))
+    );
+    assert.equal(gltf.extensions.VRM.meta.licenseName, "CC0");
+    for (const topic of [
+        "procedural-avatars",
+        "animated-crowds",
+        "procedural-art",
+    ])
+        assert.ok(existsSync(join(out, "docs/games", topic + ".md")), topic);
     assert.ok(
         existsSync(
             join(out, "frontend/features/procedural-avatar/figure/index.ts")

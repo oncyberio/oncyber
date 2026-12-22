@@ -2,16 +2,22 @@
 
 Most people arrive with something that already runs: a three.js scene, a
 Vite or plain HTML project, maybe its own player, controls, UI or server.
-Don't rewrite it. Move it into a starter that already fits Oncyber, and
-keep everything that makes it theirs.
+If it already has the Oncyber SDK, a game manifest and a host, use its
+existing folder and site. Skip the starter. Otherwise, adapt a copy beside
+the original and keep its character, controls and working multiplayer.
 
 1. **Read their project first.** Find the entry, where the renderer is
    made, the animation loop, how files are loaded, the input listeners,
    the interface (HTML over the canvas), sound, and any networking. Note
    what Oncyber's page already does for them (the table in `docs/games/start.md`): a loading
    screen, sign-in, chat, a mute or full-screen button of their own go.
-2. **Ask the person, once, only what you can't tell from the code.** One
-   message, each question with the answer you'd pick and why:
+2. **Use the answers from the opening conversation.** If you haven't
+   asked yet, name the game you found and what you would preserve. Pick
+   up to three unresolved choices from the list below. Ask them together,
+   with a recommendation, and wait for the reply.
+    - **Devices.** Look at current bindings first. For a keyboard game
+      ask whether to add phone or gamepad support. Declare and test the
+      chosen controls with `npx oncyber docs devices`.
     - **Game or experience?** Rounds, scores or a winner make it a game
       (`npx oncyber new <id>`); a place to be makes it an experience
       (`npx oncyber new <id> --experience`).
@@ -29,8 +35,8 @@ keep everything that makes it theirs.
     - **Their own multiplayer, if they have one.** Replace it with
       Oncyber's (poses for everyone, the match channel inside a party),
       or keep their server? A server of their own stays possible: declare
-      its host in `game.json` → `network` (https and wss only). Default:
-      Oncyber's, so avatars, parties and voice line up.
+      its host in `game.json` → `network` (https and wss only). Keep a working
+      server unless the author chooses to switch.
     - **Things to collect or change** (pickups, doors, scores). Each
       visitor's own, or shared? Default: each visitor's own. Shared works
       only between people in one party (`net` or the match channel);

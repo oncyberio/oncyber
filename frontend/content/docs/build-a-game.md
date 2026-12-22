@@ -14,27 +14,61 @@ order: 5.5
 > every game must do, and one line for each area with the page that has
 > the rest. Open a page only when you use its area.
 
-Do every step yourself: the person you work for types nothing in a
-terminal. Their one step is approving the sign-in on the page
-`npx oncyber login` gives (they click Authorize, on any device). An
-agent in the cloud also asks them to paste back the code that page
-shows.
+## Start with the folder
+
+Read the request, brief, manifests and entry point before changing files.
+If several projects fit, ask which one. Use the folder to tailor one
+short message. Ask up to three questions, skip known answers, suggest
+defaults and wait if you asked. Here are two sample openings.
+
+-   **Starting fresh.** “What should players do first? Would you like solo
+    play, multiplayer with friends or a shared world? Which devices should
+    work? I'd start with a short solo round on desktop and phone.”
+-   **Existing game.** “I found a keyboard racing game. I'd keep the
+    handling and tracks. Keep time trials or let friends race together?
+    Add touch or gamepad controls? I'd try a phone steering pad first.”
+
+Offer features that fit the idea. A shared park can have avatars and
+voice. A race with friends needs shared starts and results. Describe
+the plan in one sentence. Handle the commands, test each chosen device,
+guide the person through sign-in if needed and share the published link.
+New games start as unlisted drafts that anyone with the link can play.
+For an update, identify the game and site before publishing. If the folder
+and the request point to different sites, ask which one to use.
 
 A page named `docs/games/<name>.md` here is `npx oncyber docs <name>` in a
-terminal (`npx oncyber@latest docs <name>` works in any folder, before a
-project exists; `npx oncyber docs --list` names them all), and
-https://github.com/oncyberio/oncyber/blob/main/docs/games/<name>.md on the
-web. In a project made with `oncyber new`, `games/lantern-tag/<file>` (the
+project. Before installation use `npx oncyber@latest docs <name>` or
+https://github.com/oncyberio/oncyber/blob/main/docs/games/<name>.md.
+If the site is ahead of npm, look for the topic's Markdown link in
+`/llms.txt` and check installed exports before using its examples.
+In a project made with `oncyber new`, `games/lantern-tag/<file>` (the
 starter) is your own `<file>`, and `games/runtime/`, `games/kits/` and
 `docs/games/` are under `node_modules/oncyber/sdk/`.
+
+## Pick your path
+
+-   **Existing Oncyber project** (`game.json`, SDK and host already in
+    place). Work in its folder. Keep the ID, site, controls and networking
+    unless asked to change them. Skip `new` and start with its own scripts.
+-   **A new game** (rounds, a score, a winner): the steps below.
+-   **A new place** (a hangout, a gallery, a show, a toy): the same with
+    `npx oncyber new <id> --experience`. Page: `docs/games/experience.md`.
+-   **Bring an experience you already made** (a three.js scene, a Vite or
+    plain HTML project): don't rewrite it, move it into a starter and
+    keep the original intact. Read `docs/games/bring.md` before asking
+    questions so the person only has to answer once.
+-   **Change a space you already have** (a gallery or world made in
+    Oncyber's studio): not a game, no check, a push is live.
+    `npx oncyber world spaces`, then `world pull` / `world push` for its
+    content and `world script pull` / `check` / `push` for code that runs
+    on it. Read `docs/games/spaces.md` first, nothing else.
 
 ## From an empty folder to a link
 
 The `oncyber` command (npm package `oncyber`, Node 22.18 or newer) makes,
 checks, publishes and live-edits an experience on your machine or in a
-cloud sandbox. This page needs oncyber 0.2.3 or newer, which `@latest`
-gets. Run the first command in the folder the project goes in, and every
-later one in the project's own folder, as written:
+cloud sandbox. Check `npx oncyber --version` and `npx oncyber docs --list`
+in existing projects.
 
 ```sh
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
@@ -208,70 +242,58 @@ load inside the build. The build makes models light by itself (textures
 to KTX2, meshes compressed, a line printed for each); loose images, video
 and sound ship as they are, so keep them small (`docs/games/models.md`).
 
-## Pick your path
-
--   **A new game** (rounds, a score, a winner): the steps above.
--   **A new place** (a hangout, a gallery, a show, a toy): the same with
-    `npx oncyber new <id> --experience`. Page: `docs/games/experience.md`.
--   **Bring an experience you already made** (a three.js scene, a Vite or
-    plain HTML project): don't rewrite it, move it into a starter and
-    keep what makes it theirs. Read `docs/games/bring.md` first: what to
-    ask the person once, and where each part of their project goes.
--   **Change a space you already have** (a gallery or world made in
-    Oncyber's studio): not a game, no check, a push is live.
-    `npx oncyber world spaces`, then `world pull` / `world push` for its
-    content and `world script pull` / `check` / `push` for code that runs
-    on it. Read `docs/games/spaces.md` first, nothing else.
-
 ## Required of every game
 
 The starter already does each of these and the check enforces them. Keep
 them true as you change it (the full table: `docs/games/contract.md`).
 
-| What                 | In one line                                                                                                   | Page                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| The lifecycle        | The host owns the clock: no `requestAnimationFrame` or timers for gameplay, count `update(seconds)`           | `docs/games/contract.md`            |
-| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`)                                  | `docs/games/contract.md`            |
+| What                 | In one line                                                                                                                                   | Page                                |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| The lifecycle        | The host owns the clock: no `requestAnimationFrame` or timers for gameplay, count `update(seconds)`                                           | `docs/games/contract.md`            |
+| One message contract | Talk to the page only through `connectPage()` (`@oncyber/game-runtime/page`)                                                                  | `docs/games/contract.md`            |
 | Declared input       | `game.json` → `runtime.input`. Use the SDK. Escape only unlocks the cursor. Enter focuses chat. Use `keys.unlockPointer()` for in-game tools. | `docs/games/keys-focus.md`          |
-| Devices              | `game.json` → `devices` lists only what passes: `desktop`, `phone`, `gamepad`                                 | `docs/games/devices.md`             |
-| Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                        | `docs/games/loading-and-pausing.md` |
-| Sound                | All sound through the SDK's one output; the page owns volume and mute                                         | `docs/games/sound.md`               |
-| Screen space         | Keep the HUD inside `--oncyber-safe-*`                                                                        | `docs/games/safe-area.md`           |
-| Chat and voice       | The host provides lobby chat (Global and direct messages) and voice. Leave Enter to the SDK.                  | `docs/games/voice-chat.md`          |
-| A party statement    | `game.json` → `party`: what 1 to 8 people are offered, and late, dropped and extra players                    | `docs/games/party.md`               |
-| A bot                | `scenario.json` and `bot.json` play it with nobody at the keyboard, reading `inspect()`                       | `docs/games/good-game.md`           |
-| Credits              | Every bundled file is in `game.json` → `credits`, yours or someone else's                                     | `docs/games/credits.md`             |
+| Devices              | `game.json` → `devices` lists only what passes: `desktop`, `phone`, `gamepad`                                                                 | `docs/games/devices.md`             |
+| Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                                                        | `docs/games/loading-and-pausing.md` |
+| Sound                | All sound through the SDK's one output; the page owns volume and mute                                                                         | `docs/games/sound.md`               |
+| Screen space         | Keep the HUD inside `--oncyber-safe-*`                                                                                                        | `docs/games/safe-area.md`           |
+| Chat and voice       | The host provides lobby chat (Global and direct messages) and voice. Leave Enter to the SDK.                                                  | `docs/games/voice-chat.md`          |
+| A party statement    | `game.json` → `party`: what 1 to 8 people are offered, and late, dropped and extra players                                                    | `docs/games/party.md`               |
+| A bot                | `scenario.json` and `bot.json` play it with nobody at the keyboard, reading `inspect()`                                                       | `docs/games/good-game.md`           |
+| Credits              | Every bundled file is in `game.json` → `credits`, yours or someone else's                                                                     | `docs/games/credits.md`             |
 
 ## Areas: open the page when you use one
 
 Each is opt-in. The starter already uses most of them: read its source
 before the page.
 
-| Area                    | What you get                                                                                  | Import                            | Page                                              |
-| ----------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------- |
-| Arriving and leaving    | Land standing in the world from the lobby's last view; leave through one matched exit         | `@oncyber/game-runtime/departure` | `docs/games/departure.md`                         |
-| Avatars and animations  | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                   | `@oncyber/avatar-kit`             | `docs/games/avatar-kit.md`                        |
-| Commerce (sandbox)      | Buy, gift, collect and read inventory. Test with `npx oncyber dev --commerce --players 4`. Oncyber confirms payments. | `@oncyber/game-runtime/commerce`  | `docs/games/social-sdk.md`, `docs/games/commerce.md` |
-| Postcards (park pilot)  | Offer a gallery print only when the host advertises support. The host may offer a simulation or a Sepolia testnet mint. Check the displayed mode before confirming. | `@oncyber/game-runtime/moments`   | `docs/games/moments.md`, `docs/games/moments-sepolia.md` |
-| First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls               | `@oncyber/game-runtime/page`      | `docs/games/keys-focus.md`                        |
-| Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
-| Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
-| Matchmaking             | Gather whoever is in the room for the game or one part of it, count down, start together      | `@oncyber/game-runtime/matchmaking` | `docs/games/matchmaking.md`                     |
-| Physics                 | Things that fall, roll and stack, the same in every browser; never an engine of your own      | `@oncyber/kit-physics`            | `docs/games/physics.md`                           |
-| Talking to a character  | Declare a cast in game.json, offer nearby characters and animate the acting cues       | `@oncyber/game-runtime/townsfolk` | `docs/games/voice-chat.md`                        |
-| Voice and chat          | They already work with no code; optionally place voices, mark voice areas (`setAreas`), join a group (`joinGroup`), show who talks | `@oncyber/game-runtime/voice`     | `docs/games/voice-chat.md`                        |
-| Chat lines over avatars | What a visitor writes stands over their avatar as in the lobby: report the name tags of whoever the page says is speaking (`connectSpeech`); the game never sees the text | `@oncyber/game-runtime/speech`    | `docs/games/voice-chat.md`                        |
-| Camera and microphone   | A visitor's face, camera or microphone, asked through the page (not yet for a published game) | `@oncyber/game-runtime/media`     | `docs/games/media.md`                             |
-| Live editing            | Keep state across a live swap                                                                 | `@oncyber/game-runtime/live`      | `docs/games/live.md`                              |
-| Results                 | One result per finished match; the page shows the card and passes it to the party             | `@oncyber/game-runtime/results`   | `docs/games/results.md`                           |
-| Saved data              | A few values kept per visitor                                                                 | `@oncyber/game-runtime/saved`     | `docs/games/saved-data.md`                        |
-| World design            | Six Luna Luna guides plus web performance, instancing, textures and procedural scenery         |                                   | `docs/games/world-design.md`                      |
-| The toon look           | Oncyber's toon shading, ink lines and bloom                                                   | `@oncyber/kit-look/three`         | `docs/games/look.md`                              |
-| An interface of its own | Title, HUD and menus drawn from the game's world, with motion helpers and typefaces           | `@oncyber/game-ui/juice`          | `docs/games/interface.md`, `docs/games/ui-kit.md` |
-| The world in code       | One function for each thing; `npx oncyber look` draws it from six sides with its numbers      |                                   | `docs/games/shapes.md`                            |
-| Your own model files    | `.glb` files in `public/models/`, made light at build, loaded through the host                | `@oncyber/kit-models`             | `docs/games/models.md`                            |
-| How heavy it is         | Bytes and time to a first frame, with budgets                                                 |                                   | `docs/games/scene-profile.md`                     |
-| A worked example        | A painterly flight through a valley, with the code of its parts                               |                                   | `docs/games/painterly-flight.md`                  |
+| Area                    | What you get                                                                                                                                                              | Import                              | Page                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------- |
+| Arriving and leaving    | Land standing in the world from the lobby's last view; leave through one matched exit                                                                                     | `@oncyber/game-runtime/departure`   | `docs/games/departure.md`                                |
+| Avatars and animations  | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                                                                                               | `@oncyber/avatar-kit`               | `docs/games/avatar-kit.md`                               |
+| Procedural avatars      | Style and pose an NPC from a reusable base model                                                                                                                          | `@oncyber/figure/actors`            | `docs/games/procedural-avatars.md`                       |
+| Animated crowds         | Batch NPCs with shared poses, per-character timing and levels of detail. Player name tags batch separately.                                                               | `@oncyber/figure/actors`            | `docs/games/animated-crowds.md`                          |
+| Commerce (sandbox)      | Buy, gift, collect and read inventory. Test with `npx oncyber dev --commerce --players 4`. Oncyber confirms payments.                                                     | `@oncyber/game-runtime/commerce`    | `docs/games/social-sdk.md`, `docs/games/commerce.md`     |
+| Postcards (park pilot)  | Offer a gallery print only when the host advertises support. The host may offer a simulation or a Sepolia testnet mint. Check the displayed mode before confirming.       | `@oncyber/game-runtime/moments`     | `docs/games/moments.md`, `docs/games/moments-sepolia.md` |
+| First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls                                                                                             | `@oncyber/game-runtime/page`        | `docs/games/keys-focus.md`                               |
+| Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                                                                                             | `@oncyber/kit-locomotion`           | `docs/games/locomotion.md`                               |
+| Parties and matches     | Who came together, a match between them, messages inside a party                                                                                                          | `@oncyber/game-runtime/partyLink`   | `docs/games/party.md`                                    |
+| Matchmaking             | Gather whoever is in the room for the game or one part of it, count down, start together                                                                                  | `@oncyber/game-runtime/matchmaking` | `docs/games/matchmaking.md`                              |
+| Physics                 | Things that fall, roll and stack, the same in every browser; never an engine of your own                                                                                  | `@oncyber/kit-physics`              | `docs/games/physics.md`                                  |
+| Talking to a character  | Declare a cast in game.json, offer nearby characters and animate the acting cues                                                                                          | `@oncyber/game-runtime/townsfolk`   | `docs/games/voice-chat.md`                               |
+| Voice and chat          | They already work with no code; optionally place voices, mark voice areas (`setAreas`), join a group (`joinGroup`), show who talks                                        | `@oncyber/game-runtime/voice`       | `docs/games/voice-chat.md`                               |
+| Chat lines over avatars | What a visitor writes stands over their avatar as in the lobby: report the name tags of whoever the page says is speaking (`connectSpeech`); the game never sees the text | `@oncyber/game-runtime/speech`      | `docs/games/voice-chat.md`                               |
+| Camera and microphone   | A visitor's face, camera or microphone, asked through the page (not yet for a published game)                                                                             | `@oncyber/game-runtime/media`       | `docs/games/media.md`                                    |
+| Live editing            | Keep state across a live swap                                                                                                                                             | `@oncyber/game-runtime/live`        | `docs/games/live.md`                                     |
+| Results                 | One result per finished match; the page shows the card and passes it to the party                                                                                         | `@oncyber/game-runtime/results`     | `docs/games/results.md`                                  |
+| Saved data              | A few values kept per visitor                                                                                                                                             | `@oncyber/game-runtime/saved`       | `docs/games/saved-data.md`                               |
+| World design            | Six Luna Luna guides plus web performance, instancing, textures and procedural scenery                                                                                    |                                     | `docs/games/world-design.md`                             |
+| Procedural 3D art       | Build a recognizable prop with code, vary it and instance repeated parts                                                                                                  |                                     | `docs/games/procedural-art.md`                           |
+| The toon look           | Oncyber's toon shading, ink lines and bloom                                                                                                                               | `@oncyber/kit-look/three`           | `docs/games/look.md`                                     |
+| An interface of its own | Title, HUD and menus drawn from the game's world, with motion helpers and typefaces                                                                                       | `@oncyber/game-ui/juice`            | `docs/games/interface.md`, `docs/games/ui-kit.md`        |
+| The world in code       | One function for each thing; `npx oncyber look` draws it from six sides with its numbers                                                                                  |                                     | `docs/games/shapes.md`                                   |
+| Your own model files    | `.glb` files in `public/models/`, made light at build, loaded through the host                                                                                            | `@oncyber/kit-models`               | `docs/games/models.md`                                   |
+| How heavy it is         | Bytes and time to a first frame, with budgets                                                                                                                             |                                     | `docs/games/scene-profile.md`                            |
+| A worked example        | A painterly flight through a valley, with the code of its parts                                                                                                           |                                     | `docs/games/painterly-flight.md`                         |
 
 Every message kind between a game and the page is one list:
 `games/runtime/messages.json`.

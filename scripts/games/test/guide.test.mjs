@@ -12,6 +12,7 @@ import {
     GUIDE_SOURCE,
     GUIDE_TARGET,
     guidePage,
+    pages as inAppPages,
     sameText,
 } from "../docs-sync.mjs";
 
@@ -98,6 +99,12 @@ function importsResolve(text, where, least = 0) {
                 ? kit("games/runtime", sub)
                 : pkg === "avatar-kit"
                 ? "games/kits/avatar"
+                : pkg === "figure" && sub === "base.vrm"
+                ? "frontend/public/models/figure_male.packed.vrm"
+                : pkg === "figure" && sub === "actors"
+                ? "frontend/features/procedural-avatar/figure/actors.ts"
+                : pkg === "figure" && !sub
+                ? "frontend/features/procedural-avatar/figure/index.ts"
                 : pkg === "kit-locomotion"
                 ? "games/kits/locomotion/src/index.ts"
                 : pkg === "kit-physics"
@@ -182,6 +189,22 @@ test("the site serves the guide as written", () => {
         sameText(read(GUIDE_TARGET), guidePage(guide)),
         "run node scripts/games/docs-sync.mjs"
     );
+});
+
+test("the SDK and website keep the same onboarding and art guides", () => {
+    assert.ok(guide.includes("## Start with the folder"));
+    assert.ok(
+        guide.indexOf("## Pick your path") <
+            guide.indexOf("npx oncyber@latest new")
+    );
+    assert.match(guide, /Existing Oncyber project/);
+    assert.match(guide, /multiplayer with friends/);
+    assert.match(guide, /phone|gamepad/);
+    for (const { target, page } of inAppPages())
+        assert.ok(
+            sameText(read(target), page),
+            `regenerate ${target} with docs-sync`
+        );
 });
 
 test("the web performance guide is discoverable and matches the SDK", () => {

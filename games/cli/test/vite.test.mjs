@@ -196,3 +196,52 @@ test("every SDK import the guide and the docs show resolves", () => {
         assert.ok(file && existsSync(file), `${name} -> ${file}`);
     }
 });
+
+test("the art examples build together and ship only the credited base model", async (t) => {
+    const { build } = await import("vite");
+    const root = mkdtempSync(join(tmpdir(), "oncyber-art-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const examples = (topic) => {
+        const page = readFileSync(
+            join(repo, "docs/games", topic + ".md"),
+            "utf8"
+        );
+        return [...page.matchAll(/\x60{3}js\n([\s\S]*?)\x60{3}/g)].map(
+            ([, js]) => js
+        );
+    };
+    const [guide, greeter] = examples("procedural-avatars");
+    const [fans] = examples("animated-crowds");
+    const [lamps] = examples("procedural-art");
+    const input = [];
+    for (const [name, js] of Object.entries({ guide, greeter, fans, lamps })) {
+        const file = join(root, name + ".js");
+        writeFileSync(file, js);
+        input.push(file);
+    }
+    const { output } = await build(
+        oncyberGame({
+            root,
+            configFile: false,
+            logLevel: "silent",
+            build: {
+                write: false,
+                minify: false,
+                sourcemap: false,
+                rollupOptions: {
+                    input,
+                    preserveEntrySignatures: "strict",
+                    // The starter supplies these. This test runs with only the CLI installed.
+                    external: [/^three($|\/)/, /^@pixiv\//],
+                },
+            },
+        })
+    );
+    const assets = output.filter((part) => part.type === "asset");
+    assert.equal(assets.length, 1);
+    assert.match(
+        assets[0].fileName,
+        /^assets\/figure_male\.packed-[\w-]+\.vrm$/
+    );
+    assert.ok(!output.some((part) => /makeWorker/.test(part.fileName)));
+});

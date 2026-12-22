@@ -169,6 +169,31 @@ describe("llmsFullText", () => {
 });
 
 describe("in-app docs", () => {
+    it("routes agents to the right project before giving build commands", () => {
+        const text = llmsText(ORIGIN);
+        expect(text).toContain("If several projects fit");
+        expect(text).toContain("For a new game");
+        expect(text).toContain("For an existing game");
+        expect(text).toContain("Keep an Oncyber project in place");
+        expect(text.indexOf("up to three questions")).toBeLessThan(
+            text.indexOf("npx oncyber@latest new")
+        );
+        expect(text).toContain("unlisted draft");
+    });
+
+    it.each(["procedural-art", "procedural-avatars", "animated-crowds"])(
+        "includes %s in the site index, game guide and complete docs",
+        (topic) => {
+            expect(llmsText(ORIGIN)).toContain(`${ORIGIN}/docs/${topic}.md`);
+            expect(
+                allDocs().find((doc) => doc.slug === "build-a-game")?.body
+            ).toContain(`docs/games/${topic}.md`);
+            expect(llmsFullText(ORIGIN)).toContain(
+                `Source: ${ORIGIN}/docs/${topic}`
+            );
+        }
+    );
+
     it("lists the game rules for coding agents in /llms.txt", () => {
         const text = llmsText("https://example.test");
         expect(text).toContain(

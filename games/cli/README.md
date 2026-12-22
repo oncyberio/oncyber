@@ -174,6 +174,11 @@ A new game's `package.json` names this package by version
 (`"oncyber": "^<version>"`); made from a checkout, it names the checkout
 (`"file:..."`) instead.
 
+For procedural characters use `@oncyber/figure/actors` with
+`@oncyber/figure/base.vrm?url`. Only games importing the model ship it.
+`npx oncyber docs procedural-avatars` includes the CC0 credit.
+See `animated-crowds` for instanced poses and `procedural-art` for scenery.
+
 ## What works outside the repository, and what does not
 
 Works: creating, running, building and checking a game; signing in;
