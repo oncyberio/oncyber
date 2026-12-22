@@ -112,6 +112,36 @@ export const Sheet = styled.dialog`
         line-height: 1.3;
         max-width: 280px;
     }
+    .hero .balance {
+        font-size: clamp(32px, 10vw, 42px);
+        font-weight: ${base.font.weight.medium};
+        overflow-wrap: anywhere;
+        letter-spacing: -0.04em;
+    }
+    .balance span {
+        font-size: 0.52em;
+        font-weight: ${base.font.weight.regular};
+        letter-spacing: -0.02em;
+        color: var(--oc-secondary);
+    }
+    .hero .network {
+        justify-content: center;
+        min-height: 44px;
+        color: var(--oc-secondary);
+    }
+    .hero .network:hover:enabled {
+        color: var(--oc-ink);
+    }
+    .settled {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        margin-bottom: var(--pad);
+        border-radius: 50%;
+        color: var(--oc-panel);
+        background: var(--oc-ink);
+    }
     .hero img {
         width: clamp(84px, 15dvh, 136px);
         height: auto;
@@ -161,10 +191,12 @@ export const Sheet = styled.dialog`
     .group > * + * {
         border-top: 1px solid var(--oc-line);
     }
+    .group > details:not(:first-child) summary.line,
     .group > button.line:not(:first-child) {
         border-top-left-radius: 0;
         border-top-right-radius: 0;
     }
+    .group > details:not(:last-child) summary.line,
     .group > button.line:not(:last-child) {
         border-bottom-left-radius: 0;
         border-bottom-right-radius: 0;
@@ -288,10 +320,26 @@ export const Sheet = styled.dialog`
         border-radius: var(--oc-radius-control);
         background: var(--oc-surface);
     }
-    .destination code {
+    .destination p {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .destination code,
+    .expanded code {
+        max-width: 22ch;
         font-size: ${base.font.size.md}px;
         word-break: break-all;
+        line-height: 1.5;
     }
+    .deposit-status,
+    #amount-hint {
+        text-align: center;
+    }
+    #amount-hint {
+        min-height: 3em;
+    }
+
     .breakdown p {
         display: flex;
         gap: 8px;
@@ -303,7 +351,8 @@ export const Sheet = styled.dialog`
     }
     .entry {
         display: flex;
-        align-items: center;
+        justify-content: center;
+        align-items: baseline;
         gap: 8px;
         border-bottom: 1px solid var(--oc-line-strong);
         padding: 4px 0;
@@ -320,11 +369,15 @@ export const Sheet = styled.dialog`
         text-align: center;
     }
     .entry input {
-        width: 100%;
+        font-size: clamp(32px, 10vw, 42px);
+        text-align: center;
         min-width: 0;
         border: 0;
         background: transparent;
         padding: 8px 0;
+    }
+    .entry > span {
+        font-size: 20px;
     }
     .entry input:focus-visible {
         outline: none;
@@ -332,7 +385,29 @@ export const Sheet = styled.dialog`
     .entry:focus-within {
         border-color: var(--oc-ink);
     }
+    .shortcuts {
+        display: flex;
+        justify-content: center;
+        gap: 8px;
+    }
+    .shortcuts .link {
+        justify-content: center;
+        flex: 1;
+        min-height: 44px;
+        border-radius: ${action.radius.pill}px;
+        background: var(--oc-surface);
+        border: 1px solid transparent;
+        font-size: ${base.font.size.body}px;
+        font-weight: ${base.font.weight.medium};
+    }
+    .shortcuts .link[aria-pressed="true"],
+    .shortcuts .link:hover:enabled {
+        background: var(--oc-hover);
+        color: var(--oc-ink);
+        border-color: var(--oc-line-strong);
+    }
     .confirm-address {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 10px;
@@ -341,11 +416,30 @@ export const Sheet = styled.dialog`
         cursor: pointer;
     }
     .confirm-address input {
-        accent-color: var(--oc-ink);
+        appearance: none;
         flex: none;
-        width: 18px;
-        height: 18px;
+        width: 20px;
+        height: 20px;
         margin: 0;
+        border-radius: 6px;
+        border: 1px solid var(--oc-muted);
+        cursor: pointer;
+        background: var(--oc-surface);
+    }
+    .confirm-address svg {
+        position: absolute;
+        left: 3px;
+        color: var(--oc-panel);
+        stroke-width: 2.5;
+        pointer-events: none;
+        opacity: 0;
+    }
+    .confirm-address input:checked {
+        background: var(--oc-ink);
+        border-color: var(--oc-ink);
+    }
+    .confirm-address input:checked + svg {
+        opacity: 1;
     }
     .links .link {
         color: var(--oc-secondary);
@@ -353,22 +447,19 @@ export const Sheet = styled.dialog`
     .links .link:hover:enabled {
         color: var(--oc-ink);
     }
-    .max,
     .links .link {
         min-height: 44px;
         padding: 0 4px;
         font-size: ${base.font.size.md}px;
     }
-    .max {
-        color: var(--oc-ink);
-        font-weight: ${base.font.weight.medium};
-    }
     .refresh {
         padding: 8px;
     }
     .back {
-        justify-self: start;
-        min-height: 36px;
+        align-self: flex-start;
+        min-height: 44px;
+        flex-shrink: 0;
+        margin-bottom: 8px;
     }
     .link:hover:enabled {
         color: var(--oc-secondary);
@@ -381,18 +472,27 @@ export const Sheet = styled.dialog`
             max(env(safe-area-inset-bottom), clamp(12px, 36svh - 212px, 104px));
         text-align: center;
     }
-    footer > ${ActionButton} {
+    .actions {
+        display: grid;
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        gap: 10px;
+    }
+    .actions > ${ActionButton} {
         width: 100%;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        padding-inline: 8px;
         min-height: 52px;
         font-size: 16px;
         letter-spacing: -0.01em;
         white-space: normal;
         touch-action: manipulation;
     }
-    footer > ${ActionButton}:disabled:not([data-pending]) {
+    .actions > ${ActionButton}:disabled:not([data-pending]) {
         opacity: ${action.state.disabledOpacity};
     }
-    footer > ${ActionButton}:disabled {
+    .actions > ${ActionButton}:disabled {
         cursor: default;
         opacity: 1;
     }
@@ -452,10 +552,40 @@ export const Sheet = styled.dialog`
     @media (max-width: 350px), (max-height: 560px) {
         --gap: 16px;
         --pad: 12px;
+        .hero .balance {
+            font-size: clamp(32px, 10vw, 42px);
+            font-weight: ${base.font.weight.medium};
+            overflow-wrap: anywhere;
+            letter-spacing: -0.04em;
+        }
+        .balance span {
+            font-size: 0.52em;
+            font-weight: ${base.font.weight.regular};
+            letter-spacing: -0.02em;
+            color: var(--oc-secondary);
+        }
+        .hero .network {
+            justify-content: center;
+            min-height: 44px;
+            color: var(--oc-secondary);
+        }
+        .hero .network:hover:enabled {
+            color: var(--oc-ink);
+        }
+        .settled {
+            display: grid;
+            place-items: center;
+            width: 48px;
+            height: 48px;
+            margin-bottom: var(--pad);
+            border-radius: 50%;
+            color: var(--oc-panel);
+            background: var(--oc-ink);
+        }
         .hero img {
             display: none;
         }
-        footer > ${ActionButton} {
+        .actions > ${ActionButton} {
             font-size: ${base.font.size.body}px;
         }
     }
@@ -508,6 +638,13 @@ export const Sheet = styled.dialog`
         }
     }
     @media (forced-colors: active) {
+        .confirm-address input {
+            appearance: auto;
+        }
+        .confirm-address svg {
+            display: none;
+        }
+
         .auto input {
             appearance: auto;
         }

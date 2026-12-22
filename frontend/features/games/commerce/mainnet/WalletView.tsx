@@ -1,6 +1,6 @@
 import Icon from "@features/landing-carousel/components/Icon";
 import { canSweep, parseAmount } from "./personal";
-import { amount } from "./terms";
+import { amount, decimalAmount } from "./terms";
 import { MAX_FEE, SWEEP_CAP } from "./sweep";
 import type { MainnetVisit, State } from "./visit";
 
@@ -13,6 +13,7 @@ type Input = {
     value: string;
     change: (value: string) => void;
     fund: () => void;
+    deadlinePassed: boolean;
 };
 
 // Wallet navigation is entirely host-owned. No addresses, markup or
@@ -24,6 +25,7 @@ export function walletView({
     value,
     change,
     fund,
+    deadlinePassed,
 }: Input) {
     const { balance, owner, embedded, grant } = view;
     const { wallet, stage, record, quote, keep, sweep } = view.personal || {};
@@ -48,14 +50,16 @@ export function walletView({
     const network = embedded ? "Game wallet · Tempo mainnet" : "Tempo mainnet";
     const recipient = (to: string) => (
         <div className="destination">
-            <p>Personal wallet on Tempo</p>
-            <code>{to}</code>
+            <p>
+                <Icon name="wallet" size={16} /> Personal wallet on Tempo
+            </p>
+            <code dir="ltr">{to}</code>
         </div>
     );
     if (!owner)
         return main(
             "Your wallet",
-            "Hold OUSD on Tempo to play across Oncyber.",
+            "Connect to see your balance, add funds or cash out.",
             view.embeddedAvailable ? (
                 <div className="group">
                     {row("Use a game wallet", visit.chooseEmbedded, "Privy")}
@@ -67,16 +71,13 @@ export function walletView({
     if (stage === "link")
         return main(
             "Link personal wallet",
-            "Connect the wallet that will receive your OUSD on Tempo.",
+            "Choose where to receive OUSD on Tempo.",
             <div className="destination">
                 <p>
-                    Sign a message to prove you control the receiving address.
-                    This gives Oncyber no permission to spend from it.
+                    Sign a message in your browser wallet. This verifies your
+                    address without giving Oncyber permission to spend.
                 </p>
-                <p>
-                    Use a browser wallet you control. The link stays on this
-                    device for 30 days.
-                </p>
+                <p>This device remembers your wallet for 30 days.</p>
             </div>,
             "Link personal wallet",
             transfer.link
@@ -85,7 +86,7 @@ export function walletView({
         const { status, payment, quote: q } = record;
         const complete = status === "verified";
         const check = status === "pending";
-        const acknowledge = !complete && Date.now() - record.started >= 120000;
+        const acknowledge = !complete && deadlinePassed;
         return main(
             complete ? "Sent to your wallet" : "Check transfer",
             amount(q.units) + " · Tempo mainnet",
@@ -133,13 +134,13 @@ export function walletView({
                 )}
             </>,
             check ? "Check transfer" : "Back to wallet",
-            check ? transfer.check : transfer.back
+            check ? transfer.check : visit.back
         );
     }
     if (stage === "review" && quote) {
         return main(
-            "Review cash-out",
-            network,
+            deadlinePassed ? "Update review" : "Review cash-out",
+            deadlinePassed ? "Your fee estimate expired." : network,
             <>
                 <div className="transfer-amount">{amount(quote.units)}</div>
                 {recipient(quote.to)}
@@ -152,14 +153,17 @@ export function walletView({
                     </p>
                 </div>
                 <p>
-                    Transfers are final.{" "}
-                    {embedded
-                        ? "Only OUSD on Tempo."
-                        : "Check the final fee in Tempo."}
+                    {deadlinePassed
+                        ? "Refresh to check the amount and fee again. Nothing has been sent."
+                        : embedded
+                        ? "Transfers are final. Only OUSD on Tempo."
+                        : "Transfers are final. Confirm the details in Tempo."}
                 </p>
             </>,
-            "Send " + amount(quote.units),
-            transfer.send
+            deadlinePassed ? "Refresh estimate" : "Send " + amount(quote.units),
+            deadlinePassed
+                ? () => transfer.review(value === "max" ? "max" : quote.units)
+                : transfer.send
         );
     }
     if (stage === "consent" && wallet && keep) {
@@ -193,56 +197,103 @@ export function walletView({
     if ((stage === "amount" || stage === "keep") && wallet) {
         const automatic = stage === "keep";
         const quantity = value === "max" ? "max" : parseAmount(value);
+        const shortfall =
+            !automatic &&
+            balance !== undefined &&
+            (quantity === "max" ? balance === 0n : quantity >= balance);
+        const next = () => {
+            if (quantity && !shortfall && !locked)
+                void transfer.review(quantity);
+        };
+        const shown = value === "max" ? "Max" : value;
         return main(
             automatic ? "Keep in wallet" : "Cash out",
             balance != null ? amount(balance) + " available" : network,
             <>
                 <div className="entry">
                     <input
-                        value={value === "max" ? "Max" : value}
+                        value={shown}
                         inputMode="decimal"
+                        enterKeyHint="next"
                         autoComplete="off"
                         aria-label={
                             automatic ? "Amount to keep" : "Amount to cash out"
                         }
+                        aria-describedby="amount-hint"
+                        aria-invalid={shortfall || undefined}
                         placeholder="0.00"
                         disabled={locked}
                         maxLength={19}
+                        style={{
+                            width:
+                                Math.max(3, (shown || "0.00").length - 0.5) +
+                                "ch",
+                        }}
                         onFocus={(e) => e.currentTarget.select()}
+                        onKeyDown={(e) => {
+                            if (
+                                e.key === "Enter" &&
+                                !e.nativeEvent.isComposing
+                            ) {
+                                e.preventDefault();
+                                if (!e.repeat) next();
+                            }
+                        }}
                         onChange={(e) => {
-                            const v = e.target.value.replace(",", ".");
+                            const v = e.target.value
+                                .replace(",", ".")
+                                .replace(/^\./, "0.")
+                                .replace(/^0+(?=\d)/, "");
                             if (/^\d{0,12}(\.\d{0,6})?$/.test(v)) change(v);
                         }}
                     />
                     <span>OUSD</span>
-                    {!automatic && (
-                        <button
-                            className="link max"
-                            disabled={locked}
-                            onClick={() => change("max")}
-                        >
-                            Max
-                        </button>
-                    )}
                 </div>
-                {recipient(wallet.address)}
-                {automatic ? (
-                    <p>
-                        Choose the balance to keep. Transfers run only during
-                        this visit. You’ll review the limit before turning it
-                        on.
-                    </p>
-                ) : (
-                    <p>
-                        {quantity === "max"
-                            ? "We’ll reserve enough for the estimated fee."
-                            : "Only OUSD on Tempo can be sent here."}
-                    </p>
+                {!automatic && (
+                    <div className="shortcuts">
+                        {[25, 50, 100].map((percent) => {
+                            const part =
+                                percent === 100
+                                    ? "max"
+                                    : balance &&
+                                      (balance * BigInt(percent)) / 100n;
+                            const text =
+                                part === "max"
+                                    ? part
+                                    : part
+                                    ? decimalAmount(part)
+                                    : "";
+                            return (
+                                <button
+                                    key={percent}
+                                    type="button"
+                                    className="link"
+                                    disabled={locked || !text || balance === 0n}
+                                    aria-pressed={value === text}
+                                    onClick={() => text && change(text)}
+                                >
+                                    {percent === 100 ? "Max" : percent + "%"}
+                                </button>
+                            );
+                        })}
+                    </div>
                 )}
+                {recipient(wallet.address)}
+                <p id="amount-hint" aria-live="polite">
+                    {automatic
+                        ? "Keep this much in Tempo. You’ll review the transfer limit next."
+                        : shortfall
+                        ? balance === 0n
+                            ? "Add OUSD to your wallet before cashing out."
+                            : "Choose Max to leave room for the fee."
+                        : quantity === "max"
+                        ? "We’ll reserve enough for the estimated fee."
+                        : "You’ll review the amount and fee before sending."}
+                </p>
             </>,
             "Review " + (automatic ? "auto cash-out" : "transfer"),
-            () => quantity && transfer.review(quantity),
-            !quantity
+            next,
+            !quantity || !!shortfall
         );
     }
     return main(
@@ -250,35 +301,52 @@ export function walletView({
         network,
         <>
             <div className="group">
-                <div className="line">
-                    <span>Spending wallet</span>
-                    <button
-                        type="button"
-                        aria-label="Refresh balance"
-                        className="link refresh"
-                        disabled={locked}
-                        onClick={visit.refresh}
-                    >
-                        <bdi>{short(owner)}</bdi>
-                        <Icon name="refresh" size={16} />
-                    </button>
-                </div>
-                {row(
-                    "Cash out",
-                    () => {
-                        change("");
-                        transfer.start();
-                    },
-                    wallet ? short(wallet.address) : "Personal wallet"
+                <details>
+                    <summary className="line">
+                        <span>Spending wallet</span>
+                        <span className="suffix">
+                            <bdi>{short(owner)}</bdi>
+                            <Icon name="chevron" size={16} />
+                        </span>
+                    </summary>
+                    <div className="expanded">
+                        <code dir="ltr">{owner}</code>
+                        {!grant && !sweep && (
+                            <button
+                                className="link"
+                                type="button"
+                                disabled={locked}
+                                onClick={visit.disconnect}
+                            >
+                                Disconnect
+                            </button>
+                        )}
+                    </div>
+                </details>
+                {wallet && (
+                    <details>
+                        <summary className="line">
+                            <span>Personal wallet</span>
+                            <span className="suffix">
+                                <bdi>{short(wallet.address)}</bdi>
+                                <Icon name="chevron" size={16} />
+                            </span>
+                        </summary>
+                        <div className="expanded">
+                            <code dir="ltr">{wallet.address}</code>
+                            {!sweep && (
+                                <button
+                                    className="link"
+                                    type="button"
+                                    disabled={locked}
+                                    onClick={transfer.unlink}
+                                >
+                                    Unlink personal wallet
+                                </button>
+                            )}
+                        </div>
+                    </details>
                 )}
-                {record &&
-                    row(
-                        record.status === "verified"
-                            ? "Last transfer"
-                            : "Check transfer",
-                        transfer.activity,
-                        amount(record.quote.units)
-                    )}
                 {wallet &&
                     !sweep &&
                     view.automaticAvailable &&
@@ -291,6 +359,14 @@ export function walletView({
                             transfer.keep();
                         },
                         "Off"
+                    )}
+                {record &&
+                    row(
+                        record.status === "verified"
+                            ? "Last transfer"
+                            : "Check transfer",
+                        transfer.activity,
+                        amount(record.quote.units)
                     )}
             </div>
             {sweep && (
@@ -311,28 +387,6 @@ export function walletView({
                     >
                         Stop auto cash-out
                     </button>
-                </div>
-            )}
-            {!sweep && (
-                <div className="links">
-                    {wallet && (
-                        <button
-                            className="link"
-                            disabled={locked}
-                            onClick={transfer.unlink}
-                        >
-                            Unlink personal wallet
-                        </button>
-                    )}
-                    {!grant && (
-                        <button
-                            className="link"
-                            disabled={locked}
-                            onClick={visit.disconnect}
-                        >
-                            Disconnect
-                        </button>
-                    )}
                 </div>
             )}
         </>,

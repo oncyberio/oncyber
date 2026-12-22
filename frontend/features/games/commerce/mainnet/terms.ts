@@ -22,15 +22,22 @@ export const hash = (s: unknown): s is `0x${string}` =>
     typeof s === "string" &&
     /^0x[0-9a-f]{64}$/i.test(s) &&
     !/^0x0{64}$/i.test(s);
-export function amount(units: bigint) {
+export function decimalAmount(units: bigint, grouped = false) {
     // Never round a reviewed token amount through floating point.
-    const whole = (units / 1_000_000n).toLocaleString("en-US");
+    const whole = units / 1_000_000n;
     const fraction = (units % 1_000_000n)
         .toString()
         .padStart(6, "0")
         .replace(/0+$/, "")
         .padEnd(2, "0");
-    return whole + "." + fraction + " OUSD";
+    return (
+        (grouped ? whole.toLocaleString("en-US") : whole.toString()) +
+        "." +
+        fraction
+    );
+}
+export function amount(units: bigint) {
+    return decimalAmount(units, true) + " OUSD";
 }
 type Permission = {
     chainId?: number;
@@ -116,7 +123,10 @@ export interface TempoProvider {
     cashout?: CashoutProvider;
     sweep?: SweepProvider;
     connect(signal: AbortSignal): Promise<string>;
-    fund(owner: string, signal: AbortSignal): Promise<void>;
+    fund(
+        owner: string,
+        signal: AbortSignal
+    ): Promise<"received" | "closed" | "continued" | void>;
     balance(owner: string): Promise<bigint>;
     authorize(signal: AbortSignal): Promise<Grant>;
     revoke(signal: AbortSignal): Promise<void>;

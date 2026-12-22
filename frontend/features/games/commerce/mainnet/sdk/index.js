@@ -167,7 +167,7 @@ export function openTempo() {
             guard(signal);
             if (!address(owner) || same(owner, RECIPIENT))
                 throw Error("account");
-            await direct.funding.open({
+            const response = await direct.funding.open({
                 mode: "popup",
                 address: owner,
                 chainId: CHAIN,
@@ -175,6 +175,7 @@ export function openTempo() {
                 token: OUSD,
                 signal,
             });
+            return response?.status;
         },
         async balance(owner) {
             guard();

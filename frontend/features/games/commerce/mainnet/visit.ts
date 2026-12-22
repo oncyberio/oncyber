@@ -32,6 +32,7 @@ export interface State {
     notice?: string;
     ready?: boolean;
     funding?: boolean;
+    deposit?: "received" | "closed";
     embedded?: boolean;
     embeddedAvailable?: boolean;
     connectingEmbedded?: boolean;
@@ -147,10 +148,20 @@ export function mainnetVisit(
             checking: false,
             connectingEmbedded: false,
             funding: false,
+            deposit: undefined,
             busy: undefined,
             message: undefined,
         });
         prior?.finish(bought ? { ok: true } : { ok: false, reason });
+    }
+    // Timed provider operations can span the game's original 3 minute
+    // response window. Renew only for real interactions, never for polling.
+    function armIdle() {
+        clearTimeout(idle);
+        if (order && !controller) {
+            order.keepOpen?.();
+            idle = setTimeout(close, 120000);
+        }
     }
     function close() {
         if (charging || personal.busy()) return;
@@ -164,6 +175,8 @@ export function mainnetVisit(
     ) {
         if (disposed || controller || !active()) return;
         reading?.abort();
+        clearTimeout(idle);
+        order?.keepOpen?.();
         const local = new AbortController();
         controller = local;
         const { signal } = local;
@@ -199,7 +212,10 @@ export function mainnetVisit(
                     "Enter an amount greater than zero, with up to six decimals.",
                 fee: "The network fee is too high. Please try again later.",
                 scope: "The spending permission didn’t match your review.",
+                inactive:
+                    "Return to Oncyber to review your limit again. No drink was purchased.",
                 declined: "Transfer cancelled.",
+                popup: "Allow wallet pop-ups and review the transfer again. Nothing was sent.",
                 removal:
                     "Auto cash-out stopped here. Revoke the key in Tempo or let it expire within 15 minutes.",
                 unconfirmed: "Check your wallet activity before sending again.",
@@ -245,6 +261,7 @@ export function mainnetVisit(
                 controller = undefined;
                 charging = false;
                 show({ busy: undefined });
+                armIdle();
             }
         }
     }
@@ -380,12 +397,15 @@ export function mainnetVisit(
                 if (paymentMode === "authorize") {
                     const signed = await provider.authorize(signal);
                     if (signal.aborted) return;
+                    if (!active()) {
+                        api.forget();
+                        throw Error("inactive");
+                    }
                     if (
                         signed.remaining !== CAP ||
                         !address(signed.address) ||
                         same(signed.address, RECIPIENT) ||
                         signed.expires <= now() + 3 ||
-                        !active() ||
                         intent !== order ||
                         (state.owner && !same(signed.address, state.owner))
                     ) {
@@ -452,7 +472,41 @@ export function mainnetVisit(
             if (!order) await personal.restore(owner, signal);
         }
     }
+    function peekBalance() {
+        const owner = state.owner;
+        if (
+            !api ||
+            !owner ||
+            !state.open ||
+            !state.funding ||
+            !active() ||
+            disposed ||
+            controller ||
+            (reading && !reading.signal.aborted)
+        )
+            return;
+        const read = (reading = new AbortController());
+        const timeout = setTimeout(() => read.abort(), 10000);
+        void api
+            .balance(owner)
+            .then((balance) => {
+                if (
+                    !read.signal.aborted &&
+                    state.funding &&
+                    same(state.owner, owner)
+                )
+                    show({ balance });
+            })
+            .catch(() => {
+                // Preserve the last known value. The manual refresh reports errors.
+            })
+            .finally(() => {
+                clearTimeout(timeout);
+                if (reading === read) reading = undefined;
+            });
+    }
     function disconnect() {
+        reading?.abort();
         personal.reset();
         embedded?.dispose();
         embedded = undefined;
@@ -512,10 +566,17 @@ export function mainnetVisit(
     }
     return {
         personal,
+        peekBalance,
         back() {
             if (state.open && !controller) {
-                personal.back();
-                show({ message: undefined });
+                reading?.abort();
+                personal.back(true);
+                show({
+                    message: undefined,
+                    funding: false,
+                    deposit: undefined,
+                });
+                armIdle();
             }
         },
         chooseEmbedded,
@@ -599,7 +660,7 @@ export function mainnetVisit(
                     throw Error("account");
                 show({
                     owner,
-                    balance: undefined,
+                    deposit: undefined,
                     funding,
                     busy: "Checking balance…",
                 });
@@ -609,10 +670,18 @@ export function mainnetVisit(
             api &&
             state.open &&
             state.funding &&
+            !embedded &&
+            state.deposit !== "received" &&
             run("Continue in Tempo…", 90000, async (signal) => {
-                await api.fund(state.owner, signal);
+                const result = await api.fund(state.owner, signal);
                 if (signal.aborted) return;
-                show({ busy: "Checking balance…" });
+                show({
+                    busy: "Checking balance…",
+                    deposit:
+                        result === "received" || result === "closed"
+                            ? result
+                            : undefined,
+                });
                 await refresh(signal);
             }),
         refresh: () =>

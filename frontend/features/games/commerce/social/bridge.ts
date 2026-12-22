@@ -78,6 +78,7 @@ export type Result = {
 export type Offer = Suggestion & {
     request: string;
     finish(result: Result): void;
+    keepOpen?(): void;
 };
 const social = PREFIX + "social-request";
 const uuid =
@@ -203,8 +204,11 @@ export function connectFrame(
             if (data?.request === request && data.cancel === true)
                 cancel(request);
         };
-        port.postMessage({ type, request, pending: true });
-        open({ ...offer, request, finish });
+        const keepOpen = () => {
+            if (!settled) port.postMessage({ type, request, pending: true });
+        };
+        keepOpen();
+        open({ ...offer, request, finish, ...(native && { keepOpen }) });
     };
     frame.addEventListener("load", loaded);
     window.addEventListener("message", receive);

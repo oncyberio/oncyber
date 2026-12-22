@@ -245,3 +245,119 @@ test("a Privy signing prompt can take focus and returns it to the host modal", (
         dialog.show = prior;
     }
 });
+
+const spending = "0x" + "12".repeat(20);
+const receiving = "0x" + "34".repeat(20);
+
+test("funding success replaces Deposit with Back to checkout and requires a separate purchase click", () => {
+    const initial = { funding: true, owner: spending, balance: 0n };
+    const { visit, render } = checkout(initial);
+    const deposit = button("Deposit OUSD");
+    render({ ...initial, deposit: "received" });
+    expect(button("Deposit OUSD")).toBeUndefined();
+    expect(button("Check balance")).toBe(deposit);
+    render({ ...initial, deposit: "received", balance: 300000n });
+    expect(host.textContent).toContain("+0.30 OUSD received");
+    expect(button("Back to checkout")).toBe(deposit);
+    act(() => deposit.click());
+    expect(button(pay)).toBe(deposit);
+    act(() => {
+        deposit.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, detail: 2 })
+        );
+    });
+    expect(visit.confirm).not.toHaveBeenCalled();
+    expect(visit.fund).not.toHaveBeenCalled();
+});
+
+test("embedded funding shows the on-chain address and does not initiate a Tempo popup", () => {
+    const { visit } = checkout({
+        owner: spending,
+        embedded: true,
+        funding: true,
+    });
+    expect(host.querySelector("details").open).toBe(true);
+    expect(host.textContent).toContain(spending);
+    expect(button("Deposit OUSD")).toBeUndefined();
+    expect(button("Copy address")).toBeDefined();
+    expect(visit.fund).not.toHaveBeenCalled();
+});
+
+test("shortcuts select a rounded-down base-unit amount and only request review", () => {
+    const { visit, render } = checkout();
+    visit.personal.review = jest.fn();
+    const wallet = {
+        address: receiving,
+        owner: spending,
+        issued: 1,
+        expires: 2,
+        nonce: "",
+        signature: "",
+    };
+    render({
+        buying: false,
+        owner: spending,
+        balance: 12345679n,
+        personal: { stage: "amount", wallet },
+    });
+    act(() => button("25%").click());
+    expect(host.querySelector("input").value).toBe("3.086419");
+    act(() => button("50%").click());
+    expect(host.querySelector("input").value).toBe("6.172839");
+    expect(visit.personal.review).not.toHaveBeenCalled();
+    act(() => button("Review transfer").click());
+    expect(visit.personal.review).toHaveBeenCalledWith(6172839n);
+    expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("an expired review becomes a fresh estimate, even with the confirmation already checked", () => {
+    jest.useFakeTimers();
+    try {
+        const { visit, render } = checkout();
+        const quote = {
+            owner: spending,
+            to: receiving,
+            units: 1000000n,
+            fee: 500n,
+            memo: "0x" + "55".repeat(32),
+            expires: Math.floor(Date.now() / 1000) + 60,
+        };
+        visit.personal.review = jest.fn();
+        visit.personal.send = jest.fn();
+        render({
+            owner: spending,
+            buying: false,
+            personal: { stage: "review", quote, caution: true },
+        });
+        act(() => checkbox().click());
+        expect(button("Send 1.00 OUSD").disabled).toBe(false);
+        act(() => {
+            jest.advanceTimersByTime(60100);
+        });
+        expect(button("Send 1.00 OUSD")).toBeUndefined();
+        expect(checkbox()).toBeNull();
+        act(() => button("Refresh estimate").click());
+        expect(visit.personal.review).toHaveBeenCalledWith(1000000n);
+        expect(visit.personal.send).not.toHaveBeenCalled();
+        render({
+            owner: spending,
+            buying: false,
+            personal: {
+                stage: "activity",
+                record: {
+                    quote,
+                    status: "sending",
+                    started: Date.now(),
+                    auto: false,
+                },
+            },
+        });
+        expect(button("I checked activity · Dismiss")).toBeUndefined();
+        act(() => {
+            jest.advanceTimersByTime(120100);
+        });
+        expect(button("I checked activity · Dismiss")).toBeDefined();
+    } finally {
+        jest.useRealTimers();
+    }
+});

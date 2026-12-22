@@ -5,23 +5,56 @@ import { ActionButton } from "../../interface/gameControls";
 import { registerCounter } from "../accountWallet";
 import { connectFrame, foreground } from "../social/bridge";
 import { walletView } from "./WalletView";
+import { useFundingBalance } from "./useFundingBalance";
 import { screeningEnabled } from "./screen";
 import { CheckoutBrand } from "./CheckoutBrand";
 import { Sheet, Toast, paidHold } from "./checkoutStyle";
-import { amount, catalog, RECIPIENT, ORIGIN, PRICE } from "./terms";
+import {
+    amount,
+    decimalAmount,
+    catalog,
+    RECIPIENT,
+    ORIGIN,
+    PRICE,
+} from "./terms";
 import { mainnetVisit, type State, type MainnetVisit } from "./visit";
+
+// Refresh expiry and recovery controls even when the wallet stays open
+// untouched. Recheck after a mobile browser suspends and resumes timers.
+function useDeadline(time?: number) {
+    const [, rerender] = useState(0);
+    const passed = !!time && Date.now() >= time;
+    useEffect(() => {
+        if (!time || passed) return;
+        const check = () => rerender((value) => value + 1);
+        const timer = setTimeout(check, Math.max(0, time - Date.now()) + 1);
+        document.addEventListener("visibilitychange", check);
+        return () => {
+            clearTimeout(timer);
+            document.removeEventListener("visibilitychange", check);
+        };
+    }, [time, passed]);
+    return passed;
+}
 
 function Address({
     address,
     deposit = false,
+    expanded = false,
 }: {
     address: string;
     deposit?: boolean;
+    expanded?: boolean;
 }) {
-    const [copied, setCopied] = useState(false);
+    const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
+    useEffect(() => {
+        if (copy !== "copied") return;
+        const timer = setTimeout(() => setCopy("ready"), 2400);
+        return () => clearTimeout(timer);
+    }, [copy]);
     const label = deposit ? "Your Tempo address" : "Pay to";
     return (
-        <details>
+        <details open={expanded || undefined}>
             <summary className="line">
                 <span>{label}</span>
                 <span className="suffix">
@@ -32,7 +65,7 @@ function Address({
                 </span>
             </summary>
             <div className="expanded">
-                <code>{address}</code>
+                <code dir="ltr">{address}</code>
                 {deposit && (
                     <>
                         <p>Only send OUSD on Tempo to this address.</p>
@@ -44,15 +77,27 @@ function Address({
                                     await navigator.clipboard.writeText(
                                         address
                                     );
-                                    setCopied(true);
+                                    setCopy("copied");
                                 } catch {
-                                    setCopied(false);
+                                    setCopy("manual");
                                 }
                             }}
                         >
-                            <Icon name={copied ? "check" : "copy"} size={16} />
-                            {copied ? "Copied" : "Copy address"}
+                            <Icon
+                                name={copy === "copied" ? "check" : "copy"}
+                                size={16}
+                            />
+                            <span aria-live="polite">
+                                {copy === "copied"
+                                    ? "Address copied"
+                                    : "Copy address"}
+                            </span>
                         </button>
+                        {copy === "manual" && (
+                            <p role="status">
+                                Select the address above to copy it manually.
+                            </p>
+                        )}
                     </>
                 )}
             </div>
@@ -100,6 +145,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     const pending = !!busy && !paid;
     const locked = !!busy || !ready || closing;
     const funding = !!(view.funding && owner && !returned && !checking);
+    const increase = useFundingBalance(funding && !closing, view, visit);
     const buyer = buying && !funding;
     const manage = !checking && !funding && !buying;
     const [value, change] = useState("");
@@ -108,14 +154,33 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         setReturned(false);
         if (!view.funding) void visit.connect();
     };
+    const { stage, record, quote } = view.personal || {};
+    const deadlinePassed = useDeadline(
+        stage === "review" && quote
+            ? quote.expires * 1000
+            : stage === "activity" && record && record.status !== "verified"
+            ? record.started + 120000
+            : undefined
+    );
+    const walletHome = !!(manage && owner && !stage);
     const wallet = manage
-        ? walletView({ view, visit, locked, value, change, fund: addFunds })
+        ? walletView({
+              view,
+              visit,
+              locked,
+              value,
+              change,
+              fund: addFunds,
+              deadlinePassed,
+          })
         : undefined;
     // Bind confirmation to one review. A double tap on "Review" must
     // never turn on automatic transfers or send to a newly linked address.
     const review =
         wallet?.stage === "consent" ||
-        (wallet?.stage === "review" && (view.embedded || view.personal.caution))
+        (wallet?.stage === "review" &&
+            !deadlinePassed &&
+            (view.embedded || view.personal.caution))
             ? view.personal
             : undefined;
     const [approved, approve] = useState<State["personal"]>();
@@ -124,10 +189,8 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     }, [review]);
     const back = () => {
         if (funding) setReturned(true);
-        else {
-            change("");
-            visit.back();
-        }
+        if (stage !== "review" && stage !== "consent") change("");
+        visit.back();
     };
     const title = funding
         ? "Add funds"
@@ -141,7 +204,11 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         : buyer
         ? "Luna Luna 1987"
         : funding
-        ? "Choose a network and token in Tempo."
+        ? increase
+            ? "Your balance has been updated."
+            : view.embedded
+            ? "Receive OUSD on Tempo mainnet."
+            : "Choose a network and token in Tempo."
         : wallet.sub;
     // Login and signing prompts mount outside the native dialog.
     // Let them take focus. The game remains inert throughout.
@@ -153,10 +220,11 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         else el.showModal();
         return () => el.close();
     }, [providerOpen]);
+    const screen = walletHome ? "wallet" : title;
     useEffect(() => {
         heading.current?.focus({ preventScroll: true });
         ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
-    }, [title]);
+    }, [screen]);
     const autoPay = allow && !view.embedded;
     const limitBlocked =
         autoPay &&
@@ -171,7 +239,14 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
             ? { label: "Check payment", run: visit.retry }
             : { label: "I checked my activity", run: visit.dismissUnconfirmed }
         : funding
-        ? { label: "Deposit OUSD", run: visit.fund }
+        ? increase
+            ? {
+                  label: buying ? "Back to checkout" : "Back to wallet",
+                  run: back,
+              }
+            : view.embedded || view.deposit === "received"
+            ? { label: "Check balance", run: visit.refresh }
+            : { label: "Deposit OUSD", run: visit.fund }
         : buyer
         ? {
               label: grant
@@ -224,18 +299,18 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                     </button>
                 </header>
                 <div className="scroll">
-                    <div className="content" key={title}>
-                        {(funding || wallet?.stage) && (
-                            <button
-                                className="back link"
-                                type="button"
-                                disabled={locked}
-                                onClick={back}
-                            >
-                                <Icon name="back" size={18} />
-                                Back
-                            </button>
-                        )}
+                    {(funding || wallet?.stage) && (
+                        <button
+                            className="back link"
+                            type="button"
+                            disabled={locked}
+                            onClick={back}
+                        >
+                            <Icon name="back" size={18} />
+                            Back
+                        </button>
+                    )}
+                    <div className="content" key={screen}>
                         <div className="hero">
                             {buyer && !checking && (
                                 <img
@@ -245,10 +320,40 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     height="112"
                                 />
                             )}
-                            <h2 ref={heading} tabIndex={-1}>
-                                {title}
+                            {stage === "activity" &&
+                                record?.status === "verified" &&
+                                manage && (
+                                    <span className="settled">
+                                        <Icon name="check" size={24} />
+                                    </span>
+                                )}
+                            <h2
+                                ref={heading}
+                                tabIndex={-1}
+                                className={walletHome ? "balance" : undefined}
+                            >
+                                {walletHome && balance != null ? (
+                                    <>
+                                        {decimalAmount(balance, true)}{" "}
+                                        <span>OUSD</span>
+                                    </>
+                                ) : (
+                                    title
+                                )}
                             </h2>
-                            <p>{sub}</p>
+                            {walletHome ? (
+                                <button
+                                    type="button"
+                                    className="link network"
+                                    onClick={visit.refresh}
+                                    aria-label="Refresh balance"
+                                    disabled={locked}
+                                >
+                                    {sub} <Icon name="refresh" size={15} />
+                                </button>
+                            ) : (
+                                <p>{sub}</p>
+                            )}
                         </div>
                         {buyer && !checking && (
                             <div className="group">
@@ -302,6 +407,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                         )
                                     }
                                 />
+                                <Icon name="check" size={14} />
                                 {review.stage === "consent"
                                     ? "Allow automatic transfers to this address"
                                     : "I checked the address and network"}
@@ -325,8 +431,22 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                         <Icon name="refresh" size={18} />
                                     </button>
                                 </div>
-                                <Address key={owner} address={owner} deposit />
+                                <Address
+                                    key={owner}
+                                    address={owner}
+                                    deposit
+                                    expanded={view.embedded}
+                                />
                             </div>
+                        )}
+                        {funding && (increase || view.deposit) && (
+                            <p className="deposit-status" role="status">
+                                {increase
+                                    ? "+" + amount(increase) + " received"
+                                    : view.deposit === "received"
+                                    ? "Tempo reported a deposit. Check your balance before adding more."
+                                    : "Deposits can take a few minutes. Check your balance before adding more."}
+                            </p>
                         )}
                         {!checking &&
                             !wallet?.stage &&
@@ -425,49 +545,76 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                 </div>
                 <footer>
                     {view.message && <p role="alert">{view.message}</p>}
-                    <ActionButton
-                        data-main-action
-                        data-pending={!!busy || paid || undefined}
-                        aria-live="polite"
-                        aria-atomic="true"
-                        $variant="white"
-                        disabled={
-                            !!busy ||
-                            closing ||
-                            paid ||
-                            limitBlocked ||
-                            (!!review && approved !== review) ||
-                            (ready && wallet?.action.disabled)
-                        }
-                        onClick={action.run}
-                    >
-                        <span
-                            className="action-label"
-                            key={pending ? "pending" : label}
+                    <div className="actions">
+                        <ActionButton
+                            data-main-action
+                            data-pending={!!busy || paid || undefined}
+                            aria-live="polite"
+                            aria-atomic="true"
+                            $variant="white"
+                            disabled={
+                                !!busy ||
+                                closing ||
+                                paid ||
+                                limitBlocked ||
+                                (!!review && approved !== review) ||
+                                (ready && wallet?.action.disabled)
+                            }
+                            onClick={(event) => {
+                                // The primary action stays anchored between steps.
+                                // A double click on Back or Review is only one action.
+                                if (event.detail < 2) void action.run();
+                            }}
                         >
-                            {paid ? (
-                                <Icon
-                                    className="tick"
-                                    name="check"
-                                    size={21}
-                                    strokeWidth={2.4}
-                                />
-                            ) : busy ? (
-                                <span className="spinner" aria-hidden="true" />
-                            ) : ready && buyer && !checking ? (
-                                <img
-                                    src="/icons/lock.svg"
-                                    alt=""
-                                    width="17"
-                                    height="17"
-                                />
-                            ) : null}
-                            {pending ? <span key={label}>{label}</span> : label}
-                            {!busy && !paid && funding && (
-                                <Icon name="arrow" size={17} />
-                            )}
-                        </span>
-                    </ActionButton>
+                            <span
+                                className="action-label"
+                                key={pending ? "pending" : label}
+                            >
+                                {paid ? (
+                                    <Icon
+                                        className="tick"
+                                        name="check"
+                                        size={21}
+                                        strokeWidth={2.4}
+                                    />
+                                ) : busy ? (
+                                    <span
+                                        className="spinner"
+                                        aria-hidden="true"
+                                    />
+                                ) : ready && buyer && !checking ? (
+                                    <img
+                                        src="/icons/lock.svg"
+                                        alt=""
+                                        width="17"
+                                        height="17"
+                                    />
+                                ) : null}
+                                {pending ? (
+                                    <span key={label}>{label}</span>
+                                ) : (
+                                    label
+                                )}
+                                {!busy &&
+                                    !paid &&
+                                    funding &&
+                                    action.run === visit.fund && (
+                                        <Icon name="arrow" size={17} />
+                                    )}
+                            </span>
+                        </ActionButton>
+                        {walletHome && (
+                            <ActionButton
+                                disabled={locked}
+                                onClick={() => {
+                                    change("");
+                                    visit.personal.start();
+                                }}
+                            >
+                                Cash out
+                            </ActionButton>
+                        )}
+                    </div>
                     <div className="support">
                         {pending ? (
                             <button
@@ -482,7 +629,11 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                             <small>Closing this panel keeps the warning.</small>
                         ) : buyer ? (
                             <small>
-                                {amount(PRICE)} + network fee · Tempo mainnet
+                                {amount(PRICE)}
+                                {view.embedded || autoPay || grant
+                                    ? " + fee"
+                                    : ""}{" "}
+                                · Tempo mainnet
                             </small>
                         ) : funding ? (
                             view.embedded ? (
@@ -493,10 +644,18 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                         ) : wallet?.stage === "review" ||
                           wallet?.stage === "consent" ? (
                             <small>
-                                {view.personal.screened ? "AI review · " : ""}
-                                Verified destination · Tempo
+                                {deadlinePassed ? (
+                                    "No funds sent"
+                                ) : (
+                                    <>
+                                        {view.personal.screened
+                                            ? "AI review · "
+                                            : ""}
+                                        Verified destination · Tempo
+                                    </>
+                                )}
                             </small>
-                        ) : manage ? (
+                        ) : manage && !wallet?.stage ? (
                             <button
                                 className="link"
                                 type="button"

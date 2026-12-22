@@ -15,11 +15,16 @@ request a signature or provide payment data at checkout.
    For another network, choose **Deposit OUSD**, then select a supported
    network and token in Tempo. Use the deposit address Tempo gives you for
    that pair. Only send OUSD on Tempo directly to **Your Tempo address**.
-   Refresh the balance and choose **Back** to return to checkout.
-   Funding never buys a drink.
+   Keep the screen open to check for incoming OUSD for up to 90 seconds.
+   After an increase, choose **Back to checkout**. You can also refresh
+   manually. A deposit can still arrive after you close the Tempo window.
+   Check your balance before adding more. Funding never buys a drink.
+   With a Privy game wallet, copy its address and send only OUSD on Tempo
+   directly. The Tempo Account deposit window is for direct accounts.
 3. Expand **Pay to** to review the full shop address. **Pay 2¢ with Tempo**
-   asks Tempo to confirm one 0.02 OUSD payment plus the network fee.
-   The next order asks again.
+   asks Tempo to confirm one 0.02 OUSD payment. Tempo sponsors the
+   network fee on this route. If it offers a swap or deposit, review
+   what you’ll spend before confirming. The next order asks again.
 4. For repeat purchases, switch on **Auto-pay in Luna Luna** and choose
    **Allow 10¢ and buy for 2¢**.
    This covers the first drink, later lemonades and fees. It can cover
@@ -44,12 +49,15 @@ request a signature or provide payment data at checkout.
    select an account you control that can receive OUSD on Tempo. Sign the
    link message there. It binds the destination to this spending account,
    preview origin and network for 30 days on this device. You can unlink
-   it in Wallet. Contract wallets and pasted addresses are unsupported.
-3. Enter OUSD or choose **Max**. The host simulates the transfer and
-   reserves a fee. Check the full address, network and amount before
-   sending. The quote expires after one minute. Tempo shows the final
-   terms of a direct payment. Only OUSD on Tempo moves, with no swap,
-   bridge or withdrawal to a bank.
+   it under **Personal wallet**. Contract wallets and pasted addresses
+   are unsupported.
+3. Enter an amount or choose **25%**, **50%** or **Max**. The host
+   simulates the transfer and reserves a fee. Check the full address,
+   network and amount. Use **Back** to edit, or **Refresh estimate**
+   after a minute. Both require another review. Tempo shows the final
+   terms of a direct payment. If the balance has changed and Tempo
+   proposes a swap or deposit, review that separately. The receiving
+   address gets OUSD on Tempo. There is no bank withdrawal or bridge.
 4. Check **Last transfer** for the receipt. A signature or popup alone
    does not prove settlement. An interrupted transfer stays on this device
    for review. If a transaction hash is missing, check wallet activity

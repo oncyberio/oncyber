@@ -389,3 +389,85 @@ test("reload after an interrupted payment requires an activity check before anot
         else Reflect.deleteProperty(globalThis, "sessionStorage");
     }
 });
+
+test("a slow deposit outlives the idle timer, returns to a fresh review and never buys", async () => {
+    const { visit, api, view } = checkout();
+    const finish = jest.fn(),
+        keepOpen = jest.fn();
+    visit.suggest({
+        action: "buy",
+        product: "lemonade",
+        request: "order",
+        finish,
+        keepOpen,
+    });
+    await flush();
+    await visit.connect();
+    jest.advanceTimersByTime(110000);
+    const count = keepOpen.mock.calls.length;
+    let done: () => void;
+    api.fund.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                done = resolve;
+            })
+    );
+    const opening = visit.fund();
+    jest.advanceTimersByTime(60000);
+    expect(finish).not.toHaveBeenCalled();
+    expect(view().open).toBe(true);
+    expect(keepOpen.mock.calls.length).toBeGreaterThan(count);
+    done();
+    await opening;
+    visit.back();
+    expect(view()).toMatchObject({ buying: true, funding: false, open: true });
+    jest.advanceTimersByTime(120001);
+    expect(finish).toHaveBeenCalledWith({ ok: false, reason: "cancelled" });
+    expect(api.once).not.toHaveBeenCalled();
+});
+
+test("background refresh cannot change a later screen, compete with a manual read or touch the game", async () => {
+    const { ask, visit, api, view } = checkout();
+    const finish = ask();
+    await flush();
+    await visit.connect();
+    let done: (balance: bigint) => void;
+    api.balance.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                done = resolve;
+            })
+    );
+    visit.peekBalance();
+    visit.peekBalance();
+    expect(api.balance).toHaveBeenCalledTimes(2);
+    expect(view().busy).toBeUndefined();
+    visit.back();
+    done(CAP * 2n);
+    await flush();
+    expect(view().balance).toBe(CAP);
+    visit.peekBalance();
+    expect(api.balance).toHaveBeenCalledTimes(2);
+    expect(finish).not.toHaveBeenCalled();
+    expect(api.once).not.toHaveBeenCalled();
+});
+
+test("a Privy game wallet receives at its own address and never opens a Tempo account deposit", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const { visit, view, api } = checkout({
+        connectEmbedded: async () => signer,
+    });
+    visit.manage();
+    await flush();
+    await visit.chooseEmbedded();
+    await visit.connect();
+    expect(view()).toMatchObject({ owner, funding: true, embedded: true });
+    await visit.fund();
+    expect(api.fund).not.toHaveBeenCalled();
+    expect(api.connect).not.toHaveBeenCalled();
+});

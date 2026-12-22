@@ -81,7 +81,15 @@ function store(owner: string, wallet?: PersonalWallet) {
     }
 }
 export const canSweep = () =>
-    typeof navigator !== "undefined" && !!navigator.locks;
+    typeof navigator !== "undefined" && !!navigator.locks?.request;
+
+const clearReview = {
+    quote: undefined,
+    keep: undefined,
+    reviewedBalance: undefined,
+    caution: undefined,
+    screened: undefined,
+};
 
 // These methods live on the top-level wallet only. Neither the game
 // message protocol nor the shop access key has a transfer capability.
@@ -95,15 +103,15 @@ export function personalWallet(ctx: Context) {
         state = { ...state, ...patch };
         ctx.update(state);
     }
-    function back() {
-        set({
-            stage: undefined,
-            quote: undefined,
-            keep: undefined,
-            reviewedBalance: undefined,
-            caution: undefined,
-            screened: undefined,
-        });
+    function back(editReview = false) {
+        const stage = !editReview
+            ? undefined
+            : state.stage === "review"
+            ? "amount"
+            : state.stage === "consent"
+            ? "keep"
+            : undefined;
+        set({ ...clearReview, stage });
     }
     function pause() {
         clearInterval(timer);
@@ -123,15 +131,43 @@ export function personalWallet(ctx: Context) {
     }
     const current = (owner: string, signal: AbortSignal) =>
         !signal.aborted && same(ctx.owner(), owner);
-    function proof(owner: string) {
+    function linked(owner: string) {
         const w = state.wallet;
+        const stored = saved(owner);
+        const time = now();
+        // Another tab may have unlinked or replaced this exact signed proof.
         if (
-            !w ||
-            !currentProof(owner, w, now()) ||
-            saved(owner)?.signature !== w.signature
+            w &&
+            currentProof(owner, w, time) &&
+            currentProof(owner, stored, time) &&
+            same(w.address, stored.address) &&
+            w.signature === stored.signature &&
+            w.nonce === stored.nonce &&
+            w.issued === stored.issued
         )
-            throw Error("proof");
-        return w;
+            return w;
+    }
+    function proof(owner: string) {
+        const wallet = linked(owner);
+        if (!wallet) throw Error("proof");
+        return wallet;
+    }
+    function pending(owner: string) {
+        const record = readTransfer(owner);
+        if (!record || record.status === "verified") return false;
+        set({ ...clearReview, stage: "activity", record });
+        return true;
+    }
+    function relink(owner: string) {
+        if (state.sweep) forget();
+        fresh = true;
+        const record = readTransfer(owner);
+        set({
+            ...clearReview,
+            wallet: undefined,
+            record,
+            stage: record && record.status !== "verified" ? "activity" : "link",
+        });
     }
     function action(
         label: string,
@@ -146,7 +182,21 @@ export function personalWallet(ctx: Context) {
             sending
         )
             return;
-        return ctx.run(label, ms, (signal) => work(owner, signal));
+        return ctx.run(label, ms, async (signal) => {
+            try {
+                await work(owner, signal);
+            } catch (error) {
+                if (current(owner, signal)) {
+                    if (error?.message === "proof") relink(owner);
+                    else if (
+                        error?.message === "pending" ||
+                        error?.message === "busy"
+                    )
+                        pending(owner);
+                }
+                throw error;
+            }
+        });
     }
     async function restore(owner: string, signal: AbortSignal) {
         const api = ctx.provider()?.cashout;
@@ -157,8 +207,20 @@ export function personalWallet(ctx: Context) {
                 ? Object.freeze(stored)
                 : undefined;
         if (!current(owner, signal)) return;
+        if (!same(state.wallet?.address, wallet?.address)) fresh = true;
         if (state.sweep && !same(state.sweep.to, wallet?.address)) forget();
-        set({ wallet, record: readTransfer(owner) });
+        const record = readTransfer(owner);
+        if (state.stage === "activity" && !record) back();
+        if (
+            state.stage &&
+            state.stage !== "activity" &&
+            state.stage !== "link" &&
+            (!wallet || !same(state.wallet?.address, wallet.address))
+        ) {
+            relink(owner);
+            return;
+        }
+        set({ wallet, record });
     }
     async function verify(record: TransferRecord, signal: AbortSignal) {
         const { quote, payment } = record;
@@ -169,7 +231,7 @@ export function personalWallet(ctx: Context) {
         )
             throw Error("unconfirmed");
         settled(quote);
-        fresh = false;
+        fresh = !same(quote.to, state.wallet?.address);
         set({ record: readTransfer(quote.owner) });
         await ctx.refresh(signal).catch(() => {});
     }
@@ -185,59 +247,82 @@ export function personalWallet(ctx: Context) {
         const owner = quote.owner;
         if (sending) throw Error("busy");
         sending = signal;
+        let stop: () => void;
+        const stopped = new Promise<void>((resolve) => {
+            stop = resolve;
+        });
         const release = () => {
             if (sending === signal) sending = undefined;
+            stop();
         };
         signal.addEventListener("abort", release, { once: true });
-        try {
-            await withTransferLock(owner, async () => {
+        async function submit() {
+            if (
+                !current(owner, signal) ||
+                !same(proof(owner).address, quote.to) ||
+                quote.expires <= now() ||
+                !(automatic ? ctx.idle() : ctx.available())
+            )
+                throw Error("expired");
+            // A delayed browser lock can outlive the click. Stop before
+            // writing a receipt marker if no wallet can open on this gesture.
+            if (
+                !automatic &&
+                (document.hidden ||
+                    navigator.userActivation?.isActive === false)
+            )
+                throw Error("popup");
+            if (automatic || embedded) api.cashout.consume(quote);
+            beginTransfer(quote, automatic);
+            if (!automatic)
+                set({
+                    stage: "activity",
+                    quote: undefined,
+                    record: readTransfer(owner),
+                });
+            let payment: Payment;
+            try {
+                payment = await (automatic
+                    ? api.sweep.send(quote, signal)
+                    : embedded
+                    ? embedded.sendCashout(quote, signal)
+                    : api.cashout.send(quote, signal));
+            } catch (error) {
+                // A popup that never opened is safe to retry. A window
+                // that opened and later closed could have submitted.
+                const blocked =
+                    !automatic &&
+                    !embedded &&
+                    error?.name === "Actions.account.BlockedError";
                 if (
-                    !current(owner, signal) ||
-                    !same(proof(owner).address, quote.to) ||
-                    quote.expires <= now() ||
-                    !(automatic ? ctx.idle() : ctx.available())
-                )
-                    throw Error("expired");
-                if (automatic || embedded) api.cashout.consume(quote);
-                beginTransfer(quote, automatic);
-                if (!automatic)
-                    set({
-                        stage: "activity",
-                        quote: undefined,
-                        record: readTransfer(owner),
-                    });
-                let payment: Payment;
-                try {
-                    payment = await (automatic
-                        ? api.sweep.send(quote, signal)
-                        : embedded
-                        ? embedded.sendCashout(quote, signal)
-                        : api.cashout.send(quote, signal));
-                } catch (error) {
-                    if (
-                        error?.code === 4001 ||
-                        error?.code === "access_denied"
-                    ) {
-                        clearTransfer(quote);
-                        if (current(owner, signal))
-                            set({ stage: "amount", record: undefined });
-                        throw Error("declined");
-                    }
-                    throw Error("unconfirmed");
+                    blocked ||
+                    error?.code === 4001 ||
+                    error?.code === "access_denied"
+                ) {
+                    clearTransfer(quote);
+                    if (!automatic && current(owner, signal))
+                        set({ stage: "amount", record: undefined });
+                    throw Error(blocked ? "popup" : "declined");
                 }
-                if (
-                    !hash(payment?.transaction) ||
-                    !same(owner, payment?.address)
-                )
-                    throw Error("unconfirmed");
-                submitted(quote, payment);
-                if (!current(owner, signal)) return;
-                const record = readTransfer(owner);
-                set({ record });
-                if (!record || record.quote.memo !== quote.memo)
-                    throw Error("pending");
-                await verify(record, signal);
-            });
+                throw Error("unconfirmed");
+            }
+            if (!hash(payment?.transaction) || !same(owner, payment?.address))
+                throw Error("unconfirmed");
+            submitted(quote, payment);
+        }
+        try {
+            // A stalled popup must not keep the Web Lock after cancellation.
+            // Its marker survives, and only a matching late hash can update it.
+            await withTransferLock(owner, () =>
+                Promise.race([submit(), stopped])
+            );
+            if (!current(owner, signal)) return;
+            const record = readTransfer(owner);
+            set({ record });
+            if (!record || record.quote.memo !== quote.memo)
+                throw Error("pending");
+            // Receipt checks are read-only and can be retried without signing.
+            await verify(record, signal);
         } finally {
             signal.removeEventListener("abort", release);
             release();
@@ -259,7 +344,12 @@ export function personalWallet(ctx: Context) {
             return;
         const job = (auto = new AbortController());
         const { signal } = job;
-        const deadline = setTimeout(() => job.abort(), 35000);
+        const stop = () => {
+            if (auto !== job) return;
+            forget();
+            ctx.notify("Auto cash-out stopped. Check wallet activity.");
+        };
+        const deadline = setTimeout(stop, 35000);
         try {
             const api = ctx.provider();
             const previous = readTransfer(plan.owner);
@@ -289,10 +379,7 @@ export function personalWallet(ctx: Context) {
             else set({ sweep: { ...plan, remaining } });
             ctx.notify("Sent to your personal wallet");
         } catch {
-            if (auto === job) {
-                forget();
-                ctx.notify("Auto cash-out stopped. Check wallet activity.");
-            }
+            stop();
         } finally {
             clearTimeout(deadline);
             if (auto === job) auto = undefined;
@@ -305,20 +392,23 @@ export function personalWallet(ctx: Context) {
         busy: () => !!sending,
         start() {
             if (!ctx.available() || sending) return;
-            const record = readTransfer(ctx.owner());
+            const owner = ctx.owner();
+            if (!address(owner) || pending(owner)) return;
+            if (!linked(owner)) return relink(owner);
             set({
-                record,
-                stage:
-                    record && record.status !== "verified"
-                        ? "activity"
-                        : state.wallet
-                        ? "amount"
-                        : "link",
+                ...clearReview,
+                stage: "amount",
+                record: readTransfer(owner),
             });
         },
         activity() {
-            if (ctx.available())
-                set({ record: readTransfer(ctx.owner()), stage: "activity" });
+            if (!ctx.available() || sending) return;
+            const record = readTransfer(ctx.owner());
+            set({
+                ...clearReview,
+                record,
+                stage: record ? "activity" : undefined,
+            });
         },
         unlink: () =>
             action("Removing…", async (owner) => {
@@ -346,17 +436,28 @@ export function personalWallet(ctx: Context) {
         keep() {
             if (
                 ctx.available() &&
+                !sending &&
                 state.wallet &&
                 !state.sweep &&
                 !ctx.embedded()
-            )
-                set({ stage: "keep" });
+            ) {
+                const owner = ctx.owner();
+                if (!address(owner) || pending(owner)) return;
+                if (!linked(owner)) return relink(owner);
+                set({ ...clearReview, stage: "keep" });
+            }
         },
         review: (units: bigint | "max") =>
             action("Checking transfer…", async (owner, signal) => {
                 const api = ctx.provider();
-                const wallet = proof(owner);
                 const sweep = state.stage === "keep";
+                if (state.stage === "review") {
+                    if (!state.quote || state.quote.expires > now()) return;
+                    set({ ...clearReview, stage: "amount" });
+                }
+                if (!sweep && state.stage !== "amount") return;
+                if (pending(owner)) return;
+                const wallet = proof(owner);
                 if (
                     sweep &&
                     (ctx.embedded() ||
@@ -366,7 +467,6 @@ export function personalWallet(ctx: Context) {
                         !positiveUnits(units))
                 )
                     throw Error("invalid");
-                if (!sweep && state.stage !== "amount") return;
                 const balance = await api.balance(owner);
                 if (!current(owner, signal)) return;
                 const quote = sweep
@@ -397,6 +497,9 @@ export function personalWallet(ctx: Context) {
                     signal
                 );
                 if (!current(owner, signal)) return;
+                if (pending(owner)) return;
+                proof(owner);
+                if (quote && quote.expires <= now()) throw Error("expired");
                 if (result.decision === "block")
                     throw Error(
                         result.source === "unavailable" ? "screen" : "blocked"
@@ -421,7 +524,7 @@ export function personalWallet(ctx: Context) {
                         !same(owner, quote.owner)
                     )
                         return;
-                    set({ quote: undefined, stage: "amount" });
+                    set({ ...clearReview, stage: "amount" });
                     await transfer(quote, signal);
                 },
                 120000
@@ -429,19 +532,37 @@ export function personalWallet(ctx: Context) {
         check: () =>
             action("Checking transfer…", async (owner, signal) => {
                 const record = readTransfer(owner);
-                if (record?.status === "pending") await verify(record, signal);
+                if (state.stage !== "activity") return;
+                const displayed = state.record?.quote.memo;
+                set({ record, stage: record ? "activity" : undefined });
+                if (
+                    record?.status === "pending" &&
+                    record.quote.memo === displayed
+                )
+                    await verify(record, signal);
             }),
         acknowledge: () =>
-            action("Updating activity…", async (owner) => {
+            action("Updating activity…", async (owner, signal) => {
+                const displayed = state.record;
+                if (state.stage !== "activity" || !displayed) return;
                 await withTransferLock(owner, async () => {
+                    if (!current(owner, signal)) return;
                     const record = readTransfer(owner);
                     if (
                         record &&
+                        record.quote.memo === displayed.quote.memo &&
+                        record.status === displayed.status &&
                         record.status !== "verified" &&
                         Date.now() - record.started >= 120000
                     ) {
                         clearTransfer(record.quote);
-                        set({ record: undefined, stage: undefined });
+                        set({
+                            ...clearReview,
+                            record: undefined,
+                            stage: undefined,
+                        });
+                    } else {
+                        set({ record, stage: record ? "activity" : undefined });
                     }
                 });
             }),
@@ -449,34 +570,46 @@ export function personalWallet(ctx: Context) {
             action(
                 "Confirm in Tempo…",
                 async (owner, signal) => {
+                    if (state.stage !== "consent" || pending(owner)) return;
                     const wallet = proof(owner);
                     const keep = state.keep;
+                    const sweep = ctx.provider().sweep;
                     if (
                         !ctx.gameVisit ||
-                        state.stage !== "consent" ||
                         !positiveUnits(keep) ||
                         !canSweep() ||
                         ctx.embedded() ||
                         state.sweep ||
-                        !ctx.provider().sweep
+                        !sweep
                     )
                         throw Error("invalid");
-                    const plan = await ctx
-                        .provider()
-                        .sweep.start(wallet, keep, signal);
+                    const cancel = () => sweep.forget();
+                    signal.addEventListener("abort", cancel, { once: true });
+                    let plan: SweepPlan;
+                    try {
+                        plan = await sweep.start(wallet, keep, signal);
+                    } finally {
+                        signal.removeEventListener("abort", cancel);
+                    }
+                    if (!current(owner, signal)) return;
+                    if (!linked(owner)) {
+                        sweep.forget();
+                        throw Error("proof");
+                    }
+                    if (pending(owner)) return sweep.forget();
                     if (
-                        !current(owner, signal) ||
                         !same(plan.owner, owner) ||
                         !same(plan.to, wallet.address) ||
                         plan.keep !== keep ||
                         plan.remaining !== SWEEP_CAP ||
+                        !Number.isSafeInteger(plan.expires) ||
                         plan.expires <= now() ||
                         plan.expires > now() + 900
                     ) {
-                        ctx.provider()?.sweep?.forget();
+                        sweep.forget();
                         throw Error("scope");
                     }
-                    set({ sweep: plan, stage: undefined, keep: undefined });
+                    set({ ...clearReview, sweep: plan, stage: undefined });
                     timer = setInterval(tick, 20000);
                 },
                 90000
@@ -485,14 +618,20 @@ export function personalWallet(ctx: Context) {
             action(
                 "Remove permission…",
                 async (_, signal) => {
-                    if (!state.sweep) return;
+                    const plan = state.sweep;
+                    if (!plan) return;
                     pause();
+                    const stop = () => {
+                        if (state.sweep === plan) forget();
+                    };
+                    signal.addEventListener("abort", stop, { once: true });
                     try {
                         await ctx.provider().sweep.revoke(signal);
                     } catch {
                         throw Error("removal");
                     } finally {
-                        forget();
+                        signal.removeEventListener("abort", stop);
+                        stop();
                     }
                 },
                 90000

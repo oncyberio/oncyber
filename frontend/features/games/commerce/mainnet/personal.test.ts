@@ -1,6 +1,11 @@
 /** @jest-environment jsdom */
 import { proofFields, type CashoutQuote, type PersonalWallet } from "./cashout";
-import { readTransfer } from "./journal";
+import {
+    beginTransfer,
+    clearTransfer,
+    readTransfer,
+    submitted,
+} from "./journal";
 import { localScreen, screenTransfer, screenTransferDetails } from "./screen";
 import { MAX_FEE, MIN_EXCESS, SWEEP_CAP } from "./sweep";
 import { CAP, LIFETIME } from "./terms";
@@ -204,6 +209,9 @@ test("reload validates the linked wallet, then checks a late receipt without rep
     expect(api.cashout.link).toHaveBeenCalledTimes(1);
     expect(api.cashout.send).toHaveBeenCalledTimes(1);
     expect(api.cashout.verify).toHaveBeenCalledTimes(2);
+    next.visit.back();
+    expect(next.view().personal.stage).toBeUndefined();
+    expect(next.view().personal.quote).toBeUndefined();
 });
 
 test("a rejected stored proof requires a new link before a quote", async () => {
@@ -223,6 +231,8 @@ test("an expired review cannot send or leave a pre-send marker", async () => {
     await advance(61000);
     await personal.send();
     expect(view().message).toMatch(/expired/i);
+    expect(view().personal.stage).toBe("amount");
+    expect(view().personal.quote).toBeUndefined();
     expect(api.cashout.send).not.toHaveBeenCalled();
     expect(readTransfer(owner)).toBeUndefined();
 });
@@ -244,6 +254,9 @@ test("a lost provider response stays in activity until explicitly acknowledged",
     expect(readTransfer(owner).status).toBe("sending");
     await personal.acknowledge();
     expect(readTransfer(owner)).toBeUndefined();
+    expect(view().personal.stage).toBeUndefined();
+    await personal.send();
+    expect(api.cashout.send).toHaveBeenCalledTimes(1);
 });
 
 test("a game order cannot initiate wallet actions or an unscreened allowance", async () => {
@@ -489,4 +502,225 @@ test("closing a review before screening completes cannot populate a subsequent o
     expect(view().personal.quote).toBeUndefined();
     await personal.send();
     expect(api.cashout.send).not.toHaveBeenCalled();
+});
+
+test("refresh is available only after expiry and a new quote requires another confirmation", async () => {
+    const { api, personal, view } = await linked();
+    await personal.review(amount);
+    const first = view().personal.quote;
+    await personal.review("max");
+    expect(api.cashout.quote).toHaveBeenCalledTimes(1);
+    await advance(61000);
+    await personal.review(amount);
+    expect(screen).toHaveBeenCalledTimes(2);
+    expect(view().personal.stage).toBe("review");
+    const replacement = view().personal.quote;
+    expect(replacement.memo).not.toBe(first.memo);
+    expect(replacement.expires).toBeGreaterThan(first.expires);
+    expect(api.cashout.send).not.toHaveBeenCalled();
+    expect(readTransfer(owner)).toBeUndefined();
+    await advance(61000);
+    api.cashout.quote.mockRejectedValueOnce(Error("funds"));
+    await personal.review(amount);
+    expect(view().personal.stage).toBe("amount");
+    expect(view().personal.quote).toBeUndefined();
+    await personal.send();
+    expect(api.cashout.send).not.toHaveBeenCalled();
+});
+
+test("an expired proof during review returns to link without creating a transfer", async () => {
+    const { api, personal, view } = await linked();
+    await personal.review(amount);
+    await advance(30 * 86400 * 1000);
+    await personal.send();
+    expect(view().personal.stage).toBe("link");
+    expect(view().personal.wallet).toBeUndefined();
+    expect(view().personal.quote).toBeUndefined();
+    expect(api.cashout.send).not.toHaveBeenCalled();
+    expect(readTransfer(owner)).toBeUndefined();
+});
+
+test("a rejected quote proof can be relinked and a later unlink invalidates the review", async () => {
+    const { api, personal, view } = await linked();
+    api.cashout.quote.mockRejectedValueOnce(Error("proof"));
+    await personal.review(amount);
+    expect(view().personal.stage).toBe("link");
+    await personal.link();
+    await personal.review(amount);
+    expect(view().personal.stage).toBe("review");
+    localStorage.clear();
+    await personal.send();
+    expect(view().personal.stage).toBe("link");
+    expect(api.cashout.send).not.toHaveBeenCalled();
+});
+
+test("a conflicting tab takes priority over a new send and a stale dismissal cannot erase it", async () => {
+    const { api, personal, view } = await linked();
+    await personal.review(amount);
+    const first = { ...view().personal.quote, memo: "0x" + "cc".repeat(32) };
+    beginTransfer(first, false);
+    await personal.send();
+    expect(view().personal.stage).toBe("activity");
+    expect(api.cashout.send).not.toHaveBeenCalled();
+    clearTransfer(first);
+    const replacement = { ...first, memo: "0x" + "dd".repeat(32) };
+    beginTransfer(replacement, false);
+    await advance(120001);
+    await personal.acknowledge();
+    expect(readTransfer(owner).quote.memo).toBe(replacement.memo);
+    expect(view().personal.record.quote.memo).toBe(replacement.memo);
+    submitted(replacement, payment);
+    await personal.acknowledge();
+    expect(view().personal.record.status).toBe("pending");
+    await personal.check();
+    expect(view().personal.record.status).toBe("verified");
+    expect(api.cashout.send).not.toHaveBeenCalled();
+});
+
+test("a cancelled or timed-out receipt check never holds a lock or resends", async () => {
+    const { api, personal, view, visit } = await linked();
+    let held = false;
+    Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: {
+            request: async (_name, _opts, work) => {
+                if (held) throw Error("busy");
+                held = true;
+                try {
+                    return await work({});
+                } finally {
+                    held = false;
+                }
+            },
+        },
+    });
+    const hung = () => new Promise<boolean>(() => {});
+    api.cashout.verify
+        .mockImplementationOnce(hung)
+        .mockImplementationOnce(hung);
+    await personal.review(amount);
+    const sending = personal.send();
+    await advance(0);
+    expect(view().personal.record.status).toBe("pending");
+    expect(held).toBe(false);
+    visit.stop();
+    await sending;
+    const checking = personal.check();
+    await advance(30001);
+    await checking;
+    expect(view().busy).toBeUndefined();
+    expect(view().personal.stage).toBe("activity");
+    expect(view().personal.record.status).toBe("pending");
+    visit.back();
+    personal.start();
+    await personal.check();
+    expect(view().personal.record.status).toBe("verified");
+    expect(api.cashout.send).toHaveBeenCalledTimes(1);
+});
+
+test("a hung automatic receipt stops the plan and leaves the transfer available to check", async () => {
+    const { api, visit, personal, view } = await consent();
+    await personal.enable();
+    api.balance.mockResolvedValue(keep + amount + MAX_FEE);
+    api.cashout.verify.mockReturnValueOnce(new Promise(() => {}));
+    visit.close();
+    await advance();
+    await advance(35001);
+    expect(view().personal.sweep).toBeUndefined();
+    expect(personal.busy()).toBe(false);
+    await advance();
+    visit.manage();
+    personal.start();
+    expect(view().personal.stage).toBe("activity");
+    await personal.check();
+    expect(readTransfer(owner).status).toBe("verified");
+    expect(api.sweep.send).toHaveBeenCalledTimes(1);
+});
+
+test("a late revoke after Stop waiting cannot remove a later plan", async () => {
+    const { api, visit, personal, view } = await consent();
+    await personal.enable();
+    let finish: () => void;
+    api.sweep.revoke.mockReturnValueOnce(
+        new Promise((resolve) => {
+            finish = resolve;
+        })
+    );
+    const stopping = personal.disable();
+    visit.stop();
+    await stopping;
+    expect(view().personal.sweep).toBeUndefined();
+    personal.keep();
+    await personal.review(keep + 1n);
+    await personal.enable();
+    const calls = api.sweep.forget.mock.calls.length;
+    finish();
+    await advance(0);
+    expect(view().personal.sweep.keep).toBe(keep + 1n);
+    expect(api.sweep.forget).toHaveBeenCalledTimes(calls);
+});
+
+test("a late permission from a reset visit cannot replace or remove the next plan", async () => {
+    const { api, visit, personal, view } = await consent();
+    let finish: () => void;
+    api.sweep.start.mockReturnValueOnce(
+        new Promise((resolve) => {
+            finish = () =>
+                resolve({
+                    owner,
+                    to,
+                    keep,
+                    remaining: SWEEP_CAP,
+                    expires: now() + LIFETIME,
+                });
+        })
+    );
+    const enabling = personal.enable();
+    visit.reset();
+    await enabling;
+    await visit.init();
+    visit.manage();
+    await visit.connect(false);
+    personal.keep();
+    await personal.review(keep + 1n);
+    await personal.enable();
+    const calls = api.sweep.forget.mock.calls.length;
+    finish();
+    await advance(0);
+    expect(view().personal.sweep.keep).toBe(keep + 1n);
+    expect(api.sweep.forget).toHaveBeenCalledTimes(calls);
+    expect(api.sweep.send).not.toHaveBeenCalled();
+});
+
+test("Back edits a cash-out or keep amount and discards the old authorization", async () => {
+    const { visit, personal, api, view } = await linked();
+    await personal.review(amount);
+    visit.back();
+    expect(view().personal.stage).toBe("amount");
+    expect(view().personal.quote).toBeUndefined();
+    await personal.send();
+    expect(api.cashout.send).not.toHaveBeenCalled();
+    visit.back();
+    personal.keep();
+    await personal.review(keep);
+    visit.back();
+    expect(view().personal.stage).toBe("keep");
+    expect(view().personal.keep).toBeUndefined();
+    await personal.enable();
+    expect(api.sweep.start).not.toHaveBeenCalled();
+});
+
+test("a blocked payment popup returns to the amount without a phantom transfer", async () => {
+    const { personal, api, view } = await linked();
+    await personal.review(amount);
+    api.cashout.send.mockRejectedValueOnce(
+        Object.assign(Error(), { name: "Actions.account.BlockedError" })
+    );
+    await personal.send();
+    expect(view().personal.record).toBeUndefined();
+    expect(view().personal.stage).toBe("amount");
+    expect(view().message).toMatch(/pop-ups/);
+    await personal.review(amount);
+    expect(view().personal.stage).toBe("review");
+    expect(api.cashout.send).toHaveBeenCalledTimes(1);
 });
