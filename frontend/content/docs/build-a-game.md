@@ -32,9 +32,15 @@ starter) is your own `<file>`, and `games/runtime/`, `games/kits/` and
 
 The `oncyber` command (npm package `oncyber`, Node 22.18 or newer) makes,
 checks, publishes and live-edits an experience on your machine or in a
-cloud sandbox. This page needs oncyber 0.2.3 or newer, which `@latest`
-gets. Run the first command in the folder the project goes in, and every
-later one in the project's own folder, as written:
+cloud sandbox. Publishing needs oncyber 0.3.0 or newer. Check the version
+with `npx oncyber --version` in the game. If npm still has an older
+version, use the [SDK archive instructions](https://github.com/oncyberio/oncyber/blob/main/games/cli/README.md#install).
+Keep the game's lockfile. The portable contract introduced in 0.3.0 stays
+supported. New checks should warn by default or apply to a feature the
+game explicitly enables.
+
+Run the first command in the folder the project goes in, then work in
+the project's own folder.
 
 ```sh
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)

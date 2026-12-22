@@ -16,6 +16,20 @@ SDK and its starter, `games/lantern-tag`, and no game of the site's own
 (below, "Games of the site's own"). The starter still builds, checks and
 publishes in place with `pnpm games:publish` ([releases.md](releases.md)).
 
+## Compatibility
+
+The portable game contract starts at SDK 0.3.0. Keep accepting the same
+game sources and publish requests across later SDK and site releases.
+Use the reported capabilities below to check a build. Do not require
+creators to install the newest CLI or add a version field to their games.
+New diagnostics start as warnings. A new required check belongs to a
+feature the game explicitly opts into. Keep the existing path working
+when the feature is absent.
+
+The CLI and the site both test the original reports in
+`games/cli/test/fixtures/portable-v1.json`. Keep those examples unchanged
+and add cases alongside them when extending the contract.
+
 ## Optional version history
 
 On hosts running the versioning API, follow [Game versions](versions.md) to

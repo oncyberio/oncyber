@@ -14,6 +14,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { Readable, Writable } from "stream";
+import portable from "../../../../games/cli/test/fixtures/portable-v1.json";
 
 jest.mock("@utils/firebaseAdmin", () =>
     require("./memoryFirestore.jest").memoryFirebaseAdmin()
@@ -206,6 +207,56 @@ const page = (id: string) =>
     } as any) as Promise<any>;
 
 describe("mode site, end to end", () => {
+    // The same fixed examples exercise the CLI in games/cli/test/release.test.mjs.
+    // Do not use inputFor here. New requirements in that helper must not
+    // silently change these older clients.
+    test.each(Object.entries(portable))(
+        "portable v1 can still publish (%s) with or without later hints",
+        async (name, sample) => {
+            const files = listOf(BUILD);
+            const release = releaseIdOf(files);
+            for (const newer of [false, true]) {
+                const id = `park-${name}-${newer ? "new" : "v1"}`;
+                const input = publishBeginSchema.parse({
+                    id,
+                    manifest: sample.manifest,
+                    entry: {
+                        title: "Courtyard",
+                        tagline: "a small game",
+                        description:
+                            "Walk around a quiet courtyard with friends.",
+                        players: { min: 1, max: 4 },
+                        partySizes: [2, 3, 4],
+                        devices: sample.manifest.devices,
+                        tags: ["arcade"],
+                        crowdLabel: "in the yard",
+                    },
+                    files,
+                    check: {
+                        ...sample.check,
+                        release,
+                        ...(newer ? { futureHint: "warning" } : {}),
+                    },
+                });
+                const owner = "creator";
+                const { uploadId } = await beginPublish(owner, input, {
+                    now: NOW,
+                });
+                for (const [path, text] of Object.entries(BUILD))
+                    await send(owner, uploadId, path, text);
+                const result = await finishPublish(
+                    owner,
+                    { uploadId },
+                    { now: NOW }
+                );
+                expect(result.release).toBe(release);
+                expect((await loadRegisteredGame(id))?.frame.release).toBe(
+                    release
+                );
+            }
+        }
+    );
+
     test("begin, upload, finish: the release is stored whole and the game registered", async () => {
         const begun = await beginPublish("user-a", inputFor("my-game"), {
             now: NOW,

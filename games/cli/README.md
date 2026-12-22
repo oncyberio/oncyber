@@ -34,8 +34,13 @@ the live game. Each agent should work in a separate folder.
 npx oncyber@latest new my-game --name "My Game"   # or: npm install -g oncyber
 ```
 
-This guide needs oncyber 0.2.3 or newer (`npx oncyber --version`): older
-versions have no `--experience`, no models kit and no models docs.
+Publishing uses the portable game contract introduced in oncyber 0.3.0.
+Check `npx oncyber --version` inside the game. If npm still has an older
+release, use the SDK archive from the Games checks workflow or pack a
+checkout as described below. Install the archive in the game with
+`npm install -D /path/to/oncyber-0.3.0.tgz` before running the checks.
+For a fresh project, run `npm exec --package=/path/to/oncyber-0.3.0.tgz -- oncyber new my-game`
+first, then install that same archive inside `my-game`.
 
 A new game names this package as a dev dependency, so inside a game's
 folder `npx oncyber` runs the version the game was made with. From a

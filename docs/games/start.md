@@ -11,7 +11,7 @@ checks, publishes and live-edits an experience on your machine or in a
 cloud sandbox. Run every command in the experience's folder, as written:
 
 ```sh
-npx oncyber --version               # needs oncyber 0.2.3 or newer
+npx oncyber --version               # needs oncyber 0.3.0 or newer
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
@@ -31,7 +31,7 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    is, for whom) first, then change the code where the source says
    `STARTER:`: the world (`src/world.js`), the rules (`src/round.js`) and
    the party's match (`src/match.js`) in a game, and the interface
-   (`src/ui.css`, `src/ui.js`). Keep `src/host.js`: it connects the
+   (`src/ui.html`, `src/ui.css`, `src/ui.js`). Keep `src/host.js`: it connects the
    experience to the page in the order the checks expect. The id is 3 to
    32 lowercase letters, digits or dashes, starting with a letter: the
    command's rule, stricter than the site's (3 to 41, starting with a
