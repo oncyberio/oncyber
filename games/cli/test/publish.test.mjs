@@ -70,6 +70,13 @@ async function game(id, files = {}) {
         JSON.stringify({
             status: "passed",
             checkedAt: "2026-11-17T12:00:00.000Z",
+            renderer: "webgpu",
+            gameplay: "passed",
+            uiSeparation: "passed",
+            gamepad: "passed",
+            devices: {
+                profiles: { gamepad: { claimed: true, status: "passed" } },
+            },
             hosted: { release },
         })
     );
@@ -501,7 +508,49 @@ test("a passing check stands for publishing until a file of the game changes", a
     rmSync(join(project.dir, "src"), { recursive: true });
     assert.equal(await passedCheckStands(project), true);
 
+    for (const renderer of [undefined, "mixed", "webgl"]) {
+        writeFileSync(
+            checked,
+            JSON.stringify({ ...report, checkedAt, renderer })
+        );
+        assert.equal(await passedCheckStands(project), false);
+        await assert.rejects(
+            publishGame({
+                project,
+                site: { rpc: () => assert.fail("contacted site") },
+            }),
+            /WebGPU/
+        );
+    }
     // A failed check, or one on another build, never stands.
+    for (const changed of [
+        { gameplay: undefined },
+        { gameplay: "failed" },
+        { uiSeparation: undefined, ui: { screens: [], starter: null } },
+        { uiSeparation: "failed" },
+        { uiSeparation: "skipped" },
+        { gamepad: "unclaimed" },
+        { gamepad: "failed" },
+        { devices: undefined },
+        {
+            devices: {
+                profiles: { gamepad: { claimed: true, status: "failed" } },
+            },
+        },
+    ]) {
+        writeFileSync(
+            checked,
+            JSON.stringify({ ...report, checkedAt, ...changed })
+        );
+        assert.equal(await passedCheckStands(project), false);
+        await assert.rejects(
+            publishGame({
+                project,
+                site: { rpc: () => assert.fail("contacted site") },
+            }),
+            /gameplay|UI separation|gamepad/
+        );
+    }
     writeFileSync(
         checked,
         JSON.stringify({
@@ -519,6 +568,21 @@ test("a passing check stands for publishing until a file of the game changes", a
             checkedAt,
         })
     );
+    assert.equal(await passedCheckStands(project), false);
+});
+
+test("a nested host cannot reuse a check after changes in the shared parent source", async () => {
+    const project = await game("nested/host");
+    const checked = join(project.reports, "check.json");
+    const report = JSON.parse(readFileSync(checked, "utf8"));
+    writeFileSync(
+        checked,
+        JSON.stringify({ ...report, checkedAt: new Date().toISOString() })
+    );
+    assert.equal(await passedCheckStands(project), true);
+    mkdirSync(join(project.dir, "../src"));
+    writeFileSync(join(project.dir, "../package.json"), "{}");
+    writeFileSync(join(project.dir, "../src/ride.ts"), "document.body");
     assert.equal(await passedCheckStands(project), false);
 });
 

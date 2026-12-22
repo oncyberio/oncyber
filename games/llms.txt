@@ -26,9 +26,15 @@ starter) is your own `<file>`, and `games/runtime/`, `games/kits/` and
 
 The `oncyber` command (npm package `oncyber`, Node 22.18 or newer) makes,
 checks, publishes and live-edits an experience on your machine or in a
-cloud sandbox. This page needs oncyber 0.2.3 or newer, which `@latest`
-gets. Run the first command in the folder the project goes in, and every
-later one in the project's own folder, as written:
+cloud sandbox. Publishing needs oncyber 0.3.0 or newer. Check the version
+with `npx oncyber --version` in the game. If npm still has an older
+version, use the [SDK archive instructions](https://github.com/oncyberio/oncyber/blob/main/games/cli/README.md#install).
+Keep the game's lockfile. The portable contract introduced in 0.3.0 stays
+supported. New checks should warn by default or apply to a feature the
+game explicitly enables.
+
+Run the first command in the folder the project goes in, then work in
+the project's own folder.
 
 ```sh
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
@@ -46,7 +52,35 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    rounds instead). Rewrite `BRIEF.md` first, then change the code where
    the source says `STARTER:`. Keep `src/host.js`: it connects the game
    to the page. The id is 3 to 32 lowercase letters, digits or dashes,
-   starting with a letter.
+   starting with a letter. Keep rules in plain functions you can test without
+   a browser (`src/round.js`, `src/match.js` or `src/logic/`). In the game
+   entry use `update(seconds)`, declared actions, `context.graphics` and
+   host services. Wire the renderer, platform, world, sound and UI adapters
+   in the game entry. Keep these imports out of gameplay helpers.
+   **Separate the interface.** Put static HTML in `src/ui.html`, styles
+   in `src/ui.css` and controls in `src/ui.js`. Both starters import
+   `./ui.html?raw` and `./ui.css?inline` there. The host can also mount
+   the files at startup. Keep inline HTML out of JavaScript. Import
+   `createUi` directly in the game entry. Call methods as statements,
+   like `ui.view(firstPerson)`, and receive actions through callbacks.
+   Store the camera choice in game state so buttons and controllers
+   share one rule. See `docs/games/interface.md`.
+   **Test a rule.** In `test/gameplay.mjs` import a real rule used by
+   the game. Export a declared `action` and a default
+   `step(state, input, seconds)`. Run `npx oncyber check --portability`
+   while editing. Publishing requires both the source scan
+   (`uiSeparation`) and the rule replay (`gameplay`) to pass. The action
+   must change state without a browser and the next step must match
+   after JSON restore. See `docs/games/contract.md`. Games claiming
+   gamepad support must play the scenario through the controller. Include
+   a nonzero action and bind every scenario action in `runtime.input`.
+   **Write WebGPU.** Keep the starter's `WebGPURenderer` from `three/webgpu`,
+   await `renderer.init()` in `prepare` and use node materials or `three/tsl`
+   for custom shaders. For an existing WebGL game run `npx oncyber webgpu --dry-run`,
+   then `npx oncyber webgpu`. Port any remaining GL calls and effects, compare
+   the views and run `npx oncyber check --only renderer`. Publishing requires
+   a full check with WebGPU drawing to the visible canvas. A fallback on
+   older devices is fine. If the check loses the GPU, try `PW_CHANNEL=chrome`.
 2. **Check.** `npx oncyber check` takes 1 to 3 minutes (more with no
    GPU: set `GAMES_CHECK_TIMEOUT_S=600`), so give it a long timeout or
    run it in the background and read `.oncyber/check.json`. Each finding
@@ -154,6 +188,16 @@ exports first, since earlier SDK builds may lack these helpers.
 -   Use `graphics.pixelRatio` once, without another automatic scale.
     For a close player shadow, use `avatarShadowFrame` from
     `@oncyber/kit-look` to fit a separate projection to the local avatar. Keep distant objects on a shared map.
+-   Profile the widest view as well as the entrance. At Luna Luna’s wheel
+    we update transforms once per frame, bake fixed supports, keep moving
+    cabin shadows live and draw only visible shells in the camera pass.
+    Keep offscreen casters and seat IDs intact. On dense screens try
+    `pixelRatioFor({ width, height, devicePixelRatio, pixelBudget: 2560 * 1440 })`
+    from `@oncyber/kit-look` in the host. Compare at fixed quality first,
+    then test Auto and zoom. Time a full ride and a flight. Record draw
+    intervals and GPU time separately. While flying, skip low casters
+    only when they cannot shadow any surface using the close map, even
+    as the rider moves between updates. See `docs/games/world-design.md`.
 -   Offer up to five secondary actions in More with `connectGameMenu`
     from `@oncyber/game-runtime/game-menu`. Keep a local fallback until
     `onReady`. Leave the dock controls and credits to the page.
@@ -183,8 +227,8 @@ experience:
 So never build a splash or loading bar, sign-in, an avatar picker, walk
 or run clips for an avatar, a chat box, a microphone or mute button,
 sockets or matchmaking, or storage.
-You write what is inside the frame: the world (three.js, or any
-renderer), its rules, and an interface of its own.
+You write the world inside the frame, its WebGPU renderer, its rules and
+an interface of its own.
 
 The frame has no cookies, storage, popups or code built at runtime, and
 reaches only the network hosts `game.json` declares: ship everything you
@@ -197,10 +241,11 @@ and sound ship as they are, so keep them small (`docs/games/models.md`).
 -   **A new game** (rounds, a score, a winner): the steps above.
 -   **A new place** (a hangout, a gallery, a show, a toy): the same with
     `npx oncyber new <id> --experience`. Page: `docs/games/experience.md`.
--   **Bring an experience you already made** (a three.js scene, a Vite or
-    plain HTML project): don't rewrite it, move it into a starter and
-    keep what makes it theirs. Read `docs/games/bring.md` first: what to
-    ask the person once, and where each part of their project goes.
+-   **Bring an experience you already made.** Read `docs/games/bring.md`.
+    Keep its world and its look. Move direct browser calls into the
+    host or presentation modules, replace control reads with actions,
+    and test one shared rule. See `docs/games/contract.md` for migration
+    steps. Run a full check before publishing to refresh older reports.
 -   **Change a space you already have** (a gallery or world made in
     Oncyber's studio): not a game, no check, a push is live.
     `npx oncyber world spaces`, then `world pull` / `world push` for its
@@ -248,7 +293,7 @@ before the page.
 | Results                 | One result per finished match; the page shows the card and passes it to the party             | `@oncyber/game-runtime/results`   | `docs/games/results.md`                           |
 | Saved data              | A few values kept per visitor                                                                 | `@oncyber/game-runtime/saved`     | `docs/games/saved-data.md`                        |
 | World design            | Six Luna Luna guides plus web performance, instancing, textures and procedural scenery         |                                   | `docs/games/world-design.md`                      |
-| The toon look           | Oncyber's toon shading, ink lines and bloom                                                   | `@oncyber/kit-look/three`         | `docs/games/look.md`                              |
+| The toon look           | Toon materials, ink and bloom in TSL                                                         | `@oncyber/kit-look/webgpu`        | `docs/games/look.md`                              |
 | An interface of its own | Title, HUD and menus drawn from the game's world, with motion helpers and typefaces           | `@oncyber/game-ui/juice`          | `docs/games/interface.md`, `docs/games/ui-kit.md` |
 | The world in code       | One function for each thing; `npx oncyber look` draws it from six sides with its numbers      |                                   | `docs/games/shapes.md`                            |
 | Your own model files    | `.glb` files in `public/models/`, made light at build, loaded through the host                | `@oncyber/kit-models`             | `docs/games/models.md`                            |

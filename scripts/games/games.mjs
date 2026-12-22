@@ -27,6 +27,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contractFindings, enterFindings, harnessScript } from "./contract-check.mjs";
+import { checkGameplay } from "./portability.mjs";
 import { checkSocial, scanOwnVoice } from "./social-check.mjs";
 import { runKeysCheck } from "./keysCheck.mjs";
 import { checkSafeArea, describeSafeArea } from "./safe-area.mjs";
@@ -89,12 +90,20 @@ const source = gameSource(root, id);
 const out = gameOut(root, id);
 const reports = gameReports(root, id);
 if (!existsSync(join(source, "game.json"))) fail(`${shown(root, join(source, "game.json"))} not found`);
+if (command === "publish") {
+    // Read the manifest after conversion: a starter may now share three/webgpu.
+    try {
+        execFileSync(process.execPath, [join(root, "games/cli/bin/oncyber.mjs"), "webgpu"], { cwd: source, stdio: "inherit" });
+    } catch {
+        fail("could not prepare the WebGPU build; nothing published");
+    }
+}
 const manifest = JSON.parse(readFileSync(join(source, "game.json"), "utf8"));
 // Games on the lifecycle play their scenario; others only prove they boot,
 // which passes only for a game the catalog doesn't list (contract-check.mjs).
 const lifecycle = Boolean(manifest.runtime) && existsSync(join(source, "scenario.json"));
 // Outside the repository there is no catalog to be listed in: the game is going to be published, so it is held to the contract.
-const contract = contractFindings({ root, id, manifest, source, ...(outside ? { listed: true } : {}) });
+const contract = contractFindings({ root, id, manifest, source, ...(outside || command === "publish" ? { listed: true } : {}) });
 
 // Match results: what the run must report (docs/games/results.md).
 const results = resultsPlan(manifest);
@@ -247,6 +256,7 @@ async function check() {
     const files = bundleFiles();
     const scan = staticScan(files);
     scan.findings.push(...contract.findings);
+    const uiSeparation = contract.gameplayScan?.uiSeparation === "passed" ? "passed" : "failed";
     scan.findings.push(...(await savedStaticFindings({ id, manifest })));
     scan.findings.push(...rights.findings);
     let chromium;
@@ -273,6 +283,11 @@ async function check() {
     })();
     console.error(only ? `${id}: ${["static", ...only].join(", ")} only, on ${shown(root, out)}. Not a check: a publish needs every stage.` : `${id}: checking ${shown(root, out)} in a real browser (${scan.files} files, ${(scan.bytes / 1048576).toFixed(1)} MiB). ${lastSeconds ? `The last check here took ${lastSeconds} s` : "A minute or two; longer on a machine with no GPU"}. Each stage is named as it ends.`);
     told("static", scan.findings.length ? "failed" : "passed", firstOf(scan.findings));
+    const gameplay = wants("gameplay") && (contract.listed || manifest.runtime)
+        ? await stage("gameplay", () => checkGameplay(source, manifest, contract.gameplayScan))
+        : null;
+    // The source scan already reported direct browser dependencies.
+    if (gameplay && !contract.gameplayScan?.findings.length) scan.findings.push(...gameplay.findings);
     // Every browser the check opens is watched for requests to hosts the game didn't declare (docs/games/trust.md).
     const launch = async () => network.patrol(await launchBrowser(chromium, { headless: !headed, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"] }));
     // The first browser: one that will not start is said in words, with what to run (stages.mjs), not as Playwright's banner in a stack trace.
@@ -318,6 +333,16 @@ async function check() {
             if (thrown) console.error(stageLine((Date.now() - checkStarted) / 1000, "the rest", "not run", thrown.stage === "silent" ? "the game gave no report" : "the game threw"));
             // The scene profile's reading, before the stages below resize and pause the game.
             drawn = await readScene(page);
+            if (!thrown) {
+                const observed = drawn?.renderer;
+                told("renderer", observed === "webgpu" ? "passed" : "failed", observed ?? "no visible GPU output");
+                if (observed !== "webgpu") scan.findings.push({
+                    code: "WEBGPU_REQUIRED",
+                    message: observed === "device lost"
+                        ? "The WebGPU device was lost. Check again with PW_CHANNEL=chrome on a machine with WebGPU."
+                        : `The game must present WebGPU frames. Observed ${observed ?? "no visible GPU output"}. Run \`npx oncyber webgpu\`, port any custom shaders to TSL or WGSL, and check again in a WebGPU-capable browser (PW_CHANNEL=chrome). A WebGL fallback cannot qualify a release.`
+                });
+            }
             firstFrame = await page.evaluate(() => ({ at: window.__loading?.firstFrame?.at ?? null, origin: performance.timeOrigin })).catch(() => null);
             greeted = await page.evaluate(() => window.__contract ?? null);
             ui = await scanInterface(page, { source, sdk: root, guide: outside ? "`npx oncyber docs interface`" : "docs/games/interface.md" });
@@ -431,6 +456,7 @@ async function check() {
             version: 1,
             game: id,
             checkedAt: new Date().toISOString(),
+            uiSeparation,
             // No `seconds`: this run stopped early, and the next one is told how long a whole check takes.
             status: "failed",
             scope: lifecycle ? "scenario" : "boot",
@@ -490,6 +516,10 @@ async function check() {
         version: 1,
         game: id,
         checkedAt: new Date().toISOString(),
+        renderer: drawn?.renderer ?? null,
+        gameplay: gameplay?.status ?? "skipped",
+        uiSeparation,
+        gamepad: devices?.report?.declared.includes("gamepad") ? devices.report.profiles.gamepad?.status ?? "failed" : "unclaimed",
         // How long the whole check took here, said before the next one (set once the last stage ends).
         seconds: 0,
         status: report?.status === "passed" && report.stages.every((s) => s.status === "passed" || s.status === "skipped") && social?.status === "passed" && !gameError && !scan.findings.length && !(report.bootOnly && pageErrors.length) && safeArea?.status !== "failed" && avatars.status === "passed" && party.status !== "failed" && !devices?.blocking.length && loading?.status !== "failed" && locomotion?.status !== "failed" && saved.status === "passed" && !listing?.findings.length && !health.findings.length && !hosted.findings.length ? "passed" : "failed",
@@ -588,6 +618,7 @@ if (command === "publish") {
 const { result, files } = await check();
 if (command === "publish") {
     if (result.status !== "passed") fail("check failed; nothing published");
+    if (result.uiSeparation !== "passed") fail("UI separation must pass before publishing");
     const version = createHash("sha256").update(files.map((f) => `${f.path}:${f.sha256}`).join("\n")).digest("hex").slice(0, 16);
     const release = {
         version: 1,
@@ -595,7 +626,7 @@ if (command === "publish") {
         name: manifest.name ?? id,
         release: version,
         publishedAt: new Date().toISOString(),
-        check: { status: result.status, checkedAt: result.checkedAt, backend: result.run?.backend, frames: result.run?.frames },
+        check: { status: result.status, checkedAt: result.checkedAt, renderer: result.renderer, gameplay: result.gameplay, uiSeparation: result.uiSeparation, gamepad: result.gamepad, backend: result.run?.backend, frames: result.run?.frames },
         files,
     };
     writeFileSync(join(out, "release.json"), JSON.stringify(release, null, 2) + "\n");

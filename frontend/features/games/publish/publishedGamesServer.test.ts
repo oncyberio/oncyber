@@ -14,6 +14,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { Readable, Writable } from "stream";
+import portable from "../../../../games/cli/test/fixtures/portable-v1.json";
 
 jest.mock("@utils/firebaseAdmin", () =>
     require("./memoryFirestore.jest").memoryFirebaseAdmin()
@@ -113,6 +114,10 @@ const inputFor = (id: string, build = BUILD) => {
         files,
         check: {
             status: "passed",
+            renderer: "webgpu",
+            gameplay: "passed",
+            uiSeparation: "passed",
+            gamepad: "unclaimed",
             checkedAt: NOW.toISOString(),
             release: releaseIdOf(files),
         },
@@ -202,6 +207,56 @@ const page = (id: string) =>
     } as any) as Promise<any>;
 
 describe("mode site, end to end", () => {
+    // The same fixed examples exercise the CLI in games/cli/test/release.test.mjs.
+    // Do not use inputFor here. New requirements in that helper must not
+    // silently change these older clients.
+    test.each(Object.entries(portable))(
+        "portable v1 can still publish (%s) with or without later hints",
+        async (name, sample) => {
+            const files = listOf(BUILD);
+            const release = releaseIdOf(files);
+            for (const newer of [false, true]) {
+                const id = `park-${name}-${newer ? "new" : "v1"}`;
+                const input = publishBeginSchema.parse({
+                    id,
+                    manifest: sample.manifest,
+                    entry: {
+                        title: "Courtyard",
+                        tagline: "a small game",
+                        description:
+                            "Walk around a quiet courtyard with friends.",
+                        players: { min: 1, max: 4 },
+                        partySizes: [2, 3, 4],
+                        devices: sample.manifest.devices,
+                        tags: ["arcade"],
+                        crowdLabel: "in the yard",
+                    },
+                    files,
+                    check: {
+                        ...sample.check,
+                        release,
+                        ...(newer ? { futureHint: "warning" } : {}),
+                    },
+                });
+                const owner = "creator";
+                const { uploadId } = await beginPublish(owner, input, {
+                    now: NOW,
+                });
+                for (const [path, text] of Object.entries(BUILD))
+                    await send(owner, uploadId, path, text);
+                const result = await finishPublish(
+                    owner,
+                    { uploadId },
+                    { now: NOW }
+                );
+                expect(result.release).toBe(release);
+                expect((await loadRegisteredGame(id))?.frame.release).toBe(
+                    release
+                );
+            }
+        }
+    );
+
     test("begin, upload, finish: the release is stored whole and the game registered", async () => {
         const begun = await beginPublish("user-a", inputFor("my-game"), {
             now: NOW,
@@ -289,6 +344,10 @@ describe("mode site, end to end", () => {
                     files: 4,
                     bytes: listOf(BUILD).reduce((sum, f) => sum + f.bytes, 0),
                     check: "self-reported",
+                    renderer: "webgpu",
+                    gameplay: "passed",
+                    uiSeparation: "passed",
+                    gamepad: "unclaimed",
                     thumbnail: true,
                 },
             ],
@@ -486,6 +545,22 @@ describe("what an upload refuses", () => {
         expect(existsSync(join(staged(), "thumbnail.jpg"))).toBe(false);
     });
 
+    test.each([
+        ["renderer", /WebGPU/],
+        ["gameplay", /gameplay/],
+        ["uiSeparation", /UI separation/],
+        ["gamepad", /gamepad/],
+    ] as const)(
+        "an upload begun before the %s check must start over",
+        async (field, message) => {
+            delete memoryDocs.get(`gameUploads/${uploadId}`)![field];
+            await expect(
+                finishPublish("user-a", { uploadId }, { now: NOW })
+            ).rejects.toThrow(message);
+            expect(memoryDocs.has("publishedGames/my-game")).toBe(false);
+        }
+    );
+
     test("an upload past its half hour", async () => {
         const late = NOW.getTime() + PUBLISH_UPLOAD_TTL_MS + 1;
         expect(
@@ -519,6 +594,55 @@ describe("what an upload refuses", () => {
         expect(memoryDocs.has("publishedGames/my-game")).toBe(false);
         expect(existsSync(join(root, "my-game"))).toBe(false);
     });
+});
+
+describe("gameplay, UI and controller checks", () => {
+    test.each([
+        ["gameplay", /gameplay/],
+        ["uiSeparation", /UI separation/],
+    ] as const)(
+        "begin rejects a missing %s check before writing",
+        async (field, message) => {
+            const input = inputFor("my-game");
+            delete input.check[field];
+            await expect(beginPublish("user-a", input)).rejects.toThrow(
+                message
+            );
+            expect(memoryDocs.size).toBe(0);
+        }
+    );
+
+    test("malformed manifest devices cannot disguise a claim", async () => {
+        const input = inputFor("my-game");
+        input.manifest.devices = "gamepad";
+        await expect(beginPublish("user-a", input)).rejects.toThrow(/devices/);
+        expect(memoryDocs.size).toBe(0);
+    });
+
+    test.each(["entry", "manifest"] as const)(
+        "a controller claim in %s requires a pass and standard bindings",
+        async (source) => {
+            const input = inputFor("my-game");
+            input[source].devices = ["desktop", "gamepad"];
+            const begin = () => beginPublish("user-a", input, { now: NOW });
+            await expect(begin()).rejects.toThrow(/gamepad check/);
+            input.check.gamepad = "passed";
+            await expect(begin()).rejects.toThrow(/gamepad bindings/);
+            input.manifest.runtime = { input: { jump: { gamepad: "KeyA" } } };
+            await expect(begin()).rejects.toThrow(/gamepad bindings/);
+            expect(memoryDocs.size).toBe(0);
+            input.manifest.runtime = {
+                input: { jump: { gamepad: ["button-a", "button-b"] } },
+            };
+            const { uploadId } = await begin();
+            const pending = memoryDocs.get(`gameUploads/${uploadId}`)!;
+            expect(pending.gamepad).toBe("passed");
+            pending.gamepad = "unclaimed";
+            await expect(
+                finishPublish("user-a", { uploadId }, { now: NOW })
+            ).rejects.toThrow(/gamepad check/);
+        }
+    );
 });
 
 describe("ids, ownership and limits", () => {
@@ -655,7 +779,11 @@ describe("editable game versions", () => {
     const id = "branch-game",
         owner = "creator";
     const bytes = Buffer.from("owner-only source");
-    async function prepareVersion(release: string, value = "2") {
+    async function prepareVersion(
+        release: string,
+        value = "2",
+        branch = "effects"
+    ) {
         const build = { ...BUILD, "assets/a.js": "export default " + value };
         const input = inputFor(id, build);
         input.entry.title = "Preview " + value;
@@ -663,7 +791,7 @@ describe("editable game versions", () => {
         const begun = await beginPublish(owner, {
             ...input,
             version: {
-                branch: "effects",
+                branch,
                 parent: 1,
                 baseRelease: release,
                 expected: null,
@@ -771,6 +899,88 @@ describe("editable game versions", () => {
             ready.release
         );
     });
+    test("an unpublished game still needs a normal publish before its first branch", async () => {
+        const original = await publish(owner, id);
+        await unpublishGame(owner, id);
+        await expect(prepareVersion(original.release)).rejects.toThrow(
+            /First publish/
+        );
+    });
+    test("a taken-down legacy game can stage WebGPU privately until explicit republish", async () => {
+        const original = await publish(owner, id);
+        const first = await prepareVersion(original.release);
+        await writePart(owner, {
+            ...first,
+            index: 0,
+            bytes: bytes.toString("base64"),
+        });
+        await finishPublish(owner, first);
+        await unpublishGame(owner, id);
+        const record = memoryDocs.get(`publishedGames/${id}`)!;
+        for (const build of record.releases) delete build.renderer;
+        await expect(
+            changeVersion(owner, {
+                id,
+                revision: 1,
+                generation: record.versions.generation,
+                action: "republish",
+            })
+        ).rejects.toThrow(/WebGPU/);
+
+        const upload = await prepareVersion(original.release, "3", "webgpu");
+        const staged = await finishPublish(owner, upload);
+        expect(staged).toMatchObject({ status: "unpublished", version: 3 });
+        expect(await loadRegisteredGame(id)).toBeNull();
+        expect(await loadRegisteredGame(id, "3")).toBeNull();
+        expect(
+            (await fetchRelease([id, staged.release, "index.html"])).status
+        ).toBe(404);
+        const { generation, live } = await listVersions(owner, id);
+        expect(live).toBe(1);
+        const target = { id, revision: 3, generation };
+        await expect(
+            changeVersion(owner, { ...target, action: "promote" })
+        ).rejects.toThrow(/Republish/);
+        const restored = await changeVersion(owner, {
+            ...target,
+            action: "republish",
+        });
+        expect(restored).toMatchObject({ status: "unlisted", live: 3 });
+        expect((await loadRegisteredGame(id))?.frame.release).toBe(
+            staged.release
+        );
+    });
+    test("a fresh UI check for identical files qualifies only the new preview", async () => {
+        const original = await publish(owner, id);
+        const first = await prepareVersion(original.release);
+        await writePart(owner, {
+            ...first,
+            index: 0,
+            bytes: bytes.toString("base64"),
+        });
+        const old = await finishPublish(owner, first);
+        // Simulate a preview staged before UI checks were required.
+        delete memoryDocs.get(`gameVersionData/${id}.2`)!.uiSeparation;
+        const game = memoryDocs.get(`publishedGames/${id}`)!;
+        for (const build of game.releases) delete build.uiSeparation;
+        expect((await loadRegisteredGame(id))?.frame.release).toBe(
+            original.release
+        );
+        const second = await prepareVersion(original.release, "2", "updated");
+        const checked = await finishPublish(owner, second);
+        expect(checked.release).toBe(old.release);
+        const { generation } = await listVersions(owner, id);
+        const promote = (revision: number) =>
+            changeVersion(owner, {
+                id,
+                revision,
+                generation,
+                action: "promote",
+            });
+        await expect(promote(2)).rejects.toThrow(/UI separation/);
+        expect((await promote(3)).live).toBe(3);
+    });
+
     test("two agents start from the same checkout, only the first can finish on that branch", async () => {
         const initial = await publish(owner, id);
         const first = await prepareVersion(initial.release);
@@ -836,6 +1046,23 @@ describe("the procedures", () => {
             false
         );
         expect(opts("mine").schema.safeParse(undefined).success).toBe(true);
+    });
+
+    test("private staging also requires UI separation evidence", () => {
+        const input = inputFor("my-game");
+        const version = {
+            branch: "preview",
+            parent: 1,
+            expected: null,
+            baseRelease: input.check.release,
+            message: "New UI",
+            parts: [sha256("source")],
+        };
+        const stage = () =>
+            opts("stage").schema.safeParse({ ...input, version });
+        expect(stage().success).toBe(true);
+        delete input.check.uiSeparation;
+        expect(stage().success).toBe(false);
     });
 
     test("nothing set: anyone signed in publishes", async () => {
@@ -1447,6 +1674,10 @@ describe("mode pinata, against a stand-in", () => {
                 files: 4,
                 bytes: expect.any(Number),
                 check: "self-reported",
+                renderer: "webgpu",
+                gameplay: "passed",
+                uiSeparation: "passed",
+                gamepad: "unclaimed",
             },
         ]);
 

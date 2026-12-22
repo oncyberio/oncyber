@@ -79,8 +79,8 @@ const NOTES = {
     "src/ui.js": [
         "STARTER: the interface's parts and how they move: the title, the menu,",
         "the HUD, the round-over card. The game calls it with values (ui.score,",
-        "ui.time, ui.screen); it never reaches into the game. Keep that shape.",
-        "Change what a visitor sees: the icon (the lamp drawn below), the words,",
+        "ui.time, ui.screen). Send actions back through callbacks.",
+        "Change the icon and words in ui.html and the look in ui.css. Choose",
         "what flies, pops and counts. The helpers are @oncyber/game-ui/juice:",
         "`npx oncyber docs interface`.",
     ],
@@ -120,8 +120,8 @@ const EXPERIENCE_NOTES = {
     ],
     "src/ui.js": [
         "STARTER: the interface: a title card for direct visits and a small sign",
-        "on the roof. The game calls it with values; it never reaches into the",
-        "game. Keep that shape. `npx oncyber docs interface`.",
+        "on the roof. Edit ui.html and ui.css. Send actions back to the",
+        "game through callbacks. `npx oncyber docs interface`.",
     ],
 };
 

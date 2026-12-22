@@ -1,8 +1,25 @@
 # The toon look
 
+Use the [WebGPU renderer](contract.md#rendering-with-webgpu) with the TSL
+look kit for ink and bloom. After the renderer is initialized:
+
+```js
+import { createLook } from "@oncyber/kit-look/webgpu";
+
+const look = createLook(renderer, scene, camera, { pixelBudget: 2560 * 1440 });
+look.resize(width, height, phone); // CSS size, once per resize
+look.render(); // each frame
+```
+
+The budget is optional. If the host already sets the ratio, set the
+budget there and size the buffer once. See the
+[wheel example](world-design.md#profile-the-widest-view).
+
 > This page is the look kit. The `oncyber look` command, which draws one
 > thing alone from six sides, is on [shapes.md](shapes.md)
 > (`oncyber docs shapes`).
+
+## Older WebGL projects
 
 Oncyber's toon games share one look: colours as picked, a cool shadow side,
 ink lines, a light bloom and sharp edges. The look kit
@@ -121,7 +138,6 @@ the phone's ratio stops at 1.75.
 
 ## Not yet
 
--   A version for `WebGPURenderer` and TSL, the same steps as nodes.
 -   An HDR output with a soft shoulder above white, for screens that show
     HDR.
 -   A check that a toon game uses the look.

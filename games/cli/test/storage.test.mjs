@@ -71,6 +71,13 @@ async function game(id, files = {}) {
         JSON.stringify({
             status: "passed",
             checkedAt: "2026-11-17T12:00:00.000Z",
+            renderer: "webgpu",
+            gameplay: "passed",
+            uiSeparation: "passed",
+            gamepad: "passed",
+            devices: {
+                profiles: { gamepad: { claimed: true, status: "passed" } },
+            },
             hosted: { release },
         })
     );

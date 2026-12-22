@@ -1,6 +1,11 @@
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+import {
+    MToonMaterialLoaderPlugin,
+    type MToonMaterialLoaderPluginOptions,
+    VRMLoaderPlugin,
+    VRMUtils,
+} from "@pixiv/three-vrm";
 import type { VrmLike } from "./rig.ts";
 
 /**
@@ -11,12 +16,23 @@ import type { VrmLike } from "./rig.ts";
  */
 export async function loadVRM(
     bytes: ArrayBuffer,
-    options: { ktx2?: unknown } = {}
+    options: {
+        ktx2?: unknown;
+        /** Pass MToonNodeMaterial for WebGPURenderer, including its WebGL 2 fallback. */
+        mtoonMaterialType?: MToonMaterialLoaderPluginOptions["materialType"];
+    } = {}
 ): Promise<VrmLike> {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     if (options.ktx2) loader.setKTX2Loader(options.ktx2 as any);
-    loader.register((parser: any) => new VRMLoaderPlugin(parser));
+    loader.register(
+        (parser: any) =>
+            new VRMLoaderPlugin(parser, {
+                mtoonMaterialPlugin: new MToonMaterialLoaderPlugin(parser, {
+                    materialType: options.mtoonMaterialType,
+                }),
+            })
+    );
     const gltf = await loader.parseAsync(bytes, "");
     const vrm = gltf.userData.vrm;
     if (!vrm?.humanoid?.getNormalizedBoneNode("hips")) {

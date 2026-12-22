@@ -16,6 +16,20 @@ SDK and its starter, `games/lantern-tag`, and no game of the site's own
 (below, "Games of the site's own"). The starter still builds, checks and
 publishes in place with `pnpm games:publish` ([releases.md](releases.md)).
 
+## Compatibility
+
+The portable game contract starts at SDK 0.3.0. Keep accepting the same
+game sources and publish requests across later SDK and site releases.
+Use the reported capabilities below to check a build. Do not require
+creators to install the newest CLI or add a version field to their games.
+New diagnostics start as warnings. A new required check belongs to a
+feature the game explicitly opts into. Keep the existing path working
+when the feature is absent.
+
+The CLI and the site both test the original reports in
+`games/cli/test/fixtures/portable-v1.json`. Keep those examples unchanged
+and add cases alongside them when extending the contract.
+
 ## Optional version history
 
 On hosts running the versioning API, follow [Game versions](versions.md) to
@@ -165,6 +179,10 @@ Input:
     ],
     "check": {
         "status": "passed",
+        "renderer": "webgpu",
+        "gameplay": "passed",
+        "uiSeparation": "passed",
+        "gamepad": "passed",
         "checkedAt": "<ISO date>",
         "release": "<16 hex>"
     }
@@ -177,10 +195,11 @@ Input:
     (`games/cli/lib/starter.mjs`), so a creator keeps to that. Not an id in this repository's catalog. It cannot contain `-party-`
     or end in `-party` (those spell party rooms). Free, or already owned by
     this account.
--   `manifest`: the game's `game.json`, at most 64 KiB. The site reads one
-    thing from it, the saved keys it declares (`saved`), and keeps the ones
-    a published game may have ([saved-data.md](saved-data.md), "Published
-    games"). The listing is `entry`.
+-   `manifest` contains the game's `game.json`, at most 64 KiB. The site
+    reads its [saved keys](saved-data.md), shared play settings and
+    device claims. If the manifest or listing claims a controller, the
+    site requires a passing gamepad result and standard bindings in
+    `runtime.input`. The listing is `entry`.
 -   `entry`: the listing built from it, as `pnpm games:catalog` builds one.
     The site validates every field with the listing's rules
     ([listing.md](listing.md)) and keeps only these:
@@ -218,9 +237,23 @@ Input:
     `md5` is optional: the file's MD5, 32 hex digits. Only mode `storage`
     uses it, to have the storage refuse other bytes as they arrive. It is
     no part of the release id, and a release is verified by its SHA-256s.
--   `check`: the command's own check result. It must say `passed`, and its
-    `release` must be the release id of `files`. It is recorded as
-    **self-reported**: the site has not run it.
+-   `check` must say `passed` for the `release` id of `files`.
+    The [browser check](contract.md#rendering-with-webgpu) must observe
+    a WebGPU frame and report `renderer` as `webgpu`. Both `uiSeparation`
+    (the source scan) and `gameplay` (the browser-free rule replay)
+    must be `passed`. The
+    [design warnings](interface.md#the-check) under `ui` are advisory.
+    Use `passed` for `gamepad` when the game claims controller support
+    and `unclaimed` otherwise.
+-   The site records the CLI's results as **self-reported**. It does not
+    run the game itself. Existing releases stay playable and previously
+    live versions can be rolled back. A preview needs these results before
+    promotion, as does a game being republished.
+-   Both direct uploads and version previews use this `check` object.
+    If a cached report lacks either result, update the SDK and run
+    `npx oncyber check --portability` to find
+    [migration issues](contract.md#moving-an-existing-game). Then run
+    `npx oncyber check` to write a fresh report for the build.
 
 Output:
 
@@ -484,6 +517,10 @@ One record per game in the `publishedGames` collection:
             "files": 15,
             "bytes": 1650000,
             "check": "self-reported",
+            "renderer": "webgpu",
+            "gameplay": "passed",
+            "uiSeparation": "passed",
+            "gamepad": "passed",
             "thumbnail": true
         }
     ],

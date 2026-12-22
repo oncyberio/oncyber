@@ -34,8 +34,13 @@ the live game. Each agent should work in a separate folder.
 npx oncyber@latest new my-game --name "My Game"   # or: npm install -g oncyber
 ```
 
-This guide needs oncyber 0.2.3 or newer (`npx oncyber --version`): older
-versions have no `--experience`, no models kit and no models docs.
+Publishing uses the portable game contract introduced in oncyber 0.3.0.
+Check `npx oncyber --version` inside the game. If npm still has an older
+release, use the SDK archive from the Games checks workflow or pack a
+checkout as described below. Install the archive in the game with
+`npm install -D /path/to/oncyber-0.3.0.tgz` before running the checks.
+For a fresh project, run `npm exec --package=/path/to/oncyber-0.3.0.tgz -- oncyber new my-game`
+first, then install that same archive inside `my-game`.
 
 A new game names this package as a dev dependency, so inside a game's
 folder `npx oncyber` runs the version the game was made with. From a
@@ -51,6 +56,38 @@ npm install --save-dev playwright   # `npx playwright install chromium` only if 
 ```
 
 (`PW_CHANNEL=chrome` checks in an installed Chrome instead.)
+
+## Gameplay and controls
+
+Run `npx oncyber check --portability` while editing. It scans local
+imports and tests an action and JSON restore without opening a browser.
+Publishing requires both `uiSeparation` and `gameplay` to pass in the full
+check. Run `npx oncyber check` again if an older report lacks either.
+
+For an existing game, keep the page setup in `src/host.js`. Put layout in
+`src/ui.html`, styles in `src/ui.css` and control handlers in `src/ui.js`.
+The starters import `./ui.html?raw` and `./ui.css?inline` in that module.
+Keep inline HTML out of JavaScript. Import `createUi` in the game entry.
+Send plain values with calls like `ui.score(points)`. Receive actions
+through callbacks. Keep UI and renderer imports out of rule modules.
+
+In `test/gameplay.mjs`, import a rule the game uses and test it with a
+declared action. See `npx oncyber docs contract` for a replay example
+and `npx oncyber docs interface` for wiring controls.
+
+If you claim `gamepad`, exercise a nonzero action and bind each scenario
+action to a standard controller input. Try `npx oncyber check --only devices`.
+Both checks run during the full check required for publishing.
+
+## WebGPU
+
+Both starters use `three/webgpu`. For a WebGL game, preview the conversion
+with `npx oncyber webgpu --dry-run`, then run `npx oncyber webgpu`.
+`publish` and `push` also try supported conversions before building and
+keep the originals in `.oncyber/webgpu-*/`. Port custom shaders and GL
+calls using `npx oncyber docs contract`. Run `npx oncyber check --only renderer`
+to try a fix. Publishing requires a full check that sees WebGPU drawing
+to the game canvas. Use `PW_CHANNEL=chrome` if headless Chromium loses the GPU.
 
 ## Multiplayer
 
@@ -71,6 +108,7 @@ cd my-game && npm install
 npx oncyber docs                 # how a game fits Oncyber; `npx oncyber docs --list`
 npx oncyber dev                  # the game alone, on a local port
 npx oncyber look src/world.js createLantern   # one thing alone, six views and its numbers, in seconds
+npx oncyber check --portability  # scan imports and replay one rule without a browser
 npx oncyber check                # builds, then the repository's pnpm games:check
 npx oncyber check --only party   # one stage alone, in seconds, to try a fix
 npx oncyber login                # opens a link to approve; it works on any device, for a day
@@ -93,6 +131,7 @@ from a failed one.
 | `new <id> [--name "Name"] [--experience] [--site <site>]`                                                      | Writes a starter into `./<id>` that passes `check` as created: a small, complete game (walk a courtyard, catch lanterns, alone or with a party, with a best score kept between visits), or with `--experience` a place to be together (a rooftop at sunset with a model on it, no rounds, scores or results). The id is 3 to 32 lowercase letters, digits or dashes, starting with a letter (the site itself takes 3 to 41, starting with a letter or a digit). `--site` writes the site the game's commands talk to into its `package.json` (oncyber.io when left out).                                                                                                                                                                                                                                                                                                                                                                  |
 | `dev [-- <vite arguments>]`                                                                                    | `npm run dev` in the game's folder.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `build`                                                                                                        | `npm run build`: the game to `./dist`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `check --portability`                                                                                          | Scans local imports and UI separation, then replays one rule and a JSON restore. Run alone. It leaves the last full check report unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `check [--only <stages>] [--no-build] [--video] [--headed]`                                                    | Builds, then runs every stage of the check on `./dist` in a real browser (`--no-build` checks `./dist` as it is). It names each stage as it ends, with the seconds so far, and runs a few stages at a time: about a minute and a half. Findings come last, then the stages that failed and the page with their rules. When the game's own code throws, the check stops there, in seconds, and prints the error with the file and line in your source; nothing after it runs, because every later stage would fail for that one reason. `--only party,keys` runs those stages alone, in seconds, to try a fix; it writes no report, and a publish still needs the whole check. Exits 0 when the game passes. The report is `.oncyber/check.json`, the screenshots are in `.check/`. Prints the scene profile too.                                                                                                                          |
 | `look <file> [export] [--args <json>] [--part <name>] [--span <metres>] [--paper dark] [--own-light] [--json]` | Draws one thing the game makes, alone: a sheet of six views with a 1.75 m visitor beside it, a grid, its origin and its front, written to `.oncyber/look/<name>.png`, and the lines of what it measured (size, where it stands, triangles and draw calls against a phone's frame, textures). `faults` are what will draw wrong: the back of one-sided faces, positions that are not numbers. `notes` are facts to weigh: a part that touches nothing, metal with no environment. `<file>` is a module of the game, whose export is called and what it returns drawn, or a model file (`.glb`, `.gltf`, `.vrm`). About two seconds, by the game's own Vite and three. Exits 0 when it drew, 1 with one line when it could not. `oncyber look --help` says what each flag does.                                                                                                                                                             |
 | `login [--code [code]] [--wait <s>]`, `logout [--all]`                                                         | Sign in through the site's `/cli-auth` page. `login` prints one link, opens it in a browser where it can, and waits for the person to click Authorize; the link works on any other device (their phone) and for a day. One run waits 100 seconds (300 for a person at a terminal; `--wait <seconds>` for longer, at most an hour), then exits 3: run again, it picks the same link back up. Where no browser of the person's can be opened (a cloud agent, SSH) the first run prints the link and exits, as `--code` does, and the page shows the code first: `--code <code>` finishes with it (on this machine only). A site from before sign-in by link gets the older way: the browser comes back to this terminal. The token is saved to `~/.oncyber/credentials.json` (mode 600), one per site, and is only ever sent to the site it is for. `logout` forgets the login of the site the command talks to; `--all` forgets every one. |

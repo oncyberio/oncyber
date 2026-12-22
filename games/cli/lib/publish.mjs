@@ -120,7 +120,7 @@ export async function describeRelease({ id, out, manifest }) {
  * The check's own result for these files, as `begin` wants it. Throws when
  * the last check did not pass, or passed for a different build.
  */
-export function readCheck({ reports }, release) {
+export function readCheck({ reports, manifest }, release) {
     const path = join(reports, "check.json");
     if (!existsSync(path))
         throw new Error(
@@ -135,7 +135,39 @@ export function readCheck({ reports }, release) {
         throw new Error(
             "the build changed after it was checked: run `npx oncyber check` again"
         );
-    return { status: "passed", checkedAt: report.checkedAt, release };
+    if (report.renderer !== "webgpu")
+        throw new Error(
+            "This build needs a WebGPU check. Run `npx oncyber webgpu` then `npx oncyber check`."
+        );
+    if (report.gameplay !== "passed")
+        throw new Error(
+            "This build needs a browser-free gameplay check. Run `npx oncyber check --portability` then `npx oncyber check`."
+        );
+    if (report.uiSeparation !== "passed")
+        throw new Error(
+            "This build needs a UI separation check. Run `npx oncyber check` again."
+        );
+    const claimed = manifest?.devices?.includes("gamepad");
+    const pad = report.devices?.profiles?.gamepad;
+    if (
+        claimed
+            ? report.gamepad !== "passed" ||
+              pad?.claimed !== true ||
+              pad.status !== "passed"
+            : report.gamepad !== "unclaimed"
+    )
+        throw new Error(
+            "The gamepad check does not match game.json. Run `npx oncyber check` again with the current device claims."
+        );
+    return {
+        status: "passed",
+        renderer: "webgpu",
+        gameplay: report.gameplay,
+        uiSeparation: report.uiSeparation,
+        gamepad: report.gamepad,
+        checkedAt: report.checkedAt,
+        release,
+    };
 }
 
 /** Not the game's source: what is built, installed or reported. */
@@ -171,11 +203,8 @@ export function newestSourceChange(dir) {
  */
 export async function passedCheckStands(project) {
     try {
-        const report = JSON.parse(
-            readFileSync(join(project.reports, "check.json"), "utf8")
-        );
-        if (report.status !== "passed") return false;
         const { release, thumbnail, files } = await describeRelease(project);
+        const report = readCheck(project, release);
         // Older checks predate conversion. Inputs can also live outside the
         // game directory. Rebuild texture projects on publish, even when a
         // previously skipped variant left only the fallback in the release.
@@ -185,8 +214,16 @@ export async function passedCheckStands(project) {
             readdirSync(project.reports).some((name) =>
                 name.endsWith("-textures.json")
             )
-        ) return false;
-        if (!thumbnail || report.hosted?.release !== release) return false;
+        )
+            return false;
+        // A nested host can import the parent game's rules, templates or
+        // renderer. The timestamp walk below only covers the host itself.
+        if (
+            existsSync(join(project.dir, "../package.json")) &&
+            existsSync(join(project.dir, "../src"))
+        )
+            return false;
+        if (!thumbnail) return false;
         return newestSourceChange(project.dir) < Date.parse(report.checkedAt);
     } catch {
         return false;

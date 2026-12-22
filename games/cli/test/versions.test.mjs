@@ -168,17 +168,32 @@ test("real checked release uses stage, sends only missing source, supports pull 
         recursive: true,
     });
     const info = await describeRelease(p);
+    const path = join(p.reports, "check.json");
+    const oldReport = {
+        renderer: "webgpu",
+        gameplay: "passed",
+        gamepad: "passed",
+        devices: {
+            profiles: { gamepad: { claimed: true, status: "passed" } },
+        },
+        hosted: { release: info.release },
+        status: "passed",
+        checkedAt: new Date().toISOString(),
+    };
+    writeFileSync(path, JSON.stringify(oldReport));
+    await assert.rejects(
+        publishGame({ project: p, site, preview }),
+        /UI separation/
+    );
+    assert.ok(!rpc.includes("stage"));
     writeFileSync(
-        join(p.reports, "check.json"),
-        JSON.stringify({
-            hosted: { release: info.release },
-            status: "passed",
-            checkedAt: new Date().toISOString(),
-        })
+        path,
+        JSON.stringify({ ...oldReport, uiSeparation: "passed" })
     );
     preview.verify();
     const result = await publishGame({ project: p, site, preview });
     preview.finish(result);
+    assert.equal(requested.check.uiSeparation, "passed");
     assert.equal(requested.version.expected, null);
     assert.equal(requested.version.message, "Make flowers taller");
     assert.equal(result.link, "https://site.test/games/lantern-tag?version=2");
