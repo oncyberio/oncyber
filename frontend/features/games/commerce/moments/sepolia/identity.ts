@@ -11,6 +11,8 @@ type Link = {
     type?: string;
     address?: string;
     verified_at?: number;
+    latest_verified_at?: number | null;
+    first_verified_at?: number | null;
     subject?: string;
     custom_user_id?: string;
     chain_type?: string;
@@ -23,6 +25,48 @@ type Link = {
     imported?: boolean;
     id?: string;
 };
+
+function ethereumWallets(verified: Link[]) {
+    const wallets = verified.filter(
+        (l) => l.type === "wallet" && l.chain_type === "ethereum"
+    );
+    return wallets;
+}
+
+// Normalize only server-fetched Ethereum links for the invited SIWE test.
+// Privy's current wallet fields may be present without the older aliases.
+// Never derive signing authority or delegation flags from the client.
+export function previewWalletLinks(links: Link[]) {
+    return ethereumWallets(links).map((link) => {
+        const verified =
+            link.verified_at ??
+            link.latest_verified_at ??
+            link.first_verified_at;
+        const embedded =
+            link.connector_type === "embedded" &&
+            link.wallet_client_type === "privy";
+        const external =
+            !!link.connector_type &&
+            link.connector_type !== "embedded" &&
+            !!link.wallet_client_type &&
+            link.wallet_client_type !== "privy" &&
+            !link.id &&
+            !link.recovery_method;
+        return {
+            ...link,
+            verified_at: Number.isSafeInteger(verified) ? verified : 0,
+            wallet_client:
+                link.wallet_client ??
+                (embedded ? "privy" : external ? "unknown" : undefined),
+        };
+    });
+}
+
+export const embeddedLink = (l: Link) =>
+    l.connector_type === "embedded" ||
+    l.wallet_client === "privy" ||
+    l.wallet_client_type === "privy";
+
 function ethereum(value: unknown): value is string {
     return (
         typeof value === "string" &&
@@ -108,9 +152,7 @@ export function deliveryFor(
         throw Error("Wrong Google login");
     if (person.method === "wallet" && !person.parent)
         throw Error("Missing parent");
-    const wallets = verified.filter(
-        (l) => l.type === "wallet" && l.chain_type === "ethereum"
-    );
+    const wallets = ethereumWallets(verified);
     if (
         person.parent &&
         (!customSubject ||
@@ -124,12 +166,7 @@ export function deliveryFor(
         )
     )
         return { needs: "link" as const, parent: person.parent };
-    const embedded = wallets.filter(
-        (l) =>
-            l.connector_type === "embedded" ||
-            l.wallet_client === "privy" ||
-            l.wallet_client_type === "privy"
-    );
+    const embedded = wallets.filter(embeddedLink);
     if (!embedded.length) return { needs: "create" as const };
     const wallet = embedded[0];
     if (

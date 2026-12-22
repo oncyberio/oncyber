@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
 import { baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
@@ -317,12 +324,14 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         : walletIssue
         ? "Oncyber"
         : wallet.sub;
-    // Wallet provisioning, funding and signing prompts mount outside the dialog.
-    // Let them take focus. The game remains inert throughout.
+    // Privy's prompts mount outside the dialog. Release the browser's
+    // top layer before paint, keeping this same sheet above the game.
     const providerOpen =
         !!view.connectingEmbedded || !!(view.embedded && pending);
-    useEffect(() => {
+    useLayoutEffect(() => {
         const el = ref.current;
+        // Native dialog focus must not jump to Close during a handoff.
+        heading.current?.setAttribute("autofocus", "");
         if (providerOpen) el.show();
         else el.showModal();
         return () => el.close();
@@ -330,8 +339,10 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     const activity = manage && stage === "activity" && record;
     const confirmed = activity && record.status === "verified";
     const screen = walletHome ? "wallet" : activity ? "activity" : title;
-    useEffect(() => {
-        heading.current?.focus({ preventScroll: true });
+    useLayoutEffect(() => {
+        if (!providerOpen) heading.current?.focus({ preventScroll: true });
+    }, [screen, providerOpen]);
+    useLayoutEffect(() => {
         ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
     }, [screen]);
     const autoPay =
@@ -385,7 +396,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
         if (closing) return;
         visit.close();
     };
-    return (
+    return createPortal(
         <Sheet
             ref={ref}
             data-game-overlay="purchase"
@@ -828,7 +839,8 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                     </div>
                 </footer>
             </aside>
-        </Sheet>
+        </Sheet>,
+        document.body
     );
 }
 export function MainnetCheckout({

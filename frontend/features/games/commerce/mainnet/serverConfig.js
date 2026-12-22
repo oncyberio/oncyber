@@ -25,7 +25,7 @@ function tempoPrivyApp(env) {
         ? env.PRIVY_TEMPO_APP_SECRET
         : env.PRIVY_APP_SECRET;
     if (!appId?.trim() || !appSecret?.trim()) return;
-    return { appId, appSecret };
+    return { appId: appId.trim(), appSecret: appSecret.trim() };
 }
 
 module.exports = { tempoMainnetEnabled, tempoPrivyApp };

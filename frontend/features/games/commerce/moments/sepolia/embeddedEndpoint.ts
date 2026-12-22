@@ -2,11 +2,17 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { isSiteAdmin } from "@utils/siteAdmins";
-import { ORIGIN, RECIPIENT, OUSD, same } from "../../mainnet/terms";
+import { ORIGIN, RECIPIENT, OUSD, address, same } from "../../mainnet/terms";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
+import type { PreviewIssue } from "../../mainnet/previewIssues";
 import { tempoPrivyApp } from "../../mainnet/serverConfig";
 import { GameWalletConflict, gameSession, gameSubject } from "./oncyberSession";
-import { principal, deliveryFor } from "./identity";
+import {
+    principal,
+    deliveryFor,
+    embeddedLink,
+    previewWalletLinks,
+} from "./identity";
 
 // Temporary, explicit SIWE pilot on dev-commerce only. Pin the tester
 // independently of any change to an ENS name or a merchant payout address.
@@ -54,7 +60,10 @@ async function identify(account: string) {
 export default async function embedded(
     req: NextApiRequest,
     res: NextApiResponse<
-        EmbeddedApp | EmbeddedIdentity | (EmbeddedApp & { jwt: string })
+        | EmbeddedApp
+        | EmbeddedIdentity
+        | (EmbeddedApp & { jwt: string })
+        | { issue: PreviewIssue }
     >
 ) {
     res.setHeader("Cache-Control", "private, no-store");
@@ -74,6 +83,15 @@ export default async function embedded(
 
     const parsed = request.safeParse(req.body);
     if (!parsed.success) return res.status(400).end();
+    // Detailed errors are restricted to an authenticated pilot request.
+    // Never forward provider exception messages, wallet data or tokens.
+    let stage: PreviewIssue | undefined;
+    const deny = (issue: PreviewIssue) => {
+        if (!stage) return res.status(403).end();
+        const unavailable =
+            issue === "preview-provider" || issue === "preview-credentials";
+        return res.status(unavailable ? 503 : 403).json({ issue });
+    };
     try {
         // Never let a Privy bearer in the body stand in for the Oncyber cookie.
         const account = await auth({
@@ -114,6 +132,7 @@ export default async function embedded(
         };
         if (parsed.data.action === "available") return res.json(app);
 
+        if (interactive) stage = "preview-provider";
         const { PrivyClient } = await import("./provider");
         const privy = new PrivyClient(credentials);
         if (parsed.data.action === "session") {
@@ -132,14 +151,20 @@ export default async function embedded(
             );
             return res.json({ ...app, jwt });
         }
+        if (interactive) stage = "preview-session";
         const verified = await privy
             .utils()
             .auth()
             .verifyAccessToken(parsed.data.token);
+        if (interactive) stage = "preview-provider";
         const user = await privy.users()._get(verified.user_id);
         if (user.is_guest || user.frozen_at || user.id !== verified.user_id)
-            return res.status(403).end();
-        if (interactive) {
+            return deny("preview-session");
+        if (interactive) stage = "preview-verify";
+        const pilotWallets = interactive
+            ? previewWalletLinks(user.linked_accounts)
+            : undefined;
+        if (pilotWallets) {
             // A prior JWT binding must also agree. Never substitute it for
             // the verified external wallet required by deliveryFor below.
             const links = user.linked_accounts.filter(
@@ -152,15 +177,40 @@ export default async function embedded(
                     links[0].custom_user_id !== gameSubject(app.appId, account))
             )
                 return res.status(409).end();
+            // A wallet can be visible before its verification data has
+            // propagated. It must never be mistaken for an absent wallet.
+            if (
+                pilotWallets.some(
+                    (l) =>
+                        embeddedLink(l) &&
+                        (!(l.verified_at > 0) ||
+                            (!l.id && l.recovery_method === "privy-v2"))
+                )
+            )
+                return deny("preview-sync");
+            stage = "preview-signer";
         }
         const result = deliveryFor(
             person,
             user.id,
-            user.linked_accounts,
+            pilotWallets ?? user.linked_accounts,
             "tempo",
             key ? gameSubject(app.appId, account) : undefined
         );
-        if (result.needs === "link") return res.status(403).end();
+        if (result.needs === "link") {
+            const external = (pilotWallets ?? []).filter(
+                (l) => !embeddedLink(l)
+            );
+            const mismatch =
+                !external.some((l) => same(l.address, account)) &&
+                external.some(
+                    (l) =>
+                        l.verified_at > 0 &&
+                        l.wallet_client === "unknown" &&
+                        address(l.address)
+                );
+            return deny(mismatch ? "preview-mismatch" : "preview-proof");
+        }
         if (result.needs === "create")
             return res.json({ ...app, subject: user.id, needs: "create" });
 
@@ -171,7 +221,7 @@ export default async function embedded(
             same(result.wallet, RECIPIENT) ||
             same(result.wallet, OUSD)
         )
-            return res.status(403).end();
+            return deny("preview-signer");
         return res.json({
             ...app,
             subject: user.id,
@@ -181,7 +231,11 @@ export default async function embedded(
         });
     } catch (error) {
         if (error instanceof GameWalletConflict) return res.status(409).end();
-        // Provider errors may contain credentials and identity information.
-        return res.status(403).end();
+        if (
+            stage === "preview-provider" &&
+            (error?.status === 401 || error?.status === 403)
+        )
+            return deny("preview-credentials");
+        return deny(stage ?? "preview-verify");
     }
 }

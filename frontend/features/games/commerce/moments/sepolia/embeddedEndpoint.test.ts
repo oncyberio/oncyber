@@ -296,6 +296,97 @@ describe("temporary Privy sign-in for the invited wallet", () => {
         expect(mockByWallet).not.toHaveBeenCalled();
     });
 
+    test("ignores surrounding whitespace in both Vercel credentials", async () => {
+        process.env.PRIVY_TEMPO_APP_ID = " live\n";
+        process.env.PRIVY_TEMPO_APP_SECRET = "server-only\r\n";
+        const res = await call({ body: verify });
+        expect(PrivyClient).toHaveBeenCalledWith({
+            appId: "live",
+            appSecret: "server-only",
+        });
+        expect(res.json).toHaveBeenCalledWith(
+            expect.objectContaining({ needs: "ready" })
+        );
+    });
+
+    test("separates invalid sign-in, app authentication and a failed lookup without leaking details", async () => {
+        mockVerify.mockRejectedValueOnce(Error("private session"));
+        mockGetUser
+            .mockRejectedValueOnce({ status: 401, message: "private secret" })
+            .mockRejectedValueOnce({
+                status: 503,
+                message: "unfiltered response",
+            });
+        for (const [issue, status] of [
+            ["preview-session", 403],
+            ["preview-credentials", 503],
+            ["preview-provider", 503],
+        ]) {
+            const res = await call({ body: verify });
+            expect(res.status).toHaveBeenCalledWith(status);
+            expect(res.json).toHaveBeenCalledWith({ issue });
+        }
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+    });
+
+    test("recognizes verified current Privy wallet fields without legacy aliases", async () => {
+        const external = {
+            ...proof,
+            wallet_client: undefined,
+            connector_type: "injected",
+            wallet_client_type: "metamask",
+            verified_at: undefined,
+            latest_verified_at: 15,
+        };
+        const signer = {
+            ...embedded,
+            wallet_client: undefined,
+            verified_at: undefined,
+            first_verified_at: 12,
+        };
+        mockGetUser.mockResolvedValueOnce({
+            id,
+            linked_accounts: [external, signer],
+        });
+        expect((await call({ body: verify })).json).toHaveBeenCalledWith({
+            ...approved,
+            subject: id,
+            needs: "ready",
+            wallet,
+            walletId: "key",
+        });
+    });
+
+    test("only an explicitly different external wallet yields mismatch", async () => {
+        for (const [linked_accounts, issue] of [
+            [[parent], "preview-mismatch"],
+            [[], "preview-proof"],
+            [
+                [{ ...proof, verified_at: 0, latest_verified_at: 21 }],
+                "preview-proof",
+            ],
+            [[{ ...proof, wallet_client: undefined }], "preview-proof"],
+            [[proof, { ...embedded, verified_at: undefined }], "preview-sync"],
+            [[proof, { ...embedded, id: null }], "preview-sync"],
+            [[proof, { ...embedded, delegated: true }], "preview-signer"],
+            [
+                [proof, { ...embedded, user_can_sign: undefined }],
+                "preview-signer",
+            ],
+            [[proof, { ...embedded, imported: true }], "preview-signer"],
+            [
+                [proof, { ...embedded, recovery_method: "privy" }],
+                "preview-signer",
+            ],
+            [[proof, embedded, embedded], "preview-signer"],
+        ]) {
+            mockGetUser.mockResolvedValueOnce({ id, linked_accounts });
+            const res = await call({ body: verify });
+            expect(res.status).toHaveBeenCalledWith(403);
+            expect(res.json).toHaveBeenCalledWith({ issue });
+        }
+    });
+
     test("a URL, a submitted account or a different cookie cannot grant access", async () => {
         (auth as jest.Mock).mockResolvedValue(account);
         for (const body of [available, verify]) {

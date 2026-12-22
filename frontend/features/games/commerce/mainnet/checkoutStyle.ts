@@ -26,6 +26,16 @@ const draw = keyframes`
 
 export const Sheet = styled.dialog`
     ${sidebarSurface("right")}
+    /* Above ExperienceShell (10010) and visitor panels (10020) while
+       Privy (999999) owns focus outside the browser's top layer. */
+    z-index: 10030;
+    /* Switching dialog modes requires close() then show()/showModal().
+       Avoid display:none between them, which restarts the sidebar slide. */
+    &:not([open]) {
+        display: flex;
+        justify-content: flex-end;
+        visibility: hidden;
+    }
     /* The frontend registers Aeonik as both Oncyber Sans and Aeonik. */
     --oc-font: ${action.type.family};
     --gap: 20px;

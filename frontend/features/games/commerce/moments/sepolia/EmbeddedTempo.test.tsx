@@ -314,11 +314,15 @@ describe("temporary wallet sign-in link", () => {
     afterEach(() => window.history.replaceState(null, "", "/"));
 
     test("no cached session prompts once, verifies, and creates only on demand", async () => {
+        const signer = mockWallets.pop();
         mockAuthenticated.mockReturnValue(false);
         mockPost.mockResolvedValueOnce(
             response({ ...preview, subject, needs: "create" })
         );
-        mockCreate.mockResolvedValue({ address: owner });
+        mockCreate.mockImplementation(async () => {
+            mockWallets.push(signer);
+            return { address: owner };
+        });
         let rerender: () => void;
         mockSync.mockImplementation(() => {
             const [, render] = require("react").useReducer((n) => n + 1, 0);
@@ -387,12 +391,63 @@ describe("temporary wallet sign-in link", () => {
         expect(mockSign).not.toHaveBeenCalled();
     });
 
-    test("a mismatched cached account cannot create a wallet or open another sign-in", async () => {
-        mockPost.mockResolvedValueOnce({ ok: false, status: 403 });
-        await expect(start()).rejects.toThrow("preview-mismatch");
-        expect(mockLogin).not.toHaveBeenCalled();
-        expect(mockCreate).not.toHaveBeenCalled();
+    test.each([
+        ["preview-mismatch", "preview-mismatch"],
+        ["preview-session", "preview-session"],
+        ["preview-signer", "preview-signer"],
+        ["preview-provider", "preview-provider"],
+        ["preview-credentials", "preview-credentials"],
+        ["unsafe provider error", "preview-verify"],
+        [null, "preview-verify"],
+    ])(
+        "verification failure %s does not create a wallet or guess a mismatch",
+        async (issue, expected) => {
+            mockPost.mockResolvedValueOnce({
+                ok: false,
+                status: 403,
+                json: async () => (issue ? { issue } : null),
+            });
+            await expect(start()).rejects.toThrow(expected);
+            expect(mockPost).toHaveBeenCalledTimes(2);
+            expect(mockLogin).not.toHaveBeenCalled();
+            expect(mockCreate).not.toHaveBeenCalled();
+            expect(mockSign).not.toHaveBeenCalled();
+        }
+    );
+
+    test("a new wallet waits for its verified link without a second create", async () => {
+        const signer = mockWallets.pop();
+        mockCreate.mockImplementation(async () => {
+            mockWallets.push(signer);
+            return { address: owner };
+        });
+        const empty = response({ ...preview, subject, needs: "create" });
+        mockPost.mockResolvedValueOnce(empty).mockResolvedValueOnce(empty);
+        const payer = await start();
+        expect(payer.address).toBe(owner);
+        expect(mockCreate).toHaveBeenCalledTimes(1);
+        expect(mockPost).toHaveBeenCalledTimes(4);
         expect(mockSign).not.toHaveBeenCalled();
+    });
+
+    test("waits for an existing wallet instead of creating another", async () => {
+        mockPost.mockResolvedValueOnce(
+            response({ ...preview, subject, needs: "create" })
+        );
+        expect((await start()).address).toBe(owner);
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(mockPost).toHaveBeenCalledTimes(3);
+    });
+
+    test("the first server read may lag behind a successful sign-in", async () => {
+        mockPost.mockResolvedValueOnce({
+            ok: false,
+            status: 403,
+            json: async () => ({ issue: "preview-proof" }),
+        });
+        expect((await start()).address).toBe(owner);
+        expect(mockLogin).not.toHaveBeenCalled();
+        expect(mockPost).toHaveBeenCalledTimes(3);
     });
 
     test.each([

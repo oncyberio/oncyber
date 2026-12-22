@@ -23,6 +23,7 @@ import {
     type Payment,
 } from "../../mainnet/terms";
 import type { CashoutQuote } from "../../mainnet/cashout";
+import { isPreviewIssue, type PreviewIssue } from "../../mainnet/previewIssues";
 import type {
     EmbeddedTempo,
     EmbeddedApp,
@@ -63,16 +64,12 @@ async function attest<T extends EmbeddedApp>(
         signal,
     });
     if (response.status === 409) throw Error("wallet-link");
-    if (
-        request.action !== "session" &&
-        request.previewLogin &&
-        response.status === 403
-    )
-        throw Error(
-            request.action === "available"
-                ? "preview-account"
-                : "preview-mismatch"
-        );
+    if (!response.ok && request.action !== "session" && request.previewLogin) {
+        if (request.action === "available" && response.status === 403)
+            throw Error("preview-account");
+        const { issue } = (await response.json().catch(() => ({}))) ?? {};
+        throw Error(isPreviewIssue(issue) ? issue : "preview-verify");
+    }
     if (!response.ok) throw Error("account");
     const result: T = await response.json();
     guard(signal);
@@ -145,12 +142,7 @@ export async function connectEmbedded(
             close("account");
         }
         function close(
-            reason:
-                | "account"
-                | "wallet-setup"
-                | "wallet-link"
-                | "preview-mismatch"
-                | "preview-cancelled"
+            reason: "account" | "wallet-setup" | "wallet-link" | PreviewIssue
         ) {
             if (closed) return;
             closed = true;
@@ -284,8 +276,37 @@ export async function connectEmbedded(
                 }
             }
 
+            // A new link can take a moment to reach the server. Retry only
+            // the initial reads, never creation, signing or submission.
+            async function initialIdentity(expectWallet: boolean) {
+                if (!app.previewLogin) return identity(signal);
+                for (let attempt = 0; ; attempt++) {
+                    try {
+                        const read = await identity(signal);
+                        if (read.needs === "ready" || !expectWallet)
+                            return read;
+                        throw Error("preview-sync");
+                    } catch (error) {
+                        if (
+                            attempt >= 2 ||
+                            !["preview-sync", "preview-proof"].includes(
+                                error?.message
+                            )
+                        )
+                            throw error;
+                        await new Promise((done) =>
+                            setTimeout(done, attempt ? 800 : 300)
+                        );
+                        live(signal);
+                    }
+                }
+            }
             async function connect() {
-                let initial = await identity(signal);
+                const linked = current.current.wallets.some(
+                    (wallet) =>
+                        wallet.linked && wallet.walletClientType === "privy"
+                );
+                let initial = await initialIdentity(linked);
                 let created: string | undefined;
                 if (initial.needs === "create") {
                     // Only an explicit commerce choice reaches this call.
@@ -293,7 +314,7 @@ export async function connectEmbedded(
                     live(signal);
                     created = (await createWallet()).address;
                     if (!address(created)) throw Error("account");
-                    initial = await identity(signal);
+                    initial = await initialIdentity(true);
                 }
                 if (
                     initial.needs !== "ready" ||
@@ -459,7 +480,7 @@ export async function connectEmbedded(
                 void connect().catch((error) => {
                     if (
                         app.previewLogin &&
-                        (error?.message === "preview-mismatch" ||
+                        (isPreviewIssue(error?.message) ||
                             error?.message === "wallet-link")
                     )
                         close(error.message);

@@ -9,19 +9,20 @@ const dialog = HTMLDialogElement.prototype;
 const { showModal, close } = dialog;
 const previousAct = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
 let root: ReturnType<typeof createRoot>;
-const host = document.createElement("div");
+const host = document.body;
+const container = document.createElement("div");
 
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     dialog.showModal = jest.fn();
     dialog.close = jest.fn();
-    document.body.append(host);
-    root = createRoot(host);
+    host.append(container);
+    root = createRoot(container);
 });
 
 afterEach(() => {
     act(() => root.unmount());
-    host.remove();
+    container.remove();
     dialog.showModal = showModal;
     dialog.close = close;
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = previousAct;
@@ -342,10 +343,24 @@ test("a Privy signing prompt can take focus and returns it to the host modal", (
     dialog.show = jest.fn();
     try {
         const { render } = checkout({ embedded: true });
+        const sheet = host.querySelector("dialog");
+        const panel = sheet.querySelector("aside");
+        expect(sheet.parentElement).toBe(document.body);
+        expect(sheet.querySelector("h2").hasAttribute("autofocus")).toBe(true);
+        const layer = Number(getComputedStyle(sheet).zIndex);
+        expect(layer).toBeGreaterThan(10020);
+        expect(layer).toBeLessThan(999999);
+        // jsdom stubs show()/close(), leaving the dialog between modes.
+        // Its panel must keep layout even during that synchronous gap.
+        expect(getComputedStyle(sheet).display).toBe("flex");
+        expect(getComputedStyle(sheet).visibility).toBe("hidden");
         render({ embedded: true, busy: "Confirm payment…" });
         expect(dialog.show).toHaveBeenCalledTimes(1);
+        expect(host.querySelector("aside")).toBe(panel);
         render({ embedded: true });
         expect(dialog.showModal).toHaveBeenCalledTimes(2);
+        expect(host.querySelector("aside")).toBe(panel);
+        expect(document.activeElement).toBe(sheet.querySelector("h2"));
     } finally {
         dialog.show = prior;
     }
@@ -353,6 +368,30 @@ test("a Privy signing prompt can take focus and returns it to the host modal", (
 
 const spending = "0x" + "12".repeat(20);
 const receiving = "0x" + "34".repeat(20);
+
+test("moving from sign-in to funding leaves Privy's prompt focused until it returns", () => {
+    const prior = dialog.show;
+    dialog.show = jest.fn();
+    const provider = document.createElement("button");
+    try {
+        const { render } = checkout({ embeddedAvailable: true });
+        const sheet = host.querySelector("dialog");
+        render({ connectingEmbedded: true, busy: "Connecting…" });
+        host.append(provider);
+        provider.focus();
+        const funding = { embedded: true, owner: spending, funding: true };
+        render({ ...funding, busy: "Checking balance…" });
+        expect(document.activeElement).toBe(provider);
+        expect(dialog.show).toHaveBeenCalledTimes(1);
+        expect(host.querySelector("dialog")).toBe(sheet);
+        render(funding);
+        expect(document.activeElement).toBe(sheet.querySelector("h2"));
+        expect(dialog.showModal).toHaveBeenCalledTimes(2);
+    } finally {
+        provider.remove();
+        dialog.show = prior;
+    }
+});
 
 test("funding success replaces Deposit with Back to checkout and requires a separate purchase click", () => {
     const initial = { funding: true, owner: spending, balance: 0n };

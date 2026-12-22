@@ -1,4 +1,5 @@
 import { paymentReview } from "./browserState";
+import { previewIssues } from "./previewIssues";
 import { consentStore } from "./consent";
 import { purchaseFeedback } from "./purchaseFeedback";
 import { recordPurchase } from "./history";
@@ -313,11 +314,7 @@ export function mainnetVisit(
                 return;
             }
             const walletError = {
-                "preview-account":
-                    "This test link needs the invited Oncyber wallet account.",
-                "preview-mismatch":
-                    "Couldn’t verify this Privy session. Try a private window and use the same wallet for Oncyber and Privy.",
-                "preview-cancelled": "Privy sign-in closed. You can try again.",
+                ...previewIssues,
                 wallet: "Open Oncyber in a wallet browser or enable a browser wallet to link it.",
                 proof: "Link your personal wallet again to verify the address.",
                 expired: "This review expired. Check the amount again.",
