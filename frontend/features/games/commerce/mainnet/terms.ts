@@ -1,3 +1,6 @@
+import type { CashoutProvider } from "./cashout";
+import type { SweepProvider } from "./sweep";
+
 // Host-owned payment terms. The game can request only the lemonade SKU.
 // These constants are deliberately independent of every testnet payer.
 export const ORIGIN = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
@@ -20,13 +23,14 @@ export const hash = (s: unknown): s is `0x${string}` =>
     /^0x[0-9a-f]{64}$/i.test(s) &&
     !/^0x0{64}$/i.test(s);
 export function amount(units: bigint) {
-    const scaled = Number(units) / 1_000_000;
-    return (
-        scaled.toLocaleString("en-US", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 6,
-        }) + " OUSD"
-    );
+    // Never round a reviewed token amount through floating point.
+    const whole = (units / 1_000_000n).toLocaleString("en-US");
+    const fraction = (units % 1_000_000n)
+        .toString()
+        .padStart(6, "0")
+        .replace(/0+$/, "")
+        .padEnd(2, "0");
+    return whole + "." + fraction + " OUSD";
 }
 type Permission = {
     chainId?: number;
@@ -45,6 +49,16 @@ type Permission = {
 };
 // Check the returned, signed scope too. The SDK normalizes the RPC format.
 export function exactGrant(p: Permission, expiry: number, now: number) {
+    return exactTransferLimit(p, expiry, now, RECIPIENT, CAP);
+}
+
+export function exactTransferLimit(
+    p: Permission,
+    expiry: number,
+    now: number,
+    destination: string,
+    limit: bigint
+) {
     const l = p.limits?.[0],
         s = p.scopes?.[0];
     return (
@@ -55,7 +69,7 @@ export function exactGrant(p: Permission, expiry: number, now: number) {
         !!l &&
         p.limits?.length === 1 &&
         same(l.token, OUSD) &&
-        l.limit === CAP &&
+        l.limit === limit &&
         !l.period &&
         Array.isArray(p.scopes) &&
         p.scopes.length === 1 &&
@@ -64,7 +78,7 @@ export function exactGrant(p: Permission, expiry: number, now: number) {
         same(s.address, OUSD) &&
         s.selector === "0x95777d59" &&
         s.recipients?.length === 1 &&
-        same(s.recipients[0], RECIPIENT)
+        same(s.recipients[0], destination)
     );
 }
 
@@ -99,13 +113,15 @@ export interface Grant {
     remaining: bigint;
 }
 export interface TempoProvider {
+    cashout?: CashoutProvider;
+    sweep?: SweepProvider;
     connect(signal: AbortSignal): Promise<string>;
     fund(owner: string, signal: AbortSignal): Promise<void>;
     balance(owner: string): Promise<bigint>;
     authorize(signal: AbortSignal): Promise<Grant>;
     revoke(signal: AbortSignal): Promise<void>;
     forget(): void;
-    once(memo: string, signal: AbortSignal): Promise<Payment>;
+    once(memo: string, signal: AbortSignal, owner?: string): Promise<Payment>;
     spend(memo: string, signal: AbortSignal): Promise<Payment>;
     remaining(): Promise<bigint>;
     verify(

@@ -17,6 +17,7 @@ type Link = {
     wallet_client_type?: string;
     connector_type?: string;
     user_can_sign?: boolean;
+    recovery_method?: string;
     delegated?: boolean;
     imported?: boolean;
     id?: string;
@@ -72,7 +73,12 @@ export function principal(
 
 // An Oncyber session and Privy session must prove the same primary login.
 // A linked parent must also be a verified external wallet on this Privy user.
-export function deliveryFor(person: Principal, subject: string, links: Link[]) {
+export function deliveryFor(
+    person: Principal,
+    subject: string,
+    links: Link[],
+    network?: "tempo"
+) {
     if (!subject || !subject.startsWith("did:privy:"))
         throw Error("Missing subject");
     const verified = links.filter((l) => l.verified_at > 0);
@@ -122,6 +128,10 @@ export function deliveryFor(person: Principal, subject: string, links: Link[]) {
         !ethereum(wallet.address)
     )
         throw Error("Unverified embedded wallet");
+    // Tempo type 118 requires a Unified signer. Check the very same
+    // verified link instead of selecting by address a second time.
+    if (network === "tempo" && wallet.recovery_method !== "privy-v2")
+        throw Error("Unsupported signer");
     const route = routeMoment({
         account: person.id,
         privySubject: subject,
@@ -140,6 +150,7 @@ export function deliveryFor(person: Principal, subject: string, links: Link[]) {
     return {
         needs: "ready" as const,
         wallet: route.mintTo,
+        ...(network === "tempo" ? { walletId: wallet.id } : {}),
         recipient: route.recipient,
     };
 }

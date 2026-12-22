@@ -13,6 +13,8 @@ import {
 } from "viem";
 import { tempo } from "viem/chains";
 import { Scopes, Actions } from "viem/tempo";
+import cashout from "./cashout.js";
+import { sweep } from "./sweep.js";
 import {
     ORIGIN,
     CHAIN,
@@ -63,12 +65,86 @@ export function openTempo() {
         ...config(),
         plugins: [dialog({ mode: "popup" })],
     });
+    // Each explicit grant gets a distinct configuration, memory store and
+    // signer. Neither the game nor the wallet can renew a grant on refusal.
+    const keyedAccount = () =>
+        Accounts.create({
+            ...config(),
+            plugins: [
+                dialog({ mode: "popup" }),
+                viem({ transport: transport(), feeToken: OUSD, retry: false }),
+            ],
+        });
+    const scope = (to) =>
+        Scopes.tip20(OUSD).transferWithMemo({ recipients: [to] });
+    const limit = (account, accessKey) =>
+        Actions.accessKey.getRemainingLimit(chain, {
+            account,
+            accessKey,
+            token: OUSD,
+        });
+    const linked = {};
     let access;
     function session() {
         if (!access || access.expires <= now()) throw Error("expired");
         return access;
     }
+    // All payment paths decode only the named transaction's successful
+    // mainnet OUSD events. Each caller checks its own memo and terms.
+    async function receipt(payment, signal) {
+        guard(signal);
+        const { address: owner, transaction } = payment;
+        if (
+            !address(owner) ||
+            !hash(transaction) ||
+            (await chain.getChainId()) !== CHAIN
+        )
+            return [];
+        const r = await chain.waitForTransactionReceipt({
+            hash: transaction,
+            timeout: 14000,
+            pollingInterval: 700,
+            confirmations: 1,
+            checkReplacement: false,
+        });
+        guard(signal);
+        if (
+            r.status !== "success" ||
+            !hash(r.blockHash) ||
+            !hash(r.transactionHash) ||
+            r.transactionHash.toLowerCase() !== transaction.toLowerCase()
+        )
+            return [];
+        return parseEventLogs({
+            abi,
+            logs: r.logs.filter(
+                (log) => !log.removed && same(log.address, OUSD)
+            ),
+            strict: true,
+        });
+    }
     return {
+        cashout: cashout({
+            chain,
+            abi,
+            guard,
+            receipt,
+            linked,
+            popup: Accounts.create({
+                ...config(),
+                plugins: [dialog({ mode: "popup" })],
+            }),
+        }),
+        sweep: sweep({
+            chain,
+            abi,
+            guard,
+            linked,
+            keyedAccount,
+            scope,
+            limit,
+            permissions: Permissions.fromAccessKey,
+        }),
         async connect(signal) {
             guard(signal);
             // Third-party sign-in without a key only returns an address
@@ -111,10 +187,16 @@ export function openTempo() {
                 args: [owner],
             });
         },
-        async once(memo, signal) {
+        async once(memo, signal, owner) {
             guard(signal);
             if (!hash(memo)) throw Error("invalid");
-            return direct.pay({
+            if (
+                owner !== undefined &&
+                (!address(owner) || same(owner, RECIPIENT))
+            )
+                throw Error("account");
+            const payment = await direct.pay({
+                account: owner,
                 chainId: CHAIN,
                 token: OUSD,
                 amount: (CENTS / 100).toFixed(2),
@@ -124,20 +206,13 @@ export function openTempo() {
                 mode: "popup",
                 signal,
             });
+            if (owner !== undefined && !same(owner, payment?.address))
+                throw Error("unconfirmed");
+            return payment;
         },
         async authorize(signal) {
             guard(signal);
-            const api = Accounts.create({
-                ...config(),
-                plugins: [
-                    dialog({ mode: "popup" }),
-                    viem({
-                        transport: transport(),
-                        feeToken: OUSD,
-                        retry: false,
-                    }),
-                ],
-            });
+            const api = keyedAccount();
             const expiry = now() + LIFETIME;
             const s = await api.dialog.signIn({
                 mode: "popup",
@@ -146,11 +221,7 @@ export function openTempo() {
                     chainId: CHAIN,
                     expiry,
                     limits: [{ token: OUSD, limit: CAP }],
-                    scopes: [
-                        Scopes.tip20(OUSD).transferWithMemo({
-                            recipients: [RECIPIENT],
-                        }),
-                    ],
+                    scopes: [scope(RECIPIENT)],
                 },
             });
             guard(signal);
@@ -214,10 +285,7 @@ export function openTempo() {
         },
         async remaining() {
             const { address: account, keyId } = session();
-            const { remaining } = await Actions.accessKey.getRemainingLimit(
-                chain,
-                { account, accessKey: keyId, token: OUSD }
-            );
+            const { remaining } = await limit(account, keyId);
             if (
                 typeof remaining !== "bigint" ||
                 remaining < 0 ||
@@ -241,38 +309,9 @@ export function openTempo() {
         },
         async verify(payment, memo, signal) {
             guard(signal);
-            const { address: owner, transaction } = payment;
-            if (
-                !address(owner) ||
-                !hash(transaction) ||
-                !hash(memo) ||
-                (await chain.getChainId()) !== CHAIN
-            )
-                return false;
-            const r = await chain.waitForTransactionReceipt({
-                hash: transaction,
-                timeout: 14000,
-                pollingInterval: 700,
-                confirmations: 1,
-                checkReplacement: false,
-            });
-            guard(signal);
-            if (
-                r.status !== "success" ||
-                !hash(r.blockHash) ||
-                r.transactionHash.toLowerCase() !== transaction.toLowerCase()
-            )
-                return false;
-            // The transfer may be part of a wallet batch. Bind fulfillment to
-            // the real token's event and a fresh host memo, never a frame ID.
-            const events = parseEventLogs({
-                abi,
-                logs: r.logs.filter(
-                    (log) => !log.removed && same(log.address, OUSD)
-                ),
-                strict: true,
-            });
-            return matchesPayment(events, owner, memo);
+            if (!hash(memo)) return false;
+            const events = await receipt(payment, signal);
+            return matchesPayment(events, payment.address, memo);
         },
     };
 }

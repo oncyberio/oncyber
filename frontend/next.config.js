@@ -45,6 +45,10 @@ const previewNetwork =
         : undefined;
 const sepoliaPilot = (commercePostcard || (sharedPark && previewNetwork)) &&
     (process.env.MOMENTS_NETWORK ?? previewNetwork) === "sepolia";
+// Never reuse a test app or expose either server credential in the client.
+const tempoEmbedded = tempoMainnet && process.env.PRIVY_GAME_WALLET === "tempo-mainnet" &&
+    !!process.env.PRIVY_TEMPO_APP_ID && !!process.env.PRIVY_TEMPO_APP_SECRET &&
+    process.env.PRIVY_TEMPO_APP_ID !== process.env.PRIVY_APP_ID;
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
 
 // Firebase config is env-only (see env.ts). Fail production builds early
@@ -212,6 +216,9 @@ const nextConfig = {
                 : "",
         NEXT_PUBLIC_MOMENT_TRIAL: sepoliaPilot ? "sepolia" : "",
         NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
+        NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: tempoEmbedded ? "1" : "",
+        NEXT_PUBLIC_GAME_TEMPO_SCREEN:
+            tempoMainnet && process.env.GAME_TEMPO_SCREEN_KEY ? "1" : "",
         NEXT_PUBLIC_GAME_COMMERCE:
             tempoMainnet
                 ? "mainnet"
@@ -288,6 +295,14 @@ const nextConfig = {
                         __dirname,
                         "features/games/commerce/moments/disabled.ts"
                     )
+                )
+            );
+        }
+        if (!tempoEmbedded && webpack) {
+            config.plugins.push(
+                new webpack.NormalModuleReplacementPlugin(
+                    /^@features\/games\/commerce\/moments\/sepolia\/(EmbeddedTempo|embeddedEndpoint)$/,
+                    path.join(__dirname, "features/games/commerce/mainnet/embedded.ts")
                 )
             );
         }

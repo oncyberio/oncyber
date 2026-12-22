@@ -4,6 +4,8 @@ import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
 import { registerCounter } from "../accountWallet";
 import { connectFrame, foreground } from "../social/bridge";
+import { walletView } from "./WalletView";
+import { screeningEnabled } from "./screen";
 import { CheckoutBrand } from "./CheckoutBrand";
 import { Sheet, Toast, paidHold } from "./checkoutStyle";
 import { amount, catalog, RECIPIENT, ORIGIN, PRICE } from "./terms";
@@ -100,50 +102,88 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
     const funding = !!(view.funding && owner && !returned && !checking);
     const buyer = buying && !funding;
     const manage = !checking && !funding && !buying;
+    const [value, change] = useState("");
+    const addFunds = () => {
+        setAllow(false);
+        setReturned(false);
+        if (!view.funding) void visit.connect();
+    };
+    const wallet = manage
+        ? walletView({ view, visit, locked, value, change, fund: addFunds })
+        : undefined;
+    // Bind confirmation to one review. A double tap on "Review" must
+    // never turn on automatic transfers or send to a newly linked address.
+    const review =
+        wallet?.stage === "consent" ||
+        (wallet?.stage === "review" && (view.embedded || view.personal.caution))
+            ? view.personal
+            : undefined;
+    const [approved, approve] = useState<State["personal"]>();
+    useEffect(() => {
+        approve(undefined);
+    }, [review]);
+    const back = () => {
+        if (funding) setReturned(true);
+        else {
+            change("");
+            visit.back();
+        }
+    };
     const title = funding
         ? "Add funds"
         : checking
         ? "Check payment"
         : buyer
         ? catalog.lemonade.name
-        : "Tempo wallet";
+        : wallet.title;
     const sub = checking
         ? "Cold lemonade · Luna Luna 1987"
         : buyer
         ? "Luna Luna 1987"
         : funding
         ? "Choose a network and token in Tempo."
-        : "Tempo mainnet";
+        : wallet.sub;
+    // Login and signing prompts mount outside the native dialog.
+    // Let them take focus. The game remains inert throughout.
+    const providerOpen =
+        !!view.connectingEmbedded || !!(view.embedded && pending);
     useEffect(() => {
         const el = ref.current;
-        el.showModal();
+        if (providerOpen) el.show();
+        else el.showModal();
         return () => el.close();
-    }, []);
+    }, [providerOpen]);
     useEffect(() => {
         heading.current?.focus({ preventScroll: true });
         ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
     }, [title]);
-    const back = () => setReturned(true);
-    const addFunds = () => {
-        setReturned(false);
-        if (!view.funding) void visit.connect();
-    };
+    const autoPay = allow && !view.embedded;
+    const limitBlocked =
+        autoPay &&
+        !grant &&
+        buyer &&
+        ((screeningEnabled && !view.allowanceCheck) ||
+            view.allowanceCheck === "block");
     const action = !ready
         ? { label: "Retry connection", run: visit.init }
         : checking
-        ? { label: "Check payment", run: visit.retry }
+        ? receipt
+            ? { label: "Check payment", run: visit.retry }
+            : { label: "I checked my activity", run: visit.dismissUnconfirmed }
         : funding
         ? { label: "Deposit OUSD", run: visit.fund }
         : buyer
         ? {
               label: grant
                   ? "Pay 2¢ from limit"
-                  : allow
+                  : view.embedded
+                  ? "Pay 2¢ from game wallet"
+                  : autoPay
                   ? "Allow 10¢ and buy for 2¢"
                   : "Pay 2¢ with Tempo",
-              run: () => visit.confirm(allow && !grant),
+              run: () => visit.confirm(autoPay && !grant),
           }
-        : { label: "Add funds", run: addFunds };
+        : wallet.action;
     const label = paid ? "Paid 2¢" : busy || action.label;
     const dismiss = () => {
         if (closing) return;
@@ -164,7 +204,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
             }
             onCancel={(event) => {
                 event.preventDefault();
-                if (funding && !busy && !closing) back();
+                if ((funding || wallet?.stage) && !busy && !closing) back();
                 else dismiss();
             }}
             onClick={(event) => {
@@ -185,7 +225,7 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                 </header>
                 <div className="scroll">
                     <div className="content" key={title}>
-                        {funding && (
+                        {(funding || wallet?.stage) && (
                             <button
                                 className="back link"
                                 type="button"
@@ -231,9 +271,43 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     </span>
                                 </button>
                                 <Address address={RECIPIENT} />
+                                {view.embeddedAvailable && !owner && !allow && (
+                                    <button
+                                        type="button"
+                                        className="line"
+                                        disabled={locked}
+                                        onClick={visit.chooseEmbedded}
+                                    >
+                                        Use game wallet{" "}
+                                        <span className="suffix">
+                                            Privy{" "}
+                                            <Icon name="arrow" size={16} />
+                                        </span>
+                                    </button>
+                                )}
                             </div>
                         )}
-                        {(funding || manage) && owner && (
+                        {wallet?.body}
+                        {review && (
+                            <label className="confirm-address">
+                                <input
+                                    type="checkbox"
+                                    checked={approved === review}
+                                    disabled={locked}
+                                    onChange={(event) =>
+                                        approve(
+                                            event.target.checked
+                                                ? review
+                                                : undefined
+                                        )
+                                    }
+                                />
+                                {review.stage === "consent"
+                                    ? "Allow automatic transfers to this address"
+                                    : "I checked the address and network"}
+                            </label>
+                        )}
+                        {funding && owner && (
                             <div className="group">
                                 <div className="line">
                                     <span>
@@ -255,6 +329,8 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                             </div>
                         )}
                         {!checking &&
+                            !wallet?.stage &&
+                            !view.embedded &&
                             !funding &&
                             (grant && !(buyer && allow && busy) ? (
                                 <div className="limit">
@@ -295,9 +371,11 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                             type="checkbox"
                                             checked={allow}
                                             disabled={locked}
-                                            onChange={(event) =>
-                                                setAllow(event.target.checked)
-                                            }
+                                            onChange={(event) => {
+                                                setAllow(event.target.checked);
+                                                if (event.target.checked)
+                                                    void visit.checkAllowance();
+                                            }}
                                         />
                                         <small id="lemonade-cap">
                                             Up to 10¢ for lemonade and fees.
@@ -307,19 +385,60 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                     </label>
                                 )
                             ))}
-                        {(manage || checking) && (
-                            <WalletLinks receipt={receipt} />
+                        {buyer && view.embedded && (
+                            <p>
+                                Only this drink. You’ll spend 0.02 OUSD plus a
+                                fee of up to 0.005 OUSD.
+                            </p>
                         )}
+                        {buyer &&
+                            autoPay &&
+                            view.allowanceCheck === "review" && (
+                                <p>
+                                    Review the full 10¢ limit. The game can use
+                                    it without asking again.
+                                </p>
+                            )}
+                        {checking && (
+                            <>
+                                <p>
+                                    The payment may still settle. Dismissing
+                                    this warning won’t cancel it.
+                                </p>
+                                <WalletLinks receipt={receipt} />
+                                {receipt && (
+                                    <button
+                                        className="link"
+                                        disabled={locked}
+                                        onClick={visit.dismissUnconfirmed}
+                                    >
+                                        I checked my activity · Dismiss
+                                    </button>
+                                )}
+                            </>
+                        )}
+                        {manage &&
+                            !wallet.stage &&
+                            receipt &&
+                            !view.embedded && <WalletLinks receipt={receipt} />}
                     </div>
                 </div>
                 <footer>
                     {view.message && <p role="alert">{view.message}</p>}
                     <ActionButton
                         data-main-action
+                        data-pending={!!busy || paid || undefined}
                         aria-live="polite"
                         aria-atomic="true"
                         $variant="white"
-                        disabled={!!busy || closing || paid}
+                        disabled={
+                            !!busy ||
+                            closing ||
+                            paid ||
+                            limitBlocked ||
+                            (!!review && approved !== review) ||
+                            (ready && wallet?.action.disabled)
+                        }
                         onClick={action.run}
                     >
                         <span
@@ -359,12 +478,24 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                             >
                                 Stop waiting
                             </button>
-                        ) : buyer && !checking ? (
+                        ) : checking ? (
+                            <small>Closing this panel keeps the warning.</small>
+                        ) : buyer ? (
                             <small>
                                 {amount(PRICE)} + network fee · Tempo mainnet
                             </small>
                         ) : funding ? (
-                            <WalletLinks />
+                            view.embedded ? (
+                                <small>OUSD on Tempo only</small>
+                            ) : (
+                                <WalletLinks />
+                            )
+                        ) : wallet?.stage === "review" ||
+                          wallet?.stage === "consent" ? (
+                            <small>
+                                {view.personal.screened ? "AI review · " : ""}
+                                Verified destination · Tempo
+                            </small>
                         ) : manage ? (
                             <button
                                 className="link"
@@ -408,6 +539,9 @@ export function MainnetCheckout({
             close.current?.();
             return;
         }
+        // Never carry the last account’s review or wallet into a new visit.
+        setSheet(undefined);
+        set({ open: false });
         let open = false;
         const visit = mainnetVisit(
             async () =>
@@ -420,6 +554,23 @@ export function MainnetCheckout({
                 open = value.open;
                 if (open) setSheet(value);
                 set(value);
+            },
+            {
+                gameVisit: !!frame,
+                connectEmbedded:
+                    account &&
+                    process.env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED === "1"
+                        ? async (signal, disconnected) => {
+                              const { connectEmbedded } = await import(
+                                  "@features/games/commerce/moments/sepolia/EmbeddedTempo"
+                              );
+                              return connectEmbedded(
+                                  account,
+                                  signal,
+                                  disconnected
+                              );
+                          }
+                        : undefined,
             }
         );
         ref.current = visit;
@@ -460,8 +611,12 @@ export function MainnetCheckout({
     useEffect(() => {
         if (!visible) return;
         document.exitPointerLock?.();
+        const game = frame?.current;
+        const inert = game?.hasAttribute("inert");
+        game?.setAttribute("inert", "");
         onBusyChange?.(true);
         return () => {
+            if (!inert) game?.removeAttribute("inert");
             onBusyChange?.(false);
             frame?.current?.focus();
         };
@@ -476,12 +631,19 @@ export function MainnetCheckout({
                 paid={paid}
             />
         );
-    if (view.grant && !view.busy)
+    if (
+        (view.grant || view.personal?.sweep || (view.notice && view.owner)) &&
+        !view.busy
+    )
         return (
             <Toast role="status">
                 <button type="button" onClick={ref.current?.manage}>
                     {view.notice && <>{view.notice} · </>}
-                    {amount(view.grant.remaining)} left · Manage
+                    {view.grant
+                        ? amount(view.grant.remaining) + " left · Manage"
+                        : view.personal?.sweep
+                        ? "Auto cash-out · Manage"
+                        : "Wallet"}
                 </button>
             </Toast>
         );

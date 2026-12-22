@@ -32,6 +32,64 @@ request a signature or provide payment data at checkout.
    pending receipt. If the status is unclear, check [Tempo Wallet](https://wallet.tempo.xyz)
    before ordering again. There is no automatic refund or cross-device
    recovery for a bottle if you leave before the receipt arrives.
+   An interrupted payment leaves a warning in the current tab when session
+   storage is available. Dismissing the warning never submits a payment.
+
+### Cash out to a personal wallet
+
+1. Open **Account → Wallet** while in Luna Luna, or select **Wallet** on
+   the payment receipt. **Continue with Tempo** connects a spending account
+   without giving the game any permission.
+2. Choose **Cash out**. In a browser with an injected Ethereum wallet,
+   select an account you control that can receive OUSD on Tempo. Sign the
+   link message there. It binds the destination to this spending account,
+   preview origin and network for 30 days on this device. You can unlink
+   it in Wallet. Contract wallets and pasted addresses are unsupported.
+3. Enter OUSD or choose **Max**. The host simulates the transfer and
+   reserves a fee. Check the full address, network and amount before
+   sending. The quote expires after one minute. Tempo shows the final
+   terms of a direct payment. Only OUSD on Tempo moves, with no swap,
+   bridge or withdrawal to a bank.
+4. Check **Last transfer** for the receipt. A signature or popup alone
+   does not prove settlement. An interrupted transfer stays on this device
+   for review. If a transaction hash is missing, check wallet activity
+   before dismissing the warning. A receipt check never resends funds.
+
+**Auto cash-out** is optional for direct Tempo accounts in the game on
+browsers with Web Locks. Choose a balance to keep. Review the source
+account and linked destination, then approve a separate 15-minute key.
+While the game is focused and checkout is closed, the host checks every
+20 seconds for excess OUSD, including existing funds and new deposits.
+Each transfer sends at least 0.10 OUSD and reserves up to 0.005 OUSD
+for fees. The total budget is 10 OUSD including fees. The host enforces
+the balance to keep. The key restricts the token, call, recipient, total
+and expiry. **Stop auto cash-out** requests revocation in Tempo. Leaving
+or reloading forgets the key locally. If revocation fails, the on-chain
+permission lasts until expiry. No game API can enable this feature,
+set a recipient or trigger a withdrawal.
+
+### Optional providers on dev-commerce
+
+-   For **Use a game wallet**, configure a dedicated Privy app for the
+    preview origin with Google or wallet login, Unified wallets
+    (`privy-v2`) and Tempo transaction support. Disable automatic wallet
+    creation on login. Set `PRIVY_GAME_WALLET=tempo-mainnet`,
+    `PRIVY_TEMPO_APP_ID` and `PRIVY_TEMPO_APP_SECRET`, then rebuild.
+    Use a different app from the sandbox. The player must already be
+    signed in to Oncyber, choose this option and verify a matching identity.
+    Embedded wallets support individual purchases and cash-outs only.
+-   Set the server-only `GAME_TEMPO_SCREEN_KEY` to a dedicated OpenAI API
+    key and rebuild to add risk screening for signed-in players. The server
+    sends the action and coarse risk flags to the Responses API. Addresses,
+    balances, game content and signing data stay out of model inputs. The
+    model can request more review or block the action. It cannot sign or
+    relax the host checks. Timeouts and the daily limit of 20 checks per
+    account block the screened action. Guests and unconfigured builds use
+    local checks. Screening runs at cash-out review or permission setup,
+    not on every drink or transfer under an existing permission.
+-   Verify each provider separately with a controlled account before
+    broader rollout. Neither provider enables arbitrary smart contract
+    calls, other assets, or real-money peer transfers.
 
 ### Mainnet boundaries
 

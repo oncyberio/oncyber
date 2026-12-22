@@ -127,6 +127,7 @@ export const nodeEnv = {
         process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato-sandbox",
     GAME_PRIVY_SANDBOX:
         process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato-sandbox",
+    TEMPO_EMBEDDED: process.env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED === "1",
     TEMPO_MAINNET: process.env.NEXT_PUBLIC_GAME_COMMERCE === "mainnet",
     GAME_COMMERCE:
         process.env.NEXT_PUBLIC_GAME_COMMERCE === "mainnet" ||

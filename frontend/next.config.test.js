@@ -17,6 +17,10 @@ const variables = [
     "VERCEL_GIT_PULL_REQUEST_ID",
     "GAME_SOCIAL_COMMERCE",
     "GAME_TEMPO_MAINNET",
+    "PRIVY_APP_ID",
+    "PRIVY_TEMPO_APP_ID",
+    "PRIVY_TEMPO_APP_SECRET",
+    "GAME_TEMPO_SCREEN_KEY",
 ];
 const saved = Object.fromEntries(
     variables.map((name) => [name, process.env[name]])
@@ -400,4 +404,43 @@ test("real Tempo checkout defaults on for the owned commerce preview only", () =
         { GAME_TEMPO_MAINNET: "off" },
     ])
         expect(network(flags)).toBe("");
+});
+
+test("live game wallets and risk checks need dedicated server keys on the owned preview", () => {
+    const preview = {
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "dev-commerce",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+    };
+    const providers = {
+        PRIVY_GAME_WALLET: "tempo-mainnet",
+        PRIVY_TEMPO_APP_ID: "live-app",
+        PRIVY_TEMPO_APP_SECRET: "private-privy",
+        GAME_TEMPO_SCREEN_KEY: "private-screen",
+    };
+    function flags(overrides) {
+        const { env } = loadConfig({ ...preview, ...overrides });
+        expect(JSON.stringify(env)).not.toMatch(/private-privy|private-screen/);
+        return [
+            env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED,
+            env.NEXT_PUBLIC_GAME_TEMPO_SCREEN,
+        ];
+    }
+    expect(flags({})).toEqual(["", ""]);
+    expect(flags(providers)).toEqual(["1", "1"]);
+    expect(flags({ ...providers, PRIVY_APP_ID: "live-app" })).toEqual([
+        "",
+        "1",
+    ]);
+    expect(flags({ ...providers, GAME_TEMPO_MAINNET: "off" })).toEqual([
+        "",
+        "",
+    ]);
+    expect(flags({ ...providers, VERCEL_ENV: "production" })).toEqual(["", ""]);
+    expect(flags({ ...providers, VERCEL_GIT_PULL_REQUEST_ID: "123" })).toEqual([
+        "",
+        "",
+    ]);
 });

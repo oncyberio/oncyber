@@ -194,3 +194,54 @@ test("the pay button stays put and inert through approval, verification and succ
     expect(visit.confirm).toHaveBeenCalledTimes(1);
     expect(visit.stop).not.toHaveBeenCalled();
 });
+
+test.each([false, true])(
+    "cash-out confirmation is tied to one quote (embedded %s)",
+    (embedded) => {
+        const owner = "0x" + "12".repeat(20);
+        const quote = {
+            owner,
+            to: "0x" + "78".repeat(20),
+            units: 3500000n,
+            fee: 500n,
+            memo: "0x" + "11".repeat(32),
+            expires: Math.floor(Date.now() / 1000) + 60,
+        };
+        const { render, visit } = checkout();
+        visit.personal.send = jest.fn();
+        const review = (memo: string) =>
+            render({
+                owner,
+                buying: false,
+                embedded,
+                personal: {
+                    stage: "review",
+                    quote: { ...quote, memo },
+                    caution: !embedded,
+                },
+            });
+        review(quote.memo);
+        const send = button("Send 3.50 OUSD");
+        expect(send.disabled).toBe(true);
+        act(() => checkbox().click());
+        expect(send.disabled).toBe(false);
+        review("0x" + "22".repeat(32));
+        expect(checkbox().checked).toBe(false);
+        expect(send.disabled).toBe(true);
+        expect(visit.personal.send).not.toHaveBeenCalled();
+    }
+);
+
+test("a Privy signing prompt can take focus and returns it to the host modal", () => {
+    const prior = dialog.show;
+    dialog.show = jest.fn();
+    try {
+        const { render } = checkout({ embedded: true });
+        render({ embedded: true, busy: "Confirm payment…" });
+        expect(dialog.show).toHaveBeenCalledTimes(1);
+        render({ embedded: true });
+        expect(dialog.showModal).toHaveBeenCalledTimes(2);
+    } finally {
+        dialog.show = prior;
+    }
+});

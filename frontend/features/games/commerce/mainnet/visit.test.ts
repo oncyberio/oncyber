@@ -45,7 +45,7 @@ afterEach(() => {
     else Reflect.deleteProperty(globalThis, "crypto");
 });
 
-function checkout() {
+function checkout(options: Parameters<typeof mainnetVisit>[3] = {}) {
     let state: State = { open: false };
     const api = {
         once: jest.fn(async () => payment),
@@ -65,9 +65,14 @@ function checkout() {
     };
     const load = jest.fn(async () => api),
         active = jest.fn(() => true);
-    const visit = mainnetVisit(load, active, (s) => {
-        state = s;
-    });
+    const visit = mainnetVisit(
+        load,
+        active,
+        (s) => {
+            state = s;
+        },
+        options
+    );
     dispose = visit.dispose;
     let id = 0;
     function ask(product = "lemonade") {
@@ -246,6 +251,12 @@ test("a lost or aborted payment response does not serve or retry the drink", asy
     expect(finish).toHaveBeenCalledWith({ ok: false, reason: "failed" });
     expect(view().grant).toBeUndefined();
     expect(view().message).toMatch(/unconfirmed/);
+    visit.close();
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+    expect(view().checking).toBe(true);
+    await visit.confirm(false);
+    visit.dismissUnconfirmed();
+    expect(view().open).toBe(false);
     expect(api.spend).toHaveBeenCalledTimes(1);
     expect(api.once).not.toHaveBeenCalled();
 });
@@ -303,4 +314,78 @@ test("an OUSD transfer has to match the buyer, order, merchant and exact price o
             memo
         )
     ).toBe(true);
+});
+
+test("closing embedded sign-in clears the portal and a cancelled balance read drops the signer", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const connectEmbedded = jest
+        .fn(async () => signer)
+        .mockImplementationOnce(stalled);
+    const { api, view, visit } = checkout({ connectEmbedded });
+    visit.manage();
+    await flush();
+    expect(connectEmbedded).not.toHaveBeenCalled();
+    const login = visit.chooseEmbedded();
+    expect(view().connectingEmbedded).toBe(true);
+    visit.close();
+    await login;
+    expect(view().connectingEmbedded).toBe(false);
+    visit.manage();
+    api.balance.mockImplementationOnce(stalled);
+    const balance = visit.chooseEmbedded();
+    await flush();
+    expect(view().embedded).toBe(true);
+    visit.stop();
+    await balance;
+    expect(signer.dispose).toHaveBeenCalledTimes(1);
+    expect(view().owner).toBeUndefined();
+    expect(view().embedded).toBe(false);
+    expect(api.once).not.toHaveBeenCalled();
+});
+
+test("reload after an interrupted payment requires an activity check before another order", async () => {
+    const storage = new Map();
+    const fallback = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "sessionStorage"
+    );
+    Object.defineProperty(globalThis, "sessionStorage", {
+        configurable: true,
+        value: {
+            setItem: (key, value) => storage.set(key, value),
+            removeItem: (key) => storage.delete(key),
+            getItem: (key) => storage.get(key),
+        },
+    });
+    try {
+        const first = checkout();
+        first.ask();
+        await flush();
+        first.api.once.mockImplementationOnce(stalled);
+        const payment = first.visit.confirm(false);
+        first.visit.dispose();
+        await payment;
+        const second = checkout();
+        expect(second.ask()).toHaveBeenCalledWith({
+            ok: false,
+            reason: "busy",
+        });
+        await flush();
+        expect(second.view().checking).toBe(true);
+        expect(second.api.once).not.toHaveBeenCalled();
+        second.visit.dismissUnconfirmed();
+        expect(storage.size).toBe(0);
+        second.ask();
+        expect(second.view().buying).toBe(true);
+        expect(second.api.once).not.toHaveBeenCalled();
+    } finally {
+        if (fallback)
+            Object.defineProperty(globalThis, "sessionStorage", fallback);
+        else Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
 });

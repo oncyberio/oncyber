@@ -122,6 +122,10 @@ if (
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
 ) {
     // Match next.config.js. Promoted games already include the bottle hook.
+    const kit = join(dirname(config), "sepolia");
+    const pilot = await json(join(kit, "pilot.json"));
+    const sepolia =
+        (process.env.MOMENTS_NETWORK ?? pilot.network) === "sepolia";
     if (process.env.LUNA_SHARED_BUILD === "0")
         await prepare(join(frontend, "public/game-builds"), hostedFile);
     if (
@@ -132,14 +136,20 @@ if (
         process.env.GAME_TEMPO_MAINNET !== "off"
     ) {
         install(join(dirname(config), "../mainnet/sdk"));
+        // The isolated wallet kit also contains Privy's Tempo client.
+        if (
+            process.env.PRIVY_GAME_WALLET === "tempo-mainnet" &&
+            process.env.PRIVY_TEMPO_APP_ID &&
+            process.env.PRIVY_TEMPO_APP_SECRET &&
+            !sepolia
+        )
+            install(kit);
     }
-    const kit = join(dirname(config), "sepolia");
-    const pilot = await json(join(kit, "pilot.json"));
     if (
         process.env.VERCEL === "1" &&
         process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
         process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
-        (process.env.MOMENTS_NETWORK ?? pilot.network) === "sepolia"
+        sepolia
     ) {
         install(kit);
         console.log("Installed isolated Sepolia preview packages");

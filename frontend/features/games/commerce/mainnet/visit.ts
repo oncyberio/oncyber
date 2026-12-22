@@ -1,3 +1,11 @@
+import type { EmbeddedTempo } from "./embedded";
+import { personalWallet, type PersonalState } from "./personal";
+import {
+    localScreen,
+    screenTransfer,
+    screeningEnabled,
+    type Decision,
+} from "./screen";
 import type { Offer } from "../social/bridge";
 import {
     PRICE,
@@ -24,6 +32,12 @@ export interface State {
     notice?: string;
     ready?: boolean;
     funding?: boolean;
+    embedded?: boolean;
+    embeddedAvailable?: boolean;
+    connectingEmbedded?: boolean;
+    automaticAvailable?: boolean;
+    personal?: PersonalState;
+    allowanceCheck?: Decision;
 }
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -41,12 +55,39 @@ const insufficient =
 export function mainnetVisit(
     load: () => Promise<TempoProvider>,
     active: () => boolean,
-    update: (state: State) => void
+    update: (state: State) => void,
+    options: {
+        connectEmbedded?: (
+            signal: AbortSignal,
+            disconnected: () => void
+        ) => Promise<EmbeddedTempo>;
+        gameVisit?: boolean;
+    } = {}
 ) {
     let api: TempoProvider | undefined, order: Offer | undefined;
+    let embedded: EmbeddedTempo | undefined;
+    let reading: AbortController | undefined;
     let state: State = { open: false },
         controller: AbortController | undefined;
     let pending: { payment: Payment; memo: string } | undefined;
+    // Remember an interrupted purchase across reloads in this tab. A saved
+    // flag can only require review. It can never fulfill a game request.
+    const interrupted = "oncyber:tempo:lemonade:unsettled";
+    let needsReview = false;
+    try {
+        needsReview = sessionStorage.getItem(interrupted) === "1";
+    } catch {
+        /* Session storage may be unavailable. */
+    }
+    function markPayment(unsettled: boolean) {
+        needsReview = unsettled;
+        try {
+            if (unsettled) sessionStorage.setItem(interrupted, "1");
+            else sessionStorage.removeItem(interrupted);
+        } catch {
+            /* Keep the in-memory guard for this visit. */
+        }
+    }
     let charging = false,
         disposed = false,
         last = -Infinity;
@@ -56,6 +97,35 @@ export function mainnetVisit(
     const show = (value: Partial<State>) => {
         if (!disposed) update((state = { ...state, ...value }));
     };
+    const personal = personalWallet({
+        provider: () => api,
+        embedded: () => embedded,
+        owner: () => state.owner,
+        gameVisit: !!options.gameVisit,
+        available: () =>
+            !disposed &&
+            state.open &&
+            !order &&
+            !pending &&
+            !state.buying &&
+            active(),
+        idle: () =>
+            !disposed &&
+            !state.open &&
+            !controller &&
+            !order &&
+            !pending &&
+            active(),
+        update: (value) => show({ personal: value }),
+        notify: (notice) => {
+            if (disposed || state.open) return;
+            clearTimeout(toast);
+            show({ notice });
+            toast = setTimeout(() => show({ notice: undefined }), 6000);
+        },
+        run,
+        refresh,
+    });
     const drop = () => {
         clearTimeout(expiry);
         api?.forget();
@@ -68,10 +138,14 @@ export function mainnetVisit(
         controller?.abort();
         controller = undefined;
         charging = false;
+        reading?.abort();
+        personal.back();
         show({
+            allowanceCheck: undefined,
             open: false,
             buying: false,
             checking: false,
+            connectingEmbedded: false,
             funding: false,
             busy: undefined,
             message: undefined,
@@ -79,7 +153,7 @@ export function mainnetVisit(
         prior?.finish(bought ? { ok: true } : { ok: false, reason });
     }
     function close() {
-        if (charging) return;
+        if (charging || personal.busy()) return;
         end();
     }
     // An SDK call or a blocked popup must never own the sidebar indefinitely.
@@ -89,6 +163,7 @@ export function mainnetVisit(
         work: (signal: AbortSignal) => Promise<void>
     ) {
         if (disposed || controller || !active()) return;
+        reading?.abort();
         const local = new AbortController();
         controller = local;
         const { signal } = local;
@@ -108,8 +183,39 @@ export function mainnetVisit(
                 error?.code === 4001 ||
                 error?.code === "access_denied" ||
                 /BlockedError|ClosedError|CancelledError/.test(error?.name);
+            const reason = error?.message;
+            const walletError = {
+                wallet: "Open Oncyber in a wallet browser or enable a browser wallet to link it.",
+                proof: "Link your personal wallet again to verify the address.",
+                expired: "This review expired. Check the amount again.",
+                storage:
+                    "Allow storage on this device to keep a transfer receipt.",
+                pending:
+                    "A previous transfer needs checking. Open activity first.",
+                busy: "Another transfer is still open. Check your other tabs.",
+                screen: "Security checks are unavailable. Try again shortly.",
+                blocked: "Oncyber blocked this request during security checks.",
+                invalid:
+                    "Enter an amount greater than zero, with up to six decimals.",
+                fee: "The network fee is too high. Please try again later.",
+                scope: "The spending permission didn’t match your review.",
+                declined: "Transfer cancelled.",
+                removal:
+                    "Auto cash-out stopped here. Revoke the key in Tempo or let it expire within 15 minutes.",
+                unconfirmed: "Check your wallet activity before sending again.",
+            };
             const message =
-                error?.message === "funds"
+                !charging &&
+                typeof reason === "string" &&
+                Object.hasOwn(walletError, reason)
+                    ? walletError[reason]
+                    : state.connectingEmbedded
+                    ? "Couldn’t verify your game wallet. Check your sign-in and try again."
+                    : !order && reason === "funds"
+                    ? "Leave enough OUSD for the network fee."
+                    : !order && reason === "account"
+                    ? "Use a different personal wallet that you control on Tempo."
+                    : error?.message === "funds"
                     ? insufficient
                     : error?.message === "account"
                     ? "Check your Tempo address. Use the same account and a different address from the shop."
@@ -122,10 +228,17 @@ export function mainnetVisit(
                     : "Couldn’t reach Tempo. Please try again.";
             if (charging) {
                 drop();
-                if (!denied && error?.message !== "funds" && !pending)
-                    end(false, "failed");
+                if (!pending) {
+                    if (denied || reason === "funds") markPayment(false);
+                    else end(false, "failed");
+                }
             }
-            show({ open: true, checking: !!pending, message });
+            show({
+                open: true,
+                checking: needsReview,
+                message,
+                connectingEmbedded: false,
+            });
         } finally {
             clearTimeout(timer);
             if (controller === local) {
@@ -141,18 +254,36 @@ export function mainnetVisit(
             const provider = await load();
             if (signal.aborted) return;
             api = provider;
-            show({ ready: true });
+            show({
+                ready: true,
+                embeddedAvailable: !!options.connectEmbedded,
+                automaticAvailable: !!options.gameVisit && !!provider.sweep,
+            });
         });
     }
     function manage() {
-        if (!active() || order || controller || disposed) return;
+        if (
+            !active() ||
+            order ||
+            controller ||
+            disposed ||
+            state.open ||
+            personal.busy()
+        )
+            return;
         show({
             open: true,
-            message: pending ? uncertain : undefined,
-            checking: !!pending,
+            message: needsReview ? uncertain : undefined,
+            checking: needsReview,
             notice: undefined,
         });
-        void init();
+        if (api && state.owner && !pending) {
+            // Reading the balance must never delay a revoke click or its popup.
+            const read = (reading = new AbortController());
+            void refresh(read.signal).catch(() => {
+                if (!read.signal.aborted) show({ balance: undefined });
+            });
+        } else void init();
     }
     function suggest(offer: Offer) {
         if (
@@ -162,8 +293,8 @@ export function mainnetVisit(
             offer.product !== "lemonade"
         )
             return offer.finish({ ok: false, reason: "unavailable" });
-        if (pending) manage();
-        if (order || controller || state.open || pending)
+        if (needsReview) manage();
+        if (order || controller || state.open || needsReview || personal.busy())
             return offer.finish({ ok: false, reason: "busy" });
         order = offer;
         idle = setTimeout(close, 120000);
@@ -209,6 +340,7 @@ export function mainnetVisit(
         }
         if (signal.aborted) return;
         pending = undefined;
+        markPayment(false);
         last = performance.now();
         const served = !!order;
         end(true);
@@ -224,12 +356,25 @@ export function mainnetVisit(
         if (
             !intent ||
             !provider ||
-            pending ||
+            needsReview ||
+            (embedded && paymentMode !== "once") ||
+            (paymentMode === "authorize" &&
+                (screeningEnabled
+                    ? !state.allowanceCheck || state.allowanceCheck === "block"
+                    : localScreen({
+                          action: "allowance",
+                          units: CAP,
+                          balance: state.balance,
+                      }) === "block")) ||
             (!state.open && paymentMode !== "allowance")
         )
             return;
         return run(
-            paymentMode === "allowance" ? "Paying 2¢…" : "Confirm in Tempo…",
+            paymentMode === "allowance"
+                ? "Paying 2¢…"
+                : embedded
+                ? "Confirm payment…"
+                : "Confirm in Tempo…",
             paymentMode === "allowance" ? 35000 : 100000,
             async (signal) => {
                 if (paymentMode === "authorize") {
@@ -272,11 +417,14 @@ export function mainnetVisit(
                 const id = memo();
                 show({ receipt: undefined });
                 charging = true;
+                markPayment(true);
                 last = performance.now();
                 const signer =
-                    paymentMode === "once" ? undefined : state.grant.address;
+                    paymentMode === "once" ? state.owner : state.grant.address;
                 const payment = await (paymentMode === "once"
-                    ? api.once(id, signal)
+                    ? embedded
+                        ? embedded.once(id, signal)
+                        : api.once(id, signal, state.owner)
                     : api.spend(id, signal));
                 if (signal.aborted) return;
                 if (
@@ -299,9 +447,122 @@ export function mainnetVisit(
         const owner = state.owner;
         if (!owner) return;
         const balance = await api.balance(owner);
-        if (!signal.aborted) show({ balance });
+        if (!signal.aborted && same(state.owner, owner)) {
+            show({ balance });
+            if (!order) await personal.restore(owner, signal);
+        }
+    }
+    function disconnect() {
+        personal.reset();
+        embedded?.dispose();
+        embedded = undefined;
+        show({
+            owner: undefined,
+            balance: undefined,
+            embedded: false,
+            connectingEmbedded: false,
+            funding: false,
+            receipt: undefined,
+        });
+    }
+    function chooseEmbedded() {
+        if (
+            !options.connectEmbedded ||
+            !api ||
+            !state.open ||
+            state.owner ||
+            pending
+        )
+            return;
+        return run("Connecting…", 90000, async (signal) => {
+            show({ connectingEmbedded: true });
+            let session: EmbeddedTempo;
+            session = await options.connectEmbedded(signal, () => {
+                if (session && embedded === session) {
+                    controller?.abort();
+                    disconnect();
+                }
+            });
+            if (
+                signal.aborted ||
+                !address(session.address) ||
+                same(session.address, RECIPIENT)
+            ) {
+                session.dispose();
+                throw Error("account");
+            }
+            embedded = session;
+            // The login signal is still tied to this signer while the
+            // initial balance loads. Never retain a disposed wallet.
+            signal.addEventListener(
+                "abort",
+                () => {
+                    if (embedded === session) disconnect();
+                },
+                { once: true }
+            );
+            show({
+                connectingEmbedded: false,
+                embedded: true,
+                owner: session.address,
+                busy: "Checking balance…",
+            });
+            await refresh(signal);
+        });
     }
     return {
+        personal,
+        back() {
+            if (state.open && !controller) {
+                personal.back();
+                show({ message: undefined });
+            }
+        },
+        chooseEmbedded,
+        disconnect() {
+            if (
+                !order &&
+                !controller &&
+                !pending &&
+                !state.grant &&
+                !state.personal?.sweep &&
+                !personal.busy() &&
+                state.open
+            )
+                disconnect();
+        },
+        checkAllowance() {
+            if (!state.open || !order || state.grant || embedded || !api)
+                return;
+            if (!screeningEnabled) {
+                const allowanceCheck = localScreen({
+                    action: "allowance",
+                    units: CAP,
+                    balance: state.balance,
+                });
+                show({
+                    allowanceCheck,
+                    message:
+                        allowanceCheck === "block" ? insufficient : undefined,
+                });
+                return;
+            }
+            show({ allowanceCheck: undefined });
+            return run("Checking limit…", 5500, async (signal) => {
+                const allowanceCheck = await screenTransfer(
+                    { action: "allowance", units: CAP, balance: state.balance },
+                    signal
+                );
+                if (!signal.aborted)
+                    show({
+                        allowanceCheck,
+                        message:
+                            allowanceCheck === "block"
+                                ? "Couldn’t approve this limit. You can still pay once."
+                                : undefined,
+                    });
+            });
+        },
         manage,
         suggest,
         close,
@@ -311,17 +572,24 @@ export function mainnetVisit(
         },
         confirm: (allow: boolean) =>
             pay(state.grant ? "allowance" : allow ? "authorize" : "once"),
+        dismissUnconfirmed() {
+            if (!state.open || controller || !state.checking || !needsReview)
+                return;
+            pending = undefined;
+            markPayment(false);
+            end(false, "failed");
+        },
         retry: () =>
             pending &&
             run("Checking receipt…", 22000, async (signal) => {
                 charging = true;
                 await verify(signal);
             }),
-        connect: () =>
+        connect: (funding = true) =>
             api &&
             state.open &&
             run("Continue in Tempo…", 65000, async (signal) => {
-                const owner = await api.connect(signal);
+                const owner = state.owner || (await api.connect(signal));
                 if (signal.aborted) return;
                 if (
                     !address(owner) ||
@@ -332,7 +600,7 @@ export function mainnetVisit(
                 show({
                     owner,
                     balance: undefined,
-                    funding: true,
+                    funding,
                     busy: "Checking balance…",
                 });
                 await refresh(signal);
@@ -365,6 +633,7 @@ export function mainnetVisit(
             clearTimeout(toast);
             controller?.abort();
             drop();
+            disconnect();
             end();
             api = undefined;
             pending = undefined;
@@ -375,6 +644,7 @@ export function mainnetVisit(
             disposed = true;
             clearTimeout(toast);
             drop();
+            disconnect();
             end();
             api = undefined;
             pending = undefined;
