@@ -533,6 +533,54 @@ describe("read-only managed swap quote", () => {
         expect(mockSettings).not.toHaveBeenCalled();
         expect(mockOwner).not.toHaveBeenCalled();
     });
+    test.each([
+        ["USD", "751", "0.000751"],
+        ["usd", "751000000000000", "0.000751000000000000"],
+        ["USD", "750000000000001", "0.000750000000000001"],
+        ["pathUSD", "751", "0.000751"],
+    ])(
+        "normalizes %s fees to whole microdollars %#",
+        async (gas_asset, base_amount, amount) => {
+            mockQuote.mockResolvedValueOnce({
+                ...result(),
+                estimated_gas: { gas_asset, base_amount, amount },
+            });
+            const res = await call({ body });
+            expect(res.json.mock.calls[0][0]).toMatchObject({
+                gas: "751",
+                gasAsset: "USD",
+            });
+        }
+    );
+    test.each([
+        ["ETH", "0.0005", "asset"],
+        ["USD", undefined, "scale"],
+        ["USD", "0.00005", "scale"],
+        ["OUSD", "0.0000000000000005", "scale"],
+        ["USD", "1e4", "scale"],
+        ["USD", "private", "scale"],
+    ])(
+        "rejects inconsistent source gas with a bounded diagnostic %#",
+        async (gas_asset, amount, reason) => {
+            const warn = jest
+                .spyOn(console, "warn")
+                .mockImplementation(() => {});
+            try {
+                mockQuote.mockResolvedValueOnce({
+                    ...result(),
+                    estimated_gas: { gas_asset, base_amount: "500", amount },
+                });
+                const res = await call({ body });
+                expect(res.status).toHaveBeenCalledWith(406);
+                expect(res.json).not.toHaveBeenCalled();
+                expect(warn.mock.calls).toEqual([
+                    ["Tempo swap gas rejected", reason, gas_asset],
+                ]);
+            } finally {
+                warn.mockRestore();
+            }
+        }
+    );
     test.each(["1", "15000000"])(
         "accepts %s micro units and clamps a long expiry without guessing gas",
         async (units) => {

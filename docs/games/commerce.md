@@ -14,10 +14,16 @@ Both [check and publish](publishing.md) verify that the release includes
 the file. Existing releases without artwork still work.
 
 For Luna Luna, the host reads `frontend/features/games/commerce/checkoutItems.json`.
-It selects a bird portrait by onchain bird ID, even if a bird changes
-names or moves. The frontend build runs `pnpm -C frontend check:checkout-images`
-to check the park products and all 100 portraits. The shooting booth
-uses the player's actual postcard preview.
+For observations, it uses the [ERC-1155 contract](https://etherscan.io/address/0xCF24e99e8706fF84F90e92e73aD644a1e17bEB45#readProxyContract)'s
+image and video templates. The collectible ID is
+`(sanctuary - 1) * 100 + bird`. The host inserts those two verified IDs
+into fixed Birds URLs. For example, bird 44 in sanctuary 2 is
+[observation 144](https://birdsspaces.nyc3.cdn.digitaloceanspaces.com/sanctuaries/2/birds/44/idle-01.webp).
+Reduced motion and data saver use the still. A local portrait of the same
+bird is available if the media fails. The frontend build runs
+`pnpm -C frontend check:checkout-images` to check the park products,
+observation templates and 100 portraits. The shooting booth uses the
+player's actual postcard preview.
 
 ## Birdwatching on dev-commerce
 

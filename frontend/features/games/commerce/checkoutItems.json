@@ -26,6 +26,10 @@
             "image": "game-media/fireworks.webp"
         }
     },
+    "observation": {
+        "image": "https://birdsspaces.nyc3.cdn.digitaloceanspaces.com/sanctuaries/{sanctuary}/birds/{bird}/idle-01.webp",
+        "animation_url": "https://birdsspaces.nyc3.cdn.digitaloceanspaces.com/sanctuaries/{sanctuary}/birds/{bird}/idle-01.mp4"
+    },
     "birds": {
         "1": {
             "image": "game-media/birds/1.webp"

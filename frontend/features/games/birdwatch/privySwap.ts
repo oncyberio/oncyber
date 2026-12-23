@@ -98,6 +98,7 @@ async function quote(
     });
     if (response.status === 429) throw Error("swap-busy");
     if (response.status === 403) throw Error("account");
+    if (response.status === 406) throw Error("swap-gas");
     if (response.status === 424) throw Error("swap-permission");
     if (response.status === 502) throw Error("swap-denied");
     if (response.status === 503) throw Error("swap-unavailable");
@@ -122,13 +123,13 @@ async function quote(
     )
         throw Error("route");
 
-    // Privy may omit estimated_gas. Use the existing half-cent Tempo
-    // reserve in that case. Never price an unfamiliar denomination in OUSD.
+    // The host normalizes validated Tempo gas to microdollars. Keep a
+    // half-cent reserve if Privy omitted the estimate altogether.
     let fee = MAX_DRINK_FEE;
     if (r.gas !== undefined || r.gasAsset !== undefined) {
         if (
             typeof r.gasAsset !== "string" ||
-            r.gasAsset.toUpperCase() !== "OUSD" ||
+            !["OUSD", "USD"].includes(r.gasAsset.toUpperCase()) ||
             typeof r.gas !== "string" ||
             !/^(0|[1-9]\d{0,5})$/.test(r.gas)
         )

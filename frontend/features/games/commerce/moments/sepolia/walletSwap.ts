@@ -1,5 +1,6 @@
 import type { useWalletActions } from "@privy-io/react-auth";
 import type { SwapReceipt, SwapStatus } from "../../../birdwatch/privySwap";
+import { tempoSwapGas } from "../../../birdwatch/privySwapGas";
 import { CHAIN, MAX_CAP, OUSD, same } from "../../mainnet/terms";
 
 type Actions = ReturnType<typeof useWalletActions>;
@@ -63,15 +64,13 @@ export function swapResult(
     check(action.status === "succeeded" && action.input_amount != null);
     const output = units(action.output_amount);
     check(output > 0n);
-    const gas = action.gas;
+    const gas = action.gas ? tempoSwapGas(action.gas) : undefined;
+    check(gas !== "scale");
     return {
         status: "delivered",
         actionId: action.id,
         output,
-        ...(typeof gas?.gas_asset === "string" &&
-        gas.gas_asset.toUpperCase() === "OUSD"
-            ? { gas: units(gas.base_amount) }
-            : {}),
+        ...(typeof gas === "bigint" ? { gas } : {}),
     };
 }
 

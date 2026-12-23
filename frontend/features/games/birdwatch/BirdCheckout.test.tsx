@@ -222,11 +222,46 @@ test("signed-out visitors see Oncyber sign-in without a wallet connection, limit
     expect(session.sign).not.toHaveBeenCalled();
 });
 
+test("the collectible video uses the same pair, respects motion and can fail independently", () => {
+    const previous = window.matchMedia;
+    let reduce = true;
+    let update: () => void;
+    window.matchMedia = (() => ({
+        get matches() {
+            return reduce;
+        },
+        addEventListener: (_: string, fn: () => void) => (update = fn),
+        removeEventListener: jest.fn(),
+    })) as unknown as typeof matchMedia;
+    try {
+        panel();
+        const image = host.querySelector(".bird-art img");
+        expect(host.querySelector("video")).toBeNull();
+        reduce = false;
+        act(() => update());
+        const clip = host.querySelector("video");
+        expect(clip.src).toBe(
+            image.getAttribute("src").replace(".webp", ".mp4")
+        );
+        expect(clip.muted && clip.loop && clip.playsInline).toBe(true);
+        act(() => {
+            clip.dispatchEvent(new Event("error"));
+        });
+        expect(host.querySelector("video")).toBeNull();
+        expect(host.querySelector(".bird-art img")).toBe(image);
+        expect(toggle().checked).toBe(false);
+    } finally {
+        window.matchMedia = previous;
+    }
+});
+
 test("the limit opens without extra copy and keeps guidance for custom amounts", async () => {
     panel();
     const portrait = host.querySelector(".hero img");
-    expect(portrait.getAttribute("src")).toBe("/game-media/birds/3.webp");
-    expect(portrait.getAttribute("alt")).toBe("Robin · Bird #3");
+    expect(portrait.getAttribute("src")).toBe(
+        "https://birdsspaces.nyc3.cdn.digitaloceanspaces.com/sanctuaries/2/birds/3/idle-01.webp"
+    );
+    expect(portrait.getAttribute("alt")).toBe("Robin · Park");
     expect(host.textContent).not.toContain("If you need ETH");
     expect(host.textContent).not.toContain("Tempo + Ethereum");
     expect(toggle().hasAttribute("aria-describedby")).toBe(false);
@@ -381,7 +416,13 @@ test("a recovered observation shows its own portrait and name", async () => {
     });
     await click(toggle());
     await click(button());
-    const portrait = host.querySelector(".bird-portrait");
+    const portrait = host.querySelector(".bird-art img");
+    expect(portrait.getAttribute("src")).toMatch(
+        /\/sanctuaries\/2\/birds\/44\/idle-01\.webp$/
+    );
+    act(() => {
+        portrait.dispatchEvent(new Event("error"));
+    });
     expect(portrait.getAttribute("src")).toBe("/game-media/birds/44.webp");
     expect(portrait.getAttribute("alt")).toBe("Ziggy · Bird #44");
     expect(host.querySelector(".hero p").textContent).toBe("Ziggy · Park");

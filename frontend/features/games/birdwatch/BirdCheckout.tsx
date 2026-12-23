@@ -10,7 +10,7 @@ import { formatEther } from "ethers/lib/utils";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../interface/gameControls";
 import CommerceSignIn from "../commerce/CommerceSignIn";
-import items from "../commerce/checkoutItems.json";
+import { ObservationArt } from "./ObservationArt";
 import { AutoPay } from "../commerce/mainnet/AutoPay";
 import { Sheet } from "../commerce/mainnet/checkoutStyle";
 import { balanceText, budgetText } from "../commerce/mainnet/display";
@@ -222,9 +222,7 @@ export function ObservationPanel({
     const [review, show] = useState<Review>();
     const [record, display] = useState<Receipt>();
     // A previous observation can still be settling when we meet a new bird.
-    // Only the verified token ID selects a portrait, never a game-supplied URL.
     const shown = record?.step === "observation" ? record.record.sighting : s;
-    const portrait = items.birds[shown.bird]?.image;
     const [accepted, accept] = useState<Review>();
     const [, tick] = useState(0);
     useEffect(() => {
@@ -423,15 +421,10 @@ export function ObservationPanel({
                 <div className="scroll">
                     <div className="content">
                         <div className="hero">
-                            {portrait && (
-                                <img
-                                    className="bird-portrait"
-                                    src={"/" + portrait}
-                                    width="112"
-                                    height="112"
-                                    alt={shown.name + " · Bird #" + shown.bird}
-                                />
-                            )}
+                            <ObservationArt
+                                key={shown.sanctuary + "/" + shown.bird}
+                                sighting={shown}
+                            />
                             <h2>{title}</h2>
                             <p>
                                 {shown.name} · {shown.place}

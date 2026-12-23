@@ -5,7 +5,7 @@ const commerce = new URL("../features/games/commerce/", import.meta.url);
 const media = new URL("../public/game-media/", import.meta.url);
 const read = (name) =>
     JSON.parse(readFileSync(new URL(name, commerce), "utf8"));
-const { products, birds } = read("checkoutItems.json");
+const { products, birds, observation } = read("checkoutItems.json");
 const stand = read("lemonade.json").commerce.products.lemonade;
 
 // House items ship with the host, outside the SDK's release file list.
@@ -26,6 +26,11 @@ function check(item, path) {
 }
 
 assert.equal(stand.image, products.lemonade.image, "Lemonade artwork differs");
+// Only the host can opt into the official ERC-1155 metadata templates.
+const scene =
+    "https://birdsspaces.nyc3.cdn.digitaloceanspaces.com/sanctuaries/{sanctuary}/birds/{bird}/idle-01";
+assert.equal(observation.image, scene + ".webp");
+assert.equal(observation.animation_url, scene + ".mp4");
 for (const id of Object.keys(products)) {
     assert.match(id, /^[a-z][a-z0-9-]*$/);
     check(products[id], id + ".webp");

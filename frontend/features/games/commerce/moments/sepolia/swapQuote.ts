@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { maxOutput, swapTerms } from "../../../birdwatch/privySwap";
+import { tempoSwapGas } from "../../../birdwatch/privySwapGas";
 import { withScreenDeadline } from "../../mainnet/screen";
 import { same } from "../../mainnet/terms";
 import { deliveryFor, type Principal } from "./identity";
@@ -48,6 +49,7 @@ const response = z.object({
         .object({
             base_amount: integer,
             gas_asset: z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,15}$/),
+            amount: z.unknown().optional(),
         })
         .optional(),
     destination_address: z.string().optional(),
@@ -59,7 +61,7 @@ function project(
     terms: ReturnType<typeof swapTerms>,
     owner: string,
     walletId: string
-): SwapQuote | 422 {
+): SwapQuote | 406 | 422 {
     const parsed = response.safeParse(raw);
     if (!parsed.success) return 422;
     const q = parsed.data;
@@ -82,15 +84,25 @@ function project(
         q.expires_at <= now
     )
         return 422;
+    const gas = q.estimated_gas && tempoSwapGas(q.estimated_gas);
+    if (typeof gas === "string") {
+        // Only a short, validated symbol and fixed reason. Never log the
+        // quote, amounts, account, wallet or provider error.
+        console.warn("Tempo swap gas rejected", gas, q.estimated_gas.gas_asset);
+        return 406;
+    }
     return {
         owner,
         units: q.input_amount,
         estimated: q.est_output_amount,
         minimum: q.minimum_output_amount,
         expires: Math.min(q.expires_at, now + 45),
-        ...(q.estimated_gas && {
-            gas: q.estimated_gas.base_amount,
-            gasAsset: q.estimated_gas.gas_asset,
+        ...(gas !== undefined && {
+            gas: gas.toString(),
+            gasAsset:
+                q.estimated_gas.gas_asset.toUpperCase() === "OUSD"
+                    ? "OUSD"
+                    : "USD",
         }),
     };
 }
@@ -101,7 +113,7 @@ export async function readSwapQuote(
     credentials: { appId: string; appSecret: string },
     person: Principal,
     units: string
-): Promise<SwapQuote | 403 | 422 | 424 | 429 | 502 | 503> {
+): Promise<SwapQuote | 403 | 406 | 422 | 424 | 429 | 502 | 503> {
     const sub = gameSubject(credentials.appId, person.id);
     if (!reserve(sub)) return 429;
     try {

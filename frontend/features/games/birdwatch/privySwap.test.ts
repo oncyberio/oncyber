@@ -148,6 +148,7 @@ test.each([403, 404, 422, 424, 429, 502, 503])(
     }
 );
 test.each([
+    [406, "swap-gas"],
     [424, "swap-permission"],
     [502, "swap-denied"],
     [503, "swap-unavailable"],
@@ -158,6 +159,10 @@ test.each([
 test("checks fee headroom before issuing a quote", async () => {
     reply();
     await expect(ask(1_020_750n)).rejects.toThrow("limit");
+    reply({ gasAsset: "USD" });
+    await expect(ask(1_020_750n)).rejects.toThrow("limit");
+    reply({ gasAsset: "USD" });
+    await expect(ask(1_020_751n)).resolves.toMatchObject({ fee: 751n });
 });
 test("rejects frames, other origins, expired signals and invalid sizes before network access", async () => {
     await expect(ask(0n)).rejects.toThrow();

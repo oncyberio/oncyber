@@ -376,6 +376,29 @@ describe("Privy bird funding", () => {
         expect(mockListActions).not.toHaveBeenCalled();
         expect(mockSwap).not.toHaveBeenCalled();
     });
+    test("reconciles actual Tempo gas in whole microdollars", async () => {
+        const payer = await start(),
+            r = receipt({ actionId: id });
+        mockGetAction.mockResolvedValueOnce(
+            action({
+                status: "succeeded",
+                input_amount: String(units),
+                output_amount: String(output),
+                estimated_gas: { gas_asset: "OUSD", base_amount: "1000" },
+                gas: {
+                    gas_asset: "USD",
+                    base_amount: "710000000000050",
+                    amount: "0.000710000000000050",
+                },
+            })
+        );
+        await expect(
+            payer.swapStatus(r, lifetime.signal)
+        ).resolves.toMatchObject({
+            status: "delivered",
+            gas: 711n,
+        });
+    });
     test("rejects mismatched or incomplete actions and never infers unsettled amounts", async () => {
         const payer = await start(),
             r = receipt({ actionId: id });
@@ -401,6 +424,7 @@ describe("Privy bird funding", () => {
             { output_amount: "1.0" },
             { output_amount: 42 },
             { gas: { gas_asset: "OUSD", base_amount: "?" } },
+            { gas: { gas_asset: "USD", base_amount: "5", amount: "0.05" } },
         ]) {
             mockGetAction.mockResolvedValueOnce(
                 action({

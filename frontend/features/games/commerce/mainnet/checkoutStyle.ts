@@ -91,36 +91,73 @@ export const Sheet = styled.dialog`
     }
     /* Grow the limit controls downwards without recentering the sighting. */
     &[data-birdwatch] .content {
-        --portrait: clamp(76px, 13.5svh, 128px);
+        --scene: clamp(106px, 55svh - 282px, 168px);
         flex: none;
-        margin-block-start: max(0px, 40svh - 264px - var(--portrait));
+        margin-block-start: max(0px, 40svh - 236px - var(--scene));
     }
-    &[data-birdwatch] .hero .bird-portrait {
+    .hero .bird-art {
         display: block;
-        width: var(--portrait);
-        height: var(--portrait);
-        margin: 0 0 10px;
-        border-radius: 50%;
+        position: relative;
+        overflow: hidden;
+        aspect-ratio: 16 / 9;
+        width: min(100%, var(--scene) * 16 / 9);
+        margin-bottom: 10px;
+        border-radius: var(--pad);
         background: radial-gradient(circle at 45% 30%, var(--oc-line-strong), var(--oc-surface));
-        box-shadow: inset 0 0 0 1px var(--oc-line);
+    }
+    .hero .bird-art :is(img,video) {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        object-fit: contain;
         filter: none;
+    }
+    .bird-art video:not([data-playing]) {
+        opacity: 0;
+    }
+    .bird-art button {
+        position: absolute;
+        right: 6px;
+        bottom: 6px;
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border: none;
+        border-radius: 50%;
+        color: var(--oc-ink);
+        background: color-mix(in srgb, var(--oc-panel) 72%, transparent);
+    }
+    @media (hover: hover) {
+        .bird-art:not(:hover, :focus-within) button {
+            opacity: 0;
+        }
+    }
+    @media (min-height: 701px) and (max-height: 780px) {
+        &[data-birdwatch] {
+            --gap: 14px;
+        }
     }
     @media (max-height: 700px) {
         &[data-birdwatch] .hero {
-            --portrait: 58px;
             grid-template-columns: auto minmax(0, 1fr);
             justify-items: start;
             text-align: start;
             gap: 3px 12px;
             padding-bottom: 0;
         }
-        &[data-birdwatch] .hero .bird-portrait {
+        &[data-birdwatch] .hero .bird-art {
             grid-row: span 2;
+            width: 96px;
             margin: 0;
             align-self: center;
+            border-radius: 9px;
         }
         &[data-birdwatch] .hero h2 {
-            font-size: 22px;
+            font-size: clamp(20px, 6vw, 22px);
         }
         &[data-birdwatch] .hero p {
             font-size: 14px;
