@@ -403,6 +403,7 @@ export function ObservationPanel({
             aria-label="Birdwatching checkout"
             data-game-overlay="purchase"
             data-birdwatch=""
+            data-bird-review={!!review || undefined}
             onCancel={(e) => {
                 e.preventDefault();
                 close();
@@ -566,30 +567,6 @@ export function ObservationPanel({
                                         <code>{OBSERVATIONS}</code>
                                     </details>
                                 )}
-                                {!expired && (
-                                    <label className="confirm-address">
-                                        <input
-                                            type="checkbox"
-                                            checked={accepted === review}
-                                            disabled={!!busy}
-                                            onChange={(e) =>
-                                                accept(
-                                                    e.currentTarget.checked
-                                                        ? review
-                                                        : undefined
-                                                )
-                                            }
-                                        />
-                                        <Icon name="check" size={14} />
-                                        {limit
-                                            ? fund
-                                                ? "I checked the funding amount"
-                                                : "I checked the bird and cost"
-                                            : "Allow up to " +
-                                              budgetText(review.cap) +
-                                              " for 15 minutes"}
-                                    </label>
-                                )}
                             </>
                         ) : (
                             <>
@@ -654,6 +631,30 @@ export function ObservationPanel({
                 </div>
                 {signedIn && (
                     <footer>
+                        {!!review && !expired && (
+                            <label className="confirm-address">
+                                <input
+                                    type="checkbox"
+                                    checked={accepted === review}
+                                    disabled={!!busy}
+                                    onChange={(e) =>
+                                        accept(
+                                            e.currentTarget.checked
+                                                ? review
+                                                : undefined
+                                        )
+                                    }
+                                />
+                                <Icon name="check" size={14} />
+                                {limit
+                                    ? fund
+                                        ? "I checked the funding amount"
+                                        : "I checked the bird and cost"
+                                    : "Allow up to " +
+                                      budgetText(review.cap) +
+                                      " for 15 minutes"}
+                            </label>
+                        )}
                         <div className="actions">
                             <ActionButton
                                 $variant="white"

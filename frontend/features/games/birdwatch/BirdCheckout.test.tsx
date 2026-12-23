@@ -345,6 +345,9 @@ test("funding never records an observation without a second review, checkbox and
     expect(host.textContent).not.toContain("Max Ethereum gas");
     expect(host.textContent).toContain("2.125 OUSD");
     expect(button().textContent).toContain("Fund with");
+    expect(consent().closest("footer")).toBe(button().closest("footer"));
+    expect(consent().checked).toBe(false);
+    expect(button().disabled).toBe(true);
     await click(button());
     expect(session.sign).not.toHaveBeenCalled();
     await click(consent());

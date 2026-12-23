@@ -136,12 +136,37 @@ export const Sheet = styled.dialog`
             opacity: 0;
         }
     }
-    @media (min-height: 701px) and (max-height: 780px) {
+    @media (min-height: 741px) and (max-height: 780px) {
         &[data-birdwatch] {
             --gap: 14px;
         }
     }
-    @media (max-height: 700px) {
+    /* Keep consent and the amount together, even on a short screen. */
+    &[data-bird-review] {
+        .content {
+            --scene: clamp(96px, 100svh - 706px, 168px);
+            row-gap: 12px;
+            margin-top: 0;
+            padding-bottom: 4px;
+        }
+        .breakdown,
+        .destination {
+            gap: 4px;
+        }
+        .destination {
+            padding-block: 10px;
+        }
+        footer {
+            padding-bottom: max(env(safe-area-inset-bottom), 12px);
+        }
+        .support {
+            min-height: 34px;
+        }
+        .confirm-address {
+            margin-bottom: 4px;
+        }
+    }
+    @media (max-height: 740px) {
         &[data-birdwatch] .hero {
             grid-template-columns: auto minmax(0, 1fr);
             justify-items: start;
@@ -164,7 +189,8 @@ export const Sheet = styled.dialog`
         }
     }
     @media (min-width: 640px) and (max-height: 540px) {
-        &[data-birdwatch]:has(.bird-limit) {
+        &[data-birdwatch]:has(.bird-limit),
+        &[data-bird-review] {
             --gap: 12px;
             padding: 8px;
             > aside {
@@ -181,6 +207,27 @@ export const Sheet = styled.dialog`
             }
             .support {
                 min-height: 32px;
+            }
+        }
+        &[data-bird-review] {
+            .hero {
+                align-self: center;
+            }
+            .destination {
+                grid-column: 1;
+            }
+            .breakdown {
+                grid-area: 1 / 2;
+            }
+            .breakdown + p {
+                grid-area: 2 / 2;
+            }
+            footer:has(.confirm-address) {
+                grid-template-columns: 1fr 1fr;
+                column-gap: 24px;
+                .support {
+                    grid-column: 2;
+                }
             }
         }
     }
