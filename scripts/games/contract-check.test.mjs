@@ -64,6 +64,28 @@ test("a listed game on the lifecycle with a scenario passes", () => {
     assert.equal(result.lifecycle, true);
 });
 
+test("commerce images must ship as nonempty files at the exact path in the build", () => {
+    const item = { name: "Ball", cents: 1, image: "images/ball.png" };
+    const check = (files) =>
+        contractFindings({
+            root: repo,
+            id: "toy",
+            listed: false,
+            files,
+            manifest: { name: "Toy", commerce: { products: { ball: item } } },
+        }).findings;
+    for (const files of [
+        [],
+        [{ path: "images/Ball.png", bytes: 32 }],
+        [{ path: item.image, bytes: 0 }],
+    ]) {
+        const [problem] = check(files);
+        assert.equal(problem.path, "commerce.products.ball.image");
+        assert.match(problem.message, /images\/ball\.png/);
+    }
+    assert.deepEqual(check([{ path: item.image, bytes: 32 }]), []);
+});
+
 test("a listed game with no lifecycle or no scenario fails", () => {
     assert.deepEqual(
         codes(

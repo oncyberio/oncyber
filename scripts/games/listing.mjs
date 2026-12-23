@@ -299,7 +299,7 @@ export function checkListing(manifest, { build = null, sizes = null } = {}) {
 }
 
 /** The catalog entry the site reads, from a manifest that passed. */
-export function catalogEntry(id, manifest) {
+export function catalogEntry(id, manifest, files) {
     const { findings, listing } = checkListing(manifest);
     if (!listing)
         throw new Error(
@@ -323,7 +323,9 @@ export function catalogEntry(id, manifest) {
         crowdLabel: text(page.crowdLabel),
     };
     if (manifest.commerce !== undefined) {
-        const { shop: commerce, problem } = parseStorefront(manifest.commerce);
+        const { shop: commerce, problem } = parseStorefront(manifest.commerce, {
+            files,
+        });
         if (problem)
             throw new Error(
                 `games/${id}/game.json: invalid commerce declaration: ${problem.message}`

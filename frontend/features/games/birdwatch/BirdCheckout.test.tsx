@@ -224,11 +224,20 @@ test("signed-out visitors see Oncyber sign-in without a wallet connection, limit
 
 test("the limit opens without extra copy and keeps guidance for custom amounts", async () => {
     panel();
+    const portrait = host.querySelector(".hero img");
+    expect(portrait.getAttribute("src")).toBe("/game-media/birds/3.webp");
+    expect(portrait.getAttribute("alt")).toBe("Robin · Bird #3");
     expect(host.textContent).not.toContain("If you need ETH");
+    expect(host.textContent).not.toContain("Tempo + Ethereum");
+    expect(toggle().hasAttribute("aria-describedby")).toBe(false);
     await click(toggle());
     const slider = host.querySelector('input[type="range"]');
-    const hint = slider.getAttribute("aria-describedby");
-    expect(document.getElementById(hint).textContent).toBe("Tempo + Ethereum");
+    expect(host.querySelector(".bird-limit").textContent).not.toMatch(
+        /Tempo|Ethereum/
+    );
+    expect(host.querySelector(".hero img")).toBe(portrait);
+    expect(slider.getAttribute("aria-label")).toBe("Spending limit");
+    expect(slider.hasAttribute("aria-describedby")).toBe(false);
     expect(host.querySelector("#limit-terms")).toBeNull();
     await click(host.querySelector('[aria-label="Edit $3 limit"]'));
     const entry = host.querySelector('input[inputmode="decimal"]');
@@ -241,7 +250,7 @@ test("the limit opens without extra copy and keeps guidance for custom amounts",
 test("the shared limit starts off and an explicit selection only requests a review", async () => {
     const { session, access } = panel();
     session.review.mockResolvedValue(quote(true, 5_000_000n));
-    expect(toggle().getAttribute("aria-label")).toBe("Shared spending limit");
+    expect(toggle().getAttribute("aria-label")).toBe("Spending limit");
     expect(toggle().checked).toBe(false);
     expect(button().disabled).toBe(true);
     await click(button());
@@ -263,9 +272,8 @@ test("the shared limit starts off and an explicit selection only requests a revi
         5_000_000n,
         expect.any(AbortSignal)
     );
-    expect(host.textContent).toContain(
-        "Allow up to $5 across both chains for 15 minutes"
-    );
+    expect(host.textContent).toContain("Allow up to $5 for 15 minutes");
+    expect(host.textContent).not.toContain("across both chains");
     expect(consent().checked).toBe(false);
     expect(button().disabled).toBe(true);
     expect(session.sign).not.toHaveBeenCalled();
@@ -360,6 +368,24 @@ test("an expired checked quote cannot carry consent to the next review", async (
     expect(consent().checked).toBe(false);
     expect(button().disabled).toBe(true);
     expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("a recovered observation shows its own portrait and name", async () => {
+    const { session } = panel();
+    session.unresolved.mockReturnValue({
+        step: "observation",
+        record: {
+            ...observationReceipt.record,
+            sighting: { ...sighting, bird: 44, name: "Ziggy" },
+        },
+    });
+    await click(toggle());
+    await click(button());
+    const portrait = host.querySelector(".bird-portrait");
+    expect(portrait.getAttribute("src")).toBe("/game-media/birds/44.webp");
+    expect(portrait.getAttribute("alt")).toBe("Ziggy · Bird #44");
+    expect(host.querySelector(".hero p").textContent).toBe("Ziggy · Park");
+    expect(session.review).not.toHaveBeenCalled();
 });
 
 test("a saved pending transfer only permits checking its receipt", async () => {

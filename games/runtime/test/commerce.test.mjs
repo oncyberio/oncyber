@@ -2,17 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { connectCommerce } from "../src/commerce.ts";
 import { validateGameJson } from "../src/manifest.ts";
+import { parseStorefront, readStorefront } from "../src/storefront.ts";
 
 const shop = {
     recipient: "0x" + "1".repeat(40),
-    products: { lemonade: { name: "Lemonade", cents: 2 } },
+    products: {
+        lemonade: { name: "Lemonade", cents: 2, image: "images/drink.webp" },
+    },
 };
 
 test("the game check rejects unsafe prices and malformed storefronts", () => {
     const check = (commerce) => validateGameJson({ name: "Test", commerce });
     assert.deepEqual(check(shop), []);
     assert.deepEqual(
-        check({ ...shop, products: { ice: { name: "Ice", cents: 100 } } }),
+        check({
+            ...shop,
+            products: { ice: { name: "Ice", cents: 100, image: "ice.png" } },
+        }),
         []
     );
     assert.match(
@@ -38,6 +44,62 @@ test("the game check rejects unsafe prices and malformed storefronts", () => {
         { ...shop, products: { a: { cents: 1, name: "\u202e" } } },
     ])
         assert.equal(check(value).length, 1);
+});
+
+test("new declarations require a safe local image for every product, including goals", () => {
+    const check = (image) =>
+        validateGameJson({
+            name: "Test",
+            commerce: {
+                products: {
+                    ...shop.products,
+                    goal: { name: "Sky", cents: 5, goalCents: 10, image },
+                },
+            },
+        });
+    for (const path of [
+        "sky.png",
+        "img/Sky.JPG",
+        "img/sky.jpeg",
+        "img/sky-1.webp",
+    ])
+        assert.deepEqual(check(path), []);
+    for (const path of [
+        undefined,
+        null,
+        1,
+        "",
+        " ",
+        [],
+        "/x.png",
+        "//host/x.png",
+        "https://example.com/x.png",
+        "data:image/png;base64,x.png",
+        "../x.png",
+        "img/../x.png",
+        "img\\x.png",
+        "img/%2e%2e/x.png",
+        "img//x.png",
+        "x.png?item=1",
+        "x.png#name",
+        ".private/sku.png",
+        "x.svg",
+        "thumbnail.jpg",
+        "x/".repeat(12) + "item.webp",
+        "x".repeat(200) + ".png",
+    ])
+        assert.equal(
+            check(path)[0]?.path,
+            "commerce.products.goal.image",
+            String(path)
+        );
+    const old = { products: { tea: { name: "Tea", cents: 3 } } };
+    assert.equal(
+        parseStorefront(old).problem.path,
+        "commerce.products.tea.image"
+    );
+    assert.deepEqual(readStorefront(old), old);
+    assert.deepEqual(readStorefront(shop), shop);
 });
 
 test("only the transferred port can complete the single pending order", async () => {
@@ -160,10 +222,30 @@ test("one build follows its parent checkout capability, prices and shutdown with
 
 const catalog = {
     products: {
-        lemonade: { name: "Lemonade", cents: 2, giftable: true },
-        ticket: { name: "Season ticket", cents: 80, persistent: true },
-        poster: { name: "Poster", cents: 5, collectible: true },
-        fireworks: { name: "Light up the sky", cents: 10, goalCents: 100 },
+        lemonade: {
+            name: "Lemonade",
+            cents: 2,
+            image: "drink.png",
+            giftable: true,
+        },
+        ticket: {
+            name: "Season ticket",
+            cents: 80,
+            image: "ticket.png",
+            persistent: true,
+        },
+        poster: {
+            name: "Poster",
+            cents: 5,
+            image: "poster.jpg",
+            collectible: true,
+        },
+        fireworks: {
+            name: "Light up the sky",
+            cents: 10,
+            image: "sky.webp",
+            goalCents: 100,
+        },
     },
 };
 test("publisher-resolved catalogs accept flags and exact shared goal increments", () => {
@@ -185,7 +267,12 @@ test("publisher-resolved catalogs accept flags and exact shared goal increments"
         { goalCents: 1_000_002 },
         { goalCents: 2, giftable: true },
     ]) {
-        const item = { name: "Lemonade", cents: 2, ...invalid };
+        const item = {
+            name: "Lemonade",
+            cents: 2,
+            image: "drink.png",
+            ...invalid,
+        };
         assert.equal(
             validateGameJson({ name: "Park", commerce: { products: { item } } })
                 .length,

@@ -212,6 +212,16 @@ const page = (id: string) =>
     } as any) as Promise<any>;
 
 describe("mode site, end to end", () => {
+    test("the server independently checks a product image before creating an upload", async () => {
+        const input = inputFor("toy-shop");
+        const toy = { name: "Toy", cents: 1, image: "img/toy.png" };
+        input.manifest.commerce = { products: { toy } };
+        await expect(beginPublish("user-a", input, { now: NOW })).rejects.toThrow(
+            /commerce\.products\.toy\.image.*img\/toy\.png/
+        );
+        expect(memoryDocs.size).toBe(0);
+    });
+
     test("begin, upload, finish: the release is stored whole and the game registered", async () => {
         const begun = await beginPublish("user-a", inputFor("my-game"), {
             now: NOW,

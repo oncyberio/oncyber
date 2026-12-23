@@ -1552,6 +1552,7 @@ export default function GamePage({
                         branch: false,
                     }}
                     title={gameName}
+                    frameSrc={frameSrc}
                     products={catalogFor(GAME, gameFrame.products)}
                     account={accountId}
                     frame={frame}
@@ -1585,7 +1586,7 @@ export default function GamePage({
                 <WorldCheckout
                     key={JSON.stringify([GAME, frameSrc])}
                     title={gameName}
-                    cover="/game-media/lemonade.webp"
+                    cover={"/" + stand.commerce.products.lemonade.image}
                     shop={stand.commerce}
                     onBusyChange={setCheckoutBusy}
                     frame={frame}

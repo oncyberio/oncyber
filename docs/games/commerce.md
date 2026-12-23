@@ -6,6 +6,19 @@ the [SDK and local simulator](social-sdk.md) to test purchases, inventory,
 gifts and shared goals with test credits. No game can select a network,
 request a signature or provide payment data at checkout.
 
+## Checkout artwork
+
+Give each product in `game.json` an `image` next to its name and price.
+Use a PNG, JPEG or WebP path relative to the built game's `index.html`.
+Both [check and publish](publishing.md) verify that the release includes
+the file. Existing releases without artwork still work.
+
+For Luna Luna, the host reads `frontend/features/games/commerce/checkoutItems.json`.
+It selects a bird portrait by onchain bird ID, even if a bird changes
+names or moves. The frontend build runs `pnpm -C frontend check:checkout-images`
+to check the park products and all 100 portraits. The shooting booth
+uses the player's actual postcard preview.
+
 ## Birdwatching on dev-commerce
 
 [Open Luna Luna](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).

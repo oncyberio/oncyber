@@ -93,8 +93,6 @@ const manifest = JSON.parse(readFileSync(join(source, "game.json"), "utf8"));
 // Games on the lifecycle play their scenario; others only prove they boot,
 // which passes only for a game the catalog doesn't list (contract-check.mjs).
 const lifecycle = Boolean(manifest.runtime) && existsSync(join(source, "scenario.json"));
-// Outside the repository there is no catalog to be listed in: the game is going to be published, so it is held to the contract.
-const contract = contractFindings({ root, id, manifest, source, ...(outside ? { listed: true } : {}) });
 
 // Match results: what the run must report (docs/games/results.md).
 const results = resultsPlan(manifest);
@@ -202,7 +200,7 @@ ${loadingHarness}
 </script>
 <script>${harnessScript(id, visit)}</script>${soundHarness(id)}${healthHarness}`;
 
-function serve() {
+function serve(contract) {
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://localhost");
         if (network.handle(req, res)) return;
@@ -245,6 +243,8 @@ async function check() {
     // Asset rights: every shipped file credited, under an allowed licence (credits.mjs). Before the files are listed: the credits.json it writes is one of the release's files.
     const rights = existsSync(join(out, "index.html")) ? await checkCredits(id) : null;
     const files = bundleFiles();
+    // Outside the repository the game is going to be published, so it is held to the contract.
+    const contract = contractFindings({ root, id, manifest, source, files, ...(outside ? { listed: true } : {}) });
     const scan = staticScan(files);
     scan.findings.push(...contract.findings);
     scan.findings.push(...(await savedStaticFindings({ id, manifest })));
@@ -259,7 +259,7 @@ async function check() {
         const text = m.text(), url = m.location?.()?.url;
         return /^Failed to load resource/.test(text) && url && !text.includes(url) ? `${text}: ${url.replace(/^http:\/\/127\.0\.0\.1:\d+/, "")}` : text;
     };
-    const server = await serve();
+    const server = await serve(contract);
     // Every stage loads the game from here, also when `--only` skips the first visit.
     network.serving(server.address().port);
     const errors = [], pageErrors = [];

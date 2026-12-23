@@ -7,18 +7,56 @@ export interface Storefront {
 export interface StoreProduct {
     name: string;
     cents: number;
+    /** Relative to the release's index.html. Absent on older releases. */
+    image?: string;
     giftable?: boolean;
     persistent?: boolean;
     collectible?: boolean;
     goalCents?: number;
+}
+/** A new game.json must supply the art even when an older visit did not. */
+export interface DeclaredStorefront extends Storefront {
+    products: Record<string, StoreProduct & { image: string }>;
 }
 
 export const MAX_CENTS = 100;
 const record = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === "object" && !Array.isArray(value);
 
-/** Validate and normalize once for the game, publisher and host. */
-export function parseStorefront(raw: unknown) {
+/** Only passive, local image files that the release host can serve. */
+export function isProductImage(value: unknown): value is string {
+    if (
+        typeof value !== "string" ||
+        value.length > 200 ||
+        !/\.(png|jpe?g|webp)$/i.test(value) ||
+        value.toLowerCase() === "thumbnail.jpg" ||
+        value.includes("..")
+    )
+        return false;
+    const parts = value.split("/");
+    return (
+        parts.length <= 12 &&
+        parts.every(
+            (part) =>
+                /^[a-zA-Z0-9_][a-zA-Z0-9._@+~-]*$/.test(part) &&
+                !part.endsWith(".")
+        )
+    );
+}
+
+export type StorefrontFiles = readonly { path: string; bytes: number }[];
+
+/** New manifests require an image for every item, including shared goals. */
+export function parseStorefront(
+    raw: unknown,
+    {
+        files,
+        allowLegacyImages = false,
+    }: {
+        files?: StorefrontFiles;
+        allowLegacyImages?: boolean;
+    } = {}
+) {
     const invalid = (path: string, reason: string) => ({
         shop: null,
         problem: { path, message: path + " " + reason },
@@ -80,6 +118,22 @@ export function parseStorefront(raw: unknown) {
             name: item.name.trim(),
             cents: item.cents,
         };
+        if (!allowLegacyImages || item.image !== undefined) {
+            if (!isProductImage(item.image))
+                return invalid(
+                    path + ".image",
+                    "must be a release-relative PNG, JPEG or WebP path, such as images/drink.webp"
+                );
+            if (
+                files &&
+                !files.some((f) => f.path === item.image && f.bytes > 0)
+            )
+                return invalid(
+                    path + ".image",
+                    `references a missing or empty file in the build: ${item.image}`
+                );
+            entry.image = item.image;
+        }
         for (const flag of ["giftable", "persistent", "collectible"] as const) {
             if (item[flag] === undefined) continue;
             if (typeof item[flag] !== "boolean")
@@ -117,7 +171,7 @@ export function parseStorefront(raw: unknown) {
 }
 
 export function readStorefront(raw: unknown): Storefront | null {
-    return parseStorefront(raw).shop;
+    return parseStorefront(raw, { allowLegacyImages: true }).shop;
 }
 
 export function priceLabel(cents: number): string {

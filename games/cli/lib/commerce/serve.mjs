@@ -118,7 +118,9 @@ export async function serveCommerce(cwd, { players = "2", game = false } = {}) {
         pathToFileURL(sdk("games/runtime/src/storefront.ts")).href
     );
     const { shop, problem } = parseStorefront(
-        declaration === undefined ? { products: sample } : declaration
+        declaration === undefined ? { products: sample } : declaration,
+        // The local simulator can still play a previously released game.
+        { allowLegacyImages: true }
     );
     if (problem) throw Error(problem.message);
     const ids = Array.from(

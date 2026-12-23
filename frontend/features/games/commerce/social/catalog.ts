@@ -1,18 +1,16 @@
 import type { Storefront } from "../../../../../games/runtime/src/storefront";
+import items from "../checkoutItems.json";
 import stand from "../lemonade.json";
 
 export type Products = Storefront["products"];
 export const PARK_ID = "luna-luna-1987";
 export const parkProducts: Products = {
-    lemonade: { ...stand.commerce.products.lemonade, giftable: true },
-    ticket: {
-        name: "Golden ticket",
-        cents: 25,
-        giftable: true,
-        persistent: true,
+    ...items.products,
+    // The stand owns the drink's name, price and portrait across checkouts.
+    lemonade: {
+        ...items.products.lemonade,
+        ...stand.commerce.products.lemonade,
     },
-    souvenir: { name: "Luna Luna souvenir", cents: 5, collectible: true },
-    fireworks: { name: "Park fireworks", cents: 5, goalCents: 50 },
 };
 
 const empty: Products = {};

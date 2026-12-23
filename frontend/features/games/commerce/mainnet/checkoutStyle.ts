@@ -91,8 +91,40 @@ export const Sheet = styled.dialog`
     }
     /* Grow the limit controls downwards without recentering the sighting. */
     &[data-birdwatch] .content {
+        --portrait: clamp(76px, 13.5svh, 128px);
         flex: none;
-        margin-block-start: max(0px, 40svh - 248px);
+        margin-block-start: max(0px, 40svh - 264px - var(--portrait));
+    }
+    &[data-birdwatch] .hero .bird-portrait {
+        display: block;
+        width: var(--portrait);
+        height: var(--portrait);
+        margin: 0 0 10px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 45% 30%, var(--oc-line-strong), var(--oc-surface));
+        box-shadow: inset 0 0 0 1px var(--oc-line);
+        filter: none;
+    }
+    @media (max-height: 700px) {
+        &[data-birdwatch] .hero {
+            --portrait: 58px;
+            grid-template-columns: auto minmax(0, 1fr);
+            justify-items: start;
+            text-align: start;
+            gap: 3px 12px;
+            padding-bottom: 0;
+        }
+        &[data-birdwatch] .hero .bird-portrait {
+            grid-row: span 2;
+            margin: 0;
+            align-self: center;
+        }
+        &[data-birdwatch] .hero h2 {
+            font-size: 22px;
+        }
+        &[data-birdwatch] .hero p {
+            font-size: 14px;
+        }
     }
     @media (min-width: 640px) and (max-height: 540px) {
         &[data-birdwatch]:has(.bird-limit) {

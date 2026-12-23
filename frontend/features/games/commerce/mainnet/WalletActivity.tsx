@@ -7,6 +7,7 @@ import {
     lobbyTokens as lobby,
 } from "@styles/tokens";
 import { CENTS, catalog } from "./terms";
+import items from "../checkoutItems.json";
 import { commerceTokens as commerce } from "@styles/tokens/commerce";
 import { budgetText, drinks, feeText } from "./display";
 import type { State } from "./visit";
@@ -72,7 +73,7 @@ export function walletActivity(
                             </span>
                         </span>
                         <span className="product">
-                            <img src="/game-media/lemonade.webp" alt="" />
+                            <img src={"/" + items.products.lemonade.image} alt="" />
                         </span>
                     </button>
                 </Activity>

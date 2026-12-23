@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useId, type CSSProperties } from "react";
 import styled, { css } from "styled-components";
 import { actionTokens as action, baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
@@ -50,40 +50,56 @@ export function AutoPaySwitch({
     managing?: boolean;
     birdwatch?: boolean;
 }) {
-    const title = birdwatch ? "Shared spending limit" : "Auto-pay in Luna Luna";
+    const title = birdwatch ? "Spending limit" : "Auto-pay in Luna Luna";
+    const mask = "orbit-" + useId().replace(/:/g, "");
+    const ring = "M27.5 16C35.5 16 27.2 21.5 16.3 24.35S-4 26.6 5.7 21.1";
     return (
         <Switch
             data-on={checked || undefined}
             data-locked={disabled || undefined}
         >
             <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+                <defs>
+                    <mask id={mask}>
+                        <rect width="32" height="32" fill="white" />
+                        <path
+                            d={ring}
+                            stroke="black"
+                            strokeWidth="4.5"
+                            fill="none"
+                        />
+                    </mask>
+                </defs>
                 <path
                     fill="currentColor"
-                    d="M19.6 2.4c.7-.8 2-.1 1.7.9L18 11.5h6.1c1 0 1.5 1.1.8 1.9l-1.6 1.85q-4.5 2.1-10 3.5l.8-2.6H7.9c-1 0-1.5-1.1-.8-1.9ZM12.2 23.25q3.4-.7 6.7-2L12 29.6c-.7.8-2 .1-1.7-.9Z"
+                    mask={"url(#" + mask + ")"}
+                    d="M20 1.8c.75-.86 2.1-.1 1.72.95L18.1 12h6.05c1 0 1.48 1.15.82 1.9L10.3 30.3c-.7.8-2.02.13-1.68-.9L13 18.1H7.35c-1.02 0-1.5-1.18-.85-1.94Z"
                 />
                 <path
-                    d="M26.6 10.1c2.5 0 3.8.8 3.8 1.8 0 2.5-6.7 6-13.6 8.1S1.6 23.4 1.6 21c0-1.5 1.4-3.3 3.4-4.8"
+                    d={ring}
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="2"
+                    strokeWidth="1.85"
                     strokeLinecap="round"
                 />
             </svg>
             <span>
                 {title}
-                {!managing && (
-                    <small id="refill-hint">
-                        {birdwatch
-                            ? "Tempo + Ethereum"
-                            : "Skip confirmation on refills"}
-                    </small>
+                {!managing && !birdwatch && (
+                    <small id="refill-hint">Skip confirmation on refills</small>
                 )}
             </span>
             <input
                 type="checkbox"
                 role="switch"
                 aria-label={title}
-                aria-describedby={managing ? "budget-left" : "refill-hint"}
+                aria-describedby={
+                    managing
+                        ? "budget-left"
+                        : birdwatch
+                        ? undefined
+                        : "refill-hint"
+                }
                 aria-controls={managing ? undefined : "lemonade-cap"}
                 checked={checked}
                 disabled={disabled}
@@ -242,7 +258,7 @@ export function AutoPay({
                             value={position}
                             aria-label={
                                 birdwatch
-                                    ? "Shared spending limit"
+                                    ? "Spending limit"
                                     : "Auto-pay spending limit"
                             }
                             aria-valuetext={
@@ -254,7 +270,9 @@ export function AutoPay({
                                       " with fees"
                             }
                             aria-describedby={
-                                birdwatch ? "refill-hint" : "limit-terms"
+                                birdwatch && !editing
+                                    ? undefined
+                                    : "limit-terms"
                             }
                             disabled={disabled || !enabled || editing}
                             onChange={(event) => {

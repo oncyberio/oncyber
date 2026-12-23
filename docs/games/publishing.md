@@ -177,10 +177,13 @@ Input:
     (`games/cli/lib/starter.mjs`), so a creator keeps to that. Not an id in this repository's catalog. It cannot contain `-party-`
     or end in `-party` (those spell party rooms). Free, or already owned by
     this account.
--   `manifest`: the game's `game.json`, at most 64 KiB. The site reads one
-    thing from it, the saved keys it declares (`saved`), and keeps the ones
-    a published game may have ([saved-data.md](saved-data.md), "Published
-    games"). The listing is `entry`.
+-   The `manifest` holds the game's `game.json`, at most 64 KiB. The site
+    checks the [saved keys](saved-data.md) and any
+    [declared products](social-sdk.md#declare-products-in-gamejson).
+    Each `commerce.products` entry needs an `image` path to a nonempty PNG,
+    JPEG or WebP in `files`. Product names, prices and image paths follow
+    the live revision through promotion and rollback. The site chooses
+    the payout route. The listing is `entry`.
 -   `entry`: the listing built from it, as `pnpm games:catalog` builds one.
     The site validates every field with the listing's rules
     ([listing.md](listing.md)) and keeps only these:

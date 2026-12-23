@@ -4,7 +4,11 @@
     "commerce": {
         "recipient": "0x000000000000000000000000000000000000dead",
         "products": {
-            "lemonade": { "name": "Cold lemonade", "cents": 2 }
+            "lemonade": {
+                "name": "Cold lemonade",
+                "cents": 2,
+                "image": "game-media/lemonade.webp"
+            }
         }
     }
 }

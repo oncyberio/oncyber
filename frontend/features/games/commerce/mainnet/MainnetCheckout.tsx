@@ -26,6 +26,7 @@ import {
     rememberFundingAmount,
 } from "./FundingChoices";
 import { CheckoutBrand } from "./CheckoutBrand";
+import items from "../checkoutItems.json";
 import { Sheet, paidHold } from "./checkoutStyle";
 import { walletActivity, type WalletActivity } from "./WalletActivity";
 import {
@@ -564,7 +565,7 @@ export function CheckoutSheet({
                         <div className="hero">
                             {buyer && (
                                 <img
-                                    src="/game-media/lemonade.webp"
+                                    src={"/" + items.products.lemonade.image}
                                     alt=""
                                     width="112"
                                     height="112"

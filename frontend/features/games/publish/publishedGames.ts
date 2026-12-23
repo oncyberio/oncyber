@@ -29,7 +29,11 @@ import {
     type SavedDeclarations,
 } from "../saved/savedData";
 import { isSiteAdmin } from "@utils/siteAdmins";
-import { parseStorefront } from "../../../../games/runtime/src/storefront";
+import {
+    parseStorefront,
+    readStorefront,
+    type StorefrontFiles,
+} from "../../../../games/runtime/src/storefront";
 import { PARK, parseNpcs, type NpcDefinition } from "../townsfolk/npcCast";
 
 /** Limits of one release and of one account (docs/games/publishing.md). */
@@ -694,9 +698,9 @@ export function planBegin(options: {
     return { ...publisher, uploads: publisher.uploads + 1 };
 }
 
-export function publishedProducts(commerce: unknown) {
+export function publishedProducts(commerce: unknown, files: StorefrontFiles) {
     if (commerce === undefined) return;
-    const { shop, problem } = parseStorefront(commerce);
+    const { shop, problem } = parseStorefront(commerce, { files });
     if (!shop) throw new PublishRefused(problem.message);
     // Neither a new upload nor the game frame may redirect the creator payout.
     return shop.products;
@@ -970,7 +974,7 @@ export function registeredGameFrame(record: PublishedGame): GameFrame {
         : record.products;
     const products =
         rawProducts && servedRelease(record, record.current)
-            ? parseStorefront({ products: rawProducts }).shop?.products
+            ? readStorefront({ products: rawProducts })?.products
             : undefined;
     return {
         ...(npcCast ? { npcCast } : {}),

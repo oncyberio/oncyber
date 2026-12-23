@@ -58,7 +58,9 @@ const codes = (manifest, options) =>
 test("the host catalog contains only validated prices and the declared recipient", () => {
     const commerce = {
         recipient: "0x" + "2".repeat(40),
-        products: { lemonade: { name: "Lemonade", cents: 2 } },
+        products: {
+            lemonade: { name: "Lemonade", cents: 2, image: "drink.webp" },
+        },
     };
     assert.deepEqual(
         catalogEntry("stand", {

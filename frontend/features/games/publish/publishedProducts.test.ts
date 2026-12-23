@@ -21,9 +21,15 @@ jest.mock("../gamesPreview", () => ({ gamesPreviewEnabled: () => true }));
 
 const now = new Date("2026-01-01");
 const id = "test-stand";
-const drink = { name: "Lemonade", cents: 2, giftable: true };
+const drink = {
+    name: "Lemonade",
+    cents: 2,
+    giftable: true,
+    image: "images/drink.webp",
+};
+const files = [{ path: drink.image, bytes: 128 }];
 const shop = { drink };
-const special = { drink: { ...drink, cents: 1 } };
+const special = { drink: { ...drink, cents: 1, image: "images/sale.webp" } };
 
 function publish(
     products?: PublishedGame["products"],
@@ -59,16 +65,24 @@ function publish(
 
 test("publish keeps the catalog, never a game-supplied payment route", () => {
     const recipient = "0x" + "a".repeat(40);
-    const products = publishedProducts({
-        recipient,
-        products: {
-            drink: { ...drink, name: " Lemonade ", recipient, allowance: 99 },
+    const products = publishedProducts(
+        {
+            recipient,
+            products: {
+                drink: {
+                    ...drink,
+                    name: " Lemonade ",
+                    recipient,
+                    allowance: 99,
+                },
+            },
         },
-    });
+        files
+    );
     expect(products).toEqual(shop);
     const record = publish(products);
     expect(registeredGameFrame(record).products).toEqual(shop);
-    const removed = publish(publishedProducts(undefined), record);
+    const removed = publish(publishedProducts(undefined, files), record);
     expect(registeredGameFrame(removed).products).toBeUndefined();
     expect(
         registeredGameFrame({ ...record, releases: [] }).products
@@ -78,7 +92,23 @@ test("publish keeps the catalog, never a game-supplied payment route", () => {
     ).toBeUndefined();
 });
 
+test("old releases keep their products, but a new release must include each image", () => {
+    const old = { drink: { name: "Lemonade", cents: 2 } };
+    expect(registeredGameFrame(publish(old)).products).toEqual(old);
+    expect(() => publishedProducts({ products: old }, files)).toThrow(
+        /drink\.image/
+    );
+    for (const build of [[], [{ path: drink.image, bytes: 0 }]]) {
+        expect(() => publishedProducts({ products: shop }, build)).toThrow(
+            /drink\.image.*images\/drink\.webp/
+        );
+    }
+});
+
 test.each([
+    { image: "https://example.org/drink.png" },
+    { image: "../drink.png" },
+    { image: "images/missing.webp" },
     { cents: 0 },
     { cents: 101 },
     { giftable: "false" },
@@ -87,11 +117,14 @@ test.each([
     { name: "Drink\u202e" },
 ])("rejects malformed product %j before publishing", (patch) => {
     expect(() =>
-        publishedProducts({ products: { drink: { ...drink, ...patch } } })
+        publishedProducts(
+            { products: { drink: { ...drink, ...patch } } },
+            files
+        )
     ).toThrow(PublishRefused);
 });
 
-test("the live revision controls prices even when the release files are identical", async () => {
+test("the live revision controls prices and images even when the release files are identical", async () => {
     const original = publish(shop);
     const staged = stagedGame(
         original,

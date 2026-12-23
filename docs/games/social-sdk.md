@@ -52,24 +52,41 @@ inside your game.
         "products": {
             "lemonade": {
                 "name": "Cold lemonade",
+                "image": "images/lemonade.webp",
                 "cents": 2,
                 "giftable": true
             },
             "ticket": {
                 "name": "Season pass",
+                "image": "images/ticket.png",
                 "cents": 25,
                 "persistent": true
             },
             "poster": {
                 "name": "Park poster",
+                "image": "images/poster.jpg",
                 "cents": 5,
                 "collectible": true
             },
-            "fireworks": { "name": "Fireworks", "cents": 5, "goalCents": 20 }
+            "fireworks": {
+                "name": "Fireworks",
+                "image": "images/fireworks.webp",
+                "cents": 5,
+                "goalCents": 20
+            }
         }
     }
 }
 ```
+
+Every product, including a shared goal, needs its own `image` field. Use a
+PNG, JPEG or WebP path relative to the built `index.html`. For example,
+put a file in `public/images/lemonade.webp` if your build copies it to
+`dist/images/lemonade.webp`. Declare `images/lemonade.webp` and credit
+the asset with the rest of the game. The check and publisher require a
+nonempty file with that exact spelling and case. Remote URLs, absolute
+paths and the generated `thumbnail.jpg` are invalid. Previously published
+games keep working. Add images before publishing an update.
 
 Use 1–32 products with integer prices from 1 to 100 cents. A single shared
 goal may take fixed contributions, with a target divisible by its price

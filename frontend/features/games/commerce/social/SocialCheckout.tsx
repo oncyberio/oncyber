@@ -12,6 +12,7 @@ import { ActionButton } from "../../interface/gameControls";
 import { priceLabel as money } from "../../../../../games/runtime/src/storefront";
 import { Panel } from "../checkoutStyles";
 import { connectFrame, SocialRoom } from "./bridge";
+import { ProductPortrait } from "./ProductPortrait";
 import type { Products } from "./catalog";
 import type { Site, Operation } from "./client";
 import { socialVisit, type View, type Visit } from "./visit";
@@ -108,12 +109,22 @@ const Sheet = styled(Panel)`
         align-items: center;
         overflow-wrap: anywhere;
     }
-    .item img {
+    .item .preview,
+    .product .preview {
+        flex: none;
         width: 64px;
         height: 72px;
-        object-fit: contain;
-        background: var(--oc-canvas);
-        border-radius: var(--oc-radius-inset);
+        color: var(--oc-canvas);
+    }
+    .product {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+    }
+    .product .preview {
+        width: 38px;
+        height: 42px;
     }
     .item h3 {
         font-size: 18px;
@@ -227,13 +238,15 @@ function Sidebar({
     visit,
     title,
     products,
-    game,
+    site,
+    frameSrc,
 }: {
     view: View;
     visit: Visit;
     title: string;
     products: Products;
-    game: string;
+    site: Site;
+    frameSrc: string;
 }) {
     const ref = useRef<HTMLDialogElement>(null);
     useEffect(() => {
@@ -300,6 +313,14 @@ function Sidebar({
         ? "Target challenge"
         : "Game wallet";
     const items = Object.entries(products);
+    const portrait = (id: string) => (
+        <ProductPortrait
+            site={site}
+            frameSrc={frameSrc}
+            products={products}
+            id={id}
+        />
+    );
     const needsFunds = s && !s.funded && !op && !player && !round;
     const review = visit.review;
     return (
@@ -357,13 +378,7 @@ function Sidebar({
                                 <section className="block">
                                     {product ? (
                                         <div className="item">
-                                            {game === "luna-luna-1987" &&
-                                                id === "lemonade" && (
-                                                    <img
-                                                        src="/game-media/lemonade.webp"
-                                                        alt=""
-                                                    />
-                                                )}
+                                            {portrait(id)}
                                             <div>
                                                 <h3>
                                                     <bdi>{product.name}</bdi>
@@ -662,7 +677,8 @@ function Sidebar({
                                                 key={product}
                                                 className="block line"
                                             >
-                                                <h3>
+                                                <h3 className="product">
+                                                    {portrait(product)}
                                                     <bdi>{p.name}</bdi>
                                                 </h3>
                                                 <div className="chip-row">
@@ -787,7 +803,8 @@ function Sidebar({
                                                 className="block"
                                             >
                                                 <div className="row">
-                                                    <span>
+                                                    <span className="product">
+                                                        {portrait(product)}
                                                         <bdi>{p.name}</bdi>
                                                         {!!s.inventory[
                                                             product
@@ -1070,6 +1087,7 @@ function Sidebar({
 
 export function SocialCheckout({
     site,
+    frameSrc,
     frame,
     account,
     products,
@@ -1079,6 +1097,7 @@ export function SocialCheckout({
     onBusyChange,
 }: {
     site: Site;
+    frameSrc: string;
     frame: RefObject<HTMLIFrameElement>;
     account: string;
     products: Products;
@@ -1128,7 +1147,8 @@ export function SocialCheckout({
             {view.open && controls.current && (
                 <Sidebar
                     title={title}
-                    game={site.game}
+                    site={site}
+                    frameSrc={frameSrc}
                     products={products}
                     view={view}
                     visit={controls.current}

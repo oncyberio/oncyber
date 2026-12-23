@@ -67,6 +67,7 @@ export function contractFindings({
     root,
     id,
     manifest,
+    files,
     listed = isListed(root, id),
     // The game's folder, when it is not games/<id>/ (layout.mjs).
     source = join(root, "games", id),
@@ -74,7 +75,9 @@ export function contractFindings({
     const findings = [],
         warnings = [];
     const add = (code, message) => findings.push({ code, message });
-    findings.push(...validateGameJson(manifest, { requireContract: listed }));
+    findings.push(
+        ...validateGameJson(manifest, { requireContract: listed, files })
+    );
     let scenario = null;
     const scenarioPath = join(source, "scenario.json");
     if (existsSync(scenarioPath)) {

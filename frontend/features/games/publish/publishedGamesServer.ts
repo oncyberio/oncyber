@@ -467,7 +467,7 @@ export async function beginPublish(
         : undefined;
     // Validate the manifest before creating an upload.
     const npcs = checkedNpcs(input.id, input.manifest.npcs);
-    const products = publishedProducts(input.manifest.commerce);
+    const products = publishedProducts(input.manifest.commerce, files);
     const saved = publishedSaved(input.manifest.saved, houseOwner(owner));
     const together = sharedPlace(input.manifest);
     const upload: PendingUpload = {
