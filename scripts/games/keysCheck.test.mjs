@@ -136,20 +136,27 @@ async function withFixture(query, run) {
         ],
         // The key binder and every runtime file it imports.
         ...Object.fromEntries(
-            ["keysBrowser", "keys", "pad", "padMenu", "rumble", "devices"].map(
-                (name) => [
-                    `/game-builds/fixture/${name}.ts`,
-                    [
-                        "text/javascript",
-                        stripTypeScriptTypes(
-                            readFileSync(
-                                join(root, `games/runtime/src/${name}.ts`),
-                                "utf8"
-                            )
-                        ),
-                    ],
-                ]
-            )
+            [
+                "keysBrowser",
+                "keys",
+                "pad",
+                "padMenu",
+                "rumble",
+                "devices",
+                "uiControls",
+                "padGlyphs",
+            ].map((name) => [
+                `/game-builds/fixture/${name}.ts`,
+                [
+                    "text/javascript",
+                    stripTypeScriptTypes(
+                        readFileSync(
+                            join(root, `games/runtime/src/${name}.ts`),
+                            "utf8"
+                        )
+                    ),
+                ],
+            ])
         ),
     };
     const server = createServer((req, res) => {

@@ -648,7 +648,11 @@ export async function checkDevices({
         .filter((s) => s.type === "action")
         .map((s) => s.action);
     const described = lib.describeDevices(manifest, actions);
-    const notes = lib.scanDeviceCode(sourceFiles(source));
+    const sources = sourceFiles(source);
+    const notes = [
+        ...lib.scanDeviceCode(sources),
+        ...lib.scanControls(sources, manifest.runtime?.input ?? {}),
+    ];
     const origin = `http://127.0.0.1:${port}`;
     const profiles = {
         desktop: {

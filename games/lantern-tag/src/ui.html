@@ -38,9 +38,8 @@
         </p>
         <div class="actions">
             <button class="btn" id="title-lobby" hidden>Lobby</button>
-            <button class="btn btn--go" id="title-go">
-                <kbd class="key" data-key="interact"></kbd>Step into the
-                courtyard
+            <button class="btn btn--go" id="title-go" data-control="interact">
+                <kbd class="key" data-control-key></kbd>Step into the courtyard
             </button>
         </div>
     </div>
@@ -74,8 +73,12 @@
     <div class="buttons" id="arrival-row" data-hud="arrival-row">
         <button class="btn btn--small" id="lobby">Lobby</button>
         <button class="btn btn--small" id="avatar" hidden>Avatar</button>
-        <button class="btn btn--small btn--go" id="start">
-            <kbd class="key" data-key="interact"></kbd>Start a round
+        <button
+            class="btn btn--small btn--go"
+            id="start"
+            data-control="interact"
+        >
+            <kbd class="key" data-control-key></kbd>Start a round
         </button>
     </div>
     <div class="buttons" id="match-row" data-hud="match-row">
@@ -92,8 +95,12 @@
             <div class="options" id="options"></div>
             <div class="actions">
                 <button class="btn" id="menu-back">Back</button>
-                <button class="btn btn--go" id="menu-go">
-                    <kbd class="key" data-key="interact"></kbd>Start
+                <button
+                    class="btn btn--go"
+                    id="menu-go"
+                    data-control="interact"
+                >
+                    <kbd class="key" data-control-key></kbd>Start
                 </button>
             </div>
         </div>
@@ -114,8 +121,12 @@
             <div class="rows" id="results-board"></div>
             <div class="actions">
                 <button class="btn" id="results-lobby">Lobby</button>
-                <button class="btn btn--go" id="results-done">
-                    <kbd class="key" data-key="interact"></kbd>Back to the
+                <button
+                    class="btn btn--go"
+                    id="results-done"
+                    data-control="interact"
+                >
+                    <kbd class="key" data-control-key></kbd>Back to the
                     courtyard
                 </button>
             </div>

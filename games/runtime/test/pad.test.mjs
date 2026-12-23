@@ -12,6 +12,7 @@ import {
     gamepadMap,
     PAD_BUTTONS,
     parseGamepad,
+    scanControls,
 } from "../src/devices.ts";
 import {
     buttonLabel,
@@ -278,4 +279,34 @@ test("a button is drawn as it looks on the pad in hand", () => {
     for (const name of [...PAD_BUTTONS, "left-stick", "right-stick", "dpad"])
         assert.match(padGlyph(name, "generic"), /^<svg .*<\/svg>$/, name);
     assert.ok(!padGlyph('x"><b>', "xbox").includes("<b>"));
+});
+
+test("advice: keys written into the interface, unknown actions, a raw look stick", () => {
+    const input = {
+        restart: { keyboard: ["KeyE"], gamepad: "button-x" },
+        lookY: { gamepad: "right-stick-y" },
+    };
+    const codes = (text, bindings = input) =>
+        scanControls([{ path: "src/ui.html", text }], bindings).map(
+            (one) => one.code
+        );
+    assert.deepEqual(codes("<button><kbd>E</kbd>Again</button>"), [
+        "UI_KEY_FIXED",
+    ]);
+    assert.deepEqual(codes('say("Press E to try again")'), ["UI_KEY_FIXED"]);
+    assert.deepEqual(codes('say("Press Start when ready, press on")'), []);
+    assert.deepEqual(
+        codes('<button data-control="restart">Again</button>'),
+        []
+    );
+    assert.deepEqual(codes('<button data-control="agian">Again</button>'), [
+        "UI_CONTROL_UNKNOWN",
+    ]);
+    assert.deepEqual(codes("pitch -= input.lookY * dt"), ["CONTROLLER_LOOK"]);
+    assert.deepEqual(
+        codes("const look = lookStick({ x: input.lookX, y: input.lookY });"),
+        []
+    );
+    // A game with no controller support hears CONTROLLER_MISSING instead.
+    assert.deepEqual(codes("<kbd>E</kbd>", { a: { keyboard: ["KeyE"] } }), []);
 });

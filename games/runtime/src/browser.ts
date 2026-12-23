@@ -1,3 +1,4 @@
+import { takeUiControl } from "./uiControls.ts";
 import { bindDeviceControls } from "./deviceControls.ts";
 import { RuntimeSession, compactJSON, runScenario, type Scenario, type GameFactory, type RuntimeOptions, type Json } from "./index.ts";
 
@@ -88,7 +89,12 @@ export function bindBrowserInput(session: Pick<RuntimeSession, "phase" | "action
         const actions = keys.get(event.code);
         if (!actions?.length || session.phase !== "entered") return;
         event.preventDefault();
-        for (const action of actions) session.action(action, event.type === "keydown" ? 1 : 0);
+        for (const action of actions) {
+            const value = event.type === "keydown" ? 1 : 0;
+            // A button on screen with this action takes the press.
+            if (value && !event.repeat && takeUiControl(action, value)) continue;
+            session.action(action, value);
+        }
     };
     const blur = () => session.clearInput();
     window.addEventListener("keydown", key); window.addEventListener("keyup", key); window.addEventListener("blur", blur);

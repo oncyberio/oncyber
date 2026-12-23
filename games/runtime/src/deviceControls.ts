@@ -5,6 +5,7 @@ import {
     touchFollowTurn,
 } from "../../../frontend/features/lobby/touchPad.ts";
 import { activePad } from "./pad.ts";
+import { takeUiControl } from "./uiControls.ts";
 import { HAPTICS, rumble, type HapticName } from "./rumble.ts";
 import {
     dpadSpare,
@@ -139,8 +140,13 @@ export function bindDeviceControls(
             const before = sent[device][action] ?? 0;
             if (before === value) continue;
             sent[device][action] = value;
+            // A button on screen with this action takes a new press.
+            const taken =
+                device === "gamepad" &&
+                !(before > 0) &&
+                takeUiControl(action, value);
             try {
-                sink.action(action, value);
+                if (!taken) sink.action(action, value);
             } catch {
                 continue;
             }

@@ -171,6 +171,36 @@ It draws the shapes of a PlayStation pad or the letters of an Xbox one in the
 text colour. `padGlyph("button-a")` from `/pad-glyphs` gives one picture, for
 a prompt in the game's own look.
 
+### Buttons a control presses
+
+`E` to try again, ✕ to try again, or a tap: name the action on the button
+and all three work. Declare the action in `game.json` like any other.
+
+```html
+<button data-control="restart">Try again</button>
+```
+
+```js
+import { bindUiControls } from "@oncyber/game-runtime/ui-controls";
+
+const controls = bindUiControls({ input: manifest.runtime.input, root: ui });
+restartButton.addEventListener("click", restart); // the one place it happens
+```
+
+The key and the controller button bound to `restart` click the element while
+it is shown and enabled, and the game does not get that press as well. An
+open `<dialog>` keeps the others out; with two on screen, the one in focus or
+the last one wins. So one action can serve many buttons: `interact` opens a
+door while walking and tries again on the result card.
+
+Each button wears its key or the picture of its controller button, and
+changes when the player picks up the other device; with a finger it wears
+none. Put `<kbd data-control-key></kbd>` where it should stand (it goes first
+otherwise) and style it with `className`; `data-control-key="off"` on the
+button draws nothing. Never write a key into the interface: `<kbd>E</kbd>`
+is wrong for everyone holding a controller. For a prompt that isn't a
+button, `drawControl(element, input, "interact")` draws one cap.
+
 Show the button of the device in the player's hands, and change it when
 they pick up another. `readPad().right` is the raw right stick, for skill
 moves and aiming. Don't call `navigator.getGamepads()`: `readPad` already
@@ -206,8 +236,11 @@ a pulse up to the clap and lands softly on the other side.
 | `CONTROLLER_MISSING` | No controller support claimed. Run `npx oncyber controller` |
 | `CONTROLLER_PARTIAL` | Some keyboard actions have no button                        |
 | `CONTROLLER_START`   | The game takes Start from the page's menu                   |
+| `CONTROLLER_LOOK`    | The camera takes the right stick without `lookStick`        |
+| `UI_CONTROL_UNKNOWN` | A `data-control` names an action `game.json` doesn't have   |
+| `UI_KEY_FIXED`       | A key is written into the interface                         |
 
-All three are advice. A game that claims `gamepad` must still pass the
+All are advice. A game that claims `gamepad` must still pass the
 controller visit ([devices.md](devices.md)).
 
 ## Where it lives
@@ -219,6 +252,7 @@ controller visit ([devices.md](devices.md)).
 | `games/runtime/src/padMenu.ts`          | Focus by controller                          |
 | `games/runtime/src/padGlyphs.ts`        | Pictures of the buttons                      |
 | `games/runtime/src/padHints.ts`         | The buttons that work now, on screen         |
+| `games/runtime/src/uiControls.ts`       | Keys and buttons for things on screen        |
 | `games/runtime/src/padEffects.ts`       | Trigger feel and light                       |
 | `games/runtime/src/controlTemplates.ts` | The sheet as data, and the suggestions       |
 | `games/cli/lib/controller.mjs`          | `oncyber controller`                         |

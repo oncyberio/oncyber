@@ -10,6 +10,7 @@ import {
 import { dpadSpare } from "./devices.ts";
 import { activePad, setLookInverted } from "./pad.ts";
 import { padMenuActive } from "./padMenu.ts";
+import { takeUiControl } from "./uiControls.ts";
 import { pauseRumble, RUMBLE_MESSAGES, setHapticsEnabled } from "./rumble.ts";
 
 /**
@@ -384,7 +385,10 @@ export function bindSessionKeys(
         probe: () => session.inspect(),
         ...options,
         action(name, value) {
-            if (session.phase === "entered") session.action(name, value);
+            if (session.phase !== "entered") return;
+            // A button on screen with this action takes the press.
+            if (takeUiControl(name, value)) return;
+            session.action(name, value);
         },
         paused(reason) {
             session.setInputPaused(true, reason);

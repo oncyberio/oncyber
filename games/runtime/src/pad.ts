@@ -374,6 +374,13 @@ function noteDevice(next: InputDevice) {
 function watch() {
     if (watching || typeof window === "undefined") return;
     watching = true;
+    // A phone starts with a finger, before anything is touched.
+    if (
+        device === "keyboard" &&
+        typeof matchMedia === "function" &&
+        matchMedia("(pointer: coarse)").matches
+    )
+        device = "touch";
     const opts = { capture: true, passive: true } as const;
     window.addEventListener("keydown", () => noteDevice("keyboard"), opts);
     window.addEventListener(

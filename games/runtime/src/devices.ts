@@ -392,3 +392,62 @@ export function scanDeviceCode(
     }
     return findings;
 }
+
+/** `<kbd>E</kbd>`, or "Press Space": a key written into the interface. */
+const FIXED_KEY =
+    /<kbd\b[^>]*>\s*(?:[A-Z0-9]|Space|Shift|Tab|Ctrl|Alt|[←↑→↓])\s*<\/kbd>|\b[Pp]ress\s+(?:the\s+)?(?:[A-Z]|Space|SPACE|Shift)\b(?!\w)/;
+
+/**
+ * Advice on what a controller player sees and feels, read from the source:
+ * buttons that name an action the game doesn't have, keys written into the
+ * interface, and a camera that takes the right stick as it comes. Never a
+ * failed check. See docs/games/controllers.md.
+ */
+export function scanControls(
+    files: Array<{ path: string; text: string }>,
+    input: DeviceInput = {}
+): DeviceFinding[] {
+    const findings: DeviceFinding[] = [];
+    const unknown = new Map<string, string>();
+    const fixed: string[] = [];
+    let ties = false,
+        stickLook = "",
+        shaped = false;
+    for (const { path, text } of files) {
+        if (/\bbindUiControls\b/.test(text)) ties = true;
+        if (/\blookStick\b/.test(text)) shaped = true;
+        for (const [, names] of text.matchAll(
+            /\bdata-control=(?:"|')([\w\s-]+)(?:"|')/g
+        ))
+            for (const name of names.split(/\s+/).filter(Boolean))
+                if (!Object.hasOwn(input, name) && !unknown.has(name))
+                    unknown.set(name, path);
+        text.split("\n").forEach((line, index) => {
+            if (FIXED_KEY.test(line)) fixed.push(`${path}:${index + 1}`);
+            if (!stickLook && /\binput\.lookY\b/.test(line))
+                stickLook = `${path}:${index + 1}`;
+        });
+    }
+    for (const [name, path] of unknown)
+        findings.push({
+            code: "UI_CONTROL_UNKNOWN",
+            message: `${path}: data-control="${name}" names no action in game.json, so no key or button presses it`,
+        });
+    const pads = Object.values(input).flatMap(gamepadBindings);
+    if (!pads.length) return findings;
+    if (fixed.length)
+        findings.push({
+            code: "UI_KEY_FIXED",
+            message: `${fixed[0]}${
+                fixed.length > 1 ? ` and ${fixed.length - 1} more` : ""
+            } shows a key that stays the same with a controller in hand. Put data-control="<action>" on the button${
+                ties ? "" : " and call bindUiControls"
+            }: it shows the right key or button and is pressed by it`,
+        });
+    if (stickLook && !shaped && pads.some((name) => /^right-stick/.test(name)))
+        findings.push({
+            code: "CONTROLLER_LOOK",
+            message: `${stickLook} turns the camera with the stick as it comes. Pass it through lookStick: up looks up, and the visitor's Invert look setting applies`,
+        });
+    return findings;
+}

@@ -241,7 +241,7 @@ export function readAdvice({ reports }) {
             readFileSync(join(reports, "check.json"), "utf8")
         );
         const controller = (report.devices?.notes ?? []).filter((one) =>
-            String(one?.code).startsWith("CONTROLLER_")
+            /^(CONTROLLER|UI)_/.test(String(one?.code))
         );
         return [...(report.warnings ?? []), ...controller].filter(
             (one) => one && typeof one.code === "string"
