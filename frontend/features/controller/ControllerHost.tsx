@@ -25,10 +25,11 @@ import {
 } from "./pagePad";
 
 const blur = () => (document.activeElement as HTMLElement | null)?.blur?.();
-const focusedHeader = () => {
-    const header = document.activeElement?.closest<HTMLElement>("header");
-    return header && landingGrid() ? header : null;
-};
+/** The landing's bars above and below the grid, while one has focus. */
+const focusedBar = (bar: "header" | "[data-landing-footer]") =>
+    landingGrid()
+        ? document.activeElement?.closest<HTMLElement>(bar) ?? null
+        : null;
 
 /** Reads the controller for the whole page. See pagePad.ts for the rule. */
 export function startPagePad() {
@@ -49,7 +50,10 @@ export function startPagePad() {
             }
         }
         if (top) return top;
-        const dock = focusedDock() ?? focusedHeader();
+        const dock =
+            focusedDock() ??
+            focusedBar("header") ??
+            focusedBar("[data-landing-footer]");
         if (dock) return dock;
         // Pages with neither a world nor the grid: every control on them.
         return padWorld() || landingGrid() ? null : document.body;
@@ -78,7 +82,9 @@ export function startPagePad() {
         stick: () => !padWorld() || !!openOverlay(),
         onEdge(direction) {
             if (openOverlay()) return;
-            if (focusedHeader() ? direction === "down" : direction === "up")
+            if (
+                focusedBar("header") ? direction === "down" : direction === "up"
+            )
                 blur();
         },
         onBack() {

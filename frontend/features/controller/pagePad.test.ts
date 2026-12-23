@@ -3,6 +3,7 @@ import { controllerPanelOpen, setControllerPanelOpen } from "./controllerStore";
 import {
     claimPad,
     focusedDock,
+    noteWalking,
     focusDock,
     openOverlay,
     ownsPad,
@@ -64,5 +65,10 @@ test("the last world to claim the controller has it until it leaves", () => {
     game();
     expect(padWorld()?.game).toBeUndefined();
     lobby();
+    expect(padWorld()).toBeUndefined();
+    // A space claims it just by being walked in.
+    noteWalking();
+    expect(padWorld()).toBeDefined();
+    noteWalking(-5000);
     expect(padWorld()).toBeUndefined();
 });

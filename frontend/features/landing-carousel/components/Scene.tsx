@@ -1382,7 +1382,7 @@ export default function Scene({
                     </div>
                 </FeaturedActions>
             )}
-            <GalleryFooter>
+            <GalleryFooter data-landing-footer="">
                 {footerStart ?? (
                     <button
                         id="open-create"

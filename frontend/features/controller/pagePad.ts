@@ -73,7 +73,15 @@ export function claimPad(world: World = {}) {
         if (index >= 0) worlds.splice(index, 1);
     };
 }
-export const padWorld = (): World | undefined => worlds[worlds.length - 1];
+const SPACE: World = {};
+let walkedAt = -Infinity;
+/** A space's own walking controls ran this frame, whatever its interface shows. */
+export function noteWalking(now = performance.now()) {
+    walkedAt = now;
+}
+export const padWorld = (): World | undefined =>
+    worlds[worlds.length - 1] ??
+    (performance.now() - walkedAt < 1000 ? SPACE : undefined);
 
 /** True when the sticks and buttons move the visitor, not a menu. */
 export function padWalks(): boolean {
@@ -155,11 +163,24 @@ export function moveOnGrid(direction: Direction, doc: Document = document) {
     const before = selectedCard(doc);
     pressKey(KEYS[direction], doc);
     if (selectedCard(doc) !== before) return true;
-    // Up from the top row is the header.
-    if (direction !== "up") return false;
-    const first = Array.from(
-        doc.querySelectorAll<HTMLElement>("header button, header a")
-    ).find(shown);
-    first?.focus();
-    return !!first;
+    // Past the top row is the header; past the bottom one, the footer,
+    // where Jump In is.
+    const edge =
+        direction === "up"
+            ? ["header button, header a"]
+            : direction === "down"
+            ? [
+                  "[data-landing-footer] .jump-in",
+                  "[data-landing-footer] :is(button, a)",
+              ]
+            : [];
+    for (const selector of edge) {
+        const control = Array.from(
+            doc.querySelectorAll<HTMLElement>(selector)
+        ).find((one) => shown(one) && !(one as HTMLButtonElement).disabled);
+        if (!control) continue;
+        control.focus();
+        return true;
+    }
+    return false;
 }

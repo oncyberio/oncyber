@@ -80,7 +80,7 @@ function legend(): Row[] {
     if (landingGrid())
         return [
             ["Move", "Left stick or D-pad"],
-            ["Open a world", name("button-a")],
+            ["Open", name("button-a")],
             ["Back", name("button-b")],
             ["Search", name("button-y")],
             [
@@ -294,6 +294,9 @@ const Card = styled.section`
     dd {
         margin: 0;
         text-align: right;
+    }
+    .experience-icon {
+        filter: invert(1);
     }
     .row {
         display: flex;

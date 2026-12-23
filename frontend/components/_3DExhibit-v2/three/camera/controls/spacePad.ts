@@ -1,5 +1,6 @@
 import { IS_FIRST_PERSON } from "@3constants";
 import Players from "@3factory/player";
+import { noteWalking } from "@features/controller/pagePad";
 import { createWorldPad } from "@features/controller/worldPad";
 import { rumble } from "../../../../../../games/runtime/src/rumble";
 
@@ -30,6 +31,7 @@ export function createSpacePad() {
     let airborne = false;
     return {
         update(controls: any, seconds: number) {
+            noteWalking();
             const input = pad.read(seconds);
             const keys = controls.playerState?.keyStates;
             if (!keys) return;
@@ -44,7 +46,10 @@ export function createSpacePad() {
             }
             mine = next;
             const player = Players.main as any;
-            if (player?.isSitting && KEYS.some((key) => next[key] && key !== "ShiftLeft"))
+            if (
+                player?.isSitting &&
+                KEYS.some((key) => next[key] && key !== "ShiftLeft")
+            )
                 player.getUp();
             if (input.jump) void rumble("jump");
             const grounded = !!controls.playerState.playerOnFloor;
