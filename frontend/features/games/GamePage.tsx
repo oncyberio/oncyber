@@ -8,6 +8,8 @@ import { SocialRoom } from "./commerce/social/bridge";
 import { catalogFor } from "./commerce/social/catalog";
 import type { Visit } from "./commerce/social/visit";
 import { MainnetCheckout } from "./commerce/mainnet/MainnetCheckout";
+import type { MainnetVisit } from "./commerce/mainnet/visit";
+import { isLunaBirdsFrame } from "./lunaBirdsRelease";
 import type { WalletActivity } from "./commerce/mainnet/WalletActivity";
 import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
 import { previewOrigin } from "./commerce/mainnet/checkoutChannel";
@@ -108,6 +110,7 @@ import { GAME_CHAT_ATTRIBUTE } from "./contract/gameInput";
 import GameInputLayer from "./interface/GameInputLayer";
 import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
+import { useBirdLandings } from "./birdwatch/useBirdLandings";
 import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
@@ -388,6 +391,7 @@ export default function GamePage({
     const [paymentsRoom] = useState(() => new SocialRoom());
     const walletPanel = useRef<Visit | null>(null);
     const [checkoutBusy, setCheckoutBusy] = useState(false);
+    const birdVisit = useRef<Pick<MainnetVisit, "openBirdReview">>();
     const [walletActivity, setWalletActivity] = useState<WalletActivity>();
     // The postcard bridge lives for the whole frame visit.
     const checkoutActive = useRef(false);
@@ -1100,25 +1104,34 @@ export default function GamePage({
         !!gameFrame.release &&
         gameFrame.src ===
             `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html`;
-    const hostedPark = hostedRelease && nodeEnv.GAME_COMMERCE && GAME === PARK;
-    // Only the reviewed, promoted build can request an observation. A new
-    // game upload, a draft or a different site keeps free play only.
-    const watchingBirds =
-        hostedRelease &&
-        GAME === "birdwatching" &&
-        !!game.registered &&
-        gameFrame.release === "dc6f323b2ee27d7c" &&
+    // A single pinned park branch shares the observation host with
+    // Birdwatching. Keep every other branch outside the commerce bridge.
+    const birdSite =
         nodeEnv.TEMPO_MAINNET &&
         nodeEnv.TEMPO_EMBEDDED &&
         TEMPO_ORIGIN === origins.preview &&
+        !!game.registered &&
+        typeof window !== "undefined" &&
+        window.top === window &&
+        window.location.origin === TEMPO_ORIGIN;
+    const birdPark =
+        birdSite &&
+        nodeEnv.GAME_COMMERCE &&
+        GAME === PARK &&
+        isLunaBirdsFrame(gameFrame);
+    const hostedPark =
+        (hostedRelease || birdPark) && nodeEnv.GAME_COMMERCE && GAME === PARK;
+    const watchingBirds =
+        birdSite &&
+        (birdPark ||
+            (hostedRelease &&
+                GAME === "birdwatching" &&
+                gameFrame.release === "dc6f323b2ee27d7c")) &&
         ready &&
         !replaced &&
         !liveStatus &&
         !error &&
-        !departure.leaving &&
-        typeof window !== "undefined" &&
-        window.top === window &&
-        window.location.origin === TEMPO_ORIGIN;
+        !departure.leaving;
     // A preview can request one hosted review from the promoted park. The
     // preview itself gets no wallet capability, even during a test visit.
     const checkoutHost =
@@ -1308,6 +1321,12 @@ export default function GamePage({
         !error &&
         !departure.leaving;
     const selling = hostedPark && park && !liveStatus;
+    useBirdLandings(
+        park && !liveStatus && !!game.registered,
+        gameFrame,
+        room,
+        frame
+    );
     const staff = useWorkerTalk({
         active: !preview && hasWorkers && ready && !error && !departure.leaving,
         gameId: GAME,
@@ -1517,7 +1536,8 @@ export default function GamePage({
             {collecting && !mintAccount && guestPrint}
             {watchingBirds && (
                 <BirdCheckout
-                    key={JSON.stringify([GAME, accountId, frameSrc])}
+                    key={JSON.stringify(["birds", GAME, accountId, frameSrc])}
+                    birdVisit={birdPark ? birdVisit : undefined}
                     account={isSignedIn ? accountId : undefined}
                     frame={frame}
                     onBusyChange={setCheckoutBusy}
@@ -1554,6 +1574,7 @@ export default function GamePage({
             {checkoutEnabled && nodeEnv.TEMPO_MAINNET && (
                 <MainnetCheckout
                     key={JSON.stringify([GAME, accountId, frameSrc])}
+                    birdVisit={birdPark ? birdVisit : undefined}
                     account={isSignedIn ? accountId : undefined}
                     frame={frame}
                     onActivity={setWalletActivity}

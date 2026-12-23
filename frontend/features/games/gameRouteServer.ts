@@ -26,11 +26,36 @@ const route = (game: GameEntry, frame: GameFrame): GameRouteProps => ({
     canonical: searchUrl(gamePath(game)),
 });
 
+// Both addresses make the same choice. A wallet link on other branches
+// still asks for the published park. No query can select the reviewed build.
+export function parkRequestHeaders(
+    query: Record<string, string | string[] | undefined>,
+    headers?: ParkHeaders
+) {
+    if (
+        "park" in query ||
+        "version" in query ||
+        "dev" in query ||
+        "draft" in query
+    )
+        return;
+    const commerce = process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
+    const test = Array.isArray(query.privyTest)
+        ? query.privyTest[0]
+        : query.privyTest;
+    // GameRoute forces a clean frame for a wallet test, even with ?live.
+    if (test === "1") return commerce ? headers : undefined;
+    if (commerce && "live" in query) return;
+    return headers;
+}
+
 function registeredRoute(game: GameEntry, frame: GameFrame, ask: FrameAsk) {
-    const alternate = ask.version === undefined && !ask.draft && ask.dev === undefined
-        ? previewPark(game, frame, ask.parkHeaders)
-        : null;
-    return alternate ? route(alternate.game, alternate.frame) : route(game, frame);
+    if (ask.version !== undefined || ask.draft || ask.dev !== undefined)
+        return route(game, frame);
+    const alternate = previewPark(game, frame, ask.parkHeaders);
+    return alternate
+        ? route(alternate.game, alternate.frame)
+        : route(game, frame);
 }
 
 /** How a visit asked for its game's frame. */
@@ -112,7 +137,8 @@ export async function loadGameRouteBySlug(
             "./publish/publishedGamesServer"
         );
         const registered = await loadRegisteredGameBySlug(slug);
-        if (registered) found = registeredRoute(registered.game, registered.frame, ask);
+        if (registered)
+            found = registeredRoute(registered.game, registered.frame, ask);
     }
     if (!found) return null;
     return slug === name ? { props: found } : { redirect: `/${slug}` };

@@ -156,7 +156,11 @@ test("a missing receipt blocks a second payment and retries only the read", asyn
     expect(finish).toHaveBeenCalledWith({ ok: false, reason: "failed" });
 });
 
-async function embeddedVisit(account = "player", gameVisit = true) {
+async function embeddedVisit(
+    account = "player",
+    gameVisit = true,
+    birdwatch = false
+) {
     const signer = {
         address: owner,
         once: jest.fn(
@@ -169,6 +173,7 @@ async function embeddedVisit(account = "player", gameVisit = true) {
     let disconnect: () => void;
     const context = checkout({
         gameVisit,
+        birdwatch,
         account,
         autoPayFocused: focused,
         connectEmbedded: async (_signal, lost) => {
@@ -181,6 +186,113 @@ async function embeddedVisit(account = "player", gameVisit = true) {
     await context.visit.chooseEmbedded();
     return { ...context, signer, focused, disconnect, first };
 }
+
+test("only the pinned park can borrow a connected drink wallet, with one checkout active at a time", async () => {
+    const ordinary = await embeddedVisit();
+    ordinary.visit.close();
+    expect(ordinary.visit.openBirdReview()).toBeUndefined();
+    ordinary.visit.dispose();
+    const { visit, signer, ask, view, disconnect } = await embeddedVisit(
+        "player",
+        true,
+        true
+    );
+    expect(visit.openBirdReview()).toBeUndefined();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    const grant = view().grant;
+    const session = visit.openBirdReview();
+    expect(session).toBeDefined();
+    const { wallet, balance } = await session.connect(
+        new AbortController().signal
+    );
+    expect(wallet).toBe(signer);
+    expect(await balance()).toBe(CAP);
+    expect(session.current(wallet)).toBe(true);
+    expect(visit.openBirdReview()).toBeUndefined();
+    next();
+    visit.manage();
+    expect(view().open).toBe(false);
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "unavailable" });
+    expect(signer.once).toHaveBeenCalledTimes(1);
+    expect(view().grant).toBe(grant);
+    session.release();
+    expect(session.current(wallet)).toBe(false);
+    const review = visit.openBirdReview();
+    expect(review.current(signer)).toBe(true);
+    disconnect();
+    expect(review.current(signer)).toBe(false);
+    review.release();
+    await visit.manage();
+    expect(view().open).toBe(true);
+});
+
+test("bird-first review shares the same signer with lemonade and never auto-approves a drink", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(),
+        dispose: jest.fn(),
+        sendCashout: jest.fn(),
+    };
+    const connectEmbedded = jest.fn(async () => signer);
+    const { visit, ask, view, load } = checkout({
+        account: "player",
+        gameVisit: true,
+        birdwatch: true,
+        connectEmbedded,
+    });
+    const session = visit.openBirdReview();
+    expect(connectEmbedded).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+    await session.connect(new AbortController().signal);
+    expect(session.current(signer)).toBe(true);
+    session.release();
+    ask();
+    await flush();
+    expect(view()).toMatchObject({
+        open: true,
+        embedded: true,
+        owner,
+        balance: CAP,
+    });
+    expect(view().grant).toBeUndefined();
+    expect(signer.once).not.toHaveBeenCalled();
+    expect(connectEmbedded).toHaveBeenCalledTimes(1);
+    visit.reset();
+    expect(signer.dispose).toHaveBeenCalledTimes(1);
+});
+
+test.each(["reset", "dispose", "release"])(
+    "cancels pending bird connections on %s",
+    async (reason) => {
+        const signer = {
+            address: owner,
+            once: jest.fn(),
+            dispose: jest.fn(),
+            sendCashout: jest.fn(),
+        };
+        let done: (wallet: EmbeddedTempo) => void;
+        const { visit } = checkout({
+            account: "player",
+            gameVisit: true,
+            birdwatch: true,
+            connectEmbedded: () =>
+                new Promise((resolve) => {
+                    done = resolve;
+                }),
+        });
+        const review = visit.openBirdReview();
+        const promise = review.connect(new AbortController().signal);
+        await flush();
+        if (reason === "reset") visit.reset();
+        if (reason === "dispose") visit.dispose();
+        if (reason === "release") review.release();
+        done(signer);
+        await expect(promise).rejects.toThrow("account");
+        expect(signer.dispose).toHaveBeenCalledTimes(1);
+        expect(review.current(signer)).toBe(false);
+    }
+);
 
 test.each([
     ["guest-1", true],

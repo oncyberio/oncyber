@@ -4,6 +4,7 @@ import {
     useRef,
     useState,
     type RefObject,
+    type MutableRefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { baseTokens as base } from "@styles/tokens";
@@ -1037,6 +1038,7 @@ export function MainnetCheckout({
     onActivity,
     onBusyChange,
     onClose,
+    birdVisit,
 }: {
     account?: string;
     frame?: RefObject<HTMLIFrameElement>;
@@ -1045,6 +1047,7 @@ export function MainnetCheckout({
     onActivity?: (activity?: WalletActivity) => void;
     onBusyChange?: (busy: boolean) => void;
     onClose?: () => void;
+    birdVisit?: MutableRefObject<Pick<MainnetVisit, "openBirdReview">>;
 }) {
     const [view, set] = useState<State>({ open: false });
     // Keep only the presentation alive through the exit. Receipt verification
@@ -1107,6 +1110,7 @@ export function MainnetCheckout({
             },
             {
                 gameVisit: !!frame,
+                birdwatch: !!birdVisit,
                 hostedOffer,
                 autoPayFocused: () => {
                     const game = frame?.current;
@@ -1139,6 +1143,7 @@ export function MainnetCheckout({
                 visit.dispose();
             };
         }
+        if (birdVisit) birdVisit.current = visit;
         const unlink =
             frame && account
                 ? registerCounter(account, visit.manage)
@@ -1179,11 +1184,12 @@ export function MainnetCheckout({
             window.removeEventListener("focus", resume);
             document.removeEventListener("visibilitychange", visibility);
             ref.current = undefined;
+            if (birdVisit?.current === visit) birdVisit.current = undefined;
             visit.dispose();
             unlink?.();
             cleanup?.();
         };
-    }, [frame, account, hostedOffer]);
+    }, [frame, account, hostedOffer, birdVisit]);
     useEffect(() => {
         if (!closing) return;
         const reduced = window.matchMedia?.(

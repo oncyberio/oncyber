@@ -194,6 +194,12 @@ function label(text: unknown, fallback: string) {
 }
 
 export async function readBirds(signal: AbortSignal): Promise<Sighting[]> {
+    return (await readBirdSnapshot(signal)).rows;
+}
+
+// Keep the canonical block even when a park has no occupants. A valid
+// empty flock and a failed read have different meanings to the renderer.
+export async function readBirdSnapshot(signal: AbortSignal) {
     const [chain, head] = await batch(signal, [
         ["eth_chainId", []],
         ["eth_getBlockByNumber", ["latest", false]],
@@ -201,6 +207,9 @@ export async function readBirds(signal: AbortSignal): Promise<Sighting[]> {
     check(chain === "0x1" && hash(head?.hash));
     const number = Number(quantity(head.number));
     check(Number.isSafeInteger(number) && number > 0);
+    const time = Number(quantity(head.timestamp));
+    const age = Math.floor(Date.now() / 1000) - time;
+    check(Number.isSafeInteger(time) && time > 0 && age >= -30 && age < 90);
     const block: Block = { blockHash: head.hash, requireCanonical: true };
     const [feeData, positions] = await pinned(signal, block, [
         call(block, OBSERVATIONS, "observationFee"),
@@ -235,7 +244,7 @@ export async function readBirds(signal: AbortSignal): Promise<Sighting[]> {
         );
         pairs.push({ bird, sanctuary });
     }
-    if (!pairs.length) return [];
+    if (!pairs.length) return { block: number, time, rows: [] as Sighting[] };
     const ids = pairs.flatMap(({ bird, sanctuary }) => [
         bird,
         1000 + sanctuary,
@@ -245,7 +254,7 @@ export async function readBirds(signal: AbortSignal): Promise<Sighting[]> {
     ]);
     const [labels] = decode("getTokenNames", names);
     check(labels.length === ids.length);
-    return pairs.map(({ bird, sanctuary }, i) =>
+    const rows = pairs.map(({ bird, sanctuary }, i) =>
         Object.freeze({
             bird,
             sanctuary,
@@ -255,6 +264,7 @@ export async function readBirds(signal: AbortSignal): Promise<Sighting[]> {
             place: label(labels[i * 2 + 1], "Sanctuary #" + sanctuary),
         })
     );
+    return { block: number, time, rows };
 }
 
 function quantityWord(raw: unknown) {

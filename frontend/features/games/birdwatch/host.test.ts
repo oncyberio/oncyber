@@ -1,13 +1,15 @@
 /** @jest-environment node */
 import { holdGamePause } from "../contract/gamePause";
-import { readBirds, type Sighting } from "./birds";
+import { readBirdSnapshot, type Sighting } from "./birds";
 import { watchBirds } from "./host";
 
-jest.mock("./birds", () => ({ readBirds: jest.fn() }));
-const read = readBirds as jest.MockedFunction<typeof readBirds>;
+jest.mock("./birds", () => ({ readBirdSnapshot: jest.fn() }));
+const read = readBirdSnapshot as jest.MockedFunction<typeof readBirdSnapshot>;
 const origin = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
 const pair = { bird: 5, sanctuary: 1, name: "Momo", place: "Meadow" };
 const sighting = { ...pair, block: 93, fee: 441_540_000_000_000n };
+const snapshot = { block: 93, time: 1_900_000_000, rows: [sighting] };
+const pollAt = (1_606_824_023 + 12 * 10_000_000 + 4) * 1000;
 const request = { type: "oncyber:game:request-birds" };
 const observe = { type: "oncyber:game:observe-bird", bird: 5, sanctuary: 1 };
 const list = { type: "oncyber:game:bird-list", pairs: [pair], paid: true };
@@ -19,7 +21,7 @@ const flush = async () => {
 let dispose: () => void;
 beforeEach(() => {
     jest.useFakeTimers();
-    read.mockReset().mockResolvedValue([sighting]);
+    read.mockReset().mockResolvedValue(snapshot);
 });
 afterEach(() => {
     dispose?.();
@@ -44,7 +46,7 @@ function events() {
 }
 const channel = () => ({ postMessage: jest.fn(), close: jest.fn() });
 
-function visit(paid = true, host = origin, nested = false) {
+function visit(paid = true, host = origin, nested = false, park = false) {
     const win = {
         ...events(),
         location: { origin: host },
@@ -59,6 +61,7 @@ function visit(paid = true, host = origin, nested = false) {
         src: "/hosted/release",
         contentWindow: source,
         isConnected: true,
+        inert: false,
     };
     const doc = {
         ...events(),
@@ -77,7 +80,12 @@ function visit(paid = true, host = origin, nested = false) {
     const present = jest.fn(
         (_s: Sighting, _close: (ok: boolean) => void) => cleanup
     );
-    dispose = watchBirds(frame as unknown as HTMLIFrameElement, paid, present);
+    dispose = watchBirds(
+        frame as unknown as HTMLIFrameElement,
+        paid,
+        present,
+        park
+    );
     function send(data: unknown, options: object = {}) {
         win.emit("message", {
             isTrusted: true,
@@ -137,6 +145,113 @@ test("unpaid visitors see real birds without an observation capability", async (
     closed(offer());
     expect(present).not.toHaveBeenCalled();
 });
+test("park guests get all ten sanctuary IDs and a shared block clock without wallet or fee data", async () => {
+    jest.setSystemTime(pollAt);
+    const rows = Array.from({ length: 10 }, (_, i) => ({
+        ...sighting,
+        bird: 100 - i,
+        sanctuary: i + 1,
+    }));
+    read.mockResolvedValueOnce({ ...snapshot, rows });
+    const { source, offer } = visit(false, origin, false, true);
+    await flush();
+    expect(source.postMessage).toHaveBeenLastCalledWith(
+        {
+            type: list.type,
+            paid: false,
+            block: 93,
+            time: snapshot.time,
+            pairs: rows.map(({ bird, sanctuary }) => ({
+                ...pair,
+                bird,
+                sanctuary,
+            })),
+        },
+        "*"
+    );
+    closed(offer({ ...observe, bird: 91, sanctuary: 10 }));
+    read.mockResolvedValueOnce({
+        ...snapshot,
+        rows: [],
+        block: 94,
+        time: snapshot.time + 12,
+    });
+    jest.advanceTimersByTime(12_000);
+    await flush();
+    expect(source.postMessage).toHaveBeenLastCalledWith(
+        {
+            type: list.type,
+            paid: false,
+            block: 94,
+            time: snapshot.time + 12,
+            pairs: [],
+        },
+        "*"
+    );
+    jest.advanceTimersByTime(12_000);
+    await flush();
+    expect(source.postMessage).toHaveBeenLastCalledWith(
+        { type: list.type, paid: false },
+        "*"
+    );
+});
+test.each([0, 3500, 10_000])(
+    "park joins at +%ims converge four seconds after the next Ethereum slot",
+    async (elapsed) => {
+        jest.setSystemTime(pollAt + elapsed);
+        visit(true, origin, false, true);
+        await flush();
+        jest.advanceTimersByTime(11_999 - elapsed);
+        expect(read).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(1);
+        expect(read).toHaveBeenCalledTimes(2);
+        await flush();
+        jest.advanceTimersByTime(12_000);
+        expect(read).toHaveBeenCalledTimes(3);
+    }
+);
+test("a verified park observation refreshes immediately and discards an older in-flight read", async () => {
+    jest.setSystemTime(pollAt);
+    const { frame, source, present, offer } = visit(true, origin, false, true);
+    await flush();
+    frame.inert = true;
+    closed(offer());
+    frame.inert = false;
+    offer();
+    let resolve: (rows: typeof snapshot) => void;
+    read.mockImplementationOnce(
+        () =>
+            new Promise((done) => {
+                resolve = done;
+            })
+    );
+    jest.advanceTimersByTime(12_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockResolvedValueOnce({
+        ...snapshot,
+        block: 95,
+        time: snapshot.time + 24,
+        rows: [],
+    });
+    present.mock.calls[0][1](true);
+    expect(read.mock.calls[1][0].aborted).toBe(true);
+    expect(read).toHaveBeenCalledTimes(3);
+    closed(offer());
+    await flush();
+    resolve(snapshot);
+    await flush();
+    expect(source.postMessage).toHaveBeenLastCalledWith(
+        {
+            type: list.type,
+            paid: false,
+            block: 95,
+            time: snapshot.time + 24,
+            pairs: [],
+        },
+        "*"
+    );
+    closed(offer());
+});
 test("failed refresh removes all stale offers, successful refresh replaces them", async () => {
     const { source, offer, present } = visit();
     await flush();
@@ -149,7 +264,7 @@ test("failed refresh removes all stale offers, successful refresh replaces them"
     );
     closed(offer());
     const replacement = { ...sighting, bird: 6, block: 99 };
-    read.mockResolvedValueOnce([replacement]);
+    read.mockResolvedValueOnce({ ...snapshot, block: 99, rows: [replacement] });
     jest.advanceTimersByTime(25_000);
     await flush();
     closed(offer());
@@ -157,7 +272,7 @@ test("failed refresh removes all stale offers, successful refresh replaces them"
     expect(present.mock.calls[0][0]).toBe(replacement);
 });
 test("no overlapping reads, no late delivery after expiry or navigation", async () => {
-    let resolve: (rows: Sighting[]) => void;
+    let resolve: (value: typeof snapshot) => void;
     read.mockImplementationOnce(
         () =>
             new Promise((done) => {
@@ -170,7 +285,7 @@ test("no overlapping reads, no late delivery after expiry or navigation", async 
     expect(read.mock.calls[0][0].aborted).toBe(true);
     closed(offer());
     frame.emit("load");
-    resolve([sighting]);
+    resolve(snapshot);
     await flush();
     jest.advanceTimersByTime(60_000);
     expect(source.postMessage).not.toHaveBeenCalled();

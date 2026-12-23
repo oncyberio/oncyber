@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { gameKillSwitch, killSwitchForRelease } from "../../../features/games/health/gameDisabled";
 import { parkDeployment } from "../../../features/games/lunaParkServer";
 import inventory from "../../../luna-park.files.json";
+import birds from "../../../luna-birds.files.json";
 
 export const config = { api: { bodyParser: false, responseLimit: "5mb" } };
 
@@ -26,11 +27,12 @@ function policy({ origin, root }) {
 
 // No request parameter ever participates in a filesystem path. Verify the
 // complete individual file before sending any part, including range requests.
-async function load(item) {
-    const input = await open(join(process.cwd(), "luna-park.bin"), "r");
+async function load(item, pack) {
+    const file = pack === birds ? "luna-birds.bin" : "luna-park.bin";
+    const input = await open(join(process.cwd(), file), "r");
     try {
         const stat = await input.stat();
-        if (!stat.isFile() || stat.size !== inventory.bytes) return null;
+        if (!stat.isFile() || stat.size !== pack.bytes) return null;
         const bytes = Buffer.alloc(item.bytes);
         let filled = 0;
         while (filled < bytes.length) {
@@ -44,6 +46,34 @@ async function load(item) {
     } finally {
         await input.close();
     }
+}
+
+// The commerce preview reuses the park's unchanged artwork and audio.
+// Validate the complete set of paths and digests before serving either
+// half. Never fall back to a superseded script or a removed asset.
+const combined = { ...inventory.files, ...birds.files };
+for (const path of birds.omit) delete combined[path];
+const birdsHash = createHash("sha256")
+    .update(
+        Object.keys(combined)
+            .sort()
+            .map((path) => path + ":" + combined[path].sha256)
+            .join("\n")
+    )
+    .digest("hex");
+
+function assetPack(release, key) {
+    if (release === inventory.release.slice(0, 16))
+        return Object.hasOwn(inventory.files, key) ? inventory : null;
+    if (
+        release !== birds.release.slice(0, 16) ||
+        birds.base !== inventory.release ||
+        birdsHash !== birds.release ||
+        birdsHash !== "e2551fe8eaee8cf7734fdbebbddc5bd246c85e2399bbecf16e4a049b15a34aca" ||
+        !Object.hasOwn(combined, key)
+    )
+        return null;
+    return Object.hasOwn(birds.files, key) ? birds : inventory;
 }
 
 function extent(header, size) {
@@ -94,19 +124,20 @@ export default async function parkAsset(req, res) {
     const parts = req.query?.asset;
     if (!Array.isArray(parts) || parts.length !== 2 + key.split("/").length ||
         !parts.every(part => typeof part === "string" && !part.includes("/")) ||
-        parts.join("/") !== deployment + "/" + release + "/" + key ||
-        !Object.hasOwn(inventory.files, key)) return stop(404);
+        parts.join("/") !== deployment + "/" + release + "/" + key) return stop(404);
+    const pack = assetPack(release, key);
+    if (!pack) return stop(404);
 
     const game = key === "index.html";
     if (game && req.headers["sec-fetch-dest"] !== "iframe") return stop(404);
-    const item = inventory.files[key];
+    const item = pack.files[key];
     const range = req.headers.range;
     const slice = extent(range, item.bytes);
     if (!slice || (range !== undefined && game)) {
         res.setHeader("Content-Range", "bytes */" + item.bytes);
         return stop(416);
     }
-    const data = await load(item).catch(() => null);
+    const data = await load(item, pack).catch(() => null);
     if (!data) return stop(503);
     if (game) {
         res.removeHeader("Access-Control-Allow-Origin");

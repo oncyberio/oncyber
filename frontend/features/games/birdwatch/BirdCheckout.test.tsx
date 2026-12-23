@@ -1,9 +1,11 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { ObservationPanel } from "./BirdCheckout";
+import { BirdCheckout, ObservationPanel } from "./BirdCheckout";
 import { balanceChanged } from "../commerce/accountWallet";
 import type { BirdSession, Review } from "./session";
+import * as sessions from "./session";
+import { watchBirds } from "./host";
 
 jest.mock("./host", () => ({ watchBirds: jest.fn() }));
 jest.mock("../commerce/accountWallet", () => ({ balanceChanged: jest.fn() }));
@@ -126,6 +128,85 @@ const advance = (ms: number) =>
     act(() => {
         jest.advanceTimersByTime(ms);
     });
+
+test("the park borrows the existing wallet only on review and releases the visit when closed", async () => {
+    const bridge = watchBirds as jest.MockedFunction<typeof watchBirds>;
+    bridge.mockReturnValue(jest.fn());
+    const session = {
+        owner,
+        limit: jest.fn(),
+        clear: jest.fn(),
+        unresolved: jest.fn(),
+        review: jest.fn(async () => quote(false)),
+        sign: jest.fn(),
+        check: jest.fn(),
+    };
+    const factory = jest
+        .spyOn(sessions, "birdSession")
+        .mockReturnValue(session);
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const wallet = {
+        address: owner,
+        once: jest.fn(),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const balance = jest.fn(async () => 0n);
+    const review = {
+        connect: jest.fn(async () => ({ wallet, balance })),
+        current: jest.fn((w) => w === wallet),
+        release: jest.fn(),
+    };
+    const openBirdReview = jest.fn(() => review);
+    const busy = jest.fn();
+    try {
+        act(() =>
+            root.render(
+                <BirdCheckout
+                    frame={{ current: frame }}
+                    account="player"
+                    birdVisit={{ current: { openBirdReview } }}
+                    onBusyChange={busy}
+                />
+            )
+        );
+        const [source, paid, present, park] = bridge.mock.calls[0];
+        expect([source, paid, park]).toEqual([frame, true, true]);
+        expect(openBirdReview).not.toHaveBeenCalled();
+        let cleanup: () => void;
+        const finish = jest.fn(() => cleanup());
+        act(() => {
+            cleanup = present(sighting, finish);
+        });
+        expect(busy).toHaveBeenLastCalledWith(true);
+        expect(frame.inert).toBe(true);
+        expect(review.connect).not.toHaveBeenCalled();
+        const panel = document.querySelector("[data-birdwatch]");
+        await click(panel.querySelector("input[role=switch]"));
+        await click(panel.querySelector("footer button"));
+        expect(review.connect).toHaveBeenCalledTimes(1);
+        expect(factory).toHaveBeenCalledWith(
+            wallet,
+            balance,
+            expect.any(Function),
+            "player"
+        );
+        const active = factory.mock.calls[0][2];
+        expect(active()).toBe(true);
+        expect(session.sign).not.toHaveBeenCalled();
+        await click(panel.querySelector('[aria-label="Close"]'));
+        expect(finish).toHaveBeenCalledWith(false);
+        expect(busy).toHaveBeenLastCalledWith(false);
+        expect(active()).toBe(false);
+        expect(review.release).toHaveBeenCalledTimes(1);
+        expect(wallet.dispose).not.toHaveBeenCalled();
+        expect(frame.inert).toBeFalsy();
+    } finally {
+        frame.remove();
+        factory.mockRestore();
+    }
+});
 
 test("signed-out visitors see Oncyber sign-in without a wallet connection, limit or payment action", async () => {
     const { access, session, finish } = panel(false);

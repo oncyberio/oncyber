@@ -101,7 +101,7 @@ export function hostedAccount(account?: string) {
 
 export function mainnetVisit(
     load: () => Promise<TempoProvider>,
-    active: () => boolean,
+    foreground: () => boolean,
     update: (state: State) => void,
     options: {
         connectEmbedded?: (
@@ -109,11 +109,16 @@ export function mainnetVisit(
             disconnected: () => void
         ) => Promise<EmbeddedTempo>;
         gameVisit?: boolean;
+        birdwatch?: boolean;
         hostedOffer?: Offer;
         autoPayFocused?: () => boolean;
         account?: string;
     } = {}
 ) {
+    // Only the pinned park can offer both checkouts. Claim the visit
+    // synchronously, before either sheet takes focus or React repaints.
+    let observing: symbol | undefined;
+    const active = () => !observing && foreground();
     let api: TempoProvider | undefined, order: Offer | undefined;
     // An automatic order must stay in its original foreground interaction
     // until signing. Explicit payments may move focus to a Tempo popup.
@@ -1125,6 +1130,42 @@ export function mainnetVisit(
             receipt: undefined,
         });
     }
+    async function linkEmbedded(signal: AbortSignal, current: () => boolean) {
+        let session: EmbeddedTempo;
+        session = await options.connectEmbedded(signal, () => {
+            if (session && embedded === session) {
+                controller?.abort();
+                disconnect();
+            }
+        });
+        if (
+            signal.aborted ||
+            disposed ||
+            !current() ||
+            !address(session.address) ||
+            same(session.address, RECIPIENT)
+        ) {
+            session.dispose();
+            throw Error("account");
+        }
+        embedded = session;
+        signal.addEventListener(
+            "abort",
+            () => {
+                if (embedded === session) disconnect();
+            },
+            { once: true }
+        );
+        show({
+            connectingEmbedded: false,
+            embedded: true,
+            visitAllowanceAvailable: gameVisit && hostedAccount(account),
+            rememberAvailable: false,
+            embeddedFunding: !!session.addFunds,
+            owner: session.address,
+        });
+        return session;
+    }
     function chooseEmbedded(funding = false) {
         if (
             !options.connectEmbedded ||
@@ -1137,40 +1178,8 @@ export function mainnetVisit(
             return;
         return run("Connecting…", 90000, async (signal) => {
             show({ connectingEmbedded: true });
-            let session: EmbeddedTempo;
-            session = await options.connectEmbedded(signal, () => {
-                if (session && embedded === session) {
-                    controller?.abort();
-                    disconnect();
-                }
-            });
-            if (
-                signal.aborted ||
-                !address(session.address) ||
-                same(session.address, RECIPIENT)
-            ) {
-                session.dispose();
-                throw Error("account");
-            }
-            embedded = session;
-            // The login signal is still tied to this signer while the
-            // initial balance loads. Never retain a disposed wallet.
-            signal.addEventListener(
-                "abort",
-                () => {
-                    if (embedded === session) disconnect();
-                },
-                { once: true }
-            );
-            show({
-                connectingEmbedded: false,
-                embedded: true,
-                visitAllowanceAvailable: gameVisit && hostedAccount(account),
-                rememberAvailable: false,
-                embeddedFunding: !!session.addFunds,
-                owner: session.address,
-                busy: "Checking balance…",
-            });
+            const session = await linkEmbedded(signal, () => state.open);
+            show({ busy: "Checking balance…" });
             await refresh(signal);
             if (
                 !signal.aborted &&
@@ -1179,6 +1188,68 @@ export function mainnetVisit(
             )
                 show({ funding: true, deposit: undefined });
         });
+    }
+    // Both sheets borrow the same verified connection. The drink grant
+    // remains scoped to lemonade. It never authorizes a swap or a bird.
+    function openBirdReview() {
+        if (
+            !options.birdwatch ||
+            !gameVisit ||
+            disposed ||
+            !active() ||
+            order ||
+            state.open ||
+            controller ||
+            pending ||
+            needsReview ||
+            personal.busy() ||
+            (state.owner && !embedded)
+        )
+            return;
+        restoring?.abort();
+        reading?.abort();
+        const token = (observing = Symbol());
+        const current = () => !disposed && observing === token;
+        let connecting = false;
+        return {
+            current: (wallet: EmbeddedTempo) =>
+                current() &&
+                !!wallet &&
+                embedded === wallet &&
+                same(wallet.address, state.owner),
+            async connect(signal: AbortSignal) {
+                const valid = () =>
+                    current() && !signal.aborted && foreground();
+                if (
+                    !valid() ||
+                    connecting ||
+                    !hostedAccount(account) ||
+                    !options.connectEmbedded
+                )
+                    throw Error("inactive");
+                connecting = true;
+                try {
+                    if (!api) {
+                        const provider = await load();
+                        if (!valid()) throw Error("inactive");
+                        ready(provider);
+                    }
+                    const wallet =
+                        embedded || (await linkEmbedded(signal, valid));
+                    if (!valid() || embedded !== wallet)
+                        throw Error("inactive");
+                    return {
+                        wallet,
+                        balance: () => api.balance(wallet.address),
+                    };
+                } finally {
+                    connecting = false;
+                }
+            },
+            release() {
+                if (current()) observing = undefined;
+            },
+        };
     }
     if (needsReview) show({});
     return {
@@ -1198,6 +1269,7 @@ export function mainnetVisit(
             }
         },
         chooseEmbedded,
+        openBirdReview,
         disconnect() {
             if (
                 !options.connectEmbedded &&
@@ -1397,6 +1469,7 @@ export function mainnetVisit(
             controller.abort();
         },
         reset() {
+            observing = undefined;
             clearTimeout(toast);
             controller?.abort();
             restoring?.abort();

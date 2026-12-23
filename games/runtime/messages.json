@@ -6,21 +6,28 @@
         "request-birds": {
             "from": "game",
             "sdk": null,
-            "note": "Only the pinned Birdwatching release requests the latest sightings.",
+            "note": "The reviewed Birdwatching and Luna Luna releases request public sightings.",
             "page": "birdwatch/host.ts",
             "doc": "docs/games/commerce.md"
         },
         "bird-list": {
             "from": "page",
             "sdk": null,
-            "note": "Only the pinned Birdwatching release consumes public sighting names and IDs.",
+            "note": "The pinned releases consume public sightings. Luna Luna also receives the source block and timestamp.",
             "page": "birdwatch/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "bird-landings": {
+            "from": "page",
+            "sdk": null,
+            "note": "The preview park uses anonymous stationary cells from the room to choose shared perches.",
+            "page": "birdwatch/useBirdLandings.ts",
             "doc": "docs/games/commerce.md"
         },
         "observe-bird": {
             "from": "game",
             "sdk": null,
-            "note": "Only the pinned Birdwatching release can open the host review for a sighting.",
+            "note": "Only the two pinned releases on dev-commerce may open the host review for a sighting.",
             "page": "birdwatch/host.ts",
             "doc": "docs/games/commerce.md"
         },

@@ -8,6 +8,20 @@ request a signature or provide payment data at checkout.
 
 ## Birdwatching on dev-commerce
 
+[Open Luna Luna](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).
+Stop near the entrance garden or along the paths. Press **E** or tap
+**Watch** when a bird comes in. At a bench use **Space** to watch without
+changing seats. Once the bird settles, **Space** or **Observe onchain**
+opens a separate review. Press **E** to leave the close-up.
+
+The park receives `bird-landings` with anonymous half-metre cells for
+stationary visitors, including the local player, from the room's accepted
+positions. Every client uses the same ordered inputs to choose from 81
+landing sites, including when more visitors are present than the camera
+can render. A change of perch never changes the onchain sanctuary ID.
+The contract decides the occupant. The park animates its arrival and
+departure. A visitor's camera has no effect on anyone else's bird.
+
 [Open the published game](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/birdwatching?privyTest=1).
 Choose a sanctuary with the arrows. Hold **Space** or **Hold to focus**
 to add a bird to your field notes for free. The illustrations are original.
@@ -38,13 +52,23 @@ Practice mode works without a wallet or a live feed.
    the matching event and ERC-1155 mint to this wallet. If a receipt is
    pending, reopen checkout to check its status before trying again.
 
-Only the dev-commerce origin with embedded mainnet checkout and published
-release `dc6f323b2ee27d7c` can open this review. The game sends
-`request-birds` and receives `bird-list` with public IDs, names and
-availability. A focused player can send `observe-bird` with two IDs and a
-single private reply port. The only replies are `closed` and `confirmed`.
-The host checks both contract implementations, current positions and fee.
-The game never receives an address, signature or permission to spend.
+On dev-commerce, embedded mainnet checkout accepts observation requests
+from published Birdwatching release `dc6f323b2ee27d7c` and the reviewed
+Luna Luna build `e2551fe8eaee8cf7` bundled with this preview. The park must
+match the exact release, asset URL, features, room and save namespace in
+`lunaBirdsRelease.ts`. Opening a retained version does not enable observations.
+Lemonade and observations use one verified game wallet and take turns opening
+checkout. A drink allowance cannot authorize an observation or a swap.
+
+The game sends `request-birds` and receives `bird-list` with public IDs,
+names and availability. The park also receives the Ethereum block number
+and timestamp, even when every sanctuary is empty. The host refreshes
+after each Ethereum slot and on a confirmed observation. If a read fails,
+paid offers disappear until the next verified list. A focused player can
+send `observe-bird` with two IDs and a single private reply port. The only
+replies are `closed` and `confirmed`. The host checks both implementations,
+current positions and fee. The game never receives an address, signature
+or permission to spend.
 
 The host requests a quote only for the Oncyber account's existing verified
 Privy wallet. The server never submits swaps. The embedded user signer
@@ -289,7 +313,7 @@ Leave the visitor app’s `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
     certificate. Never paste an Oncyber token, session secret or private key.
 
 5. In a clean browser, sign in to Oncyber and open
-   the [published Luna Luna park](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).
+   the [Luna Luna preview](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).
    Press **E** at the stand, then **Continue**. Expect a balance or
    **Add funds** without another login. Reopen the wallet with the same
    account to verify its address. Stop here for a test without spending.
@@ -391,7 +415,8 @@ use a short maintenance window.
 ### Mainnet boundaries
 
 -   The build, host APIs and browser restrict payment to the selected
-    deployment and the promoted Luna Luna release. Vercel must build
+    deployment and the promoted Luna Luna release or the reviewed
+    dev-commerce bundle. Vercel must build
     `oncyberio/oncyber` at Preview → `dev-commerce` or Production → `main`.
     Set `GAME_TEMPO_MAINNET=off` and redeploy to disable new checkouts.
     Other branches cannot sign. They can [open a hosted review](#test-checkout-from-a-branch).
@@ -567,10 +592,12 @@ for separate purchase confirmation. Use the faucet for this pilot.
 
 ## Connecting the bottle control
 
-The dev-commerce preview loads Luna Luna from the publishing registry,
-including the live room and save settings. New visits follow promotions
-and rollbacks. The bundled dev park and retained version previews cannot
-request checkout. The site and release must both support commerce.
+On the dev-commerce alias, Luna Luna uses a bundled build with its own
+multiplayer room and local saves. The page and the asset API both check the
+deployment ID and branch. The registry must still list an active park whose
+live release declares both `commerce` and `moments`. A pause on the park,
+the live release or the bundled release also stops this visit. The ordinary
+dev bundle and retained version previews cannot request checkout.
 
 The game's existing bottle prompt uses the SDK's `store.available` to
 show the price when the parent advertises a matching catalog. The host

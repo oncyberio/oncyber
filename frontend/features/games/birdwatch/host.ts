@@ -3,12 +3,12 @@ import { frameTarget, fromFrame } from "../../frame/frameOrigin";
 import origins from "../commerce/mainnet/origins.json";
 import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
 import { gamePauseHeld } from "../contract/gamePause";
-import { readBirds, type Sighting } from "./birds";
+import { readBirdSnapshot, type Sighting } from "./birds";
 
 const list = GAME_MESSAGE_PREFIX + "bird-list";
 const request = GAME_MESSAGE_PREFIX + "request-birds";
 const observe = GAME_MESSAGE_PREFIX + "observe-bird";
-const period = 25_000;
+type Snapshot = Awaited<ReturnType<typeof readBirdSnapshot>> & { at: number };
 
 function reply(port: MessagePort, confirmed: boolean) {
     try {
@@ -23,8 +23,10 @@ function reply(port: MessagePort, confirmed: boolean) {
 export function watchBirds(
     frame: HTMLIFrameElement,
     paid: boolean,
-    present: (s: Sighting, close: (confirmed: boolean) => void) => () => void
+    present: (s: Sighting, close: (confirmed: boolean) => void) => () => void,
+    park = false
 ): () => void {
+    const period = park ? 12_000 : 25_000;
     const source = frame.contentWindow;
     const src = frame.src;
     let disposed = false;
@@ -42,21 +44,23 @@ export function watchBirds(
     const visible = () =>
         trusted() && !document.hidden && document.visibilityState === "visible";
 
-    let snapshot: { at: number; rows: Sighting[] } | undefined;
+    let snapshot: Snapshot | undefined;
+    let lastBlock = 0;
     let reading: AbortController | undefined;
     let cancel: (() => void) | undefined;
 
     const current = () => {
         if (!snapshot) return;
         const age = Date.now() - snapshot.at;
-        if (age >= 0 && age < 35_000) return snapshot.rows;
+        if (age >= 0 && age < period + 10_000) return snapshot;
     };
 
     function announce() {
         if (!visible()) return;
-        // An opaque frame has no addressable origin. Never send a transaction,
-        // quote, wallet identifier or even the block number over this channel.
-        const pairs = current()?.map(({ sanctuary, bird, name, place }) => ({
+        // Only public synchronisation data enters the park. Keep prices,
+        // quotes, wallet identifiers and transactions on the host.
+        const state = current();
+        const pairs = state?.rows.map(({ sanctuary, bird, name, place }) => ({
             sanctuary,
             bird,
             name,
@@ -66,13 +70,14 @@ export function watchBirds(
             {
                 type: list,
                 ...(pairs && { pairs }),
+                ...(park && state && { block: state.block, time: state.time }),
                 paid: paid === true && !!pairs?.length,
             },
             frameTarget()
         );
     }
 
-    // Only the host clock and tab visibility drive public RPC reads.
+    // Only the host clock, a verified receipt and visibility drive reads.
     async function refresh() {
         if (!visible() || reading) return;
         const at = Date.now();
@@ -80,16 +85,23 @@ export function watchBirds(
         reading = controller;
         const deadline = setTimeout(() => controller.abort(), 10_000);
         try {
-            const rows = await readBirds(controller.signal);
-            if (!controller.signal.aborted && visible())
-                snapshot = { at, rows };
-            else snapshot = undefined;
+            const next = await readBirdSnapshot(controller.signal);
+            if (
+                controller.signal.aborted ||
+                !visible() ||
+                next.block < lastBlock
+            )
+                throw Error("expired");
+            lastBlock = next.block;
+            snapshot = { at, ...next };
         } catch {
-            snapshot = undefined;
+            if (reading === controller) snapshot = undefined;
         } finally {
             clearTimeout(deadline);
-            reading = undefined;
-            announce();
+            if (reading === controller) {
+                reading = undefined;
+                announce();
+            }
         }
     }
 
@@ -106,7 +118,7 @@ export function watchBirds(
             return;
         }
         const [port] = ports;
-        const row = current()?.find(
+        const row = current()?.rows.find(
             (s) => data.sanctuary === s.sanctuary && data.bird === s.bird
         );
         if (
@@ -117,6 +129,7 @@ export function watchBirds(
             !Object.hasOwn(data, "bird") ||
             !Object.hasOwn(data, "sanctuary") ||
             !visible() ||
+            frame.inert ||
             !document.hasFocus() ||
             document.activeElement !== frame ||
             !navigator.userActivation?.isActive ||
@@ -134,6 +147,12 @@ export function watchBirds(
             clearTimeout(expiry);
             reply(port, confirmed === true && trusted());
             destroy?.();
+            if (confirmed === true && park) {
+                // The observation may itself have moved the bird. Never
+                // replay a list read before the verified transaction.
+                invalidate();
+                void refresh();
+            }
             announce();
         };
         cancel = stop;
@@ -147,25 +166,26 @@ export function watchBirds(
         }
     }
 
+    function invalidate() {
+        snapshot = undefined;
+        reading?.abort();
+        reading = undefined;
+    }
     function visibility() {
         // A wallet or login handoff may briefly hide the tab. Suspend public
         // reads and clear stale prices without dismissing the trusted dialog.
         if (visible()) void refresh();
-        else {
-            snapshot = undefined;
-            reading?.abort();
-        }
+        else invalidate();
     }
     function dispose() {
         if (disposed) return;
         disposed = true;
-        clearInterval(clock);
+        clearTimeout(clock);
         window.removeEventListener("message", receive);
         window.removeEventListener("pagehide", dispose);
         frame.removeEventListener("load", dispose);
         document.removeEventListener("visibilitychange", visibility);
-        reading?.abort();
-        snapshot = undefined;
+        invalidate();
         cancel?.();
     }
 
@@ -173,7 +193,21 @@ export function watchBirds(
     window.addEventListener("pagehide", dispose);
     frame.addEventListener("load", dispose);
     document.addEventListener("visibilitychange", visibility);
-    const clock = setInterval(refresh, period);
+    // Let the new Ethereum head propagate for four seconds. Align to
+    // slot time, so visitors joining at different times poll together.
+    const offset = (1_606_824_023 + 4) * 1000;
+    let clock: ReturnType<typeof setTimeout>;
+    function schedule() {
+        const delay = park
+            ? period - ((((Date.now() - offset) % period) + period) % period)
+            : period;
+        clock = setTimeout(() => {
+            if (disposed) return;
+            schedule();
+            void refresh();
+        }, delay);
+    }
+    schedule();
     void refresh();
     return dispose;
 }

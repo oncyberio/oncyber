@@ -623,6 +623,35 @@ export class GameRoom implements SocialRoom {
         }
     }
 
+    /** All stationary visitors, including ourselves, at the positions the
+     * room accepted. Never derive the flock from the nearest-avatar list. */
+    landingCells(): number[][] | null {
+        const players = (this.room?.state as any)?.players;
+        if (!players?.forEach || this.closed) return null;
+        const cells = new Map<number, number[]>();
+        players.forEach((p: any) => {
+            const { positionX: x, positionY: y, positionZ: z, animation } = p;
+            if (
+                (animation !== 0 && animation !== 23) ||
+                ![x, y, z].every(Number.isFinite) ||
+                Math.abs(y) > 1.1 ||
+                Math.abs(x) > 60 ||
+                z < -100 ||
+                z > 55
+            )
+                return;
+            // Half-metre cells avoid targeting a moving foot or exposing
+            // identities. Crowds at the same railing share one landing.
+            const i = Math.round(x * 2),
+                j = Math.round(z * 2);
+            cells.set(i * 512 + j, [i / 2, j / 2]);
+        });
+        return Array.from(cells.keys())
+            .sort((a, b) => a - b)
+            .slice(0, MAX_PAGE_PEERS)
+            .map((k) => cells.get(k)!);
+    }
+
     /** Everyone else in the room, ready for the game's peer renderer. */
     samplePeers(): GamePeer[] {
         const room = this.room;

@@ -16,6 +16,7 @@ import { balanceText, budgetText } from "../commerce/mainnet/display";
 import { amount } from "../commerce/mainnet/terms";
 import { previewIssues } from "../commerce/mainnet/previewIssues";
 import type { EmbeddedTempo } from "../commerce/mainnet/embedded";
+import type { MainnetVisit } from "../commerce/mainnet/visit";
 import { balanceChanged } from "../commerce/accountWallet";
 import { watchBirds } from "./host";
 import { OBSERVATIONS, type Sighting } from "./birds";
@@ -30,6 +31,7 @@ import {
 type Request = { s: Sighting; finish: (confirmed: boolean) => void };
 type Props = {
     frame: RefObject<HTMLIFrameElement>;
+    birdVisit?: RefObject<Pick<MainnetVisit, "openBirdReview">>;
     account?: string;
     onBusyChange: (visible: boolean) => void;
 };
@@ -70,7 +72,12 @@ type Access = {
     addFunds: (signal: AbortSignal) => Promise<void>;
 };
 
-export function BirdCheckout({ frame, account, onBusyChange }: Props) {
+export function BirdCheckout({
+    frame,
+    account,
+    onBusyChange,
+    birdVisit,
+}: Props) {
     const [request, setRequest] = useState<Request>();
     const access = useRef<Access>();
     useEffect(() => {
@@ -79,6 +86,7 @@ export function BirdCheckout({ frame, account, onBusyChange }: Props) {
         let wallet: EmbeddedTempo;
         let session: BirdSession;
         let lifetime: AbortController;
+        let park: ReturnType<MainnetVisit["openBirdReview"]>;
         let disposed = false;
         function reset() {
             const old = wallet;
@@ -86,33 +94,48 @@ export function BirdCheckout({ frame, account, onBusyChange }: Props) {
             session?.clear();
             session = undefined;
             lifetime?.abort();
-            old?.dispose();
+            if (!birdVisit) old?.dispose();
         }
+        const current = () =>
+            !birdVisit || park?.current(wallet) ? session : undefined;
         access.current = {
-            current: () => session,
+            current,
             async connect() {
                 if (disposed || !account || frame.current !== source)
                     throw Error("account");
-                if (session) return session;
+                if (current()) return session;
                 reset();
                 const task = (lifetime = new AbortController());
-                const [{ connectEmbedded }, { openTempo }] = await Promise.all([
-                    import(
-                        "@features/games/commerce/moments/sepolia/EmbeddedTempo"
-                    ),
-                    import("@features/games/commerce/mainnet/sdk"),
-                ]);
-                if (disposed || task.signal.aborted) throw Error("inactive");
-                const api = openTempo();
-                const verified = await connectEmbedded(
-                    account,
-                    task.signal,
-                    () => {
-                        if (task === lifetime && !task.signal.aborted) reset();
-                    }
-                );
+                async function standalone() {
+                    const [{ connectEmbedded }, { openTempo }] =
+                        await Promise.all([
+                            import(
+                                "@features/games/commerce/moments/sepolia/EmbeddedTempo"
+                            ),
+                            import("@features/games/commerce/mainnet/sdk"),
+                        ]);
+                    if (disposed || task.signal.aborted)
+                        throw Error("inactive");
+                    const api = openTempo();
+                    const wallet = await connectEmbedded(
+                        account,
+                        task.signal,
+                        () => {
+                            if (task === lifetime && !task.signal.aborted)
+                                reset();
+                        }
+                    );
+                    return {
+                        wallet,
+                        balance: () => api.balance(wallet.address),
+                    };
+                }
+                if (birdVisit && !park) throw Error("inactive");
+                const { wallet: verified, balance } = park
+                    ? await park.connect(task.signal)
+                    : await standalone();
                 if (disposed || task.signal.aborted) {
-                    verified.dispose();
+                    if (!birdVisit) verified.dispose();
                     throw Error("inactive");
                 }
                 wallet = verified;
@@ -121,35 +144,42 @@ export function BirdCheckout({ frame, account, onBusyChange }: Props) {
                     wallet === verified &&
                     !task.signal.aborted &&
                     frame.current === source &&
-                    source.isConnected;
-                session = birdSession(
-                    verified,
-                    () => api.balance(verified.address),
-                    live,
-                    account
-                );
+                    source.isConnected &&
+                    (!birdVisit || !!park?.current(verified));
+                session = birdSession(verified, balance, live, account);
                 return session;
             },
             addFunds(signal) {
-                if (!wallet?.addFunds) throw Error("funds");
+                if (!current() || !wallet?.addFunds) throw Error("funds");
                 return wallet.addFunds(signal);
             },
         };
-        const stop = watchBirds(source, true, (s, finish) => {
-            const was = source.inert;
-            source.inert = true;
-            onBusyChange(true);
-            document.exitPointerLock?.();
-            setRequest({ s, finish });
-            return () => {
-                if (!session) reset();
-                setRequest(undefined);
-                onBusyChange(false);
-                source.inert = was;
-                if (!disposed && !document.hidden)
-                    source.focus({ preventScroll: true });
-            };
-        });
+        const stop = watchBirds(
+            source,
+            true,
+            (s, finish) => {
+                if (birdVisit) {
+                    park = birdVisit.current?.openBirdReview();
+                    if (!park) throw Error("busy");
+                }
+                const was = source.inert;
+                source.inert = true;
+                onBusyChange(true);
+                document.exitPointerLock?.();
+                setRequest({ s, finish });
+                return () => {
+                    if (!session) reset();
+                    park?.release();
+                    park = undefined;
+                    setRequest(undefined);
+                    onBusyChange(false);
+                    source.inert = was;
+                    if (!disposed && !document.hidden)
+                        source.focus({ preventScroll: true });
+                };
+            },
+            !!birdVisit
+        );
         window.addEventListener("pagehide", reset);
         return () => {
             disposed = true;
@@ -158,7 +188,7 @@ export function BirdCheckout({ frame, account, onBusyChange }: Props) {
             reset();
             access.current = undefined;
         };
-    }, [frame, account, onBusyChange]);
+    }, [frame, account, onBusyChange, birdVisit]);
     if (!request || !access.current) return null;
     return createPortal(
         <ObservationPanel

@@ -306,10 +306,12 @@ test("an empty Ethereum wallet can use the full prepaid amount including the gas
     expect(wallet.observe).toHaveBeenCalledTimes(1);
 });
 
-test("a funded wallet signs directly and cannot reuse a stale, copied, or in-flight review", async () => {
-    const { session, review, wallet } = fixture(fee + gas);
+test("a funded ETH wallet with no OUSD signs directly and cannot reuse a stale, copied, or in-flight review", async () => {
+    const { session, review, wallet, balance } = fixture(fee + gas);
+    balance.mockResolvedValue(0n);
     const stale = await review();
     const current = await review();
+    expect(current.funding).toBeUndefined();
     await expect(session.sign(stale, signal)).rejects.toThrow("inactive");
     await expect(
         session.sign(Object.freeze({ ...current }), signal)
@@ -352,7 +354,16 @@ test("an older review cannot replace a newer choice after a slow quote", async (
     expect(lastObservation(owner).sighting).toEqual(another);
 });
 
-test.each(["moved", "price", "expired", "disconnected", "cleared", "blurred"])(
+test.each([
+    "moved",
+    "price",
+    "rewound",
+    "rename",
+    "expired",
+    "disconnected",
+    "cleared",
+    "blurred",
+])(
     "stops the top-up when the sighting or visit changes (%s)",
     async (reason) => {
         const { session, review, active, wallet } = fixture();
@@ -364,6 +375,9 @@ test.each(["moved", "price", "expired", "disconnected", "cleared", "blurred"])(
             if (reason === "blurred")
                 jest.spyOn(document, "hasFocus").mockReturnValue(false);
             if (reason === "moved") return [another];
+            if (reason === "rewound")
+                return [{ ...sighting, block: sighting.block - 1 }];
+            if (reason === "rename") return [{ ...sighting, name: "Changed" }];
             if (reason === "price") return [{ ...sighting, fee: fee + 1n }];
             return [sighting];
         });

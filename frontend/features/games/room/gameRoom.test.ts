@@ -40,6 +40,39 @@ it("sends the game's pose as the native move message", () => {
     expect(room.send).toHaveBeenCalledWith("move", [1, 2, 3, 0.5, 9, true]);
 });
 
+it("shares the same anonymous landing sites across local views and beyond the avatar cap", () => {
+    const pose = (positionX: number, animation = 0, positionY = 0) => ({
+        positionX,
+        positionY,
+        positionZ: 7.19,
+        animation,
+    });
+    const members = {
+        me: pose(4.1),
+        guest: pose(4.2),
+        riding: pose(2, 23, 8),
+        running: pose(0, 2),
+        empty: pose(0, -1),
+        meadow: pose(800),
+        seated: pose(-32.82, 23),
+        ...Object.fromEntries(
+            Array.from({ length: 42 }, (_, i) => ["id" + i, pose(i + 10)])
+        ),
+    };
+    const a = connected(members),
+        b = connected(Object.fromEntries(Object.entries(members).reverse()));
+    b.room.sessionId = "seated";
+    a.game.setPose({ x: 18, y: 0, z: -22, h: 0, a: 0 });
+    const cells = a.game.landingCells();
+    expect(cells).toEqual(b.game.landingCells());
+    expect(cells).toHaveLength(44);
+    expect(cells.slice(0, 2)).toEqual([
+        [-33, 7],
+        [4, 7],
+    ]);
+    expect(cells[43]).toEqual([51, 7]);
+});
+
 it("tells the room when the visitor changes avatar", () => {
     const { game, room } = connected({});
     game.setAvatar("https://example.com/new.vrm");

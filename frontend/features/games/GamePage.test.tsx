@@ -22,6 +22,12 @@ import { nodeEnv } from "@env";
 import { UserContext } from "@components/context/UserContext";
 import GameLiveService from "@api/gameLive/_api";
 import GamePage from "./GamePage";
+import origins from "./commerce/mainnet/origins.json";
+import {
+    LUNA_BIRDS_RELEASE,
+    LUNA_BIRDS_ROOM,
+    LUNA_BIRDS_SAVES,
+} from "./lunaBirdsRelease";
 import * as checkoutChannel from "./commerce/mainnet/checkoutChannel";
 import postcard from "./commerce/moments/preview.json";
 import { GAMES } from "./catalog";
@@ -155,6 +161,24 @@ jest.mock("./commerce/mainnet/terms", () => ({
     ...jest.requireActual("./commerce/mainnet/terms"),
     ORIGIN: globalThis.location.origin,
 }));
+jest.mock("./birdwatch/birds", () => ({
+    ...jest.requireActual("./birdwatch/birds"),
+    readBirdSnapshot: async () => ({
+        block: 43,
+        time: 1900000000,
+        rows: [
+            {
+                sanctuary: 10,
+                bird: 100,
+                name: "Wing",
+                place: "Oak",
+                fee: 1_000_000_000_000_000n,
+                block: 43,
+            },
+        ],
+    }),
+}));
+jest.mock("./commerce/CommerceSignIn", () => () => <button>Sign in</button>);
 jest.mock("./live/gameLive", () => ({
     ...jest.requireActual("./live/gameLive"),
     liveEditingAllowed: () => true,
@@ -1641,6 +1665,86 @@ test("park People actions require a supporting park and resolve the host again o
     await fromGame({ type, available: false });
     expect(mockDock.users.goTo).toBeUndefined();
 });
+
+test.each([
+    "pinned",
+    "other origin",
+    "retained",
+    "different room",
+    "unregistered",
+    "no embedded wallet",
+    "another release",
+    "no commerce",
+])(
+    "park guests see the live flock and lemonade only on the reviewed branch (%s)",
+    async (scenario) => {
+        const old = {
+            GAME_COMMERCE: nodeEnv.GAME_COMMERCE,
+            TEMPO_MAINNET: nodeEnv.TEMPO_MAINNET,
+            TEMPO_EMBEDDED: nodeEnv.TEMPO_EMBEDDED,
+        };
+        const site = origins.preview;
+        if (scenario !== "other origin") origins.preview = location.origin;
+        nodeEnv.GAME_COMMERCE = scenario !== "no commerce";
+        nodeEnv.TEMPO_MAINNET = true;
+        nodeEnv.TEMPO_EMBEDDED = scenario !== "no embedded wallet";
+        try {
+            await mount(
+                PARK,
+                {
+                    source: "branch",
+                    release:
+                        scenario === "another release"
+                            ? "abcdefabcdef1234"
+                            : LUNA_BIRDS_RELEASE,
+                    src: `/api/luna-park/dpl_1234567890/${LUNA_BIRDS_RELEASE}/index.html`,
+                    savedNamespace: LUNA_BIRDS_SAVES,
+                    branchRoom:
+                        scenario === "different room"
+                            ? "untrusted"
+                            : LUNA_BIRDS_ROOM,
+                    preview: scenario === "retained" ? 5 : undefined,
+                    hostFeatures: ["commerce", "moments"],
+                },
+                {
+                    ...GAMES.garden,
+                    id: PARK,
+                    registered: scenario !== "unregistered",
+                },
+                "published"
+            );
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            const live = scenario === "pinned";
+            expect(last("oncyber:game:commerce-ready")?.prices).toEqual(
+                live ? { lemonade: 2 } : undefined
+            );
+            await wait();
+            const birds = last("oncyber:game:bird-list");
+            if (live) {
+                expect(birds).toEqual({
+                    type: "oncyber:game:bird-list",
+                    block: 43,
+                    time: 1900000000,
+                    paid: true,
+                    pairs: [
+                        {
+                            sanctuary: 10,
+                            bird: 100,
+                            name: "Wing",
+                            place: "Oak",
+                        },
+                    ],
+                });
+            } else expect(birds).toBeUndefined();
+        } finally {
+            origins.preview = site;
+            Object.assign(nodeEnv, old);
+        }
+    }
+);
 
 test.each([
     ["dev", false, "80db03e81496da92", false],

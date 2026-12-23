@@ -7,6 +7,7 @@ import {
     checkObservation,
     observeData,
     readBirds,
+    readBirdSnapshot,
 } from "./birds";
 
 // Stand in for the long deployed bytecodes only. Exercise the real ABI codec,
@@ -122,6 +123,7 @@ function setup() {
         recorded,
         chain: "0x1",
         head: "0x66",
+        timestamp: Math.floor(Date.now() / 1000),
         observer: observations,
         code: {
             [birds]: "0x6001",
@@ -142,7 +144,11 @@ function setup() {
             case "eth_chainId":
                 return state.chain;
             case "eth_getBlockByNumber":
-                return { hash: quoted, number: "0x64" };
+                return {
+                    hash: quoted,
+                    number: "0x64",
+                    timestamp: "0x" + state.timestamp.toString(16),
+                };
             case "eth_blockNumber":
                 return state.head;
             case "eth_getTransactionByHash":
@@ -216,6 +222,11 @@ test("quotes only occupied enabled sanctuaries and binds code, names and price t
     const state = setup();
     expect(OBSERVATIONS.toLowerCase()).toBe(observations);
     expect(await readBirds(signal)).toEqual([sighting]);
+    expect(await readBirdSnapshot(signal)).toEqual({
+        block: 100,
+        time: state.timestamp,
+        rows: [sighting],
+    });
     expect(state.nameIds).toEqual([7, 1002]);
     expectPinned(state, quoted);
     expect(observeData(sighting)).toBe(input);
@@ -241,6 +252,11 @@ test("handles fallback names, the last token and an empty world", async () => {
     state.home.fill(true);
     state.locations.fill(0);
     expect(await readBirds(signal)).toEqual([]);
+    expect(await readBirdSnapshot(signal)).toEqual({
+        block: 100,
+        time: state.timestamp,
+        rows: [],
+    });
 });
 
 test.each([
@@ -256,6 +272,8 @@ test.each([
     expect(() => observeData({ ...sighting, ...change })).toThrow();
 });
 const badStates: [string, (s: State) => void][] = [
+    ["stale head", (s) => (s.timestamp -= 100)],
+    ["future head", (s) => (s.timestamp += 60)],
     ["wrong chain", (s) => (s.chain = "0xa")],
     ["different proxy", (s) => (s.code[birds] = "0x6003")],
     [

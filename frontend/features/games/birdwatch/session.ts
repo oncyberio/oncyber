@@ -261,6 +261,9 @@ export function birdSession(
                             !pairs.some(
                                 (s) =>
                                     samePair(s, bird.sighting) &&
+                                    s.block >= bird.sighting.block &&
+                                    s.name === bird.sighting.name &&
+                                    s.place === bird.sighting.place &&
                                     s.fee === bird.sighting.fee
                             ) ||
                             !legal()
