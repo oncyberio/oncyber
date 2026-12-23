@@ -79,6 +79,11 @@ If you claim `gamepad`, exercise a nonzero action and bind each scenario
 action to a standard controller input. Try `npx oncyber check --only devices`.
 Both checks run during the full check required for publishing.
 
+Run `npx oncyber controller` for a controller layout that suits the kind of
+game. It keeps buttons the game has, says which ones to ask the developer
+about, and writes to `game.json` only with `--write`. An older game gets
+controllers the same way. See `npx oncyber docs controllers`.
+
 ## WebGPU
 
 Both starters use `three/webgpu`. For a WebGL game, preview the conversion

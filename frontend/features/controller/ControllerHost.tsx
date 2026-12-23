@@ -1,0 +1,164 @@
+import { useEffect } from "react";
+import { createGlobalStyle } from "styled-components";
+import { baseTokens as base } from "@styles/tokens";
+import { onDeviceChange } from "../../../games/runtime/src/pad";
+import {
+    createPadNavigator,
+    focusables,
+} from "../../../games/runtime/src/padMenu";
+import { rumble } from "../../../games/runtime/src/rumble";
+import ControllerPanel, { usePadConnected } from "./ControllerPanel";
+import { controllerPanelOpen, setControllerPanelOpen } from "./controllerStore";
+import { padHardware } from "./padHardware";
+import {
+    focusDock,
+    focusedDock,
+    landingGrid,
+    moveOnGrid,
+    openOverlay,
+    ownsPad,
+    padWorld,
+    pressDock,
+    pressKey,
+    pressStart,
+    shown,
+} from "./pagePad";
+
+const blur = () => (document.activeElement as HTMLElement | null)?.blur?.();
+const focusedHeader = () => {
+    const header = document.activeElement?.closest<HTMLElement>("header");
+    return header && landingGrid() ? header : null;
+};
+
+/** Reads the controller for the whole page. See pagePad.ts for the rule. */
+export function startPagePad() {
+    let overlay: HTMLElement | null = null;
+    const scope = (): ParentNode | null => {
+        if (!ownsPad()) return null;
+        const top = openOverlay();
+        if (top !== overlay) {
+            overlay = top;
+            // A panel opened from the pad starts on its first control.
+            if (top && !top.contains(document.activeElement)) {
+                const items = focusables(top);
+                (
+                    items.find(
+                        (one) => !/^close\b/i.test(one.ariaLabel ?? "")
+                    ) ?? items[0]
+                )?.focus();
+            }
+        }
+        if (top) return top;
+        const dock = focusedDock() ?? focusedHeader();
+        if (dock) return dock;
+        // Pages with neither a world nor the grid: every control on them.
+        return padWorld() || landingGrid() ? null : document.body;
+    };
+    let scrolling = 0;
+    const scroll = () => {
+        scrolling = requestAnimationFrame(scroll);
+        if (!ownsPad() || padWorld()) return;
+        const pad = navigator.getGamepads?.().find(Boolean);
+        const y = pad?.axes[3] ?? 0;
+        if (Math.abs(y) < 0.2) return;
+        const inside = openOverlay();
+        const box =
+            inside &&
+            [
+                inside,
+                ...Array.from(inside.querySelectorAll<HTMLElement>("*")),
+            ].find((one) => one.scrollHeight > one.clientHeight + 8);
+        (box ?? document.scrollingElement)?.scrollBy(0, y * 18);
+    };
+    scrolling = requestAnimationFrame(scroll);
+    const navigator_ = createPadNavigator({
+        scope,
+        enabled: () => ownsPad(),
+        // In a world the stick keeps walking while the dock has focus.
+        stick: () => !padWorld() || !!openOverlay(),
+        onEdge(direction) {
+            if (openOverlay()) return;
+            if (focusedHeader() ? direction === "down" : direction === "up")
+                blur();
+        },
+        onBack() {
+            if (openOverlay()) pressKey("Escape");
+            else blur();
+        },
+        onDirection(direction) {
+            if (!ownsPad()) return;
+            const world = padWorld();
+            if (world?.game) return;
+            const moved = world ? focusDock() : moveOnGrid(direction);
+            if (moved) void rumble("tap");
+        },
+        onButton(name) {
+            if (!ownsPad()) return;
+            if (name === "button-start") return pressStart();
+            const world = padWorld();
+            if (openOverlay() || world?.game) return;
+            if (world) {
+                if (name === "button-y" && pressDock("emotes"))
+                    void rumble("select");
+                else if (name === "button-select" && pressDock("search"))
+                    void rumble("select");
+                else if (name === "button-b" && world.back?.())
+                    void rumble("back");
+                return;
+            }
+            if (!landingGrid()) return;
+            if (name === "button-a") {
+                void rumble("select");
+                pressKey("Enter");
+            } else if (name === "button-b") pressKey("Escape");
+            else if (name === "left-bumper" || name === "right-bumper") {
+                void rumble("tap");
+                pressKey(name === "left-bumper" ? "PageUp" : "PageDown");
+            } else if (name === "button-y") {
+                const search = document.getElementById("landing-search");
+                if (shown(search)) search.focus();
+            } else if (name === "button-x") {
+                void rumble("select");
+                document.getElementById("open-create")?.click();
+            }
+        },
+    });
+    return () => {
+        cancelAnimationFrame(scrolling);
+        navigator_.dispose();
+        if (controllerPanelOpen()) setControllerPanelOpen(false);
+    };
+}
+
+export default function ControllerHost() {
+    const connected = usePadConnected();
+    useEffect(() => {
+        if (!connected) return;
+        void padHardware.reopen();
+        const stop = startPagePad();
+        const root = document.documentElement;
+        const unsubscribe = onDeviceChange((device) => {
+            if (device === "gamepad") root.dataset.input = "gamepad";
+            else delete root.dataset.input;
+        });
+        return () => {
+            stop();
+            unsubscribe();
+            delete root.dataset.input;
+        };
+    }, [connected]);
+    return (
+        <>
+            <PadFocus />
+            <ControllerPanel />
+        </>
+    );
+}
+
+/* Browsers hide the ring after a mouse click; a controller always needs it. */
+const PadFocus = createGlobalStyle`
+    html[data-input="gamepad"] :is(a, button, input, select, textarea, [role], [tabindex]):focus:not(canvas):not([data-grid-scroll]) {
+        outline: ${base.focus.width}px solid ${base.color.accent} !important;
+        outline-offset: ${base.focus.offset}px !important;
+    }
+`;

@@ -4,6 +4,8 @@ import {
     stickVector,
     touchFollowTurn,
 } from "../../../frontend/features/lobby/touchPad.ts";
+import { activePad } from "./pad.ts";
+import { HAPTICS, rumble, type HapticName } from "./rumble.ts";
 import {
     gamepadMap,
     readGamepad,
@@ -132,13 +134,24 @@ export function bindDeviceControls(
                 sent[device][action] = 0;
                 continue;
             }
-            if ((sent[device][action] ?? 0) === value) continue;
+            const before = sent[device][action] ?? 0;
+            if (before === value) continue;
             sent[device][action] = value;
             try {
                 sink.action(action, value);
             } catch {
                 continue;
             }
+            // game.json's `haptic`, felt when the controller presses it.
+            const haptic = input[action]?.haptic;
+            if (
+                device === "gamepad" &&
+                value > 0 &&
+                !(before > 0) &&
+                haptic &&
+                Object.hasOwn(HAPTICS, haptic)
+            )
+                void rumble(haptic as HapticName);
             log[action] = {
                 device,
                 value,
@@ -332,6 +345,8 @@ export function bindDeviceControls(
             padsAllowed = false;
             return;
         }
+        // Notes which pad is in use, for rumble and button names.
+        activePad();
         const merged: Record<string, number> = {};
         for (const pad of list) {
             if (!pad || (pad as any).connected === false) continue;

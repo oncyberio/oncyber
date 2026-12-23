@@ -21,6 +21,8 @@ export interface DeviceBinding {
     keyboard?: string[];
     touch?: string;
     gamepad?: string | string[];
+    /** Rumble when a controller presses this action: a name from rumble.ts, such as "jump" or "hit". */
+    haptic?: string;
 }
 export type DeviceInput = Record<string, DeviceBinding>;
 
@@ -63,7 +65,7 @@ export type GamepadSource =
     | { kind: "button"; index: number }
     | { kind: "axis"; index: number; sign: -1 | 0 | 1; invert: boolean };
 
-const PAD_BUTTONS = [
+export const PAD_BUTTONS = [
     "button-a",
     "button-b",
     "button-x",
@@ -258,6 +260,43 @@ export function describeDevices(
                     code: "GAMEPAD_BINDING_UNKNOWN",
                     message: `${action}: gamepad binding "${name}" is not a standard control`,
                 });
+    // Advice, never a failed check: a game from before controllers still
+    // publishes as it is (docs/games/controllers.md).
+    if (!declared.includes("gamepad"))
+        findings.push({
+            code: "CONTROLLER_MISSING",
+            message:
+                "no controller support claimed. Run `npx oncyber controller` for a layout that fits this kind of game, confirm the buttons with the game's developer, then `npx oncyber controller --write`",
+        });
+    else {
+        const without = Object.entries(input)
+            .filter(
+                ([action, binding]) =>
+                    binding?.keyboard?.length &&
+                    !gamepadBindings(binding).some(parseGamepad) &&
+                    !/^turn(left|right)$/i.test(action)
+            )
+            .map(([action]) => action);
+        if (without.length)
+            findings.push({
+                code: "CONTROLLER_PARTIAL",
+                message: `${without.join(
+                    ", "
+                )}: on the keyboard but not on a controller. \`npx oncyber controller\` suggests buttons; ask the game's developer about any it is unsure of`,
+            });
+    }
+    const start = Object.entries(input)
+        .filter(([, binding]) =>
+            gamepadBindings(binding).includes("button-start")
+        )
+        .map(([action]) => action);
+    if (start.length)
+        findings.push({
+            code: "CONTROLLER_START",
+            message: `${start.join(
+                ", "
+            )}: Start opens Oncyber's menu in other games; use another button so it can here too`,
+        });
     const touchable = new Set([
         ...layout.stick.map((s) => s.action),
         ...layout.buttons.map((b) => b.action),

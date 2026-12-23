@@ -1,3 +1,4 @@
+import { ControllerMoreRow } from "@features/controller/ControllerPanel";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import styled from "styled-components";
@@ -374,6 +375,7 @@ export function useGameDockPanels({
                     </div>
                     <div className="more-panel-body" onKeyDown={moveMenuFocus}>
                         <div className="more-actions">
+                            <ControllerMoreRow />
                             {hasSettings && (
                                 <DockMoreAction
                                     icon="settings"

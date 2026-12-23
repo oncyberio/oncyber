@@ -1,0 +1,165 @@
+import type { Direction } from "../../../games/runtime/src/padMenu";
+import { rumble } from "../../../games/runtime/src/rumble";
+import { controllerPanelOpen, setControllerPanelOpen } from "./controllerStore";
+
+/**
+ * What a controller does on an Oncyber page. One rule everywhere:
+ * - A panel is open: the d-pad or left stick moves in it, A presses, B closes.
+ * - In a 3D world: the sticks walk and look; the d-pad steps onto the dock.
+ * - On the landing: the d-pad or stick moves between worlds, A opens one.
+ * - Start opens the menu, everywhere.
+ */
+
+const OVERLAYS =
+    'dialog[open],[aria-modal="true"],[role="dialog"],[role="menu"],[role="listbox"],[data-controller-panel],#lobby-more,#native-more-options,#game-more-options,[data-native-utility-panel]';
+const DOCKS = ".lobby-dock,.experience-dock";
+
+export function shown(
+    element: Element | null | undefined
+): element is HTMLElement {
+    if (!element || element.closest('[inert],[aria-hidden="true"]'))
+        return false;
+    const rect = element.getBoundingClientRect();
+    return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        getComputedStyle(element).visibility !== "hidden"
+    );
+}
+
+/** The panel on top: the one holding focus, else the last one on the page. */
+export function openOverlay(doc: Document = document): HTMLElement | null {
+    const open = Array.from(doc.querySelectorAll(OVERLAYS)).filter(shown);
+    const modal = open.filter((one) =>
+        one.matches('dialog[open],[aria-modal="true"]')
+    );
+    const from = modal.length ? modal : open;
+    const focused = from.filter((one) => one.contains(doc.activeElement));
+    return focused[focused.length - 1] ?? from[from.length - 1] ?? null;
+}
+
+export function focusedDock(doc: Document = document): HTMLElement | null {
+    const dock = doc.activeElement?.closest<HTMLElement>(DOCKS);
+    return dock && shown(dock) ? dock : null;
+}
+
+/**
+ * Whether this document is the one in the visitor's hands. The lobby stays
+ * loaded under the world it opened, and that world loads under the lobby:
+ * only the one on top listens.
+ */
+export function ownsPad(win: Window = window): boolean {
+    if (win.document.visibilityState === "hidden") return false;
+    try {
+        if (win.frameElement?.closest('[aria-hidden="true"]')) return false;
+    } catch {
+        return false; // another site's frame: its page has the pad
+    }
+    return !win.document.querySelector("[data-pad-frame='on']");
+}
+
+interface World {
+    /** B with nothing open. True when it did something. */
+    back?: () => boolean;
+    /** A game reads the pad itself: the page keeps only Start. */
+    game?: boolean;
+}
+const worlds: World[] = [];
+/** A 3D world on this page takes the sticks and buttons. */
+export function claimPad(world: World = {}) {
+    worlds.push(world);
+    return () => {
+        const index = worlds.indexOf(world);
+        if (index >= 0) worlds.splice(index, 1);
+    };
+}
+export const padWorld = (): World | undefined => worlds[worlds.length - 1];
+
+/** True when the sticks and buttons move the visitor, not a menu. */
+export function padWalks(): boolean {
+    if (typeof document === "undefined") return false;
+    return ownsPad() && !openOverlay();
+}
+/** True when A jumps: nothing on the page is waiting to be pressed. */
+export function padJumps(): boolean {
+    return padWalks() && !focusedDock();
+}
+
+function clickFirst(selectors: string[], doc: Document) {
+    for (const selector of selectors)
+        for (const element of Array.from(doc.querySelectorAll(selector)))
+            if (shown(element) && !(element as HTMLButtonElement).disabled) {
+                (element as HTMLElement).focus();
+                (element as HTMLElement).click();
+                return true;
+            }
+    return false;
+}
+
+let startedAt = -Infinity;
+/** Start, from the page's own reading or handed over by a game's frame. */
+export function pressStart(doc: Document = document, now = performance.now()) {
+    // The page and the game's frame may both have seen the same press.
+    if (now - startedAt < 300) return;
+    startedAt = now;
+    void rumble("select");
+    if (controllerPanelOpen()) return setControllerPanelOpen(false);
+    if (clickFirst(['[data-dock-action="more"]'], doc)) return;
+    setControllerPanelOpen(true);
+}
+export const pressDock = (id: string, doc: Document = document) =>
+    clickFirst([`[data-dock-action="${id}"]`], doc);
+
+/** Onto the dock, from the world. */
+export function focusDock(doc: Document = document) {
+    for (const dock of Array.from(doc.querySelectorAll(DOCKS))) {
+        if (!shown(dock)) continue;
+        const button = Array.from(
+            dock.querySelectorAll<HTMLButtonElement>("button:not([disabled])")
+        ).find(shown);
+        if (button) {
+            button.focus();
+            return true;
+        }
+    }
+    return false;
+}
+
+const KEYS: Record<Direction, string> = {
+    up: "ArrowUp",
+    down: "ArrowDown",
+    left: "ArrowLeft",
+    right: "ArrowRight",
+};
+/** A key press the page already answers, so a pad does the same. */
+export function pressKey(key: string, doc: Document = document) {
+    const target = doc.activeElement ?? doc.body;
+    for (const type of ["keydown", "keyup"])
+        target.dispatchEvent(
+            new KeyboardEvent(type, {
+                key,
+                code: key,
+                bubbles: true,
+                cancelable: true,
+            })
+        );
+}
+const selectedCard = (doc: Document) =>
+    doc
+        .querySelector("[data-card-id][aria-current]")
+        ?.getAttribute("data-card-id");
+/** The landing's grid, moved as the arrow keys move it. */
+export const landingGrid = (doc: Document = document) =>
+    Array.from(doc.querySelectorAll("[data-card-id]")).some(shown);
+export function moveOnGrid(direction: Direction, doc: Document = document) {
+    const before = selectedCard(doc);
+    pressKey(KEYS[direction], doc);
+    if (selectedCard(doc) !== before) return true;
+    // Up from the top row is the header.
+    if (direction !== "up") return false;
+    const first = Array.from(
+        doc.querySelectorAll<HTMLElement>("header button, header a")
+    ).find(shown);
+    first?.focus();
+    return !!first;
+}

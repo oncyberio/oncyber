@@ -232,14 +232,18 @@ export async function passedCheckStands(project) {
 
 /**
  * What the last check advised and did not block on: the scene profile's
- * numbers over budget (docs/games/scene-profile.md), menus off the UI kit.
+ * numbers over budget (docs/games/scene-profile.md), menus off the UI kit,
+ * a controller layout the game doesn't have yet (docs/games/controllers.md).
  */
 export function readAdvice({ reports }) {
     try {
         const report = JSON.parse(
             readFileSync(join(reports, "check.json"), "utf8")
         );
-        return (report.warnings ?? []).filter(
+        const controller = (report.devices?.notes ?? []).filter((one) =>
+            String(one?.code).startsWith("CONTROLLER_")
+        );
+        return [...(report.warnings ?? []), ...controller].filter(
             (one) => one && typeof one.code === "string"
         );
     } catch {

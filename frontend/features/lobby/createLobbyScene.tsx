@@ -1,3 +1,9 @@
+import { createWorldPad } from "@features/controller/worldPad";
+import {
+    createCuePlayer,
+    DEPARTURE_CUES,
+} from "@features/controller/travelHaptics";
+import { rumble } from "../../../games/runtime/src/rumble";
 import {
     TRAVEL_DEPARTURE_MS,
     TRAVEL_DISSOLVE_AT_MS,
@@ -253,6 +259,9 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 const displayPosition = position.clone();
                 const keys = new Set<string>();
                 const touchMovement = new THREE.Vector2();
+                const worldPad = createWorldPad();
+                let cuesFor: number | undefined;
+                let departureCues: ((elapsedMs: number) => void) | undefined;
                 const projected = new THREE.Vector3();
                 const reducedMotion = window.matchMedia(
                     "(prefers-reduced-motion: reduce)"
@@ -2225,6 +2234,18 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         clearInput();
                         verticalSpeed = 0;
                     }
+                    if (
+                        travel &&
+                        !travel.viaPortal &&
+                        !travel.reducedMotion &&
+                        travel.phase !== "return"
+                    ) {
+                        if (cuesFor !== travel.startedAt) {
+                            cuesFor = travel.startedAt;
+                            departureCues = createCuePlayer(DEPARTURE_CUES);
+                        }
+                        departureCues?.(time - travel.startedAt);
+                    }
                     if (travel?.phase !== travelPhase) {
                         travelPhase = travel?.phase;
                         travelPhaseStartedAt = time;
@@ -2377,8 +2398,16 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                           (Number(previewing) - previewMix) *
                               (1 - Math.exp(-10 * delta));
                     const keyboard = readLobbyKeyboard(keys, delta);
-                    const strafe = keyboard.strafe + touchMovement.x;
-                    const forward = keyboard.forward + touchMovement.y;
+                    const pad = worldPad.read(delta);
+                    const strafe =
+                        keyboard.strafe + touchMovement.x + pad.strafe;
+                    const forward =
+                        keyboard.forward + touchMovement.y + pad.forward;
+                    const running =
+                        keys.has("ShiftLeft") ||
+                        keys.has("ShiftRight") ||
+                        pad.run;
+                    if (previewing) previewYaw += pad.turn;
                     if (!previewing && !travel && !group && !arrivalLocked) {
                         // A finger dragging the world steers the camera itself.
                         const turn =
@@ -2392,6 +2421,18 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                   ));
                         targetYaw += turn;
                         yaw += turn;
+                        targetYaw += pad.turn;
+                        targetPitch = THREE.MathUtils.clamp(
+                            targetPitch + pad.pitch,
+                            -0.65,
+                            0.05
+                        );
+                        if (pad.jump) {
+                            jumpInput.queue();
+                            dismissLocalFlash();
+                            emoteIndex = -1;
+                            void rumble("jump");
+                        }
                     }
                     const jump = jumpInput.read(delta);
                     const ease = 1 - Math.exp(-12 * delta);
@@ -2420,11 +2461,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                 ? 0
                                 : forward,
                         yaw,
-                        running:
-                            !travel &&
-                            !arrivalLocked &&
-                            !group &&
-                            (keys.has("ShiftLeft") || keys.has("ShiftRight")),
+                        running: !travel && !arrivalLocked && !group && running,
                         jump:
                             !travel &&
                             !arrivalLocked &&
@@ -2463,7 +2500,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             planarVelocity,
                             strafe,
                             forward,
-                            keys.has("ShiftLeft") || keys.has("ShiftRight"),
+                            running,
                             delta
                         );
                         velocity.set(planarVelocity.vx, planarVelocity.vz);
@@ -2632,7 +2669,10 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     self.motion.stopDistance = movingInput
                         ? undefined
                         : self.motion.speed / 28;
+                    const wasAirborne = !self.motion.grounded;
                     self.motion.grounded = position.y <= 0;
+                    if (wasAirborne && self.motion.grounded && !travelVisual)
+                        void rumble("land");
                     self.motion.height = position.y;
                     self.motion.verticalVelocity = verticalSpeed;
                     self.motion.jumpCount = jumpCount;

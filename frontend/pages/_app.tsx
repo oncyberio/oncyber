@@ -44,6 +44,7 @@ import { nodeEnv } from "@env";
 import dynamic from "next/dynamic";
 
 import Iframe from "@components/layouts/iframe";
+import ControllerHost from "@features/controller/ControllerHost";
 import { isSupportedRuntime } from "@utils/runtimeKind";
 import { FramedWorldContext } from "@features/worlds/worldDocument";
 import { watchChunkErrors, withChunkReload } from "@utils/browser/chunkReload";
@@ -223,6 +224,7 @@ const MyApp = ({ Component, pageProps }: AppProps) => {
                                             page's sign-in prompt opens
                                             this copy. */}
                                         <SignInSheetHost>
+                                            <ControllerHost />
                                             <Iframe />
                                             <EmailAuthHandler />
                                             {/* <ProgressBar /> */}

@@ -81,6 +81,12 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    the views and run `npx oncyber check --only renderer`. Publishing requires
    a full check with WebGPU drawing to the visible canvas. A fallback on
    older devices is fine. If the check loses the GPU, try `PW_CHANNEL=chrome`.
+   **Controller.** Every game plays on a controller as well as a keyboard.
+   Run `npx oncyber controller`: it suggests the buttons players expect in
+   this kind of game. Show the developer the layout, ask which button they
+   want for each action marked `ASK`, then run it with `--write`. Do the
+   same before republishing an older game that has no controller. See
+   `docs/games/controllers.md` and `docs/games/controls-sheet.md`.
 2. **Check.** `npx oncyber check` takes 1 to 3 minutes (more with no
    GPU: set `GAMES_CHECK_TIMEOUT_S=600`), so give it a long timeout or
    run it in the background and read `.oncyber/check.json`. Each finding
@@ -281,6 +287,8 @@ before the page.
 | Arriving and leaving    | Land standing in the world from the lobby's last view; leave through one matched exit         | `@oncyber/game-runtime/departure` | `docs/games/departure.md`                         |
 | Avatars and animations  | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                   | `@oncyber/avatar-kit`             | `docs/games/avatar-kit.md`                        |
 | First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls               | `@oncyber/game-runtime/page`      | `docs/games/keys-focus.md`                        |
+| Controllers and rumble  | Rumble presets, patterns, menus by d-pad, button names for the controller in hand             | `@oncyber/game-runtime/rumble`, `@oncyber/game-runtime/pad` | `docs/games/controllers.md` |
+| Trigger feel and light  | PlayStation 5 triggers that push back, and the light bar, when the visitor allows it          | `@oncyber/game-runtime/pad-effects` | `docs/games/controllers.md`                     |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
 | Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
 | Matchmaking             | Gather whoever is in the room for the game or one part of it, count down, start together      | `@oncyber/game-runtime/matchmaking` | `docs/games/matchmaking.md`                     |

@@ -30,6 +30,13 @@ The CLI and the site both test the original reports in
 `games/cli/test/fixtures/portable-v1.json`. Keep those examples unchanged
 and add cases alongside them when extending the contract.
 
+### Bringing an older game up to date
+
+An older game gains new SDK features only when it asks for them. For
+controllers: `npm install --save-dev oncyber@latest`, `npx oncyber
+controller`, agree the buttons with the developer, `npx oncyber controller
+--write`, then publish as usual ([controllers.md](controllers.md)).
+
 ## Optional version history
 
 On hosts running the versioning API, follow [Game versions](versions.md) to

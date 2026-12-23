@@ -1,0 +1,68 @@
+/** @jest-environment jsdom */
+import { controllerPanelOpen, setControllerPanelOpen } from "./controllerStore";
+import {
+    claimPad,
+    focusedDock,
+    focusDock,
+    openOverlay,
+    ownsPad,
+    padJumps,
+    padWalks,
+    padWorld,
+    pressStart,
+} from "./pagePad";
+
+beforeEach(() => {
+    // jsdom lays nothing out: every element is a visible 10 px box.
+    jest.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+        width: 10,
+        height: 10,
+    } as DOMRect);
+});
+afterEach(() => {
+    jest.restoreAllMocks();
+    document.body.innerHTML = "";
+    setControllerPanelOpen(false);
+});
+
+test("walking stops under a panel, and A stops jumping on the dock", () => {
+    document.body.innerHTML = `<div class="lobby-dock"><button data-dock-action="more">More</button></div>`;
+    expect(padWalks()).toBe(true);
+    expect(padJumps()).toBe(true);
+    focusDock();
+    expect(focusedDock()).not.toBeNull();
+    expect(padWalks()).toBe(true);
+    expect(padJumps()).toBe(false);
+    document.body.insertAdjacentHTML("beforeend", `<div role="dialog"></div>`);
+    expect(openOverlay()?.getAttribute("role")).toBe("dialog");
+    expect(padWalks()).toBe(false);
+});
+
+test("a page under the world it opened leaves the controller to it", () => {
+    document.body.innerHTML = `<iframe data-pad-frame="on"></iframe>`;
+    expect(ownsPad()).toBe(false);
+});
+
+test("Start opens More once, or the Controller panel where there is none", () => {
+    const click = jest.fn();
+    document.body.innerHTML = `<button data-dock-action="more"></button>`;
+    document.querySelector("button")!.addEventListener("click", click);
+    pressStart(document, 1000);
+    pressStart(document, 1100); // the game's frame saw the same press
+    expect(click).toHaveBeenCalledTimes(1);
+    document.body.innerHTML = "";
+    pressStart(document, 2000);
+    expect(controllerPanelOpen()).toBe(true);
+    pressStart(document, 3000);
+    expect(controllerPanelOpen()).toBe(false);
+});
+
+test("the last world to claim the controller has it until it leaves", () => {
+    const lobby = claimPad();
+    const game = claimPad({ game: true });
+    expect(padWorld()?.game).toBe(true);
+    game();
+    expect(padWorld()?.game).toBeUndefined();
+    lobby();
+    expect(padWorld()).toBeUndefined();
+});

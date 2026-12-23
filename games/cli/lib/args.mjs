@@ -46,6 +46,17 @@ export const COMMANDS = {
         },
         more: "contract",
     },
+    controller: {
+        usage: "controller [--kind <kind>] [--write]",
+        about: "Suggests a controller layout for the actions in game.json that have none, from what players expect in this kind of game, and names the ones to ask the game's developer about. A game published before controllers gets them this way. Changes nothing without --write.",
+        max: 0,
+        flags: { kind: true, write: false },
+        help: {
+            kind: "the kind of game: explore, platformer, shooter, action, racing, flight, football, court, fighting, puzzle, strategy or rhythm (guessed from game.json without it)",
+            write: "put the suggested buttons and rumble in game.json; bindings the game has are kept",
+        },
+        more: "controls-sheet",
+    },
     check: {
         usage: "check [--only <stages>] [--no-build] [--video] [--headed] | check --portability",
         about: "Builds, then runs the checks a published game is held to, in a real browser: about 90 s. It names each stage as it ends; findings come last, with the page that holds each rule. Exits 0 when the game passes. The report is .oncyber/check.json, the screenshots are in .check/.",
@@ -481,6 +492,7 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber dev                        in a game folder: the game alone, on a local port
   oncyber build                      build the game to ./dist
   oncyber webgpu [--dry-run]         convert supported WebGL code before publishing
+  oncyber controller [--write]       a controller layout that fits the game
   oncyber check [--video]            build, then the checks a published game is
                                      held to (--no-build checks ./dist as it is).
                                      It names each stage as it ends, about 90 s

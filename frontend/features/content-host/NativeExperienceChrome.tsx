@@ -1,3 +1,5 @@
+import { ControllerMoreRow } from "@features/controller/ControllerPanel";
+import { claimPad } from "@features/controller/pagePad";
 import { passwordRefusalMessage } from "@components/_3DExhibit-v2/utils/gating";
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
@@ -161,6 +163,7 @@ export default function NativeExperienceChrome({
     const setAvatarsOpen = setDockPanel("avatars");
     const setPeopleOpen = setDockPanel("people");
     // Stays mounted after the first open so the query and results survive.
+    useEffect(() => claimPad(), []);
     const [searchMounted, setSearchMounted] = useState(false);
     const searchButton = useRef<HTMLButtonElement>(null);
     const searchPanel = useRef<HTMLDivElement>(null);
@@ -791,6 +794,7 @@ export default function NativeExperienceChrome({
                                 </div>
                             )}
                             <div className="more-actions">
+                                <ControllerMoreRow />
                                 <MoreAction
                                     icon="user"
                                     label="Avatar settings"

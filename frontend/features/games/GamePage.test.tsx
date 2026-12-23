@@ -18,6 +18,7 @@ import {
     waitForLobbyDestinationEntry,
 } from "@utils/lobbyDestinationBridge";
 import { readLobbyGroupCohort } from "@utils/lobbyGroupContext";
+import { setControllerVibration } from "@features/controller/controllerStore";
 import GamePage from "./GamePage";
 import { GAMES } from "./catalog";
 import { PARK } from "./townsfolk/parkCast";
@@ -762,6 +763,22 @@ test("loading is read in the form the game speaks and a page menu's pause goes o
         reason: "menu",
     });
     expect(types().some((type) => type.startsWith("ace:"))).toBe(false);
+});
+
+test("a visitor's vibration switch reaches the game, in the form it speaks", async () => {
+    await mount();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    expect(types()).not.toContain("oncyber:game:haptics");
+    act(() => setControllerVibration(false));
+    expect(last("oncyber:game:haptics")).toEqual({
+        type: "oncyber:game:haptics",
+        enabled: false,
+    });
+    act(() => setControllerVibration(true));
+    expect(last("oncyber:game:haptics").enabled).toBe(true);
 });
 
 test("the game uses the shared content sandbox and keeps gamepad input", async () => {

@@ -1,3 +1,5 @@
+import { ControllerMoreRow } from "@features/controller/ControllerPanel";
+import { claimPad } from "@features/controller/pagePad";
 import { useProfilePhoto } from "./profilePhoto";
 import { rememberTravelAvatar } from "@utils/travelAvatar";
 import useOwnedLobbyAvatars, { ownedFirst } from "./useOwnedLobbyAvatars";
@@ -1166,6 +1168,15 @@ export default function Lobby({
         onExit,
     ]);
 
+    // A controller: B calls a trip off, and never leaves the lobby itself.
+    const cancelTrip = useRef<() => boolean>(() => false);
+    cancelTrip.current = () => {
+        if (!travelling) return false;
+        cancelJourney();
+        return true;
+    };
+    useEffect(() => claimPad({ back: () => cancelTrip.current() }), []);
+
     const stage = social.stage;
     const onStage = !!stage?.speakers.some(
         (speaker) => speaker.sessionId === social.sessionId
@@ -1420,6 +1431,7 @@ export default function Lobby({
                             </div>
                             <div className="more-panel-body">
                                 <div className="more-actions">
+                                    <ControllerMoreRow />
                                     <DockMoreAction
                                         icon={<LobbyDockIcon name="flash" />}
                                         label="Flash"
@@ -1543,6 +1555,7 @@ export default function Lobby({
                                 <button
                                     className="dock-button"
                                     ref={emoteButton}
+                                    data-dock-action="emotes"
                                     aria-label="Emotes"
                                     aria-expanded={emotesOpen}
                                     aria-controls="lobby-emotes"
@@ -1615,6 +1628,7 @@ export default function Lobby({
                                     ref={exploreButton}
                                     className="dock-button"
                                     aria-label="Search worlds"
+                                    data-dock-action="search"
                                     aria-pressed={exploreOpen}
                                     aria-expanded={exploreOpen}
                                     aria-controls="lobby-explore"
@@ -1631,6 +1645,7 @@ export default function Lobby({
                                     <span>More</span>
                                     <button
                                         ref={moreButton}
+                                        data-dock-action="more"
                                         className="dock-button"
                                         aria-label={
                                             moreOpen ? "Close More" : "More"
@@ -2006,6 +2021,7 @@ export default function Lobby({
                         journey.travel?.reducedMotion ? "true" : undefined
                     }
                     aria-hidden={!entered}
+                    data-pad-frame={entered ? "on" : undefined}
                     tabIndex={entered ? 0 : -1}
                     allow={
                         entered

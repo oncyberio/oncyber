@@ -231,3 +231,10 @@ test("what counts as typing", () => {
     expect(isTypingTarget(null)).toBe(false);
     expect(focusGameChat(document)).toBe(false);
 });
+
+test("Start on a controller, handed over by the game, asks for the menu", () => {
+    const { host, intents } = setup();
+    host.receive("pad", { button: "button-start" });
+    host.receive("pad", { button: "button-a" });
+    expect(intents).toEqual(["menu"]);
+});

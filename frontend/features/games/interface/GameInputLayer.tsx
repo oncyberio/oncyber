@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import {
+    useEffect,
+    useMemo,
+    useRef,
+    useSyncExternalStore,
+    type RefObject,
+} from "react";
 import {
     createGameInputHost,
     focusGameChat,
@@ -7,6 +13,14 @@ import {
 import { readGameMessage } from "../contract/gameContract";
 import { soundStore } from "../contract/gameAudio";
 import { toggleSound } from "@features/sound/soundKey";
+import { hapticsEnabled } from "../../../../games/runtime/src/rumble";
+import { readPadEffects } from "../../../../games/runtime/src/padEffects";
+import { pressStart } from "@features/controller/pagePad";
+import {
+    controllerPanelOpen,
+    subscribeControllerSettings,
+} from "@features/controller/controllerStore";
+import { padHardware } from "@features/controller/padHardware";
 import { gamePauseHeld } from "../contract/gamePause";
 
 /** The dock owns navigation and audio. Escape stays with the browser. */
@@ -31,6 +45,8 @@ export default function GameInputLayer({
     onChat?: () => void;
 }) {
     const intent = useRef<(intent: GameKeyIntent) => void>(() => {});
+    const sendRef = useRef(send);
+    sendRef.current = send;
     const allowTab = useRef(false);
     allowTab.current = !!tabToChat && !choosingAvatar && !panelOpen;
     const host = useMemo(
@@ -61,9 +77,22 @@ export default function GameInputLayer({
         return () => host.release("menu");
     }, [host, panelOpen]);
 
+    const padPanel = useSyncExternalStore(
+        subscribeControllerSettings,
+        controllerPanelOpen,
+        () => false
+    );
+    useEffect(() => {
+        if (!padPanel) return;
+        host.hold("controller");
+        return () => host.release("controller");
+    }, [host, padPanel]);
+
     intent.current = (next) => {
         if (next === "mute") {
             toggleSound();
+        } else if (next === "menu") {
+            pressStart();
         } else if (
             !choosingAvatar &&
             !panelOpen &&
@@ -83,13 +112,32 @@ export default function GameInputLayer({
         };
         mirror(false);
         const unsubscribe = soundStore().subscribe(() => mirror(true));
+        // A game starts with vibration on: it hears only a change from that.
+        let ready = false,
+            told = true;
+        const tellHaptics = () => {
+            const enabled = hapticsEnabled();
+            if (!ready || enabled === told) return;
+            told = enabled;
+            // The page's sender puts it in the form the game speaks.
+            sendRef.current({ type: `${game}:haptics`, enabled });
+        };
+        const stopHaptics = subscribeControllerSettings(tellHaptics);
         const receive = (event: MessageEvent) => {
             if (!fromGame(event)) return;
             const data = event.data;
             const kind = readGameMessage(data?.type, game)?.kind;
             if (host.receive(kind, data)) return;
+            if (kind === "pad-effects") {
+                void padHardware.play(readPadEffects(data));
+                return;
+            }
             // The game just loaded: tell it where things stand.
-            if (kind === "ready") host.sync();
+            if (kind === "ready") {
+                ready = told = true;
+                tellHaptics();
+                host.sync();
+            }
         };
         window.addEventListener("message", receive);
         const stops = [host.watch(document)];
@@ -103,6 +151,9 @@ export default function GameInputLayer({
         return () => {
             window.removeEventListener("message", receive);
             unsubscribe();
+            stopHaptics();
+            // A game's trigger feel and light never outlive the game.
+            void padHardware.reset();
             stops.forEach((stop) => stop());
         };
     }, [host]);

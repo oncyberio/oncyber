@@ -41,6 +41,11 @@ Any other `touch` string names a control your own UI page provides through
 the UI bridge; the runtime draws nothing for it and the phone check cannot
 press it.
 
+`haptic` names a rumble to play when a controller presses the action, such
+as `"haptic": "jump"`. Controller layouts, rumble and the `oncyber
+controller` command: [controllers.md](controllers.md). What players expect
+in each kind of game: [controls-sheet.md](controls-sheet.md).
+
 ## Read
 
 Game code reads actions, never devices:
