@@ -194,30 +194,45 @@ test("only the dedicated app can be selected, even with old visitor credentials"
         appSecret: "server-only",
     });
     delete process.env.PRIVY_TEMPO_APP_SECRET;
-    expect((await call()).status).toHaveBeenCalledWith(404);
+    expect((await call()).json).toHaveBeenCalledWith({ issue: "preview-app" });
     process.env.PRIVY_APP_ID = app.appId;
     expect((await call()).json).toHaveBeenCalledWith(
         expect.objectContaining(app)
     );
     process.env.PRIVY_TEMPO_APP_ID = "visitor";
     process.env.PRIVY_TEMPO_APP_SECRET = "stale";
-    expect((await call()).status).toHaveBeenCalledWith(404);
+    expect((await call()).json).toHaveBeenCalledWith({ issue: "preview-app" });
 });
-test("disabled, cross-site and incomplete credential requests are rejected before auth", async () => {
+test("reports paused spending separately from a wallet balance, only to its signed-in owner", async () => {
+    delete process.env.PRIVY_TEMPO_APP_SECRET;
+    const body = { action: "balance", account };
+    const blocked = await call({ body: { action: "available" } });
+    expect(blocked.status).toHaveBeenCalledWith(503);
+    expect(blocked.json).toHaveBeenCalledWith({ issue: "preview-app" });
+    const result = await call({ body });
+    expect(result.json).toHaveBeenCalledWith({
+        account,
+        setupRequired: true,
+        spendableUnits: "0",
+    });
+    expect(PrivyClient).not.toHaveBeenCalled();
+    (auth as jest.Mock).mockResolvedValueOnce(wallet);
+    const other = await call({ body });
+    expect(other.status).toHaveBeenCalledWith(403);
+    expect(other.json).not.toHaveBeenCalled();
+    (auth as jest.Mock).mockRejectedValueOnce(Error("sign in"));
+    const guest = await call({ body });
+    expect(guest.status).toHaveBeenCalledWith(403);
+    expect(guest.json).not.toHaveBeenCalled();
+});
+test("disabled and cross-site requests are rejected before auth", async () => {
     for (const flags of [
         { VERCEL_ENV: "production" },
         { VERCEL_GIT_COMMIT_REF: "dev" },
         { VERCEL_GIT_PULL_REQUEST_ID: "2" },
         { GAME_TEMPO_MAINNET: "off" },
         { PRIVY_GAME_WALLET: "moderato" },
-        { PRIVY_TEMPO_APP_SECRET: "" },
-        { PRIVY_TEMPO_APP_ID: "" },
         { PRIVY_GAME_WALLET: "off" },
-        {
-            PRIVY_TEMPO_APP_ID: "",
-            PRIVY_TEMPO_APP_SECRET: "",
-            PRIVY_APP_SECRET: "",
-        },
     ]) {
         const base = process.env;
         process.env = { ...base, ...flags };

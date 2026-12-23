@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
-import { registerCounter } from "../accountWallet";
+import { balanceChanged, registerCounter } from "../accountWallet";
 import { connectFrame, foreground } from "../social/bridge";
 import { walletView } from "./WalletView";
 import { useFundingBalance } from "./useFundingBalance";
@@ -877,6 +877,20 @@ export function MainnetCheckout({
     const ref = useRef<MainnetVisit>();
     const close = useRef(onClose);
     close.current = onClose;
+    // The visit clears its balance when a purchase settles. A transaction
+    // hash alone can still be awaiting verification.
+    const walletUpdate =
+        view.balance ??
+        (view.needsReview || view.checking ? undefined : view.receipt);
+    useEffect(() => {
+        if (
+            account &&
+            view.account === account &&
+            view.embedded &&
+            walletUpdate !== undefined
+        )
+            balanceChanged();
+    }, [account, view.account, view.embedded, walletUpdate]);
     useEffect(() => {
         if (location.origin !== ORIGIN || window !== window.top) {
             close.current?.();

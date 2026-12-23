@@ -4,7 +4,10 @@ import { auth } from "@utils/middlewares/authMiddleware";
 import { ORIGIN, RECIPIENT, OUSD, same } from "../../mainnet/terms";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
 import type { PreviewIssue } from "../../mainnet/previewIssues";
-import { tempoPrivyApp } from "../../mainnet/serverConfig";
+import {
+    tempoEmbeddedEnabled,
+    tempoPrivyApp,
+} from "../../mainnet/serverConfig";
 import { GameWalletConflict, gameSession, gameSubject } from "./oncyberSession";
 import { principal, deliveryFor } from "./identity";
 import { tempoSigner, profileBalance } from "./tempoAccount";
@@ -57,14 +60,14 @@ export default async function embedded(
         | EmbeddedApp
         | EmbeddedIdentity
         | { account: string; units: string }
+        | { account: string; setupRequired: true; spendableUnits: "0" }
         | (EmbeddedApp & { jwt: string })
         | { issue: PreviewIssue }
     >
 ) {
     res.setHeader("Cache-Control", "private, no-store");
-    const credentials = tempoPrivyApp(process.env);
     if (
-        !credentials ||
+        !tempoEmbeddedEnabled(process.env) ||
         req.method !== "POST" ||
         req.headers.origin !== ORIGIN ||
         req.headers.host !== new URL(ORIGIN).host ||
@@ -104,6 +107,18 @@ export default async function embedded(
         )
             return res.status(403).end();
         const { person, googleEmail } = await identify(account);
+        const credentials = tempoPrivyApp(process.env);
+        if (!credentials) {
+            // No checkout is possible here. This is the amount usable in
+            // this preview, never an assertion about the on-chain balance.
+            if (parsed.data.action === "balance")
+                return res.json({
+                    account,
+                    setupRequired: true,
+                    spendableUnits: "0",
+                });
+            return res.status(503).json({ issue: "preview-app" });
+        }
         const key = process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
         const app: EmbeddedApp = {
             appId: credentials.appId,

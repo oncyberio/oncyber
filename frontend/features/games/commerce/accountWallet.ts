@@ -14,6 +14,8 @@ type Preview = {
     key: string;
     payer?: Payer | null;
     amount?: string;
+    spendable?: string;
+    checkedAt?: number;
     failed?: boolean;
 };
 const signal = "oc.tempo.balance";
@@ -61,8 +63,18 @@ async function mainnetBalance(account: string, signal: AbortSignal) {
     });
     if (!response.ok) throw Error("balance");
     const data = await response.json();
+    if (data?.account !== account) throw Error("balance");
     if (
-        data?.account !== account ||
+        data.setupRequired === true &&
+        data.spendableUnits === "0" &&
+        data.units === undefined
+    )
+        return {
+            key: account,
+            spendable: "$" + decimalAmount(BigInt(data.spendableUnits), true),
+        };
+    if (
+        data.setupRequired !== undefined ||
         typeof data.units !== "string" ||
         !/^(0|[1-9]\d{0,77})$/.test(data.units)
     )
@@ -83,10 +95,9 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
         isTrustedContentHostWindow() &&
         (!mainnet ||
             (typeof location !== "undefined" && location.origin === ORIGIN));
-    const active = enabled && (!mainnet || open);
     const key = account;
     useEffect(() => {
-        if (!active) return;
+        if (!enabled) return;
         const invalidate = () => refresh((n) => n + 1);
         const storage = (e: StorageEvent) => {
             if (e.key === signal || !e.key) invalidate();
@@ -97,9 +108,9 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
             window.removeEventListener(signal, invalidate);
             window.removeEventListener("storage", storage);
         };
-    }, [active]);
+    }, [enabled]);
     useEffect(() => {
-        if (!active) {
+        if (!enabled) {
             setState(undefined);
             setChecking(false);
             return;
@@ -117,7 +128,7 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
                   .then((payer) => ({ key, payer }));
         void read
             .then((value) => {
-                if (live) setState(value);
+                if (live) setState({ ...value, checkedAt: Date.now() });
             })
             .catch(() => {
                 if (live) setState({ key, failed: true });
@@ -131,13 +142,22 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
             clearTimeout(timeout);
             controller.abort();
         };
-    }, [active, key, mainnet, revision]);
+    }, [enabled, key, mainnet, revision]);
     // A returning visitor may have received more funds outside Oncyber.
     useEffect(() => {
-        if (!mainnet && open && enabled && !checking) refresh((n) => n + 1);
+        if (
+            open &&
+            enabled &&
+            !checking &&
+            (!mainnet ||
+                (state?.key === key &&
+                    (!state.checkedAt ||
+                        Date.now() - state.checkedAt > 30_000)))
+        )
+            refresh((n) => n + 1);
     }, [open]);
     if (!enabled) return null;
-    const current = active && state?.key === key ? state : undefined;
+    const current = state?.key === key ? state : undefined;
     const payer = current?.payer;
     const amount = mainnet
         ? current?.amount
@@ -155,7 +175,8 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
             ? payer.address.slice(0, 6) + "…" + payer.address.slice(-4)
             : undefined,
         mainnet,
-        loading: active && !current,
+        loading: !current,
+        spendable: current?.spendable,
         failed: !!current?.failed || payer?.cents === null,
         refresh: () => refresh((n) => n + 1),
     };

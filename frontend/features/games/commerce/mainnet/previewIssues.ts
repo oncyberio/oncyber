@@ -1,6 +1,8 @@
 // Only these messages can be shown for a failed wallet check. Provider
 // responses may include credentials or account data and stay on the server.
 export const previewIssues = {
+    "preview-app":
+        "Game payments are paused. This preview is missing its Privy app credentials.",
     "preview-session": "Privy couldn’t confirm your sign-in. Try again.",
     "preview-credentials":
         "Privy rejected this preview’s app credentials. Oncyber needs to update them.",

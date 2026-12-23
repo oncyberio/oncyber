@@ -1,9 +1,15 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { CheckoutSheet } from "./MainnetCheckout";
+import { CheckoutSheet, MainnetCheckout } from "./MainnetCheckout";
+import * as visits from "./visit";
 import { mainnetVisit, type State } from "./visit";
 import { RECIPIENT } from "./terms";
+
+jest.mock("./terms", () => ({
+    ...jest.requireActual("./terms"),
+    ORIGIN: globalThis.location.origin,
+}));
 
 const dialog = HTMLDialogElement.prototype;
 const { showModal, close } = dialog;
@@ -69,6 +75,43 @@ function button(name: string) {
 const checkbox = () =>
     host.querySelector<HTMLInputElement>('input[type="checkbox"]');
 const pay = "Pay 2¢";
+
+test("refreshes the profile once per embedded balance change or confirmed purchase", () => {
+    const account = "player";
+    const receipt = "0x" + "34".repeat(32);
+    const changed = jest.fn();
+    const visit = mainnetVisit(jest.fn(), () => true, jest.fn());
+    let update: (state: State) => void;
+    const factory = jest
+        .spyOn(visits, "mainnetVisit")
+        .mockImplementationOnce((_load, _active, notify) => {
+            update = notify;
+            return { ...visit, manage: jest.fn() };
+        });
+    const show = (patch: Partial<State>) =>
+        act(() => update({ open: false, account, embedded: true, ...patch }));
+    window.addEventListener("oc.tempo.balance", changed);
+    try {
+        act(() => root.render(<MainnetCheckout account={account} />));
+        show({ account: "previous", balance: 100n });
+        show({ embedded: false, balance: 100n });
+        show({});
+        expect(changed).not.toHaveBeenCalled();
+        show({ balance: 0n });
+        show({ balance: 0n, funding: true });
+        expect(changed).toHaveBeenCalledTimes(1);
+        show({ balance: 100000n });
+        show({ balance: 100000n, receipt, needsReview: true });
+        show({ receipt, needsReview: true });
+        expect(changed).toHaveBeenCalledTimes(2);
+        show({ receipt, needsReview: false });
+        show({ receipt, notice: "Paid" });
+        expect(changed).toHaveBeenCalledTimes(3);
+    } finally {
+        factory.mockRestore();
+        window.removeEventListener("oc.tempo.balance", changed);
+    }
+});
 
 test("the sheet uses both frontend Aeonik registrations before the open fallback", () => {
     checkout();

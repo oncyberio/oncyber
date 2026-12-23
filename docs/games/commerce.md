@@ -64,10 +64,13 @@ request a signature or provide payment data at checkout.
 
 ### Cash out to a personal wallet
 
-1. Open **Account** in Luna Luna to see the OUSD balance on Tempo. This
-   read uses your Oncyber session and never creates a wallet or prompts
-   for a signature. An empty wallet shows **$0.00**. If the balance is
-   unavailable, use the refresh button. Select **Manage wallet** to open
+1. The navbar and **Account** share the signed-in player's OUSD balance
+   on Tempo. Checking it never creates a wallet or prompts for a signature.
+   A new or empty wallet shows **$0.00**. The amount refreshes after a
+   deposit or purchase. If a read fails, use the refresh button in **Account**.
+   When the preview has no app credentials, **$0.00 available in game**
+   describes what can be spent while payments are paused. The wallet's
+   on-chain balance is unknown in that case. Select **Manage wallet** to open
    wallet controls directly, or select **Wallet** on the payment receipt.
    Direct accounts use **Continue with Tempo**. The game has no wallet
    permissions.
@@ -189,6 +192,8 @@ confirmation. A failed exchange never starts another login or payment.
 **Troubleshooting.** Share only the status and error code. Keep cookies,
 request bodies and tokens private.
 
+-   For `preview-app`, check that the new app's secret is installed on
+    Preview → dev-commerce and the app ID matches the dedicated app.
 -   For `preview-config` or `preview-credentials`, check the branch scope,
     deployed app ID, matching secret and signing key. Redeploy after edits.
 -   For `preview-upgrade`, verify the app reports TEE mode

@@ -13,7 +13,8 @@ export function WalletCard({
     manage: () => void;
 }) {
     const { t } = useCyberTranslation();
-    const { address, payer, failed, checking, amount, loading } = view;
+    const { address, payer, failed, checking, amount, loading, spendable } =
+        view;
     const [copied, setCopied] = useState<"ok" | "manual">();
     useEffect(() => {
         if (!copied) return;
@@ -44,6 +45,10 @@ export function WalletCard({
                 <span className="wallet-value" role="status">
                     {amount ? (
                         <bdi>{amount}</bdi>
+                    ) : spendable ? (
+                        <>
+                            <bdi>{spendable}</bdi> {t("available in game")}
+                        </>
                     ) : failed ? (
                         t("Balance unavailable")
                     ) : loading ? (
@@ -78,12 +83,22 @@ export function WalletCard({
                 </div>
             )}
             <div className="wallet-actions">
-                <ActionButton data-account-item $shape="pill" onClick={manage}>
-                    {view.mainnet || payer || failed || loading
-                        ? t("Manage wallet")
-                        : t("Set up wallet")}
-                    <Icon name="forward" size={16} />
-                </ActionButton>
+                {spendable ? (
+                    <span className="wallet-feedback">
+                        {t("Payments are paused on this preview.")}
+                    </span>
+                ) : (
+                    <ActionButton
+                        data-account-item
+                        $shape="pill"
+                        onClick={manage}
+                    >
+                        {view.mainnet || payer || failed || loading
+                            ? t("Manage wallet")
+                            : t("Set up wallet")}
+                        <Icon name="forward" size={16} />
+                    </ActionButton>
+                )}
                 {(view.mainnet || payer || failed) && (
                     <button
                         className="refresh-wallet"

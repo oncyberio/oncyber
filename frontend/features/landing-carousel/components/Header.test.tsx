@@ -404,15 +404,21 @@ describe("commerce account controls", () => {
             globalThis.fetch = originalFetch;
             history.replaceState(null, "", "/");
         });
-        it("only reads inside the profile and keeps the balance out of the header", async () => {
+        it("shares a single verified balance between the navbar and the open or closed profile", async () => {
             request.mockResolvedValueOnce(response("0"));
             const manage = jest.fn();
             const clear = registerCounter(visitor.user.id, manage);
             try {
                 render({ ...visitor, isAnonymous: true });
-                render(visitor);
                 await act(async () => balanceChanged());
                 expect(request).not.toHaveBeenCalled();
+                render(visitor);
+                await settle();
+                expect(trigger().textContent).toContain("$0.00");
+                expect(
+                    trigger().querySelector("[data-mainnet]")
+                ).not.toBeNull();
+                expect(document.querySelector(".account-wallet")).toBeNull();
                 open();
                 await settle();
                 expect(request).toHaveBeenCalledTimes(1);
@@ -442,20 +448,53 @@ describe("commerce account controls", () => {
                 request.mockResolvedValueOnce(response("1234567891"));
                 await act(async () => balanceChanged());
                 expect(value()).toBe("$1,234.567891");
-                expect(trigger().textContent).not.toMatch(/Test|\$/);
-                expect(trigger().getAttribute("aria-label")).not.toMatch(
-                    /Test|\$/
+                expect(trigger().textContent).toContain("$1,234.567891");
+                expect(trigger().getAttribute("aria-label")).toContain(
+                    "$1,234.567891"
                 );
+                expect(trigger().textContent).not.toContain("Test");
                 expect(mockRead).not.toHaveBeenCalled();
                 act(() =>
                     Simulate.click(card.querySelector("[data-account-item]"))
                 );
                 expect(manage).toHaveBeenCalledTimes(1);
+                request.mockResolvedValueOnce(response("20000"));
                 await act(async () => balanceChanged());
-                expect(request).toHaveBeenCalledTimes(3);
+                expect(request).toHaveBeenCalledTimes(4);
+                expect(trigger().textContent).toContain("$0.02");
             } finally {
                 clear();
             }
+        });
+        it("labels paused spending separately and restores the balance after setup", async () => {
+            request.mockResolvedValueOnce({
+                ok: true,
+                json: async () => ({
+                    account: visitor.user.id,
+                    setupRequired: true,
+                    spendableUnits: "0",
+                }),
+            });
+            render(visitor);
+            await settle();
+            expect(trigger().textContent).toContain("$0.00 available");
+            open();
+            await settle();
+            expect(value()).toBe("$0.00 available in game");
+            expect(
+                document.querySelector(".account-wallet").textContent
+            ).toContain("Payments are paused");
+            expect(
+                document.querySelector(".account-wallet [data-account-item]")
+            ).toBeNull();
+            request.mockResolvedValueOnce(response("450000"));
+            refresh();
+            await settle();
+            expect(value()).toBe("$0.45");
+            expect(trigger().textContent).toContain("$0.45");
+            expect(
+                document.querySelector(".account-wallet [data-account-item]")
+            ).not.toBeNull();
         });
         it("keeps the published test link on Oncyber auth and never invents a zero balance", async () => {
             history.replaceState(null, "", "/?privyTest=1");
@@ -474,6 +513,7 @@ describe("commerce account controls", () => {
             });
             for (let i = 0; i < 4; i++) {
                 expect(value()).toBe("Balance unavailable");
+                expect(trigger().textContent).not.toContain("$0");
                 refresh();
                 await settle();
             }
@@ -487,14 +527,17 @@ describe("commerce account controls", () => {
             await settle();
             expect(value()).toBe("Checking balance…");
             const { signal } = request.mock.calls[0][1];
+            request.mockResolvedValueOnce(response("20000", "other"));
             render({ ...visitor, user: { id: "other" } });
             expect(signal.aborted).toBe(true);
-            expect(request).toHaveBeenCalledTimes(1);
-            request.mockResolvedValueOnce(response("20000", "other"));
+            expect(request).toHaveBeenCalledTimes(2);
             open();
             await settle();
             await act(async () => resolve(response("100000000")));
             expect(value()).toBe("$0.02");
+            expect(trigger().textContent).toContain("$0.02");
+            render({ ...visitor, isAnonymous: true });
+            expect(document.querySelector(".balance-amount")).toBeNull();
         });
     });
     it("shades the area behind the immersive account without a pill or lettering shadow", async () => {

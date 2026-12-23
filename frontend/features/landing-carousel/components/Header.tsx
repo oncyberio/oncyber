@@ -126,10 +126,12 @@ export default function Header({
         : username
         ? `@${username}`
         : t("My account");
-    const summary =
-        preview?.amount && !preview.mainnet
-            ? `${t("Test")} ${preview.amount}`
-            : "";
+    const summary = preview?.mainnet
+        ? preview.amount ??
+          (preview.spendable ? `${preview.spendable} ${t("available")}` : "")
+        : preview?.amount
+        ? `${t("Test")} ${preview.amount}`
+        : "";
     const detail = preview?.address ?? accountDetail;
     function closeAccountMenu() {
         setAccountOpen(false);
@@ -230,6 +232,10 @@ export default function Header({
                                 <span
                                     className="account-copy"
                                     data-balance={!!summary || undefined}
+                                    data-mainnet={
+                                        (!!summary && preview?.mainnet) ||
+                                        undefined
+                                    }
                                 >
                                     <span className="account-name">
                                         {accountName}
@@ -237,10 +243,25 @@ export default function Header({
                                     <span className="account-detail">
                                         {summary && (
                                             <span className="balance-amount">
-                                                {summary} ·{" "}
+                                                {preview?.spendable ? (
+                                                    <>
+                                                        {preview.spendable}
+                                                        <span className="wallet-availability">
+                                                            {" "}
+                                                            {t("available")}
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    summary
+                                                )}
                                             </span>
                                         )}
-                                        <bdi>{detail}</bdi>
+                                        {(!summary || !preview?.mainnet) && (
+                                            <bdi>
+                                                {summary && " · "}
+                                                {detail}
+                                            </bdi>
+                                        )}
                                     </span>
                                 </span>
                                 <ProfilePortrait
@@ -489,6 +510,16 @@ const Container = styled.header`
         .account-copy {
             display: none;
         }
+        .account-copy[data-mainnet] {
+            display: flex;
+            max-width: min(31vw, 142px);
+        }
+        .account-copy[data-mainnet] .account-name {
+            display: none;
+        }
+        .account-profile:has(.account-copy[data-mainnet]) {
+            gap: 8px;
+        }
         .account-avatar {
             width: 34px;
             height: 34px;
@@ -496,6 +527,12 @@ const Container = styled.header`
         .account-actions > button,
         .account-actions > a {
             font-size: 12px;
+        }
+    }
+    @media (max-width: 420px) {
+        .wallet-availability {
+            display: block;
+            font-size: 10px;
         }
     }
     /* Over the lobby or a space on a phone: slim gutters, so the row
