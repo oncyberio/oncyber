@@ -11,8 +11,10 @@ interface JoinParams {
     avatar: string;
     userId: string;
     token: string;
-    /** Game room session for moderation and optional private commerce proofs. */
+    /** Game room session for avatar ownership, moderation and optional private commerce proofs. */
     proof?: string;
+    /** Automatic retry only. A retry cannot displace an active visit. */
+    reconnect?: boolean;
     currentSpace: string;
     position: { x: number; y: number; z: number };
     rotationY: number;

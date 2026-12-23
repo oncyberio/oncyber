@@ -69,9 +69,11 @@ jest.mock("@features/content-host/ExperienceShell", () => ({
     default: ({
         dockAway,
         chat,
+        notice,
     }: {
         dockAway?: boolean;
         chat?: { notices?: React.ReactNode };
+        notice?: { message: string; actionLabel?: string; onRetry?(): void };
     }) => (
         <div
             data-shell=""
@@ -79,6 +81,10 @@ jest.mock("@features/content-host/ExperienceShell", () => ({
             data-dock-away={dockAway ? "" : undefined}
         >
             {chat?.notices}
+            {notice && <div role="alert">
+                {notice.message}
+                <button onClick={notice.onRetry}>{notice.actionLabel}</button>
+            </div>}
         </div>
     ),
 }));
@@ -1567,6 +1573,32 @@ test.each([false, true])("the branch park plays in its own room (party %s)", asy
     localStorage.removeItem(key);
     await fromGame({ ...save, key: "river-finish", request: 12 });
     expect(last("oncyber:game:saved-result")).toMatchObject({ request: 12, ok: false });
+});
+
+test("a replaced visit clears peers and waits for Play here before rejoining", async () => {
+    await mount(PARK, undefined, {
+        ...GAMES.garden, id: PARK, together: true, socialRoom: "park-room",
+    });
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    const older = mockTravelRoom;
+    const close = jest.spyOn(older, "close");
+    act(() => older.mockState({
+        status: "error", replaced: true, players: 0, contacts: [],
+    }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(last("oncyber:game:peers").players).toEqual([]);
+    expect(host.querySelector("iframe").hasAttribute("inert")).toBe(true);
+    expect(host.textContent).toContain("You joined this world elsewhere.");
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(mockTravelRoom).toBe(older);
+    const play = host.querySelector<HTMLButtonElement>('[role="alert"] button');
+    expect(play.textContent).toBe("Play here");
+    act(() => play.click());
+    expect(mockTravelRoom).not.toBe(older);
+    expect(host.querySelector("iframe").hasAttribute("inert")).toBe(false);
+    expect(host.textContent).not.toContain("You joined this world elsewhere.");
 });
 
 test("park People actions require a supporting park and resolve the host again on Go now", async () => {

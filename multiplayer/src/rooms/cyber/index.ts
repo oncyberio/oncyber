@@ -1,9 +1,7 @@
 import { readLobbyGroupCohort } from "../../express/groupCohort";
-import { Room, Client, ServerError, updateLobby } from "colyseus";
+import { Room, Client, ClientState, ServerError } from "colyseus";
 
 import { CyberState } from "./schema/CyberState";
-
-import fetch from "node-fetch";
 
 import { Player } from "./schema/CyberPlayerState";
 
@@ -11,17 +9,19 @@ import { PlayersEventHandlers } from "./events/CyberRoomEventsHandler";
 
 import { ChatEventHandlers } from "./events/ChatEventsHandler";
 
-import { MatchChannel } from "./events/MatchChannelHandler";
+import { MatchChannel, MATCH_REPLACED } from "./events/MatchChannelHandler";
 
 import { MatchTablesHandler } from "./events/MatchTablesHandler";
 import { GameSocialHandler } from "./events/GameSocialHandler";
 import { MATCH_ROSTER_MAX, isGameRoom, isLunaPark, isPartyRoom, roomPatchHz } from "./match/limits";
+import { seatId } from "./match/roster";
 import { LunaMovement } from "./lunaMovement";
 
 import { PlayersCount } from "../../shared/events/PlayersCount";
 
 import { LOGS } from "../../utils/Logs";
-import { provesUser } from "../../identity/oncyberToken";
+import { verifyOncyberToken } from "../../identity/oncyberToken";
+import { sameAccount, verifiedMember } from "../../identity/gameCommerce";
 import { checkIsMod, isSiteAdmin } from "../../utils/isMod";
 import { admitToWorld } from "../../identity/worldAccess";
 import { VoiceDirector, VOICE_PLAN_MS } from "./voice/VoiceDirector";
@@ -30,6 +30,19 @@ import { VoiceDirector, VOICE_PLAN_MS } from "./voice/VoiceDirector";
 const GALLERY_UNITS_PER_METER = 1.9;
 
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS);
+
+// The arena runs one LocalPresence process. Full worlds can have several
+// rooms, so the owner of an avatar is shared across their exact world label.
+// Keep this index out of player schema, room metadata and public presence.
+type Visit = { room: CyberRoom; client: Client; arrival: number };
+const avatars = new Map<string, Visit>();
+const SOCKET_OPEN = 1;
+let arrival = 0;
+
+function galleryAccount(userId: unknown, token: unknown) {
+    const account = verifyOncyberToken(token);
+    return account && typeof userId === "string" && sameAccount(account, userId) ? account : undefined;
+}
 
 const ROOM_CONFIG = {
     spaceId: "",
@@ -57,6 +70,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     // Game rooms, public or a party's: matchmaking tables.
     public matchTables: MatchTablesHandler | null = null;
     private gameSocial: GameSocialHandler | null = null;
+    private readonly avatarKeys = new Map<Client, string>();
 
     // Who connects to whom for voice (docs/voice-crowded-worlds.md).
     public voice: VoiceDirector;
@@ -100,7 +114,12 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
         // message listeners and handlers
         this.gameSocial = GameSocialHandler.for(this, options?.label);
-        PlayersEventHandlers(this, isGameRoom(options?.label), this.gameSocial?.enabled);
+        PlayersEventHandlers(this, isGameRoom(options?.label), (client, userId, token) => {
+            const account = galleryAccount(userId, token);
+            if (!account || !this.state.players.has(client.sessionId)) return false;
+            this.claimAvatar(client, account, ++arrival);
+            return true;
+        });
 
         ChatEventHandlers(this, this.gameSocial?.enabled);
 
@@ -124,6 +143,8 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     }
 
     async onAuth(client: Client, options: JoinParams) {
+        // Admission and gallery moderation can finish out of order.
+        const sequence = ++arrival;
         // The hint selects the room; all existing destination admission still applies.
         // Direct joinById must not bypass the same cohort partition used by /join.
         if (readLobbyGroupCohort(options.lobbyGroupCohort) !== this.metadata.lobbyGroupCohort) throw new ServerError(400, "This room belongs to a different lobby travel cohort.");
@@ -161,24 +182,57 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         //   }
         // }
 
-        return true;
+        return sequence;
     }
 
-    async onJoin(client: Client, options: JoinParams, fromAuth: any) {
+    private releaseAvatar(client: Client) {
+        const key = this.avatarKeys.get(client);
+        if (!key) return;
+        this.avatarKeys.delete(client);
+        if (avatars.get(key)?.client === client) avatars.delete(key);
+    }
+
+    private claimAvatar(client: Client, account: string, sequence: number, options?: JoinParams) {
+        const label = this.metadata.spaceId;
+        if (!label) return;
+        const id = /^0x[0-9a-f]{40}$/i.test(account) ? account.toLowerCase() : account;
+        const key = JSON.stringify([label, id]);
+        const previous = avatars.get(key);
+        if (previous?.client === client) return;
+        if (previous && (previous.arrival > sequence || (options?.reconnect === true && previous.client.readyState === SOCKET_OPEN))) {
+            throw new ServerError(MATCH_REPLACED, "This account is already playing in another window.");
+        }
+        this.releaseAvatar(client);
+        this.avatarKeys.set(client, key);
+        avatars.set(key, { room: this, client, arrival: sequence });
+        if (!previous) return;
+
+        // WebSocket close is asynchronous. Stop accepting packets and
+        // remove the old visit before publishing the replacement avatar.
+        // Only a reload with the same seat key may inherit a live match.
+        const session = previous.client.sessionId;
+        const matchKey = options?.matchKey;
+        const resume = previous.room === this && typeof matchKey === "string" && !!matchKey &&
+            (this.matchChannel?.roster.bySession(session)?.key === matchKey ||
+             this.matchTables?.tables.memberOf(session)?.id === seatId(matchKey));
+        previous.client.state = ClientState.LEAVING;
+        previous.room.removeVisit(previous.client, !resume);
+        // Legacy gallery clients recognize a statusless close as replacement.
+        previous.client.leave(isGameRoom(label) ? MATCH_REPLACED : undefined);
+    }
+
+    async onJoin(client: Client, options: JoinParams, sequence: number) {
         // A mod-check failure (API hiccup) must not block the join itself.
         let isMod = false;
+        const game = isGameRoom(this.metadata.spaceId);
 
         try {
-            // A game's room takes the session as `proof` for moderation and optional commerce
-            // and leaves the account's other window in the room, which is how
-            // a game gets tried with two windows.
-            isMod = isGameRoom(this.metadata.spaceId) ? isSiteAdmin(options.userId, options.proof) : await checkIsMod(options.userId, this.metadata.exhibitId, options.token);
+            isMod = game ? isSiteAdmin(options.userId, options.proof) : await checkIsMod(options.userId, this.metadata.exhibitId, options.token);
         } catch (err) {
             console.log("checkIsMod failed onJoin", err);
         }
 
-        // Only a verified session may evict another connection with its id.
-        if (provesUser(options.userId, options.token)) this.state.disconnectDuplicatePlayer(options.userId, "onJoin");
+        if (client.state === ClientState.LEAVING || client.readyState !== SOCKET_OPEN) return;
 
         const player = new Player(client);
 
@@ -210,12 +264,17 @@ export class CyberRoom extends Room<CyberState, Metadata> {
             VRM: options.VRM,
         });
 
-        this.state.extendedPlayers.set(client.sessionId, player);
+        const account = game ? verifiedMember(options, Date.now())?.account : galleryAccount(options.userId, options.token);
+        if (account) this.claimAvatar(client, account, sequence, options);
 
-        // this.state.players.set(
-        //     client.sessionId,
-        //     player
-        // );
+        // A copied party key cannot displace another account's verified
+        // avatar. A legitimate takeover already released that session.
+        if (options.matchKey && this.matchChannel) {
+            const occupied = this.matchChannel.roster.members.find((m) => m.key === options.matchKey && m.state === "here");
+            const owner = occupied && this.clients.find((c) => c.sessionId === occupied.session);
+            if (owner && this.avatarKeys.has(owner)) options = { ...options, matchKey: undefined };
+        }
+        this.state.extendedPlayers.set(client.sessionId, player);
 
         // Tell existing clients to bring up a voice peer connection to the
         // newcomer. The joiner derives its own initial roster from
@@ -231,8 +290,13 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     }
 
     async onLeave(client: Client, consented: boolean) {
-        // Voice peers must tear down regardless of schema-player presence
-        // (covers duplicate-session force-disconnects too).
+        this.removeVisit(client, consented);
+    }
+
+    private removeVisit(client: Client, consented: boolean) {
+        this.releaseAvatar(client);
+        const player = this.state.players.get(client.sessionId);
+        if (!player) return; // Already cleaned up during replacement.
         this.broadcast("rtc-leave", { sessionId: client.sessionId }, { except: client });
 
         this.matchChannel?.leave(client, consented);
@@ -246,15 +310,8 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.rtcRate.delete(client.sessionId);
         this.voice?.leave(client.sessionId);
 
-        if (this.state.players.has(client.sessionId)) {
-            const player = this.state.players.get(client.sessionId);
-
-            LOGS.roomOnLeave(player);
-
-            this.state.extendedPlayers.delete(client.sessionId);
-
-            // this.state.players.delete(client.sessionId);
-        }
+        LOGS.roomOnLeave(player);
+        this.state.extendedPlayers.delete(client.sessionId);
     }
 
     onError(err: any) {
@@ -262,6 +319,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     }
 
     async onDispose() {
+        for (const client of this.avatarKeys.keys()) this.releaseAvatar(client);
         this.gameSocial?.dispose();
         // The match channel (and its physics world) goes first, whatever
         // the players count does.

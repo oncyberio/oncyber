@@ -74,15 +74,16 @@ describe("private game commerce over a real room", () => {
 
     it("attests only two authenticated accounts currently present in this exact room", async () => {
         const room = await service.createRoom("cyber", { label: park });
-        const alice = await person(room, "accountAlice");
+        const replaced = await person(room, "accountAlice");
         const bob = await person(room, "accountBob");
-        const sibling = await person(room, "accountAlice");
+        const alice = await person(room, "accountAlice");
+        assert.equal((room.state as any).players.has(replaced.id), false);
         const guest = await person(room, "guest", "");
         const liar = await person(room, "accountBob", auth("accountAlice"));
-        const expired = await person(room, "old", auth("old", 1));
+        const expired = await person(room, "accountAlice", auth("accountAlice", 1));
         const elsewhere = await person(await service.createRoom("cyber", { label: park }), "accountC");
         const pair = (target: string) => alice.ask({ op: "pair", target });
-        for (const target of [alice.id, sibling.id, guest.id, liar.id, expired.id, elsewhere.id]) assert.equal((await pair(target)).reason, "unavailable");
+        for (const target of [alice.id, replaced.id, guest.id, liar.id, expired.id, elsewhere.id]) assert.equal((await pair(target)).reason, "unavailable");
         assert.equal((await alice.ask({ op: "pair", target: bob.id, recipient: "accountC" })).reason, "invalid");
         assert.equal((await guest.ask({ op: "pair", target: alice.id })).reason, "unavailable");
         alice.client.send("login", [auth("accountBob"), "Else", "", "accountBob"]);

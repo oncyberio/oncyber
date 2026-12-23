@@ -36,6 +36,21 @@ cutover, whichever comes first. Keep the new key and timestamp after retirement.
 Before removing `SECRET_JWT_KEY`, check any other uses, including the fallback
 for `WORLD_ACCESS_SECRET` on password-protected worlds.
 
+### One avatar per account per world
+
+The arena keeps one live visit per verified account and exact world label
+across rooms in its single process. Private party labels are distinct.
+Only the arena can establish ownership from the signed session. A display
+name, public player field or avatar URL conveys no ownership.
+
+A new game visit replaces the previous socket with code 4001. Automatic
+retries set `reconnect: true` and yield if another visit owns the avatar.
+The page also coordinates tabs while a connection is pending. Older arenas
+use the verified join token to replace a duplicate in the same room. Deploy
+the updated arena for cross-room ownership and protection against stale
+retries from another device. Scaling to several processes requires a shared
+ownership store with atomic replacement.
+
 ### Party rooms and server physics
 
 A `CyberRoom` whose label is a party's (`isPartyRoom` in

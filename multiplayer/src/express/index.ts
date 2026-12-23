@@ -22,7 +22,7 @@ const mutex = new Mutex();
 export function redactJoinBody(body: any) {
     if (!body || typeof body !== "object") return body;
     const copy = { ...body };
-    for (const key of ["matchKey", "token", "accessProof"]) if (copy[key] !== undefined) copy[key] = "[redacted]";
+    for (const key of ["matchKey", "token", "proof", "accessProof"]) if (copy[key] !== undefined) copy[key] = "[redacted]";
     return copy;
 }
 

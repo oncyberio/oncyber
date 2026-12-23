@@ -262,6 +262,10 @@ export default function GamePage({
     const relay = party ? true : game.relay;
     const [room, setRoom] = useState<GameRoom | null>(null);
     const [roomState, setRoomState] = useState<GameRoomState | null>(null);
+    const [displacedVisit, setDisplacedVisit] = useState<string | null>(null);
+    const visitId = JSON.stringify([roomLabel, accountId]);
+    const replaced = displacedVisit === visitId;
+    const hasSession = !!(accountId && token);
     // The frame's origin is opaque, so no target origin can name it; the
     // message goes to this frame's window only, and carries public fields.
     // The form the game greeted with; until then both forms go out.
@@ -881,33 +885,23 @@ export default function GamePage({
 
     // One shared room per visit, joined with the identity the game shows.
     useEffect(() => {
-        if (!identity || !roomLabel) return;
-        const {
-            user: account,
-            authenticated: signedIn,
-            isAnonymous: anon,
-            token: session,
-        } = profile.current;
+        if (replaced || !identity || !roomLabel || (accountId && !hasSession))
+            return;
+        setDisplacedVisit(null);
         let introduced = "";
         const gameRoom = new GameRoom(
             {
-                userId:
-                    signedIn && !anon && account?.id
-                        ? account.id
-                        : getGuestId(),
+                userId: accountId || getGuestId(),
                 name: identity.name,
                 pfp: identity.pfp,
                 avatarUrl: wornAvatar.current ?? identity.avatarUrl,
                 // A seat held through a drop: a party's roster, and any
                 // room's matchmaking tables.
                 matchKey: matchSeatKey(),
-                // Lets the room name this account a moderator.
-                proof:
-                    signedIn && !anon && account?.id && session
-                        ? session
-                        : undefined,
+                proof: hasSession ? profile.current.token : undefined,
             },
             (state) => {
+                if (state.replaced) setDisplacedVisit(visitId);
                 roomHealth?.current?.connection(state.status);
                 setRoomState(state);
                 // Relaying games need their own room id to tell packets apart.
@@ -1038,9 +1032,26 @@ export default function GamePage({
         roomLabel,
         relay,
         playsInRoom,
-        nodeEnv.SOCIAL_COMMERCE ? accountId : null,
+        accountId,
+        hasSession,
+        replaced,
+        visitId,
         paymentsRoom,
     ]);
+
+    // Release input and the visit's checkout as well as the room. Switching
+    // tabs or refreshing a login must never silently take the avatar back.
+    useEffect(() => {
+        if (!replaced) return;
+        document.exitPointerLock?.();
+        const game = frame.current;
+        game?.setAttribute("inert", "");
+        const resume = holdGamePause();
+        return () => {
+            game?.removeAttribute("inert");
+            resume();
+        };
+    }, [replaced]);
 
     // Removed by a moderator: say so, then back to where they came from.
     const removed = !!roomState?.removed;
@@ -1096,6 +1107,7 @@ export default function GamePage({
         nodeEnv.GAME_CHECKOUT_HOST;
     const shared = hostedPark && gameFrame.hostFeatures;
     const gameWallet =
+        !replaced &&
         nodeEnv.SOCIAL_COMMERCE &&
         !checkoutHost &&
         !(GAME === PARK && nodeEnv.TEMPO_MAINNET) &&
@@ -1264,7 +1276,12 @@ export default function GamePage({
         if (chatHidden) setChatOpen(false);
     }, [chatHidden]);
     const park =
-        !preview && GAME === PARK && ready && !error && !departure.leaving;
+        !replaced &&
+        !preview &&
+        GAME === PARK &&
+        ready &&
+        !error &&
+        !departure.leaving;
     const selling = hostedPark && park && !liveStatus;
     const staff = useWorkerTalk({
         active: !preview && hasWorkers && ready && !error && !departure.leaving,
@@ -1560,7 +1577,8 @@ export default function GamePage({
                                 ? {
                                       state: connected
                                           ? "connected"
-                                          : roomState?.status === "error"
+                                          : replaced ||
+                                            roomState?.status === "error"
                                           ? "offline"
                                           : "connecting",
                                       count: roomState?.players ?? 0,
@@ -1577,7 +1595,14 @@ export default function GamePage({
                         actions={ready && !error ? actions : []}
                         chat={chat}
                         notice={
-                            removed
+                            replaced
+                                ? {
+                                      message:
+                                          "You joined this world elsewhere.",
+                                      actionLabel: "Play here",
+                                      onRetry: () => setDisplacedVisit(null),
+                                  }
+                                : removed
                                 ? {
                                       message:
                                           "A moderator removed you from this world.",
@@ -1608,7 +1633,7 @@ export default function GamePage({
                 onGo={travelAll.go}
                 onStay={travelAll.stay}
             />
-            {!error && (
+            {!error && !replaced && (
                 <GameInputLayer
                     choosingAvatar={avatarPicker.isOpen}
                     tabToChat={
