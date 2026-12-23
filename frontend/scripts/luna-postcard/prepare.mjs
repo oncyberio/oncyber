@@ -131,10 +131,14 @@ if (
         await prepare(join(frontend, "public/game-builds"), hostedFile);
     if (tempoConfig.tempoMainnetEnabled(process.env)) {
         install(join(dirname(config), "../mainnet/sdk"));
-        if (tempoConfig.tempoPrivyApp(process.env)) {
+        if (tempoConfig.tempoEmbeddedEnabled(process.env)) {
+            if (!tempoConfig.tempoPrivyApp(process.env))
+                console.warn(
+                    "Missing dedicated Privy app credentials for dev-commerce. Game wallet payments remain disabled."
+                );
             if (!process.env.PRIVY_GAME_JWT_PRIVATE_KEY)
                 console.warn(
-                    "Game wallets can only reuse verified Privy sessions. Configure PRIVY_GAME_JWT_PRIVATE_KEY and Privy JWT auth for new sessions. See docs/games/commerce.md#oncyber-single-sign-on."
+                    "Game wallet sign-in is disabled. Configure PRIVY_GAME_JWT_PRIVATE_KEY and Privy JWT auth for new sessions. See docs/games/commerce.md#oncyber-single-sign-on."
                 );
             // The Sepolia pilot installs this same kit below when enabled.
             if (!sepolia) install(kit);

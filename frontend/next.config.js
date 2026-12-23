@@ -24,10 +24,10 @@ const commerceHost =
 // payment adapter separately enforce the precise origin at runtime.
 const {
     tempoMainnetEnabled,
-    tempoPrivyApp,
+    tempoEmbeddedEnabled,
 } = require("./features/games/commerce/mainnet/serverConfig");
 const tempoMainnet = tempoMainnetEnabled(process.env);
-const tempoEmbedded = !!tempoPrivyApp(process.env);
+const tempoEmbedded = tempoEmbeddedEnabled(process.env);
 // Follow the registry by default. Only a deliberate rollback prepares
 // the retired postcard overlay, which targets one pre-SDK release.
 const sharedPark = commerceHost && process.env.LUNA_SHARED_BUILD !== "0";

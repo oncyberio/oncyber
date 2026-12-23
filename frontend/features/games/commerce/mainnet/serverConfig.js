@@ -1,5 +1,6 @@
-// Used only by Vercel preparation, Next config and the server endpoint.
-// The client build gets a boolean. Never put the returned pair in Next's env.
+// Shared by preview preparation, Next config and the host-only wallet API.
+const tempoAppId = "cmxp5lanf003w0hjjo7n5fi7u";
+
 function tempoMainnetEnabled(env) {
     return (
         env.VERCEL === "1" &&
@@ -12,20 +13,33 @@ function tempoMainnetEnabled(env) {
     );
 }
 
-function tempoPrivyApp(env) {
-    if (!tempoMainnetEnabled(env)) return;
-    if (env.PRIVY_GAME_WALLET && env.PRIVY_GAME_WALLET !== "tempo-mainnet")
-        return;
-
-    // Default to Oncyber's visitor app. A partial override must never mix
-    // credentials or silently switch the player to a different app.
-    const override = env.PRIVY_TEMPO_APP_ID || env.PRIVY_TEMPO_APP_SECRET;
-    const appId = override ? env.PRIVY_TEMPO_APP_ID : env.PRIVY_APP_ID;
-    const appSecret = override
-        ? env.PRIVY_TEMPO_APP_SECRET
-        : env.PRIVY_APP_SECRET;
-    if (!appId?.trim() || !appSecret?.trim()) return;
-    return { appId: appId.trim(), appSecret: appSecret.trim() };
+// A missing secret must not change the payer to an external wallet.
+function tempoEmbeddedEnabled(env) {
+    return (
+        tempoMainnetEnabled(env) &&
+        (!env.PRIVY_GAME_WALLET || env.PRIVY_GAME_WALLET === "tempo-mainnet")
+    );
 }
 
-module.exports = { tempoMainnetEnabled, tempoPrivyApp };
+function tempoPrivyApp(env) {
+    if (!tempoEmbeddedEnabled(env)) return;
+    // The original visitor app remains separate. Never pair its keys with
+    // a different app ID, or let a stale branch override select it.
+    const dedicated =
+        env.PRIVY_TEMPO_APP_ID != null || env.PRIVY_TEMPO_APP_SECRET != null;
+    const id = dedicated
+        ? env.PRIVY_TEMPO_APP_ID ?? tempoAppId
+        : env.PRIVY_APP_ID;
+    const secret = dedicated
+        ? env.PRIVY_TEMPO_APP_SECRET
+        : env.PRIVY_APP_SECRET;
+    if (id?.trim() !== tempoAppId || !secret?.trim()) return;
+    return { appId: tempoAppId, appSecret: secret.trim() };
+}
+
+module.exports = {
+    tempoAppId,
+    tempoMainnetEnabled,
+    tempoEmbeddedEnabled,
+    tempoPrivyApp,
+};

@@ -407,7 +407,7 @@ test("real Tempo checkout defaults on for the owned commerce preview only", () =
         expect(network(flags)).toBe("");
 });
 
-test("the owned preview uses the existing Privy visitor app unless explicitly overridden", () => {
+test("signed-in players keep the embedded checkout even during preview configuration", () => {
     const preview = {
         VERCEL: "1",
         VERCEL_ENV: "preview",
@@ -435,7 +435,7 @@ test("the owned preview uses the existing Privy visitor app unless explicitly ov
             env.NEXT_PUBLIC_GAME_TEMPO_SCREEN,
         ];
     }
-    expect(flags({})).toEqual(["", ""]);
+    expect(flags({})).toEqual(["1", ""]);
     expect(flags(visitor)).toEqual(["1", ""]);
     expect(flags({ ...visitor, MOMENTS_NETWORK: "off" })).toEqual(["1", ""]);
     expect(flags({ ...visitor, PRIVY_GAME_WALLET: "tempo-mainnet" })).toEqual([
@@ -448,10 +448,6 @@ test("the owned preview uses the existing Privy visitor app unless explicitly ov
         { PRIVY_GAME_WALLET: "moderato" },
         { PRIVY_GAME_WALLET: "off" },
         { PRIVY_GAME_WALLET: "unknown" },
-        { PRIVY_APP_SECRET: "" },
-        { PRIVY_APP_ID: "" },
-        { PRIVY_TEMPO_APP_ID: "incomplete" },
-        { PRIVY_TEMPO_APP_SECRET: "private-privy" },
         { VERCEL_GIT_COMMIT_REF: "dev" },
         { VERCEL_GIT_REPO_OWNER: "other" },
         { VERCEL_GIT_REPO_SLUG: "other" },

@@ -17,6 +17,44 @@ export function gameSubject(appId: string, account: string) {
 
 export class GameWalletConflict extends Error {}
 
+function sessionKey(privateKey: string) {
+    let key: ReturnType<typeof createPrivateKey>;
+    try {
+        key = createPrivateKey(privateKey.trim().replace(/\\n/g, "\n"));
+    } catch {
+        throw Error("configuration");
+    }
+    if (
+        key.asymmetricKeyType !== "ec" ||
+        key.asymmetricKeyDetails?.namedCurve !== "prime256v1"
+    )
+        throw Error("configuration");
+    return key;
+}
+
+function sign(appId: string, sub: string, key: ReturnType<typeof sessionKey>) {
+    return jwt.sign({}, key, {
+        algorithm: "ES256",
+        subject: sub,
+        issuer: ORIGIN,
+        audience: appId,
+        jwtid: randomUUID(),
+        expiresIn: 60,
+    });
+}
+
+type User = Awaited<ReturnType<ReturnType<PrivyClient["users"]>["_get"]>>;
+
+export function checkBinding(user: User, sub: string) {
+    const links = user.linked_accounts.filter((l) => l.type === "custom_auth");
+    if (
+        links.length !== 1 ||
+        !(links[0].verified_at > 0) ||
+        links[0].custom_user_id !== sub
+    )
+        throw new GameWalletConflict();
+}
+
 // A JWT login may create a Privy identity. Never replace an existing
 // account found by its verified login with a different, empty wallet.
 // An email lookup can only block issuance, never authorize it.
@@ -27,14 +65,10 @@ export async function gameSession(
     googleEmail: string | undefined,
     privateKey: string
 ) {
-    const key = createPrivateKey(privateKey.replace(/\\n/g, "\n"));
-    if (
-        key.asymmetricKeyType !== "ec" ||
-        key.asymmetricKeyDetails?.namedCurve !== "prime256v1"
-    )
-        throw Error("configuration");
+    const key = sessionKey(privateKey);
     const sub = gameSubject(appId, person.id);
     const users = privy.users();
+    let priorId: string | undefined;
     const prior = async (
         lookup: () => ReturnType<typeof users.getByWalletAddress>
     ) => {
@@ -43,14 +77,12 @@ export async function gameSession(
             if (
                 previous.frozen_at ||
                 previous.is_guest ||
-                !previous.linked_accounts.some(
-                    (link) =>
-                        link.type === "custom_auth" &&
-                        link.custom_user_id === sub &&
-                        link.verified_at > 0
-                )
+                !previous.id?.startsWith("did:privy:") ||
+                (priorId && previous.id !== priorId)
             )
                 throw new GameWalletConflict();
+            checkBinding(previous, sub);
+            priorId = previous.id;
         } catch (error) {
             // Only an explicit absence means this login is unused.
             if (error?.status !== 404) throw error;
@@ -63,12 +95,11 @@ export async function gameSession(
     if (person.parent)
         await prior(() => users.getByWalletAddress({ address: person.parent }));
 
-    return jwt.sign({}, key, {
-        algorithm: "ES256",
-        subject: sub,
-        issuer: ORIGIN,
-        audience: appId,
-        jwtid: randomUUID(),
-        expiresIn: 60,
-    });
+    if (priorId) {
+        const bound = await users.getByCustomAuthID({ custom_user_id: sub });
+        if (bound.id !== priorId || bound.is_guest || bound.frozen_at)
+            throw new GameWalletConflict();
+        checkBinding(bound, sub);
+    }
+    return sign(appId, sub, key);
 }

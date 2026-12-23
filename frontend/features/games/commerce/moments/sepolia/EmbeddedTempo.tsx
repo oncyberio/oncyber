@@ -5,7 +5,6 @@ import { createRoot } from "react-dom/client";
 import {
     PrivyProvider,
     useAddFunds,
-    useLogin,
     useSubscribeToJwtAuthWithFlag,
     usePrivy,
     useWallets,
@@ -31,6 +30,8 @@ import type {
 } from "../../mainnet/embedded";
 import { embeddedTerms, sendEmbedded } from "./embeddedPayment";
 
+type SessionError = "account" | "wallet-setup" | "wallet-link" | PreviewIssue;
+
 function guard(signal: AbortSignal) {
     if (
         !nodeEnv.TEMPO_MAINNET ||
@@ -48,9 +49,9 @@ async function attest<T extends EmbeddedApp>(
     account: string,
     signal: AbortSignal,
     request:
-        | { action: "verify"; token: string; previewLogin?: true }
+        | { action: "verify"; token: string }
         | { action: "session"; account: string; appId: string }
-        | { action: "available"; previewLogin?: true }
+        | { action: "available" }
 ): Promise<T> {
     guard(signal);
     const response = await fetch("/api/commerce/embedded", {
@@ -64,22 +65,23 @@ async function attest<T extends EmbeddedApp>(
         signal,
     });
     if (response.status === 409) throw Error("wallet-link");
-    if (!response.ok && request.action !== "session" && request.previewLogin) {
-        if (request.action === "available" && response.status === 403)
-            throw Error("preview-account");
+    if (response.status === 404) throw Error("wallet-setup");
+    if (!response.ok) {
         const { issue } = (await response.json().catch(() => ({}))) ?? {};
         throw Error(isPreviewIssue(issue) ? issue : "preview-verify");
     }
-    if (!response.ok) throw Error("account");
     const result: T = await response.json();
     guard(signal);
     if (
-        !result?.appId ||
+        result?.oncyberSession !== true ||
+        typeof result.appId !== "string" ||
+        !result.appId.trim()
+    )
+        throw Error(
+            request.action === "available" ? "wallet-setup" : "account"
+        );
+    if (
         result.account !== account ||
-        (request.action !== "session" &&
-            result.previewLogin !== request.previewLogin) ||
-        (result.previewLogin &&
-            (result.oncyberSession || result.method !== "wallet")) ||
         !["google", "wallet"].includes(result.method)
     )
         throw Error("account");
@@ -92,15 +94,8 @@ export async function connectEmbedded(
     disconnected: () => void
 ): Promise<EmbeddedTempo> {
     if (!account) throw Error("account");
-    // Only the host's test link can opt in, before any JWT exchange. A
-    // failed JWT exchange never triggers a different sign-in method.
-    const previewLogin =
-        new URLSearchParams(location.search).get("privyTest") === "1"
-            ? true
-            : undefined;
     const app = await attest<EmbeddedApp>(account, signal, {
         action: "available",
-        previewLogin,
     });
     // Resolve account conflicts before mounting Privy. Its JWT hook treats
     // a missing token as a logout, including for an existing browser session.
@@ -115,10 +110,10 @@ export async function connectEmbedded(
                 appId: app.appId,
             }).then((result) => {
                 if (
-                    !result.oncyberSession ||
                     result.appId !== app.appId ||
                     result.method !== app.method ||
-                    !result.jwt
+                    typeof result.jwt !== "string" ||
+                    !result.jwt.trim()
                 )
                     throw Error("account");
                 return result.jwt;
@@ -126,7 +121,7 @@ export async function connectEmbedded(
         }
         return exchange;
     }
-    if (app.oncyberSession) await session();
+    await session();
     guard(signal);
     return new Promise((resolve, reject) => {
         const element = document.createElement("div");
@@ -141,9 +136,7 @@ export async function connectEmbedded(
         function dispose() {
             close("account");
         }
-        function close(
-            reason: "account" | "wallet-setup" | "wallet-link" | PreviewIssue
-        ) {
+        function close(reason: SessionError) {
             if (closed) return;
             closed = true;
             clearTimeout(timer);
@@ -156,39 +149,45 @@ export async function connectEmbedded(
             });
             if (!connected) reject(Error(reason));
         }
-        function lost() {
+        function fail(reason: SessionError) {
             if (closed) return;
-            dispose();
+            close(reason);
             if (connected) disconnected();
+        }
+        function lost() {
+            fail("account");
+        }
+        function failedCheck(error: unknown) {
+            const reason = error instanceof Error ? error.message : undefined;
+            fail(
+                isPreviewIssue(reason) ||
+                    reason === "wallet-link" ||
+                    reason === "wallet-setup"
+                    ? reason
+                    : "account"
+            );
         }
         signal.addEventListener("abort", dispose, { once: true });
 
         // Privy may ask more than once while its auth state settles.
         async function getExternalJwt() {
-            if (closed || signal.aborted || !app.oncyberSession) return;
+            if (closed || signal.aborted) return;
             try {
                 const token = await session();
                 if (!closed && !signal.aborted) return token;
-            } catch {
-                lost();
+            } catch (error) {
+                failedCheck(error);
             }
         }
 
         function Session() {
             const { ready, authenticated, user, getAccessToken } = usePrivy();
             const subject = useRef<string>();
-            const loggingIn = useRef(false);
-            const { login } = useLogin({
-                onError: () => {
-                    if (loggingIn.current && !subject.current && !closed)
-                        close("preview-cancelled");
-                },
-            });
             const { state: sync } = useSubscribeToJwtAuthWithFlag({
-                enabled: !!app.oncyberSession,
-                isAuthenticated: !!app.oncyberSession,
+                enabled: true,
+                isAuthenticated: true,
                 getExternalJwt,
-                onError: lost,
+                onError: () => fail("preview-jwt"),
             });
             const { wallets, ready: loaded } = useWallets();
             const { createWallet } = useCreateWallet();
@@ -228,31 +227,34 @@ export async function connectEmbedded(
                 )
                     throw Error("account");
             }
+            function linkedWallets() {
+                return current.current.wallets.filter(
+                    (w) => w.linked && w.walletClientType === "privy"
+                );
+            }
             function signer() {
                 const identity = verified.current;
                 if (!identity || !current.current.loaded) return;
-                return current.current.wallets.find(
-                    (w) =>
-                        w.linked &&
-                        w.walletClientType === "privy" &&
-                        same(w.address, identity.wallet)
-                );
+                const linked = linkedWallets();
+                if (
+                    linked.length === 1 &&
+                    same(linked[0].address, identity.wallet)
+                )
+                    return linked[0];
             }
             async function identity(abort: AbortSignal) {
                 live(abort);
                 const token = await current.current.getAccessToken();
                 live(abort);
-                if (!token) throw Error("account");
+                if (!token) throw Error("preview-session");
                 const result = await attest<EmbeddedIdentity>(account, abort, {
                     action: "verify",
                     token,
-                    previewLogin: app.previewLogin,
                 });
                 live(abort);
                 if (
                     result.appId !== app.appId ||
                     result.method !== app.method ||
-                    result.oncyberSession !== app.oncyberSession ||
                     result.subject !== subject.current
                 )
                     throw Error("account");
@@ -279,27 +281,28 @@ export async function connectEmbedded(
             // A new link can take a moment to reach the server. Retry only
             // the initial reads, never creation, signing or submission.
             async function initialIdentity(expectWallet: boolean) {
-                if (!app.previewLogin) return identity(signal);
                 for (let attempt = 0; ; attempt++) {
                     try {
                         const read = await identity(signal);
-                        if (read.needs === "ready" || !expectWallet)
+                        if (
+                            read.needs === "ready" ||
+                            (!expectWallet &&
+                                current.current.loaded &&
+                                !linkedWallets().length)
+                        )
                             return read;
                         throw Error("preview-sync");
                     } catch (error) {
                         if (
                             attempt >= 2 ||
-                            ![
-                                "preview-sync",
-                                "preview-proof",
-                                "preview-migration",
-                            ].includes(error?.message)
+                            !["preview-sync", "preview-migration"].includes(
+                                error?.message
+                            )
                         )
                             throw error;
                         // Once the server has seen a wallet, an empty read
                         // during sync or upgrade cannot authorize creation.
-                        if (error?.message !== "preview-proof")
-                            expectWallet = true;
+                        expectWallet = true;
                         await new Promise((done) =>
                             setTimeout(done, attempt ? 800 : 300)
                         );
@@ -308,11 +311,7 @@ export async function connectEmbedded(
                 }
             }
             async function connect() {
-                const linked = current.current.wallets.some(
-                    (wallet) =>
-                        wallet.linked && wallet.walletClientType === "privy"
-                );
-                let initial = await initialIdentity(linked);
+                let initial = await initialIdentity(linkedWallets().length > 0);
                 let created: string | undefined;
                 if (initial.needs === "create") {
                     // Only an explicit commerce choice reaches this call.
@@ -334,12 +333,9 @@ export async function connectEmbedded(
                 const owner = initial.wallet;
                 // After creation or JWT sync, useWallets can still have the
                 // previous list. Give only the attested address time to appear.
-                if (
-                    !signer() &&
-                    (created || app.oncyberSession || app.previewLogin)
-                ) {
+                if (!signer()) {
                     clearTimeout(timer);
-                    timer = setTimeout(dispose, 5000);
+                    timer = setTimeout(() => fail("preview-sync"), 5000);
                     await new Promise<void>((done) => {
                         resumeSigner = done;
                     });
@@ -456,42 +452,14 @@ export async function connectEmbedded(
                         (connected && !signer()))
                 )
                     return lost();
+                if (sync.status === "error" || sync.status === "not-enabled")
+                    return fail("preview-jwt");
                 if (resumeSigner && signer()) resumeSigner();
-                if (!ready || subject.current) return;
-                if (app.oncyberSession && sync.status !== "done") {
-                    if (
-                        sync.status === "error" ||
-                        sync.status === "not-enabled"
-                    )
-                        lost();
-                    return;
-                }
-                if (!authenticated && app.previewLogin) {
-                    if (loggingIn.current) return;
-                    loggingIn.current = true;
-                    try {
-                        login({ loginMethods: ["wallet"] });
-                    } catch {
-                        close("preview-cancelled");
-                    }
-                    return;
-                }
-                if (!authenticated)
-                    return close(
-                        app.oncyberSession ? "account" : "wallet-setup"
-                    );
-                if (!user?.id && !app.previewLogin) return lost();
-                if (!loaded || !user?.id) return;
+                if (!ready || subject.current || sync.status !== "done") return;
+                if (!authenticated || !user?.id) return fail("preview-session");
+                if (!loaded) return;
                 subject.current = user.id;
-                void connect().catch((error) => {
-                    if (
-                        app.previewLogin &&
-                        (isPreviewIssue(error?.message) ||
-                            error?.message === "wallet-link")
-                    )
-                        close(error.message);
-                    else lost();
-                });
+                void connect().catch(failedCheck);
             }, [ready, authenticated, loaded, user?.id, wallets, sync.status]);
             return null;
         }
@@ -499,7 +467,6 @@ export async function connectEmbedded(
             <PrivyProvider
                 appId={app.appId}
                 config={{
-                    loginMethods: app.previewLogin ? ["wallet"] : undefined,
                     supportedChains: [tempo],
                     defaultChain: tempo,
                     embeddedWallets: {

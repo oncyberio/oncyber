@@ -21,8 +21,10 @@ request a signature or provide payment data at checkout.
    Tempo. Check the source, fees and destination before approving.
    You can also copy **Your Tempo address** and send OUSD on Tempo directly.
    Only a balance increase confirms that funds have arrived.
-3. Guests, visitors with a restored direct allowance and builds without
-   Privy use direct Tempo. Checkout has no wallet switcher. **Add funds**
+3. Guests and visitors with a restored direct allowance use direct Tempo.
+   The preview also uses direct Tempo when the operator explicitly disables
+   game wallets. Missing credentials block embedded checkout. There’s no
+   wallet switcher or automatic fallback. **Add funds**
    asks Tempo to confirm the account. Choose the suggested 10¢, a preset
    or a custom amount and select **Deposit OUSD**. Tempo shows supported
    networks and tokens. Use the deposit address it gives for that pair.
@@ -103,19 +105,12 @@ set a recipient or trigger a withdrawal.
 
 ### Optional providers on dev-commerce
 
--   Game wallets default to Oncyber’s existing Privy visitor app.
-    Scope the server-only `PRIVY_APP_ID` and `PRIVY_APP_SECRET` pair to
-    the Vercel preview. The same visitor may have the same embedded address
-    on Sepolia and Tempo. Neither the postcard issuer nor the starter pool
-    pays for purchases. Allow the preview origin in Privy and enable
-    JWT authentication, Unified wallets (`privy-v2`) and Tempo support.
-    Keep automatic creation on login off. Only after a signed-in visitor
-    opens checkout or wallet management and confirms intent can a wallet be created.
--   Leave `PRIVY_GAME_WALLET` unset or use `tempo-mainnet`. Set `off` to
-    keep only direct Tempo, or `moderato` for the test wallet. To isolate
-    mainnet in another Privy app, set both `PRIVY_TEMPO_APP_ID` and
-    `PRIVY_TEMPO_APP_SECRET`. A partial override disables embedded checkout.
-    Rebuild after changes.
+-   Tempo uses a dedicated Privy app (`cmxp5lanf003w0hjjo7n5fi7u`) with
+    [Oncyber single sign-on](#oncyber-single-sign-on). Wallets and balances
+    from the visitor app used for Sepolia do not carry over. Always check
+    the deposit address in the current game wallet before sending OUSD.
+-   Leave `PRIVY_GAME_WALLET` unset or use `tempo-mainnet`. To explicitly
+    disable embedded checkout, set it to `off` and redeploy the preview.
 -   Enable the desired funding providers in Privy and confirm that they
     can deliver OUSD on chain 4217. The SDK requests available crypto and
     production fiat routes to the verified game wallet. Availability varies.
@@ -136,77 +131,72 @@ set a recipient or trigger a withdrawal.
 
 ### Oncyber single sign-on
 
-[Oncyber account session key rotation](../session-rotation.md) is separate.
-Keep the Oncyber session keys private to the services that verify them.
+Configure **Vercel team oncyber → project oncyber → Preview → dev-commerce**
+only. Keep these settings out of Production, other branches and shared
+preview variables. [Oncyber session key rotation](../session-rotation.md)
+is independent. The game integration uses a dedicated signing key.
 
-The Privy app credentials identify Oncyber to the provider. A fresh
-browser needs a separate trust configuration to use its Oncyber session.
-Without it, standard checkout can only reuse a Privy session that the server
-verifies against the same Oncyber account. Otherwise it shows **Back to
-game**. There is no fallback login or wallet picker.
+1. In Privy, open app `cmxp5lanf003w0hjjo7n5fi7u`. Allow the exact origin
+   `https://oncyber-git-dev-commerce-oncyber.vercel.app`. Under
+   **Wallets → Advanced**, verify TEE execution. Keep automatic wallet
+   creation on login off. Signing into Oncyber or reading the balance
+   must never create a wallet.
+2. In Vercel, set `PRIVY_TEMPO_APP_SECRET` to that app’s secret as a
+   sensitive server-only variable. The host pins the app ID above. If you
+   set `PRIVY_TEMPO_APP_ID`, it must match. Leave the visitor app’s
+   `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
+3. From the repository root, with the Vercel CLI signed in and authorized
+   to manage the project’s variables, run the one-time installer.
 
-For the temporary [Luna Luna wallet test](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1),
-sign in to Oncyber with the invited primary wallet (`rayan.eth`). At the
-lemonade stand press **E**, then **Continue**. The test reuses a matching
-Privy session or asks you to sign in with the same wallet. A conflicting
-session blocks checkout. Only the verified embedded wallet can pay.
-**Pay 2¢** spends real OUSD on Tempo mainnet and network fees may apply.
+    ```sh
+    node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install
+    ```
 
-Tempo requires a Unified embedded wallet. If the test says the app is
-in legacy mode, check the embedded wallet settings for the Privy app
-used by this preview. For an existing wallet, let Privy complete its
-upgrade and verify the original address before funding. The test never
-forces migration. When Privy omits signing flags, the server checks the
-wallet and its owner quorum against the signed-in user. An explicit
-restriction, ambiguous ownership or an additional signer blocks payment.
+    It generates a P-256 key pair in memory and sends the private PEM to
+    Vercel as sensitive `PRIVY_GAME_JWT_PRIVATE_KEY` for this branch.
+    **Save the entire public PEM** printed on success, including the
+    `BEGIN PUBLIC KEY` and `END PUBLIC KEY` lines. The installer refuses
+    to replace an existing project or branch key. If a key already exists,
+    check its scope and use its saved public key. If installation status is
+    uncertain, check Vercel before retrying.
 
-This link skips the publisher's live drafts, even with `&live`. On a
-regular preview, loading a [live draft](live.md) disables checkout before
-the draft runs. Open the wallet test link to play the published release.
+4. Enable **client-side JWT authentication** in the same Privy app.
+   Select **ES256**, set the user ID claim to `sub` and register only the
+   **public** PEM. The issuer (`iss`) is the exact preview origin above and
+   the audience (`aud`) is the app ID. Never paste an Oncyber login token,
+   session secret or private key into Privy. Plan access and the app’s
+   public `custom_jwt_auth` flag can differ. Verify the configuration with
+   an actual signed-in checkout.
+5. Redeploy `dev-commerce`. In a clean browser, sign in to Oncyber and open
+   the [published Luna Luna park](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).
+   Press **E** at the stand, then **Continue**. Expect a balance or
+   **Add funds** without another login. Reopen the wallet with the same
+   account to verify its address. Stop here for a test without spending.
+   **Pay 2¢** spends real OUSD and network fees may apply.
 
-The server checks the pinned admin address on every test request. The
-test link selects wallet sign-in before any JWT exchange, even if a key is
-configured. It never retries a failed JWT exchange with wallet sign-in.
-Remove `?privyTest=1` to use standard checkout. Set
-`PRIVY_GAME_PREVIEW_LOGIN=off` on `dev-commerce` and redeploy to disable
-the test for everyone.
+`?privyTest=1` only forces the published park, even with `&live`. It has
+no effect on authentication or eligibility. Loading a [live draft](live.md)
+on the regular preview disables checkout.
 
-Before enabling, reconcile existing Privy users with their Oncyber accounts.
-The external ID is `gameSubject(appId, account)` in
-`frontend/features/games/commerce/moments/sepolia/oncyberSession.ts`.
-Link that ID to the original verified Privy user. Confirm existing addresses
-for both Google and wallet users, including Google-only accounts that an
-email lookup might miss. The checkout rejects conflicting identities it
-finds and cannot merge users or move balances. Test with existing and new
-accounts before rollout.
+**How verification works.** On an explicit wallet action, the host checks
+the Oncyber cookie and the app’s TEE mode before issuing a 60-second JWT.
+The opaque `sub` is stable for this origin, app and Oncyber account.
+Privy verifies the JWT. The host checks the returned Privy identity for
+one verified `custom_auth` link matching that subject and verifies the
+user-controlled wallet before use. Every embedded purchase needs separate
+confirmation. A failed exchange never starts another login or payment.
 
-1. Generate a dedicated P-256 key pair for this preview in a secure
-   environment. In the selected Privy app, enable JWT-based authentication
-   with ES256 and register the **public** verification key. Keep automatic
-   wallet creation off. The issuer is
-   `https://oncyber-git-dev-commerce-oncyber.vercel.app`, the audience is
-   the Privy app ID and the external ID claim is `sub`.
-2. In the linked Oncyber Vercel project, add the **private** PEM as a
-   sensitive server-only variable on Preview → `dev-commerce` and redeploy.
-   With the Vercel CLI, use
-   `vercel env add PRIVY_GAME_JWT_PRIVATE_KEY preview dev-commerce --sensitive < /secure/path/private.pem`.
-   Keep keys outside the repository. Never share the Oncyber session
-   secret, Privy app secret or user cookies with the verifier.
-3. Test in a clean browser signed into Oncyber. Open the lemonade counter
-   and select **Continue**. Expect either the balance or **Add funds**
-   without a login prompt. Test an existing user and confirm the original
-   address before funding. A 409 on the session request means an existing
-   account needs reconciliation. Stop and check the original user binding.
-   Never share request bodies or response tokens when troubleshooting.
+**Troubleshooting.** Share only the status and error code. Keep cookies,
+request bodies and tokens private.
 
-Once enabled, **Continue**, **Add funds** or **Manage wallet** starts the
-exchange. The host validates the Oncyber cookie and issues a 60-second
-token for this app, with the exact preview origin as issuer. Privy verifies
-the token. The server then checks the returned Privy user’s verified
-`custom_auth` link and the user-controlled wallet before use. Failed
-exchanges cannot start another sign-in method or a direct Tempo purchase.
-The login token never authorizes a purchase. A payment needs its own
-confirmation.
+-   For `preview-config` or `preview-credentials`, check the branch scope,
+    deployed app ID, matching secret and signing key. Redeploy after edits.
+-   For `preview-upgrade`, verify the app reports TEE mode
+    `user-controlled-server-wallets-only`. For `preview-jwt`, check the
+    client-side JWT setting, ES256 public key, `sub` and allowed origin.
+-   HTTP 409 indicates a conflicting account binding. Stop and check the
+    verified identity in this app before funding. Checkout cannot merge
+    users, change the payer or move balances between apps.
 
 ### Mainnet boundaries
 
@@ -306,7 +296,7 @@ Use a registered game with the social sandbox enabled. Luna Luna on
 
 ### Optional testnet transfers between players
 
-On the [configured Privy preview](#optional-privy-preview), also set
+On the [configured Privy preview](#optional-privy-test-integration), also set
 `GAME_TEMPO_TIPS=moderato`. Both players must explicitly link a Privy game
 wallet in **Game wallet**. The registration lasts 24 hours. The receiver
 must also allow incoming gifts and tips. The sender needs test AlphaUSD

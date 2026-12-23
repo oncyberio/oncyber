@@ -209,14 +209,17 @@ test.each([true, false])(
             walletIssue: "wallet-setup",
         });
         expect(host.querySelector('[role="alert"]').textContent).toContain(
-            "aren’t set up"
+            "Oncyber hasn’t finished setting up game wallets"
         );
         expect(host.textContent).not.toMatch(
             /sign.in|Add funds|Open wallet|Continue|Pay 2¢|MetaMask/i
         );
         render({ embeddedAvailable: true, buying, walletIssue: "wallet-link" });
         expect(host.querySelector('[role="alert"]').textContent).toContain(
-            "existing wallet"
+            "verify this game wallet for your Oncyber account. No funds moved."
+        );
+        expect(host.textContent).not.toMatch(
+            /Link existing|sign.in|Privy|migrat/i
         );
         act(() => button(buying ? "Back to game" : "Done").click());
         expect(visit.close).toHaveBeenCalledTimes(1);

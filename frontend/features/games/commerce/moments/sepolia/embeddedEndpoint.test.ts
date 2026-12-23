@@ -95,7 +95,23 @@ const request = {
     },
     body: { action: "verify", token },
 };
-const app = { account, appId: "live", method: "wallet" };
+const app = {
+    account,
+    appId: "cmxp5lanf003w0hjjo7n5fi7u",
+    method: "wallet",
+    oncyberSession: true,
+};
+const binding = {
+    type: "custom_auth",
+    custom_user_id: gameSubject(app.appId, account),
+    verified_at: 1,
+};
+const owner = { id, linked_accounts: [binding, embedded] };
+const settings = {
+    id: app.appId,
+    custom_jwt_auth: true,
+    embedded_wallet_config: { mode: "user-controlled-server-wallets-only" },
+};
 async function call(override = {}) {
     const res = {
         status: jest.fn().mockReturnThis(),
@@ -122,26 +138,25 @@ beforeEach(() => {
         VERCEL_GIT_PULL_REQUEST_ID: "",
         PRIVY_GAME_WALLET: "tempo-mainnet",
         GAME_TEMPO_MAINNET: "",
-        PRIVY_TEMPO_APP_ID: "live",
+        PRIVY_TEMPO_APP_ID: app.appId,
+        PRIVY_GAME_JWT_PRIVATE_KEY: "unused",
         PRIVY_TEMPO_APP_SECRET: "server-only",
         PRIVY_APP_ID: "visitor",
         PRIVY_APP_SECRET: "visitor-only",
     };
-    delete process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
     jest.clearAllMocks();
-    mockSettings.mockResolvedValue({
-        embedded_wallet_config: { mode: "legacy-embedded-wallets-only" },
-    });
+    mockSettings.mockResolvedValue(settings);
     mockOwner.mockResolvedValue(false);
     mockBalance.mockResolvedValue(0n);
-    mockByWallet.mockResolvedValue({ id, linked_accounts: [parent, embedded] });
+    mockByWallet.mockRejectedValue({ status: 404 });
+    mockByCustom.mockResolvedValue(owner);
     mockAccount.mockImplementation((key: string) => ({
         type: "web3",
         walletId: key,
     }));
     (auth as jest.Mock).mockResolvedValue(account);
     mockVerify.mockResolvedValue({ user_id: id });
-    mockGetUser.mockResolvedValue({ id, linked_accounts: [parent, embedded] });
+    mockGetUser.mockResolvedValue(owner);
 });
 afterEach(() => {
     process.env = env;
@@ -160,38 +175,33 @@ test("attests the signed-in account and its Unified signer without exposing secr
         walletId: "key",
     });
     expect(PrivyClient).toHaveBeenCalledWith({
-        appId: "live",
+        appId: app.appId,
         appSecret: "server-only",
     });
     expect(mockVerify).toHaveBeenCalledWith(token);
     expect(mockGetUser).toHaveBeenCalledWith(id);
     expect((auth as jest.Mock).mock.calls[1][0]).not.toHaveProperty("body");
 });
-test("existing Vercel credentials work without any Tempo override and only the visitor app ID is public", async () => {
+test("only the dedicated app can be selected, even with old visitor credentials", async () => {
     delete process.env.PRIVY_TEMPO_APP_ID;
-    delete process.env.PRIVY_TEMPO_APP_SECRET;
     delete process.env.PRIVY_GAME_WALLET;
-    const visitor = { ...app, appId: "visitor" };
-    const available = await call({ body: { action: "available" } });
-    expect(available.json).toHaveBeenCalledWith(visitor);
-    expect(PrivyClient).not.toHaveBeenCalled();
-    const verified = await call();
+    process.env.PRIVY_TEMPO_APP_SECRET = "  server-only\n";
+    expect((await call()).json).toHaveBeenCalledWith(
+        expect.objectContaining(app)
+    );
     expect(PrivyClient).toHaveBeenCalledWith({
-        appId: "visitor",
-        appSecret: "visitor-only",
+        appId: app.appId,
+        appSecret: "server-only",
     });
-    expect(verified.json).toHaveBeenCalledWith({
-        ...visitor,
-        subject: id,
-        needs: "ready",
-        wallet,
-        walletId: "key",
-    });
-    mockGetUser.mockResolvedValueOnce({
-        id,
-        linked_accounts: [parent, { ...embedded, delegated: true }],
-    });
-    expect((await call()).status).toHaveBeenCalledWith(403);
+    delete process.env.PRIVY_TEMPO_APP_SECRET;
+    expect((await call()).status).toHaveBeenCalledWith(404);
+    process.env.PRIVY_APP_ID = app.appId;
+    expect((await call()).json).toHaveBeenCalledWith(
+        expect.objectContaining(app)
+    );
+    process.env.PRIVY_TEMPO_APP_ID = "visitor";
+    process.env.PRIVY_TEMPO_APP_SECRET = "stale";
+    expect((await call()).status).toHaveBeenCalledWith(404);
 });
 test("disabled, cross-site and incomplete credential requests are rejected before auth", async () => {
     for (const flags of [
@@ -228,414 +238,166 @@ test("disabled, cross-site and incomplete credential requests are rejected befor
     ).toHaveBeenCalledWith(400);
     expect(auth).not.toHaveBeenCalled();
 });
-test("only a matching primary account with no existing wallet may provision", async () => {
-    mockGetUser.mockResolvedValueOnce({ id, linked_accounts: [parent] });
+test("the old invitation and URL cannot enable a second login", async () => {
+    for (const body of [
+        { action: "available" },
+        request.body,
+        { action: "balance", account },
+        { action: "session", account, appId: app.appId },
+    ]) {
+        expect(
+            (await call({ body: { ...body, previewLogin: true } })).status
+        ).toHaveBeenCalledWith(400);
+    }
+    expect(
+        (await call({ query: { privyTest: "1" } })).status
+    ).toHaveBeenCalledWith(404);
+    expect(auth).not.toHaveBeenCalled();
+    delete process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
+    for (const body of [{ action: "available" }, request.body]) {
+        expect((await call({ body })).json).toHaveBeenCalledWith({
+            issue: "preview-config",
+        });
+    }
+    expect(PrivyClient).not.toHaveBeenCalled();
+});
+
+test("only an active user matching the verified Privy token can proceed", async () => {
+    for (const patch of [
+        { is_guest: true },
+        { frozen_at: 1 },
+        { id: "did:privy:other" },
+    ]) {
+        mockGetUser.mockResolvedValueOnce({ ...owner, ...patch });
+        expect((await call()).json).toHaveBeenCalledWith({
+            issue: "preview-session",
+        });
+    }
+    mockVerify.mockRejectedValueOnce({ status: 401, message: "private" });
+    expect((await call()).json).toHaveBeenCalledWith({
+        issue: "preview-session",
+    });
+    mockGetUser.mockRejectedValueOnce({ status: 403, message: "private" });
+    expect((await call()).json).toHaveBeenCalledWith({
+        issue: "preview-credentials",
+    });
+    mockGetUser.mockRejectedValueOnce({ status: 500, message: "private" });
+    expect((await call()).json).toHaveBeenCalledWith({
+        issue: "preview-provider",
+    });
+});
+
+test("incomplete, ambiguous or unsafe signers never prompt creation", async () => {
+    for (const [patch, issue] of [
+        [{ id: undefined }, "preview-sync"],
+        [{ verified_at: 0 }, "preview-sync"],
+        [{ address: account }, "preview-signer"],
+        [{ user_can_sign: false }, "preview-policy"],
+        [{ delegated: true }, "preview-policy"],
+        [{ imported: true }, "preview-policy"],
+        [{ recovery_method: "privy" }, "preview-migration"],
+        [{ recovery_method: undefined }, "preview-sync"],
+    ] as const) {
+        mockGetUser.mockResolvedValueOnce({
+            id,
+            linked_accounts: [binding, { ...embedded, ...patch }],
+        });
+        expect((await call()).json).toHaveBeenCalledWith({ issue });
+    }
+    mockGetUser.mockResolvedValueOnce({
+        id,
+        linked_accounts: [binding, embedded, embedded],
+    });
+    expect((await call()).json).toHaveBeenCalledWith({
+        issue: "preview-multiple",
+    });
+    expect(mockOwner).not.toHaveBeenCalled();
+});
+
+test("missing policy flags require independent proof of sole ownership", async () => {
+    const signer = {
+        ...embedded,
+        wallet_client: undefined,
+        verified_at: undefined,
+        first_verified_at: 1,
+        delegated: undefined,
+    };
+    mockGetUser.mockResolvedValue({ id, linked_accounts: [binding, signer] });
+    expect((await call()).json).toHaveBeenCalledWith({
+        issue: "preview-owner",
+    });
+    expect(mockOwner).toHaveBeenCalledWith(expect.anything(), id, {
+        id: "key",
+        address: wallet,
+    });
+    mockOwner.mockResolvedValueOnce(true);
     expect((await call()).json).toHaveBeenCalledWith({
         ...app,
         subject: id,
-        needs: "create",
+        needs: "ready",
+        wallet,
+        walletId: "key",
     });
-    for (const patch of [
-        { linked_accounts: [embedded] },
-        { is_guest: true },
-        { id: "did:privy:other" },
-        { frozen_at: 1 },
-        ...[
-            { recovery_method: "privy" },
-            { address: account },
-            { delegated: true },
-            { user_can_sign: false },
-            { imported: true },
-        ].map((fields) => ({
-            linked_accounts: [parent, { ...embedded, ...fields }],
-        })),
-    ]) {
-        mockGetUser.mockResolvedValueOnce({
-            id,
-            linked_accounts: [parent, embedded],
-            ...patch,
-        });
-        expect((await call()).status).toHaveBeenCalledWith(403);
-    }
+    expect(signer.delegated).toBeUndefined();
 });
 
 describe("read-only profile balance", () => {
     const body = { action: "balance", account };
-    test("reads only the cookie owner's verified game wallet without Privy login or signing", async () => {
-        mockBalance.mockResolvedValueOnce(1020001n);
-        for (const units of ["1020001", "0"]) {
-            const res = await call({ body });
-            expect(res.json).toHaveBeenCalledWith({ account, units });
-            expect(mockByWallet).toHaveBeenCalledWith({ address: account });
-            expect(mockBalance).toHaveBeenCalledWith(wallet);
-        }
+    test("reads only the cookie owner's verified game wallet without logging in or signing", async () => {
+        mockBalance.mockResolvedValueOnce(23000n);
+        expect((await call({ body })).json).toHaveBeenCalledWith({
+            account,
+            units: "23000",
+        });
+        expect(mockByCustom).toHaveBeenCalledWith({
+            custom_user_id: binding.custom_user_id,
+        });
+        expect(mockBalance).toHaveBeenCalledWith(wallet);
+        expect(mockByWallet).not.toHaveBeenCalled();
         expect(mockVerify).not.toHaveBeenCalled();
         expect(mockOwner).not.toHaveBeenCalled();
-        expect(mockGetUser).not.toHaveBeenCalled();
     });
-    test("only a confirmed absence is an empty balance", async () => {
-        mockByWallet
-            .mockRejectedValueOnce({ status: 404 })
-            .mockResolvedValueOnce({ id, linked_accounts: [parent] })
-            .mockRejectedValueOnce({ status: 503 });
+    test("only confirmed absence counts as zero", async () => {
+        mockByCustom.mockRejectedValueOnce({ status: 404 });
+        mockByCustom.mockResolvedValueOnce({ id, linked_accounts: [binding] });
         for (let i = 0; i < 2; i++)
             expect((await call({ body })).json).toHaveBeenCalledWith({
                 account,
                 units: "0",
             });
         expect(mockBalance).not.toHaveBeenCalled();
-        expect((await call({ body })).json).not.toHaveBeenCalled();
+        mockByCustom.mockRejectedValueOnce({ status: 500 });
+        expect((await call({ body })).status).toHaveBeenCalledWith(503);
         mockBalance.mockRejectedValueOnce({ status: 404 });
-        expect((await call({ body })).json).not.toHaveBeenCalled();
-    });
-    test("rejects foreign accounts, extra addresses and unverified or ambiguous bindings", async () => {
-        for (const patch of [
-            { account: wallet },
-            { wallet },
-            { previewLogin: true },
-        ])
-            expect(
-                (await call({ body: { ...body, ...patch } })).json
-            ).not.toHaveBeenCalled();
-        expect(mockByWallet).not.toHaveBeenCalled();
-        for (const linked_accounts of [
-            [embedded],
-            [parent, embedded, embedded],
-            [parent, { ...embedded, verified_at: 0 }],
-            [parent, { ...embedded, address: account }],
-            [
-                parent,
-                embedded,
-                {
-                    type: "custom_auth",
-                    custom_user_id: "other",
-                    verified_at: 1,
-                },
-            ],
-        ]) {
-            mockByWallet.mockResolvedValueOnce({ id, linked_accounts });
-            expect((await call({ body })).json).not.toHaveBeenCalled();
-        }
-        expect(mockBalance).not.toHaveBeenCalled();
-    });
-    test("a JWT account must have the same verified Privy subject", async () => {
-        process.env.PRIVY_GAME_JWT_PRIVATE_KEY = "unused";
-        const custom_user_id = gameSubject(app.appId, account);
-        const binding = { type: "custom_auth", custom_user_id, verified_at: 1 };
-        mockByCustom
-            .mockResolvedValueOnce({ id, linked_accounts: [binding, embedded] })
-            .mockResolvedValueOnce({ id, linked_accounts: [parent, embedded] });
         expect((await call({ body })).json).toHaveBeenCalledWith({
-            account,
-            units: "0",
-        });
-        expect(mockByCustom).toHaveBeenCalledWith({ custom_user_id });
-        expect((await call({ body })).json).not.toHaveBeenCalled();
-        expect(mockBalance).toHaveBeenCalledTimes(1);
-        expect(mockByWallet).not.toHaveBeenCalled();
-    });
-});
-
-describe("temporary Privy sign-in for the invited wallet", () => {
-    const tester = "0x76db02500f7631d57bc2dcdca9d4cf782b99e119";
-    const available = { action: "available", previewLogin: true };
-    const verify = { ...request.body, previewLogin: true };
-    const approved = { ...app, account: tester, previewLogin: true };
-    const proof = { ...parent, address: tester };
-    const binding = {
-        type: "custom_auth",
-        custom_user_id: gameSubject(app.appId, tester),
-        verified_at: 1,
-    };
-    beforeEach(() => {
-        delete process.env.PRIVY_GAME_PREVIEW_LOGIN;
-        (auth as jest.Mock).mockResolvedValue(tester);
-        mockGetUser.mockResolvedValue({
-            id,
-            linked_accounts: [proof, embedded],
-        });
-    });
-
-    test("a configured key still requires SSO on the normal path", async () => {
-        process.env.PRIVY_GAME_JWT_PRIVATE_KEY = "unused";
-        expect(
-            (await call({ body: { action: "available" } })).json
-        ).toHaveBeenCalledWith({
-            ...app,
-            account: tester,
-            oncyberSession: true,
-        });
-        expect((await call()).status).toHaveBeenCalledWith(403);
-        expect((await call({ body: available })).json).toHaveBeenCalledWith(
-            approved
-        );
-        expect((await call({ body: verify })).json).toHaveBeenCalledWith({
-            ...approved,
-            subject: id,
-            needs: "ready",
-            wallet,
-            walletId: "key",
-        });
-        expect(
-            (
-                await call({
-                    body: {
-                        action: "session",
-                        account: tester,
-                        appId: app.appId,
-                        previewLogin: true,
-                    },
-                })
-            ).status
-        ).toHaveBeenCalledWith(400);
-        expect(mockByWallet).not.toHaveBeenCalled();
-    });
-
-    test("ignores surrounding whitespace in both Vercel credentials", async () => {
-        process.env.PRIVY_TEMPO_APP_ID = " live\n";
-        process.env.PRIVY_TEMPO_APP_SECRET = "server-only\r\n";
-        const res = await call({ body: verify });
-        expect(PrivyClient).toHaveBeenCalledWith({
-            appId: "live",
-            appSecret: "server-only",
-        });
-        expect(res.json).toHaveBeenCalledWith(
-            expect.objectContaining({ needs: "ready" })
-        );
-    });
-
-    test("separates invalid sign-in, app authentication and a failed lookup without leaking details", async () => {
-        mockVerify.mockRejectedValueOnce(Error("private session"));
-        mockGetUser
-            .mockRejectedValueOnce({ status: 401, message: "private secret" })
-            .mockRejectedValueOnce({
-                status: 503,
-                message: "unfiltered response",
-            });
-        for (const [issue, status] of [
-            ["preview-session", 403],
-            ["preview-credentials", 503],
-            ["preview-provider", 503],
-        ]) {
-            const res = await call({ body: verify });
-            expect(res.status).toHaveBeenCalledWith(status);
-            expect(res.json).toHaveBeenCalledWith({ issue });
-        }
-        expect(mockGetUser).toHaveBeenCalledTimes(2);
-    });
-
-    test("recognizes verified current Privy wallet fields without legacy aliases", async () => {
-        const external = {
-            ...proof,
-            wallet_client: undefined,
-            connector_type: "injected",
-            wallet_client_type: "metamask",
-            verified_at: undefined,
-            latest_verified_at: 15,
-        };
-        const signer = {
-            ...embedded,
-            wallet_client: undefined,
-            verified_at: undefined,
-            first_verified_at: 12,
-        };
-        mockGetUser.mockResolvedValueOnce({
-            id,
-            linked_accounts: [external, signer],
-        });
-        expect((await call({ body: verify })).json).toHaveBeenCalledWith({
-            ...approved,
-            subject: id,
-            needs: "ready",
-            wallet,
-            walletId: "key",
-        });
-    });
-
-    test("the pilot profile uses the verified tester wallet without issuing a JWT", async () => {
-        process.env.PRIVY_GAME_JWT_PRIVATE_KEY = "unused";
-        mockByWallet.mockResolvedValueOnce({
-            id,
-            linked_accounts: [proof, embedded],
-        });
-        mockBalance.mockResolvedValueOnce(20000n);
-        const res = await call({
-            body: { action: "balance", account: tester, previewLogin: true },
-        });
-        expect(res.json).toHaveBeenCalledWith({
-            account: tester,
-            units: "20000",
-        });
-        expect(mockByWallet).toHaveBeenCalledWith({ address: tester });
-        expect(mockByCustom).not.toHaveBeenCalled();
-    });
-    test("missing signer flags require independent wallet and sole-owner verification", async () => {
-        const incomplete = {
-            ...embedded,
-            user_can_sign: undefined,
-            delegated: undefined,
-            imported: undefined,
-        };
-        mockGetUser.mockResolvedValue({
-            id,
-            linked_accounts: [proof, incomplete],
-        });
-        mockOwner.mockResolvedValueOnce(true);
-        expect((await call({ body: verify })).json).toHaveBeenCalledWith({
-            ...approved,
-            subject: id,
-            needs: "ready",
-            wallet,
-            walletId: "key",
-        });
-        expect(mockOwner).toHaveBeenCalledWith(expect.anything(), id, {
-            id: "key",
-            address: wallet,
-        });
-        expect((await call({ body: verify })).json).toHaveBeenCalledWith({
-            issue: "preview-owner",
-        });
-        mockOwner.mockRejectedValueOnce({ status: 503, message: "secret" });
-        expect((await call({ body: verify })).json).toHaveBeenCalledWith({
             issue: "preview-provider",
         });
     });
-    test("explicit denials or a mismatched primary never trigger an ownership fallback", async () => {
+    test("rejects a submitted address, a different account, and ambiguous or stale links", async () => {
+        expect(
+            (await call({ body: { ...body, wallet } })).status
+        ).toHaveBeenCalledWith(400);
+        expect(
+            (await call({ body: { ...body, account: wallet } })).status
+        ).toHaveBeenCalledWith(403);
+        expect(mockByCustom).not.toHaveBeenCalled();
         for (const linked_accounts of [
-            [parent, { ...embedded, user_can_sign: undefined }],
-            [proof, { ...embedded, user_can_sign: undefined, delegated: true }],
-            [proof, { ...embedded, user_can_sign: false, imported: undefined }],
-            [proof, { ...embedded, delegated: undefined, imported: true }],
-            [proof, { ...embedded, user_can_sign: undefined, address: tester }],
-            [
-                proof,
-                {
-                    ...embedded,
-                    wallet_client_type: "privy-v2",
-                    user_can_sign: undefined,
-                },
-            ],
+            [embedded],
+            [binding, binding, embedded],
+            [{ ...binding, custom_user_id: "another" }, embedded],
         ]) {
-            mockGetUser.mockResolvedValueOnce({ id, linked_accounts });
-            expect((await call({ body: verify })).status).toHaveBeenCalledWith(
-                403
-            );
+            mockByCustom.mockResolvedValueOnce({ id, linked_accounts });
+            expect((await call({ body })).status).toHaveBeenCalledWith(409);
         }
-        expect(mockOwner).not.toHaveBeenCalled();
-    });
-    test("distinguishes a pending wallet upgrade from an app in legacy mode", async () => {
-        mockSettings.mockResolvedValueOnce({
-            embedded_wallet_config: {
-                mode: "user-controlled-server-wallets-only",
-            },
-        });
-        mockGetUser.mockResolvedValue({
-            id,
-            linked_accounts: [
-                proof,
-                { ...embedded, recovery_method: "privy", id: null },
-            ],
-        });
-        for (const issue of ["preview-migration", "preview-upgrade"])
-            expect((await call({ body: verify })).json).toHaveBeenCalledWith({
-                issue,
-            });
-        expect(mockOwner).not.toHaveBeenCalled();
-    });
-    test("only an explicitly different external wallet yields mismatch", async () => {
-        for (const [linked_accounts, issue] of [
-            [[parent], "preview-mismatch"],
-            [[], "preview-proof"],
-            [
-                [{ ...proof, verified_at: 0, latest_verified_at: 21 }],
-                "preview-proof",
-            ],
-            [[{ ...proof, wallet_client: undefined }], "preview-proof"],
-            [[proof, { ...embedded, verified_at: undefined }], "preview-sync"],
-            [[proof, { ...embedded, id: null }], "preview-sync"],
-            [[proof, { ...embedded, delegated: true }], "preview-policy"],
-            [
-                [proof, { ...embedded, user_can_sign: undefined }],
-                "preview-owner",
-            ],
-            [[proof, { ...embedded, imported: true }], "preview-policy"],
-            [
-                [proof, { ...embedded, recovery_method: "privy" }],
-                "preview-upgrade",
-            ],
-            [[proof, embedded, embedded], "preview-multiple"],
-        ]) {
-            mockGetUser.mockResolvedValueOnce({ id, linked_accounts });
-            const res = await call({ body: verify });
-            expect(res.status).toHaveBeenCalledWith(403);
-            expect(res.json).toHaveBeenCalledWith({ issue });
-        }
-    });
-
-    test("a URL, a submitted account or a different cookie cannot grant access", async () => {
-        (auth as jest.Mock).mockResolvedValue(account);
-        for (const body of [available, verify]) {
-            expect((await call({ body })).status).toHaveBeenCalledWith(403);
-            expect(
-                (await call({ body: { ...body, account: tester } })).status
-            ).toHaveBeenCalledWith(400);
-        }
-        expect(mockVerify).not.toHaveBeenCalled();
-        expect(PrivyClient).not.toHaveBeenCalled();
-    });
-
-    test("activation and rechecks both honor the preview controls", async () => {
-        for (const body of [available, verify]) {
-            const env = process.env;
-            for (const flags of [
-                { VERCEL_ENV: "production" },
-                { VERCEL_GIT_COMMIT_REF: "dev" },
-                { VERCEL_GIT_PULL_REQUEST_ID: "1" },
-                { GAME_TEMPO_MAINNET: "off" },
-            ]) {
-                process.env = { ...env, ...flags };
-                expect((await call({ body })).status).toHaveBeenCalledWith(404);
-            }
-            process.env = { ...env, PRIVY_GAME_PREVIEW_LOGIN: "off" };
-            expect((await call({ body })).status).toHaveBeenCalledWith(403);
-            process.env = env;
-        }
-        expect(mockVerify).not.toHaveBeenCalled();
-    });
-
-    test("provisioning requires a verified primary wallet and consistent prior links", async () => {
         for (const linked_accounts of [
-            [parent],
-            [binding],
-            [{ ...proof, verified_at: 0 }],
-            [proof, { ...embedded, delegated: true }],
+            [binding, embedded, embedded],
+            [binding, { ...embedded, verified_at: 0 }],
+            [binding, { ...embedded, address: account }],
         ]) {
-            mockGetUser.mockResolvedValueOnce({ id, linked_accounts });
-            expect((await call({ body: verify })).status).toHaveBeenCalledWith(
-                403
-            );
+            mockByCustom.mockResolvedValueOnce({ id, linked_accounts });
+            expect((await call({ body })).status).toHaveBeenCalledWith(503);
         }
-        for (const links of [
-            [{ ...binding, custom_user_id: "another" }],
-            [binding, binding],
-            [{ ...binding, verified_at: 0 }],
-        ]) {
-            mockGetUser.mockResolvedValueOnce({
-                id,
-                linked_accounts: [proof, ...links],
-            });
-            expect((await call({ body: verify })).status).toHaveBeenCalledWith(
-                409
-            );
-        }
-        for (const linked_accounts of [[proof], [proof, binding]]) {
-            mockGetUser.mockResolvedValueOnce({ id, linked_accounts });
-            expect((await call({ body: verify })).json).toHaveBeenCalledWith({
-                ...approved,
-                subject: id,
-                needs: "create",
-            });
-        }
+        expect(mockBalance).not.toHaveBeenCalled();
     });
 });
 
@@ -647,11 +409,6 @@ describe("Oncyber session exchange", () => {
     });
     const body = { action: "session", account, appId: app.appId };
     const sub = gameSubject(app.appId, account);
-    const binding = {
-        type: "custom_auth",
-        custom_user_id: sub,
-        verified_at: 1,
-    };
     const options: jwt.VerifyOptions = {
         algorithms: ["ES256"],
         issuer: ORIGIN,
@@ -757,8 +514,40 @@ describe("Oncyber session exchange", () => {
         }
         mockByWallet.mockRejectedValueOnce({ status: 503 });
         const failed = await call({ body });
-        expect(failed.status).toHaveBeenCalledWith(403);
-        expect(failed.json).not.toHaveBeenCalled();
+        expect(failed.status).toHaveBeenCalledWith(503);
+        expect(failed.json).toHaveBeenCalledWith({ issue: "preview-provider" });
+        mockByWallet.mockResolvedValueOnce(owner);
+        mockByCustom.mockResolvedValueOnce({
+            ...owner,
+            id: "did:privy:different",
+        });
+        expect((await call({ body })).status).toHaveBeenCalledWith(409);
+    });
+    test("preflights the app ID and TEE before issuing a JWT", async () => {
+        mockSettings.mockResolvedValueOnce({ ...settings, id: "visitor" });
+        expect((await call({ body })).json).toHaveBeenCalledWith({
+            issue: "preview-config",
+        });
+        mockSettings.mockResolvedValueOnce({
+            ...settings,
+            embedded_wallet_config: { mode: "legacy-embedded-wallets-only" },
+        });
+        expect((await call({ body })).json).toHaveBeenCalledWith({
+            issue: "preview-upgrade",
+        });
+        mockSettings.mockRejectedValueOnce({ status: 401 });
+        expect((await call({ body })).json).toHaveBeenCalledWith({
+            issue: "preview-credentials",
+        });
+        expect(mockByWallet).not.toHaveBeenCalled();
+        mockSettings.mockResolvedValueOnce({
+            ...settings,
+            custom_jwt_auth: false,
+        });
+        expect((await call({ body })).json).toHaveBeenCalledWith({
+            ...app,
+            jwt: expect.any(String),
+        });
     });
 
     test("only the exact verified custom identity may create or use a user-owned Unified wallet", async () => {
@@ -786,6 +575,12 @@ describe("Oncyber session exchange", () => {
             [parent, { ...binding, verified_at: 0 }],
             [{ ...binding, custom_user_id: "another" }, embedded],
             [binding, binding, embedded],
+            [binding, { ...binding, verified_at: 0 }, embedded],
+        ]) {
+            mockGetUser.mockResolvedValueOnce({ id, linked_accounts });
+            expect((await call()).status).toHaveBeenCalledWith(409);
+        }
+        for (const linked_accounts of [
             [binding, { ...parent, address: wallet }, embedded],
             [binding, { ...embedded, delegated: true }],
             [binding, { ...embedded, imported: true }],

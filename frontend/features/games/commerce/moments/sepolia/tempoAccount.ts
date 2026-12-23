@@ -5,24 +5,13 @@ import {
     verifiedWallets,
     type Principal,
 } from "./identity";
-import { GameWalletConflict, gameSubject } from "./oncyberSession";
+import { checkBinding, gameSubject } from "./oncyberSession";
 import { OUSD, RECIPIENT, address, same } from "../../mainnet/terms";
 import type { PreviewIssue } from "../../mainnet/previewIssues";
 import { verifyWalletOwner } from "./verifyWalletOwner";
 
 type User = Awaited<ReturnType<ReturnType<PrivyClient["users"]>["_get"]>>;
 type Wallet = ReturnType<typeof previewWalletLinks>[number];
-
-function checkBinding(user: User, sub: string) {
-    const links = user.linked_accounts.filter((l) => l.type === "custom_auth");
-    if (
-        links.length &&
-        (links.length !== 1 ||
-            !(links[0].verified_at > 0) ||
-            links[0].custom_user_id !== sub)
-    )
-        throw new GameWalletConflict();
-}
 
 function gameAddress(wallet: Wallet, person: Principal) {
     if (
@@ -39,29 +28,31 @@ function gameAddress(wallet: Wallet, person: Principal) {
     return wallet.address;
 }
 
-// Only the invited SIWE path can use this adapter. The active Privy
-// subject and the Oncyber parent are proved before any wallet API call.
-export async function previewSigner(
+// Preserve provider-verified Google and JWT links when normalizing Ethereum
+// wallet metadata. Never select a signer from a client-supplied wallet list.
+function accountLinks(person: Principal, user: User, sub: string) {
+    checkBinding(user, sub);
+    const identity = user.linked_accounts.filter(
+        (l) => l.type === "custom_auth" || l.type === "google_oauth"
+    );
+    const links = [...identity, ...previewWalletLinks(user.linked_accounts)];
+    if (!verifiedWallets(person, user.id, links, "tempo", sub))
+        throw Error("account");
+    return links;
+}
+
+// The authenticated subject and Oncyber identity must agree before any
+// independent lookup of the signer or owner quorum.
+export async function tempoSigner(
     privy: PrivyClient,
     person: Principal,
     user: User,
-    appId: string
-): Promise<Wallet[] | PreviewIssue> {
-    checkBinding(user, gameSubject(appId, person.id));
-    const links = previewWalletLinks(user.linked_accounts);
-    if (!verifiedWallets(person, user.id, links, "tempo")) {
-        const external = links.filter((l) => !embeddedLink(l));
-        const mismatch =
-            !external.some((l) => same(l.address, person.id)) &&
-            external.some(
-                (l) =>
-                    l.verified_at > 0 &&
-                    l.wallet_client === "unknown" &&
-                    address(l.address)
-            );
-        return mismatch ? "preview-mismatch" : "preview-proof";
-    }
-    const candidates = links.filter(embeddedLink);
+    sub: string
+): Promise<ReturnType<typeof accountLinks> | PreviewIssue> {
+    const links = accountLinks(person, user, sub);
+    const candidates = links.filter((link): link is Wallet =>
+        embeddedLink(link)
+    );
     if (!candidates.length) return links;
     if (candidates.length !== 1) return "preview-multiple";
     const wallet = candidates[0];
@@ -109,43 +100,21 @@ export async function previewSigner(
 export async function profileBalance(
     privy: PrivyClient,
     person: Principal,
-    appId: string,
-    useSession: boolean,
-    googleEmail?: string
+    appId: string
 ) {
-    const users = privy.users();
     const sub = gameSubject(appId, person.id);
     let user: User;
     try {
-        if (useSession)
-            user = await users.getByCustomAuthID({ custom_user_id: sub });
-        else if (person.method === "wallet")
-            user = await users.getByWalletAddress({ address: person.parent });
-        else if (googleEmail)
-            user = await users.getByEmailAddress({ address: googleEmail });
-        else throw Error("account");
+        user = await privy.users().getByCustomAuthID({ custom_user_id: sub });
     } catch (error) {
-        if (error?.status === 404 && !useSession && person.method === "wallet")
-            return "0";
+        // This dedicated app has no other sign-in path. A 404 here only
+        // means this Oncyber identity has not made a wallet yet.
+        if (error?.status === 404) return "0";
         throw error;
     }
     if (user.frozen_at || user.is_guest) throw Error("account");
-    checkBinding(user, sub);
-    const links = previewWalletLinks(user.linked_accounts);
-    const identity = user.linked_accounts.filter(
-        (l) => l.type === "custom_auth" || l.type === "google_oauth"
-    );
-    if (
-        !verifiedWallets(
-            person,
-            user.id,
-            [...identity, ...links],
-            "tempo",
-            useSession ? sub : undefined
-        )
-    )
-        throw Error("account");
-    const embedded = links.filter(embeddedLink);
+    const links = accountLinks(person, user, sub);
+    const embedded = links.filter((link): link is Wallet => embeddedLink(link));
     if (!embedded.length) return "0";
     if (embedded.length !== 1 || !(embedded[0].verified_at > 0))
         throw Error("wallet");

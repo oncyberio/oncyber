@@ -33,7 +33,7 @@ function ethereumWallets(verified: Link[]) {
     return wallets;
 }
 
-// Normalize only server-fetched Ethereum links for SIWE and profile reads.
+// Normalize only server-fetched Ethereum links for wallet verification and profile reads.
 // Privy's current wallet fields may be present without the older aliases.
 // Never derive signing authority or delegation flags from the client.
 export function previewWalletLinks(links: Link[]) {

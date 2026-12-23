@@ -457,7 +457,7 @@ describe("commerce account controls", () => {
                 clear();
             }
         });
-        it("requests preview login only on the test link and never invents a zero balance", async () => {
+        it("keeps the published test link on Oncyber auth and never invents a zero balance", async () => {
             history.replaceState(null, "", "/?privyTest=1");
             request
                 .mockResolvedValueOnce(response("0", "wrong-account"))
@@ -471,7 +471,6 @@ describe("commerce account controls", () => {
             expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({
                 action: "balance",
                 account: visitor.user.id,
-                previewLogin: true,
             });
             for (let i = 0; i < 4; i++) {
                 expect(value()).toBe("Balance unavailable");

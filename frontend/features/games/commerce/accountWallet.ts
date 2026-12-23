@@ -46,8 +46,6 @@ export function balanceChanged() {
 // A profile read only uses the Oncyber session. It must never initialize
 // the signing SDK, prompt for login or provision an embedded wallet.
 async function mainnetBalance(account: string, signal: AbortSignal) {
-    const previewLogin =
-        new URLSearchParams(location.search).get("privyTest") === "1";
     const response = await fetch("/api/commerce/embedded", {
         method: "POST",
         mode: "same-origin",
@@ -58,7 +56,6 @@ async function mainnetBalance(account: string, signal: AbortSignal) {
         body: JSON.stringify({
             action: "balance",
             account,
-            previewLogin: previewLogin || undefined,
         }),
         signal,
     });

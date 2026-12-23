@@ -709,8 +709,8 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                     {walletIssue ? (
                         <p role="alert">
                             {walletIssue === "wallet-link"
-                                ? "We couldn’t match your existing wallet to this Oncyber account. No funds were moved."
-                                : "Game wallets aren’t set up for this preview yet."}
+                                ? "We couldn’t verify this game wallet for your Oncyber account. No funds moved."
+                                : "Oncyber hasn’t finished setting up game wallets for this preview."}
                         </p>
                     ) : (
                         view.message && <p role="alert">{view.message}</p>
