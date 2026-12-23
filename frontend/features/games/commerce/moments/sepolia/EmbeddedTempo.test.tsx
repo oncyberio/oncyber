@@ -192,6 +192,34 @@ test("cancellation cannot dispatch a pending payment", async () => {
     expect(mockSign).not.toHaveBeenCalled();
 });
 
+test("an expired visit cannot sign after the wallet identity check", async () => {
+    const payer = await start();
+    let allowed = true;
+    mockPost.mockImplementationOnce(async () => {
+        allowed = false;
+        return response(verified);
+    });
+    await expect(
+        payer.once(memo, lifetime.signal, undefined, () => allowed)
+    ).rejects.toThrow("expired");
+    expect(mockSign).not.toHaveBeenCalled();
+});
+
+test("losing permission during signing stops the send before broadcast", async () => {
+    const payer = await start();
+    const submitted = jest.fn();
+    let allowed = true;
+    mockSign.mockImplementationOnce(async () => {
+        allowed = false;
+        return { signedTransaction: "0x76" };
+    });
+    await expect(
+        payer.once(memo, lifetime.signal, submitted, () => allowed)
+    ).rejects.toThrow("expired");
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    expect(submitted).not.toHaveBeenCalled();
+});
+
 describe("Privy funding", () => {
     const original = Object.getOwnPropertyDescriptor(
         navigator,

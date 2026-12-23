@@ -8,9 +8,11 @@ import {
 } from "react";
 import Link from "@components/InAppLink";
 import { nodeEnv } from "@env";
-import { lobbyTokens as lobby } from "@styles/tokens";
+import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
+import { commerceTokens } from "@styles/tokens/commerce";
+import type { WalletActivity } from "@features/games/commerce/mainnet/WalletActivity";
 import dynamic from "next/dynamic";
-import styled from "styled-components";
+import styled, { keyframes } from "styled-components";
 import {
     nativePhoneControlsQuery,
     phoneHeaderLeft,
@@ -61,6 +63,7 @@ export default function Header({
     menu,
     search,
     immersive = false,
+    walletActivity,
     onHome,
     onConnected,
     authRequest = 0,
@@ -68,6 +71,7 @@ export default function Header({
     menu: ReactNode;
     search: ReactNode;
     immersive?: boolean;
+    walletActivity?: WalletActivity;
     onHome?: () => void;
     onConnected?: (
         userData: any,
@@ -191,7 +195,11 @@ export default function Header({
                         alt="Oncyber"
                     />
                 </Link>
-                <div className="account-actions">
+                <div
+                    className="account-actions"
+                    data-paid={walletActivity?.paid || undefined}
+                    data-automatic={walletActivity?.automatic || undefined}
+                >
                     {!immersive && search}
                     {signedIn ? (
                         <div className="account-menu">
@@ -241,8 +249,20 @@ export default function Header({
                                         {accountName}
                                     </span>
                                     <span className="account-detail">
+                                        {preview?.amount &&
+                                            walletActivity?.fee && (
+                                                <span
+                                                    className="payment-fee"
+                                                    aria-hidden="true"
+                                                >
+                                                    {walletActivity.fee} fee
+                                                </span>
+                                            )}
                                         {summary && (
-                                            <span className="balance-amount">
+                                            <span
+                                                key={summary}
+                                                className="balance-amount"
+                                            >
                                                 {preview?.spendable ? (
                                                     <>
                                                         {preview.spendable}
@@ -280,6 +300,7 @@ export default function Header({
                             </span>
                         </button>
                     )}
+                    {walletActivity?.row}
                 </div>
             </Container>
             {signedIn && accountOpen && (
@@ -345,6 +366,16 @@ export default function Header({
     );
 }
 
+const fadeFee = keyframes`
+    to { opacity: 0; transform: translateY(-40%); }
+`;
+const settle = keyframes`
+    from { opacity: 0; transform: translateY(-60%); }
+    to { opacity: 1; transform: none; }
+`;
+const lift = keyframes`
+    40% { transform: translateY(-3px) scale(1.06); }
+`;
 const Container = styled.header`
     position: relative;
     z-index: 5;
@@ -379,6 +410,15 @@ const Container = styled.header`
         height: auto;
     }
     .account-actions {
+        --portrait: ${lobby.control.size}px;
+        --profile-gap: 14px;
+        --receipt-time: ${commerceTokens.receiptMs -
+        commerceTokens.paidHold -
+        base.motion.standard}ms;
+        &[data-automatic] {
+            --receipt-time: ${commerceTokens.receiptMs}ms;
+        }
+        position: relative;
         display: flex;
         align-items: center;
         justify-self: end;
@@ -404,7 +444,7 @@ const Container = styled.header`
     .account-profile {
         display: flex;
         align-items: center;
-        gap: 14px;
+        gap: var(--profile-gap);
         padding: 0;
         min-width: 0;
         color: var(--oc-ink);
@@ -461,6 +501,33 @@ const Container = styled.header`
     .balance-amount {
         font-variant-numeric: tabular-nums;
     }
+    [data-paid] .account-detail {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: ${base.radius.inset}px;
+        overflow: visible;
+    }
+    .payment-fee {
+        color: ${base.color.selectionEnd};
+        font-size: ${base.font.size.xs}px;
+        text-shadow: ${lobby.header.textShadow};
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        [data-paid] .balance-amount {
+            animation: ${settle} calc(2 * var(--oc-standard)) var(--oc-ease)
+                both;
+        }
+        .payment-fee {
+            animation: ${settle} var(--oc-enter) var(--oc-ease) var(--oc-fast)
+                    both,
+                ${fadeFee} var(--oc-standard) var(--oc-ease)
+                    calc(var(--receipt-time) - var(--oc-standard)) forwards;
+        }
+        [data-paid] .account-avatar {
+            animation: ${lift} calc(2 * var(--oc-standard)) var(--oc-ease);
+        }
+    }
     .account-name,
     .account-detail {
         overflow: hidden;
@@ -477,8 +544,8 @@ const Container = styled.header`
     }
     .account-avatar {
         display: block;
-        width: 40px;
-        height: 40px;
+        width: var(--portrait);
+        height: var(--portrait);
         flex-shrink: 0;
         border-radius: 50%;
     }
@@ -505,6 +572,8 @@ const Container = styled.header`
             height: 44px;
         }
         .account-actions {
+            --portrait: 34px;
+            --profile-gap: ${base.radius.inset}px;
             gap: 16px;
         }
         .account-copy {
@@ -517,12 +586,14 @@ const Container = styled.header`
         .account-copy[data-mainnet] .account-name {
             display: none;
         }
-        .account-profile:has(.account-copy[data-mainnet]) {
-            gap: 8px;
+        &[data-immersive] .account-copy[data-mainnet] .account-detail {
+            color: ${lobby.color.controlInk};
+            text-shadow: ${lobby.header.textShadow};
         }
-        .account-avatar {
-            width: 34px;
-            height: 34px;
+        [data-paid] .account-copy[data-mainnet] .account-detail {
+            flex-direction: column-reverse;
+            align-items: flex-end;
+            gap: 0;
         }
         .account-actions > button,
         .account-actions > a {

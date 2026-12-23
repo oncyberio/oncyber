@@ -171,7 +171,8 @@ export interface TempoProvider {
     verify(
         payment: Payment,
         memo: string,
-        signal: AbortSignal
+        signal: AbortSignal,
+        onFee?: (fee: bigint) => void
     ): Promise<boolean>;
 }
 

@@ -7,6 +7,7 @@ import { showError, showModal } from "@components/Dialogs";
 import Header from "./Header";
 import { nodeEnv } from "@env";
 import { lobbyTokens } from "@styles/tokens";
+import { walletActivity } from "@features/games/commerce/mainnet/WalletActivity";
 import {
     balanceChanged,
     registerCounter,
@@ -444,13 +445,13 @@ describe("commerce account controls", () => {
                 request.mockResolvedValueOnce(response("1"));
                 refresh();
                 await settle();
-                expect(value()).toBe("$0.000001");
+                expect(value()).toBe("$0.00");
                 request.mockResolvedValueOnce(response("1234567891"));
                 await act(async () => balanceChanged());
-                expect(value()).toBe("$1,234.567891");
-                expect(trigger().textContent).toContain("$1,234.567891");
+                expect(value()).toBe("$1,234.57");
+                expect(trigger().textContent).toContain("$1,234.57");
                 expect(trigger().getAttribute("aria-label")).toContain(
-                    "$1,234.567891"
+                    "$1,234.57"
                 );
                 expect(trigger().textContent).not.toContain("Test");
                 expect(mockRead).not.toHaveBeenCalled();
@@ -466,6 +467,49 @@ describe("commerce account controls", () => {
                 clear();
             }
         });
+        it("pairs the fee and receipt with the account and never changes the balance locally", async () => {
+            request.mockResolvedValueOnce(response("4923621"));
+            const manage = jest.fn();
+            const draw = (embedded: boolean, fee?: bigint) =>
+                render(visitor, {
+                    immersive: true,
+                    walletActivity: walletActivity(
+                        {
+                            open: false,
+                            embedded,
+                            purchase: { fee },
+                        },
+                        manage
+                    ),
+                });
+            draw(true, 1000n);
+            await settle();
+            const row = trigger().closest(".account-actions");
+            const receipt = row.querySelector<HTMLElement>(
+                '[role="status"] button'
+            );
+            expect(row.querySelector(".payment-fee").textContent).toBe(
+                "−0.1¢ fee"
+            );
+            expect(row.querySelector(".balance-amount").textContent).toBe(
+                "$4.92"
+            );
+            expect(receipt.textContent).toContain("Paid 2¢");
+            expect(receipt.querySelector("img").getAttribute("src")).toBe(
+                "/game-media/lemonade.webp"
+            );
+            expect(trigger().contains(receipt)).toBe(false);
+            act(() => receipt.click());
+            expect(manage).toHaveBeenCalledTimes(1);
+            draw(true);
+            expect(row.querySelector(".payment-fee")).toBeNull();
+            draw(false, 1000n);
+            expect(row.querySelector(".payment-fee")).toBeNull();
+            expect(row.hasAttribute("data-paid")).toBe(false);
+            render(visitor, { immersive: true });
+            expect(row.querySelector('[role="status"]')).toBeNull();
+        });
+
         it("labels paused spending separately and restores the balance after setup", async () => {
             request.mockResolvedValueOnce({
                 ok: true,

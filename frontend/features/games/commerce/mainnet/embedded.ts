@@ -8,7 +8,8 @@ export interface EmbeddedTempo {
     once(
         memo: string,
         signal: AbortSignal,
-        beforeBroadcast?: (payment: Payment) => void
+        beforeBroadcast?: (payment: Payment) => void,
+        allow?: () => boolean
     ): Promise<Payment>;
     sendCashout(quote: CashoutQuote, signal: AbortSignal): Promise<Payment>;
     dispose(): void;

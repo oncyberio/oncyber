@@ -1,8 +1,10 @@
+import { commerceTokens } from "@styles/tokens/commerce";
 import { paymentReview } from "./browserState";
 import { previewIssues } from "./previewIssues";
 import { consentStore } from "./consent";
 import { purchaseFeedback } from "./purchaseFeedback";
 import { recordPurchase } from "./history";
+import { visitAllowance } from "./visitAllowance";
 import type { EmbeddedTempo } from "./embedded";
 import { personalWallet, type PersonalState } from "./personal";
 import {
@@ -14,6 +16,9 @@ import {
 import type { Offer } from "../social/bridge";
 import {
     PRICE,
+    CHAIN,
+    OUSD,
+    MAX_DRINK_FEE,
     REMEMBER_FOR,
     LIFETIME,
     fundingAmount,
@@ -43,6 +48,8 @@ export interface State {
     owner?: string;
     balance?: bigint;
     notice?: string;
+    purchase?: { fee?: bigint; automatic?: boolean };
+    visitAllowanceAvailable?: boolean;
     ready?: boolean;
     funding?: boolean;
     deposit?: "received" | "closed";
@@ -57,6 +64,15 @@ export interface State {
 }
 
 const now = () => Math.floor(Date.now() / 1000);
+const drink = (payer: string, product: string) => ({
+    chain: CHAIN,
+    asset: OUSD,
+    merchant: RECIPIENT,
+    payer: payer.toLowerCase(),
+    product,
+    units: PRICE,
+});
+type VisitLimit = ReturnType<typeof visitAllowance>;
 const memo = () =>
     "0x" +
     Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) =>
@@ -101,6 +117,7 @@ export function mainnetVisit(
         automaticOrder = undefined;
     }
     let embedded: EmbeddedTempo | undefined;
+    let visitLimit: VisitLimit | undefined;
     let reading: AbortController | undefined;
     const { account, hostedOffer } = options;
     // A hosted order has one payer, one product and no access to the
@@ -123,6 +140,7 @@ export function mainnetVisit(
               payment: Payment;
               memo: string;
               grant?: Grant;
+              reservation?: ReturnType<VisitLimit["reserve"]>;
               automatic?: boolean;
               offer?: Offer;
           }
@@ -169,7 +187,7 @@ export function mainnetVisit(
         notify: (notice) => {
             if (disposed || state.open) return;
             clearTimeout(toast);
-            show({ notice });
+            show({ notice, purchase: undefined });
             toast = setTimeout(() => show({ notice: undefined }), 6000);
         },
         run,
@@ -178,7 +196,10 @@ export function mainnetVisit(
     function drop(preserve = false) {
         clearTimeout(expiry);
         const grant = state.grant;
-        if (preserve && grant?.remembered) api?.release?.();
+        if (visitLimit || (options.connectEmbedded && !grant)) {
+            // The embedded payer has no delegated key to revoke or forget.
+            visitLimit = undefined;
+        } else if (preserve && grant?.remembered) api?.release?.();
         else {
             if (grant?.remembered) {
                 try {
@@ -189,7 +210,7 @@ export function mainnetVisit(
             }
             void api?.forget();
         }
-        show({ grant: undefined, paused: false });
+        show({ grant: undefined, paused: false, allowanceCheck: undefined });
     }
     function install(grant: Grant, paused = false) {
         show({
@@ -197,7 +218,7 @@ export function mainnetVisit(
             paused,
             owner: grant.address,
             restoreProblem: false,
-            balance: undefined,
+            balance: visitLimit ? state.balance : undefined,
         });
         clearTimeout(expiry);
         expiry = setTimeout(
@@ -215,6 +236,14 @@ export function mainnetVisit(
             disposed
         )
             return false;
+        if (embedded)
+            return (
+                !!visitLimit &&
+                state.visitAllowanceAvailable &&
+                same(embedded.address, grant.address) &&
+                same(state.owner, grant.address) &&
+                grant.remaining >= PRICE + MAX_DRINK_FEE
+            );
         if (!grant.remembered) return true;
         try {
             return (
@@ -243,6 +272,7 @@ export function mainnetVisit(
     }
     function end(bought = false, reason: "failed" | "cancelled" = "cancelled") {
         clearTimeout(idle);
+        if (!bought && usingLimit && visitLimit) drop();
         const prior = order;
         if (pending?.offer)
             pending = { payment: pending.payment, memo: pending.memo };
@@ -256,6 +286,7 @@ export function mainnetVisit(
         personal.back();
         show({
             allowanceCheck: undefined,
+            purchase: undefined,
             open: false,
             buying: false,
             checking: false,
@@ -307,6 +338,7 @@ export function mainnetVisit(
             await Promise.race([work(signal), stopped]);
         } catch (error) {
             if (controller !== local || disposed) return;
+            if (usingLimit && visitLimit) drop();
             // Only a definite rejection before an approval is safe to clear.
             // A closed popup or a lost response can still hide a real payment.
             const registration =
@@ -397,7 +429,7 @@ export function mainnetVisit(
                     end();
                     return;
                 }
-                if (usingLimit) {
+                if (usingLimit && state.grant) {
                     const existing =
                         beforeSigning && state.grant?.remaining < CAP;
                     // A high fee or low balance does not consume a verified
@@ -629,6 +661,7 @@ export function mainnetVisit(
             checking: false,
             receipt: needsReview ? undefined : state.receipt,
             notice: undefined,
+            purchase: undefined,
         });
         return init();
     }
@@ -665,6 +698,7 @@ export function mainnetVisit(
             receipt: needsReview ? pending?.payment.transaction : undefined,
             message: undefined,
             notice: undefined,
+            purchase: undefined,
         });
         if (auto) return void pay("allowance");
         void init();
@@ -674,13 +708,34 @@ export function mainnetVisit(
     async function verify(signal: AbortSignal) {
         const receipt = pending;
         if (!receipt) return;
-        const ok = await api.verify(receipt.payment, receipt.memo, signal);
+        let fee: bigint | undefined;
+        const ok = embedded
+            ? await api.verify(
+                  receipt.payment,
+                  receipt.memo,
+                  signal,
+                  (value) => {
+                      fee = value;
+                  }
+              )
+            : await api.verify(receipt.payment, receipt.memo, signal);
         if (signal.aborted) return;
         if (!ok) throw Error("unconfirmed");
         const { transaction, address: owner } = receipt.payment;
         if (!order || receipt.offer !== order || receipt !== pending) return;
         show({ receipt: transaction, owner, balance: undefined });
-        if (receipt.grant && state.grant === receipt.grant) {
+        if (receipt.reservation) {
+            if (visitLimit && receipt.grant === state.grant) {
+                const remaining = receipt.reservation.settle(fee);
+                if (
+                    remaining === undefined ||
+                    remaining < PRICE + MAX_DRINK_FEE ||
+                    receipt.grant.expires <= now() + 3
+                )
+                    drop();
+                else show({ grant: { ...receipt.grant, remaining } });
+            }
+        } else if (receipt.grant && state.grant === receipt.grant) {
             try {
                 const previous = receipt.grant;
                 const left = await api.remaining();
@@ -711,8 +766,11 @@ export function mainnetVisit(
         end(true);
         if (receipt.automatic && active()) purchaseFeedback();
         clearTimeout(toast);
-        show({ notice: "Lemonade paid · 2¢" });
-        toast = setTimeout(() => show({ notice: undefined }), 4500);
+        show({ purchase: { fee, automatic: receipt.automatic } });
+        toast = setTimeout(
+            () => show({ purchase: undefined }),
+            commerceTokens.receiptMs
+        );
     }
     // Choose the payer in the host. A restored direct grant keeps its
     // original address. An unconnected game wallet must never fall through
@@ -720,9 +778,27 @@ export function mainnetVisit(
     function needsGameWallet() {
         return !!options.connectEmbedded && !state.owner;
     }
+    function canAuthorize() {
+        if (state.grant || state.restoreProblem) return false;
+        if (embedded && (state.balance === undefined || state.balance <= PRICE))
+            return false;
+        if (embedded || screeningEnabled)
+            return (
+                state.allowanceCheck === "standard" ||
+                state.allowanceCheck === "review"
+            );
+        return (
+            localScreen({
+                action: "allowance",
+                units: CAP,
+                balance: state.balance,
+            }) !== "block"
+        );
+    }
     function pay(paymentMode: "once" | "authorize" | "allowance") {
         const intent = order,
-            provider = api;
+            provider = api,
+            wallet = embedded;
         const automatic = !state.open;
         const deadline = performance.now() + 5000;
         if (
@@ -732,17 +808,12 @@ export function mainnetVisit(
                 (!embedded || automatic || paymentMode !== "once")) ||
             needsGameWallet() ||
             needsReview ||
-            (paymentMode === "authorize" &&
-                (state.grant || state.restoreProblem)) ||
-            (embedded && paymentMode !== "once") ||
-            (paymentMode === "authorize" &&
-                (screeningEnabled
-                    ? !state.allowanceCheck || state.allowanceCheck === "block"
-                    : localScreen({
-                          action: "allowance",
-                          units: CAP,
-                          balance: state.balance,
-                      }) === "block")) ||
+            (paymentMode === "authorize" && !canAuthorize()) ||
+            (wallet &&
+                paymentMode !== "once" &&
+                (!state.visitAllowanceAvailable ||
+                    !same(state.owner, wallet.address) ||
+                    state.funding)) ||
             (!state.open && paymentMode !== "allowance")
         )
             return;
@@ -754,7 +825,20 @@ export function mainnetVisit(
                 : "Confirm in Tempo…",
             paymentMode === "allowance" ? 35000 : 100000,
             async (signal) => {
-                if (paymentMode === "authorize") {
+                if (paymentMode === "authorize" && wallet) {
+                    const expires = now() + LIFETIME;
+                    visitLimit = visitAllowance(
+                        drink(wallet.address, "lemonade"),
+                        CAP,
+                        MAX_DRINK_FEE,
+                        expires
+                    );
+                    install({
+                        address: wallet.address,
+                        expires,
+                        remaining: CAP,
+                    });
+                } else if (paymentMode === "authorize") {
                     const remember = !!state.rememberAvailable;
                     const signed = await provider.authorize(
                         signal,
@@ -788,22 +872,55 @@ export function mainnetVisit(
                     if (grant) drop(paymentMode !== "authorize");
                     throw Error("expired");
                 }
-                if (!active() || signal.aborted || intent !== order) return;
+                if (signal.aborted || intent !== order) return;
+                if (!active()) {
+                    if (visitLimit && grant) drop();
+                    return;
+                }
+                usingLimit = !!grant;
+                const reservation =
+                    wallet && grant
+                        ? visitLimit?.reserve(
+                              drink(wallet.address, intent.product),
+                              now()
+                          )
+                        : undefined;
+                if (wallet && grant && !reservation) {
+                    drop();
+                    throw Error("limit");
+                }
                 if (automatic) automaticOrder = intent;
                 const id = memo();
                 show({ receipt: undefined });
-                usingLimit = !!grant;
                 // Tempo Wallet can submit as soon as the popup opens. With
                 // Privy the host controls broadcast, so a failed login, quote
                 // or signature cannot leave a spurious pending purchase.
-                if (!embedded) {
+                if (!wallet) {
                     charging = true;
                     markPayment(true);
                 }
                 last = performance.now();
                 const signer =
                     paymentMode === "once" ? state.owner : state.grant.address;
+                const permitted = () =>
+                    !signal.aborted &&
+                    intent === order &&
+                    allowed(grant) &&
+                    (!automatic ||
+                        (automaticOrder === intent &&
+                            focused() &&
+                            performance.now() < deadline &&
+                            navigator.userActivation?.isActive === true));
+                const eligible = () =>
+                    wallet === embedded &&
+                    !pending &&
+                    permitted() &&
+                    reservation.allows(
+                        drink(wallet.address, intent.product),
+                        now()
+                    );
                 const submitted = (payment: Payment) => {
+                    if (reservation && !eligible()) throw Error("inactive");
                     if (
                         signal.aborted ||
                         intent !== order ||
@@ -818,6 +935,7 @@ export function mainnetVisit(
                         payment,
                         memo: id,
                         grant,
+                        reservation,
                         automatic,
                         offer: intent,
                     };
@@ -827,13 +945,12 @@ export function mainnetVisit(
                         busy: "Verifying payment…",
                     });
                 };
-                if (embedded) {
+                if (wallet) {
                     try {
-                        const result = await embedded.once(
-                            id,
-                            signal,
-                            submitted
-                        );
+                        if (reservation && !eligible()) throw Error("inactive");
+                        const result = reservation
+                            ? await wallet.once(id, signal, submitted, eligible)
+                            : await wallet.once(id, signal, submitted);
                         if (!pending) submitted(result);
                     } catch (error) {
                         // After broadcast, even a lost RPC reply can be
@@ -845,19 +962,7 @@ export function mainnetVisit(
                     const payment =
                         paymentMode === "once"
                             ? await api.once(id, signal, state.owner)
-                            : await api.spend(
-                                  id,
-                                  signal,
-                                  () =>
-                                      intent === order &&
-                                      allowed(grant) &&
-                                      (!automatic ||
-                                          (automaticOrder === intent &&
-                                              focused() &&
-                                              performance.now() < deadline &&
-                                              navigator.userActivation
-                                                  ?.isActive === true))
-                              );
+                            : await api.spend(id, signal, permitted);
                     if (signal.aborted) return;
                     submitted(payment);
                 }
@@ -935,6 +1040,7 @@ export function mainnetVisit(
     }
     function disconnect() {
         reading?.abort();
+        if (visitLimit) drop();
         personal.reset();
         embedded?.dispose();
         embedded = undefined;
@@ -942,6 +1048,9 @@ export function mainnetVisit(
             owner: undefined,
             balance: undefined,
             embedded: false,
+            visitAllowanceAvailable: false,
+            purchase: undefined,
+            allowanceCheck: undefined,
             embeddedFunding: false,
             connectingEmbedded: false,
             funding: false,
@@ -988,6 +1097,8 @@ export function mainnetVisit(
             show({
                 connectingEmbedded: false,
                 embedded: true,
+                visitAllowanceAvailable: gameVisit && hostedAccount(account),
+                rememberAvailable: false,
                 embeddedFunding: !!session.addFunds,
                 owner: session.address,
                 busy: "Checking balance…",
@@ -1037,7 +1148,11 @@ export function mainnetVisit(
                 !order ||
                 needsReview ||
                 state.grant ||
-                embedded ||
+                (embedded &&
+                    (!state.visitAllowanceAvailable ||
+                        state.funding ||
+                        state.balance === undefined ||
+                        !same(embedded.address, state.owner))) ||
                 needsGameWallet() ||
                 !api
             )
@@ -1078,6 +1193,13 @@ export function mainnetVisit(
         close,
         init,
         invalidateAuto,
+        leavePage() {
+            invalidateAuto();
+            // A back/forward cache restore can resume this exact JS heap.
+            // Discard local consent while retaining any pending receipt.
+            if (visitLimit) drop();
+            else if (embedded) show({ allowanceCheck: undefined });
+        },
         cancel(id: string) {
             if (order?.request !== id) return;
             invalidateAuto();
@@ -1179,6 +1301,7 @@ export function mainnetVisit(
             api && state.open && run("Checking balance…", 10000, refresh),
         revoke() {
             if (!api || !state.open || !state.grant || controller) return;
+            if (visitLimit) return drop();
             pause(true);
             if (!state.grant) return;
             return run("Confirm in Tempo…", 65000, async (signal) => {

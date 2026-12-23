@@ -37,9 +37,16 @@ request a signature or provide payment data at checkout.
    purchase, with up to 0.5¢ in network fees. With a direct Tempo account
    and auto-pay off, Tempo confirms the payment and sponsors the network
    fee. If offered a swap or deposit, review what you’ll spend first.
-5. For repeat purchases with a direct Tempo account, turn on
-   **Auto-pay in Luna Luna** and choose
-   **Pay 2¢**. The 10¢ limit covers the first drink, later lemonades and
+5. For repeat purchases, turn on **Auto-pay in Luna Luna**. This is off
+   by default. With a signed-in game wallet, choose **Pay 2¢ & set 10¢
+   limit**. Later eligible purchases can go through without another prompt.
+   Only this tab gets permission. It expires after 15 minutes or when you
+   leave or reload, whichever comes first. Open the remaining amount below
+   your profile or **Manage wallet** to pause or remove permission. The
+   separate hosted checkout window only supports single purchases.
+
+   With a direct Tempo account, choose **Pay 2¢** after turning on auto-pay.
+   For both wallet types the 10¢ limit covers the first drink, later lemonades and
    fees. It never refills. The host rejects auto-pay fees above 0.5¢ per
    drink. The in-game count reserves that maximum for each drink, so 10¢
    covers four drinks. It shows how far the limit goes. The wallet must
@@ -50,7 +57,7 @@ request a signature or provide payment data at checkout.
    locally when you leave or reload. Check the duration beside the switch.
    Select the amount at the top of the game or **Account → Wallet** to
    pause or resume auto-pay. Pausing stops new automatic purchases on
-   this browser. Choose **Remove allowance** and confirm in Tempo to
+   this browser. For a direct account, choose **Remove allowance** and confirm in Tempo to
    revoke the key. Cancelling revocation leaves auto-pay paused. A pending
    payment may still settle. Auto cash-out has its own separate control.
 6. **Stop waiting** ends the local wait. A submitted transaction can
@@ -66,7 +73,10 @@ request a signature or provide payment data at checkout.
 
 1. The navbar and **Account** share the signed-in player's OUSD balance
    on Tempo. Checking it never creates a wallet or prompts for a signature.
-   A new or empty wallet shows **$0.00**. The amount refreshes after a
+   Balances display two decimal places. Transfers use the exact amount.
+   A verified purchase shows a receipt under the profile. A separate
+   fee appears beside the balance only when the receipt identifies an
+   OUSD fee paid by this wallet. The amount refreshes after a
    deposit or purchase. If a read fails, use the refresh button in **Account**.
    When the preview has no app credentials, **$0.00 available in game**
    describes what can be spent while payments are paused. The wallet's
@@ -118,7 +128,8 @@ set a recipient or trigger a withdrawal.
     can deliver OUSD on chain 4217. The SDK requests available crypto and
     production fiat routes to the verified game wallet. Availability varies.
     Keep the app secret server-side. An embedded wallet supports individual
-    purchases and cash-outs. Direct Tempo handles recurring allowances.
+    purchases, visit auto-pay and cash-outs. Only direct Tempo accounts
+    can remember an allowance across visits.
 -   Set the server-only `GAME_TEMPO_SCREEN_KEY` to a dedicated OpenAI API
     key and rebuild to add risk screening for signed-in players. The server
     sends the action and coarse risk flags to the Responses API. Addresses,
@@ -229,8 +240,17 @@ session and the app’s TEE mode before issuing a 60-second JWT.
 The opaque `sub` stays the same for this app and account across releases.
 Privy verifies the JWT. The host checks the returned Privy identity for
 one verified `custom_auth` link matching that subject and verifies the
-user-controlled wallet before use. Every embedded purchase needs separate
-confirmation. A failed exchange never starts another login or payment.
+user-controlled wallet before use. A failed exchange never starts another
+login or payment.
+
+An embedded purchase needs confirmation unless the player has opted in
+to auto-pay for this visit. The host holds the budget in memory. It never
+delegates signing to a server. Each purchase must match the approved
+network, asset, payer, merchant, product, price and fee cap. The budget
+reserves the maximum fee before signing. Only Tempo OUSD is enabled.
+Another network needs its own approval, transaction checks and receipt
+verification. If fees use a different asset, sponsor them or apply a
+separate explicit fee limit.
 
 **Troubleshooting.** Share only the status and error code. Keep cookies,
 request bodies and tokens private.

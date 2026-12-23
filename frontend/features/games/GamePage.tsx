@@ -7,6 +7,7 @@ import { SocialRoom } from "./commerce/social/bridge";
 import { catalogFor } from "./commerce/social/catalog";
 import type { Visit } from "./commerce/social/visit";
 import { MainnetCheckout } from "./commerce/mainnet/MainnetCheckout";
+import type { WalletActivity } from "./commerce/mainnet/WalletActivity";
 import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
 import { previewOrigin } from "./commerce/mainnet/checkoutChannel";
 import { ORIGIN as TEMPO_ORIGIN } from "./commerce/mainnet/terms";
@@ -377,6 +378,7 @@ export default function GamePage({
     const [paymentsRoom] = useState(() => new SocialRoom());
     const walletPanel = useRef<Visit | null>(null);
     const [checkoutBusy, setCheckoutBusy] = useState(false);
+    const [walletActivity, setWalletActivity] = useState<WalletActivity>();
     // The postcard bridge lives for the whole frame visit.
     const checkoutActive = useRef(false);
     checkoutActive.current = checkoutBusy;
@@ -1504,6 +1506,7 @@ export default function GamePage({
                     key={JSON.stringify([GAME, accountId, frameSrc])}
                     account={isSignedIn ? accountId : undefined}
                     frame={frame}
+                    onActivity={setWalletActivity}
                     onBusyChange={setCheckoutBusy}
                 />
             )}
@@ -1536,6 +1539,7 @@ export default function GamePage({
             {!departure.leaving && (
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>
                     <ExperienceShell
+                        walletActivity={walletActivity}
                         // M comes through the game's input layer here.
                         soundKey={false}
                         // The avatar picker owns the bottom of the screen

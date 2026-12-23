@@ -9,7 +9,7 @@ import {
 } from "@styles/tokens";
 import { commerceTokens as commerce } from "@styles/tokens/commerce";
 
-export const paidHold = base.motion.enter * 3;
+export const paidHold = commerce.paidHold;
 
 const reveal = keyframes`
     from { opacity: 0; transform: translateY(6px); }
@@ -279,6 +279,15 @@ export const Sheet = styled.dialog`
         align-items: center;
         column-gap: var(--pad);
         cursor: pointer;
+    }
+    .auto[data-visit-limit] {
+        padding: var(--pad);
+        border-radius: var(--oc-radius-control);
+        border: 1px solid var(--oc-line-strong);
+        background: var(--oc-hover);
+    }
+    .auto[data-visit-limit]:has(input:checked) {
+        border-color: ${lobby.color.live};
     }
     .auto input {
         appearance: none;
@@ -652,48 +661,5 @@ export const Sheet = styled.dialog`
         .auto input:before {
             display: none;
         }
-    }
-`;
-export const Toast = styled.div`
-    position: fixed;
-    top: max(16px, env(safe-area-inset-top));
-    left: 50%;
-    transform: translateX(-50%);
-    text-align: center;
-    width: max-content;
-    max-width: calc(100vw - 32px);
-    padding: 10px 14px;
-    font-variant-numeric: tabular-nums;
-    background: ${lobby.vr.panel};
-    color: ${lobby.color.ink};
-    box-shadow: ${lobby.glass.shadow};
-    border-radius: 24px;
-    z-index: 15;
-    font: ${base.font.weight.medium} ${base.font.size.body}px / 1.4
-        ${action.type.family};
-    pointer-events: none;
-    @media (prefers-reduced-motion: no-preference) {
-        animation: ${fade} ${base.motion.standard}ms ease-out;
-        button span {
-            animation: ${reveal} ${base.motion.standard}ms ease-out;
-        }
-    }
-    button {
-        pointer-events: auto;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin: -10px -14px;
-        padding: 10px 14px;
-        min-height: 44px;
-        border: 0;
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        cursor: pointer;
-        text-underline-offset: 3px;
-    }
-    button:hover {
-        text-decoration: underline;
     }
 `;

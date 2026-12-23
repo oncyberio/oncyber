@@ -1,0 +1,64 @@
+// One in-memory spending decision. The host supplies canonical identifiers
+// and amounts in the asset's smallest unit. No wallet, network or storage.
+type Purchase = {
+    chain: string | number;
+    asset: string;
+    payer: string;
+    merchant: string;
+    product: string;
+    units: bigint;
+};
+
+export function visitAllowance(
+    terms: Purchase,
+    cap: bigint,
+    maxFee: bigint,
+    expires: number
+) {
+    const approved = { ...terms };
+    if (
+        approved.units <= 0n ||
+        maxFee < 0n ||
+        cap < approved.units + maxFee ||
+        !Number.isSafeInteger(expires)
+    )
+        throw Error("limit");
+
+    const reserve = approved.units + maxFee;
+    let remaining = cap;
+    let pending = false;
+    const matches = (request: Purchase, now: number) =>
+        Number.isSafeInteger(now) &&
+        now < expires &&
+        request.chain === approved.chain &&
+        request.asset === approved.asset &&
+        request.payer === approved.payer &&
+        request.merchant === approved.merchant &&
+        request.product === approved.product &&
+        request.units === approved.units;
+
+    return {
+        reserve(request: Purchase, now: number) {
+            if (pending || remaining < reserve || !matches(request, now))
+                return;
+            remaining -= reserve;
+            pending = true;
+            let settled = false;
+            return {
+                allows: (current: Purchase, time: number) =>
+                    !settled && matches(current, time),
+                // Only a verified receipt can release unused fee headroom.
+                // A failed or interrupted send discards the whole allowance.
+                settle(fee = maxFee) {
+                    if (settled) return;
+                    settled = true;
+                    if (typeof fee !== "bigint" || fee < 0n || fee > maxFee)
+                        return;
+                    pending = false;
+                    remaining += maxFee - fee;
+                    return remaining;
+                },
+            };
+        },
+    };
+}

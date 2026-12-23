@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { nodeEnv } from "@env";
 import { isTrustedContentHostWindow } from "@features/content-host/security";
-import { decimalAmount, ORIGIN } from "./mainnet/terms";
+import { ORIGIN } from "./mainnet/terms";
+import { balanceText } from "./mainnet/display";
 import stand from "./lemonade.json";
 
 type Payer = {
@@ -71,7 +72,7 @@ async function mainnetBalance(account: string, signal: AbortSignal) {
     )
         return {
             key: account,
-            spendable: "$" + decimalAmount(BigInt(data.spendableUnits), true),
+            spendable: "$" + balanceText(BigInt(data.spendableUnits)),
         };
     if (
         data.setupRequired !== undefined ||
@@ -81,7 +82,7 @@ async function mainnetBalance(account: string, signal: AbortSignal) {
         throw Error("balance");
     const units = BigInt(data.units);
     if (units >= 1n << 256n) throw Error("balance");
-    return { key: account, amount: "$" + decimalAmount(units, true) };
+    return { key: account, amount: "$" + balanceText(units) };
 }
 
 export function useAccountWallet(account: string | undefined, open: boolean) {

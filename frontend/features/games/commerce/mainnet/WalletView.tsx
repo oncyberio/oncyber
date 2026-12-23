@@ -1,4 +1,5 @@
 import Icon from "@features/landing-carousel/components/Icon";
+import { balanceText } from "./display";
 import { Activity } from "./Activity";
 import { canSweep, parseAmount } from "./personal";
 import { amount, decimalAmount } from "./terms";
@@ -203,7 +204,10 @@ export function walletView({
                     </p>
                     <p>
                         Current balance{" "}
-                        <bdi>{amount(view.personal.reviewedBalance)}</bdi>
+                        <bdi>
+                            {balanceText(view.personal.reviewedBalance) +
+                                " OUSD"}
+                        </bdi>
                     </p>
                 </div>
                 {recipient(wallet.address)}
@@ -234,7 +238,9 @@ export function walletView({
         const shown = value === "max" ? "Max" : value;
         return main(
             automatic ? "Keep in wallet" : "Cash out",
-            balance != null ? amount(balance) + " available" : network,
+            balance != null
+                ? balanceText(balance) + " OUSD available"
+                : network,
             <>
                 <div className="entry">
                     <input
@@ -323,7 +329,9 @@ export function walletView({
         );
     }
     return main(
-        balance === undefined ? "Wallet balance" : amount(balance),
+        balance === undefined
+            ? "Wallet balance"
+            : balanceText(balance) + " OUSD",
         network,
         <>
             <div className="group">

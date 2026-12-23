@@ -11,6 +11,7 @@ import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
 import { balanceChanged, registerCounter } from "../accountWallet";
 import { connectFrame, foreground, type Offer } from "../social/bridge";
+import { balanceText, cents, drinks } from "./display";
 import { walletView } from "./WalletView";
 import { useFundingBalance } from "./useFundingBalance";
 import { screeningEnabled } from "./screen";
@@ -21,13 +22,13 @@ import {
     rememberFundingAmount,
 } from "./FundingChoices";
 import { CheckoutBrand } from "./CheckoutBrand";
-import { Sheet, Toast, paidHold } from "./checkoutStyle";
+import { Sheet, paidHold } from "./checkoutStyle";
+import { walletActivity, type WalletActivity } from "./WalletActivity";
 import {
     address,
     amount,
     CAP,
     MAX_DRINK_FEE,
-    decimalAmount,
     catalog,
     RECIPIENT,
     ORIGIN,
@@ -149,22 +150,6 @@ function WalletLinks({ receipt }: { receipt?: string }) {
     );
 }
 
-// One cent is 10,000 OUSD base units. Display the exact remaining limit.
-function cents(units: bigint) {
-    const fraction = (units % 10000n)
-        .toString()
-        .padStart(4, "0")
-        .replace(/0+$/, "");
-    return (units / 10000n).toString() + (fraction ? "." + fraction : "") + "¢";
-}
-
-// Count only drinks the allowance can cover even at the fee ceiling.
-// This is a limit, independent of the funds held in the wallet.
-function drinks(limit: bigint) {
-    const count = limit / (PRICE + MAX_DRINK_FEE);
-    return count === 1n ? "1 drink" : count > 1n ? count + " drinks" : "";
-}
-
 function Budget({
     view,
     visit,
@@ -277,6 +262,7 @@ export function CheckoutSheet({
     const openGameWallet = view.embeddedAvailable && !owner && !grant;
     const walletIssue = openGameWallet && !checking && view.walletIssue;
     const gameWallet = openGameWallet || view.embedded;
+    const visitLimit = view.embedded && view.visitAllowanceAvailable;
     const privyFunding = view.embedded && view.embeddedFunding;
     const lowBalance =
         view.embedded && balance !== undefined && balance <= PRICE;
@@ -366,13 +352,28 @@ export function CheckoutSheet({
     useLayoutEffect(() => {
         ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
     }, [screen]);
+    // An invitation to enable auto-pay belongs to this review only.
+    // Never leave a checked, disabled switch after a failed attempt.
+    const canOfferLimit =
+        !gameWallet || (visitLimit && balance != null && !lowBalance);
+    useEffect(() => {
+        if (
+            gameWallet &&
+            !busy &&
+            (!canOfferLimit ||
+                grant ||
+                !view.allowanceCheck ||
+                view.allowanceCheck === "block")
+        )
+            setAllow(false);
+    }, [gameWallet, busy, canOfferLimit, grant, view.allowanceCheck]);
     const autoPay =
-        allow && !checking && !gameWallet && !view.restoreProblem && !grant;
+        allow && !checking && canOfferLimit && !view.restoreProblem && !grant;
     const limitBlocked =
         autoPay &&
         !grant &&
         buyer &&
-        ((screeningEnabled && !view.allowanceCheck) ||
+        (((screeningEnabled || visitLimit) && !view.allowanceCheck) ||
             view.allowanceCheck === "block");
     const action = !ready
         ? { label: "Retry connection", run: visit.init }
@@ -402,7 +403,10 @@ export function CheckoutSheet({
         ? { label: "Add funds", run: addFunds }
         : buyer
         ? {
-              label: "Pay " + cents(PRICE),
+              label:
+                  autoPay && visitLimit
+                      ? "Pay 2¢ & set 10¢ limit"
+                      : "Pay " + cents(PRICE),
               run: () => visit.confirm(autoPay && !grant),
           }
         : wallet.action;
@@ -506,7 +510,7 @@ export function CheckoutSheet({
                                 {walletHome ? (
                                     <>
                                         {owner && balance != null
-                                            ? decimalAmount(balance, true)
+                                            ? balanceText(balance)
                                             : "—"}{" "}
                                         <span>OUSD</span>
                                     </>
@@ -551,7 +555,7 @@ export function CheckoutSheet({
                                     <span>
                                         <Icon name="wallet" size={20} />
                                         {balance !== undefined
-                                            ? amount(balance)
+                                            ? balanceText(balance) + " OUSD"
                                             : gameWallet
                                             ? "Game wallet"
                                             : "Tempo Wallet"}
@@ -598,7 +602,7 @@ export function CheckoutSheet({
                                     <span>
                                         {balance === undefined
                                             ? "OUSD balance"
-                                            : amount(balance)}
+                                            : balanceText(balance) + " OUSD"}
                                     </span>
                                     <button
                                         type="button"
@@ -629,7 +633,7 @@ export function CheckoutSheet({
                         )}
                         {!checking &&
                             !wallet?.stage &&
-                            !view.embedded &&
+                            (!view.embedded || visitLimit) &&
                             !funding &&
                             (grant && !(buyer && allow && busy) ? (
                                 <Budget
@@ -656,15 +660,21 @@ export function CheckoutSheet({
                                 </div>
                             ) : (
                                 buyer &&
+                                !lowBalance &&
                                 !openGameWallet && (
-                                    <label className="auto">
+                                    <label
+                                        className="auto"
+                                        data-visit-limit={
+                                            visitLimit || undefined
+                                        }
+                                    >
                                         <span>Auto-pay in Luna Luna</span>
                                         <input
                                             aria-label="Auto-pay in Luna Luna"
                                             aria-describedby="lemonade-cap"
                                             type="checkbox"
                                             checked={allow}
-                                            disabled={locked}
+                                            disabled={locked || !canOfferLimit}
                                             onChange={(event) => {
                                                 setAllow(event.target.checked);
                                                 if (event.target.checked)
@@ -672,16 +682,28 @@ export function CheckoutSheet({
                                             }}
                                         />
                                         <small id="lemonade-cap">
-                                            Allow 10¢ total for lemonade and
-                                            fees, including this drink.{" "}
-                                            {view.rememberAvailable
-                                                ? "7 days on this browser. No refills."
-                                                : "Ends in 15 minutes or when you leave."}
+                                            {visitLimit ? (
+                                                <>
+                                                    Allow 10¢ total for lemonade
+                                                    and fees, including this
+                                                    drink. Ends in 15 minutes or
+                                                    when you leave this tab.
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Allow 10¢ total for lemonade
+                                                    and fees, including this
+                                                    drink.{" "}
+                                                    {view.rememberAvailable
+                                                        ? "7 days on this browser. No refills."
+                                                        : "Ends in 15 minutes or when you leave."}
+                                                </>
+                                            )}
                                         </small>
                                     </label>
                                 )
                             ))}
-                        {buyer && !checking && view.embedded && (
+                        {buyer && !checking && view.embedded && !visitLimit && (
                             <p>
                                 Only this drink. You’ll spend 0.02 OUSD plus a
                                 fee of up to 0.005 OUSD.
@@ -839,7 +861,9 @@ export function CheckoutSheet({
                         ) : walletIssue ? null : buyer ? (
                             <small id="drink-terms">
                                 {amount(PRICE)}
-                                {autoPay || (grant && !view.paused)
+                                {autoPay ||
+                                visitLimit ||
+                                (grant && !view.paused)
                                     ? " + " + cents(MAX_DRINK_FEE) + " max fee"
                                     : view.embedded
                                     ? " + fee"
@@ -888,6 +912,7 @@ export function MainnetCheckout({
     frame,
     hostedOffer,
     hostedUsername,
+    onActivity,
     onBusyChange,
     onClose,
 }: {
@@ -895,6 +920,7 @@ export function MainnetCheckout({
     frame?: RefObject<HTMLIFrameElement>;
     hostedOffer?: Offer;
     hostedUsername?: string;
+    onActivity?: (activity?: WalletActivity) => void;
     onBusyChange?: (busy: boolean) => void;
     onClose?: () => void;
 }) {
@@ -905,7 +931,7 @@ export function MainnetCheckout({
     const session = useRef(0);
     const visible = !!sheet;
     const closing = visible && !view.open;
-    const paid = closing && !!view.notice;
+    const paid = closing && !!view.purchase;
     const ref = useRef<MainnetVisit>();
     const close = useRef(onClose);
     close.current = onClose;
@@ -1017,7 +1043,7 @@ export function MainnetCheckout({
         const visibility = () =>
             document.hidden ? visit.invalidateAuto() : resume();
         window.addEventListener("blur", visit.invalidateAuto);
-        window.addEventListener("pagehide", visit.invalidateAuto);
+        window.addEventListener("pagehide", visit.leavePage);
         window.addEventListener("storage", visit.resume);
         window.addEventListener("focus", resume);
         document.addEventListener("visibilitychange", visibility);
@@ -1026,7 +1052,7 @@ export function MainnetCheckout({
         return () => {
             clearTimeout(initial);
             window.removeEventListener("blur", visit.invalidateAuto);
-            window.removeEventListener("pagehide", visit.invalidateAuto);
+            window.removeEventListener("pagehide", visit.leavePage);
             window.removeEventListener("storage", visit.resume);
             window.removeEventListener("focus", resume);
             document.removeEventListener("visibilitychange", visibility);
@@ -1062,6 +1088,15 @@ export function MainnetCheckout({
             frame?.current?.focus();
         };
     }, [visible, onBusyChange, frame]);
+    // The sheet covers the account until its exit finishes. Auto-pay can
+    // skip the sheet, but uses the same verified receipt and header slot.
+    useLayoutEffect(() => {
+        if (!onActivity || visible || view.account !== account) return;
+        const activity = walletActivity(view, ref.current?.manage);
+        if (!activity) return;
+        onActivity(activity);
+        return () => onActivity(undefined);
+    }, [account, onActivity, view, visible]);
     if (sheet && ref.current)
         return (
             <CheckoutSheet
@@ -1077,47 +1112,5 @@ export function MainnetCheckout({
                 paid={paid}
             />
         );
-    if (
-        (view.grant ||
-            view.restoreProblem ||
-            view.personal?.sweep ||
-            (view.notice && view.owner)) &&
-        !view.busy
-    )
-        return (
-            <Toast role="status">
-                <button
-                    type="button"
-                    onClick={ref.current?.manage}
-                    title="Manage wallet"
-                >
-                    <Icon name={view.notice ? "check" : "wallet"} size={16} />
-                    <span key={view.notice || "balance"}>
-                        {view.notice && <>{view.notice} · </>}
-                        {view.grant ? (
-                            view.paused ? (
-                                "Auto-pay paused"
-                            ) : (
-                                <>
-                                    {!view.notice &&
-                                        drinks(view.grant.remaining) &&
-                                        drinks(view.grant.remaining) + " · "}
-                                    {cents(view.grant.remaining)} left
-                                </>
-                            )
-                        ) : view.restoreProblem ? (
-                            "Check auto-pay"
-                        ) : view.personal?.sweep ? (
-                            "Auto cash-out"
-                        ) : (
-                            "Wallet"
-                        )}
-                    </span>
-                    <Icon name="chevron" size={14} />
-                </button>
-            </Toast>
-        );
-    return view.busy || view.notice ? (
-        <Toast role="status">{view.busy || view.notice}</Toast>
-    ) : null;
+    return null;
 }

@@ -350,9 +350,17 @@ export async function connectEmbedded(
                 async function send(
                     request: string | CashoutQuote,
                     abort: AbortSignal,
-                    beforeBroadcast?: (payment: Payment) => void
+                    beforeBroadcast?: (payment: Payment) => void,
+                    allow?: () => boolean
                 ) {
-                    live(abort);
+                    // A visit limit never delegates the wallet. Check the
+                    // same order again after each asynchronous handoff,
+                    // including immediately before signature and broadcast.
+                    const permitted = () => {
+                        live(abort);
+                        if (allow && !allow()) throw Error("expired");
+                    };
+                    permitted();
                     if (busy || navigator.userActivation?.isActive === false)
                         throw Error("unavailable");
                     const transfer = embeddedTerms(owner, request);
@@ -364,11 +372,12 @@ export async function connectEmbedded(
                         return await sendEmbedded(
                             transfer,
                             () => {
-                                live(abort);
+                                permitted();
                                 if (!signer()) throw Error("account");
                             },
                             async (transaction) => {
                                 await recheck(abort);
+                                permitted();
                                 const wallet = signer();
                                 if (!wallet) throw Error("account");
                                 if (
@@ -384,6 +393,7 @@ export async function connectEmbedded(
                                 // Abort, expiry or a changed identity during a signing
                                 // prompt must not result in a late broadcast.
                                 await recheck(abort);
+                                permitted();
                                 return signedTransaction;
                             },
                             beforeBroadcast
@@ -435,9 +445,9 @@ export async function connectEmbedded(
                             busy = false;
                         }
                     },
-                    async once(memo, abort, beforeBroadcast) {
+                    async once(memo, abort, beforeBroadcast, allow) {
                         if (typeof memo !== "string") throw Error("invalid");
-                        return send(memo, abort, beforeBroadcast);
+                        return send(memo, abort, beforeBroadcast, allow);
                     },
                     async sendCashout(quote, abort) {
                         if (!quote || typeof quote !== "object")

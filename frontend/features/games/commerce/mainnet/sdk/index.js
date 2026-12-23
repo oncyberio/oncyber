@@ -5,7 +5,7 @@ import { dialog } from "accounts/plugins/dialog";
 import { viem } from "accounts/plugins/viem";
 import { createPublicClient, http, parseAbi, parseEventLogs } from "viem";
 import { tempo } from "viem/chains";
-import { Scopes, Actions } from "viem/tempo";
+import { Scopes, Actions, Addresses } from "viem/tempo";
 import { allowance } from "./allowance.js";
 import cashout from "./cashout.js";
 import { sweep } from "./sweep.js";
@@ -27,6 +27,42 @@ const abi = parseAbi([
     "function balanceOf(address owner) view returns (uint256)",
     "event TransferWithMemo(address indexed from, address indexed to, uint256 amount, bytes32 indexed memo)",
 ]);
+const feeAbi = parseAbi([
+    "event Transfer(address indexed from, address indexed to, uint256 amount)",
+]);
+// Tempo's TIP-20 transfer_fee_post_tx emits the payer's actual spending
+// net of the refund for unused gas, before any validator fee swap.
+function payerFee(receipt, owner, payments) {
+    if (!same(receipt.feePayer, owner) || !same(receipt.feeToken, OUSD)) return;
+    const manager = Addresses.feeManager;
+    const rows = parseEventLogs({
+        abi: feeAbi,
+        logs: receipt.logs.filter((log) => same(log.address, OUSD)),
+        strict: true,
+    }).filter(({ args }) => same(args.to, manager) || same(args.from, manager));
+    // A second transfer or explicit reversal makes attribution ambiguous.
+    if (rows.length !== 1) return;
+    const fee = rows[0];
+    const { args } = fee;
+    const confirmed = (log) =>
+        !log.removed &&
+        Number.isSafeInteger(log.logIndex) &&
+        log.logIndex >= 0 &&
+        hash(log.transactionHash) &&
+        log.transactionHash.toLowerCase() ===
+            receipt.transactionHash.toLowerCase();
+    if (
+        confirmed(fee) &&
+        payments.every(
+            (log) => confirmed(log) && log.logIndex < fee.logIndex
+        ) &&
+        same(args.from, owner) &&
+        same(args.to, manager) &&
+        typeof args.amount === "bigint" &&
+        args.amount > 0n
+    )
+        return args.amount;
+}
 const transport = () =>
     http("https://rpc.tempo.xyz", { retryCount: 0, timeout: 7000 });
 function guard(signal) {
@@ -80,7 +116,7 @@ export function openTempo() {
     const linked = {};
     // All payment paths decode only the named transaction's successful
     // mainnet OUSD events. Each caller checks its own memo and terms.
-    async function receipt(payment, signal) {
+    async function confirmedReceipt(payment, signal) {
         guard(signal);
         const { address: owner, transaction } = payment;
         if (
@@ -88,7 +124,7 @@ export function openTempo() {
             !hash(transaction) ||
             (await chain.getChainId()) !== CHAIN
         )
-            return [];
+            return;
         const r = await chain.waitForTransactionReceipt({
             hash: transaction,
             timeout: 14000,
@@ -103,7 +139,11 @@ export function openTempo() {
             !hash(r.transactionHash) ||
             r.transactionHash.toLowerCase() !== transaction.toLowerCase()
         )
-            return [];
+            return;
+        return r;
+    }
+    function paymentEvents(r) {
+        if (!r) return [];
         return parseEventLogs({
             abi,
             logs: r.logs.filter(
@@ -117,7 +157,8 @@ export function openTempo() {
             chain,
             abi,
             guard,
-            receipt,
+            receipt: async (payment, signal) =>
+                paymentEvents(await confirmedReceipt(payment, signal)),
             linked,
             popup: Accounts.create({
                 ...config(),
@@ -202,11 +243,21 @@ export function openTempo() {
             return payment;
         },
         ...allowance({ chain, abi, guard, keyedAccount, scope, limit }),
-        async verify(payment, memo, signal) {
+        async verify(payment, memo, signal, onFee) {
             guard(signal);
             if (!hash(memo)) return false;
-            const events = await receipt(payment, signal);
-            return matchesPayment(events, payment.address, memo);
+            const r = await confirmedReceipt(payment, signal);
+            const events = paymentEvents(r);
+            if (!matchesPayment(events, payment.address, memo)) return false;
+            if (onFee) {
+                try {
+                    const fee = payerFee(r, payment.address, events);
+                    if (fee !== undefined) onFee(fee);
+                } catch {
+                    // Optional fee details cannot invalidate a verified purchase.
+                }
+            }
+            return true;
         },
     };
 }

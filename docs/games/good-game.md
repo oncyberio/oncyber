@@ -297,6 +297,9 @@ times longer.
 
 ### The rest, one line each
 
+The page shows verified purchase receipts below the player's profile and
+animates the balance alongside them. Leave that space clear in the game.
+
 | Area                | Rule                                                                                                                                                                                                                                                                                                                | More                                             |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | Contract            | One lifecycle behind `connectPage()`; every message is `oncyber:game:<kind>`; the visit (arrival and trip) comes in `enter()`.                                                                                                                                                                                      | [contract.md](contract.md)                       |

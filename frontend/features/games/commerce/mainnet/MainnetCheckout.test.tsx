@@ -40,6 +40,8 @@ function checkout(initial: Partial<State> = {}) {
         init: jest.fn(),
         close: jest.fn(),
         confirm: jest.fn(),
+        checkAllowance: jest.fn(),
+        pause: jest.fn(),
         connect: jest.fn(),
         fund: jest.fn(),
         dismissUnconfirmed: jest.fn(),
@@ -249,6 +251,54 @@ test("refreshes the profile once per embedded balance change or confirmed purcha
     }
 });
 
+test("only a verified purchase appears beneath the account after the sheet exits", () => {
+    jest.useFakeTimers();
+    const visit = mainnetVisit(jest.fn(), () => true, jest.fn());
+    let update: (state: State) => void;
+    const factory = jest
+        .spyOn(visits, "mainnetVisit")
+        .mockImplementationOnce((_load, _active, notify) => {
+            update = notify;
+            return { ...visit, resume: jest.fn() };
+        });
+    const onActivity = jest.fn();
+    const frame = { current: null };
+    const show = (state: State) =>
+        act(() => update({ account: "player", embedded: true, ...state }));
+    try {
+        act(() =>
+            root.render(
+                <MainnetCheckout
+                    account="player"
+                    frame={frame}
+                    onActivity={onActivity}
+                />
+            )
+        );
+        show({ open: false, receipt: "pending", needsReview: true });
+        show({ open: false, account: "old", purchase: {} });
+        show({ open: true, buying: true, ready: true, owner: eligible.owner });
+        show({ open: false, purchase: { fee: 1000n } });
+        expect(onActivity).not.toHaveBeenCalled();
+        expect(button("Paid 2¢")).toBeDefined();
+        act(() => jest.advanceTimersByTime(1000));
+        expect(host.querySelector("dialog")).toBeNull();
+        expect(host.querySelector('[role="status"]')).toBeNull();
+        expect(onActivity).toHaveBeenLastCalledWith(
+            expect.objectContaining({ paid: true, fee: "−0.1¢" })
+        );
+        show({ open: false });
+        expect(onActivity).toHaveBeenLastCalledWith(undefined);
+        show({ open: false, purchase: { automatic: true } });
+        expect(onActivity).toHaveBeenLastCalledWith(
+            expect.objectContaining({ paid: true, automatic: true })
+        );
+    } finally {
+        factory.mockRestore();
+        jest.useRealTimers();
+    }
+});
+
 test("the sheet uses both frontend Aeonik registrations before the open fallback", () => {
     checkout();
     const stack = getComputedStyle(host.querySelector("dialog"))
@@ -450,6 +500,55 @@ test("funding the embedded account has an address fallback and stays separate fr
     expect(visit.confirm).toHaveBeenCalledWith(false);
     expect(visit.connect).not.toHaveBeenCalled();
     expect(visit.fund).not.toHaveBeenCalled();
+});
+
+const eligible = {
+    account: "player",
+    owner: "0x" + "12".repeat(20),
+    balance: 4923621n,
+    embedded: true,
+    visitAllowanceAvailable: true,
+};
+
+test("the visit limit is off by default and only applies after review and Pay", () => {
+    const { visit, render } = checkout(eligible);
+    expect(host.textContent).toContain("4.92 OUSD");
+    expect(checkbox().checked).toBe(false);
+    expect(host.textContent).toContain("15 minutes");
+    expect(host.textContent).not.toContain("7 days");
+    act(() => checkbox().click());
+    expect(visit.checkAllowance).toHaveBeenCalledTimes(1);
+    expect(visit.confirm).not.toHaveBeenCalled();
+    const action = button("Pay 2¢ & set 10¢ limit");
+    expect(action.disabled).toBe(true);
+    render({ ...eligible, allowanceCheck: "standard" });
+    expect(action.disabled).toBe(false);
+    act(() => action.click());
+    expect(visit.confirm).toHaveBeenCalledWith(true);
+    render({ ...eligible, message: "Try again." });
+    expect(checkbox().checked).toBe(false);
+    expect(button(pay).disabled).toBe(false);
+    act(() => button(pay).click());
+    expect(visit.confirm).toHaveBeenLastCalledWith(false);
+});
+
+test("the embedded wallet can pause and stop its current limit", () => {
+    const { visit } = checkout({
+        ...eligible,
+        buying: false,
+        grant: {
+            address: eligible.owner,
+            expires: 1900000000,
+            remaining: 79000n,
+        },
+    });
+    expect(host.querySelector("h2").textContent).toBe("4.92 OUSD");
+    expect(checkbox().checked).toBe(true);
+    act(() => checkbox().click());
+    expect(visit.pause).toHaveBeenCalledWith(true);
+    act(() => button("Remove allowance").click());
+    expect(visit.revoke).toHaveBeenCalledTimes(1);
+    expect(visit.confirm).not.toHaveBeenCalled();
 });
 
 test("the pay button stays put and inert through approval, verification and success", () => {
