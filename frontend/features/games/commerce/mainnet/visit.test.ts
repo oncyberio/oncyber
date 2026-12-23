@@ -4,6 +4,7 @@ import type { EmbeddedTempo } from "./embedded";
 import * as consent from "./consent";
 import {
     CAP,
+    MAX_CAP,
     MIN_CAP,
     CAP_STEP,
     CHAIN,
@@ -239,6 +240,53 @@ test("a 5¢ game visit allows exactly two drinks including reserved fees", async
     expect(signer.once).toHaveBeenCalledTimes(2);
 });
 
+test("the embedded 15 OUSD maximum requires an exact review and retains the original visit expiry", async () => {
+    const { visit, ask, signer, api, view } = await embeddedVisit();
+    await visit.confirm(true, MAX_CAP);
+    await visit.checkAllowance(CAP);
+    await visit.confirm(true, MAX_CAP);
+    expect(signer.once).not.toHaveBeenCalled();
+    await visit.checkAllowance(MAX_CAP);
+    expect(view()).toMatchObject({
+        allowanceCap: MAX_CAP,
+        allowanceCheck: "review",
+    });
+    await visit.confirm(true, MAX_CAP - CAP_STEP);
+    await visit.confirm(true);
+    expect(signer.once).not.toHaveBeenCalled();
+    const expires = clock() + LIFETIME;
+    api.verify.mockImplementationOnce(
+        async (_payment, _memo, _signal, onFee) => {
+            onFee(411n);
+            return true;
+        }
+    );
+    await visit.confirm(true, MAX_CAP);
+    const left = MAX_CAP - PRICE - 411n;
+    expect(view().grant).toEqual({
+        address: owner,
+        cap: MAX_CAP,
+        remaining: left,
+        expires,
+    });
+    next();
+    ask();
+    await flush();
+    expect(view().grant).toEqual({
+        address: owner,
+        cap: MAX_CAP,
+        remaining: left - PRICE - MAX_DRINK_FEE,
+        expires,
+    });
+    jest.advanceTimersByTime(LIFETIME * 1000);
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(view().grant).toBeUndefined();
+    expect(signer.once).toHaveBeenCalledTimes(2);
+    expect(api.authorize).not.toHaveBeenCalled();
+});
+
 test("a cancelled, superseded or invalid game limit cannot authorize a payment", async () => {
     const { visit, signer, view } = await embeddedVisit();
     const cap = MIN_CAP + CAP_STEP;
@@ -247,7 +295,12 @@ test("a cancelled, superseded or invalid game limit cannot authorize a payment",
     await visit.confirm(true, cap);
     visit.cancelAllowanceCheck();
     await visit.confirm(true, MIN_CAP);
-    for (const invalid of [0n, MIN_CAP - CAP_STEP, cap + 1n, CAP + CAP_STEP]) {
+    for (const invalid of [
+        0n,
+        MIN_CAP - CAP_STEP,
+        cap + 1n,
+        MAX_CAP + CAP_STEP,
+    ]) {
         await visit.checkAllowance(invalid);
         expect(view().allowanceCheck).toBe("block");
         expect(view().message).toBeDefined();
@@ -726,6 +779,9 @@ test("a local direct check cannot be bypassed after cancellation", async () => {
     ask();
     await flush();
     await visit.confirm(true, CAP + 1n);
+    await visit.confirm(true, CAP + CAP_STEP);
+    await visit.confirm(true, MAX_CAP);
+    await visit.confirm(true, MAX_CAP + CAP_STEP);
     await visit.checkAllowance(MIN_CAP);
     visit.cancelAllowanceCheck();
     await visit.confirm(true, MIN_CAP);
@@ -733,6 +789,25 @@ test("a local direct check cannot be bypassed after cancellation", async () => {
     expect(api.authorize).not.toHaveBeenCalled();
     await visit.confirm(false);
     expect(api.once).toHaveBeenCalledTimes(1);
+});
+
+test("a signed 15 OUSD maximum cannot replace a smaller reviewed permission", async () => {
+    const { visit, ask, view, api } = checkout();
+    ask();
+    await flush();
+    const cap = MAX_CAP - CAP_STEP;
+    await visit.checkAllowance(cap);
+    expect(view().allowanceCheck).toBe("review");
+    api.authorize.mockResolvedValueOnce({
+        address: owner,
+        expires: clock() + LIFETIME,
+        cap: MAX_CAP,
+        remaining: MAX_CAP,
+    });
+    await visit.confirm(true, cap);
+    expect(api.forget).toHaveBeenCalled();
+    expect(api.spend).not.toHaveBeenCalled();
+    expect(view().grant).toBeUndefined();
 });
 
 test.each(["close", "revoke", "expire", "inactive", "too soon"])(

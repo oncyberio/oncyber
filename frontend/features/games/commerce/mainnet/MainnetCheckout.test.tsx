@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { CheckoutSheet, MainnetCheckout } from "./MainnetCheckout";
 import * as visits from "./visit";
 import { mainnetVisit, type State } from "./visit";
-import { RECIPIENT } from "./terms";
+import { MAX_CAP, OUSD, RECIPIENT } from "./terms";
 
 jest.mock("./terms", () => ({
     ...jest.requireActual("./terms"),
@@ -81,8 +81,7 @@ const checkbox = () =>
     host.querySelector<HTMLInputElement>('input[type="checkbox"]');
 const slider = () =>
     host.querySelector<HTMLInputElement>('input[type="range"]');
-const selectLimit = (amount: string) => {
-    const input = slider();
+const enter = (input: HTMLInputElement, amount: string) => {
     act(() => {
         Object.getOwnPropertyDescriptor(
             HTMLInputElement.prototype,
@@ -91,6 +90,7 @@ const selectLimit = (amount: string) => {
         input.dispatchEvent(new Event("input", { bubbles: true }));
     });
 };
+const selectLimit = (position: string) => enter(slider(), position);
 const pay = "Pay 2¢";
 
 describe("one-shot hosted checkout", () => {
@@ -365,7 +365,7 @@ test("opting into the limit changes the review without approving it", () => {
     expect(host.textContent).toContain("7 days on this browser");
     expect(host.textContent).toContain("0.5¢ max fee");
     expect(visit.confirm).not.toHaveBeenCalled();
-    selectLimit("5.5");
+    selectLimit("1");
     expect(visit.checkAllowance).toHaveBeenLastCalledWith(55000n);
     render({
         rememberAvailable: true,
@@ -547,11 +547,11 @@ test("the visit limit is off by default and only applies after review and Pay", 
     expect(slider().disabled).toBe(false);
     expect(slider().closest('[aria-hidden="true"]')).toBeNull();
     expect([slider().min, slider().max, slider().step]).toEqual([
-        "5",
-        "10",
-        "0.5",
+        "0",
+        "64",
+        "1",
     ]);
-    expect(slider().value).toBe("7.5");
+    expect(slider().getAttribute("aria-valuetext")).toContain("7.5¢");
     expect(visit.checkAllowance).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
     const action = button("Pay 2¢ & set 7.5¢ limit");
@@ -576,6 +576,136 @@ test("the visit limit is off by default and only applies after review and Pay", 
     expect(visit.confirm).toHaveBeenLastCalledWith(false);
 });
 
+test("the $15 maximum is reviewed as one limit and never triggers a top-up", () => {
+    const { visit, render } = checkout(eligible);
+    act(() => checkbox().click());
+    selectLimit(slider().max);
+    expect(slider().getAttribute("aria-valuetext")).toBe(
+        "$15 total, covers 600 drinks with fees"
+    );
+    expect(visit.checkAllowance).toHaveBeenLastCalledWith(MAX_CAP);
+    const action = button("Pay 2¢ & set $15 limit");
+    render({ ...eligible, allowanceCap: 100000n, allowanceCheck: "standard" });
+    expect(action.disabled).toBe(true);
+    render({ ...eligible, allowanceCap: MAX_CAP, allowanceCheck: "standard" });
+    expect(action.disabled).toBe(true);
+    render({ ...eligible, allowanceCap: MAX_CAP, allowanceCheck: "review" });
+    expect(host.textContent).toContain("Review the full $15 limit");
+    expect(action.disabled).toBe(false);
+    act(() => button("$15").click());
+    expect(visit.checkAllowance).toHaveBeenCalledTimes(2);
+    expect(visit.cancelAllowanceCheck).toHaveBeenCalledTimes(1);
+    expect(button("Add funds from another chain")).toBeDefined();
+    act(() => action.click());
+    expect(visit.confirm).toHaveBeenCalledWith(true, 15_000_000n);
+    expect(visit.connect).not.toHaveBeenCalled();
+    expect(visit.fund).not.toHaveBeenCalled();
+});
+
+test("custom dollar entry supports half cents and cannot approve a stale or invalid amount", () => {
+    const { visit, render } = checkout(eligible);
+    act(() => checkbox().click());
+    render({ ...eligible, allowanceCap: 75000n, allowanceCheck: "standard" });
+    act(() => button("Edit 7.5¢ limit").click());
+    const input = host.querySelector<HTMLInputElement>(
+        '[aria-label="Custom auto-pay limit in dollars"]'
+    );
+    expect(input.value).toBe("0.075");
+    expect(button("Finish editing your limit").disabled).toBe(true);
+    for (const invalid of [
+        "",
+        "0.04",
+        "0.051",
+        "1.234",
+        "15.005",
+        "-5",
+        "1e1",
+        "$5",
+        "15.0001",
+    ]) {
+        enter(input, invalid);
+        expect(button("Done").disabled).toBe(true);
+    }
+    enter(input, "14,995");
+    act(() => button("Done").click());
+    expect(visit.checkAllowance).toHaveBeenLastCalledWith(14995000n);
+    expect(slider().getAttribute("aria-valuetext")).toContain("$14.995");
+    expect(button("Pay 2¢ & set $14.995 limit").disabled).toBe(true);
+    render({ ...eligible, allowanceCap: 14995000n, allowanceCheck: "review" });
+    expect(button("Pay 2¢ & set $14.995 limit").disabled).toBe(false);
+    act(() => button("Edit $14.995 limit").click());
+    act(() => button("Cancel").click());
+    expect(visit.checkAllowance).toHaveBeenCalledTimes(3);
+    expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("Relay funding follows the verified payer, never grants access, and waits for balance", () => {
+    const popup = jest.spyOn(window, "open").mockReturnValue(null);
+    try {
+        const { visit, render } = checkout(eligible);
+        act(() => checkbox().click());
+        act(() => button("$15").click());
+        act(() => button("Add funds from another chain").click());
+        expect(visit.connect).toHaveBeenCalledTimes(1);
+        const funding = { ...eligible, funding: true };
+        render(funding);
+        const input = host.querySelector<HTMLInputElement>(
+            '[aria-label="USDC to send"]'
+        );
+        expect(input.value).toBe("10.07");
+        const review = button("Review on Relay ↗");
+        expect(review.disabled).toBe(true);
+        act(() => button("Base").click());
+        enter(input, "15.01");
+        expect(review.disabled).toBe(true);
+        act(() => button("$15").click());
+        expect(popup).not.toHaveBeenCalled();
+        expect(review.disabled).toBe(false);
+        act(() => review.click());
+        expect(popup).toHaveBeenCalledTimes(1);
+        expect(popup).toHaveBeenCalledWith(
+            expect.any(String),
+            "_blank",
+            "noopener,noreferrer"
+        );
+        const target = new URL(String(popup.mock.calls[0][0]));
+        expect(target.origin + target.pathname).toBe(
+            "https://relay.link/bridge/tempo"
+        );
+        expect(target.searchParams.get("fromChainId")).toBe("8453");
+        expect(target.searchParams.get("amount")).toBe("15");
+        expect(target.searchParams.get("toAddress")).toBe(eligible.owner);
+        expect(target.searchParams.get("toCurrency")).toBe(OUSD.toLowerCase());
+        expect(button("Check balance")).toBeDefined();
+        expect(button("Back to checkout")).toBeUndefined();
+        render({ ...funding, balance: 14_891_234n });
+        act(() => button("Back to checkout").click());
+        expect(checkbox().checked).toBe(false);
+        expect(button(pay)).toBeDefined();
+        act(() => checkbox().click());
+        expect(button("Pay 2¢ & set $15 limit").disabled).toBe(true);
+        expect(visit.confirm).not.toHaveBeenCalled();
+        expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+        expect(visit.fund).not.toHaveBeenCalled();
+    } finally {
+        popup.mockRestore();
+    }
+});
+
+test("Relay is unavailable for the merchant and does not carry a reviewed route to another account", () => {
+    const funding = { ...eligible, funding: true };
+    const { render } = checkout(funding);
+    act(() => button("From another chain via Relay").click());
+    act(() => button("Solana").click());
+    expect(button("Review on Relay ↗").disabled).toBe(false);
+    render({ ...funding, owner: "0x" + "41".repeat(20) });
+    expect(button("Review on Relay ↗")).toBeUndefined();
+    render(funding);
+    expect(button("Review on Relay ↗")).toBeUndefined();
+    render({ ...funding, owner: RECIPIENT });
+    expect(button("From another chain via Relay")).toBeUndefined();
+});
+
 test("a blocked limit can be edited or turned off without paying", () => {
     const { visit, render } = checkout(eligible);
     act(() => checkbox().click());
@@ -586,7 +716,7 @@ test("a blocked limit can be edited or turned off without paying", () => {
         message: "Check limit",
     });
     expect(button("Pay 2¢ & set 7.5¢ limit").disabled).toBe(true);
-    selectLimit("5");
+    selectLimit("0");
     expect(slider().getAttribute("aria-valuetext")).toContain("2 drinks");
     render({ ...eligible, allowanceCheck: "review", allowanceCap: 50000n });
     expect(host.textContent).toContain("Review the full 5¢ limit");

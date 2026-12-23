@@ -78,7 +78,7 @@ async function classify(
             store: false,
             max_output_tokens: 32,
             instructions:
-                "Assess risk for a Tempo wallet transfer. The only inputs are categorical signals. Large means 100 OUSD or more, largeShare means at least half the available balance and highFee means at least 10%. Return standard for routine use, review when the user should check the transfer, block for severe combined risks. A sweep is automated. An allowance is limited to 10 cents for one game. You cannot authorize transactions.",
+                "Assess risk for a Tempo wallet transfer. The only inputs are categorical signals. Large means 100 OUSD or more, largeShare means at least half the available balance and highFee means at least 10%. Return standard for routine use, review when the user should check the transfer, block for severe combined risks. A sweep is automated. An allowance is a cumulative limit of up to 15 OUSD for one game. Its largeShare flag describes the initial purchase. You cannot authorize transactions.",
             input: JSON.stringify(facts),
             text: {
                 format: {

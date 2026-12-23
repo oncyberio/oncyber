@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { CAP, MIN_CAP, CAP_STEP } from "./terms";
+import { CAP, MAX_CAP, MIN_CAP, CAP_STEP } from "./terms";
 import { localScreen, type ScreenInput } from "./screen";
 import type { State } from "./visit";
 import type { TempoProvider } from "./terms";
@@ -39,7 +39,7 @@ test("rules block invalid amounts, overdrafts and changed grant terms", () => {
     expect(localScreen(allowance)).toBe("standard");
     for (let units = MIN_CAP; units <= CAP; units += CAP_STEP)
         expect(localScreen({ ...allowance, units })).toBe("standard");
-    for (const units of [MIN_CAP - CAP_STEP, MIN_CAP + 1n, CAP + CAP_STEP])
+    for (const units of [MIN_CAP - CAP_STEP, MIN_CAP + 1n, MAX_CAP + CAP_STEP])
         expect(localScreen({ ...allowance, units })).toBe("block");
     expect(localScreen({ ...allowance, units: CAP + 1n })).toBe("block");
     expect(localScreen({ ...allowance, units: 1n })).toBe("block");
@@ -52,6 +52,98 @@ test("rules block invalid amounts, overdrafts and changed grant terms", () => {
     ]) {
         expect(localScreen({ ...ordinary, ...fields })).toBe("block");
     }
+});
+test("every valid increase above 10¢ requires review up to exactly 15 OUSD", () => {
+    expect(CAP).toBe(100_000n);
+    expect(MAX_CAP).toBe(15_000_000n);
+    for (let units = CAP + CAP_STEP; units <= MAX_CAP; units += CAP_STEP)
+        expect(localScreen({ ...allowance, units })).toBe("review");
+    for (const units of [MAX_CAP - 1n, MAX_CAP + 1n, MAX_CAP + CAP_STEP])
+        expect(localScreen({ ...allowance, units })).toBe("block");
+    // A limit is not a transfer of the full amount. Only the first charge
+    // must be covered by the current balance.
+    expect(localScreen({ ...allowance, units: MAX_CAP, balance: CAP })).toBe(
+        "review"
+    );
+    expect(localScreen({ ...allowance, units: MAX_CAP, balance: 1n })).toBe(
+        "block"
+    );
+    expect(
+        localScreen({ ...ordinary, units: 1_000_000n, balance: 10_000_000n })
+    ).toBe("standard");
+});
+
+test("remote screening can block an increased limit but cannot downgrade it or see the amount", async () => {
+    const signal = new AbortController().signal;
+    const input = {
+        ...allowance,
+        units: MAX_CAP,
+        balance: 9_123_456n,
+        owner: "private-wallet",
+        label: "private-world",
+        user: "private-account",
+    };
+    expect(await client(false).screenTransferDetails(input, signal)).toEqual({
+        source: "rules",
+        decision: "review",
+    });
+    expect(request).not.toHaveBeenCalled();
+    const { screenTransfer } = client();
+    for (const decision of ["standard", "review", "block"]) {
+        request.mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ source: "ai", decision }),
+        });
+        expect(await screenTransfer(input, signal)).toBe(
+            decision === "block" ? "block" : "review"
+        );
+    }
+    for (const [, init] of request.mock.calls)
+        expect(JSON.parse(init.body)).toEqual({
+            action: "allowance",
+            large: false,
+            newDestination: false,
+            highFee: false,
+            largeShare: false,
+            missingQuote: false,
+        });
+});
+
+test("when remote screening is enabled, increased permissions fail closed without a verdict", async () => {
+    const signal = new AbortController().signal;
+    const { screenTransferDetails } = client();
+    request
+        .mockResolvedValueOnce({ status: 401 })
+        .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ source: "rules" }),
+        })
+        .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ source: "ai", decision: "approve" }),
+        })
+        .mockResolvedValueOnce({ status: 429 })
+        .mockRejectedValueOnce(Error("offline"));
+    for (let i = 0; i < 5; i++)
+        expect(
+            await screenTransferDetails(
+                { ...allowance, units: CAP + CAP_STEP },
+                signal
+            )
+        ).toEqual({
+            source: "unavailable",
+            decision: "block",
+        });
+    request.mockResolvedValueOnce({ status: 401 });
+    const selection = { ...allowance, units: MAX_CAP };
+    const pending = screenTransferDetails(selection, signal);
+    selection.units = CAP;
+    expect(await pending).toEqual({ source: "unavailable", decision: "block" });
+    request.mockResolvedValueOnce({ status: 401 });
+    expect(await screenTransferDetails(allowance, signal)).toEqual({
+        source: "rules",
+        decision: "standard",
+    });
 });
 test("sweeps, uncertain quotes and unusual cashouts always need review", () => {
     expect(localScreen({ ...ordinary, action: "sweep" })).toBe("review");

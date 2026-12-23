@@ -2,12 +2,26 @@ import {
     address,
     CAP,
     isValidCap,
+    MAX_CAP,
     PRICE,
     RECIPIENT,
     REMEMBER_FOR,
     same,
     type Grant,
 } from "./terms";
+
+// Both fields are stored as decimal OUSD base units. A remainder can
+// include fractions of a cent after the network fee.
+const maxDigits = MAX_CAP.toString().length;
+function storedUnits(value: unknown): bigint {
+    if (
+        typeof value !== "string" ||
+        value.length > maxDigits ||
+        !/^[1-9]\d*$/.test(value)
+    )
+        throw Error("scope");
+    return BigInt(value);
+}
 
 // A hint to look up a previously verified permission. Only the SDK can
 // restore its matching browser key and validate the live on-chain limit.
@@ -43,7 +57,7 @@ export async function consentStore(account?: string) {
                 id,
                 address: owner,
                 expires,
-                remaining,
+                remaining: encodedRemaining,
                 cap: encodedCap = CAP.toString(),
             } = JSON.parse(raw);
             const now = Math.floor(Date.now() / 1000);
@@ -53,12 +67,8 @@ export async function consentStore(account?: string) {
                     localStorage.removeItem(pauseKey);
                 return;
             }
-            if (
-                typeof encodedCap !== "string" ||
-                !/^[1-9]\d{4,5}$/.test(encodedCap)
-            )
-                throw Error("scope");
-            const cap = BigInt(encodedCap);
+            const cap = storedUnits(encodedCap);
+            const remaining = storedUnits(encodedRemaining);
             if (
                 isValidCap(cap) &&
                 address(id) &&
@@ -67,17 +77,15 @@ export async function consentStore(account?: string) {
                 Number.isSafeInteger(expires) &&
                 expires > now + 3 &&
                 expires <= now + REMEMBER_FOR &&
-                typeof remaining === "string" &&
-                /^[1-9]\d{0,5}$/.test(remaining) &&
-                BigInt(remaining) > PRICE &&
-                BigInt(remaining) <= cap - PRICE
+                remaining > PRICE &&
+                remaining <= cap - PRICE
             )
                 return {
                     id,
                     address: owner,
                     cap,
                     expires,
-                    remaining: BigInt(remaining),
+                    remaining,
                     remembered: true,
                 };
             throw Error("scope");

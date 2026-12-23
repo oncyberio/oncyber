@@ -1,5 +1,14 @@
-import { balanceText, feeText } from "./display";
+import { balanceText, budgetText, feeText } from "./display";
 import { amount } from "./terms";
+
+test("limits use dollars above a dollar without rounding the actual authorization", () => {
+    expect(budgetText(75_000n)).toBe("7.5¢");
+    expect(budgetText(995_000n)).toBe("99.5¢");
+    expect(budgetText(1_000_000n)).toBe("$1");
+    expect(budgetText(4_500_000n)).toBe("$4.50");
+    expect(budgetText(14_995_000n)).toBe("$14.995");
+    expect(budgetText(15_000_000n)).toBe("$15");
+});
 
 test("summary balances use two decimal places, even across a carry or beyond Number precision", () => {
     expect(balanceText(1n)).toBe("0.00");

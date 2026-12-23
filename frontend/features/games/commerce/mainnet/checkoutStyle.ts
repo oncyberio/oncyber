@@ -552,22 +552,29 @@ export const Sheet = styled.dialog`
     }
     /* Keep the action stationary as the limit opens. Spend the bottom
        whitespace first, then move the bottle beside the title. */
-    &[data-drink] footer {
+    &[data-drink] footer,
+    &[data-bridge] footer {
         padding-bottom: max(
             env(safe-area-inset-bottom),
-            clamp(12px, 40svh - 296px, 96px)
+            clamp(12px, 40svh - 336px, 96px)
         );
     }
-    @media (max-height: 825px) {
+    &[data-bridge] {
+        --gap: 16px;
+    }
+    &[data-bridge] header button.link {
+        width: auto;
+    }
+    @media (max-height: 900px) {
         &[data-drink] {
             --gap: 16px;
         }
         &[data-drink] .hero img {
-            width: clamp(64px, 50svh - 290px, 120px);
+            width: clamp(56px, 80svh - 580px, 120px);
             margin-bottom: 6px;
         }
     }
-    @media (max-height: 715px) {
+    @media (max-height: 785px) {
         &[data-drink] .hero {
             grid-template-columns: auto 1fr;
             justify-items: start;
@@ -599,6 +606,28 @@ export const Sheet = styled.dialog`
         }
         &[data-drink] .support {
             min-height: 36px;
+        }
+        &[data-bridge] {
+            --gap: 12px;
+        }
+        &[data-bridge] .support {
+            min-height: 36px;
+        }
+    }
+    @media (max-height: 620px) {
+        &[data-drink] .line {
+            min-height: 44px;
+        }
+        &[data-drink] .content,
+        &[data-bridge] .content {
+            row-gap: 8px;
+            padding-bottom: 6px;
+        }
+        &[data-bridge] .hero p {
+            display: none;
+        }
+        &[data-bridge] .scroll {
+            padding-top: 2px;
         }
     }
     @media (prefers-reduced-motion: no-preference) {

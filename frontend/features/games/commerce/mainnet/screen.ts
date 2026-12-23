@@ -1,4 +1,4 @@
-import { isValidCap, PRICE } from "./terms";
+import { CAP, isValidCap, PRICE } from "./terms";
 
 // Only this build-time capability bit is public. The game never receives
 // provider credentials, a risk override, or a signing capability.
@@ -54,10 +54,16 @@ function summarize({
     };
 }
 
+// The remote service receives no limit amount. Enforce this threshold here
+// without changing the meaning of the service's 100 OUSD "large" flag.
+const higherLimit = (input: ScreenInput) =>
+    input.action === "allowance" && input.units > CAP;
+
 export function localScreen(input: ScreenInput): Decision {
     const facts = summarize(input);
     if (!facts) return "block";
-    return facts.action === "sweep" ||
+    return higherLimit(input) ||
+        facts.action === "sweep" ||
         facts.newDestination ||
         facts.highFee ||
         facts.large ||
@@ -103,6 +109,7 @@ export async function screenTransferDetails(
     const decision = localScreen(input);
     const rules: Result = { decision, source: "rules" };
     if (!screeningEnabled || decision === "block") return rules;
+    const requiresVerdict = higherLimit(input);
     try {
         const response = await withScreenDeadline(
             3500,
@@ -127,7 +134,9 @@ export async function screenTransferDetails(
             signal
         );
         if (signal.aborted) throw cancelled();
-        if (response?.source === "rules") return rules;
+        // A guest or an unconfigured service cannot clear an increased
+        // permission when the deployment requires remote screening.
+        if (response?.source === "rules" && !requiresVerdict) return rules;
         if (
             response?.source === "ai" &&
             decisions.includes(response.decision)

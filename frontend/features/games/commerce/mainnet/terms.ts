@@ -17,12 +17,15 @@ export const PRICE = BigInt(CENTS * 10_000);
 export const MAX_DRINK_FEE = 5_000n;
 export const MIN_CAP: bigint = 50_000n;
 export const CAP_STEP: bigint = 5_000n;
+export const MAX_CAP: bigint = 15_000_000n;
+// Keep 10¢ for grants with no explicit amount and for the original storage
+// key. Raising the maximum must never increase a previously signed limit.
 export const CAP: bigint = 100_000n;
 export function isValidCap(value: unknown): value is bigint {
     return (
         typeof value === "bigint" &&
         value >= MIN_CAP &&
-        value <= CAP &&
+        value <= MAX_CAP &&
         (value - MIN_CAP) % CAP_STEP === 0n
     );
 }

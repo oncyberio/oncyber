@@ -2,6 +2,7 @@
 import { mainnetVisit, type State } from "./visit";
 import {
     CAP,
+    MAX_CAP,
     MIN_CAP,
     PRICE,
     LIFETIME,
@@ -115,55 +116,95 @@ async function start() {
     expect(api.release).toHaveBeenCalled();
     expect(api.forget).not.toHaveBeenCalled();
 }
-test("a remembered 5¢ permission keeps its cap across restore and rejects any widened or legacy value", async () => {
-    const firstVisit = session();
-    await firstVisit.visit.resume();
-    const paid = firstVisit.ask();
-    await flush();
-    const cap = MIN_CAP;
-    const remaining = cap - PRICE - 410n;
-    firstVisit.api.authorize.mockResolvedValueOnce({ ...grant(cap), cap });
-    firstVisit.api.remaining.mockResolvedValueOnce(remaining);
-    await firstVisit.visit.checkAllowance(cap);
-    await firstVisit.visit.confirm(true, cap);
-    expect(firstVisit.api.authorize).toHaveBeenCalledWith(
-        expect.anything(),
-        account,
-        cap
-    );
-    expect(paid).toHaveBeenCalledWith({ ok: true });
-    expect(firstVisit.view().grant).toMatchObject({ cap, remaining });
-    firstVisit.visit.dispose();
+test.each([MIN_CAP, MAX_CAP])(
+    "a remembered permission for %s units keeps its cap across restore and rejects a changed or missing cap",
+    async (cap) => {
+        const firstVisit = session();
+        await firstVisit.visit.resume();
+        const paid = firstVisit.ask();
+        await flush();
+        const remaining = cap - PRICE - 410n;
+        firstVisit.api.authorize.mockResolvedValueOnce({ ...grant(cap), cap });
+        firstVisit.api.remaining.mockResolvedValueOnce(remaining);
+        await firstVisit.visit.checkAllowance(cap);
+        expect(firstVisit.view().allowanceCheck).toBe(
+            cap > CAP ? "review" : "standard"
+        );
+        await firstVisit.visit.confirm(true, cap);
+        expect(firstVisit.api.authorize).toHaveBeenCalledWith(
+            expect.anything(),
+            account,
+            cap
+        );
+        expect(paid).toHaveBeenCalledWith({ ok: true });
+        expect(firstVisit.view().grant).toMatchObject({ cap, remaining });
+        firstVisit.visit.dispose();
 
-    for (const returned of [CAP, undefined, null]) {
-        const other = session();
-        other.api.restoreGrant.mockResolvedValueOnce({
+        for (const returned of [CAP, undefined, null]) {
+            const other = session();
+            other.api.restoreGrant.mockResolvedValueOnce({
+                ...grant(remaining),
+                cap: returned,
+            });
+            await other.visit.resume();
+            expect(other.view().grant).toBeUndefined();
+            expect(other.view().restoreProblem).toBe(true);
+            expect(other.api.spend).not.toHaveBeenCalled();
+        }
+        const next = session();
+        next.api.restoreGrant.mockResolvedValueOnce({
             ...grant(remaining),
-            cap: returned,
+            cap,
         });
-        await other.visit.resume();
-        expect(other.view().grant).toBeUndefined();
-        expect(other.view().restoreProblem).toBe(true);
-        expect(other.api.spend).not.toHaveBeenCalled();
+        await next.visit.resume();
+        expect(next.api.restoreGrant).toHaveBeenCalledWith(
+            account,
+            expect.anything(),
+            id,
+            owner,
+            cap
+        );
+        expect(next.view().grant).toMatchObject({ cap, remaining });
+        next.api.remaining.mockResolvedValueOnce(remaining - PRICE - 400n);
+        const secondDrink = next.ask();
+        await flush();
+        expect(secondDrink).toHaveBeenCalledWith({ ok: true });
+        if (cap === MIN_CAP) expect(next.view().grant).toBeUndefined();
+        else
+            expect(next.view().grant).toMatchObject({
+                cap,
+                remaining: remaining - PRICE - 400n,
+            });
+        expect(next.api.authorize).not.toHaveBeenCalled();
+        expect(next.api.spend).toHaveBeenCalledTimes(1);
     }
-    const next = session();
-    next.api.restoreGrant.mockResolvedValueOnce({ ...grant(remaining), cap });
-    await next.visit.resume();
-    expect(next.api.restoreGrant).toHaveBeenCalledWith(
+);
+test("a legacy saved permission without a cap can only restore at 10¢", async () => {
+    await start();
+    const [key, raw] = [...values].find(([key]) =>
+        key.startsWith("oncyber:tempo:luna:1:")
+    );
+    const saved = JSON.parse(raw);
+    delete saved.cap;
+    values.set(key, JSON.stringify(saved));
+    const larger = session();
+    larger.api.restoreGrant.mockResolvedValueOnce({
+        ...grant(first),
+        cap: MAX_CAP,
+    });
+    await larger.visit.resume();
+    expect(larger.api.restoreGrant).toHaveBeenCalledWith(
         account,
         expect.anything(),
         id,
         owner,
-        cap
+        CAP
     );
-    expect(next.view().grant).toMatchObject({ cap, remaining });
-    next.api.remaining.mockResolvedValueOnce(remaining - PRICE - 400n);
-    const secondDrink = next.ask();
-    await flush();
-    expect(secondDrink).toHaveBeenCalledWith({ ok: true });
-    expect(next.view().grant).toBeUndefined();
-    expect(next.api.authorize).not.toHaveBeenCalled();
-    expect(next.api.spend).toHaveBeenCalledTimes(1);
+    expect(larger.view().grant).toBeUndefined();
+    expect(larger.view().restoreProblem).toBe(true);
+    const original = session();
+    await original.visit.resume();
+    expect(original.view().grant).toEqual(grant(first));
 });
 test("a stale request for a new cap cannot spend against a restored grant", async () => {
     await start();

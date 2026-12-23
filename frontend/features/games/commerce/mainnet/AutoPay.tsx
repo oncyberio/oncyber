@@ -1,11 +1,40 @@
 import type { CSSProperties } from "react";
 import styled, { css } from "styled-components";
 import { actionTokens as action, baseTokens as base } from "@styles/tokens";
-import { cents, drinks } from "./display";
-import { CAP, CAP_STEP, MIN_CAP, isValidCap } from "./terms";
+import Icon from "@features/landing-carousel/components/Icon";
+import { budgetText, drinks } from "./display";
+import {
+    CAP,
+    CAP_STEP,
+    MAX_CAP,
+    MIN_CAP,
+    decimalAmount,
+    isValidCap,
+} from "./terms";
 
 const title = "Auto-pay in Luna Luna";
-const unitsPerCent = 10_000;
+// A linear $15 slider would put every old choice in the first pixel.
+// Keep half-cent steps through 10¢, then use 5¢, 25¢ and 50¢ stops.
+const stops: bigint[] = [MIN_CAP];
+for (const [end, step] of [
+    [CAP, CAP_STEP],
+    [1_000_000n, 50_000n],
+    [5_000_000n, 250_000n],
+    [MAX_CAP, 500_000n],
+]) {
+    for (let n = stops[stops.length - 1] + step; n <= end; n += step)
+        stops.push(n);
+}
+const marks = [MIN_CAP, 250_000n, 1_000_000n, 5_000_000n, MAX_CAP];
+
+function readLimit(value: string) {
+    const match = /^(\d{0,2})(?:[.,](\d{1,3}))?$/.exec(value);
+    if (!match) return;
+    const units =
+        BigInt(match[1] || "0") * 1_000_000n +
+        BigInt((match[2] || "").padEnd(6, "0"));
+    if (isValidCap(units)) return units;
+}
 
 // The same switch controls a proposed limit at checkout and an existing
 // permission in the wallet. Only the former can change its amount.
@@ -68,6 +97,10 @@ export function AutoPay({
     remembered,
     onToggle,
     onCap,
+    draft,
+    onDraft,
+    review,
+    topUp,
 }: {
     enabled: boolean;
     disabled: boolean;
@@ -75,8 +108,21 @@ export function AutoPay({
     remembered: boolean;
     onToggle: (enabled: boolean) => void;
     onCap: (cap: bigint) => void;
+    draft?: string;
+    onDraft: (draft?: string) => void;
+    review: boolean;
+    topUp?: () => void;
 }) {
-    const fill = Number(cap - MIN_CAP) / Number(CAP - MIN_CAP);
+    const editing = draft !== undefined;
+    const parsed = editing ? readLimit(draft) : undefined;
+    // Insert a typed amount at its exact value so neither the label nor
+    // the next keyboard step silently rounds it to a nearby preset.
+    const scale = stops.includes(cap)
+        ? stops
+        : [...stops, cap].sort((a, b) => Number(a - b));
+    const position = scale.indexOf(cap);
+    const last = scale.length - 1;
+    const fill = position / last;
     return (
         <div>
             <AutoPaySwitch
@@ -95,66 +141,154 @@ export function AutoPay({
                 }}
             >
                 <div>
-                    <div className="cap-readout">
-                        <span>
-                            <strong>{cents(cap)}</strong> limit
-                        </span>
-                        <span>
-                            <svg
-                                width="12"
-                                height="18"
-                                viewBox="0 0 12 18"
-                                aria-hidden="true"
+                    {editing ? (
+                        <div className="cap-editor">
+                            <span>$</span>
+                            <input
+                                autoFocus
+                                autoComplete="off"
+                                inputMode="decimal"
+                                aria-label="Custom auto-pay limit in dollars"
+                                aria-invalid={!parsed}
+                                aria-describedby="limit-terms"
+                                value={draft}
+                                disabled={disabled}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onChange={(e) => onDraft(e.currentTarget.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Escape") {
+                                        e.preventDefault();
+                                        onDraft();
+                                    }
+                                    if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        if (parsed) onCap(parsed);
+                                    }
+                                }}
+                            />
+                            <button
+                                type="button"
+                                className="link"
+                                disabled={disabled}
+                                onClick={() => onDraft()}
                             >
-                                <path
-                                    d="M4.5 1h3m-3 2v2c0 2-2 2-2 4v6.5a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1V9c0-2-2-2-2-4V3M3 9h6M3 14h6"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.4"
-                                    strokeLinecap="round"
-                                />
-                            </svg>
-                            {drinks(cap)}
-                        </span>
-                    </div>
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="link"
+                                disabled={disabled || !parsed}
+                                onClick={() => onCap(parsed)}
+                            >
+                                Done
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="cap-readout">
+                            <button
+                                type="button"
+                                className="link"
+                                aria-label={
+                                    "Edit " + budgetText(cap) + " limit"
+                                }
+                                disabled={disabled || !enabled}
+                                onClick={() => onDraft(decimalAmount(cap))}
+                            >
+                                <strong>{budgetText(cap)}</strong> limit
+                                <Icon name="edit" size={14} />
+                            </button>
+                            <span>
+                                <svg
+                                    width="12"
+                                    height="18"
+                                    viewBox="0 0 12 18"
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        d="M4.5 1h3m-3 2v2c0 2-2 2-2 4v6.5a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1V9c0-2-2-2-2-4V3M3 9h6M3 14h6"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="1.4"
+                                        strokeLinecap="round"
+                                    />
+                                </svg>
+                                {drinks(cap)}
+                            </span>
+                        </div>
+                    )}
                     <Rail
                         dir="ltr"
                         style={{ "--fill": fill * 100 + "%" } as CSSProperties}
                     >
                         <input
                             type="range"
-                            min={Number(MIN_CAP) / unitsPerCent}
-                            max={Number(CAP) / unitsPerCent}
-                            step={Number(CAP_STEP) / unitsPerCent}
-                            value={Number(cap) / unitsPerCent}
+                            min={0}
+                            max={last}
+                            step={1}
+                            value={position}
                             aria-label="Auto-pay spending limit"
                             aria-valuetext={
-                                cents(cap) +
+                                budgetText(cap) +
                                 " total, covers " +
                                 drinks(cap) +
                                 " with fees"
                             }
                             aria-describedby="limit-terms"
-                            disabled={disabled || !enabled}
+                            disabled={disabled || !enabled || editing}
                             onChange={(event) => {
-                                const units = BigInt(
-                                    event.currentTarget.valueAsNumber *
-                                        unitsPerCent
-                                );
+                                const units =
+                                    scale[event.currentTarget.valueAsNumber];
                                 if (isValidCap(units)) onCap(units);
                             }}
                         />
-                        <div aria-hidden="true">
-                            <span>{cents(MIN_CAP)}</span>
-                            <span>{cents(CAP)}</span>
+                        <div>
+                            {marks.map((value) => (
+                                <button
+                                    key={String(value)}
+                                    type="button"
+                                    className="link"
+                                    disabled={disabled || !enabled || editing}
+                                    style={{
+                                        left:
+                                            (scale.indexOf(value) / last) *
+                                                100 +
+                                            "%",
+                                    }}
+                                    aria-pressed={cap === value}
+                                    onClick={() => onCap(value)}
+                                >
+                                    {budgetText(value)}
+                                </button>
+                            ))}
                         </div>
                     </Rail>
                     <small id="limit-terms">
-                        Includes this drink and fees.{" "}
-                        {remembered
-                            ? "Valid for 7 days on this browser."
-                            : "Ends in 15 minutes or when you leave."}
+                        {editing ? (
+                            "Enter $0.05 to $15 in $0.005 steps."
+                        ) : (
+                            <>
+                                {review
+                                    ? "Review the full " +
+                                      budgetText(cap) +
+                                      " limit, fees included. "
+                                    : "Includes this drink and fees. "}
+                                {remembered
+                                    ? "Valid for 7 days on this browser."
+                                    : "Ends in 15 minutes or on exit."}
+                            </>
+                        )}
                     </small>
+                    {!editing && topUp && (
+                        <button
+                            className="link top-up"
+                            type="button"
+                            disabled={disabled || !enabled}
+                            onClick={topUp}
+                        >
+                            <Icon name="shuffle" size={15} />
+                            Add funds from another chain
+                        </button>
+                    )}
                 </div>
             </Reveal>
         </div>
@@ -265,6 +399,7 @@ const Reveal = styled.div`
         opacity: 0;
         transform: translateY(-6px);
     }
+    .cap-editor,
     .cap-readout,
     .cap-readout span {
         display: flex;
@@ -273,13 +408,39 @@ const Reveal = styled.div`
         font-size: ${base.font.size.md}px;
         color: var(--oc-secondary);
     }
-    .cap-readout {
+    .cap-readout,
+    .cap-editor {
         justify-content: space-between;
-        padding-top: 18px;
+        padding: 8px 0 0;
+        min-height: 50px;
     }
-    .cap-readout span:first-child {
-        align-items: baseline;
+    .cap-readout .link,
+    .cap-editor .link {
+        min-height: 42px;
+        gap: 5px;
     }
+    .cap-readout .link {
+        color: var(--oc-secondary);
+    }
+    .cap-readout .link:hover,
+    .cap-editor .link:last-child,
+    .top-up {
+        color: ${base.color.selectionEnd};
+    }
+    .top-up {
+        min-height: 38px;
+        font-size: ${base.font.size.md}px;
+    }
+    .cap-editor input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        padding: 0;
+        border-bottom: 1px solid var(--oc-line-strong);
+        font-family: inherit;
+        background: transparent;
+    }
+    .cap-editor input,
     strong {
         color: var(--oc-ink);
         font-size: 26px;
@@ -287,13 +448,28 @@ const Reveal = styled.div`
         font-weight: ${base.font.weight.medium};
         letter-spacing: -0.04em;
     }
-    .cap-readout svg {
+    .cap-readout span svg {
         transform: rotate(12deg);
     }
     && small {
         display: block;
-        margin-top: 12px;
+        margin-top: 4px;
         line-height: 1.4;
+    }
+    @media (max-height: 620px) {
+        .cap-readout,
+        .cap-editor {
+            padding: 0;
+            min-height: 38px;
+        }
+        .cap-readout .link,
+        .cap-editor .link,
+        .top-up {
+            min-height: 36px;
+        }
+        && small {
+            margin-top: 0;
+        }
     }
     @media (prefers-reduced-motion: no-preference) {
         transition: grid-template-rows var(--oc-enter) var(--oc-ease),
@@ -372,11 +548,38 @@ const Rail = styled.div`
         transform: scale(1.12);
     }
     > div {
-        display: flex;
-        justify-content: space-between;
-        font-size: ${base.font.size.sm}px;
-        color: var(--oc-muted);
-        margin-top: -4px;
+        position: relative;
+        height: 36px;
+        margin: -5px 10px 0;
+    }
+    && > div .link {
+        position: absolute;
+        transform: translateX(-50%);
+        min-width: 38px;
+        min-height: 36px;
+        justify-content: center;
+        font-size: ${base.font.size.md}px;
+        color: var(--oc-secondary);
+    }
+    && > div .link:first-child {
+        transform: translateX(-10px);
+        justify-content: flex-start;
+    }
+    && > div .link:last-child {
+        transform: translateX(calc(-100% + 10px));
+        justify-content: flex-end;
+    }
+    && > div .link:hover:enabled,
+    && > div .link[aria-pressed="true"] {
+        color: ${base.color.selectionEnd};
+    }
+    @media (max-height: 620px) {
+        > div {
+            height: 30px;
+        }
+        && > div .link {
+            min-height: 30px;
+        }
     }
     @media (forced-colors: active) {
         input {

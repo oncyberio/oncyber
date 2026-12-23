@@ -4,6 +4,7 @@ import {
     CAP_STEP,
     CHAIN,
     isValidCap,
+    MAX_CAP,
     MIN_CAP,
     PRICE,
     LIFETIME,
@@ -246,11 +247,31 @@ test("guest key stays in memory for 15 minutes and never opens the grant store",
     expect(rows.size).toBe(0);
 });
 
-test("each half-cent choice requests that exact non-recurring OUSD limit", async () => {
-    expect([MIN_CAP, CAP_STEP, CAP]).toEqual([50_000n, 5_000n, 100_000n]);
-    for (let cap = MIN_CAP; cap <= CAP; cap += CAP_STEP) {
-        const { first, signIn } = setup();
+test("every half-cent from 5¢ through $15 is available", () => {
+    expect([MIN_CAP, CAP_STEP, CAP, MAX_CAP]).toEqual([
+        50_000n,
+        5_000n,
+        100_000n,
+        15_000_000n,
+    ]);
+    for (let cap = MIN_CAP; cap <= MAX_CAP; cap += CAP_STEP) {
         expect(isValidCap(cap)).toBe(true);
+        expect(isValidCap(cap + 1n)).toBe(false);
+    }
+});
+
+test.each([
+    MIN_CAP,
+    MIN_CAP + CAP_STEP,
+    CAP,
+    CAP + CAP_STEP,
+    1_235_000n,
+    MAX_CAP - CAP_STEP,
+    MAX_CAP,
+])(
+    "requests the selected non-recurring OUSD limit of %s units",
+    async (cap) => {
+        const { first, signIn } = setup();
         expect(await first.authorize(signal, undefined, cap)).toMatchObject({
             cap,
             remaining: cap,
@@ -259,13 +280,16 @@ test("each half-cent choice requests that exact non-recurring OUSD limit", async
             { token: OUSD, limit: cap },
         ]);
     }
-});
+);
 
 test.each([
     0n,
     MIN_CAP - CAP_STEP,
     MIN_CAP + 1n,
-    CAP + CAP_STEP,
+    CAP + 1n,
+    MAX_CAP - 1n,
+    MAX_CAP + 1n,
+    MAX_CAP + CAP_STEP,
     55000,
     "55000",
     null,
@@ -288,7 +312,7 @@ test.each([true, false])(
         const issue = signIn.getMockImplementation();
         signIn.mockImplementationOnce(async (params) => {
             const response = await issue(params);
-            response.accessKey.keyAuthorization.limits[0].limit = CAP;
+            response.accessKey.keyAuthorization.limits[0].limit = MAX_CAP;
             return response;
         });
         await expect(first.authorize(signal, account, cap)).rejects.toThrow(
@@ -298,7 +322,7 @@ test.each([true, false])(
         await first.authorize(signal, account, cap);
         const result = await signIn.mock.results[1].value;
         prepare.mockImplementationOnce(() => {
-            result.accessKey.keyAuthorization.limits[0].limit = CAP;
+            result.accessKey.keyAuthorization.limits[0].limit = MAX_CAP;
         });
         await expect(first.spend(memo, signal)).rejects.toMatchObject({
             notSubmitted: true,
@@ -327,6 +351,7 @@ test("a registration attached to the transaction must match the selected policy"
     await first.authorize(signal, undefined, cap);
     for (const changed of [
         { limits: [{ token: OUSD, limit: CAP }] },
+        { limits: [{ token: OUSD, limit: MAX_CAP }] },
         { address: other },
         { isAdmin: true },
         { expiry: 0 },
@@ -396,14 +421,57 @@ test("a stored cap cannot widen the signed grant or the last verified remainder"
     expect(sign).toHaveBeenCalledTimes(1);
 });
 
+test("a fresh $15 grant restores its exact eight-digit budget after fees", async () => {
+    const { first, open, saved, limit, signIn } = setup();
+    const hints = await consentStore("User");
+    const grant = await first.authorize(signal, "User", MAX_CAP);
+    expect(signIn.mock.calls[0][0].accessKey.limits).toEqual([
+        { token: OUSD, limit: MAX_CAP },
+    ]);
+    const left = MAX_CAP - PRICE - 1_127n;
+    limit.mockResolvedValue({ remaining: left, periodEnd: 0n });
+    await first.spend(memo, signal);
+    hints.commit(grant, await first.remaining());
+    await first.release();
+    expect(saved()).toMatchObject({ cap: MAX_CAP, remaining: left });
+    const consent = hints.read();
+    expect(consent).toEqual({ ...grant, cap: MAX_CAP, remaining: left });
+    const next = open();
+    await expect(next.restoreGrant("User", signal, id, owner)).rejects.toThrow(
+        "scope"
+    );
+    expect(
+        await next.restoreGrant("User", signal, id, owner, consent.cap)
+    ).toEqual(consent);
+    expect(signIn).toHaveBeenCalledTimes(1);
+});
+
+test("changing both stored amounts cannot turn a signed 10¢ key into $15", async () => {
+    const { first, open, saved, buy, sign } = setup();
+    await buy();
+    await first.release();
+    saved().cap = MAX_CAP;
+    saved().remaining = MAX_CAP - PRICE;
+    const next = open();
+    expect(
+        await next.restoreGrant("User", signal, id, owner, MAX_CAP)
+    ).toBeUndefined();
+    await expect(next.spend(nextMemo, signal)).rejects.toThrow("expired");
+    expect(sign).toHaveBeenCalledTimes(1);
+});
+
 test("a pre-slider key restores only as a 10¢ grant and keeps its original slot", async () => {
     const { first, buy, open, restore, saved } = setup();
     await buy();
     await first.release();
     delete saved().cap;
+    expect(JSON.parse(grantSlot("User")).at(-1)).toBe("100000");
     const next = open();
     await expect(
         next.restoreGrant("User", signal, id, owner, MIN_CAP)
+    ).rejects.toThrow("scope");
+    await expect(
+        next.restoreGrant("User", signal, id, owner, MAX_CAP)
     ).rejects.toThrow("scope");
     expect(await restore(next)).toMatchObject({
         cap: CAP,
@@ -433,7 +501,14 @@ test("consent stores the original cap, rejects a changed amount and accepts only
     const [[slot, raw]] = hints;
     const saved = JSON.parse(raw);
     expect(saved.cap).toBe("55000");
-    for (const invalid of [null, 55000, "055000", "55001", "105000", "50000"]) {
+    for (const invalid of [
+        null,
+        55000,
+        "055000",
+        "55001",
+        "15005000",
+        "50000",
+    ]) {
         hints.set(slot, JSON.stringify({ ...saved, cap: invalid }));
         expect(() => store.read()).toThrow("scope");
     }
@@ -441,6 +516,34 @@ test("consent stores the original cap, rejects a changed amount and accepts only
     hints.set(slot, JSON.stringify(saved));
     expect(store.read().cap).toBe(CAP);
     expect(store.matches({ ...grant, remaining: left })).toBe(false);
+});
+
+test("invalid or uncapped eight-digit balances cannot restore a $15 hint", async () => {
+    const store = await consentStore("User");
+    const grant = {
+        id,
+        address: owner,
+        expires: now() + REMEMBER_FOR,
+        cap: MAX_CAP,
+        remaining: MAX_CAP,
+    };
+    store.commit(grant, MAX_CAP - PRICE);
+    const [[slot, raw]] = hints;
+    const saved = JSON.parse(raw);
+    for (const remaining of [
+        null,
+        14_980_000,
+        "014980000",
+        "14980001",
+        "150000000",
+        "1e7",
+    ]) {
+        hints.set(slot, JSON.stringify({ ...saved, remaining }));
+        expect(() => store.read()).toThrow("scope");
+    }
+    delete saved.cap;
+    hints.set(slot, JSON.stringify(saved));
+    expect(() => store.read()).toThrow("scope");
 });
 
 test("stores one non-extractable key only after a verified first spend, scoped to the same identity", async () => {

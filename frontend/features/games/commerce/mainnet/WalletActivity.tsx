@@ -8,7 +8,7 @@ import {
 } from "@styles/tokens";
 import { CENTS, catalog } from "./terms";
 import { commerceTokens as commerce } from "@styles/tokens/commerce";
-import { cents, drinks, feeText } from "./display";
+import { budgetText, drinks, feeText } from "./display";
 import type { State } from "./visit";
 
 // Presentation only. The account header never gets the payer, receipt
@@ -80,7 +80,7 @@ export function walletActivity(
         };
     const limit =
         grant &&
-        (paused ? "Auto-pay paused" : cents(grant.remaining) + " left");
+        (paused ? "Auto-pay paused" : budgetText(grant.remaining) + " left");
     const label =
         busy ||
         notice ||

@@ -1,4 +1,4 @@
-import { MAX_DRINK_FEE, PRICE } from "./terms";
+import { decimalAmount, MAX_DRINK_FEE, PRICE } from "./terms";
 
 // Round only the summary. A purchase, transfer review, budget check or
 // receipt always uses the original integer number of OUSD base units.
@@ -22,6 +22,13 @@ export function cents(units: bigint) {
         .padStart(4, "0")
         .replace(/0+$/, "");
     return (units / 10000n).toString() + (fraction ? "." + fraction : "") + "¢";
+}
+
+// Preserve fractional cents in a reviewed cap or an exact wallet remainder.
+export function budgetText(units: bigint) {
+    return units < 1_000_000n
+        ? cents(units)
+        : "$" + decimalAmount(units).replace(/\.00$/, "");
 }
 
 // Count only drinks the allowance can cover even at the fee ceiling.

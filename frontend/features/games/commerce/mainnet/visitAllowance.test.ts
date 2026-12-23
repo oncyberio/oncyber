@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { visitAllowance } from "./visitAllowance";
+import { MAX_CAP, PRICE, MAX_DRINK_FEE } from "./terms";
 
 const item = {
     chain: 2,
@@ -68,6 +69,19 @@ test("a lower cap cannot fund a third order without room for its full fee", () =
     expect(limit.reserve(item, 1).settle(0n)).toBe(40n);
     expect(limit.reserve(item, 2).settle(0n)).toBe(20n);
     expect(limit.reserve(item, 3)).toBeUndefined();
+});
+
+test("the 15 OUSD budget never overcommits at the maximum fee", () => {
+    const drink = { ...item, units: PRICE };
+    const limit = visitAllowance(drink, MAX_CAP, MAX_DRINK_FEE, 30);
+    // Exercise the integer accounting independently of visit timing.
+    for (let left = MAX_CAP; left > 0n; left -= PRICE + MAX_DRINK_FEE) {
+        const payment = limit.reserve(drink, 1);
+        expect(payment.settle(MAX_DRINK_FEE)).toBe(
+            left - PRICE - MAX_DRINK_FEE
+        );
+    }
+    expect(limit.reserve(drink, 1)).toBeUndefined();
 });
 
 test("chain namespaces stay distinct even for identical asset and payer strings", () => {

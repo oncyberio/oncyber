@@ -32,33 +32,51 @@ request a signature or provide payment data at checkout.
    your signed-in account. Both flows check for incoming OUSD for up to
    90 seconds. You can also refresh manually. A deposit can arrive later.
    Check the balance before adding more. Funding never buys a drink.
+
+   **From another chain** in **Add funds** opens the Relay setup for
+   either wallet. Select Base, Solana, Arbitrum, Polygon, Ethereum,
+   Optimism or Avalanche and enter the amount of native USDC to send.
+   **Review on Relay** [opens Relay](https://docs.relay.link/references/api/api_guides/deep-linking)
+   with the source chain, currency, input amount and your Tempo address.
+   Check the recipient, OUSD output, source gas and fees before approving.
+   A small amount may fall below the route minimum. You may receive less
+   OUSD than the amount of USDC you send. Return to the game to check
+   your balance. Only on-chain OUSD counts toward your available funds.
 4. Choose **Back to checkout**. Expand **Pay to** to review the shop
    address. **Pay 2¢** pays for one drink. A game wallet signs only that
    purchase, with up to 0.5¢ in network fees. With a direct Tempo account
    and auto-pay off, Tempo confirms the payment and sponsors the network
    fee. If offered a swap or deposit, review what you’ll spend first.
 5. For repeat purchases, turn on **Auto-pay in Luna Luna**. This is off
-   by default. Drag the slider from 5¢ to 10¢ in half-cent steps. It starts
-   at 7.5¢. The button shows your choice, for example **Pay 2¢ & set 7.5¢
-   limit**. Only confirming the purchase grants permission. Later eligible
-   purchases can go through without another prompt.
+   by default. The slider starts at 7.5¢ and runs from 5¢ to $15.
+   Drag for small steps near the left end and larger steps near the
+   right. Tap the amount to enter a dollar limit in $0.005 steps.
+   **Pay 2¢ & set $15 limit** pays for one drink and authorizes eligible
+   purchases up to the selected total. Moving the slider or editing
+   the amount grants no permission. Existing limits stay unchanged.
 
    The limit includes this drink, later lemonades and fees. It never
    refills. The drink count allows for the maximum fee of 0.5¢ per drink,
    so 5¢ covers two drinks, 7.5¢ covers three, and 10¢ covers four. You
-   still need enough OUSD for each purchase.
+   still need enough OUSD for each purchase. The count describes how
+   far the limit goes, independent of your current balance or time left.
+   When the selected limit exceeds your balance, **Add funds from another
+   chain** suggests the difference rounded down to whole USDC cents.
+   Check the quote and edit the amount as needed. Funding is separate
+   from the game budget. After funding, turn auto-pay back on and review
+   your selection. A new deposit never resets or raises an active limit.
 
    With a signed-in game wallet, only this tab gets permission. It expires
    after 15 minutes or when you leave or reload, whichever comes first.
    Open the remaining amount below your profile or **Manage wallet**
-   to pause or remove permission. The
-   separate hosted checkout window only supports single purchases.
+   to pause or remove permission. The separate hosted checkout window
+   only supports single purchases.
 
    Signed-in players using a direct Tempo account can keep the remaining
    amount across visits for up to seven days on the same browser.
    For guests or browsers without persistent storage, the limit lasts
-   up to 15 minutes and ends
-   locally when you leave or reload. Check the duration below the slider.
+   up to 15 minutes and ends locally when you leave or reload.
+   Check the duration below the slider.
    Select the amount at the top of the game or **Account → Wallet** to
    pause or resume auto-pay. Pausing stops new automatic purchases on
    this browser. For a direct account, choose **Remove allowance** and
@@ -141,8 +159,10 @@ set a recipient or trigger a withdrawal.
     balances, game content and signing data stay out of model inputs. The
     model can request more review or block the action. It cannot sign or
     relax the host checks. Timeouts and the daily limit of 20 checks per
-    account block the screened action. Guests and unconfigured builds use
-    local checks. Screening runs at cash-out review or permission setup,
+    account block the screened action. Unconfigured builds use local
+    checks. On screened builds, guests need to sign in for limits above
+    10¢. Every limit above 10¢ requires explicit review of the full amount.
+    Screening runs at cash-out review or permission setup,
     not on every drink or transfer under an existing permission.
 -   Verify each provider separately with a controlled account before
     broader rollout. Neither provider enables arbitrary smart contract
@@ -252,10 +272,11 @@ An embedded purchase needs confirmation unless the player has opted in
 to auto-pay for this visit. The host holds the budget in memory. It never
 delegates signing to a server. Each purchase must match the approved
 network, asset, payer, merchant, product, price and fee cap. The budget
-reserves the maximum fee before signing. Only Tempo OUSD is enabled.
-Another network needs its own approval, transaction checks and receipt
-verification. If fees use a different asset, sponsor them or apply a
-separate explicit fee limit.
+reserves the maximum fee before signing. All funding sources feed the
+same Tempo OUSD wallet. The host only authorizes purchases against that
+wallet. Relay funding requires separate approval on the sending chain.
+The game never receives source-chain permissions. A bridge cannot trigger
+a purchase or refill the spending limit.
 
 **Troubleshooting.** Share only the status and error code. Keep cookies,
 request bodies and tokens private.
@@ -324,7 +345,8 @@ use a short maintenance window.
     The redirect URI ends in a slash. Verify both values after deploying.
 -   Direct one-time checkout uses the official Tempo payment window without an
     access key. Repeat checkout checks the signed Tempo access key for
-    one non-renewing limit of 100,000 units and one allowed call,
+    the exact non-renewing limit (50,000 through 15,000,000 units in
+    steps of 5,000) and one allowed call,
     `transferWithMemo`, to that merchant on OUSD. For a remembered
     limit the host saves a non-exportable P-256 browser key in IndexedDB
     only after the first verified payment. The game receives no key,
@@ -333,7 +355,8 @@ use a short maintenance window.
     checks the live key, allowed calls and remaining limit with Tempo
     before reuse. A failed check requires manual review. Clearing site
     data removes local access. On-chain expiry and revocation are
-    independent of page state.
+    independent of page state. Legacy records with no amount are valid
+    only for the original 100,000 units.
 -   The host requests a new 32-byte memo for each order. Fulfillment
     requires a successful mainnet receipt and a matching token event for
     the memo, sender, merchant and amount. Automatic purchases require

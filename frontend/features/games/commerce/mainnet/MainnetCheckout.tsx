@@ -11,11 +11,13 @@ import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
 import { balanceChanged, registerCounter } from "../accountWallet";
 import { connectFrame, foreground, type Offer } from "../social/bridge";
-import { balanceText, cents, drinks } from "./display";
+import { balanceText, budgetText, cents, drinks } from "./display";
 import { walletView } from "./WalletView";
 import { useFundingBalance } from "./useFundingBalance";
 import { screeningEnabled } from "./screen";
 import { AutoPay, AutoPaySwitch } from "./AutoPay";
+import { RelayPanel, type FundingRoute } from "./RelayPanel";
+import { relayRecipient, relayUrl } from "./relayFunding";
 import {
     FundingChoices,
     fundingAmount,
@@ -189,7 +191,7 @@ function Budget({
             </div>
             <p id="budget-left">
                 {paused && "Paused · "}
-                {cents(grant.remaining)} of {cents(cap)} left
+                {budgetText(grant.remaining)} of {budgetText(cap)} left
                 {drinks(grant.remaining) &&
                     " · " + drinks(grant.remaining) + " with fees"}
                 <br />
@@ -236,17 +238,41 @@ export function CheckoutSheet({
 }: SheetProps) {
     const [allow, setAllow] = useState(false);
     const [cap, setCap] = useState((MIN_CAP + CAP) / 2n);
+    const [draft, setDraft] = useState<string>();
+    const editing = draft !== undefined;
+    const [route, setRoute] = useState<FundingRoute>();
     const [returned, setReturned] = useState(false);
     const ref = useRef<HTMLDialogElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
     const { buying, busy, grant, owner, receipt, ready, checking, balance } =
         view;
+    useEffect(() => {
+        setRoute(undefined);
+    }, [owner]);
     const pending = !!busy && !paid;
     const locked = !!busy || !ready || closing;
     const funding = !!(view.funding && owner && !returned && !checking);
     const increase = useFundingBalance(funding && !closing, view, visit);
+    const canBridge =
+        funding && !increase && !view.deposit && relayRecipient(owner);
+    const bridge = canBridge && route?.owner === owner ? route : undefined;
+    const link =
+        bridge &&
+        !bridge.opened &&
+        relayUrl(owner, bridge.sourceId, bridge.amount);
+    const openRelay = () => {
+        if (!link || locked) return;
+        // Only this explicit click shares the destination with Relay. The
+        // bridge never has an opener or a channel for reporting success.
+        window.open(link, "_blank", "noopener,noreferrer");
+        setRoute({ ...bridge, opened: true });
+    };
     const canDeposit =
-        funding && !increase && !view.embedded && view.deposit !== "received";
+        funding &&
+        !increase &&
+        !bridge &&
+        !view.embedded &&
+        view.deposit !== "received";
     const [fundingValue, setFundingValue] = useState(() =>
         savedFundingAmount(view.account)
     );
@@ -268,9 +294,21 @@ export function CheckoutSheet({
     const [value, change] = useState("");
     const addFunds = () => {
         setAllow(false);
+        setRoute(undefined);
         setReturned(false);
         if (openGameWallet) void visit.chooseEmbedded(true);
         else if (!view.funding) void visit.connect();
+    };
+    const topUp = () => {
+        // Start at the shortfall rounded down to whole USDC cents. Never
+        // guess at fees or send this amount without a separate approval.
+        if (!owner || balance == null || cap <= balance) return;
+        addFunds();
+        const cents = (cap - balance) / 10_000n;
+        setRoute({
+            owner,
+            amount: cents < 5n ? "" : balanceText(cents * 10_000n),
+        });
     };
     const { stage, record, quote } = view.personal || {};
     const deadlinePassed = useDeadline(
@@ -306,6 +344,11 @@ export function CheckoutSheet({
         approve(undefined);
     }, [review]);
     const back = () => {
+        if (bridge) {
+            setRoute(undefined);
+            return;
+        }
+        setRoute(undefined);
         if (funding) setReturned(true);
         if (stage !== "review" && stage !== "consent") change("");
         visit.back();
@@ -313,6 +356,8 @@ export function CheckoutSheet({
     const title = funding
         ? increase
             ? "Balance updated"
+            : bridge
+            ? "Fund with Relay"
             : "Add funds"
         : buyer
         ? catalog.lemonade.name
@@ -322,8 +367,10 @@ export function CheckoutSheet({
         : funding
         ? increase
             ? "+" + amount(increase) + " received"
+            : bridge
+            ? "USDC to your Tempo wallet"
             : privyFunding
-            ? "Use Privy or send OUSD on Tempo."
+            ? "Use Privy, Relay or your Tempo address."
             : view.embedded
             ? "Receive OUSD on Tempo mainnet."
             : buying && canDeposit && fundingValue === "0.10"
@@ -365,7 +412,7 @@ export function CheckoutSheet({
     // Check only a player's selection. Installing and then dropping a
     // grant during a failed payment must not recheck it or hide the error.
     useEffect(() => {
-        if (!allow || closing) return;
+        if (!allow || closing || editing) return;
         if (!screeningEnabled) {
             void visit.checkAllowance(cap);
             return;
@@ -373,10 +420,13 @@ export function CheckoutSheet({
         // Wait until a drag settles before sending a remote check.
         const timer = setTimeout(() => void visit.checkAllowance(cap), 300);
         return () => clearTimeout(timer);
-    }, [allow, cap, closing, visit]);
+    }, [allow, cap, closing, editing, visit]);
     useEffect(() => {
         if (!busy && !autoPay) setAllow(false);
     }, [autoPay, busy]);
+    useEffect(() => {
+        if (!allow) setDraft(undefined);
+    }, [allow]);
     // Keep a rejected amount visible for adjustment. A failed payment
     // invalidates the whole review, as does leaving the page.
     useEffect(() => {
@@ -388,7 +438,9 @@ export function CheckoutSheet({
         return () => window.removeEventListener("pagehide", reset);
     }, []);
     const limitBlocked =
-        autoPay && decision !== "standard" && decision !== "review";
+        autoPay &&
+        (editing ||
+            (decision !== "review" && (cap > CAP || decision !== "standard")));
     const action = !ready
         ? { label: "Retry connection", run: visit.init }
         : walletIssue
@@ -399,6 +451,10 @@ export function CheckoutSheet({
                   label: buying ? "Back to checkout" : "Back to wallet",
                   run: back,
               }
+            : bridge
+            ? bridge.opened
+                ? { label: "Check balance", run: visit.refresh }
+                : { label: "Review on Relay ↗", run: openRelay }
             : privyFunding && view.deposit !== "received"
             ? { label: "Add funds with Privy", run: visit.addEmbeddedFunds }
             : view.embedded || view.deposit === "received"
@@ -418,7 +474,13 @@ export function CheckoutSheet({
         : buyer
         ? {
               label: autoPay
-                  ? "Pay " + cents(PRICE) + " & set " + cents(cap) + " limit"
+                  ? editing
+                      ? "Finish editing your limit"
+                      : "Pay " +
+                        cents(PRICE) +
+                        " & set " +
+                        budgetText(cap) +
+                        " limit"
                   : "Pay " + cents(PRICE),
               run: () =>
                   autoPay ? visit.confirm(true, cap) : visit.confirm(false),
@@ -440,6 +502,7 @@ export function CheckoutSheet({
             ref={ref}
             data-game-overlay="purchase"
             data-drink={buyer || undefined}
+            data-bridge={!!bridge || undefined}
             data-closing={closing || undefined}
             data-paid={paid || undefined}
             aria-label={
@@ -462,7 +525,19 @@ export function CheckoutSheet({
         >
             <aside>
                 <header>
-                    <CheckoutBrand busy={pending} />
+                    {bridge ? (
+                        <button
+                            type="button"
+                            className="link"
+                            disabled={locked}
+                            onClick={back}
+                        >
+                            <Icon name="back" size={18} />
+                            Back
+                        </button>
+                    ) : (
+                        <CheckoutBrand busy={pending} />
+                    )}
                     <button
                         type="button"
                         aria-label="Close"
@@ -473,7 +548,7 @@ export function CheckoutSheet({
                     </button>
                 </header>
                 <div className="scroll">
-                    {(funding || wallet?.stage) && (
+                    {((funding && !bridge) || wallet?.stage) && (
                         <button
                             className="back link"
                             type="button"
@@ -611,7 +686,37 @@ export function CheckoutSheet({
                                 disabled={locked}
                             />
                         )}
-                        {funding && owner && (
+                        {bridge ? (
+                            <RelayPanel
+                                route={bridge}
+                                change={setRoute}
+                                disabled={locked}
+                            />
+                        ) : (
+                            canBridge && (
+                                <div className="group">
+                                    <button
+                                        type="button"
+                                        className="line"
+                                        aria-label="From another chain via Relay"
+                                        disabled={locked}
+                                        onClick={() =>
+                                            setRoute({ owner, amount: "1" })
+                                        }
+                                    >
+                                        <span>
+                                            <Icon name="shuffle" size={19} />
+                                            From another chain
+                                        </span>
+                                        <span className="suffix">
+                                            Relay{" "}
+                                            <Icon name="forward" size={16} />
+                                        </span>
+                                    </button>
+                                </div>
+                            )
+                        )}
+                        {funding && owner && !bridge && (
                             <div className="group">
                                 <div className="line">
                                     <span>
@@ -681,6 +786,21 @@ export function CheckoutSheet({
                                         enabled={allow}
                                         disabled={locked || !canOfferLimit}
                                         cap={cap}
+                                        draft={draft}
+                                        review={decision === "review"}
+                                        topUp={
+                                            owner &&
+                                            balance != null &&
+                                            cap > balance &&
+                                            relayRecipient(owner)
+                                                ? topUp
+                                                : undefined
+                                        }
+                                        onDraft={(value) => {
+                                            if (!editing)
+                                                visit.cancelAllowanceCheck();
+                                            setDraft(value);
+                                        }}
                                         remembered={
                                             !visitLimit &&
                                             view.rememberAvailable
@@ -691,7 +811,10 @@ export function CheckoutSheet({
                                                 visit.cancelAllowanceCheck();
                                         }}
                                         onCap={(amount) => {
+                                            if (cap === amount && !editing)
+                                                return;
                                             visit.cancelAllowanceCheck();
+                                            setDraft(undefined);
                                             setCap(amount);
                                         }}
                                     />
@@ -701,12 +824,6 @@ export function CheckoutSheet({
                             <p>
                                 Only this drink. You’ll spend 0.02 OUSD plus a
                                 fee of up to 0.005 OUSD.
-                            </p>
-                        )}
-                        {buyer && autoPay && decision === "review" && (
-                            <p>
-                                Review the full {cents(cap)} limit. The game can
-                                use it without asking again.
                             </p>
                         )}
                         {buyer && checking && (
@@ -781,6 +898,7 @@ export function CheckoutSheet({
                                 paid ||
                                 (ready && buyer && checking) ||
                                 limitBlocked ||
+                                (!!bridge && !bridge.opened && !link) ||
                                 (canDeposit && !fundingAmount(fundingValue)) ||
                                 (!!review && approved !== review) ||
                                 (ready && wallet?.action.disabled)
@@ -869,7 +987,13 @@ export function CheckoutSheet({
                                 · Tempo mainnet
                             </small>
                         ) : funding ? (
-                            view.embedded ? (
+                            bridge ? (
+                                <small>
+                                    {bridge.opened
+                                        ? "Only your OUSD balance confirms receipt"
+                                        : "Opens relay.link with your Tempo address"}
+                                </small>
+                            ) : view.embedded ? (
                                 <small>OUSD on Tempo only</small>
                             ) : (
                                 <WalletLinks />

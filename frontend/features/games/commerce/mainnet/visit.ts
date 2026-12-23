@@ -827,6 +827,13 @@ export function mainnetVisit(
             return false;
         if (embedded && (state.balance === undefined || state.balance <= PRICE))
             return false;
+        // Larger permissions always require the reviewed amount, even when
+        // direct checkout is using only the local screening rules.
+        if (
+            cap > CAP &&
+            (state.allowanceCap !== cap || state.allowanceCheck !== "review")
+        )
+            return false;
         if (
             (embedded || screeningEnabled || explicitReview) &&
             (state.allowanceCap !== cap ||
