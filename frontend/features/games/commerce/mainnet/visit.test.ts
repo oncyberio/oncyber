@@ -4,12 +4,15 @@ import type { EmbeddedTempo } from "./embedded";
 import * as consent from "./consent";
 import {
     CAP,
+    MIN_CAP,
+    CAP_STEP,
     CHAIN,
     PRICE,
     OUSD,
     RECIPIENT,
     LIFETIME,
     MAX_DRINK_FEE,
+    type Grant,
     type TempoProvider,
     exactGrant,
     matchesPayment,
@@ -60,11 +63,13 @@ function checkout(options: Parameters<typeof mainnetVisit>[3] = {}) {
         verify: jest.fn(
             async (..._args: Parameters<TempoProvider["verify"]>) => true
         ),
-        authorize: jest.fn(async () => ({
-            address: owner,
-            expires: clock() + LIFETIME,
-            remaining: CAP,
-        })),
+        authorize: jest.fn(
+            async (): Promise<Grant> => ({
+                address: owner,
+                expires: clock() + LIFETIME,
+                remaining: CAP,
+            })
+        ),
         remaining: jest.fn(async () => CAP - PRICE - BigInt(400)),
         revoke: jest.fn(async () => {}),
         forget: jest.fn(),
@@ -206,6 +211,63 @@ test("restoring a cached page never restores embedded auto-pay", async () => {
     expect(signer.once).toHaveBeenCalledTimes(1);
 });
 
+test("a 5¢ game visit allows exactly two drinks including reserved fees", async () => {
+    const { visit, ask, signer, view } = await embeddedVisit();
+    await visit.checkAllowance(MIN_CAP);
+    expect(view()).toMatchObject({
+        allowanceCap: MIN_CAP,
+        allowanceCheck: "standard",
+    });
+    await visit.confirm(true);
+    expect(signer.once).not.toHaveBeenCalled();
+    await visit.confirm(true, MIN_CAP);
+    expect(view().grant).toMatchObject({
+        cap: MIN_CAP,
+        remaining: MIN_CAP - PRICE - MAX_DRINK_FEE,
+    });
+    expect(view().allowanceCap).toBeUndefined();
+    visit.cancelAllowanceCheck();
+    next();
+    const second = ask();
+    await flush();
+    expect(second).toHaveBeenCalledWith({ ok: true });
+    expect(view().grant).toBeUndefined();
+    next();
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(signer.once).toHaveBeenCalledTimes(2);
+});
+
+test("a cancelled, superseded or invalid game limit cannot authorize a payment", async () => {
+    const { visit, signer, view } = await embeddedVisit();
+    const cap = MIN_CAP + CAP_STEP;
+    await visit.checkAllowance(cap);
+    await visit.checkAllowance(MIN_CAP);
+    await visit.confirm(true, cap);
+    visit.cancelAllowanceCheck();
+    await visit.confirm(true, MIN_CAP);
+    for (const invalid of [0n, MIN_CAP - CAP_STEP, cap + 1n, CAP + CAP_STEP]) {
+        await visit.checkAllowance(invalid);
+        expect(view().allowanceCheck).toBe("block");
+        expect(view().message).toBeDefined();
+        await visit.confirm(true, invalid);
+        await visit.confirm(true, MIN_CAP);
+    }
+    visit.cancelAllowanceCheck();
+    expect(view().message).toBeUndefined();
+    expect(view().allowanceCap).toBeUndefined();
+    expect(view().allowanceCheck).toBeUndefined();
+    await visit.checkAllowance(cap);
+    await visit.connect();
+    expect(view().allowanceCap).toBeUndefined();
+    visit.back();
+    await visit.confirm(true, cap);
+    expect(signer.once).not.toHaveBeenCalled();
+    await visit.confirm(false);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+});
+
 test("the embedded visit limit needs an explicit review, reserves fees and never refills", async () => {
     const { visit, view, api, signer, ask, first } = await embeddedVisit();
     expect(view()).toMatchObject({
@@ -230,6 +292,7 @@ test("the embedded visit limit needs an explicit review, reserves fees and never
     expect(view().grant).toEqual({
         address: owner,
         expires,
+        cap: CAP,
         remaining: firstLeft,
     });
     expect(view().purchase).toEqual({ fee: 410n, automatic: false });
@@ -247,6 +310,7 @@ test("the embedded visit limit needs an explicit review, reserves fees and never
             expect(view().grant).toEqual({
                 address: owner,
                 expires,
+                cap: CAP,
                 remaining: firstLeft - BigInt(i) * (PRICE + MAX_DRINK_FEE),
             });
     }
@@ -607,6 +671,68 @@ test("limited purchases track actual fees and cannot enlarge the budget", async 
     expect(view().open).toBe(true);
     expect(api.authorize).toHaveBeenCalledTimes(1);
     expect(api.spend).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+    "missing cap",
+    "different cap",
+    "invalid cap",
+    "different remaining",
+    "review changed",
+    "review cancelled",
+])("direct authorization refuses %s before spending", async (reason) => {
+    const { visit, ask, view, api } = checkout();
+    ask();
+    await flush();
+    const cap = MIN_CAP + CAP_STEP;
+    await visit.checkAllowance(cap);
+    await visit.confirm(true, MIN_CAP);
+    expect(api.authorize).not.toHaveBeenCalled();
+    api.authorize.mockResolvedValueOnce({
+        address: owner,
+        expires: clock() + LIFETIME,
+        cap:
+            reason === "missing cap"
+                ? undefined
+                : reason === "different cap"
+                ? CAP
+                : reason === "invalid cap"
+                ? null
+                : cap,
+        remaining: reason === "different remaining" ? CAP : cap,
+    });
+    const paying = visit.confirm(true, cap);
+    if (reason === "review changed") {
+        await visit.checkAllowance(MIN_CAP);
+    } else if (reason === "review cancelled") visit.cancelAllowanceCheck();
+    await paying;
+    expect(api.authorize).toHaveBeenCalledWith(
+        expect.anything(),
+        undefined,
+        cap
+    );
+    expect(api.forget).toHaveBeenCalled();
+    expect(api.spend).not.toHaveBeenCalled();
+    expect(view().grant).toBeUndefined();
+    expect(view().allowanceCheck).toBeUndefined();
+    visit.cancelAllowanceCheck();
+    expect(view().message).toMatch(/permission/);
+    await visit.confirm(true, cap);
+    expect(api.authorize).toHaveBeenCalledTimes(1);
+});
+
+test("a local direct check cannot be bypassed after cancellation", async () => {
+    const { visit, ask, api } = checkout();
+    ask();
+    await flush();
+    await visit.confirm(true, CAP + 1n);
+    await visit.checkAllowance(MIN_CAP);
+    visit.cancelAllowanceCheck();
+    await visit.confirm(true, MIN_CAP);
+    await visit.confirm(true);
+    expect(api.authorize).not.toHaveBeenCalled();
+    await visit.confirm(false);
+    expect(api.once).toHaveBeenCalledTimes(1);
 });
 
 test.each(["close", "revoke", "expire", "inactive", "too soon"])(

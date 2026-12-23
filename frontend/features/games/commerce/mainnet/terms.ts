@@ -15,7 +15,17 @@ export const CENTS = 2;
 export const PRICE = BigInt(CENTS * 10_000);
 // Auto-pay must cover the drink plus at most half a cent in OUSD fees.
 export const MAX_DRINK_FEE = 5_000n;
-export const CAP = BigInt(100_000);
+export const MIN_CAP: bigint = 50_000n;
+export const CAP_STEP: bigint = 5_000n;
+export const CAP: bigint = 100_000n;
+export function isValidCap(value: unknown): value is bigint {
+    return (
+        typeof value === "bigint" &&
+        value >= MIN_CAP &&
+        value <= CAP &&
+        (value - MIN_CAP) % CAP_STEP === 0n
+    );
+}
 export const REMEMBER_FOR = 7 * 24 * 60 * 60;
 export const LIFETIME = 15 * 60;
 export const catalog = { lemonade: { name: "Cold lemonade", cents: CENTS } };
@@ -66,15 +76,19 @@ export function exactGrant(
     p: Permission,
     expiry: number,
     now: number,
-    remembered = false
+    remembered = false,
+    cap: bigint = CAP
 ) {
-    return exactTransferLimit(
-        p,
-        expiry,
-        now,
-        RECIPIENT,
-        CAP,
-        remembered ? REMEMBER_FOR : LIFETIME
+    return (
+        isValidCap(cap) &&
+        exactTransferLimit(
+            p,
+            expiry,
+            now,
+            RECIPIENT,
+            cap,
+            remembered ? REMEMBER_FOR : LIFETIME
+        )
     );
 }
 
@@ -137,6 +151,8 @@ export interface Payment {
 export interface Grant {
     id?: string;
     remembered?: boolean;
+    /** Legacy grants without a cap were issued only at 10¢. */
+    cap?: bigint;
     address: string;
     expires: number;
     remaining: bigint;
@@ -151,12 +167,17 @@ export interface TempoProvider {
         amount?: string
     ): Promise<"received" | "closed" | "continued" | void>;
     balance(owner: string): Promise<bigint>;
-    authorize(signal: AbortSignal, account?: string): Promise<Grant>;
+    authorize(
+        signal: AbortSignal,
+        account?: string,
+        cap?: bigint
+    ): Promise<Grant>;
     restoreGrant?(
         account: string,
         signal: AbortSignal,
         expectedId: string,
-        expectedOwner: string
+        expectedOwner: string,
+        expectedCap?: bigint
     ): Promise<Grant | undefined>;
     release?(): void;
     revoke(signal: AbortSignal): Promise<void>;

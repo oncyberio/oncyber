@@ -23,6 +23,7 @@ import {
     LIFETIME,
     fundingAmount,
     CAP,
+    isValidCap,
     hash,
     same,
     address,
@@ -61,9 +62,13 @@ export interface State {
     automaticAvailable?: boolean;
     personal?: PersonalState;
     allowanceCheck?: Decision;
+    allowanceCap?: bigint;
 }
 
 const now = () => Math.floor(Date.now() / 1000);
+// Only legacy 10¢ permissions lack a cap. An explicit invalid cap must fail.
+const grantCap = (grant: Grant) => (grant.cap === undefined ? CAP : grant.cap);
+const unchecked = { allowanceCheck: undefined, allowanceCap: undefined };
 const drink = (payer: string, product: string) => ({
     chain: CHAIN,
     asset: OUSD,
@@ -83,6 +88,7 @@ const uncertain =
     "Payment unconfirmed. Check Tempo activity before buying again.";
 const insufficient =
     "Add OUSD on Tempo for the drink and network fee, then try again.";
+const blockedLimit = "Couldn’t approve this limit. You can still pay once.";
 
 export function hostedAccount(account?: string) {
     return (
@@ -118,6 +124,15 @@ export function mainnetVisit(
     }
     let embedded: EmbeddedTempo | undefined;
     let visitLimit: VisitLimit | undefined;
+    // Slider checks are replaceable and do not lock the payment controls.
+    let allowanceReview: AbortController | undefined;
+    // Direct checkout can use local rules on confirmation. Once the slider
+    // has been used, cancelling its check must not reopen that shortcut.
+    let explicitReview = false;
+    function cancelAllowanceReview() {
+        allowanceReview?.abort();
+        allowanceReview = undefined;
+    }
     let reading: AbortController | undefined;
     const { account, hostedOffer } = options;
     // A hosted order has one payer, one product and no access to the
@@ -161,6 +176,15 @@ export function mainnetVisit(
     const show = (value: Partial<State>) => {
         if (!disposed) update((state = { ...state, ...value, needsReview }));
     };
+    function cancelAllowanceCheck() {
+        if (order) explicitReview = true;
+        if (!allowanceReview) return;
+        cancelAllowanceReview();
+        const warning =
+            state.allowanceCheck === "block" &&
+            (state.message === blockedLimit || state.message === insufficient);
+        show({ ...unchecked, ...(warning ? { message: undefined } : {}) });
+    }
     const personal = personalWallet({
         provider: () => api,
         embedded: () => embedded,
@@ -194,6 +218,7 @@ export function mainnetVisit(
         refresh,
     });
     function drop(preserve = false) {
+        cancelAllowanceReview();
         clearTimeout(expiry);
         const grant = state.grant;
         if (visitLimit || (options.connectEmbedded && !grant)) {
@@ -210,10 +235,12 @@ export function mainnetVisit(
             }
             void api?.forget();
         }
-        show({ grant: undefined, paused: false, allowanceCheck: undefined });
+        show({ grant: undefined, paused: false, ...unchecked });
     }
     function install(grant: Grant, paused = false) {
+        cancelAllowanceReview();
         show({
+            ...unchecked,
             grant,
             paused,
             owner: grant.address,
@@ -231,6 +258,9 @@ export function mainnetVisit(
             state.grant !== grant ||
             state.paused ||
             grant.expires <= now() + 3 ||
+            !isValidCap(grantCap(grant)) ||
+            typeof grant.remaining !== "bigint" ||
+            grant.remaining > grantCap(grant) ||
             grant.remaining <= PRICE ||
             !active() ||
             disposed
@@ -249,7 +279,9 @@ export function mainnetVisit(
             return (
                 !!store &&
                 !store.paused(grant) &&
-                (grant.remaining === CAP ? !store.read() : store.matches(grant))
+                (grant.remaining === grantCap(grant)
+                    ? !store.read()
+                    : store.matches(grant))
             );
         } catch {
             return false;
@@ -272,12 +304,14 @@ export function mainnetVisit(
     }
     function end(bought = false, reason: "failed" | "cancelled" = "cancelled") {
         clearTimeout(idle);
+        cancelAllowanceReview();
         if (!bought && usingLimit && visitLimit) drop();
         const prior = order;
         if (pending?.offer)
             pending = { payment: pending.payment, memo: pending.memo };
         invalidateAuto();
         order = undefined;
+        explicitReview = false;
         controller?.abort();
         controller = undefined;
         charging = false;
@@ -285,7 +319,7 @@ export function mainnetVisit(
         reading?.abort();
         personal.back();
         show({
-            allowanceCheck: undefined,
+            ...unchecked,
             purchase: undefined,
             open: false,
             buying: false,
@@ -338,6 +372,7 @@ export function mainnetVisit(
             await Promise.race([work(signal), stopped]);
         } catch (error) {
             if (controller !== local || disposed) return;
+            if (allowanceReview) cancelAllowanceCheck();
             if (usingLimit && visitLimit) drop();
             // Only a definite rejection before an approval is safe to clear.
             // A closed popup or a lost response can still hide a real payment.
@@ -431,7 +466,8 @@ export function mainnetVisit(
                 }
                 if (usingLimit && state.grant) {
                     const existing =
-                        beforeSigning && state.grant?.remaining < CAP;
+                        beforeSigning &&
+                        state.grant.remaining < grantCap(state.grant);
                     // A high fee or low balance does not consume a verified
                     // permission. The signer rejected the order before signing.
                     if (
@@ -492,11 +528,15 @@ export function mainnetVisit(
             }
             if (state.owner && !same(state.owner, saved.address))
                 throw Error("account");
+            const cap = grantCap(saved);
+            if (!isValidCap(cap) || saved.remaining > cap - PRICE)
+                throw Error("scope");
             const grant = await provider.restoreGrant(
                 account,
                 signal,
                 saved.id,
-                saved.address
+                saved.address,
+                cap
             );
             if (signal.aborted) return;
             if (!store.matches(saved)) throw Error("busy");
@@ -507,6 +547,7 @@ export function mainnetVisit(
             }
             if (
                 !grant.remembered ||
+                grantCap(grant) !== cap ||
                 !same(grant.id, saved.id) ||
                 !same(grant.address, saved.address) ||
                 grant.expires !== saved.expires ||
@@ -681,6 +722,9 @@ export function mainnetVisit(
         if (order || controller || state.open || personal.busy())
             return offer.finish({ ok: false, reason: "busy" });
         if (hostedOffer) hostedStarted = true;
+        // The order's init owns restoration now. A background restore must
+        // never replace the budget while the player reviews a new limit.
+        restoring?.abort();
         order = offer;
         idle = setTimeout(close, 120000);
         const auto =
@@ -778,27 +822,31 @@ export function mainnetVisit(
     function needsGameWallet() {
         return !!options.connectEmbedded && !state.owner;
     }
-    function canAuthorize() {
-        if (state.grant || state.restoreProblem) return false;
+    function canAuthorize(cap: bigint) {
+        if (!isValidCap(cap) || state.grant || state.restoreProblem)
+            return false;
         if (embedded && (state.balance === undefined || state.balance <= PRICE))
             return false;
-        if (embedded || screeningEnabled)
-            return (
-                state.allowanceCheck === "standard" ||
-                state.allowanceCheck === "review"
-            );
+        if (
+            (embedded || screeningEnabled || explicitReview) &&
+            (state.allowanceCap !== cap ||
+                (state.allowanceCheck !== "standard" &&
+                    state.allowanceCheck !== "review"))
+        )
+            return false;
         return (
             localScreen({
                 action: "allowance",
-                units: CAP,
+                units: cap,
                 balance: state.balance,
             }) !== "block"
         );
     }
-    function pay(paymentMode: "once" | "authorize" | "allowance") {
+    function pay(paymentMode: "once" | "authorize" | "allowance", cap = CAP) {
         const intent = order,
             provider = api,
-            wallet = embedded;
+            wallet = embedded,
+            approved = allowanceReview;
         const automatic = !state.open;
         const deadline = performance.now() + 5000;
         if (
@@ -808,7 +856,7 @@ export function mainnetVisit(
                 (!embedded || automatic || paymentMode !== "once")) ||
             needsGameWallet() ||
             needsReview ||
-            (paymentMode === "authorize" && !canAuthorize()) ||
+            (paymentMode === "authorize" && !canAuthorize(cap)) ||
             (wallet &&
                 paymentMode !== "once" &&
                 (!state.visitAllowanceAvailable ||
@@ -825,24 +873,28 @@ export function mainnetVisit(
                 : "Confirm in Tempo…",
             paymentMode === "allowance" ? 35000 : 100000,
             async (signal) => {
+                if (paymentMode === "once" && allowanceReview)
+                    cancelAllowanceCheck();
                 if (paymentMode === "authorize" && wallet) {
                     const expires = now() + LIFETIME;
                     visitLimit = visitAllowance(
                         drink(wallet.address, "lemonade"),
-                        CAP,
+                        cap,
                         MAX_DRINK_FEE,
                         expires
                     );
                     install({
                         address: wallet.address,
                         expires,
-                        remaining: CAP,
+                        cap,
+                        remaining: cap,
                     });
                 } else if (paymentMode === "authorize") {
                     const remember = !!state.rememberAvailable;
                     const signed = await provider.authorize(
                         signal,
-                        remember ? account : undefined
+                        remember ? account : undefined,
+                        cap
                     );
                     if (signal.aborted) return;
                     if (!active()) {
@@ -850,7 +902,15 @@ export function mainnetVisit(
                         throw Error("inactive");
                     }
                     if (
-                        signed.remaining !== CAP ||
+                        approved !== allowanceReview ||
+                        !canAuthorize(cap) ||
+                        grantCap(signed) !== cap ||
+                        signed.remaining !== cap
+                    ) {
+                        provider.forget();
+                        throw Error("scope");
+                    }
+                    if (
                         !!signed.remembered !== remember ||
                         (remember && !address(signed.id)) ||
                         !Number.isSafeInteger(signed.expires) ||
@@ -1040,6 +1100,7 @@ export function mainnetVisit(
     }
     function disconnect() {
         reading?.abort();
+        cancelAllowanceReview();
         if (visitLimit) drop();
         personal.reset();
         embedded?.dispose();
@@ -1050,7 +1111,7 @@ export function mainnetVisit(
             embedded: false,
             visitAllowanceAvailable: false,
             purchase: undefined,
-            allowanceCheck: undefined,
+            ...unchecked,
             embeddedFunding: false,
             connectingEmbedded: false,
             funding: false,
@@ -1118,6 +1179,7 @@ export function mainnetVisit(
         peekBalance,
         back() {
             if (state.open && !controller) {
+                if (state.funding && allowanceReview) cancelAllowanceCheck();
                 reading?.abort();
                 personal.back(true);
                 show({
@@ -1142,48 +1204,58 @@ export function mainnetVisit(
             )
                 disconnect();
         },
-        checkAllowance() {
+        cancelAllowanceCheck,
+        async checkAllowance(cap = CAP) {
             if (
+                disposed ||
+                !active() ||
                 !state.open ||
                 !order ||
                 needsReview ||
                 state.grant ||
+                state.funding ||
                 (embedded &&
                     (!state.visitAllowanceAvailable ||
-                        state.funding ||
                         state.balance === undefined ||
                         !same(embedded.address, state.owner))) ||
                 needsGameWallet() ||
                 !api
-            )
-                return;
-            if (!screeningEnabled) {
-                const allowanceCheck = localScreen({
-                    action: "allowance",
-                    units: CAP,
-                    balance: state.balance,
-                });
-                show({
-                    allowanceCheck,
-                    message:
-                        allowanceCheck === "block" ? insufficient : undefined,
-                });
+            ) {
+                if (allowanceReview) cancelAllowanceCheck();
                 return;
             }
-            show({ allowanceCheck: undefined });
-            return run("Checking limit…", 5500, async (signal) => {
-                const allowanceCheck = await screenTransfer(
-                    { action: "allowance", units: CAP, balance: state.balance },
-                    signal
-                );
-                if (!signal.aborted)
-                    show({
-                        allowanceCheck,
-                        message:
-                            allowanceCheck === "block"
-                                ? "Couldn’t approve this limit. You can still pay once."
-                                : undefined,
-                    });
+            cancelAllowanceReview();
+            explicitReview = true;
+            const review = (allowanceReview = new AbortController());
+            const input = {
+                action: "allowance" as const,
+                units: cap,
+                balance: state.balance,
+            };
+            armIdle();
+            let allowanceCheck = localScreen(input);
+            if (screeningEnabled && allowanceCheck !== "block") {
+                show({
+                    allowanceCap: cap,
+                    allowanceCheck: undefined,
+                    message: undefined,
+                });
+                try {
+                    allowanceCheck = await screenTransfer(input, review.signal);
+                } catch {
+                    allowanceCheck = "block";
+                }
+                if (review !== allowanceReview || review.signal.aborted) return;
+            }
+            show({
+                allowanceCap: isValidCap(cap) ? cap : undefined,
+                allowanceCheck,
+                message:
+                    allowanceCheck !== "block"
+                        ? undefined
+                        : !screeningEnabled && isValidCap(cap)
+                        ? insufficient
+                        : blockedLimit,
             });
         },
         manage,
@@ -1198,21 +1270,24 @@ export function mainnetVisit(
             // A back/forward cache restore can resume this exact JS heap.
             // Discard local consent while retaining any pending receipt.
             if (visitLimit) drop();
-            else if (embedded) show({ allowanceCheck: undefined });
+            else if (allowanceReview) cancelAllowanceCheck();
         },
         cancel(id: string) {
             if (order?.request !== id) return;
             invalidateAuto();
             close();
         },
-        confirm: (allow: boolean) =>
-            pay(
+        confirm: (allow: boolean, cap = CAP) => {
+            if (allow && state.grant) return;
+            return pay(
                 state.grant && !state.paused
                     ? "allowance"
                     : allow
                     ? "authorize"
-                    : "once"
-            ),
+                    : "once",
+                cap
+            );
+        },
         dismissUnconfirmed() {
             if (!state.open || controller || !state.checking || !needsReview)
                 return;
@@ -1258,6 +1333,7 @@ export function mainnetVisit(
                       embedded ? "Checking balance…" : "Continue in Tempo…",
                       65000,
                       async (signal) => {
+                          if (allowanceReview) cancelAllowanceCheck();
                           const owner =
                               state.owner || (await api.connect(signal));
                           if (signal.aborted) return;

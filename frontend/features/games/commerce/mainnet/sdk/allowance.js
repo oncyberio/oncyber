@@ -15,6 +15,7 @@ import {
     address,
     exactGrant,
     hash,
+    isValidCap,
     same,
 } from "../terms.ts";
 import { browserKey, grantStore } from "./remembered.js";
@@ -23,7 +24,12 @@ const now = () => Math.floor(Date.now() / 1000);
 
 // Viem can increase the RPC fee quote during preparation. Check the actual
 // signing payload, including its fee token, after that adjustment.
-function checkTransfer(tx, data, remaining, balance) {
+function checkTransfer(
+    tx,
+    data,
+    { remaining, cap, id, expires, store },
+    balance
+) {
     const call = tx?.calls?.[0];
     if (
         tx?.type !== "tempo" ||
@@ -33,6 +39,25 @@ function checkTransfer(tx, data, remaining, balance) {
         !same(call?.to, OUSD) ||
         call.data !== data ||
         (call.value ?? 0n) !== 0n
+    )
+        throw Error("scope");
+    // Check the registration Viem attaches to the first spend against
+    // the same key and policy the player approved.
+    const registration = tx.keyAuthorization;
+    if (
+        registration != null &&
+        (registration.isAdmin ||
+            !same(registration.address, id) ||
+            registration.type !== "p256" ||
+            registration.chainId !== BigInt(CHAIN) ||
+            registration.expiry !== expires ||
+            !exactGrant(
+                { ...registration, chainId: CHAIN },
+                expires,
+                now(),
+                !!store,
+                cap
+            ))
     )
         throw Error("scope");
     const { gas, maxFeePerGas, maxPriorityFeePerGas = 0n } = tx;
@@ -57,7 +82,7 @@ function checkTransfer(tx, data, remaining, balance) {
     if (PRICE + fee > balance) throw Error("funds");
 }
 
-function validKey(key, id, owner, expires, remembered) {
+function validKey(key, id, owner, expires, remembered, cap) {
     const auth = key?.keyAuthorization;
     return (
         same(auth?.keyId, id) &&
@@ -66,7 +91,24 @@ function validKey(key, id, owner, expires, remembered) {
         key.chainId === CHAIN &&
         !auth.isAdmin &&
         Number(auth.expiry) === expires &&
-        exactGrant(Permissions.fromAccessKey(key), expires, now(), remembered)
+        exactGrant(
+            Permissions.fromAccessKey(key),
+            expires,
+            now(),
+            remembered,
+            cap
+        )
+    );
+}
+
+function matchesGrant(grant) {
+    return validKey(
+        grant.key,
+        grant.id,
+        grant.owner,
+        grant.expires,
+        !!grant.store,
+        grant.cap
     );
 }
 
@@ -151,17 +193,19 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
     }
     function publish(grant) {
         access = grant;
-        const { owner: address, expires, remaining, id, store } = grant;
+        const { owner: address, expires, remaining, cap, id, store } = grant;
         return {
             address,
             expires,
+            cap,
             remaining,
             ...(store ? { id, remembered: true } : {}),
         };
     }
 
-    async function authorize(signal, account) {
+    async function authorize(signal, account, cap = CAP) {
         guard(signal);
+        if (!isValidCap(cap)) throw Error("scope");
         if (access) throw Error("busy");
         const version = ++generation;
         const store = account === undefined ? undefined : grantStore(account);
@@ -180,7 +224,7 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
             accessKey: {
                 chainId: CHAIN,
                 expiry: expiresAt,
-                limits: [{ token: OUSD, limit: CAP }],
+                limits: [{ token: OUSD, limit: cap }],
                 scopes: [scope(RECIPIENT)],
             },
         });
@@ -190,20 +234,29 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
         const auth = key?.keyAuthorization;
         const expires = Number(auth?.expiry);
         if (
-            !validKey(key, auth?.keyId, owner, expires, !!store) ||
+            !validKey(key, auth?.keyId, owner, expires, !!store, cap) ||
             expires > expiresAt ||
             (result.address && !same(result.address, owner))
         )
             throw Error("scope");
         const id = auth.keyId.toLowerCase();
-        const grant = { owner, id, expires, remaining: CAP, api, key, store };
+        const grant = {
+            owner,
+            id,
+            expires,
+            cap,
+            remaining: cap,
+            api,
+            key,
+            store,
+        };
+        if (
+            (await chain.getChainId()) !== CHAIN ||
+            !(await signed(chain, key, id))
+        )
+            throw Error("scope");
+        check(signal, version);
         if (store) {
-            if (
-                (await chain.getChainId()) !== CHAIN ||
-                !(await signed(chain, key, id))
-            )
-                throw Error("scope");
-            check(signal, version);
             // Registration occurs in the first transfer. Never persist a
             // usable key until that transfer verifies and the chain agrees.
             grant.record = await store.reserve(grant);
@@ -216,15 +269,27 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
         }
         return publish(grant);
     }
-    async function restoreGrant(account, signal, expectedId, expectedOwner) {
+    async function restoreGrant(
+        account,
+        signal,
+        expectedId,
+        expectedOwner,
+        expectedCap = CAP
+    ) {
         guard(signal);
         if (access) throw Error("busy");
-        if (!address(expectedId) || !address(expectedOwner)) return;
+        if (
+            !address(expectedId) ||
+            !address(expectedOwner) ||
+            !isValidCap(expectedCap)
+        )
+            return;
         const version = ++generation;
         const store = grantStore(account);
         const record = await store.load(
             expectedId.toLowerCase(),
-            expectedOwner
+            expectedOwner,
+            expectedCap
         );
         if (!record) return;
         check(signal, version);
@@ -233,9 +298,9 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
         try {
             key = browserKey(record.key);
             if (
-                !validKey(key, id, owner, expires, true) ||
+                !validKey(key, id, owner, expires, true, expectedCap) ||
                 typeof record.remaining !== "bigint" ||
-                record.remaining > CAP - PRICE ||
+                record.remaining > expectedCap - PRICE ||
                 record.remaining <= PRICE
             )
                 throw Error("scope");
@@ -253,6 +318,7 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
             owner,
             id,
             expires,
+            cap: expectedCap,
             remaining,
             api: keyedAccount(),
             key,
@@ -264,7 +330,7 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
     async function prepare(memo, signal, allowed) {
         guard(signal);
         const grant = session();
-        const { api, owner, id, expires, key, store, record } = grant;
+        const { api, owner, id, key, store, record } = grant;
         if (grant.submitted || grant.memo === memo) throw Error("busy");
         const ready = () => {
             guard(signal);
@@ -274,34 +340,29 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
                 (allowed && allowed() !== true)
             )
                 throw Error("expired");
+            if (!matchesGrant(grant)) throw Error("scope");
         };
         if (!hash(memo) || (await chain.getChainId()) !== CHAIN)
             throw Error("network");
-        if (store) {
+        if (!matchesGrant(grant) || !(await signed(chain, key, id)))
+            throw Error("scope");
+        if (grant.remaining < grant.cap) {
+            const remaining = await budget(grant);
+            if (remaining === undefined) throw Error("scope");
+            if (remaining <= PRICE) throw Error("limit");
+            grant.remaining = remaining;
+        } else {
+            // New keys must be unregistered, including visit-only keys.
+            const info = await Actions.accessKey.getMetadata(chain, {
+                account: owner,
+                accessKey: id,
+            });
             if (
-                !validKey(key, id, owner, expires, true) ||
-                !(await signed(chain, key, id))
+                info.isRevoked !== false ||
+                info.expiry !== 0n ||
+                (!same(info.address, id) && !/^0x0{40}$/i.test(info.address))
             )
                 throw Error("scope");
-            if (record?.key) {
-                const remaining = await budget(grant);
-                if (remaining === undefined) throw Error("scope");
-                if (remaining <= PRICE) throw Error("limit");
-                grant.remaining = remaining;
-            } else {
-                // A new browser key must not have an existing registration.
-                const info = await Actions.accessKey.getMetadata(chain, {
-                    account: owner,
-                    accessKey: id,
-                });
-                if (
-                    info.isRevoked !== false ||
-                    info.expiry !== 0n ||
-                    (!same(info.address, id) &&
-                        !/^0x0{40}$/i.test(info.address))
-                )
-                    throw Error("scope");
-            }
         }
         const balance = await chain.readContract({
             address: OUSD,
@@ -363,12 +424,7 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
                         if (attempted || blocked) throw Error("busy");
                         try {
                             ready();
-                            checkTransfer(
-                                args[0],
-                                data,
-                                grant.remaining,
-                                balance
-                            );
+                            checkTransfer(args[0], data, grant, balance);
                         } catch (error) {
                             blocked = error;
                             throw error;
@@ -398,6 +454,7 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
                     // A pause during preparation can safely release only
                     // our exact reservation, never another tab's revision.
                     try {
+                        if (!matchesGrant(grant)) throw Error("scope");
                         grant.record = await grant.store.commit(
                             grant.record,
                             grant.key,
@@ -419,10 +476,12 @@ export function allowance({ chain, abi, guard, keyedAccount, scope, limit }) {
     async function remaining() {
         const grant = session();
         const { store, record, key, owner, id } = grant;
-        if (!grant.sent) throw Error("scope");
+        if (!grant.sent || !matchesGrant(grant)) throw Error("scope");
         if (!store) {
-            const left = (await limit(owner, id)).remaining;
+            const { remaining: left, periodEnd } = await limit(owner, id);
             if (
+                grant !== access ||
+                periodEnd ||
                 typeof left !== "bigint" ||
                 left < 0 ||
                 left > grant.remaining - PRICE

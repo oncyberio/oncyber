@@ -1,6 +1,7 @@
 import {
     address,
     CAP,
+    isValidCap,
     PRICE,
     RECIPIENT,
     REMEMBER_FOR,
@@ -38,7 +39,13 @@ export async function consentStore(account?: string) {
             const raw = localStorage.getItem(key);
             if (!raw) return;
             if (raw.length > 512) throw Error("scope");
-            const { id, address: owner, expires, remaining } = JSON.parse(raw);
+            const {
+                id,
+                address: owner,
+                expires,
+                remaining,
+                cap: encodedCap = CAP.toString(),
+            } = JSON.parse(raw);
             const now = Math.floor(Date.now() / 1000);
             if (Number.isSafeInteger(expires) && expires <= now) {
                 localStorage.removeItem(key);
@@ -47,6 +54,13 @@ export async function consentStore(account?: string) {
                 return;
             }
             if (
+                typeof encodedCap !== "string" ||
+                !/^[1-9]\d{4,5}$/.test(encodedCap)
+            )
+                throw Error("scope");
+            const cap = BigInt(encodedCap);
+            if (
+                isValidCap(cap) &&
                 address(id) &&
                 address(owner) &&
                 !same(owner, RECIPIENT) &&
@@ -56,11 +70,12 @@ export async function consentStore(account?: string) {
                 typeof remaining === "string" &&
                 /^[1-9]\d{0,5}$/.test(remaining) &&
                 BigInt(remaining) > PRICE &&
-                BigInt(remaining) <= CAP - PRICE
+                BigInt(remaining) <= cap - PRICE
             )
                 return {
                     id,
                     address: owner,
+                    cap,
                     expires,
                     remaining: BigInt(remaining),
                     remembered: true,
@@ -72,6 +87,7 @@ export async function consentStore(account?: string) {
                 !!prior &&
                 same(grant.id, prior.id) &&
                 same(grant.address, prior.address) &&
+                (grant.cap === undefined ? CAP : grant.cap) === prior.cap &&
                 grant.expires === prior.expires &&
                 grant.remaining === prior.remaining
             );
@@ -92,7 +108,16 @@ export async function consentStore(account?: string) {
                 else localStorage.removeItem(pauseKey);
             },
             commit(previous: Grant, left: bigint) {
-                if (previous.remaining === CAP ? !!read() : !matches(previous))
+                const { cap = CAP } = previous;
+                if (
+                    !isValidCap(cap) ||
+                    typeof left !== "bigint" ||
+                    left <= PRICE ||
+                    left > cap - PRICE ||
+                    left > previous.remaining
+                )
+                    throw Error("scope");
+                if (previous.remaining === cap ? !!read() : !matches(previous))
                     throw Error("busy");
                 const { id, address, expires } = previous;
                 localStorage.setItem(
@@ -101,6 +126,7 @@ export async function consentStore(account?: string) {
                         id,
                         address,
                         expires,
+                        cap: cap.toString(),
                         remaining: left.toString(),
                     })
                 );

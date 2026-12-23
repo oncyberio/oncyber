@@ -1,6 +1,13 @@
 /** @jest-environment node */
 import { mainnetVisit, type State } from "./visit";
-import { CAP, PRICE, LIFETIME, REMEMBER_FOR, type Grant } from "./terms";
+import {
+    CAP,
+    MIN_CAP,
+    PRICE,
+    LIFETIME,
+    REMEMBER_FOR,
+    type Grant,
+} from "./terms";
 
 const account = "player-1";
 const owner = "0x" + "24".repeat(20);
@@ -101,13 +108,77 @@ async function start() {
     expect(view()).toMatchObject({ open: true, rememberAvailable: true });
     expect(api.authorize).not.toHaveBeenCalled();
     await visit.confirm(true);
-    expect(api.authorize).toHaveBeenCalledWith(expect.anything(), account);
+    expect(api.authorize).toHaveBeenCalledWith(expect.anything(), account, CAP);
     expect(done).toHaveBeenCalledWith({ ok: true });
     expect(view().grant).toEqual(grant(first));
     visit.dispose();
     expect(api.release).toHaveBeenCalled();
     expect(api.forget).not.toHaveBeenCalled();
 }
+test("a remembered 5¢ permission keeps its cap across restore and rejects any widened or legacy value", async () => {
+    const firstVisit = session();
+    await firstVisit.visit.resume();
+    const paid = firstVisit.ask();
+    await flush();
+    const cap = MIN_CAP;
+    const remaining = cap - PRICE - 410n;
+    firstVisit.api.authorize.mockResolvedValueOnce({ ...grant(cap), cap });
+    firstVisit.api.remaining.mockResolvedValueOnce(remaining);
+    await firstVisit.visit.checkAllowance(cap);
+    await firstVisit.visit.confirm(true, cap);
+    expect(firstVisit.api.authorize).toHaveBeenCalledWith(
+        expect.anything(),
+        account,
+        cap
+    );
+    expect(paid).toHaveBeenCalledWith({ ok: true });
+    expect(firstVisit.view().grant).toMatchObject({ cap, remaining });
+    firstVisit.visit.dispose();
+
+    for (const returned of [CAP, undefined, null]) {
+        const other = session();
+        other.api.restoreGrant.mockResolvedValueOnce({
+            ...grant(remaining),
+            cap: returned,
+        });
+        await other.visit.resume();
+        expect(other.view().grant).toBeUndefined();
+        expect(other.view().restoreProblem).toBe(true);
+        expect(other.api.spend).not.toHaveBeenCalled();
+    }
+    const next = session();
+    next.api.restoreGrant.mockResolvedValueOnce({ ...grant(remaining), cap });
+    await next.visit.resume();
+    expect(next.api.restoreGrant).toHaveBeenCalledWith(
+        account,
+        expect.anything(),
+        id,
+        owner,
+        cap
+    );
+    expect(next.view().grant).toMatchObject({ cap, remaining });
+    next.api.remaining.mockResolvedValueOnce(remaining - PRICE - 400n);
+    const secondDrink = next.ask();
+    await flush();
+    expect(secondDrink).toHaveBeenCalledWith({ ok: true });
+    expect(next.view().grant).toBeUndefined();
+    expect(next.api.authorize).not.toHaveBeenCalled();
+    expect(next.api.spend).toHaveBeenCalledTimes(1);
+});
+test("a stale request for a new cap cannot spend against a restored grant", async () => {
+    await start();
+    const { visit, api, ask, view } = session();
+    await visit.resume();
+    Object.assign(navigator.userActivation, { isActive: false });
+    const done = ask();
+    await flush();
+    expect(view()).toMatchObject({ open: true, grant: grant(first) });
+    await visit.confirm(true, MIN_CAP);
+    expect(api.authorize).not.toHaveBeenCalled();
+    expect(api.spend).not.toHaveBeenCalled();
+    expect(api.once).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
+});
 test("a returning player keeps the original budget and expiry, without authorizing again", async () => {
     await start();
     const { visit, api, ask, view } = session();
@@ -116,7 +187,8 @@ test("a returning player keeps the original budget and expiry, without authorizi
         account,
         expect.anything(),
         id,
-        owner
+        owner,
+        CAP
     );
     expect(view()).toMatchObject({ open: false, grant: grant(first) });
     expect(api.spend).not.toHaveBeenCalled();

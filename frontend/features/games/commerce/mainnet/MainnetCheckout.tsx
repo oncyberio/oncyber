@@ -15,6 +15,7 @@ import { balanceText, cents, drinks } from "./display";
 import { walletView } from "./WalletView";
 import { useFundingBalance } from "./useFundingBalance";
 import { screeningEnabled } from "./screen";
+import { AutoPay, AutoPaySwitch } from "./AutoPay";
 import {
     FundingChoices,
     fundingAmount,
@@ -29,6 +30,7 @@ import {
     amount,
     CAP,
     MAX_DRINK_FEE,
+    MIN_CAP,
     catalog,
     RECIPIENT,
     ORIGIN,
@@ -160,6 +162,7 @@ function Budget({
     locked: boolean;
 }) {
     const { grant, paused } = view;
+    const cap = grant.cap ?? CAP;
     const end = new Date(grant.expires * 1000);
     const until = end.toLocaleString(undefined, {
         ...(grant.remembered
@@ -170,28 +173,23 @@ function Budget({
     });
     return (
         <div className="limit">
-            <label className="auto">
-                <span>Auto-pay in Luna Luna</span>
-                <input
-                    type="checkbox"
-                    aria-label="Auto-pay in Luna Luna"
-                    aria-describedby="budget-left"
-                    checked={!paused}
-                    disabled={locked}
-                    onChange={(e) => visit.pause(!e.target.checked)}
-                />
-            </label>
+            <AutoPaySwitch
+                managing
+                checked={!paused}
+                disabled={locked}
+                onChange={(enabled) => visit.pause(!enabled)}
+            />
             <div className="meter" aria-hidden="true">
                 <span
                     style={{
                         width:
-                            (Number(grant.remaining) / Number(CAP)) * 100 + "%",
+                            (Number(grant.remaining) / Number(cap)) * 100 + "%",
                     }}
                 />
             </div>
             <p id="budget-left">
                 {paused && "Paused · "}
-                {cents(grant.remaining)} of 10¢ left
+                {cents(grant.remaining)} of {cents(cap)} left
                 {drinks(grant.remaining) &&
                     " · " + drinks(grant.remaining) + " with fees"}
                 <br />
@@ -237,6 +235,7 @@ export function CheckoutSheet({
     payer,
 }: SheetProps) {
     const [allow, setAllow] = useState(false);
+    const [cap, setCap] = useState((MIN_CAP + CAP) / 2n);
     const [returned, setReturned] = useState(false);
     const ref = useRef<HTMLDialogElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
@@ -352,29 +351,44 @@ export function CheckoutSheet({
     useLayoutEffect(() => {
         ref.current?.querySelector(".scroll")?.scrollTo?.(0, 0);
     }, [screen]);
-    // An invitation to enable auto-pay belongs to this review only.
-    // Never leave a checked, disabled switch after a failed attempt.
     const canOfferLimit =
         !gameWallet || (visitLimit && balance != null && !lowBalance);
-    useEffect(() => {
-        if (
-            gameWallet &&
-            !busy &&
-            (!canOfferLimit ||
-                grant ||
-                !view.allowanceCheck ||
-                view.allowanceCheck === "block")
-        )
-            setAllow(false);
-    }, [gameWallet, busy, canOfferLimit, grant, view.allowanceCheck]);
     const autoPay =
-        allow && !checking && canOfferLimit && !view.restoreProblem && !grant;
-    const limitBlocked =
-        autoPay &&
-        !grant &&
+        allow &&
         buyer &&
-        (((screeningEnabled || visitLimit) && !view.allowanceCheck) ||
-            view.allowanceCheck === "block");
+        !checking &&
+        canOfferLimit &&
+        !view.restoreProblem &&
+        !grant;
+    const decision =
+        view.allowanceCap === cap ? view.allowanceCheck : undefined;
+    // Check only a player's selection. Installing and then dropping a
+    // grant during a failed payment must not recheck it or hide the error.
+    useEffect(() => {
+        if (!allow || closing) return;
+        if (!screeningEnabled) {
+            void visit.checkAllowance(cap);
+            return;
+        }
+        // Wait until a drag settles before sending a remote check.
+        const timer = setTimeout(() => void visit.checkAllowance(cap), 300);
+        return () => clearTimeout(timer);
+    }, [allow, cap, closing, visit]);
+    useEffect(() => {
+        if (!busy && !autoPay) setAllow(false);
+    }, [autoPay, busy]);
+    // Keep a rejected amount visible for adjustment. A failed payment
+    // invalidates the whole review, as does leaving the page.
+    useEffect(() => {
+        if (!busy && view.message && !view.allowanceCheck) setAllow(false);
+    }, [busy, view.message, view.allowanceCheck]);
+    useEffect(() => {
+        const reset = () => setAllow(false);
+        window.addEventListener("pagehide", reset);
+        return () => window.removeEventListener("pagehide", reset);
+    }, []);
+    const limitBlocked =
+        autoPay && decision !== "standard" && decision !== "review";
     const action = !ready
         ? { label: "Retry connection", run: visit.init }
         : walletIssue
@@ -403,11 +417,11 @@ export function CheckoutSheet({
         ? { label: "Add funds", run: addFunds }
         : buyer
         ? {
-              label:
-                  autoPay && visitLimit
-                      ? "Pay 2¢ & set 10¢ limit"
-                      : "Pay " + cents(PRICE),
-              run: () => visit.confirm(autoPay && !grant),
+              label: autoPay
+                  ? "Pay " + cents(PRICE) + " & set " + cents(cap) + " limit"
+                  : "Pay " + cents(PRICE),
+              run: () =>
+                  autoPay ? visit.confirm(true, cap) : visit.confirm(false),
           }
         : wallet.action;
     const label = paid
@@ -425,6 +439,7 @@ export function CheckoutSheet({
         <Sheet
             ref={ref}
             data-game-overlay="purchase"
+            data-drink={buyer || undefined}
             data-closing={closing || undefined}
             data-paid={paid || undefined}
             aria-label={
@@ -662,45 +677,24 @@ export function CheckoutSheet({
                                 buyer &&
                                 !lowBalance &&
                                 !openGameWallet && (
-                                    <label
-                                        className="auto"
-                                        data-visit-limit={
-                                            visitLimit || undefined
+                                    <AutoPay
+                                        enabled={allow}
+                                        disabled={locked || !canOfferLimit}
+                                        cap={cap}
+                                        remembered={
+                                            !visitLimit &&
+                                            view.rememberAvailable
                                         }
-                                    >
-                                        <span>Auto-pay in Luna Luna</span>
-                                        <input
-                                            aria-label="Auto-pay in Luna Luna"
-                                            aria-describedby="lemonade-cap"
-                                            type="checkbox"
-                                            checked={allow}
-                                            disabled={locked || !canOfferLimit}
-                                            onChange={(event) => {
-                                                setAllow(event.target.checked);
-                                                if (event.target.checked)
-                                                    void visit.checkAllowance();
-                                            }}
-                                        />
-                                        <small id="lemonade-cap">
-                                            {visitLimit ? (
-                                                <>
-                                                    Allow 10¢ total for lemonade
-                                                    and fees, including this
-                                                    drink. Ends in 15 minutes or
-                                                    when you leave this tab.
-                                                </>
-                                            ) : (
-                                                <>
-                                                    Allow 10¢ total for lemonade
-                                                    and fees, including this
-                                                    drink.{" "}
-                                                    {view.rememberAvailable
-                                                        ? "7 days on this browser. No refills."
-                                                        : "Ends in 15 minutes or when you leave."}
-                                                </>
-                                            )}
-                                        </small>
-                                    </label>
+                                        onToggle={(enabled) => {
+                                            setAllow(enabled);
+                                            if (!enabled)
+                                                visit.cancelAllowanceCheck();
+                                        }}
+                                        onCap={(amount) => {
+                                            visit.cancelAllowanceCheck();
+                                            setCap(amount);
+                                        }}
+                                    />
                                 )
                             ))}
                         {buyer && !checking && view.embedded && !visitLimit && (
@@ -709,14 +703,12 @@ export function CheckoutSheet({
                                 fee of up to 0.005 OUSD.
                             </p>
                         )}
-                        {buyer &&
-                            autoPay &&
-                            view.allowanceCheck === "review" && (
-                                <p>
-                                    Review the full 10¢ limit. The game can use
-                                    it without asking again.
-                                </p>
-                            )}
+                        {buyer && autoPay && decision === "review" && (
+                            <p>
+                                Review the full {cents(cap)} limit. The game can
+                                use it without asking again.
+                            </p>
+                        )}
                         {buyer && checking && (
                             <div className="limit">
                                 <p role="status" id="payment-status">
@@ -801,7 +793,13 @@ export function CheckoutSheet({
                         >
                             <span
                                 className="action-label"
-                                key={pending ? "pending" : label}
+                                key={
+                                    pending
+                                        ? "pending"
+                                        : autoPay
+                                        ? "limit"
+                                        : label
+                                }
                             >
                                 {paid ? (
                                     <Icon

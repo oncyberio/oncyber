@@ -12,7 +12,7 @@ jest.mock("./terms", () => ({
 }));
 
 const dialog = HTMLDialogElement.prototype;
-const { showModal, close } = dialog;
+const { show, showModal, close } = dialog;
 const previousAct = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
 let root: ReturnType<typeof createRoot>;
 const host = document.body;
@@ -20,6 +20,7 @@ const container = document.createElement("div");
 
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    dialog.show = jest.fn();
     dialog.showModal = jest.fn();
     dialog.close = jest.fn();
     host.append(container);
@@ -29,6 +30,7 @@ beforeEach(() => {
 afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    dialog.show = show;
     dialog.showModal = showModal;
     dialog.close = close;
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = previousAct;
@@ -41,6 +43,7 @@ function checkout(initial: Partial<State> = {}) {
         close: jest.fn(),
         confirm: jest.fn(),
         checkAllowance: jest.fn(),
+        cancelAllowanceCheck: jest.fn(),
         pause: jest.fn(),
         connect: jest.fn(),
         fund: jest.fn(),
@@ -76,6 +79,18 @@ function button(name: string) {
 
 const checkbox = () =>
     host.querySelector<HTMLInputElement>('input[type="checkbox"]');
+const slider = () =>
+    host.querySelector<HTMLInputElement>('input[type="range"]');
+const selectLimit = (amount: string) => {
+    const input = slider();
+    act(() => {
+        Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value"
+        ).set.call(input, amount);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+};
 const pay = "Pay 2¢";
 
 describe("one-shot hosted checkout", () => {
@@ -337,20 +352,29 @@ test("the default approval buys one drink only", () => {
 });
 
 test("opting into the limit changes the review without approving it", () => {
-    const { visit } = checkout({ rememberAvailable: true });
+    const { visit, render } = checkout({ rememberAvailable: true });
     const initial = button(pay);
     expect(initial.getAttribute("aria-describedby")).toBe("drink-terms");
     act(() => checkbox().click());
-    expect(button(pay)).toBe(initial);
+    expect(button("Pay 2¢ & set 7.5¢ limit")).toBe(initial);
+    expect(initial.disabled).toBe(true);
     expect(initial.getAttribute("aria-describedby")).toBe(
         "lemonade-cap drink-terms"
     );
-    expect(host.textContent).toContain("Allow 10¢ total");
+    expect(host.textContent).toContain("Includes this drink and fees");
     expect(host.textContent).toContain("7 days on this browser");
     expect(host.textContent).toContain("0.5¢ max fee");
     expect(visit.confirm).not.toHaveBeenCalled();
-    act(() => button(pay).click());
-    expect(visit.confirm).toHaveBeenCalledWith(true);
+    selectLimit("5.5");
+    expect(visit.checkAllowance).toHaveBeenLastCalledWith(55000n);
+    render({
+        rememberAvailable: true,
+        allowanceCheck: "standard",
+        allowanceCap: 55000n,
+    });
+    expect(button("Pay 2¢ & set 5.5¢ limit")).toBe(initial);
+    act(() => initial.click());
+    expect(visit.confirm).toHaveBeenCalledWith(true, 55000n);
 });
 
 test("funding is a separate step and returning never charges the player", () => {
@@ -514,22 +538,112 @@ test("the visit limit is off by default and only applies after review and Pay", 
     const { visit, render } = checkout(eligible);
     expect(host.textContent).toContain("4.92 OUSD");
     expect(checkbox().checked).toBe(false);
+    expect(checkbox().getAttribute("role")).toBe("switch");
+    expect(slider().disabled).toBe(true);
+    expect(slider().closest('[aria-hidden="true"]')).toBeTruthy();
     expect(host.textContent).toContain("15 minutes");
     expect(host.textContent).not.toContain("7 days");
     act(() => checkbox().click());
+    expect(slider().disabled).toBe(false);
+    expect(slider().closest('[aria-hidden="true"]')).toBeNull();
+    expect([slider().min, slider().max, slider().step]).toEqual([
+        "5",
+        "10",
+        "0.5",
+    ]);
+    expect(slider().value).toBe("7.5");
     expect(visit.checkAllowance).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
-    const action = button("Pay 2¢ & set 10¢ limit");
+    const action = button("Pay 2¢ & set 7.5¢ limit");
     expect(action.disabled).toBe(true);
-    render({ ...eligible, allowanceCheck: "standard" });
+    render({ ...eligible, allowanceCheck: "standard", allowanceCap: 75000n });
+    expect(action.disabled).toBe(false);
+    selectLimit("10");
+    expect(action.disabled).toBe(true);
+    expect(button("Pay 2¢ & set 10¢ limit")).toBe(action);
+    expect(slider().getAttribute("aria-valuetext")).toContain("4 drinks");
+    expect(visit.checkAllowance).toHaveBeenLastCalledWith(100000n);
+    act(() => action.click());
+    expect(visit.confirm).not.toHaveBeenCalled();
+    render({ ...eligible, allowanceCheck: "standard", allowanceCap: 100000n });
     expect(action.disabled).toBe(false);
     act(() => action.click());
-    expect(visit.confirm).toHaveBeenCalledWith(true);
+    expect(visit.confirm).toHaveBeenCalledWith(true, 100000n);
     render({ ...eligible, message: "Try again." });
     expect(checkbox().checked).toBe(false);
     expect(button(pay).disabled).toBe(false);
     act(() => button(pay).click());
     expect(visit.confirm).toHaveBeenLastCalledWith(false);
+});
+
+test("a blocked limit can be edited or turned off without paying", () => {
+    const { visit, render } = checkout(eligible);
+    act(() => checkbox().click());
+    render({
+        ...eligible,
+        allowanceCheck: "block",
+        allowanceCap: 75000n,
+        message: "Check limit",
+    });
+    expect(button("Pay 2¢ & set 7.5¢ limit").disabled).toBe(true);
+    selectLimit("5");
+    expect(slider().getAttribute("aria-valuetext")).toContain("2 drinks");
+    render({ ...eligible, allowanceCheck: "review", allowanceCap: 50000n });
+    expect(host.textContent).toContain("Review the full 5¢ limit");
+    expect(button("Pay 2¢ & set 5¢ limit").disabled).toBe(false);
+    act(() => checkbox().click());
+    expect(visit.cancelAllowanceCheck).toHaveBeenCalledTimes(2);
+    expect(slider().disabled).toBe(true);
+    expect(visit.confirm).not.toHaveBeenCalled();
+    act(() => button(pay).click());
+    expect(visit.confirm).toHaveBeenCalledWith(false);
+});
+
+test("a saved lower limit displays its own total and cannot be raised in place", () => {
+    checkout({
+        ...eligible,
+        buying: false,
+        grant: {
+            address: eligible.owner,
+            expires: 1900000000,
+            cap: 50000n,
+            remaining: 25000n,
+        },
+    });
+    expect(host.querySelector("#budget-left").textContent).toContain(
+        "2.5¢ of 5¢ left"
+    );
+    expect(host.querySelector<HTMLElement>(".meter span").style.width).toBe(
+        "50%"
+    );
+    expect(slider()).toBeNull();
+});
+
+test("a rejected first payment cannot restart the limit check or erase its error", () => {
+    const { visit, render } = checkout(eligible);
+    act(() => checkbox().click());
+    render({ ...eligible, allowanceCap: 75000n, allowanceCheck: "standard" });
+    act(() => button("Pay 2¢ & set 7.5¢ limit").click());
+    render({
+        ...eligible,
+        busy: "Confirm payment…",
+        grant: {
+            address: eligible.owner,
+            cap: 75000n,
+            remaining: 75000n,
+            expires: 1900000000,
+        },
+    });
+    render({ ...eligible, message: "Payment cancelled" });
+    expect(visit.checkAllowance).toHaveBeenCalledTimes(1);
+    expect(checkbox().checked).toBe(false);
+    expect(host.textContent).toContain("Payment cancelled");
+    expect(button(pay).disabled).toBe(false);
+    act(() => checkbox().click());
+    expect(visit.checkAllowance).toHaveBeenCalledTimes(2);
+    expect(button("Pay 2¢ & set 7.5¢ limit").disabled).toBe(true);
+    act(() => window.dispatchEvent(new Event("pagehide")));
+    expect(checkbox().checked).toBe(false);
 });
 
 test("the embedded wallet can pause and stop its current limit", () => {
@@ -556,7 +670,8 @@ test("the pay button stays put and inert through approval, verification and succ
     const action = button(pay);
     const toggle = checkbox();
     act(() => toggle.click());
-    expect(button(pay)).toBe(action);
+    render({ allowanceCheck: "standard", allowanceCap: 75000n });
+    expect(button("Pay 2¢ & set 7.5¢ limit")).toBe(action);
     act(() => action.click());
     render({ busy: "Confirm in Tempo…" });
     expect(button("Confirm in Tempo…")).toBe(action);

@@ -1,4 +1,4 @@
-import { CAP, PRICE } from "./terms";
+import { isValidCap, PRICE } from "./terms";
 
 // Only this build-time capability bit is public. The game never receives
 // provider credentials, a risk override, or a signing capability.
@@ -35,7 +35,7 @@ function summarize({
                 value !== undefined &&
                 (typeof value !== "bigint" || value < 0 || value > maxUnits)
         ) ||
-        (action === "allowance" && units !== CAP)
+        (action === "allowance" && !isValidCap(units))
     )
         return null;
     // Granting a limit does not transfer it. The first drink costs PRICE.

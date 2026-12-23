@@ -1,7 +1,10 @@
 /** @jest-environment node */
 import {
     CAP,
+    CAP_STEP,
     CHAIN,
+    isValidCap,
+    MIN_CAP,
     PRICE,
     LIFETIME,
     MAX_DRINK_FEE,
@@ -10,6 +13,7 @@ import {
     RECIPIENT,
     type TempoProvider,
 } from "./terms";
+import { consentStore } from "./consent";
 
 // The isolated SDK is installed only for commerce builds. Stub the wallet
 // and node at their boundaries. No live account, secrets or RPC are needed.
@@ -75,18 +79,33 @@ jest.doMock("./sdk/remembered.js", () => ({
         }),
 }));
 const { allowance } = require("./sdk/allowance.js");
-const globals = ["crypto", "document", "indexedDB", "CryptoKey"].map((key) => ({
+const hints = new Map<string, string>();
+const globals = [
+    "crypto",
+    "document",
+    "indexedDB",
+    "CryptoKey",
+    "window",
+    "localStorage",
+].map((key) => ({
     key,
     descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
 }));
 beforeEach(() => {
     rows.clear();
+    hints.clear();
     jest.useFakeTimers();
     for (const [key, value] of Object.entries({
         crypto: require("node:crypto").webcrypto,
         document: { hidden: false },
         indexedDB: {},
         CryptoKey: Handle,
+        window: { isSecureContext: true, indexedDB: {} },
+        localStorage: {
+            getItem: (key: string) => hints.get(key) ?? null,
+            setItem: (key: string, value: string) => hints.set(key, value),
+            removeItem: (key: string) => hints.delete(key),
+        },
     }))
         Object.defineProperty(globalThis, key, { configurable: true, value });
     verify.mockReset().mockResolvedValue(true);
@@ -219,11 +238,209 @@ test("guest key stays in memory for 15 minutes and never opens the grant store",
     expect(await first.authorize(signal)).toEqual({
         address: owner,
         expires: now() + LIFETIME,
+        cap: CAP,
         remaining: CAP,
     });
     await first.spend(memo, signal);
     await first.remaining();
     expect(rows.size).toBe(0);
+});
+
+test("each half-cent choice requests that exact non-recurring OUSD limit", async () => {
+    expect([MIN_CAP, CAP_STEP, CAP]).toEqual([50_000n, 5_000n, 100_000n]);
+    for (let cap = MIN_CAP; cap <= CAP; cap += CAP_STEP) {
+        const { first, signIn } = setup();
+        expect(isValidCap(cap)).toBe(true);
+        expect(await first.authorize(signal, undefined, cap)).toMatchObject({
+            cap,
+            remaining: cap,
+        });
+        expect(signIn.mock.calls[0][0].accessKey.limits).toEqual([
+            { token: OUSD, limit: cap },
+        ]);
+    }
+});
+
+test.each([
+    0n,
+    MIN_CAP - CAP_STEP,
+    MIN_CAP + 1n,
+    CAP + CAP_STEP,
+    55000,
+    "55000",
+    null,
+])("rejects invalid limit %s before opening the wallet", async (invalid) => {
+    const { first, signIn } = setup();
+    expect(isValidCap(invalid)).toBe(false);
+    await expect(
+        first.authorize(signal, "User", invalid as bigint)
+    ).rejects.toThrow("scope");
+    expect(signIn).not.toHaveBeenCalled();
+    expect(rows.size).toBe(0);
+});
+
+test.each([true, false])(
+    "rejects a mismatched signed cap on issue and inside the signer (remembered %s)",
+    async (remembered) => {
+        const { first, signIn, sign, prepare } = setup();
+        const account = remembered ? "User" : undefined;
+        const cap = MIN_CAP + CAP_STEP;
+        const issue = signIn.getMockImplementation();
+        signIn.mockImplementationOnce(async (params) => {
+            const response = await issue(params);
+            response.accessKey.keyAuthorization.limits[0].limit = CAP;
+            return response;
+        });
+        await expect(first.authorize(signal, account, cap)).rejects.toThrow(
+            "scope"
+        );
+        expect(rows.size).toBe(0);
+        await first.authorize(signal, account, cap);
+        const result = await signIn.mock.results[1].value;
+        prepare.mockImplementationOnce(() => {
+            result.accessKey.keyAuthorization.limits[0].limit = CAP;
+        });
+        await expect(first.spend(memo, signal)).rejects.toMatchObject({
+            notSubmitted: true,
+            message: "scope",
+        });
+        expect(sign).not.toHaveBeenCalled();
+    }
+);
+
+test("a registration attached to the transaction must match the selected policy", async () => {
+    const { first, sign, prepare } = setup();
+    const cap = MIN_CAP + CAP_STEP;
+    const keyAuthorization = {
+        address: id,
+        type: "p256",
+        chainId: BigInt(CHAIN),
+        expiry: now() + LIFETIME,
+        scopes: [scope(RECIPIENT)],
+        limits: [{ token: OUSD, limit: cap }],
+    };
+    metadata.mockReset().mockResolvedValue({
+        address: id,
+        expiry: 0n,
+        isRevoked: false,
+    });
+    await first.authorize(signal, undefined, cap);
+    for (const changed of [
+        { limits: [{ token: OUSD, limit: CAP }] },
+        { address: other },
+        { isAdmin: true },
+        { expiry: 0 },
+        { type: "secp256k1" },
+        { chainId: 0n },
+        { scopes: [scope(other)] },
+    ]) {
+        prepare.mockReturnValueOnce({
+            keyAuthorization: { ...keyAuthorization, ...changed },
+        });
+        await expect(first.spend(memo, signal)).rejects.toMatchObject({
+            notSubmitted: true,
+            message: "scope",
+        });
+    }
+    expect(sign).not.toHaveBeenCalled();
+    prepare.mockReturnValueOnce({ keyAuthorization });
+    await first.spend(memo, signal);
+    expect(sign).toHaveBeenCalledTimes(1);
+});
+
+test("a remembered 5.5¢ key keeps one slot and never restores at a different cap", async () => {
+    const { first, open, limit, sign, saved } = setup();
+    const cap = 55_000n;
+    const left = cap - PRICE - 1n;
+    const grant = await first.authorize(signal, "User", cap);
+    expect(grant).toMatchObject({ cap, remaining: cap });
+    expect(saved()).toMatchObject({ cap });
+    await first.spend(memo, signal);
+    limit.mockResolvedValue({ remaining: left, periodEnd: 0n });
+    expect(await first.remaining()).toBe(left);
+    expect(saved()).toMatchObject({ cap, remaining: left });
+    await first.release();
+    const next = open();
+    await expect(next.restoreGrant("User", signal, id, owner)).rejects.toThrow(
+        "scope"
+    );
+    await expect(
+        next.restoreGrant("User", signal, id, owner, MIN_CAP)
+    ).rejects.toThrow("scope");
+    await expect(next.authorize(signal, "User", CAP)).rejects.toThrow("busy");
+    expect(rows.size).toBe(1);
+    expect(await next.restoreGrant("User", signal, id, owner, cap)).toEqual({
+        ...grant,
+        remaining: left,
+    });
+    await next.spend(nextMemo, signal);
+    limit.mockResolvedValue({ remaining: 10_000n, periodEnd: 0n });
+    expect(await next.remaining()).toBe(10_000n);
+    expect(sign).toHaveBeenCalledTimes(2);
+});
+
+test("a stored cap cannot widen the signed grant or the last verified remainder", async () => {
+    const { first, open, saved, limit, sign } = setup();
+    await first.authorize(signal, "User", MIN_CAP);
+    await first.spend(memo, signal);
+    limit.mockResolvedValueOnce({ remaining: CAP - PRICE, periodEnd: 0n });
+    await expect(first.remaining()).rejects.toThrow("scope");
+    expect(saved().key).toBeUndefined();
+    limit.mockResolvedValue({ remaining: MIN_CAP - PRICE, periodEnd: 0n });
+    await first.remaining();
+    await first.release();
+    delete saved().cap;
+    expect(
+        await open().restoreGrant("User", signal, id, owner)
+    ).toBeUndefined();
+    expect(sign).toHaveBeenCalledTimes(1);
+});
+
+test("a pre-slider key restores only as a 10¢ grant and keeps its original slot", async () => {
+    const { first, buy, open, restore, saved } = setup();
+    await buy();
+    await first.release();
+    delete saved().cap;
+    const next = open();
+    await expect(
+        next.restoreGrant("User", signal, id, owner, MIN_CAP)
+    ).rejects.toThrow("scope");
+    expect(await restore(next)).toMatchObject({
+        cap: CAP,
+        remaining: CAP - PRICE - 1n,
+    });
+    await next.spend(nextMemo, signal);
+    expect(saved().cap).toBe(CAP);
+    expect(rows.size).toBe(1);
+});
+
+test("consent stores the original cap, rejects a changed amount and accepts only canonical strings", async () => {
+    const store = await consentStore("User");
+    const cap = MIN_CAP + CAP_STEP;
+    const grant = {
+        id,
+        address: owner,
+        expires: now() + REMEMBER_FOR,
+        cap,
+        remaining: cap,
+        remembered: true,
+    };
+    const left = cap - PRICE - 1n;
+    store.commit(grant, left);
+    expect(store.read()).toEqual({ ...grant, remaining: left });
+    expect(store.matches({ ...store.read(), cap: CAP })).toBe(false);
+    expect(() => store.commit(store.read(), left + 1n)).toThrow("scope");
+    const [[slot, raw]] = hints;
+    const saved = JSON.parse(raw);
+    expect(saved.cap).toBe("55000");
+    for (const invalid of [null, 55000, "055000", "55001", "105000", "50000"]) {
+        hints.set(slot, JSON.stringify({ ...saved, cap: invalid }));
+        expect(() => store.read()).toThrow("scope");
+    }
+    delete saved.cap;
+    hints.set(slot, JSON.stringify(saved));
+    expect(store.read().cap).toBe(CAP);
+    expect(store.matches({ ...grant, remaining: left })).toBe(false);
 });
 
 test("stores one non-extractable key only after a verified first spend, scoped to the same identity", async () => {
@@ -245,6 +462,7 @@ test("stores one non-extractable key only after a verified first spend, scoped t
         address: owner,
         remembered: true,
         expires: now() + REMEMBER_FOR,
+        cap: CAP,
         remaining: CAP,
     });
     expect(saved().key).toBeUndefined();
@@ -408,20 +626,23 @@ test("a signer retry or lost network result cannot sign twice or claim nothing w
     expect(saved().key).toBeUndefined();
 });
 
-test("a new grant rejects a key already registered on chain before signing", async () => {
-    const { first, sign } = setup();
-    await first.authorize(signal, "User");
-    metadata.mockReset().mockResolvedValue({
-        address: id,
-        isRevoked: false,
-        expiry: BigInt(now() + REMEMBER_FOR),
-    });
-    await expect(first.spend(memo, signal)).rejects.toMatchObject({
-        notSubmitted: true,
-        message: "scope",
-    });
-    expect(sign).not.toHaveBeenCalled();
-});
+test.each(["User", undefined])(
+    "a new grant rejects an already registered key for %s before signing",
+    async (user) => {
+        const { first, sign } = setup();
+        await first.authorize(signal, user);
+        metadata.mockReset().mockResolvedValue({
+            address: id,
+            isRevoked: false,
+            expiry: BigInt(now() + REMEMBER_FOR),
+        });
+        await expect(first.spend(memo, signal)).rejects.toMatchObject({
+            notSubmitted: true,
+            message: "scope",
+        });
+        expect(sign).not.toHaveBeenCalled();
+    }
+);
 
 test.each([
     ["missing gas", { gas: undefined }],
@@ -480,6 +701,14 @@ test.each([true, false])(
         await first.authorize(signal, remembered ? "User" : undefined);
         await first.spend(memo, signal);
         limit.mockResolvedValue({ remaining: PRICE + 1n });
+        if (!remembered)
+            metadata.mockResolvedValue({
+                address: id,
+                keyType: "p256",
+                spendPolicy: "limited",
+                isRevoked: false,
+                expiry: BigInt(now() + LIFETIME),
+            });
         await first.remaining();
         prepare.mockReturnValueOnce({
             gas: 100_000n,

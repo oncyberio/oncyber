@@ -1,6 +1,8 @@
 /** @jest-environment node */
-import { CAP } from "./terms";
+import { CAP, MIN_CAP, CAP_STEP } from "./terms";
 import { localScreen, type ScreenInput } from "./screen";
+import type { State } from "./visit";
+import type { TempoProvider } from "./terms";
 
 const ordinary: ScreenInput = {
     action: "cashout",
@@ -35,6 +37,10 @@ afterEach(() => {
 test("rules block invalid amounts, overdrafts and changed grant terms", () => {
     expect(localScreen(ordinary)).toBe("standard");
     expect(localScreen(allowance)).toBe("standard");
+    for (let units = MIN_CAP; units <= CAP; units += CAP_STEP)
+        expect(localScreen({ ...allowance, units })).toBe("standard");
+    for (const units of [MIN_CAP - CAP_STEP, MIN_CAP + 1n, CAP + CAP_STEP])
+        expect(localScreen({ ...allowance, units })).toBe("block");
     expect(localScreen({ ...allowance, units: CAP + 1n })).toBe("block");
     expect(localScreen({ ...allowance, units: 1n })).toBe("block");
     for (const fields of [
@@ -69,6 +75,81 @@ test("a disabled screen and blocked inputs make no requests", async () => {
         await client().screenTransfer({ ...ordinary, units: 0n }, signal)
     ).toBe("block");
     expect(request).not.toHaveBeenCalled();
+});
+
+test("rapid limit changes cancel earlier checks and only the latest verdict can authorize", async () => {
+    process.env.NEXT_PUBLIC_GAME_TEMPO_SCREEN = "1";
+    let controller: typeof import("./visit");
+    jest.isolateModules(() => {
+        controller = require("./visit");
+    });
+    let state: State;
+    const authorize = jest.fn();
+    const visit = controller.mainnetVisit(
+        async () =>
+            ({ authorize, forget: jest.fn() } as unknown as TempoProvider),
+        () => true,
+        (s) => {
+            state = s;
+        }
+    );
+    const response = (decision: string) => ({
+        ok: true,
+        json: async () => ({ source: "ai", decision }),
+    });
+    try {
+        visit.suggest({
+            action: "buy",
+            product: "lemonade",
+            request: "1",
+            finish: jest.fn(),
+        });
+        for (let i = 0; i < 12; i++) await Promise.resolve();
+        let finish: (result: unknown) => void;
+        request.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finish = resolve;
+                })
+        );
+        const first = visit.checkAllowance(MIN_CAP);
+        expect(state.busy).toBeUndefined();
+        expect(state.allowanceCap).toBe(MIN_CAP);
+        expect(state.allowanceCheck).toBeUndefined();
+        await visit.confirm(true, MIN_CAP);
+        request.mockResolvedValueOnce(response("block"));
+        await visit.checkAllowance(CAP);
+        expect(request.mock.calls[0][1].signal.aborted).toBe(true);
+        finish(response("standard"));
+        await first;
+        expect(state).toMatchObject({
+            allowanceCap: CAP,
+            allowanceCheck: "block",
+        });
+        await visit.confirm(true, CAP);
+        await visit.confirm(true, MIN_CAP);
+        request.mockImplementationOnce(() => new Promise(() => {}));
+        const pending = visit.checkAllowance(MIN_CAP);
+        visit.cancelAllowanceCheck();
+        await pending;
+        expect(request.mock.calls[2][1].signal.aborted).toBe(true);
+        expect(state.allowanceCheck).toBeUndefined();
+        expect(state.allowanceCap).toBeUndefined();
+        request.mockResolvedValueOnce(response("standard"));
+        await visit.checkAllowance(MIN_CAP);
+        await visit.confirm(true, CAP);
+        expect(authorize).not.toHaveBeenCalled();
+        authorize.mockRejectedValueOnce(Error("cancelled"));
+        await visit.confirm(true, MIN_CAP);
+        expect(authorize).toHaveBeenCalledWith(
+            expect.anything(),
+            undefined,
+            MIN_CAP
+        );
+        expect(state.allowanceCheck).toBeUndefined();
+    } finally {
+        visit.dispose();
+    }
 });
 test("AI may raise but never lower the local risk level and only receives categorical facts", async () => {
     const { screenTransfer } = client();

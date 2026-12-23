@@ -63,6 +63,13 @@ test("reserves the maximum fee even when all earlier fees were zero", () => {
     expect(limit.reserve(item, 5)).toBeUndefined();
 });
 
+test("a lower cap cannot fund a third order without room for its full fee", () => {
+    const limit = visitAllowance(item, 60n, 5n, 30);
+    expect(limit.reserve(item, 1).settle(0n)).toBe(40n);
+    expect(limit.reserve(item, 2).settle(0n)).toBe(20n);
+    expect(limit.reserve(item, 3)).toBeUndefined();
+});
+
 test("chain namespaces stay distinct even for identical asset and payer strings", () => {
     const scoped = { ...item, chain: "example:2" };
     const limit = visitAllowance(scoped, 100n, 5n, 30);

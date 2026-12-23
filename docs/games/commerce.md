@@ -38,28 +38,33 @@ request a signature or provide payment data at checkout.
    and auto-pay off, Tempo confirms the payment and sponsors the network
    fee. If offered a swap or deposit, review what you’ll spend first.
 5. For repeat purchases, turn on **Auto-pay in Luna Luna**. This is off
-   by default. With a signed-in game wallet, choose **Pay 2¢ & set 10¢
-   limit**. Later eligible purchases can go through without another prompt.
-   Only this tab gets permission. It expires after 15 minutes or when you
-   leave or reload, whichever comes first. Open the remaining amount below
-   your profile or **Manage wallet** to pause or remove permission. The
+   by default. Drag the slider from 5¢ to 10¢ in half-cent steps. It starts
+   at 7.5¢. The button shows your choice, for example **Pay 2¢ & set 7.5¢
+   limit**. Only confirming the purchase grants permission. Later eligible
+   purchases can go through without another prompt.
+
+   The limit includes this drink, later lemonades and fees. It never
+   refills. The drink count allows for the maximum fee of 0.5¢ per drink,
+   so 5¢ covers two drinks, 7.5¢ covers three, and 10¢ covers four. You
+   still need enough OUSD for each purchase.
+
+   With a signed-in game wallet, only this tab gets permission. It expires
+   after 15 minutes or when you leave or reload, whichever comes first.
+   Open the remaining amount below your profile or **Manage wallet**
+   to pause or remove permission. The
    separate hosted checkout window only supports single purchases.
 
-   With a direct Tempo account, choose **Pay 2¢** after turning on auto-pay.
-   For both wallet types the 10¢ limit covers the first drink, later lemonades and
-   fees. It never refills. The host rejects auto-pay fees above 0.5¢ per
-   drink. The in-game count reserves that maximum for each drink, so 10¢
-   covers four drinks. It shows how far the limit goes. The wallet must
-   still hold enough OUSD to pay. Signed-in players
-   using a direct Tempo account can keep the remaining amount across
-   visits for up to seven days on the same browser. For guests or browsers
-   without persistent storage the limit lasts up to 15 minutes and ends
-   locally when you leave or reload. Check the duration beside the switch.
+   Signed-in players using a direct Tempo account can keep the remaining
+   amount across visits for up to seven days on the same browser.
+   For guests or browsers without persistent storage, the limit lasts
+   up to 15 minutes and ends
+   locally when you leave or reload. Check the duration below the slider.
    Select the amount at the top of the game or **Account → Wallet** to
    pause or resume auto-pay. Pausing stops new automatic purchases on
-   this browser. For a direct account, choose **Remove allowance** and confirm in Tempo to
-   revoke the key. Cancelling revocation leaves auto-pay paused. A pending
-   payment may still settle. Auto cash-out has its own separate control.
+   this browser. For a direct account, choose **Remove allowance** and
+   confirm in Tempo to revoke the key. Cancelling revocation leaves
+   auto-pay paused. A pending payment may still settle. Auto cash-out
+   has its own separate control.
 6. **Stop waiting** ends the local wait. A submitted transaction can
    still settle. The host retries a missing receipt once while the order
    is open. For signed-in players with session storage, it also rechecks

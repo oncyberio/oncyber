@@ -5,7 +5,6 @@ import {
     actionTokens as action,
     baseTokens as base,
     landingTokens as landing,
-    lobbyTokens as lobby,
 } from "@styles/tokens";
 import { commerceTokens as commerce } from "@styles/tokens/commerce";
 
@@ -273,63 +272,11 @@ export const Sheet = styled.dialog`
         user-select: all;
         overflow-wrap: anywhere;
     }
-    .auto {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        align-items: center;
-        column-gap: var(--pad);
-        cursor: pointer;
-    }
-    .auto[data-visit-limit] {
-        padding: var(--pad);
-        border-radius: var(--oc-radius-control);
-        border: 1px solid var(--oc-line-strong);
-        background: var(--oc-hover);
-    }
-    .auto[data-visit-limit]:has(input:checked) {
-        border-color: ${lobby.color.live};
-    }
-    .auto input {
-        appearance: none;
-        width: 38px;
-        height: 22px;
-        margin: 0;
-        padding: 3px;
-        border: none;
-        border-radius: ${action.radius.pill}px;
-        background: ${base.color.line.strong};
-        cursor: pointer;
-        transition: background-color var(--oc-fast) var(--oc-ease);
-    }
-    .auto input:before {
-        content: "";
-        display: block;
-        width: 16px;
-        height: 16px;
-        border-radius: 50%;
-        background: var(--oc-ink);
-        transition: transform var(--oc-standard) var(--oc-ease);
-    }
-    .auto input:checked {
-        background: var(--oc-ink);
-    }
-    .auto input:checked:before {
-        background: var(--oc-panel);
-        transform: translateX(16px);
-    }
-    .auto small {
-        grid-column: 1 / -1;
-        margin-top: 2px;
-    }
-    .auto span {
-        font-size: 16px;
-    }
     .limit {
         display: grid;
         gap: 6px;
         justify-items: start;
     }
-    .limit .auto,
     .meter {
         width: 100%;
     }
@@ -343,7 +290,11 @@ export const Sheet = styled.dialog`
         display: block;
         height: 100%;
         border-radius: inherit;
-        background: var(--oc-ink);
+        background: linear-gradient(
+            90deg,
+            ${base.color.selectionStart},
+            ${base.color.selectionEnd}
+        );
     }
     .limit button,
     .expanded button {
@@ -599,6 +550,57 @@ export const Sheet = styled.dialog`
             font-size: ${base.font.size.body}px;
         }
     }
+    /* Keep the action stationary as the limit opens. Spend the bottom
+       whitespace first, then move the bottle beside the title. */
+    &[data-drink] footer {
+        padding-bottom: max(
+            env(safe-area-inset-bottom),
+            clamp(12px, 40svh - 296px, 96px)
+        );
+    }
+    @media (max-height: 825px) {
+        &[data-drink] {
+            --gap: 16px;
+        }
+        &[data-drink] .hero img {
+            width: clamp(64px, 50svh - 290px, 120px);
+            margin-bottom: 6px;
+        }
+    }
+    @media (max-height: 715px) {
+        &[data-drink] .hero {
+            grid-template-columns: auto 1fr;
+            justify-items: start;
+            text-align: start;
+            gap: 2px 10px;
+            padding-bottom: 0;
+        }
+        &[data-drink] .hero img {
+            display: block;
+            grid-row: span 2;
+            width: 54px;
+            margin: 0;
+        }
+        &[data-drink] h2 {
+            font-size: 22px;
+        }
+        &[data-drink] .hero p {
+            font-size: ${base.font.size.body}px;
+        }
+        &[data-drink] .content {
+            row-gap: 12px;
+            padding-bottom: 12px;
+        }
+        &[data-drink] .scroll {
+            padding-top: 8px;
+        }
+        &[data-drink] .line {
+            min-height: 48px;
+        }
+        &[data-drink] .support {
+            min-height: 36px;
+        }
+    }
     @media (prefers-reduced-motion: no-preference) {
         &[data-closing][data-paid] > aside {
             animation-delay: ${paidHold}ms;
@@ -619,7 +621,6 @@ export const Sheet = styled.dialog`
             animation: ${draw} var(--oc-enter) var(--oc-ease);
         }
         .group button,
-        .auto input,
         > aside > header > button {
             transition: opacity var(--oc-standard) var(--oc-ease),
                 background-color var(--oc-fast) var(--oc-ease);
@@ -641,8 +642,6 @@ export const Sheet = styled.dialog`
         }
     }
     @media (prefers-reduced-motion: reduce) {
-        .auto input,
-        .auto input::before,
         .line {
             transition: none;
         }
@@ -652,13 +651,6 @@ export const Sheet = styled.dialog`
             appearance: auto;
         }
         .confirm-address svg {
-            display: none;
-        }
-
-        .auto input {
-            appearance: auto;
-        }
-        .auto input:before {
             display: none;
         }
     }

@@ -8,6 +8,7 @@ import {
     CAP,
     PRICE,
     address,
+    isValidCap,
     same,
 } from "../terms.ts";
 
@@ -29,6 +30,8 @@ export function grantSlot(account) {
         RECIPIENT.toLowerCase(),
         "lemonade",
         PRICE.toString(),
+        // Preserve the original single slot for every cap, including
+        // pre-slider keys. The selected amount belongs to the revision.
         CAP.toString(),
     ]);
 }
@@ -114,10 +117,12 @@ export function editGrant(slot, edit) {
 
 const now = () => Math.floor(Date.now() / 1000);
 const live = (row) => row?.expires > now() && (row.key || row.until > now());
+const rowCap = ({ cap = CAP }) => cap;
 const matches = (row, rowId) =>
     row?.id === rowId.id &&
     row.slot === rowId.slot &&
     same(row.owner, rowId.owner) &&
+    rowCap(row) === rowCap(rowId) &&
     row.expires === rowId.expires &&
     row.version === rowId.version;
 
@@ -128,7 +133,7 @@ export function grantStore(account, edit = editGrant) {
     const slot = grantSlot(account);
     const update = (fn) => edit(slot, fn);
     return {
-        load(id, owner) {
+        load(id, owner, expectedCap = CAP) {
             return update((row) => {
                 if (!live(row)) return { write: null };
                 if (!row.key) throw Error("busy");
@@ -138,10 +143,14 @@ export function grantStore(account, edit = editGrant) {
                     !same(row.owner, owner)
                 )
                     return {};
+                if (!isValidCap(expectedCap) || rowCap(row) !== expectedCap)
+                    throw Error("scope");
                 return { value: row };
             });
         },
-        reserve({ id, owner, expires }, prior) {
+        reserve({ id, owner, expires, cap = CAP }, prior) {
+            if (!isValidCap(cap) || (prior && rowCap(prior) !== cap))
+                throw Error("scope");
             return update((row) => {
                 if (
                     prior
@@ -156,6 +165,7 @@ export function grantStore(account, edit = editGrant) {
                     id,
                     owner,
                     expires,
+                    cap,
                     version: crypto.randomUUID(),
                     until: now() + 120,
                 };
@@ -166,12 +176,27 @@ export function grantStore(account, edit = editGrant) {
             return update((row) => {
                 if (!live(row) || row.key || !matches(row, reserved))
                     throw Error("busy");
-                const { slot, id, owner, expires, version } = reserved;
+                const {
+                    slot,
+                    id,
+                    owner,
+                    expires,
+                    version,
+                    cap = CAP,
+                } = reserved;
+                if (
+                    !isValidCap(cap) ||
+                    typeof remaining !== "bigint" ||
+                    remaining <= PRICE ||
+                    remaining > cap - PRICE
+                )
+                    throw Error("scope");
                 const saved = {
                     slot,
                     id,
                     owner,
                     expires,
+                    cap,
                     version,
                     key: browserKey(key),
                     remaining,
