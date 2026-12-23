@@ -6,11 +6,12 @@ export type ParkHeaders = Record<string, string | string[] | undefined>;
 
 // Deployment-only. Both the page and the asset API require the same alias.
 // Only the two named branch builds may use this pack, never a PR or production.
-const branch = "dev";
-const host = "oncyber-git-" + branch + "-oncyber.vercel.app";
+// TEMP, this branch's preview only: never merge this commit.
+const branch = "claude/project-thread-vdtnzj";
+const host = "oncyber-git-claude-project-thread-vdtnzj-oncyber.vercel.app";
 const origin = "https://" + host;
 const park = "luna-luna-1987";
-const release = "80db03e81496da92";
+const release = "ea7c4dba02ea62e5";
 
 export function parkDeployment(headers?: ParkHeaders) {
     const deployment = process.env.VERCEL_DEPLOYMENT_ID;
@@ -51,7 +52,7 @@ export function previewPark(
     if (!build) return null;
     // Double dashes are reserved from game registration. The native public
     // and party rooms still use Arena's supported social and party grammar.
-    const branchRoom = park + "--" + branch + "-" + release;
+    const branchRoom = park + "--pad-" + release;
     const best = { scope: "visitor", stateVersion: 1, maxBytes: 128 } as const;
     // A visitor's record against each opponent at the chess and checkers
     // tables. Theirs alone, like the bests.
@@ -74,7 +75,7 @@ export function previewPark(
             branchRoom,
             // Saves outlive a release: the room is new with each build, a
             // visitor's bests and records are not.
-            savedNamespace: park + "--" + branch,
+            savedNamespace: park + "--pad",
             release,
         },
     };
