@@ -207,7 +207,7 @@ export function AutoPay({
                                 <Icon name="edit" size={14} />
                             </button>
                             {birdwatch ? (
-                                <span>Fees included</span>
+                                <span>Per visit</span>
                             ) : (
                                 <span>
                                     <svg
@@ -239,7 +239,11 @@ export function AutoPay({
                             max={last}
                             step={1}
                             value={position}
-                            aria-label="Auto-pay spending limit"
+                            aria-label={
+                                birdwatch
+                                    ? "Shared spending limit"
+                                    : "Auto-pay spending limit"
+                            }
                             aria-valuetext={
                                 birdwatch
                                     ? budgetText(cap) + " total including fees"
@@ -282,7 +286,9 @@ export function AutoPay({
                             "Enter $0.05 to $15 in $0.005 steps."
                         ) : (
                             <>
-                                {review
+                                {birdwatch
+                                    ? "Shared by both chains. "
+                                    : review
                                     ? "Review the full " +
                                       budgetText(cap) +
                                       " limit, fees included. "

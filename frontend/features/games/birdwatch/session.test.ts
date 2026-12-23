@@ -1,13 +1,22 @@
 /** @jest-environment jsdom */
 import { birdSession } from "./session";
-import { checkObservation, readBirds, type Sighting } from "./birds";
+import {
+    hasDeliveredEth,
+    checkObservation,
+    readBirds,
+    type Sighting,
+} from "./birds";
 import { readRate } from "./budget";
 import { hasObservation, lastObservation } from "./observationJournal";
 import type { BirdQuote, EmbeddedTempo } from "../commerce/mainnet/embedded";
 import { beginTransfer } from "../commerce/mainnet/journal";
-import { relayRecord } from "../commerce/mainnet/relayJournal";
-import { getRelayQuote } from "../commerce/mainnet/relayQuote";
-import { isRelayQuote, type RelayQuote } from "../commerce/mainnet/relayOrder";
+import { recordDeposit } from "../commerce/mainnet/relayJournal";
+import { swapRecord } from "./swapJournal";
+import {
+    getPrivyFunding,
+    isPrivyFunding,
+    type PrivyFunding,
+} from "./privySwap";
 import { checkRelayReceipt } from "../commerce/mainnet/relaySettlement";
 import { screenTransfer } from "../commerce/mainnet/screen";
 import { LIFETIME, MAX_CAP, MAX_DRINK_FEE } from "../commerce/mainnet/terms";
@@ -16,6 +25,7 @@ import { LIFETIME, MAX_CAP, MAX_DRINK_FEE } from "../commerce/mainnet/terms";
 // wallet calls, price feed, RPC reads and remote policy checks are simulated.
 jest.mock("./birds", () => ({
     ...jest.requireActual("./birds"),
+    hasDeliveredEth: jest.fn(),
     readBirds: jest.fn(),
     checkObservation: jest.fn(),
 }));
@@ -23,11 +33,10 @@ jest.mock("./budget", () => ({
     ...jest.requireActual("./budget"),
     readRate: jest.fn(),
 }));
-jest.mock("../commerce/mainnet/relayQuote", () => ({
-    getRelayQuote: jest.fn(),
-}));
-jest.mock("../commerce/mainnet/relayOrder", () => ({
-    isRelayQuote: jest.fn(),
+jest.mock("./privySwap", () => ({
+    ...jest.requireActual("./privySwap"),
+    getPrivyFunding: jest.fn(),
+    isPrivyFunding: jest.fn(),
 }));
 jest.mock("../commerce/mainnet/relaySettlement", () => ({
     checkRelayReceipt: jest.fn(),
@@ -41,8 +50,9 @@ const source = { address: owner, transaction: hash("33") };
 const observed = { address: owner, transaction: hash("44") };
 const delivered = {
     status: "delivered",
-    destinationTx: hash("55"),
-    fee: 1500n,
+    actionId: "actionId",
+    gas: 1500n,
+    output: 1_010_000_000_000_000n,
 };
 const start = 1_900_000_000;
 const seconds = () => Math.floor(Date.now() / 1000);
@@ -60,7 +70,7 @@ const sighting = Object.freeze({
 });
 const another = Object.freeze({ ...sighting, bird: 5, name: "Heron" });
 const cap = 2_305_000n;
-const funding = (changes: Partial<RelayQuote> = {}): RelayQuote =>
+const funding = (changes: Partial<PrivyFunding> = {}): PrivyFunding =>
     Object.freeze({
         owner,
         recipient: owner,
@@ -69,8 +79,9 @@ const funding = (changes: Partial<RelayQuote> = {}): RelayQuote =>
         units: 2_120_000n,
         fee: MAX_DRINK_FEE,
         expires: seconds() + 60,
-        orderId: hash("aa"),
-        requestId: hash("bb"),
+        provider: "privy" as const,
+        reference: "cd7c78c3-62a6-4f93-b6ff-91752cd18a9b",
+        estimated: changes.output ?? topUp,
         ...changes,
     });
 const activation = { isActive: true };
@@ -102,13 +113,14 @@ beforeEach(() => {
     });
     (readRate as jest.Mock).mockResolvedValue(rate);
     (readBirds as jest.Mock).mockResolvedValue([sighting]);
-    (getRelayQuote as jest.Mock).mockImplementation(async () => funding());
-    (isRelayQuote as unknown as jest.Mock).mockImplementation(
+    (getPrivyFunding as jest.Mock).mockImplementation(async () => funding());
+    (isPrivyFunding as unknown as jest.Mock).mockImplementation(
         (q) => q && Object.isFrozen(q) && q.expires > seconds()
     );
     (screenTransfer as jest.Mock).mockResolvedValue("review");
     (checkObservation as jest.Mock).mockResolvedValue("confirmed");
-    (checkRelayReceipt as jest.Mock).mockResolvedValue(delivered);
+    (hasDeliveredEth as jest.Mock).mockResolvedValue(true);
+    status.mockResolvedValue(delivered);
 });
 afterEach(() => {
     localStorage.clear();
@@ -119,6 +131,7 @@ afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
 });
+const status = jest.fn();
 function fixture(initialETH = gas) {
     const eth = jest.fn(() => initialETH);
     const active = jest.fn(() => true);
@@ -138,11 +151,12 @@ function fixture(initialETH = gas) {
                     expires: seconds() + 45,
                 })
         ),
-        relay: jest.fn(async (_q, _signal, before, allow) => {
+        swapStatus: status,
+        swap: jest.fn(async (_q, _signal, before, allow) => {
             if (!allow()) throw Error("expired");
-            before(source);
+            before();
             if (!allow()) throw Error("expired");
-            return source;
+            return "actionId";
         }),
         observe: jest.fn(async (_q, _signal, before, allow) => {
             if (!allow()) throw Error("expired");
@@ -151,7 +165,7 @@ function fixture(initialETH = gas) {
             return observed;
         }),
     } satisfies EmbeddedTempo;
-    const session = birdSession(wallet, balance, active);
+    const session = birdSession(wallet, balance, active, "account");
     const review = (amount = cap, s: Sighting = sighting) =>
         session.review(s, amount, signal);
     return { session, review, wallet, eth, active, balance };
@@ -169,8 +183,12 @@ test("a top-up and a later observation share one cap, charging the prepaid ETH o
         funding: { output: topUp, owner, recipient: owner, destination: 1 },
     });
     expect(Object.isFrozen(first)).toBe(true);
-    expect(getRelayQuote).toHaveBeenCalledWith(
-        { owner, recipient: owner, destination: 1, output: topUp },
+    expect(getPrivyFunding).toHaveBeenCalledWith(
+        "account",
+        owner,
+        topUp,
+        2_020_000n,
+        2_125_000n,
         signal
     );
     expect(session.limit()).toBeUndefined();
@@ -178,18 +196,18 @@ test("a top-up and a later observation share one cap, charging the prepaid ETH o
         { action: "allowance", units: cap },
         signal
     );
-    expect(wallet.relay).not.toHaveBeenCalled();
+    expect(wallet.swap).not.toHaveBeenCalled();
     const pending = await session.sign(first, signal);
-    expect(pending).toEqual({ step: "funding", record: relayRecord(owner) });
+    expect(pending).toEqual({ step: "funding", record: swapRecord(owner) });
     expect(session.limit()).toEqual({
         cap,
         remaining: 180_000n,
         expires: start + LIFETIME,
     });
     expect(wallet.observe).not.toHaveBeenCalled();
-    expect(wallet.relay).toHaveBeenCalledTimes(1);
+    expect(wallet.swap).toHaveBeenCalledTimes(1);
     await expect(review()).rejects.toThrow("pending");
-    (checkRelayReceipt as jest.Mock).mockResolvedValueOnce({
+    status.mockResolvedValueOnce({
         status: "pending",
     });
     expect(await session.check(signal)).toEqual(pending);
@@ -216,7 +234,7 @@ test("a top-up and a later observation share one cap, charging the prepaid ETH o
         expires: start + 115,
     });
     expect(screenTransfer).toHaveBeenCalledTimes(1);
-    expect(getRelayQuote).toHaveBeenCalledTimes(1);
+    expect(getPrivyFunding).toHaveBeenCalledTimes(1);
     const observation = await session.sign(second, signal);
     expect(observation).toEqual({
         step: "observation",
@@ -252,7 +270,7 @@ test("an empty Ethereum wallet can use the full prepaid amount including the gas
     const { session, review, wallet, eth } = fixture(0n);
     const output = fee + gas + gas / 10n;
     const selected = 2_325_000n;
-    (getRelayQuote as jest.Mock).mockResolvedValueOnce(
+    (getPrivyFunding as jest.Mock).mockResolvedValueOnce(
         funding({ output, units: 2_320_000n })
     );
     const first = await review(selected);
@@ -263,9 +281,10 @@ test("an empty Ethereum wallet can use the full prepaid amount including the gas
     });
     await session.sign(first, signal);
     expect(session.limit().remaining).toBe(0n);
-    (checkRelayReceipt as jest.Mock).mockResolvedValueOnce({
+    status.mockResolvedValueOnce({
         ...delivered,
-        fee: MAX_DRINK_FEE,
+        output,
+        gas: MAX_DRINK_FEE,
     });
     await session.check(signal);
     eth.mockReturnValue(output);
@@ -283,7 +302,7 @@ test("an empty Ethereum wallet can use the full prepaid amount including the gas
     await session.sign(second, signal);
     await session.check(signal);
     expect(session.limit().remaining).toBe(0n);
-    expect(getRelayQuote).toHaveBeenCalledTimes(1);
+    expect(getPrivyFunding).toHaveBeenCalledTimes(1);
     expect(wallet.observe).toHaveBeenCalledTimes(1);
 });
 
@@ -298,8 +317,8 @@ test("a funded wallet signs directly and cannot reuse a stale, copied, or in-fli
     const pending = session.sign(current, signal);
     await expect(session.sign(current, signal)).rejects.toThrow("inactive");
     await pending;
-    expect(getRelayQuote).not.toHaveBeenCalled();
-    expect(wallet.relay).not.toHaveBeenCalled();
+    expect(getPrivyFunding).not.toHaveBeenCalled();
+    expect(wallet.swap).not.toHaveBeenCalled();
     expect(wallet.observe).toHaveBeenCalledTimes(1);
     expect(session.limit().remaining).toBe(105_000n);
     await session.check(signal);
@@ -349,7 +368,7 @@ test.each(["moved", "price", "expired", "disconnected", "cleared", "blurred"])(
             return [sighting];
         });
         await expect(session.sign(q, signal)).rejects.toThrow("expired");
-        expect(wallet.relay).not.toHaveBeenCalled();
+        expect(wallet.swap).not.toHaveBeenCalled();
         expect(session.limit()).toBeUndefined();
         expect(session.unresolved()).toBeUndefined();
     }
@@ -363,7 +382,7 @@ test.each(["expired", "stale", "owner", "fee", "pair", "blocked"])(
         if (reason === "expired")
             wallet.birdQuote.mockResolvedValueOnce({ ...q, expires: start });
         if (reason === "stale")
-            (getRelayQuote as jest.Mock).mockResolvedValueOnce(
+            (getPrivyFunding as jest.Mock).mockResolvedValueOnce(
                 funding({ expires: start + 3 })
             );
         if (reason === "owner")
@@ -381,7 +400,7 @@ test.each(["expired", "stale", "owner", "fee", "pair", "blocked"])(
             reason === "blocked" ? "screen" : "expired"
         );
         expect(session.limit()).toBeUndefined();
-        expect(wallet.relay).not.toHaveBeenCalled();
+        expect(wallet.swap).not.toHaveBeenCalled();
         expect(wallet.observe).not.toHaveBeenCalled();
     }
 );
@@ -397,8 +416,8 @@ test.each([
     "rejects a substituted route or outlier price %o",
     async (fields, message) => {
         const { review } = fixture();
-        (getRelayQuote as jest.Mock).mockResolvedValueOnce(
-            funding(fields as Partial<RelayQuote>)
+        (getPrivyFunding as jest.Mock).mockResolvedValueOnce(
+            funding(fields as Partial<PrivyFunding>)
         );
         await expect(review(MAX_CAP)).rejects.toThrow(message);
     }
@@ -424,7 +443,7 @@ test("the full observation, embedded fees and outstanding transfers must all fit
         false
     );
     await expect(session.sign(q, signal)).rejects.toThrow("pending");
-    expect(wallet.relay).not.toHaveBeenCalled();
+    expect(wallet.swap).not.toHaveBeenCalled();
     expect(session.limit()).toBeUndefined();
 });
 
@@ -499,9 +518,10 @@ test.each(["funding", "observation"])(
     async (leg) => {
         const direct = leg === "observation";
         const { session, review, wallet } = fixture(direct ? fee + gas : gas);
-        const method = direct ? wallet.observe : wallet.relay;
+        const method: jest.Mock = direct ? wallet.observe : wallet.swap;
         method.mockImplementationOnce(async (_q, _signal, before) => {
-            before(direct ? observed : source);
+            if (direct) before(observed);
+            else before();
             throw Error("network");
         });
         const pending = await session.sign(await review(), signal);
@@ -515,20 +535,20 @@ test.each(["funding", "observation"])(
         });
         expect(reload.session.limit()).toBeUndefined();
         expect(method).toHaveBeenCalledTimes(1);
-        expect(reload.wallet.relay).not.toHaveBeenCalled();
+        expect(reload.wallet.swap).not.toHaveBeenCalled();
         expect(reload.wallet.observe).not.toHaveBeenCalled();
     }
 );
 
-test.each(["refund", "failed"])(
+test.each(["rejected", "failed"])(
     "revokes local permission when settlement is unsuccessful (%s)",
     async (state) => {
         const { session, review } = fixture(
-            state === "refund" ? gas : fee + gas
+            state === "rejected" ? gas : fee + gas
         );
         await session.sign(await review(), signal);
-        (checkRelayReceipt as jest.Mock).mockResolvedValueOnce({
-            status: "refund",
+        status.mockResolvedValueOnce({
+            status: "rejected",
         });
         (checkObservation as jest.Mock).mockResolvedValueOnce("failed");
         expect(await session.check(signal)).toMatchObject({
@@ -545,7 +565,7 @@ test.each(["disconnected", "wrong account"])(
     async (reason) => {
         const { session, review, active, wallet } = fixture();
         const pending = await session.sign(await review(), signal);
-        (checkRelayReceipt as jest.Mock).mockImplementationOnce(async () => {
+        status.mockImplementationOnce(async () => {
             if (reason === "wrong account") wallet.address = other;
             else active.mockReturnValue(false);
             return delivered;
@@ -556,3 +576,53 @@ test.each(["disconnected", "wrong account"])(
         await expect(session.check(signal)).rejects.toThrow("inactive");
     }
 );
+
+test("an interrupted swap stays pending until the wallet actually receives the ETH", async () => {
+    const { wallet, session, review } = fixture();
+    const first = await session.sign(await review(), signal);
+    (hasDeliveredEth as jest.Mock).mockResolvedValueOnce(false);
+    expect(await session.check(signal)).toEqual(first);
+    expect(session.limit().remaining).toBe(180_000n);
+    status.mockResolvedValueOnce({
+        ...delivered,
+        output: topUp - 500n,
+        gas: 7000n,
+    });
+    expect((await session.check(signal)).record.status).toBe("delivered");
+    expect(session.limit().remaining).toBe(178_000n);
+    expect(wallet.swap).toHaveBeenCalledTimes(1);
+    expect(wallet.observe).not.toHaveBeenCalled();
+    expect(hasDeliveredEth).toHaveBeenLastCalledWith(
+        owner,
+        topUp - 500n,
+        signal
+    );
+});
+
+test("a pre-migration Relay deposit is reconciled read-only without a new Privy swap", async () => {
+    const { wallet, session, review } = fixture();
+    recordDeposit(
+        {
+            owner,
+            recipient: owner,
+            destination: 1,
+            units: 2_120_000n,
+            output: topUp,
+            fee: MAX_DRINK_FEE,
+            orderId: hash("aa"),
+            requestId: hash("bb"),
+            expires: start + 30,
+        },
+        source
+    );
+    expect(session.unresolved().step).toBe("legacy");
+    await expect(review()).rejects.toThrow("pending");
+    (checkRelayReceipt as jest.Mock).mockResolvedValue({
+        status: "delivered",
+        destinationTx: hash("55"),
+        fee: 1500n,
+    });
+    expect((await session.check(signal)).record.status).toBe("delivered");
+    expect(wallet.swap).not.toHaveBeenCalled();
+    expect(session.limit()).toBeUndefined();
+});

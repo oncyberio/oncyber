@@ -8,7 +8,8 @@ import handler from "../../../../../pages/api/commerce/embedded";
 import jwks from "../../../../../pages/api/commerce/jwks";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { PrivyClient } from "./provider";
-import { ORIGIN } from "../../mainnet/terms";
+import { ORIGIN, OUSD } from "../../mainnet/terms";
+import origins from "../../mainnet/origins.json";
 
 const account = "0x" + "11".repeat(20);
 const wallet = "0x" + "22".repeat(20);
@@ -22,6 +23,7 @@ const mockByCustom = jest.fn();
 const mockSettings = jest.fn();
 const mockOwner = jest.fn();
 const mockBalance = jest.fn();
+const mockQuote = jest.fn();
 jest.mock("./verifyWalletOwner", () => ({
     verifyWalletOwner: (...args: unknown[]) => mockOwner(...args),
 }));
@@ -54,6 +56,7 @@ jest.mock("@utils/firebaseAdmin", () => ({
 jest.mock("./provider", () => ({
     PrivyClient: jest.fn().mockImplementation(() => ({
         apps: () => ({ getSettings: mockSettings }),
+        wallets: () => ({ swaps: () => ({ quote: mockQuote }) }),
         utils: () => ({ auth: () => ({ verifyAccessToken: mockVerify }) }),
         users: () => ({
             _get: mockGetUser,
@@ -454,6 +457,353 @@ describe("read-only profile balance", () => {
             expect((await call({ body })).status).toHaveBeenCalledWith(503);
         }
         expect(mockBalance).not.toHaveBeenCalled();
+    });
+});
+
+describe("read-only managed swap quote", () => {
+    const body = { action: "swapQuote", account, units: "2500000" };
+    let minute = 30000000;
+    const now = () => Math.floor(Date.now() / 1000);
+    const result = () => ({
+        caip2: "eip155:4217",
+        destination_caip2: "eip155:1",
+        input_token: OUSD.toLowerCase(),
+        output_token: "native",
+        input_amount: body.units,
+        est_output_amount: "1000000000000000",
+        minimum_output_amount: "995000000000000",
+        expires_at: now() + 35,
+        estimated_gas: {
+            base_amount: "500",
+            gas_asset: "OUSD",
+            amount: "0.0005",
+        },
+        gas_estimate: "not for cross-chain",
+        extra: "must stay private",
+    });
+    beforeEach(() => {
+        jest.useFakeTimers();
+        jest.setSystemTime(++minute * 60000);
+        mockQuote.mockImplementation(async () => result());
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+        expect(mockByWallet).not.toHaveBeenCalled();
+        expect(mockByEmail).not.toHaveBeenCalled();
+        expect(mockVerify).not.toHaveBeenCalled();
+        expect(mockGetUser).not.toHaveBeenCalled();
+        expect(mockBalance).not.toHaveBeenCalled();
+    });
+    test("quotes only from the existing mapped wallet and projects a bounded response", async () => {
+        const res = await call({ body });
+        expect(PrivyClient).toHaveBeenCalledWith(
+            expect.objectContaining({
+                appId: app.appId,
+                appSecret: "server-only",
+                maxRetries: 0,
+                timeout: 5000,
+                logLevel: "off",
+            })
+        );
+        expect(mockByCustom).toHaveBeenCalledWith({
+            custom_user_id: binding.custom_user_id,
+        });
+        expect(mockQuote).toHaveBeenCalledTimes(1);
+        expect(mockQuote).toHaveBeenCalledWith(embedded.id, {
+            source: { caip2: "eip155:4217", asset_address: OUSD.toLowerCase() },
+            destination: {
+                caip2: "eip155:1",
+                asset_address: "native",
+                destination_address: wallet,
+            },
+            base_amount: body.units,
+            amount_type: "exact_input",
+            slippage_bps: 50,
+        });
+        expect(res.json).toHaveBeenCalledWith({
+            owner: wallet,
+            units: body.units,
+            estimated: result().est_output_amount,
+            minimum: result().minimum_output_amount,
+            expires: now() + 35,
+            gas: "500",
+            gasAsset: "OUSD",
+        });
+        expect(mockSettings).not.toHaveBeenCalled();
+        expect(mockOwner).not.toHaveBeenCalled();
+    });
+    test.each(["1", "15000000"])(
+        "accepts %s micro units and clamps a long expiry without guessing gas",
+        async (units) => {
+            mockQuote.mockResolvedValueOnce({
+                ...result(),
+                input_amount: units,
+                estimated_gas: undefined,
+                expires_at: now() + 120,
+            });
+            const res = await call({ body: { ...body, units } });
+            expect(res.json.mock.calls[0][0]).toStrictEqual({
+                owner: wallet,
+                units,
+                expires: now() + 45,
+                estimated: result().est_output_amount,
+                minimum: result().minimum_output_amount,
+            });
+        }
+    );
+    test("rejects alternate accounts, URLs, wallets, signed payloads and arbitrary terms before provider work", async () => {
+        for (const fields of [
+            ...[
+                "",
+                "0",
+                "01",
+                "1.0",
+                "1e6",
+                "15000001",
+                "100000000",
+                "-1",
+                "1 ",
+                " 1",
+                1,
+                null,
+            ].map((units) => ({ units })),
+            { wallet },
+            { walletId: "key" },
+            { destination: wallet },
+            { token },
+            { slippage_bps: 500 },
+            { authorization_context: { user_jwts: [token] } },
+        ]) {
+            expect(
+                (await call({ body: { ...body, ...fields } })).status
+            ).toHaveBeenCalledWith(400);
+        }
+        for (const patch of [
+            { method: "GET" },
+            { query: { account } },
+            { headers: { ...request.headers, authorization: "Bearer abc" } },
+            { headers: { ...request.headers, origin: origins.production } },
+            { headers: { ...request.headers, "sec-fetch-site": "cross-site" } },
+            { headers: { ...request.headers, "x-oc-embedded": "0" } },
+        ])
+            expect(
+                (await call({ body, ...patch })).status
+            ).toHaveBeenCalledWith(404);
+        process.env.VERCEL_TARGET_ENV = "production";
+        expect((await call({ body })).status).toHaveBeenCalledWith(404);
+        expect(auth).not.toHaveBeenCalled();
+        expect(PrivyClient).not.toHaveBeenCalled();
+    });
+    test("remains off even for a fully configured production signing site", async () => {
+        process.env.VERCEL_ENV = "production";
+        delete process.env.VERCEL_TARGET_ENV;
+        process.env.VERCEL_GIT_COMMIT_REF = "main";
+        process.env.PRIVY_GAME_SIGNING_ORIGIN = origins.production;
+        process.env.NEXT_PUBLIC_GAME_TEMPO_ORIGIN = origins.production;
+        let production: typeof handler;
+        jest.isolateModules(() => {
+            production = require("./embeddedEndpoint").default;
+        });
+        const res = {
+            setHeader: jest.fn(),
+            status: jest.fn().mockReturnThis(),
+            end: jest.fn(),
+        };
+        await production(
+            {
+                ...request,
+                headers: {
+                    ...request.headers,
+                    host: new URL(origins.production).host,
+                    origin: origins.production,
+                },
+                body,
+            } as any,
+            res as any
+        );
+        expect(res.status).toHaveBeenCalledWith(404);
+        expect(mockByCustom).not.toHaveBeenCalled();
+    });
+    test("requires the Oncyber account and primary login cookie on this deployment", async () => {
+        for (const override of [
+            { cookies: {} },
+            { cookies: login(wallet) },
+            { cookies: { ...request.cookies, [account]: "other" } },
+            { body: { ...body, account: wallet } },
+        ])
+            expect(
+                (await call({ body, ...override })).status
+            ).toHaveBeenCalledWith(403);
+        (auth as jest.Mock).mockRejectedValueOnce(Error("guest"));
+        expect((await call({ body })).status).toHaveBeenCalledWith(403);
+        delete process.env.PRIVY_TEMPO_APP_SECRET;
+        expect((await call({ body })).status).toHaveBeenCalledWith(503);
+        expect(PrivyClient).not.toHaveBeenCalled();
+    });
+    test("does not provision or quote for absent, mismatched or ineligible accounts", async () => {
+        mockByCustom.mockRejectedValueOnce({ status: 404 });
+        expect((await call({ body })).status).toHaveBeenCalledWith(403);
+        for (const patch of [
+            { id: "other" },
+            { is_guest: true },
+            { frozen_at: 1 },
+            { linked_accounts: [binding] },
+            {
+                linked_accounts: [
+                    { ...binding, custom_user_id: "other" },
+                    embedded,
+                ],
+            },
+            { linked_accounts: [binding, embedded, embedded] },
+            { linked_accounts: [binding, { ...embedded, id: " " }] },
+            { linked_accounts: [binding, { ...embedded, imported: true }] },
+            {
+                linked_accounts: [
+                    binding,
+                    { ...embedded, recovery_method: "privy" },
+                ],
+            },
+            { linked_accounts: [binding, { ...embedded, address: account }] },
+            {
+                linked_accounts: [
+                    binding,
+                    { ...embedded, delegated: undefined },
+                ],
+            },
+        ]) {
+            mockByCustom.mockResolvedValueOnce({ ...owner, ...patch });
+            const res = await call({ body });
+            expect(res.status).toHaveBeenCalledWith(403);
+            expect(res.json).not.toHaveBeenCalled();
+        }
+        expect(mockQuote).not.toHaveBeenCalled();
+    });
+    test("uses the case-sensitive Google UID and rejects contradictory provider links", async () => {
+        const uid = "GoogleUser42";
+        const options = {
+            cookies: login(uid),
+            body: { ...body, account: uid },
+        };
+        (auth as jest.Mock).mockResolvedValue(uid);
+        mockAccount.mockReturnValue({
+            type: "web2",
+            walletId: uid.toLowerCase(),
+            providerId: "google.com",
+        });
+        mockFirebaseUser.mockResolvedValue({
+            providerData: [{ providerId: "google.com", uid: "verified" }],
+        });
+        const custom_user_id = gameSubject(app.appId, uid);
+        for (const subject of ["other", "verified"]) {
+            mockByCustom.mockResolvedValueOnce({
+                id,
+                linked_accounts: [
+                    { ...binding, custom_user_id },
+                    { type: "google_oauth", subject, verified_at: 1 },
+                    embedded,
+                ],
+            });
+        }
+        expect((await call(options)).status).toHaveBeenCalledWith(403);
+        expect((await call(options)).json).toHaveBeenCalledWith(
+            expect.objectContaining({ owner: wallet })
+        );
+        expect(mockByCustom).toHaveBeenCalledWith({ custom_user_id });
+        expect(mockQuote).toHaveBeenCalledTimes(1);
+    });
+    test.each([
+        { caip2: "eip155:1" },
+        { destination_caip2: "eip155:4217" },
+        { input_token: wallet },
+        { output_token: OUSD },
+        { input_amount: "2500001" },
+        { destination_address: account },
+        { wallet_id: "other" },
+        { est_output_amount: "01" },
+        { minimum_output_amount: 0 },
+        { minimum_output_amount: "1000000000000001" },
+        { minimum_output_amount: "994999999999999" },
+        { minimum_output_amount: "0" },
+        { est_output_amount: "1e17" },
+        {
+            est_output_amount: "10000000000000001",
+            minimum_output_amount: "10000000000000000",
+        },
+        { expires_at: 0 },
+        { expires_at: 1_800_000_000_000 },
+        { expires_at: 1_800_100_000.5 },
+        { expires_at: undefined },
+        { estimated_gas: { base_amount: "1" } },
+        { estimated_gas: { base_amount: "-1", gas_asset: "ETH" } },
+        { estimated_gas: { base_amount: "0", gas_asset: "<html>" } },
+    ])("rejects an invalid provider response %#", async (patch) => {
+        mockQuote.mockResolvedValueOnce({ ...result(), ...patch });
+        const res = await call({ body });
+        expect(res.status).toHaveBeenCalledWith(422);
+        expect(res.json).not.toHaveBeenCalled();
+    });
+    test("expired quotes and unsupported pairs return no private data", async () => {
+        mockQuote.mockResolvedValueOnce({ ...result(), expires_at: now() });
+        for (const status of [400, 404, 422])
+            mockQuote.mockRejectedValueOnce({ status, message: "private" });
+        for (let i = 0; i < 4; i++) {
+            const res = await call({ body });
+            expect(res.status).toHaveBeenCalledWith(422);
+            expect(res.json).not.toHaveBeenCalled();
+        }
+    });
+    test("provider unavailable or unauthorized never returns provider text or an estimated substitute", async () => {
+        for (const failure of [mockByCustom, mockQuote]) {
+            for (const status of [401, 403, 500, 429, undefined]) {
+                failure.mockRejectedValueOnce({ status, message: "private" });
+                const res = await call({ body });
+                expect(res.status).toHaveBeenCalledWith(
+                    status === 429 ? 429 : 503
+                );
+                expect(res.json).not.toHaveBeenCalled();
+            }
+        }
+    });
+    test("limits attempts including failures before lookups without persisting any data", async () => {
+        mockByCustom.mockRejectedValueOnce({ status: 500 });
+        const results = await Promise.all(
+            Array.from({ length: 13 }, () => call({ body }))
+        );
+        expect(
+            results.filter((r) => r.status.mock.calls[0]?.[0] === 429)
+        ).toHaveLength(1);
+        expect(mockByCustom).toHaveBeenCalledTimes(12);
+        expect(mockQuote).toHaveBeenCalledTimes(11);
+        jest.advanceTimersByTime(60000);
+        expect((await call({ body })).json).toHaveBeenCalled();
+        expect(mockByCustom).toHaveBeenCalledTimes(13);
+    });
+    test("times out without starting a quote for a late mapping", async () => {
+        let resume: (user: typeof owner) => void;
+        mockByCustom.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    resume = resolve;
+                })
+        );
+        const task = call({ body });
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+        expect(mockByCustom).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(9001);
+        expect((await task).status).toHaveBeenCalledWith(503);
+        resume(owner);
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+        expect(mockQuote).not.toHaveBeenCalled();
+    });
+    test("times out once if Privy stalls on the actual quote", async () => {
+        mockQuote.mockImplementationOnce(() => new Promise(() => {}));
+        const task = call({ body });
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+        expect(mockQuote).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(9001);
+        const res = await task;
+        expect(res.status).toHaveBeenCalledWith(503);
+        expect(res.json).not.toHaveBeenCalled();
     });
 });
 

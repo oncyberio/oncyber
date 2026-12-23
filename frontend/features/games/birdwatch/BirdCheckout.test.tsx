@@ -27,8 +27,9 @@ const funding = Object.freeze({
     recipient: owner,
     destination: 1 as const,
     output: sighting.fee + gas / 10n,
-    orderId: hash("aa"),
-    requestId: hash("bb"),
+    provider: "privy" as const,
+    reference: "test",
+    estimated: sighting.fee + gas / 10n,
     units: 2_120_000n,
     fee: 5_000n,
     expires: start + 60,
@@ -55,7 +56,7 @@ function quote(topup: boolean, selected = cap): Review {
 }
 const topUpReceipt = {
     step: "funding",
-    record: { status: "pending", receipt: { transaction: hash("cc") } },
+    record: { status: "pending", receipt: { reference: "bird-swap" } },
 };
 const observationReceipt = {
     step: "observation",
@@ -200,8 +201,8 @@ test("funding never records an observation without a second review, checkbox and
     await click(toggle());
     await click(button());
     expect(host.textContent).toContain(owner);
-    expect(host.textContent).toContain("0.001 ETH");
-    expect(host.textContent).toContain("0.0001 ETH");
+    expect(host.textContent).toContain("Swap with Privy");
+    expect(host.textContent).not.toContain("Max Ethereum gas");
     expect(host.textContent).toContain("2.125 OUSD");
     expect(button().textContent).toContain("Fund with");
     await click(button());
@@ -215,9 +216,8 @@ test("funding never records an observation without a second review, checkbox and
     expect(session.review).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Ethereum funded");
     expect(button().textContent).toBe("Review observation");
-    expect(host.querySelector("a").href).toBe(
-        "https://explore.tempo.xyz/tx/" + hash("cc")
-    );
+    expect(host.textContent).toContain("bird-swap");
+    expect(host.querySelector("a")).toBeNull();
     expect(finish).not.toHaveBeenCalled();
     await click(button());
     expect(session.review).toHaveBeenCalledTimes(2);

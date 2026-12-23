@@ -5,6 +5,8 @@ import { createRoot } from "react-dom/client";
 import {
     PrivyProvider,
     useAddFunds,
+    useSwap,
+    useWalletActions,
     useSubscribeToJwtAuthWithFlag,
     usePrivy,
     useWallets,
@@ -22,7 +24,8 @@ import {
     type Payment,
 } from "../../mainnet/terms";
 import type { CashoutQuote } from "../../mainnet/cashout";
-import { isRelayQuote, type RelayQuote } from "../../mainnet/relayOrder";
+import { isPrivyFunding, swapTerms } from "../../../birdwatch/privySwap";
+import { readSwap, swapResult } from "./walletSwap";
 import {
     isPreviewIssue,
     jwtIssue,
@@ -33,11 +36,7 @@ import type {
     EmbeddedApp,
     EmbeddedIdentity,
 } from "../../mainnet/embedded";
-import {
-    embeddedTerms,
-    sendEmbedded,
-    sendEmbeddedRelay,
-} from "./embeddedPayment";
+import { embeddedTerms, sendEmbedded } from "./embeddedPayment";
 import { birdPayments } from "./birdPayment";
 
 type SessionError = "account" | "wallet-setup" | "wallet-link" | PreviewIssue;
@@ -203,6 +202,8 @@ export async function connectEmbedded(
             const { createWallet } = useCreateWallet();
             const { signTransaction } = useSignTransaction();
             const { addFunds } = useAddFunds();
+            const { swap } = useSwap();
+            const actions = useWalletActions();
             const current = useRef({
                 ready,
                 authenticated,
@@ -212,6 +213,8 @@ export async function connectEmbedded(
                 getAccessToken,
                 signTransaction,
                 addFunds,
+                swap,
+                actions,
             });
             current.current = {
                 ready,
@@ -222,6 +225,8 @@ export async function connectEmbedded(
                 getAccessToken,
                 signTransaction,
                 addFunds,
+                swap,
+                actions,
             };
             const verified =
                 useRef<Extract<EmbeddedIdentity, { needs: "ready" }>>();
@@ -341,6 +346,7 @@ export async function connectEmbedded(
                     throw Error("account");
                 verified.current = initial;
                 const owner = initial.wallet;
+                const walletId = initial.walletId;
                 // After creation or JWT sync, useWallets can still have the
                 // previous list. Give only the attested address time to appear.
                 if (!signer()) {
@@ -380,48 +386,23 @@ export async function connectEmbedded(
                     return signedTransaction;
                 }
                 async function send(
-                    request:
-                        | { direct: string | CashoutQuote }
-                        | { relay: RelayQuote },
+                    request: string | CashoutQuote,
                     abort: AbortSignal,
                     beforeBroadcast?: (payment: Payment) => void,
                     allow?: () => boolean
                 ) {
-                    // A visit limit never delegates the wallet. Check the
-                    // same order again after each asynchronous handoff,
-                    // including immediately before signature and broadcast.
-                    const relay = "relay" in request;
-                    if (
-                        relay &&
-                        (!isRelayQuote(request.relay) ||
-                            !same(owner, request.relay.owner) ||
-                            typeof allow !== "function" ||
-                            typeof beforeBroadcast !== "function")
-                    )
-                        throw Error("invalid");
                     const permitted = () => {
                         live(abort);
-                        if (relay && !isRelayQuote(request.relay))
-                            throw Error("expired");
                         if (allow && allow() !== true) throw Error("expired");
                     };
                     permitted();
                     if (busy || navigator.userActivation?.isActive === false)
                         throw Error("unavailable");
-                    const transfer = relay
-                        ? undefined
-                        : embeddedTerms(owner, request.direct);
-                    const expires = relay
-                        ? request.relay.expires
-                        : transfer.expires;
-                    const keys = relay
-                        ? [request.relay.orderId, request.relay.requestId].map(
-                              (id) => "relay:" + id.toLowerCase()
-                          )
-                        : [transfer.memo.toLowerCase()];
-                    if (keys.some((key) => spent.has(key)))
-                        throw Error("expired");
-                    for (const key of keys) spent.add(key);
+                    const transfer = embeddedTerms(owner, request);
+                    const expires = transfer.expires;
+                    const key = transfer.memo.toLowerCase();
+                    if (spent.has(key)) throw Error("expired");
+                    spent.add(key);
                     busy = true;
                     try {
                         const check = () => {
@@ -437,20 +418,12 @@ export async function connectEmbedded(
                                 expires,
                                 permitted
                             );
-                        return relay
-                            ? await sendEmbeddedRelay(
-                                  owner,
-                                  request.relay,
-                                  check,
-                                  sign,
-                                  beforeBroadcast
-                              )
-                            : await sendEmbedded(
-                                  transfer,
-                                  check,
-                                  sign,
-                                  beforeBroadcast
-                              );
+                        return await sendEmbedded(
+                            transfer,
+                            check,
+                            sign,
+                            beforeBroadcast
+                        );
                     } finally {
                         busy = false;
                     }
@@ -500,20 +473,93 @@ export async function connectEmbedded(
                     },
                     async once(memo, abort, beforeBroadcast, allow) {
                         if (typeof memo !== "string") throw Error("invalid");
-                        return send(
-                            { direct: memo },
-                            abort,
-                            beforeBroadcast,
-                            allow
-                        );
+                        return send(memo, abort, beforeBroadcast, allow);
                     },
-                    async relay(quote, abort, beforeBroadcast, allow) {
-                        return send(
-                            { relay: quote },
-                            abort,
-                            beforeBroadcast,
-                            allow
-                        );
+                    async swap(quote, abort, beforeSubmit, allow) {
+                        if (
+                            !isPrivyFunding(quote) ||
+                            !same(quote.owner, owner) ||
+                            !same(quote.recipient, owner) ||
+                            typeof beforeSubmit !== "function" ||
+                            typeof allow !== "function"
+                        )
+                            throw Error("invalid");
+                        if (busy || navigator.userActivation?.isActive !== true)
+                            throw Error("unavailable");
+                        const { units, output, reference } = quote;
+                        const key = "swap:" + reference.toLowerCase();
+                        if (spent.has(key)) throw Error("expired");
+                        const permitted = () => {
+                            if (allow() !== true || !isPrivyFunding(quote))
+                                throw Error("expired");
+                            live(abort);
+                            if (!signer()) throw Error("account");
+                        };
+                        busy = true;
+                        try {
+                            permitted();
+                            await recheck(abort);
+                            permitted();
+                            if (navigator.userActivation?.isActive !== true)
+                                throw Error("unavailable");
+                            const request = {
+                                ...swapTerms(owner, units),
+                                reference_id: reference,
+                                nonce: reference,
+                            };
+                            // The SDK signs and submits in one operation. From
+                            // here even a lost response may mean money moved.
+                            // Journal synchronously, then only reconcile by ID
+                            // or reference. Never submit the same quote twice.
+                            spent.add(key);
+                            const started = Date.now();
+                            const journal: unknown = beforeSubmit();
+                            if (
+                                journal &&
+                                typeof (journal as Promise<unknown>).then ===
+                                    "function"
+                            )
+                                throw Error("storage");
+                            permitted();
+                            const action = await current.current.swap(
+                                walletId,
+                                request
+                            );
+                            permitted();
+                            swapResult(action, walletId, {
+                                owner,
+                                units,
+                                output,
+                                reference,
+                                started,
+                            });
+                            return action.id;
+                        } finally {
+                            busy = false;
+                        }
+                    },
+                    async swapStatus(receipt, abort) {
+                        const row = { ...receipt };
+                        if (!same(row.owner, owner)) throw Error("account");
+                        const active = () => {
+                            live(abort);
+                            if (!signer()) throw Error("account");
+                        };
+                        active();
+                        if (busy) throw Error("unavailable");
+                        busy = true;
+                        try {
+                            await recheck(abort);
+                            return await readSwap(
+                                current.current.actions,
+                                walletId,
+                                owner,
+                                row,
+                                active
+                            );
+                        } finally {
+                            busy = false;
+                        }
                     },
                     async birdQuote(sighting, abort) {
                         live(abort);
@@ -566,7 +612,7 @@ export async function connectEmbedded(
                     async sendCashout(quote, abort) {
                         if (!quote || typeof quote !== "object")
                             throw Error("invalid");
-                        return send({ direct: quote }, abort);
+                        return send(quote, abort);
                     },
                     dispose,
                 });

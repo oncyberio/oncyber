@@ -1,7 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import type { CashoutQuote } from "./cashout";
 import type { Payment } from "./terms";
-import type { RelayQuote } from "./relayOrder";
+import type {
+    PrivyFunding,
+    SwapReceipt,
+    SwapStatus,
+} from "../../birdwatch/privySwap";
 import type { Sighting } from "../../birdwatch/birds";
 
 export type BirdQuote = Readonly<{
@@ -23,12 +27,13 @@ export interface EmbeddedTempo {
         allow?: () => boolean
     ): Promise<Payment>;
     sendCashout(quote: CashoutQuote, signal: AbortSignal): Promise<Payment>;
-    relay?(
-        quote: RelayQuote,
+    swap?(
+        quote: PrivyFunding,
         signal: AbortSignal,
-        beforeBroadcast: (payment: Payment) => void,
+        beforeSubmit: () => void,
         allow: () => boolean
-    ): Promise<Payment>;
+    ): Promise<string>;
+    swapStatus?(receipt: SwapReceipt, signal: AbortSignal): Promise<SwapStatus>;
     birdQuote?(sighting: Sighting, signal: AbortSignal): Promise<BirdQuote>;
     observe?(
         quote: BirdQuote,

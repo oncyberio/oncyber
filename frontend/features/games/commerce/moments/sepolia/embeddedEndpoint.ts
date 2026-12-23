@@ -2,7 +2,9 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { hasGameLogin } from "@utils/auth/gameLogin";
 import { auth } from "@utils/middlewares/authMiddleware";
-import { ORIGIN, RECIPIENT, OUSD, same } from "../../mainnet/terms";
+import { ORIGIN, RECIPIENT, OUSD, MAX_CAP, same } from "../../mainnet/terms";
+import origins from "../../mainnet/origins.json";
+import { readSwapQuote, type SwapQuote } from "./swapQuote";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
 import type { PreviewIssue } from "../../mainnet/previewIssues";
 import {
@@ -19,6 +21,13 @@ const request = z.union([
     z.strictObject({
         action: z.literal("balance"),
         account: z.string().min(1).max(128),
+    }),
+    z.strictObject({
+        action: z.literal("swapQuote"),
+        account: z.string().min(1).max(128),
+        units: z
+            .string()
+            .refine((s) => /^[1-9]\d{0,7}$/.test(s) && BigInt(s) <= MAX_CAP),
     }),
     z.strictObject({
         action: z.literal("session"),
@@ -54,13 +63,14 @@ async function identify(account: string) {
     return { person, googleEmail: provider?.email };
 }
 
-// The host can read the active user's balance or attest their signer. This
-// route cannot create wallets, handle game messages or send payments.
+// The host can read the active user's balance, request a price or attest
+// their signer. This route cannot create wallets or send payments.
 export default async function embedded(
     req: NextApiRequest,
     res: NextApiResponse<
         | EmbeddedApp
         | EmbeddedIdentity
+        | SwapQuote
         | { account: string; units: string }
         | { account: string; setupRequired: true; spendableUnits: "0" }
         | (EmbeddedApp & { jwt: string })
@@ -84,6 +94,13 @@ export default async function embedded(
 
     const parsed = request.safeParse(req.body);
     if (!parsed.success) return res.status(400).end();
+    if (
+        parsed.data.action === "swapQuote" &&
+        (ORIGIN !== origins.preview ||
+            (process.env.VERCEL_TARGET_ENV &&
+                process.env.VERCEL_TARGET_ENV !== "preview"))
+    )
+        return res.status(404).end();
     // Only disclose the setup stage to a signed-in Oncyber visitor.
     // Never forward provider exception messages, wallet data or tokens.
     let stage: PreviewIssue | undefined;
@@ -140,6 +157,15 @@ export default async function embedded(
                 return deny("preview-login");
         }
         if (parsed.data.action === "available") return res.json(app);
+        if (parsed.data.action === "swapQuote") {
+            const quote = await readSwapQuote(
+                credentials,
+                person,
+                parsed.data.units
+            );
+            if (typeof quote === "number") return res.status(quote).end();
+            return res.json(quote);
+        }
         const { PrivyClient } = await import("./provider");
         const privy = new PrivyClient(credentials);
         if (parsed.data.action === "balance") {

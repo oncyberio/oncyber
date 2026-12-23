@@ -1,16 +1,15 @@
 /** @jest-environment node */
 import { defaultAbiCoder } from "ethers/lib/utils";
 import type { BirdQuote } from "../commerce/mainnet/embedded";
-import type { RelayQuote } from "../commerce/mainnet/relayOrder";
+import type { PrivyFunding } from "./privySwap";
 import { MAX_CAP, MAX_DRINK_FEE } from "../commerce/mainnet/terms";
 import { birdBudget, dollars, readRate } from "./budget";
 
 const now = 1_800_000_000;
 const owner = "0x" + "11".repeat(20);
 const other = "0x" + "22".repeat(20);
-const orderId = "0x" + "ab".repeat(32);
-const requestId = "0x" + "cd".repeat(32);
-const freshId = "0x" + "ff".repeat(32);
+const reference = "4eee2f02-3ae8-4a13-b87e-e4241cd221a9";
+const freshId = "6eee2f02-3ae8-4a13-b87e-e4241cd221a8";
 const rate = 2000n * 10n ** 8n;
 const fee = 1_000_000_000_000_000n;
 const gas = fee / 10n;
@@ -32,14 +31,15 @@ const bird = (changes: Partial<BirdQuote> = {}): BirdQuote =>
         expires: now + 45,
         ...changes,
     });
-const topUp = (changes: Partial<RelayQuote> = {}): RelayQuote =>
+const topUp = (changes: Partial<PrivyFunding> = {}): PrivyFunding =>
     Object.freeze({
+        provider: "privy" as const,
         owner,
         recipient: owner,
         destination: 1 as const,
         output: fee,
-        orderId,
-        requestId,
+        estimated: changes.output ?? fee,
+        reference,
         expires: now + 60,
         units: 2_100_000n,
         fee: MAX_DRINK_FEE,
@@ -81,7 +81,7 @@ test("holds are exclusive across chains and only a verified top-up produces prep
     expect(budget.remaining()).toBe(200_000n);
     expect(budget.credit()).toBe(0n);
     expect(budget.reserveObservation(bird(), rate, now)).toBeUndefined();
-    expect(hold.settle(1_500n)).toBe(true);
+    expect(hold.settle(fee, 1_500n)).toBe(true);
     expect(budget.remaining()).toBe(203_500n);
     expect(budget.credit()).toBe(fee);
     expect(budget.cost(fee, rate)).toBe(0n);
@@ -90,7 +90,7 @@ test("holds are exclusive across chains and only a verified top-up produces prep
     expect(budget.reserveObservation(bird(), 2n * rate, now)).toBeUndefined();
     expect(budget.credit()).toBe(fee);
     const mint = budget.reserveObservation(bird(), rate, now);
-    expect(hold.settle(0n)).toBe(false);
+    expect(hold.settle(fee, 0n)).toBe(false);
     expect(budget.remaining()).toBe(3500n);
     expect(budget.credit()).toBe(0n);
     expect(mint.settle()).toBe(true);
@@ -101,7 +101,9 @@ test("holds are exclusive across chains and only a verified top-up produces prep
 test("credit can fund multiple observations even when no further OUSD is authorized", () => {
     const budget = visit(4_505_000n);
     const quote = topUp({ output: 2n * total, units: 4_500_000n });
-    expect(budget.reserveTopUp(quote, now).settle(MAX_DRINK_FEE)).toBe(true);
+    expect(
+        budget.reserveTopUp(quote, now).settle(quote.output, MAX_DRINK_FEE)
+    ).toBe(true);
     expect(budget.remaining()).toBe(0n);
     for (const block of [124, 125]) {
         const q = bird({ sighting: Object.freeze({ ...sighting, block }) });
@@ -120,24 +122,23 @@ test("a pending observation blocks new holds and a copied quote cannot replay af
     expect(first.settle()).toBe(true);
     expect(budget.reserveObservation(bird(), rate, now)).toBeUndefined();
     const second = budget.reserveTopUp(topUp(), now);
-    const next = topUp({ orderId: freshId, requestId: "0x" + "12".repeat(32) });
+    const next = topUp({ reference: freshId });
     expect(first.settle()).toBe(false);
     expect(budget.reserveTopUp(next, now)).toBeUndefined();
-    expect(second.settle(0n)).toBe(true);
+    expect(second.settle(fee, 0n)).toBe(true);
     for (const quote of [
         topUp(),
-        topUp({ orderId: freshId }),
-        topUp({ requestId: freshId }),
-        topUp({ orderId: requestId, requestId: freshId }),
-        topUp({ orderId: "0x" + "AB".repeat(32), requestId: freshId }),
+        topUp({ units: 2_000_000n }),
+        topUp({ reference: reference.toUpperCase() }),
     ])
         expect(budget.reserveTopUp(quote, now)).toBeUndefined();
-    expect(budget.reserveTopUp(next, now).settle(0n)).toBe(true);
+    expect(budget.reserveTopUp(next, now).settle(fee, 0n)).toBe(true);
+    expect(budget.reserveTopUp(topUp(), now)).toBeUndefined();
     expect(budget.credit()).toBe(2n * fee);
     expect(budget.remaining()).toBe(MAX_CAP - 2_200_000n - 2n * next.units);
 });
 
-test("rejects any cost over the cap, including one extra wei or fee unit", () => {
+test("rejects quoted costs over the cap, including one extra wei or fee unit", () => {
     const budget = visit(2_200_000n);
     expect(
         budget.reserveTopUp(topUp({ units: 2_195_001n }), now)
@@ -153,13 +154,74 @@ test("rejects any cost over the cap, including one extra wei or fee unit", () =>
     expect(budget.remaining()).toBe(0n);
 });
 
-test.each([-1n, MAX_DRINK_FEE + 1n, undefined])(
-    "bad verified fee %s locks the visit without creating credit",
-    (actual) => {
+test.each([
+    { reserve: 0n, actual: 0n, charged: 0n },
+    { reserve: 50_000n, actual: undefined, charged: 50_000n },
+    { reserve: 20_000n, actual: 0n, charged: 0n },
+    { reserve: 5_000n, actual: 12_345n, charged: 12_345n },
+])(
+    "reconciles reported gas and otherwise keeps the estimate %p",
+    ({ reserve, actual, charged }) => {
+        const budget = visit();
+        const q = topUp({ fee: reserve });
+        const hold = budget.reserveTopUp(q, now);
+        expect(budget.remaining()).toBe(MAX_CAP - q.units - reserve);
+        expect(hold.settle(q.output, actual)).toBe(true);
+        expect(hold.settle(q.output, 0n)).toBe(false);
+        expect(budget.remaining()).toBe(MAX_CAP - q.units - charged);
+        expect(budget.credit()).toBe(q.output);
+    }
+);
+
+test("an actual charge above remaining headroom leaves zero spendable dollars", () => {
+    const budget = visit(2_110_000n);
+    const hold = budget.reserveTopUp(topUp(), now);
+    expect(budget.remaining()).toBe(5_000n);
+    expect(hold.settle(total - 1n, 10_001n)).toBe(true);
+    expect(budget.remaining()).toBe(0n);
+    expect(budget.credit()).toBe(total - 1n);
+    expect(budget.cost(total, rate)).toBe(1n);
+    expect(budget.reserveObservation(bird(), rate, now)).toBeUndefined();
+    expect(
+        budget.reserveTopUp(topUp({ reference: freshId }), now)
+    ).toBeUndefined();
+});
+
+test.each([fee - 1n, fee + 1n, total + 1n])(
+    "credits only the actual ETH delivered (%s wei), including a short fill",
+    (delivered) => {
+        const budget = visit();
+        const q = topUp({ estimated: fee + 2000n });
+        expect(budget.reserveTopUp(q, now).settle(delivered)).toBe(true);
+        expect(budget.credit()).toBe(delivered);
+        const uncovered = delivered < total ? total - delivered : 0n;
+        expect(budget.cost(total, rate)).toBe(dollars(uncovered, rate));
+        expect(budget.reserveObservation(bird(), rate, now).settle()).toBe(
+            true
+        );
+        expect(budget.remaining()).toBe(
+            MAX_CAP - q.units - q.fee - dollars(uncovered, rate)
+        );
+        expect(budget.credit()).toBe(
+            delivered > total ? delivered - total : 0n
+        );
+    }
+);
+
+test.each([
+    { delivered: 0n },
+    { delivered: -1n },
+    { delivered: 10n ** 16n + 1n },
+    { delivered: undefined },
+    { delivered: fee, actual: -1n },
+    { delivered: fee, actual: "1" as unknown as bigint },
+])(
+    "invalid delivery or gas %p locks the visit without creating credit",
+    ({ delivered, actual }) => {
         const budget = visit();
         const held = budget.reserveTopUp(topUp(), now);
-        expect(held.settle(actual)).toBe(false);
-        expect(held.settle(0n)).toBe(false);
+        expect(held.settle(delivered, actual)).toBe(false);
+        expect(held.settle(fee, 0n)).toBe(false);
         expect(budget.credit()).toBe(0n);
         expect(budget.remaining()).toBe(MAX_CAP - 2_105_000n);
         expect(budget.reserveObservation(bird(), rate, now)).toBeUndefined();
@@ -173,14 +235,15 @@ test("refuses the wrong owner, route, fee, IDs, mutable quotes and missing ETH",
         topUp({ owner: other, recipient: other }),
         topUp({ recipient: other }),
         topUp({ destination: 10 as 1 }),
+        topUp({ provider: "other" as "privy" }),
         topUp({ units: 0n }),
         topUp({ units: -1n }),
-        topUp({ fee: 0n }),
-        topUp({ fee: MAX_DRINK_FEE + 1n }),
+        topUp({ fee: -1n }),
+        topUp({ fee: 50_001n }),
         topUp({ output: 0n }),
         topUp({ output: 10n ** 16n + 1n }),
-        topUp({ orderId: requestId }),
-        topUp({ requestId: "bad" }),
+        topUp({ reference: "not-a-uuid" }),
+        topUp({ reference: reference.replace("-4a13-", "-1a13-") }),
     ])
         expect(budget.reserveTopUp(q, now)).toBeUndefined();
     for (const q of [
@@ -202,9 +265,9 @@ test("visit and quote expiries each prevent use, including prepaid ETH", () => {
         expect(budget.reserveTopUp(topUp(), t)).toBeUndefined();
         expect(budget.reserveObservation(bird(), rate, t)).toBeUndefined();
     }
-    expect(budget.reserveTopUp(topUp({ output: total }), now).settle(0n)).toBe(
-        true
-    );
+    expect(
+        budget.reserveTopUp(topUp({ output: total }), now).settle(total, 0n)
+    ).toBe(true);
     expect(
         budget.reserveObservation(bird({ expires: now + 91 }), rate, now + 90)
     ).toBeUndefined();

@@ -214,8 +214,6 @@ const nextConfig = {
         NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
         NEXT_PUBLIC_GAME_CHECKOUT_HOST: tempoCheckoutHost(process.env) || "",
         NEXT_PUBLIC_GAME_TEMPO_ORIGIN: trustedTempoOrigin || "",
-        NEXT_PUBLIC_GAME_RELAY_V3:
-            commerceHost && tempoEmbedded && process.env.GAME_RELAY_API_KEY?.trim() ? "1" : "",
         NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: tempoEmbedded ? "1" : "",
         NEXT_PUBLIC_GAME_TEMPO_SCREEN:
             tempoMainnet && process.env.GAME_TEMPO_SCREEN_KEY ? "1" : "",

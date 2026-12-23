@@ -19,15 +19,18 @@ Practice mode works without a wallet or a live feed.
    up to $15. This visit's limit lasts 15 minutes and ends on leaving,
    reloading, changing account or removing it. It covers this game's
    Tempo OUSD and Ethereum ETH together. Luna Luna has its own allowance.
-2. Check the game wallet address, fee and maximum gas. Existing ETH counts
-   at the reviewed Chainlink ETH/USD rate, rounded up to a microdollar.
-   The limit reserves maximum gas even if the transaction costs less.
-3. If ETH is short, review a separate Relay transfer from Tempo to the
-   same address on Ethereum. The request includes the shortfall and an
-   extra 10% of the gas estimate for price changes. Check the maximum
-   OUSD debit, including the Tempo fee. Funding can finish even if the
-   bird moves. Any unused ETH stays in the wallet. Delivered ETH counts
-   only once within the same active limit.
+2. Check the wallet address and total. Existing ETH counts at the
+   reviewed Chainlink ETH/USD rate. The observation reserves the maximum
+   Ethereum cost, even if the final transaction costs less.
+3. If ETH is short, review a separate [Privy swap](https://docs.privy.io/wallets/actions/swap/overview)
+   from Tempo OUSD to native ETH at your own address. The OUSD sale
+   amount is fixed. The estimated total includes a network fee reserve.
+   Privy can update the rate at execution. Actual network fees may put
+   the final debit above the selected limit. The visit subtracts any
+   reported OUSD fee difference from the remaining budget. No sponsorship
+   is enabled by this flow. Funding can finish even if the bird moves.
+   Delivered ETH counts once within the same active limit and stays in
+   the wallet if unused.
 4. Review the current bird and price again. Only **Pay & observe** can
    submit the observation. A late change may still cause a revert and
    cost gas. The wallet calls [the Birds observation contract](https://etherscan.io/token/0xcf24e99e8706ff84f90e92e73ad644a1e17beb45)
@@ -43,11 +46,15 @@ single private reply port. The only replies are `closed` and `confirmed`.
 The host checks both contract implementations, current positions and fee.
 The game never receives an address, signature or permission to spend.
 
-Configure the server-only `GAME_RELAY_API_KEY` on the preview and rebuild
-to use [Relay quote v3](https://docs.relay.link/references/api/api_guides/migrating-to-quote-v3).
-Without it the preview uses public v2, which Relay schedules to retire on
-February 23, 2027. A failed v3 review does not switch to v2. The route is
-restricted to native ETH delivered to the same wallet on Ethereum.
+The host requests a quote only for the Oncyber account's existing verified
+Privy wallet. The server never submits swaps. The embedded user signer
+submits an exact-input request after review. Checkout saves the reference
+first, checks the wallet action and the Ethereum balance, and asks for a
+fresh review before the observation. Interrupted requests are looked up by
+reference without automatic retries. Keep the legacy Relay receipt reader
+for pending transfers from older releases. New Birdwatching swaps require
+no Relay credentials. The separate inbound USDC link in Luna Luna remains
+available.
 
 ## Visit the Luna Luna pilot
 

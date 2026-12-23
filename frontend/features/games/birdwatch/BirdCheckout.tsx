@@ -52,8 +52,12 @@ const issues = {
     pending: "An earlier payment still needs checking.",
     inactive: "Keep this window in focus and review again.",
     storage: "Enable local storage to save the payment receipt.",
-    "relay-busy": "Relay is busy. Try again in a moment.",
-    route: "Relay couldn’t quote this amount. Try again later.",
+    "swap-busy": "Please wait a minute before requesting another swap quote.",
+    "swap-unavailable":
+        "Privy couldn’t provide a swap quote. Try again or use ETH already in your game wallet.",
+    "swap-gas":
+        "Privy couldn’t verify the total in OUSD. No swap was requested.",
+    route: "Privy couldn’t quote this swap. Try again or fund this wallet with ETH on Ethereum.",
     busy: "Finish the other wallet action first.",
 };
 type Access = {
@@ -117,7 +121,8 @@ export function BirdCheckout({ frame, account, onBusyChange }: Props) {
                 session = birdSession(
                     verified,
                     () => api.balance(verified.address),
-                    live
+                    live,
+                    account
                 );
                 return session;
             },
@@ -200,8 +205,7 @@ export function ObservationPanel({
     const session = access.current();
     const limit = session?.limit();
     const pending = record?.record.status === "pending";
-    const topped =
-        record?.step === "funding" && record.record.status === "delivered";
+    const topped = record?.record.status === "delivered";
     const confirmed =
         record?.step === "observation" &&
         record.record.status === "confirmed" &&
@@ -310,6 +314,8 @@ export function ObservationPanel({
             ? "Observation recorded"
             : record.record.status === "refund"
             ? "Refund reported"
+            : record.step === "funding"
+            ? "Swap unsuccessful"
             : "Transaction reverted"
         : review
         ? expired
@@ -319,10 +325,11 @@ export function ObservationPanel({
             : "Record observation"
         : "Observe onchain";
     const tx =
-        record &&
-        (record.step === "funding"
+        record?.step === "legacy"
             ? record.record.receipt.transaction
-            : record.record.transaction);
+            : record?.step === "observation"
+            ? record.record.transaction
+            : undefined;
     const action = pending
         ? "Check receipt"
         : topped
@@ -398,25 +405,54 @@ export function ObservationPanel({
                                         ? "The ETH is in your game wallet. Check that the same bird is still here before paying Birds."
                                         : record.record.status === "refund"
                                         ? "Relay reported a refund. Check activity to confirm the credit."
+                                        : record.step === "funding"
+                                        ? "Privy didn’t confirm delivery. Check your wallet before trying again."
                                         : record.record.status === "failed"
                                         ? "Ethereum reverted the transaction. Gas may still have been spent."
                                         : "Verified the observation and ERC-1155 mint to your game wallet."}
                                 </p>
-                                <div className="links">
-                                    <a
-                                        href={
-                                            (record.step === "funding"
-                                                ? "https://explore.tempo.xyz/tx/"
-                                                : "https://etherscan.io/tx/") +
-                                            tx
-                                        }
-                                        target="_blank"
-                                        rel="noreferrer noopener"
-                                    >
-                                        View transaction{" "}
-                                        <Icon name="arrow" size={16} />
-                                    </a>
-                                </div>
+                                {record.step === "funding" && (
+                                    <div className="breakdown">
+                                        {record.record.delivered && (
+                                            <p>
+                                                Received{" "}
+                                                <bdi>
+                                                    {eth(
+                                                        record.record.delivered
+                                                    )}
+                                                </bdi>
+                                            </p>
+                                        )}
+                                        <details>
+                                            <summary>
+                                                Privy swap reference
+                                            </summary>
+                                            <code>
+                                                {
+                                                    record.record.receipt
+                                                        .reference
+                                                }
+                                            </code>
+                                        </details>
+                                    </div>
+                                )}
+                                {tx && (
+                                    <div className="links">
+                                        <a
+                                            href={
+                                                (record.step === "legacy"
+                                                    ? "https://explore.tempo.xyz/tx/"
+                                                    : "https://etherscan.io/tx/") +
+                                                tx
+                                            }
+                                            target="_blank"
+                                            rel="noreferrer noopener"
+                                        >
+                                            View transaction{" "}
+                                            <Icon name="arrow" size={16} />
+                                        </a>
+                                    </div>
+                                )}
                             </>
                         ) : review ? (
                             <>
@@ -434,38 +470,41 @@ export function ObservationPanel({
                                             {balanceText(review.balance)} OUSD
                                         </bdi>
                                     </p>
-                                    <p>
-                                        Birds fee <bdi>{eth(s.fee)}</bdi>
-                                    </p>
-                                    <p>
-                                        Max Ethereum gas{" "}
-                                        <bdi>{eth(review.bird.gas)}</bdi>
-                                    </p>
-                                    {fund && (
+                                    {fund ? (
                                         <>
                                             <p>
-                                                Receive via Relay{" "}
-                                                <bdi>{eth(fund.output)}</bdi>
+                                                Swap with Privy{" "}
+                                                <bdi>{amount(fund.units)}</bdi>
                                             </p>
                                             <p>
-                                                Max Tempo debit{" "}
+                                                Expected on Ethereum{" "}
+                                                <bdi>{eth(fund.estimated)}</bdi>
+                                            </p>
+                                            <p>
+                                                Estimated total{" "}
                                                 <bdi>
-                                                    {amount(
-                                                        fund.units + fund.fee
+                                                    {amount(review.debit)}
+                                                </bdi>
+                                            </p>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <p>
+                                                Observation total{" "}
+                                                <bdi>
+                                                    Up to{" "}
+                                                    {eth(
+                                                        s.fee + review.bird.gas
                                                     )}
                                                 </bdi>
                                             </p>
                                         </>
                                     )}
-                                    <p>
-                                        {fund
-                                            ? "Funding against limit"
-                                            : "Against your limit"}{" "}
-                                        <bdi>{budgetText(review.debit)}</bdi>
-                                    </p>
-                                    {fund && review.total > review.debit && (
+                                    {(!fund || review.total > review.debit) && (
                                         <p>
-                                            Including existing ETH{" "}
+                                            {fund
+                                                ? "Including existing ETH"
+                                                : "Against your limit"}{" "}
                                             <bdi>
                                                 {budgetText(review.total)}
                                             </bdi>
@@ -474,8 +513,8 @@ export function ObservationPanel({
                                 </div>
                                 <p>
                                     {fund
-                                        ? "This funds your own address with the shortfall plus 10% of max gas. You’ll review the observation separately. If the bird moves, the ETH stays in your wallet."
-                                        : "This records one sighting and mints an ERC-1155 to your game wallet. A moved bird can cause a revert and still cost gas."}
+                                        ? "Privy converts this amount of OUSD into ETH in your wallet. Fees and the ETH received can vary. You’ll review the observation separately. If the bird moves, the ETH stays yours."
+                                        : "This records one sighting and mints an ERC-1155 to your game wallet. A late change can still cost a network fee."}
                                 </p>
                                 {!fund && (
                                     <details>
@@ -518,8 +557,7 @@ export function ObservationPanel({
                                         <bdi>Sanctuary {s.sanctuary}</bdi>
                                     </p>
                                     <p>
-                                        Observation{" "}
-                                        <bdi>{eth(s.fee)} + gas</bdi>
+                                        Observation <bdi>{eth(s.fee)}</bdi>
                                     </p>
                                 </div>
                                 {!limit && (
@@ -543,14 +581,10 @@ export function ObservationPanel({
                                     />
                                 )}
                                 <p>
-                                    You’ll review each observation. If you need
-                                    ETH, Relay quotes a top-up from your Tempo
-                                    OUSD balance using your wallet address.
-                                </p>
-                                <p>
-                                    Existing ETH counts at the quoted USD rate,
-                                    including maximum gas. ETH funded here
-                                    counts once.
+                                    If you need ETH, review a swap from Tempo
+                                    OUSD with Privy first. Your limit counts
+                                    that ETH once. Network fees are estimated
+                                    and can change.
                                 </p>
                             </>
                         )}

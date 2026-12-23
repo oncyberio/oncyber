@@ -78,6 +78,7 @@ const publicReads = new Set([
     "eth_blockNumber",
     "eth_call",
     "eth_getCode",
+    "eth_getBalance",
     "eth_getStorageAt",
     "eth_getTransactionByHash",
     "eth_getTransactionReceipt",
@@ -376,4 +377,17 @@ export async function checkObservation(
     check(receipt.status === "0x1");
     verifyEvents(s, owner, receipt);
     return "confirmed";
+}
+
+export async function hasDeliveredEth(
+    owner: string,
+    wei: bigint,
+    signal: AbortSignal
+) {
+    if (!/^0x[0-9a-f]{40}$/i.test(owner) || wei <= 0n) return false;
+    const [chain, balance] = await batch(signal, [
+        ["eth_chainId", []],
+        ["eth_getBalance", [owner, "latest"]],
+    ]);
+    return chain === "0x1" && quantity(balance) >= wei;
 }

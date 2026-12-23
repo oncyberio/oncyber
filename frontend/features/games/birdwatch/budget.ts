@@ -1,16 +1,9 @@
 import { Interface } from "ethers/lib/utils";
 import type { BirdQuote } from "../commerce/mainnet/embedded";
-import type { RelayQuote } from "../commerce/mainnet/relayOrder";
-import { maxOutput } from "../commerce/mainnet/relayRoutes";
+
+import { maxOutput, type PrivyFunding } from "./privySwap";
 import { withScreenDeadline } from "../commerce/mainnet/screen";
-import {
-    address,
-    hash,
-    isValidCap,
-    LIFETIME,
-    MAX_DRINK_FEE,
-    same,
-} from "../commerce/mainnet/terms";
+import { address, isValidCap, LIFETIME, same } from "../commerce/mainnet/terms";
 import { batch, observeData } from "./birds";
 
 // Chainlink ETH/USD proxy on Ethereum. Use the same feed and 65-minute
@@ -89,7 +82,7 @@ export function birdBudget(owner: string, cap: bigint, expires: number) {
     let credit = 0n;
     let pending = false;
     const used = new Set<string>();
-    const active = (q: RelayQuote | BirdQuote, now: number) =>
+    const active = (q: PrivyFunding | BirdQuote, now: number) =>
         !pending &&
         Number.isSafeInteger(now) &&
         now >= started &&
@@ -107,7 +100,7 @@ export function birdBudget(owner: string, cap: bigint, expires: number) {
         remaining: () => remaining,
         credit: () => credit,
         cost,
-        reserveTopUp(q: RelayQuote, now: number) {
+        reserveTopUp(q: PrivyFunding, now: number) {
             if (
                 !active(q, now) ||
                 q.recipient !== q.owner ||
@@ -115,33 +108,39 @@ export function birdBudget(owner: string, cap: bigint, expires: number) {
                 !positive(q.output) ||
                 q.output > maxOutput ||
                 !positive(q.units) ||
-                q.fee !== MAX_DRINK_FEE ||
+                q.provider !== "privy" ||
+                typeof q.fee !== "bigint" ||
+                q.fee < 0n ||
+                q.fee > 50_000n ||
                 q.units + q.fee > remaining ||
-                !hash(q.orderId) ||
-                !hash(q.requestId)
+                typeof q.reference !== "string" ||
+                !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+                    q.reference
+                )
             )
                 return;
-            const order = q.orderId.toLowerCase();
-            const request = q.requestId.toLowerCase();
-            if (order === request || used.has(order) || used.has(request))
-                return;
-            used.add(order);
-            used.add(request);
+            const key = q.reference.toLowerCase();
+            if (used.has(key)) return;
+            used.add(key);
             remaining -= q.units + q.fee;
             pending = true;
             let settled = false;
             return {
-                settle(actualFee: bigint): boolean {
+                settle(delivered: bigint, actualFee?: bigint): boolean {
                     if (settled) return false;
                     settled = true;
                     if (
-                        typeof actualFee !== "bigint" ||
-                        actualFee < 0n ||
-                        actualFee > q.fee
+                        !positive(delivered) ||
+                        delivered > maxOutput ||
+                        (actualFee !== undefined &&
+                            (typeof actualFee !== "bigint" || actualFee < 0n))
                     )
                         return false;
-                    remaining += q.fee - actualFee;
-                    credit += q.output;
+                    // The sold amount is fixed. Reconcile actual network fees
+                    // when available, retaining the reserve otherwise.
+                    remaining += q.fee - (actualFee ?? q.fee);
+                    if (remaining < 0n) remaining = 0n;
+                    credit += delivered;
                     pending = false;
                     return true;
                 },

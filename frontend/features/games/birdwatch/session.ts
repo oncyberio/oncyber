@@ -1,4 +1,9 @@
-import { checkObservation, readBirds, type Sighting } from "./birds";
+import {
+    hasDeliveredEth,
+    checkObservation,
+    readBirds,
+    type Sighting,
+} from "./birds";
 import { birdBudget, dollars, readRate } from "./budget";
 import {
     lastObservation,
@@ -7,11 +12,20 @@ import {
     hasObservation,
     type ObservationRecord,
 } from "./observationJournal";
-import { getRelayQuote } from "../commerce/mainnet/relayQuote";
-import { isRelayQuote, type RelayQuote } from "../commerce/mainnet/relayOrder";
+import {
+    getPrivyFunding,
+    isPrivyFunding,
+    type PrivyFunding,
+} from "./privySwap";
+import {
+    recordSwap,
+    attachAction,
+    swapRecord,
+    finishSwap,
+    type SwapRecord,
+} from "./swapJournal";
 import {
     relayRecord,
-    recordDeposit,
     finishDeposit,
     type RelayRecord,
 } from "../commerce/mainnet/relayJournal";
@@ -24,10 +38,11 @@ import { screenTransfer } from "../commerce/mainnet/screen";
 const now = () => Math.floor(Date.now() / 1000);
 export type Receipt =
     | { step: "observation"; record: ObservationRecord }
-    | { step: "funding"; record: RelayRecord };
+    | { step: "legacy"; record: RelayRecord }
+    | { step: "funding"; record: SwapRecord };
 export type Review = Readonly<{
     bird: BirdQuote;
-    funding?: RelayQuote;
+    funding?: PrivyFunding;
     balance: bigint;
     rate: bigint;
     expires: number;
@@ -44,13 +59,17 @@ const gesture = () => focused() && navigator.userActivation?.isActive === true;
 export function birdSession(
     wallet: EmbeddedTempo,
     balance: () => Promise<bigint>,
-    active: () => boolean
+    active: () => boolean,
+    account: string
 ) {
     const owner = wallet.address;
     type Budget = ReturnType<typeof birdBudget>;
     let grant: { budget: Budget; cap: bigint; expires: number };
     let current: Review;
-    let pending: { hash: string; release: (fee?: bigint) => boolean };
+    let pending: {
+        hash: string;
+        release: (fee?: bigint, delivered?: bigint) => boolean;
+    };
     let busy = false;
     let generation = 0;
     function clear() {
@@ -75,7 +94,10 @@ export function birdSession(
             return { step: "observation", record: observation };
         const route = relayRecord(owner);
         if (route?.status === "pending")
-            return { step: "funding", record: route };
+            return { step: "legacy", record: route };
+        const swap = swapRecord(owner);
+        if (swap?.status === "pending")
+            return { step: "funding", record: swap };
         // Another tab may have reconciled the transaction. Never grant
         // funding credit from a receipt we didn't verify in this tab.
         if (pending && !busy) clear();
@@ -94,7 +116,6 @@ export function birdSession(
             !isValidCap(cap) ||
             (live && cap !== live.cap) ||
             !wallet.birdQuote ||
-            !wallet.relay ||
             !wallet.observe
         )
             throw Error("scope");
@@ -124,23 +145,31 @@ export function birdSession(
             grant ? grant.budget.cost(v, rate) : dollars(v, rate);
         const remaining = live?.remaining ?? cap;
         if (cost(wei) > remaining || cost(wei) > MAX_CAP) throw Error("limit");
-        let funding: RelayQuote;
+        let funding: PrivyFunding;
         if (need) {
-            if (available <= 0n) throw Error("funds");
-            funding = await getRelayQuote(
-                { owner, recipient: owner, destination: 1, output: need },
+            if (!wallet.swap || !wallet.swapStatus)
+                throw Error("swap-unavailable");
+            const spot = dollars(need, rate);
+            const maxDebit = remaining - cost(need < wei ? wei - need : 0n);
+            if (maxDebit <= 0n) throw Error("limit");
+            funding = await getPrivyFunding(
+                account,
+                owner,
+                need,
+                spot,
+                maxDebit,
                 signal
             );
             if (
-                !isRelayQuote(funding) ||
-                funding.output !== need ||
+                !isPrivyFunding(funding) ||
+                funding.output < need ||
                 !same(funding.owner, owner) ||
                 !same(funding.recipient, owner) ||
                 funding.destination !== 1
             )
                 throw Error("route");
             // Do not accept an outlier even if there is room in a large cap.
-            const spot = dollars(need, rate);
+
             if (
                 funding.units > spot + 500_000n ||
                 funding.units * 10n < spot * 9n
@@ -149,7 +178,7 @@ export function birdSession(
         }
         const debit = funding ? funding.units + funding.fee : cost(wei);
         const total = funding
-            ? debit + cost(need < wei ? wei - need : 0n)
+            ? debit + cost(funding.output < wei ? wei - funding.output : 0n)
             : debit;
         if (total > remaining) throw Error("limit");
         if (funding && available < debit) throw Error("funds");
@@ -206,7 +235,7 @@ export function birdSession(
                     !signal.aborted &&
                     current === review &&
                     expires > now() &&
-                    (!funding || isRelayQuote(funding));
+                    (!funding || isPrivyFunding(funding));
                 if (!legal() || !gesture()) throw Error("expired");
                 if (!grant) {
                     const until = now() + LIFETIME;
@@ -237,22 +266,28 @@ export function birdSession(
                             !legal()
                         )
                             throw Error("expired");
-                        await wallet.relay(
+                        const actionId = await wallet.swap(
                             funding,
                             signal,
-                            (p) => {
+                            () => {
                                 if (result || !legal()) throw Error("inactive");
                                 result = {
                                     step: "funding",
-                                    record: recordDeposit(funding, p),
+                                    record: recordSwap(funding),
                                 };
                                 pending = {
-                                    hash: p.transaction,
-                                    release: (fee) => top.settle(fee),
+                                    hash: funding.reference,
+                                    release: (fee, delivered) =>
+                                        top.settle(delivered, fee),
                                 };
                             },
                             legal
                         );
+                        if (result?.step === "funding")
+                            result.record = attachAction(
+                                result.record,
+                                actionId
+                            );
                     } else {
                         await wallet.observe(
                             bird,
@@ -289,7 +324,7 @@ export function birdSession(
         }
     }
 
-    // Persisted hashes are for lookup only. A late receipt can settle its
+    // Persisted references and hashes are for lookup only. A late receipt can settle its
     // own reservation in this tab, never recreate a grant after a reload.
     async function check(signal: AbortSignal): Promise<Receipt> {
         if (
@@ -302,8 +337,32 @@ export function birdSession(
         return withTransferLock(owner, async () => {
             const item = unresolved();
             if (!item) throw Error("unconfirmed");
-            let tx: string, success: boolean, gas: bigint;
+            let tx: string, success: boolean, gas: bigint, delivered: bigint;
             if (item.step === "funding") {
+                if (!wallet.swapStatus) throw Error("swap-unavailable");
+                const r = await wallet.swapStatus(item.record.receipt, signal);
+                if (
+                    signal.aborted ||
+                    !active() ||
+                    !same(owner, wallet.address) ||
+                    r.status === "pending"
+                )
+                    return item;
+                if (r.status === "delivered") {
+                    if (
+                        !(await hasDeliveredEth(owner, r.output, signal)) ||
+                        signal.aborted ||
+                        !active() ||
+                        !same(owner, wallet.address)
+                    )
+                        return item;
+                    delivered = r.output;
+                    gas = r.gas;
+                }
+                item.record = finishSwap(item.record, r);
+                tx = item.record.receipt.reference;
+                success = r.status === "delivered";
+            } else if (item.step === "legacy") {
                 const r = await checkRelayReceipt(item.record.receipt, signal);
                 if (
                     signal.aborted ||
@@ -339,7 +398,11 @@ export function birdSession(
                 success = state === "confirmed";
             }
             if (pending) {
-                if (pending.hash !== tx || !success || !pending.release(gas))
+                if (
+                    pending.hash !== tx ||
+                    !success ||
+                    !pending.release(gas, delivered)
+                )
                     clear();
                 pending = undefined;
             }

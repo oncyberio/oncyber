@@ -1,7 +1,6 @@
 import { CHAIN, OUSD, RECIPIENT, address, same } from "./terms";
 
 export const maxOutput = 10_000_000_000_000_000n; // 0.01 native ETH, in wei
-export const quoteLifetime = 60;
 export type RouteRequest = {
     owner: string;
     recipient: string;
