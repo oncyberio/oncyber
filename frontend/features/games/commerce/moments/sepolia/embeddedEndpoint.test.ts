@@ -159,6 +159,7 @@ beforeEach(() => {
         PRIVY_TEMPO_APP_ID: app.appId,
         PRIVY_GAME_JWT_PRIVATE_KEY: "unused",
         PRIVY_TEMPO_APP_SECRET: "server-only",
+        PRIVY_TEMPO_SWAP_SECRET: "",
         PRIVY_APP_ID: "visitor",
         PRIVY_APP_SECRET: "visitor-only",
     };
@@ -752,13 +753,57 @@ describe("read-only managed swap quote", () => {
             expect(res.json).not.toHaveBeenCalled();
         }
     });
+    test("only a validated quote can use the separate app secret", async () => {
+        process.env.PRIVY_TEMPO_SWAP_SECRET = " quote-only ";
+        mockByCustom.mockRejectedValueOnce({ status: 404 });
+        expect((await call({ body })).status).toHaveBeenCalledWith(403);
+        expect(PrivyClient).toHaveBeenCalledTimes(1);
+        expect(mockQuote).not.toHaveBeenCalled();
+        const res = await call({ body });
+        expect(PrivyClient).toHaveBeenCalledTimes(3);
+        for (const [i, key] of [
+            "server-only",
+            "server-only",
+            "quote-only",
+        ].entries())
+            expect(PrivyClient).toHaveBeenNthCalledWith(
+                i + 1,
+                expect.objectContaining({ appSecret: key, appId: app.appId })
+            );
+        expect(res.json).toHaveBeenCalledWith(
+            expect.objectContaining({ owner: wallet })
+        );
+        expect(JSON.stringify(res.json.mock.calls)).not.toContain("quote-only");
+    });
+    test("only the specific Privy permission error on the quote identifies insufficient scope", async () => {
+        const failure = {
+            status: 403,
+            error: {
+                code: "insufficient_app_secret_permissions",
+                message: "private",
+            },
+        };
+        mockByCustom.mockRejectedValueOnce(failure);
+        expect((await call({ body })).status).toHaveBeenCalledWith(503);
+        mockQuote.mockRejectedValueOnce(failure);
+        const res = await call({ body });
+        expect(res.status).toHaveBeenCalledWith(424);
+        expect(res.json).not.toHaveBeenCalled();
+        expect(res.end).toHaveBeenCalledWith();
+        mockQuote.mockRejectedValueOnce({ ...failure, status: 401 });
+        expect((await call({ body })).status).toHaveBeenCalledWith(502);
+    });
     test("provider unavailable or unauthorized never returns provider text or an estimated substitute", async () => {
         for (const failure of [mockByCustom, mockQuote]) {
             for (const status of [401, 403, 500, 429, undefined]) {
                 failure.mockRejectedValueOnce({ status, message: "private" });
                 const res = await call({ body });
                 expect(res.status).toHaveBeenCalledWith(
-                    status === 429 ? 429 : 503
+                    status === 429
+                        ? 429
+                        : failure === mockQuote && [401, 403].includes(status)
+                        ? 502
+                        : 503
                 );
                 expect(res.json).not.toHaveBeenCalled();
             }

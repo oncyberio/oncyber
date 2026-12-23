@@ -139,7 +139,7 @@ test.each([
     await expect(ask()).rejects.toThrow();
     expect(call).toHaveBeenCalledTimes(1);
 });
-test.each([403, 404, 422, 429, 503])(
+test.each([403, 404, 422, 424, 429, 502, 503])(
     "a provider error %i cannot switch to another provider",
     async (status) => {
         reply({}, status);
@@ -147,6 +147,14 @@ test.each([403, 404, 422, 429, 503])(
         expect(call).toHaveBeenCalledTimes(1);
     }
 );
+test.each([
+    [424, "swap-permission"],
+    [502, "swap-denied"],
+    [503, "swap-unavailable"],
+] as const)("distinguishes quote failure %i", async (status, reason) => {
+    reply({}, status);
+    await expect(ask()).rejects.toThrow(reason);
+});
 test("checks fee headroom before issuing a quote", async () => {
     reply();
     await expect(ask(1_020_750n)).rejects.toThrow("limit");

@@ -53,6 +53,10 @@ const issues = {
     inactive: "Keep this window in focus and review again.",
     storage: "Enable local storage to save the payment receipt.",
     "swap-busy": "Please wait a minute before requesting another swap quote.",
+    "swap-permission":
+        "This preview needs permission from Privy to request swap quotes. You can still use ETH in your game wallet.",
+    "swap-denied":
+        "Privy declined this preview’s quote request. You can still use ETH in your game wallet.",
     "swap-unavailable":
         "Privy couldn’t provide a swap quote. Try again or use ETH already in your game wallet.",
     "swap-gas":

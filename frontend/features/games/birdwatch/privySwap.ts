@@ -98,6 +98,8 @@ async function quote(
     });
     if (response.status === 429) throw Error("swap-busy");
     if (response.status === 403) throw Error("account");
+    if (response.status === 424) throw Error("swap-permission");
+    if (response.status === 502) throw Error("swap-denied");
     if (response.status === 503) throw Error("swap-unavailable");
     if (!response.ok) throw Error("route");
     const r = await response.json();

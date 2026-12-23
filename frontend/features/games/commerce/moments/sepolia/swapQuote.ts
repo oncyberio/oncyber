@@ -101,19 +101,22 @@ export async function readSwapQuote(
     credentials: { appId: string; appSecret: string },
     person: Principal,
     units: string
-): Promise<SwapQuote | 403 | 422 | 429 | 503> {
+): Promise<SwapQuote | 403 | 422 | 424 | 429 | 502 | 503> {
     const sub = gameSubject(credentials.appId, person.id);
     if (!reserve(sub)) return 429;
     try {
         return await withScreenDeadline(9000, async (signal) => {
             const { PrivyClient } = await import("./provider");
-            const privy = new PrivyClient({
-                ...credentials,
-                logLevel: "off",
-                maxRetries: 0,
-                timeout: 5000,
-                fetchOptions: { redirect: "error", cache: "no-store" },
-            });
+            const client = (appSecret: string) =>
+                new PrivyClient({
+                    appId: credentials.appId,
+                    appSecret,
+                    logLevel: "off",
+                    maxRetries: 0,
+                    timeout: 5000,
+                    fetchOptions: { redirect: "error", cache: "no-store" },
+                });
+            const privy = client(credentials.appSecret);
             const user = await privy
                 .users()
                 .getByCustomAuthID({ custom_user_id: sub })
@@ -151,12 +154,25 @@ export async function readSwapQuote(
             const terms = swapTerms(wallet.wallet, BigInt(units));
             if (signal.aborted) return 503;
             try {
-                const raw = await privy
+                // The preview can use a separate app secret for the quote
+                // POST. Never use it to check identity or submit a swap.
+                const key = process.env.PRIVY_TEMPO_SWAP_SECRET?.trim();
+                const quotes = key ? client(key) : privy;
+                const raw = await quotes
                     .wallets()
                     .swaps()
                     .quote(wallet.walletId, terms);
                 return project(raw, terms, wallet.wallet, wallet.walletId);
             } catch (error) {
+                // Distinguish a known app permission problem from an
+                // unrelated denial (e.g. IP allowlist) without logging or
+                // forwarding the provider's error body.
+                if (
+                    error?.status === 403 &&
+                    error.error?.code === "insufficient_app_secret_permissions"
+                )
+                    return 424;
+                if (error?.status === 401 || error?.status === 403) return 502;
                 if ([400, 404, 422].includes(error?.status)) return 422;
                 throw error;
             }

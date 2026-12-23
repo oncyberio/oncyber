@@ -56,6 +56,17 @@ for pending transfers from older releases. New Birdwatching swaps require
 no Relay credentials. The separate inbound USDC link in Luna Luna remains
 available.
 
+Keep `PRIVY_TEMPO_APP_SECRET` read-only for login and wallet checks.
+Privy's [read-only access list](https://docs.privy.io/basics/get-started/dashboard/app-secrets)
+does not include the [swap quote POST](https://docs.privy.io/api-reference/wallets/swap/quote).
+An HTTP 424 on this action means Privy explicitly reported insufficient
+app secret permissions. If approved, use a separate sensitive
+`PRIVY_TEMPO_SWAP_SECRET` from the same app on the trusted
+`dev-commerce` preview only. Privy grants this secret full app access.
+The server uses it only for quotes, after wallet verification. Without
+it the quote uses the usual app credentials and fails closed if denied.
+Never put the secret in a public variable, a game, or shared previews.
+
 ## Visit the Luna Luna pilot
 
 1. Walk up to a lemonade stand. Press **E · Open a bottle · 2¢** or tap
