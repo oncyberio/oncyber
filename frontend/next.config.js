@@ -22,6 +22,7 @@ const commerceHost =
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
 // Both the browser and the server enforce this exact deployment origin.
 const {
+    tempoCheckoutHost,
     tempoOrigin,
     tempoEmbeddedEnabled,
 } = require("./features/games/commerce/mainnet/serverConfig");
@@ -211,6 +212,7 @@ const nextConfig = {
                 : "",
         NEXT_PUBLIC_MOMENT_TRIAL: sepoliaPilot ? "sepolia" : "",
         NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
+        NEXT_PUBLIC_GAME_CHECKOUT_HOST: tempoCheckoutHost(process.env) || "",
         NEXT_PUBLIC_GAME_TEMPO_ORIGIN: trustedTempoOrigin || "",
         NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: tempoEmbedded ? "1" : "",
         NEXT_PUBLIC_GAME_TEMPO_SCREEN:

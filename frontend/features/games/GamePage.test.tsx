@@ -22,6 +22,7 @@ import { nodeEnv } from "@env";
 import { UserContext } from "@components/context/UserContext";
 import GameLiveService from "@api/gameLive/_api";
 import GamePage from "./GamePage";
+import * as checkoutChannel from "./commerce/mainnet/checkoutChannel";
 import postcard from "./commerce/moments/preview.json";
 import { GAMES } from "./catalog";
 import { PARK } from "./townsfolk/parkCast";
@@ -259,13 +260,16 @@ const last = (type: string) =>
 async function mount(
     id = "ace",
     frame?: React.ComponentProps<typeof GamePage>["frame"],
-    entry?: React.ComponentProps<typeof GamePage>["game"]
+    entry?: React.ComponentProps<typeof GamePage>["game"],
+    liveMode?: React.ComponentProps<typeof GamePage>["liveMode"]
 ) {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
     const game = entry ?? (id === PARK ? { ...GAMES.garden, id: PARK } : GAMES[id]);
-    await act(async () => root.render(<GamePage game={game} frame={frame} />));
+    await act(async () =>
+        root.render(<GamePage game={game} frame={frame} liveMode={liveMode} />)
+    );
     sent = [];
     jest.spyOn(frameWindow(), "postMessage").mockImplementation(
         ((message: any) => void sent.push(message)) as any
@@ -1412,6 +1416,68 @@ test.each(["published", "auto"] as const)(
         } finally {
             pull.mockReset();
             [nodeEnv.GAME_COMMERCE, nodeEnv.TEMPO_MAINNET] = old;
+        }
+    }
+);
+
+test.each([
+    "approved",
+    "ordinary visit",
+    "no checkout host",
+    "other origin",
+    "unregistered",
+    "missing commerce",
+    "draft",
+    "retained release",
+    "unapproved path",
+])(
+    "a branch advertises the 2¢ offer only on the promoted wallet test (%s)",
+    async (scenario) => {
+        const old = {
+            GAME_COMMERCE: nodeEnv.GAME_COMMERCE,
+            TEMPO_MAINNET: nodeEnv.TEMPO_MAINNET,
+            GAME_CHECKOUT_HOST: nodeEnv.GAME_CHECKOUT_HOST,
+        };
+        nodeEnv.GAME_COMMERCE = nodeEnv.TEMPO_MAINNET = false;
+        nodeEnv.GAME_CHECKOUT_HOST =
+            scenario === "no checkout host"
+                ? ""
+                : "https://oncyber-git-dev-commerce-oncyber.vercel.app";
+        jest.spyOn(checkoutChannel, "previewOrigin").mockReturnValue(
+            scenario !== "other origin"
+        );
+        const release = "7777777777777777";
+        try {
+            await mount(
+                PARK,
+                {
+                    source: scenario === "draft" ? "draft" : "hosted",
+                    src:
+                        scenario === "unapproved path"
+                            ? "/unapproved/index.html"
+                            : `/api/games/releases/${PARK}/${release}/index.html`,
+                    release,
+                    preview: scenario === "retained release" ? 5 : undefined,
+                    hostFeatures:
+                        scenario === "missing commerce" ? [] : ["commerce"],
+                },
+                {
+                    ...GAMES.garden,
+                    id: PARK,
+                    registered: scenario !== "unregistered",
+                },
+                scenario === "ordinary visit" ? "auto" : "published"
+            );
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait();
+            expect(last("oncyber:game:commerce-ready")?.prices).toEqual(
+                scenario === "approved" ? { lemonade: 2 } : undefined
+            );
+            expect(types()).not.toContain("oncyber:game:moments-ready");
+        } finally {
+            Object.assign(nodeEnv, old);
         }
     }
 );

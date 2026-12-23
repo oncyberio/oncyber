@@ -27,7 +27,9 @@ export default function GameRoute({
     // A wallet test always runs the published park, even for its publisher.
     // A client-side change of editing mode needs a clean frame too.
     const liveMode =
-        game.id === PARK && nodeEnv.TEMPO_MAINNET && privyTest === "1"
+        game.id === PARK &&
+        (nodeEnv.TEMPO_MAINNET || nodeEnv.GAME_CHECKOUT_HOST) &&
+        privyTest === "1"
             ? "published"
             : query.live !== undefined
             ? "live"

@@ -16,7 +16,7 @@ function credentials(env) {
 
 // One project setting selects the signing site. Never infer it from a
 // request, deployment alias, PR or arbitrary branch URL.
-function tempoOrigin(env) {
+function selectedOrigin(env) {
     if (
         env.VERCEL !== "1" ||
         env.VERCEL_GIT_REPO_OWNER !== "oncyberio" ||
@@ -26,6 +26,32 @@ function tempoOrigin(env) {
     )
         return;
     const selected = env.PRIVY_GAME_SIGNING_ORIGIN;
+    if (selected === origins.preview || selected === origins.production)
+        return selected;
+}
+
+// Other first-party previews may open the trusted site. This public URL
+// never enables the local payment SDK, wallet APIs or signing credentials.
+function tempoCheckoutHost(env) {
+    const selected = selectedOrigin(env);
+    const branch = env.VERCEL_GIT_COMMIT_REF;
+    if (
+        !selected ||
+        env.VERCEL_ENV !== "preview" ||
+        (env.VERCEL_TARGET_ENV && env.VERCEL_TARGET_ENV !== "preview") ||
+        !branch?.trim() ||
+        branch === (selected === origins.preview ? "dev-commerce" : "main") ||
+        env.GAMES_PREVIEW === "0" ||
+        env.LUNA_SHARED_BUILD === "0" ||
+        env.PRIVY_TEMPO_APP_ID !== tempoAppId ||
+        !embeddedMode(env)
+    )
+        return;
+    return selected;
+}
+
+function tempoOrigin(env) {
+    const selected = selectedOrigin(env);
     if (
         selected === origins.preview &&
         env.VERCEL_ENV === "preview" &&
@@ -60,6 +86,7 @@ function tempoPrivyApp(env) {
 
 module.exports = {
     tempoAppId,
+    tempoCheckoutHost,
     tempoOrigin,
     tempoMainnetEnabled,
     tempoEmbeddedEnabled,

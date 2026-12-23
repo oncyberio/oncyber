@@ -6,6 +6,8 @@ const variables = [
     "ANALYSE",
     "ANALYZE",
     "VERCEL_ENV",
+    "VERCEL_TARGET_ENV",
+    "GAMES_PREVIEW",
     "VERCEL_GIT_COMMIT_REF",
     "MOMENTS_NETWORK",
     "PRIVY_GAME_WALLET",
@@ -413,6 +415,85 @@ test("only the selected owned commerce preview can enable Tempo", () => {
         { GAME_TEMPO_MAINNET: "off" },
     ])
         expect(network(flags)).toBe("");
+});
+
+test("other owned previews can open the selected checkout without a local signer or SDK", () => {
+    const preview = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
+    const production = "https://www.oncyber.com";
+    const branch = {
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "feature/shop",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+        PRIVY_GAME_SIGNING_ORIGIN: preview,
+        PRIVY_TEMPO_APP_ID: "cmxp5lanf003w0hjjo7n5fi7u",
+    };
+    const host = (overrides) =>
+        loadConfig({ ...branch, ...overrides }).env
+            .NEXT_PUBLIC_GAME_CHECKOUT_HOST;
+    for (const [ref, origin] of [
+        ["feature/shop", preview],
+        ["dev", preview],
+        ["dev", production],
+        ["dev-commerce", production],
+    ]) {
+        const config = loadConfig({
+            ...branch,
+            VERCEL_GIT_COMMIT_REF: ref,
+            PRIVY_GAME_SIGNING_ORIGIN: origin,
+        });
+        expect(config.env).toMatchObject({
+            NEXT_PUBLIC_GAME_CHECKOUT_HOST: origin,
+            NEXT_PUBLIC_GAME_COMMERCE: "",
+            NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: "",
+            NEXT_PUBLIC_GAME_TEMPO_ORIGIN: "",
+            NEXT_PUBLIC_GAME_TEMPO_SCREEN: "",
+        });
+        const replacement = jest.fn();
+        compile(config, {
+            isServer: true,
+            webpack: { NormalModuleReplacementPlugin: replacement },
+        });
+        for (const id of [
+            "mainnet/sdk",
+            "moments/sepolia/EmbeddedTempo",
+            "moments/sepolia/embeddedEndpoint",
+        ])
+            expect(
+                replacement.mock.calls.some(([re]) =>
+                    re.test("@features/games/commerce/" + id)
+                )
+            ).toBe(true);
+    }
+    expect(host({ PRIVY_GAME_WALLET: "tempo-mainnet" })).toBe(preview);
+    for (const overrides of [
+        { VERCEL: "" },
+        { VERCEL_ENV: "production" },
+        { VERCEL_ENV: "development" },
+        { VERCEL_TARGET_ENV: "staging" },
+        { VERCEL_GIT_REPO_OWNER: "fork" },
+        { VERCEL_GIT_REPO_SLUG: "other" },
+        { VERCEL_GIT_PULL_REQUEST_ID: "123" },
+        { VERCEL_GIT_COMMIT_REF: "" },
+        { VERCEL_GIT_COMMIT_REF: "  " },
+        { VERCEL_GIT_COMMIT_REF: "dev-commerce" },
+        {
+            VERCEL_GIT_COMMIT_REF: "main",
+            PRIVY_GAME_SIGNING_ORIGIN: production,
+        },
+        { PRIVY_GAME_SIGNING_ORIGIN: "" },
+        { PRIVY_GAME_SIGNING_ORIGIN: preview + "/" },
+        { PRIVY_GAME_SIGNING_ORIGIN: production + ".example.org" },
+        { PRIVY_TEMPO_APP_ID: "" },
+        { PRIVY_TEMPO_APP_ID: "other-app" },
+        { PRIVY_GAME_WALLET: "moderato" },
+        { PRIVY_GAME_WALLET: "off" },
+        { GAME_TEMPO_MAINNET: "off" },
+        { GAMES_PREVIEW: "0" },
+        { LUNA_SHARED_BUILD: "0" },
+    ])
+        expect(host(overrides)).toBe("");
 });
 
 test("signed-in players keep the embedded checkout even during preview configuration", () => {

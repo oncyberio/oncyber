@@ -77,6 +77,40 @@ async function render(props: object) {
     return container;
 }
 
+test.each([
+    ["1", true, "published"],
+    ["0", true, "auto"],
+    [undefined, true, "auto"],
+    ["1", false, "auto"],
+] as const)(
+    "branch preview uses the published park only with privyTest=%s and a checkout host (%s)",
+    async (privyTest, enabled, mode) => {
+        const before = [
+            nodeEnv.TEMPO_MAINNET,
+            nodeEnv.GAME_CHECKOUT_HOST,
+        ] as const;
+        nodeEnv.TEMPO_MAINNET = false;
+        nodeEnv.GAME_CHECKOUT_HOST = enabled
+            ? "https://oncyber-git-dev-commerce-oncyber.vercel.app"
+            : "";
+        mockQuery = { privyTest };
+        try {
+            const page = await render({
+                game: { ...game, id: "luna-luna-1987" },
+                frame,
+                killSwitch: { paused: false, releases: [] },
+                canonical: "/games/luna-luna-1987",
+            });
+            expect(
+                page.querySelector("[data-game]").getAttribute("data-mode")
+            ).toBe(mode);
+        } finally {
+            [nodeEnv.TEMPO_MAINNET, nodeEnv.GAME_CHECKOUT_HOST] = before;
+            mockQuery = {};
+        }
+    }
+);
+
 test("the page names its canonical address, whichever address served it", async () => {
     const page = await render({
         game,

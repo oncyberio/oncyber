@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { mainnetVisit, type State } from "./visit";
+import * as consent from "./consent";
 import {
     CAP,
     CHAIN,
@@ -140,6 +141,110 @@ test("a missing receipt blocks a second payment and retries only the read", asyn
     visit.dismissUnconfirmed();
     expect(finish).toHaveBeenCalledWith({ ok: false, reason: "failed" });
 });
+
+function hostedOrder() {
+    return {
+        action: "buy" as const,
+        request: "popup",
+        product: "lemonade",
+        finish: jest.fn(),
+        keepOpen: jest.fn(),
+    };
+}
+
+test("a hosted order uses a single confirmed embedded payment, with no access to saved grants", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(async () => payment),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const connectEmbedded = jest.fn(async () => signer);
+    const hostedOffer = hostedOrder();
+    const storage = jest.spyOn(consent, "consentStore");
+    try {
+        const { api, visit, view, load } = checkout({
+            gameVisit: true,
+            hostedOffer,
+            account: "player",
+            connectEmbedded,
+        });
+        Object.assign(api, {
+            sweep: { forget: jest.fn() },
+            restoreGrant: jest.fn(),
+        });
+        visit.manage();
+        await visit.resume();
+        expect(load).not.toHaveBeenCalled();
+        const other = hostedOrder();
+        visit.suggest(other);
+        expect(other.finish).toHaveBeenCalledWith({
+            ok: false,
+            reason: "unavailable",
+        });
+        visit.suggest(hostedOffer);
+        await flush();
+        expect(view()).toMatchObject({
+            open: true,
+            buying: true,
+            embeddedAvailable: true,
+            rememberAvailable: false,
+            automaticAvailable: false,
+        });
+        expect(connectEmbedded).not.toHaveBeenCalled();
+        expect(storage).not.toHaveBeenCalled();
+        await visit.confirm(false);
+        await visit.chooseEmbedded();
+        visit.personal.keep();
+        await visit.confirm(true);
+        expect(signer.once).not.toHaveBeenCalled();
+        expect(view().personal?.stage).toBeUndefined();
+        api.verify.mockResolvedValueOnce(false);
+        const paying = visit.confirm(false);
+        await flush();
+        expect(signer.once).toHaveBeenCalledTimes(1);
+        expect(hostedOffer.finish).not.toHaveBeenCalled();
+        expect(hostedOffer.keepOpen).toHaveBeenCalled();
+        jest.advanceTimersByTime(2500);
+        await paying;
+        expect(api.verify).toHaveBeenCalledTimes(2);
+        expect(hostedOffer.finish).toHaveBeenCalledWith({ ok: true });
+        visit.suggest(hostedOffer);
+        await visit.confirm(false);
+        expect(hostedOffer.finish).toHaveBeenCalledTimes(1);
+        expect(signer.once).toHaveBeenCalledTimes(1);
+        expect(signer.sendCashout).not.toHaveBeenCalled();
+        for (const fn of [
+            api.authorize,
+            api.spend,
+            api.once,
+            api.connect,
+            api.fund,
+        ])
+            expect(fn).not.toHaveBeenCalled();
+    } finally {
+        storage.mockRestore();
+    }
+});
+
+test.each([
+    { account: undefined, connectEmbedded: jest.fn() },
+    { account: "guest-1", connectEmbedded: jest.fn() },
+    { account: "player", connectEmbedded: undefined },
+])(
+    "a hosted order without signed-in embedded access fails closed",
+    async (options) => {
+        const hostedOffer = hostedOrder();
+        const { visit, load } = checkout({ ...options, hostedOffer });
+        visit.suggest(hostedOffer);
+        await visit.confirm(false);
+        expect(hostedOffer.finish).toHaveBeenCalledWith({
+            ok: false,
+            reason: "unavailable",
+        });
+        expect(load).not.toHaveBeenCalled();
+    }
+);
 
 test("a funding popup can stall or be stopped without submitting the order", async () => {
     const { ask, api, visit, view } = checkout();

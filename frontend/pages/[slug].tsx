@@ -181,7 +181,7 @@ export const getServerSideProps = BasicServerSideProps(
         // and costs nothing for any other name. Nothing while games are
         // hidden (features/games/gameRouteServer.ts).
         const draft = "draft" in query;
-        const parkHeaders = "park" in query || "version" in query || "dev" in query
+        const parkHeaders = "park" in query || "version" in query || "dev" in query || query.privyTest === "1"
             ? undefined : req?.headers;
         if (catalogGameBySlug(String(params.slug).toLowerCase())) {
             const game = await gameAtSlug(params.slug, draft, resolvedUrl, parkHeaders);

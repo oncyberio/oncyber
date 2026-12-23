@@ -189,9 +189,29 @@ Leave the visitor app’s `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
    account to verify its address. Stop here for a test without spending.
    **Pay 2¢** spends real OUSD and network fees may apply.
 
-`?privyTest=1` only forces the published park, even with `&live`. It has
-no effect on authentication or eligibility. Loading a [live draft](live.md)
-on the regular preview disables checkout.
+### Test checkout from a branch
+
+On a Vercel Preview branch containing this code, visit
+`/games/luna-luna-1987?privyTest=1`. This loads the promoted park even
+on `dev` or with `&live`. A [live draft](live.md), archived version,
+local development frame or branch build of the game cannot take payments.
+
+-   On the selected signing site, checkout stays in the sidebar.
+-   On other Oncyber branch previews, press **E** at the stand to open
+    the same review in a window on the selected site. If the browser
+    blocks the window, choose **Continue**. Sign in to Oncyber there
+    if needed. Check the paying account and the 2¢ charge. This uses
+    real funds. Closing the window never retries a purchase.
+-   The checkout gets its own account from the trusted site's cookies.
+    The branch can't supply payment terms or use a saved allowance.
+    It receives only success or failure. A successful result follows a
+    verified receipt and lets the game dispense the drink. This browser
+    message cannot serve as a server-side entitlement.
+
+No per-branch secrets or extra Privy allowed origins are needed. The
+shared settings take effect on new builds. Pull request builds, forks,
+custom domains and local development are excluded from the handoff.
+The query flag grants no access to a wallet.
 
 **How verification works.** A successful Oncyber sign-in on the selected
 site sets a host-only, HttpOnly proof bound to the account and session.
@@ -239,6 +259,10 @@ use a short maintenance window.
    and redeploy `main` to Production. Verify the preview cannot sign,
    then sign in on the production site and compare the existing game
    wallet address before funding. A changed issuer must preserve the address.
+5. Rebuild the previews you use for testing so they open the production
+   checkout. Clear the temporary `GAME_TEMPO_MAINNET=off` override on
+   `dev-commerce` only after retiring its keys. It can then test as
+   an ordinary branch.
 
 ### Mainnet boundaries
 
@@ -246,7 +270,7 @@ use a short maintenance window.
     deployment and the promoted Luna Luna release. Vercel must build
     `oncyberio/oncyber` at Preview → `dev-commerce` or Production → `main`.
     Set `GAME_TEMPO_MAINNET=off` and redeploy to disable new checkouts.
-    Other branches, pull request builds, drafts and deployment URLs stay off.
+    Other branches cannot sign. They can [open a hosted review](#test-checkout-from-a-branch).
 -   The host pins chain 4217, OUSD
     (`0x20c0000000000000000000006a37DA5C996874BE`, six decimals), a
     20,000-unit price and merchant `0xCa24d739DE03Ac3035FD16a028A6E5b601B63040`

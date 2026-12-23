@@ -76,6 +76,142 @@ const checkbox = () =>
     host.querySelector<HTMLInputElement>('input[type="checkbox"]');
 const pay = "Pay 2¢";
 
+describe("one-shot hosted checkout", () => {
+    const env = process.env;
+    const offer = () => ({
+        action: "buy" as const,
+        request: "popup",
+        product: "lemonade",
+        finish: jest.fn(),
+    });
+    beforeEach(() => {
+        process.env = { ...env, NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: "1" };
+        jest.useFakeTimers();
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+        process.env = env;
+    });
+    test.each([
+        ["0x" + "12".repeat(20), "username", "0x1212…1212"],
+        ["GoogleUser42", "@player", "@player"],
+        ["GoogleUser42", "googleuser42", "Google account"],
+        ["GoogleUser42", undefined, "Google account"],
+    ])(
+        "shows only the trusted site's payer for %s",
+        (account, hostedUsername, label) => {
+            const original = visits.mainnetVisit;
+            const factory = jest
+                .spyOn(visits, "mainnetVisit")
+                .mockImplementation((_load, _active, notify, options) =>
+                    original(
+                        () => new Promise<never>(() => {}),
+                        () => true,
+                        notify,
+                        options
+                    )
+                );
+            try {
+                act(() =>
+                    root.render(
+                        <MainnetCheckout
+                            account={account}
+                            hostedUsername={hostedUsername}
+                            hostedOffer={offer()}
+                        />
+                    )
+                );
+                act(() => jest.advanceTimersByTime(1));
+                expect(host.textContent).toContain("Paying as " + label);
+                expect(host.textContent.toLowerCase()).not.toContain(
+                    account.toLowerCase()
+                );
+                expect(checkbox()).toBeNull();
+            } finally {
+                factory.mockRestore();
+            }
+        }
+    );
+    test("Strict Mode and focus changes submit one offer to review without opening Manage", () => {
+        const hostedOffer = offer();
+        const suggest = jest.fn(),
+            manage = jest.fn(),
+            resume = jest.fn();
+        const original = visits.mainnetVisit;
+        const factory = jest
+            .spyOn(visits, "mainnetVisit")
+            .mockImplementation((...args) => ({
+                ...original(...args),
+                suggest,
+                manage,
+                resume,
+            }));
+        try {
+            act(() =>
+                root.render(
+                    <React.StrictMode>
+                        <MainnetCheckout
+                            account="player"
+                            hostedOffer={hostedOffer}
+                        />
+                    </React.StrictMode>
+                )
+            );
+            expect(suggest).not.toHaveBeenCalled();
+            act(() => {
+                window.dispatchEvent(new Event("focus"));
+                jest.advanceTimersByTime(1);
+                window.dispatchEvent(new Event("focus"));
+            });
+            expect(suggest).toHaveBeenCalledTimes(1);
+            expect(suggest).toHaveBeenCalledWith(hostedOffer);
+            expect(factory.mock.calls[0][3]).toMatchObject({
+                account: "player",
+                hostedOffer,
+                gameVisit: false,
+                connectEmbedded: expect.any(Function),
+            });
+            expect(manage).not.toHaveBeenCalled();
+            expect(resume).not.toHaveBeenCalled();
+            expect(hostedOffer.finish).not.toHaveBeenCalled();
+        } finally {
+            factory.mockRestore();
+        }
+    });
+    test.each([
+        { account: undefined, mode: "1", frame: undefined },
+        { account: "player", mode: "", frame: undefined },
+        { account: "player", mode: "1", frame: { current: null } },
+    ])(
+        "refuses untrusted checkout combinations",
+        ({ account, mode, frame }) => {
+            const hostedOffer = offer();
+            const onClose = jest.fn();
+            process.env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED = mode;
+            act(() =>
+                root.render(
+                    <React.StrictMode>
+                        <MainnetCheckout
+                            account={account}
+                            frame={frame}
+                            hostedOffer={hostedOffer}
+                            onClose={onClose}
+                        />
+                    </React.StrictMode>
+                )
+            );
+            act(() => jest.advanceTimersByTime(1));
+            expect(hostedOffer.finish).toHaveBeenCalledTimes(1);
+            expect(hostedOffer.finish).toHaveBeenCalledWith({
+                ok: false,
+                reason: "unavailable",
+            });
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(host.querySelector("dialog")).toBeNull();
+        }
+    );
+});
+
 test("refreshes the profile once per embedded balance change or confirmed purchase", () => {
     const account = "player";
     const receipt = "0x" + "34".repeat(32);

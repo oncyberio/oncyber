@@ -7,6 +7,8 @@ import { SocialRoom } from "./commerce/social/bridge";
 import { catalogFor } from "./commerce/social/catalog";
 import type { Visit } from "./commerce/social/visit";
 import { MainnetCheckout } from "./commerce/mainnet/MainnetCheckout";
+import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
+import { previewOrigin } from "./commerce/mainnet/checkoutChannel";
 import { ORIGIN as TEMPO_ORIGIN } from "./commerce/mainnet/terms";
 import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
@@ -1080,9 +1082,20 @@ export default function GamePage({
         gameFrame.src ===
             `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html`;
     const hostedPark = hostedRelease && nodeEnv.GAME_COMMERCE && GAME === PARK;
+    // A preview can request one hosted review from the promoted park. The
+    // preview itself gets no wallet capability, even during a test visit.
+    const checkoutHost =
+        !nodeEnv.GAME_COMMERCE &&
+        hostedRelease &&
+        GAME === PARK &&
+        game.registered &&
+        gameFrame.hostFeatures?.includes("commerce") &&
+        liveMode === "published" &&
+        nodeEnv.GAME_CHECKOUT_HOST;
     const shared = hostedPark && gameFrame.hostFeatures;
     const gameWallet =
         nodeEnv.SOCIAL_COMMERCE &&
+        !checkoutHost &&
         !(GAME === PARK && nodeEnv.TEMPO_MAINNET) &&
         isSignedIn &&
         !!accountId &&
@@ -1475,6 +1488,17 @@ export default function GamePage({
                     onBusyChange={setCheckoutBusy}
                 />
             )}
+            {checkoutHost &&
+                park &&
+                !liveStatus &&
+                previewOrigin(location.origin) && (
+                    <BranchCheckout
+                        key={JSON.stringify([GAME, accountId, frameSrc])}
+                        frame={frame}
+                        host={checkoutHost}
+                        onBusyChange={setCheckoutBusy}
+                    />
+                )}
             {checkoutEnabled && nodeEnv.TEMPO_MAINNET && (
                 <MainnetCheckout
                     key={JSON.stringify([GAME, accountId, frameSrc])}

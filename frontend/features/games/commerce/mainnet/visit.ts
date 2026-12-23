@@ -68,6 +68,15 @@ const uncertain =
 const insufficient =
     "Add OUSD on Tempo for the drink and network fee, then try again.";
 
+export function hostedAccount(account?: string) {
+    return (
+        !!account &&
+        account.trim() === account &&
+        account.length <= 128 &&
+        !/^(guest(-.*)?|anonymous|null|undefined)$/i.test(account)
+    );
+}
+
 export function mainnetVisit(
     load: () => Promise<TempoProvider>,
     active: () => boolean,
@@ -78,6 +87,7 @@ export function mainnetVisit(
             disconnected: () => void
         ) => Promise<EmbeddedTempo>;
         gameVisit?: boolean;
+        hostedOffer?: Offer;
         autoPayFocused?: () => boolean;
         account?: string;
     } = {}
@@ -92,8 +102,12 @@ export function mainnetVisit(
     }
     let embedded: EmbeddedTempo | undefined;
     let reading: AbortController | undefined;
-    const account = options.account;
-    const storage = consentStore(account);
+    const { account, hostedOffer } = options;
+    // A hosted order has one payer, one product and no access to the
+    // trusted site's saved permissions, even across focus changes.
+    const gameVisit = !!options.gameVisit && !hostedOffer;
+    const storage = hostedOffer ? undefined : consentStore(account);
+    let hostedStarted = false;
     let store: Awaited<typeof storage>;
     let restoring: AbortController | undefined;
     const initial = {
@@ -133,9 +147,10 @@ export function mainnetVisit(
         provider: () => api,
         embedded: () => embedded,
         owner: () => state.owner,
-        gameVisit: !!options.gameVisit,
+        gameVisit,
         account,
         available: () =>
+            !hostedOffer &&
             !disposed &&
             state.open &&
             !order &&
@@ -143,6 +158,7 @@ export function mainnetVisit(
             !state.buying &&
             active(),
         idle: () =>
+            !hostedOffer &&
             !disposed &&
             !state.open &&
             !controller &&
@@ -484,7 +500,7 @@ export function mainnetVisit(
         show({
             ready: true,
             rememberAvailable: !!store && !!api.restoreGrant,
-            automaticAvailable: !!options.gameVisit && !!provider.sweep,
+            automaticAvailable: gameVisit && !!provider.sweep,
         });
     }
     // A known hash can be rechecked silently. Never use a stored receipt to
@@ -520,6 +536,7 @@ export function mainnetVisit(
     // Entering the park with no prior opt-in never opens or loads Tempo.
     // A real interaction supersedes this background read.
     async function resume(event?: StorageEvent) {
+        if (hostedOffer) return;
         if (!event && pending && !controller) await settlePrevious();
         if (
             disposed ||
@@ -597,6 +614,7 @@ export function mainnetVisit(
     }
     function manage() {
         if (
+            hostedOffer ||
             !active() ||
             order ||
             controller ||
@@ -615,8 +633,13 @@ export function mainnetVisit(
         return init();
     }
     function suggest(offer: Offer) {
+        if (hostedOffer === offer && hostedStarted) return;
         if (
             disposed ||
+            (hostedOffer &&
+                (offer !== hostedOffer ||
+                    !hostedAccount(account) ||
+                    !options.connectEmbedded)) ||
             !active() ||
             offer.action !== "buy" ||
             offer.product !== "lemonade"
@@ -624,9 +647,11 @@ export function mainnetVisit(
             return offer.finish({ ok: false, reason: "unavailable" });
         if (order || controller || state.open || personal.busy())
             return offer.finish({ ok: false, reason: "busy" });
+        if (hostedOffer) hostedStarted = true;
         order = offer;
         idle = setTimeout(close, 120000);
         const auto =
+            !hostedOffer &&
             !needsReview &&
             state.grant &&
             allowed(state.grant) &&
@@ -703,6 +728,8 @@ export function mainnetVisit(
         if (
             !intent ||
             !provider ||
+            (hostedOffer &&
+                (!embedded || automatic || paymentMode !== "once")) ||
             needsGameWallet() ||
             needsReview ||
             (paymentMode === "authorize" &&
@@ -1128,6 +1155,7 @@ export function mainnetVisit(
                       }
                   ),
         fund: (value = "0.10") =>
+            !hostedOffer &&
             fundingAmount(value) &&
             api &&
             state.open &&

@@ -63,7 +63,10 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
     const { params, query, req } = context;
     const [route, visitor] = await Promise.all([
         loadGameRoute(params?.game, {
-            parkHeaders: query.park === undefined ? req?.headers : undefined,
+            parkHeaders:
+                query.park === undefined && query.privyTest !== "1"
+                    ? req?.headers
+                    : undefined,
             ...(query.version !== undefined ? { version: query.version } : {}),
             draft: "draft" in query,
             dev: query.dev,

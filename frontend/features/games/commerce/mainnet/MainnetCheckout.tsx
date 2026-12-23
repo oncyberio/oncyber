@@ -10,7 +10,7 @@ import { baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
 import { balanceChanged, registerCounter } from "../accountWallet";
-import { connectFrame, foreground } from "../social/bridge";
+import { connectFrame, foreground, type Offer } from "../social/bridge";
 import { walletView } from "./WalletView";
 import { useFundingBalance } from "./useFundingBalance";
 import { screeningEnabled } from "./screen";
@@ -23,6 +23,7 @@ import {
 import { CheckoutBrand } from "./CheckoutBrand";
 import { Sheet, Toast, paidHold } from "./checkoutStyle";
 import {
+    address,
     amount,
     CAP,
     MAX_DRINK_FEE,
@@ -32,7 +33,12 @@ import {
     ORIGIN,
     PRICE,
 } from "./terms";
-import { mainnetVisit, type State, type MainnetVisit } from "./visit";
+import {
+    hostedAccount,
+    mainnetVisit,
+    type State,
+    type MainnetVisit,
+} from "./visit";
 
 // Refresh expiry and recovery controls even when the wallet stays open
 // untouched. Recheck after a mobile browser suspends and resumes timers.
@@ -225,9 +231,26 @@ type SheetProps = {
     visit: MainnetVisit;
     closing?: boolean;
     paid?: boolean;
+    payer?: string;
 };
 
-export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
+// Use only the checkout site's signed-in profile. A Google UID is private.
+function payerLabel(account: string, username?: string) {
+    const id = account.toLowerCase();
+    if (address(account)) return `${account.slice(0, 6)}…${account.slice(-4)}`;
+    const name = username?.trim().replace(/^@/, "");
+    return name && /^[\w.-]{1,32}$/.test(name) && name.toLowerCase() !== id
+        ? `@${name}`
+        : "Google account";
+}
+
+export function CheckoutSheet({
+    view,
+    visit,
+    closing,
+    paid,
+    payer,
+}: SheetProps) {
     const [allow, setAllow] = useState(false);
     const [returned, setReturned] = useState(false);
     const ref = useRef<HTMLDialogElement>(null);
@@ -509,6 +532,11 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
                                 >
                                     {sub}
                                 </p>
+                            )}
+                            {buyer && payer && (
+                                <small>
+                                    Paying as <bdi>{payer}</bdi>
+                                </small>
                             )}
                         </div>
                         {buyer && !walletIssue && (
@@ -858,11 +886,15 @@ export function CheckoutSheet({ view, visit, closing, paid }: SheetProps) {
 export function MainnetCheckout({
     account,
     frame,
+    hostedOffer,
+    hostedUsername,
     onBusyChange,
     onClose,
 }: {
     account?: string;
     frame?: RefObject<HTMLIFrameElement>;
+    hostedOffer?: Offer;
+    hostedUsername?: string;
     onBusyChange?: (busy: boolean) => void;
     onClose?: () => void;
 }) {
@@ -892,7 +924,20 @@ export function MainnetCheckout({
             balanceChanged();
     }, [account, view.account, view.embedded, walletUpdate]);
     useEffect(() => {
-        if (location.origin !== ORIGIN || window !== window.top) {
+        const embedded =
+            !!account && process.env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED === "1";
+        const trusted = location.origin === ORIGIN && window === window.top;
+        if (
+            hostedOffer &&
+            (!trusted || frame || !embedded || !hostedAccount(account))
+        ) {
+            const reject = setTimeout(() => {
+                hostedOffer.finish({ ok: false, reason: "unavailable" });
+                close.current?.();
+            }, 0);
+            return () => clearTimeout(reject);
+        }
+        if (!trusted) {
             close.current?.();
             return;
         }
@@ -914,6 +959,7 @@ export function MainnetCheckout({
             },
             {
                 gameVisit: !!frame,
+                hostedOffer,
                 autoPayFocused: () => {
                     const game = frame?.current;
                     return (
@@ -924,23 +970,27 @@ export function MainnetCheckout({
                     );
                 },
                 account,
-                connectEmbedded:
-                    account &&
-                    process.env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED === "1"
-                        ? async (signal, disconnected) => {
-                              const { connectEmbedded } = await import(
-                                  "@features/games/commerce/moments/sepolia/EmbeddedTempo"
-                              );
-                              return connectEmbedded(
-                                  account,
-                                  signal,
-                                  disconnected
-                              );
-                          }
-                        : undefined,
+                connectEmbedded: embedded
+                    ? async (signal, disconnected) => {
+                          const { connectEmbedded } = await import(
+                              "@features/games/commerce/moments/sepolia/EmbeddedTempo"
+                          );
+                          return connectEmbedded(account, signal, disconnected);
+                      }
+                    : undefined,
             }
         );
         ref.current = visit;
+        if (hostedOffer) {
+            // Wait through React's development mount/cleanup cycle. Focus
+            // events must neither cancel the popup nor restore a saved grant.
+            const start = setTimeout(() => visit.suggest(hostedOffer), 0);
+            return () => {
+                clearTimeout(start);
+                ref.current = undefined;
+                visit.dispose();
+            };
+        }
         const unlink =
             frame && account
                 ? registerCounter(account, visit.manage)
@@ -985,7 +1035,7 @@ export function MainnetCheckout({
             unlink?.();
             cleanup?.();
         };
-    }, [frame, account]);
+    }, [frame, account, hostedOffer]);
     useEffect(() => {
         if (!closing) return;
         const reduced = window.matchMedia?.(
@@ -1017,6 +1067,11 @@ export function MainnetCheckout({
             <CheckoutSheet
                 key={session.current}
                 view={sheet}
+                payer={
+                    hostedOffer && account
+                        ? payerLabel(account, hostedUsername)
+                        : undefined
+                }
                 visit={ref.current}
                 closing={closing}
                 paid={paid}
