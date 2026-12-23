@@ -255,6 +255,8 @@ const nextConfig = {
         // The lobby imports shared TS from ../multiplayer (protocol, identity,
         // crowd room). Without this, Next only compiles TS inside frontend/.
         externalDir: true,
+        // A cold build with both wallet SDKs can exhaust an 8 GB worker.
+        ...(tempoEmbedded && { webpackMemoryOptimizations: true }),
     },
     // Generate browser source maps only when we're going to upload them to
     // PostHog (POSTHOG_CLI_API_KEY set in the production Vercel env). Keeps
@@ -390,7 +392,7 @@ const nextConfig = {
             const TerserPlugin = require("terser-webpack-plugin");
             config.optimization.minimizer = [
                 new TerserPlugin({
-                    parallel: true,
+                    parallel: tempoEmbedded ? 1 : true,
                     terserOptions: {
                         ecma: 2020,
                         compress: { passes: 1 },

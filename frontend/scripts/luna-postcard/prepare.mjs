@@ -117,6 +117,41 @@ function install(kit) {
     );
 }
 
+// Check the dedicated app on a trusted build without issuing a JWT or
+// looking up any player. Never forward provider responses to build logs.
+export async function checkWalletApp({ appId, appSecret }, request = fetch) {
+    if (appId !== tempoConfig.tempoAppId || !appSecret)
+        return "missing credentials";
+    try {
+        const basic = Buffer.from(appId + ":" + appSecret).toString("base64");
+        const response = await request(
+            "https://api.privy.io/v1/apps/" + appId,
+            {
+                redirect: "error",
+                signal: AbortSignal.timeout(8000),
+                headers: {
+                    "privy-app-id": appId,
+                    authorization: "Basic " + basic,
+                },
+            }
+        );
+        if (response.status === 401 || response.status === 403)
+            return "app credentials rejected";
+        if (!response.ok) return "settings unavailable";
+        const settings = await response.json();
+        if (settings.id !== appId) return "app ID mismatch";
+        if (
+            settings.embedded_wallet_config?.mode !==
+            "user-controlled-server-wallets-only"
+        )
+            return "TEE unavailable";
+        if (settings.custom_jwt_auth !== true) return "JWT setting unconfirmed";
+        return "app credentials, TEE and JWT enabled";
+    } catch {
+        return "settings unavailable";
+    }
+}
+
 // Publish exactly one OAuth callback, matching the origin compiled into
 // the SDK. Never derive client metadata from an incoming request.
 export async function prepareTempoClient(file, origin) {
@@ -160,7 +195,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         );
         install(join(dirname(config), "../mainnet/sdk"));
         if (tempoConfig.tempoEmbeddedEnabled(process.env)) {
-            if (!tempoConfig.tempoPrivyApp(process.env))
+            const app = tempoConfig.tempoPrivyApp(process.env);
+            if (app)
+                console.log("Game wallet check:", await checkWalletApp(app));
+            else
                 console.warn(
                     "Missing dedicated Privy app credentials. Game wallet payments remain disabled."
                 );

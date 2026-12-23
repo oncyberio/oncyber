@@ -1,12 +1,28 @@
 // Offline only. Run with node --test frontend/scripts/luna-postcard/setup-game-jwt.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPrivateKey, createPublicKey } from "node:crypto";
+import {
+    createPrivateKey,
+    createPublicKey,
+    X509Certificate,
+} from "node:crypto";
 import { setupGameJwt } from "./setup-game-jwt.mjs";
 
 const name = "PRIVY_GAME_JWT_PRIVATE_KEY";
 const sessionKey = "PRIVY_GAME_SESSION_KEY";
 const response = (envs) => ({ status: 0, stdout: JSON.stringify({ envs }) });
+
+function checkCertificate(output, publicKey) {
+    assert.match(output, /^-----BEGIN CERTIFICATE-----/);
+    const cert = new X509Certificate(output);
+    assert.ok(cert.verify(cert.publicKey));
+    assert.equal(cert.ca, false);
+    assert.equal(
+        cert.publicKey.export({ type: "spki", format: "pem" }),
+        publicKey
+    );
+    assert.doesNotMatch(output, /BEGIN PUBLIC KEY|PRIVATE KEY/);
+}
 
 test("help and unsupported options never invoke Vercel", () => {
     let calls = 0;
@@ -197,7 +213,7 @@ test("one branch-only write sends the matching PKCS8 key on stdin and prints onl
         },
     ]);
     assert.ok(input.every((byte) => byte === 0));
-    assert.ok(output.startsWith(publicKey));
+    checkCertificate(output, publicKey);
     assert.doesNotMatch(output, /PRIVATE KEY|hidden/);
 });
 
@@ -250,9 +266,9 @@ test("production stages a new independent key and preserves the existing preview
             "private dir",
         ]);
         assert.ok(input.every((byte) => byte === 0));
-        assert.ok(output.startsWith(publicKey));
+        checkCertificate(output, publicKey);
         assert.doesNotMatch(output, /PRIVATE KEY|hidden/);
-        assert.match(output, /replace the preview public key/);
+        assert.match(output, /replace the preview certificate/);
         assert.match(output, /stable sub/);
         assert.match(
             output,

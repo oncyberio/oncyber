@@ -1,6 +1,6 @@
 // One-time operator command. Never run during a build or in the game client.
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { createPrivateKey, randomBytes, X509Certificate } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const branch = "dev-commerce";
@@ -10,7 +10,7 @@ node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install-session-key [--
 Requires a signed-in Vercel CLI. Both commands target only oncyber/oncyber
 Preview → dev-commerce by default. Use --production to stage independent
 Production keys before cutover. Existing keys are never replaced.
---install adds an ES256 key. Save its public key for Privy's JWT integration.
+--install requires OpenSSL 3. Save the X.509 certificate for Privy's JWT integration.
 --install-session-key adds an independent secret for host-only login cookies.`;
 
 function newKey(session) {
@@ -22,14 +22,59 @@ function newKey(session) {
             bytes.fill(0);
         }
     }
-    const { publicKey, privateKey } = generateKeyPairSync("ec", {
-        namedCurve: "prime256v1",
-        publicKeyEncoding: { type: "spki", format: "pem" },
-    });
-    return {
-        publicKey,
-        input: Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })),
-    };
+    // Privy's certificate field requires X.509. Keep the combined output
+    // in a private pipe and serialize the public certificate separately.
+    const pair = spawnSync(
+        "openssl",
+        [
+            "req",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:prime256v1",
+            "-nodes",
+            "-keyout",
+            "-",
+            "-x509",
+            "-out",
+            "-",
+            "-sha256",
+            "-days",
+            "365",
+            "-subj",
+            "/CN=Oncyber Game JWT",
+            "-addext",
+            "basicConstraints=critical,CA:FALSE",
+            "-addext",
+            "keyUsage=critical,digitalSignature",
+        ],
+        { shell: false, stdio: ["ignore", "pipe", "ignore"], timeout: 15000 }
+    );
+    try {
+        if (!pair.error && pair.status === 0) {
+            const key = createPrivateKey(pair.stdout);
+            const cert = new X509Certificate(pair.stdout);
+            if (
+                !cert.ca &&
+                cert.checkPrivateKey(key) &&
+                cert.verify(cert.publicKey) &&
+                key.asymmetricKeyDetails?.namedCurve === "prime256v1"
+            )
+                return {
+                    certificate: cert.toString(),
+                    input: Buffer.from(
+                        key.export({ type: "pkcs8", format: "pem" })
+                    ),
+                };
+        }
+    } catch {
+        // Never include the subprocess output or key in the error.
+    } finally {
+        pair.stdout?.fill(0);
+    }
+    throw Error(
+        "Couldn’t create the JWT certificate. Check OpenSSL 3. No key was installed."
+    );
 }
 
 function validVariable(item) {
@@ -126,7 +171,7 @@ export function setupGameJwt(args, spawn = spawnSync) {
         "--sensitive",
         "--yes",
     ];
-    const { input, publicKey } = newKey(session);
+    const { input, certificate } = newKey(session);
     const scope = production ? "Production" : "Preview → dev-commerce";
     try {
         if (!vercel(add, input))
@@ -140,15 +185,15 @@ export function setupGameJwt(args, spawn = spawnSync) {
     if (session)
         return `Installed ${name} on Vercel ${scope}. After deployment, sign in to Oncyber on the trusted origin to establish the wallet session.`;
     if (production)
-        return `${publicKey}
-Save this public key. Production is staged. At cutover, retire preview signing
-and replace the preview public key in the same Privy app with this one.
+        return `${certificate}
+Save this certificate. Production is staged. At cutover, retire preview signing
+and replace the preview certificate in the same Privy app with this one.
 Keep client-side ES256 and the stable sub claim for existing wallets.
 Set PRIVY_GAME_SIGNING_ORIGIN to https://www.oncyber.com at cutover and
 redeploy. Only the production origin should issue wallet sessions.`;
 
-    return `${publicKey}
-Save this public key. In the same Privy app, enable client-side JWT authentication
+    return `${certificate}
+Save this certificate. In Privy, select Public verification certificate and enable client-side JWT authentication
 with ES256 and the sub claim. Confirm TEE execution under Wallets → Advanced.
 Keep wallet creation on login off. Redeploy dev-commerce after configuration.`;
 }

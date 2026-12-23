@@ -402,6 +402,10 @@ test("only the selected owned commerce preview can enable Tempo", () => {
     const network = (flags) =>
         loadConfig({ ...preview, ...flags }).env.NEXT_PUBLIC_GAME_COMMERCE;
     expect(network({})).toBe("mainnet");
+    const wallet = loadConfig(preview);
+    expect(wallet.experimental.webpackMemoryOptimizations).toBe(true);
+    const client = compile(wallet, { isServer: false });
+    expect(client.optimization.minimizer[0].options.parallel).toBe(1);
     for (const flags of [
         { VERCEL: "" },
         { PRIVY_GAME_SIGNING_ORIGIN: "" },

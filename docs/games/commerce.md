@@ -157,7 +157,7 @@ Leave the visitor app’s `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
 2. Generate a [read-only app secret](https://docs.privy.io/basics/get-started/dashboard/app-secrets)
    for this app. Store it directly in Vercel as sensitive
    `PRIVY_TEMPO_APP_SECRET` on the trusted branch.
-3. From the repository root, with the Vercel CLI signed in and authorized
+3. From the repository root, with OpenSSL 3 and the Vercel CLI signed in and authorized
    to manage the project’s variables, run the one-time installer.
 
     ```sh
@@ -167,17 +167,20 @@ Leave the visitor app’s `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
 
     The first command generates a P-256 key pair in memory and sends the private PEM to
     Vercel as sensitive `PRIVY_GAME_JWT_PRIVATE_KEY` for this branch.
-    **Save the entire public PEM** printed on success, including the
-    `BEGIN PUBLIC KEY` and `END PUBLIC KEY` lines. The installer refuses
+    **Save the entire X.509 certificate** printed on success, including
+    `BEGIN CERTIFICATE` and `END CERTIFICATE`. It is valid for one year.
+    Schedule rotation before it expires. The installer refuses
     to replace an existing project or branch key. If a key already exists,
-    check its scope and use its saved public key. If installation status is
+    check its scope and use its saved certificate. If installation status is
     uncertain, check Vercel before retrying. The second command installs
     an independent 32-byte secret as sensitive `PRIVY_GAME_SESSION_KEY`
     to bind wallet access to a login on this site.
 
 4. Enable **client-side JWT authentication** in the same Privy app.
-   Select **ES256**, set the user ID claim to `sub` and register only the
-   **public** PEM. The issuer (`iss`) is the exact preview origin above and
+   Set the user ID claim to `sub` and leave the sub-user ID blank. Select
+   **Public verification certificate**, paste the full certificate and
+   choose **ES256** if prompted. A bare `BEGIN PUBLIC KEY` block will fail
+   validation. The issuer (`iss`) is the exact preview origin above and
    the audience (`aud`) is the app ID. Never paste an Oncyber login token,
    session secret or private key into Privy. Plan access and the app’s
    public `custom_jwt_auth` flag can differ. Verify the configuration with
@@ -246,13 +249,13 @@ use a short maintenance window.
 
 1. Stage a fresh read-only app secret in Production. Run each installer
    above with `--production` to generate independent Production keys.
-   Save the new public PEM. Keep the selector on the preview for now.
+   Save the new certificate. Keep the selector on the preview for now.
 2. Set `GAME_TEMPO_MAINNET=off` on `dev-commerce` and redeploy. Retire
    preview access in Privy, revoke the preview app secret and invalidate
    active preview sessions. Remove the three preview secrets in Vercel.
    Earlier deployments retain their build-time environment.
 3. In the **same** Privy app, replace the preview verification key with
-   the Production public PEM. Remove the preview origin and allow
+   the Production certificate. Remove the preview origin and allow
    `https://www.oncyber.com` as the origin and issuer. Keep the audience,
    `sub` claim and app ID unchanged. Never trust both signing keys.
 4. Set the shared `PRIVY_GAME_SIGNING_ORIGIN` to `https://www.oncyber.com`
