@@ -75,6 +75,49 @@ export function shapeStick(
     return { x: round(x * scale) || 0, y: round(y * scale) || 0 };
 }
 
+let invertLook = false;
+/** The visitor's "Invert look" setting; the page tells the game. Off at first. */
+export function setLookInverted(on: boolean) {
+    invertLook = !!on;
+}
+export const lookInverted = () => invertLook;
+
+/** How far off an axis a push may stray and still count as straight. */
+const LOOK_STRAIGHT = 0.18;
+
+/**
+ * The right stick as a camera wants it. Takes a stick that reads right and
+ * up as positive and returns the same: **up looks up**, so add `y` to the
+ * camera's pitch. Small pushes turn slowly and the edge is quick, the same
+ * in every direction; a sideways push doesn't drift up or down; and the
+ * visitor's "Invert look" setting is applied. Multiply by a rate in
+ * radians a second and the frame's seconds.
+ */
+export function lookStick(
+    stick: { x: number; y: number },
+    options: { invert?: boolean } = {}
+): Stick {
+    const x = Number.isFinite(stick.x) ? stick.x : 0;
+    const y = Number.isFinite(stick.y) ? stick.y : 0;
+    const length = Math.min(1, Math.hypot(x, y));
+    if (!length) return { x: 0, y: 0 };
+    const straighten = (value: number, other: number) => {
+        const size = Math.abs(value),
+            most = Math.abs(other);
+        if (size >= most) return value;
+        return (
+            (Math.sign(value) * Math.max(0, size - most * LOOK_STRAIGHT)) /
+            (1 - LOOK_STRAIGHT)
+        );
+    };
+    const scale = Math.pow(length, 0.7);
+    const up = options.invert ?? invertLook ? -1 : 1;
+    return {
+        x: round(straighten(x, y) * scale) || 0,
+        y: round(straighten(y, x) * scale * up) || 0,
+    };
+}
+
 const rawStick = (x: number, y: number): Stick => ({
     x: Number.isFinite(x) ? round(Math.max(-1, Math.min(1, x))) : 0,
     y: Number.isFinite(y) ? round(Math.max(-1, Math.min(1, -y))) || 0 : 0,
@@ -374,6 +417,7 @@ export function resetPadState() {
     previousReading = undefined;
     lastPadIndex = -1;
     device = "keyboard";
+    invertLook = false;
 }
 
 export { bindPadMenu } from "./padMenu.ts";

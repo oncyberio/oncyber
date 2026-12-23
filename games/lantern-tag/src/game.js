@@ -30,6 +30,7 @@ import {
 } from "@oncyber/kit-locomotion";
 import { describeArrival } from "@oncyber/game-runtime/arrival";
 import { kept } from "@oncyber/game-runtime/live";
+import { lookStick } from "@oncyber/game-runtime/pad";
 import { matchAuthority } from "@oncyber/game-runtime/roster";
 import manifest from "../game.json";
 import { createMatch } from "./match.js";
@@ -608,11 +609,13 @@ export default function createGame(context) {
             );
             if (deltas.lookX || deltas.lookY)
                 dragLook(follow, deltas.lookX * 100, deltas.lookY * 100);
-            if (input.lookX || input.lookY)
+            // The right stick: up looks up, unless the visitor inverts it.
+            const look = lookStick({ x: input.lookX, y: input.lookY });
+            if (look.x || look.y)
                 turnLook(
                     follow,
-                    -input.lookX * GAMEPAD.lookYawRate * seconds,
-                    input.lookY * GAMEPAD.lookPitchRate * seconds
+                    -look.x * GAMEPAD.lookYawRate * seconds,
+                    look.y * GAMEPAD.lookPitchRate * seconds
                 );
             if (pressed.jump) jump.queue();
             strafe = input.right - input.left;

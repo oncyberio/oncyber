@@ -19,8 +19,10 @@ import {
 } from "../../../games/runtime/src/pad";
 import { rumble, rumblePattern } from "../../../games/runtime/src/rumble";
 import {
+    controllerInvertLook,
     controllerPanelOpen,
     controllerVibration,
+    setControllerInvertLook,
     setControllerPanelOpen,
     setControllerVibration,
     subscribeControllerSettings,
@@ -65,7 +67,12 @@ function legend(): Row[] {
         ["Press", name("button-a")],
         ["Back", name("button-b")],
     ];
-    if (padWorld()?.game) return [["Menu", name("button-start")], ...menu];
+    if (padWorld()?.game)
+        return [
+            ["Bottom bar", "D-pad down"],
+            ["Menu", name("button-start")],
+            ...menu,
+        ];
     if (padWorld())
         return [
             ["Walk", "Left stick"],
@@ -106,6 +113,11 @@ function Panel() {
         subscribeControllerSettings,
         controllerVibration,
         () => true
+    );
+    const inverted = useSyncExternalStore(
+        subscribeControllerSettings,
+        controllerInvertLook,
+        no
     );
     const linked = useSyncExternalStore(
         padHardware.subscribe,
@@ -191,6 +203,19 @@ function Panel() {
                 >
                     <span>Vibration</span>
                     <span>{vibration ? "On" : "Off"}</span>
+                </button>
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={inverted}
+                    className="row"
+                    onClick={() => {
+                        setControllerInvertLook(!inverted);
+                        void rumble("select");
+                    }}
+                >
+                    <span>Invert look (stick up looks down)</span>
+                    <span>{inverted ? "On" : "Off"}</span>
                 </button>
                 {playstation && padHardware.supported() && !linked && (
                     <button

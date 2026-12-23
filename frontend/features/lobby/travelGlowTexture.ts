@@ -35,3 +35,7 @@ export function sampleTravelGlowAngle(elapsedMs: number) {
     // Integrating this pulse keeps forward speed between 40% and 160%.
     return -turns * tau - 0.6 * Math.sin((turns % 1) * tau);
 }
+
+/** Its speed at the same moment, against the average: 0.4 to 1.6. */
+export const sampleTravelGlowSpeed = (elapsedMs: number) =>
+    1 + 0.6 * Math.cos(((Math.max(0, elapsedMs) / 1000) % 1) * Math.PI * 2);

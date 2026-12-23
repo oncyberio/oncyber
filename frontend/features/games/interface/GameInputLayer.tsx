@@ -13,9 +13,14 @@ import {
 import { readGameMessage } from "../contract/gameContract";
 import { soundStore } from "../contract/gameAudio";
 import { toggleSound } from "@features/sound/soundKey";
-import { hapticsEnabled } from "../../../../games/runtime/src/rumble";
+import { lookInverted } from "../../../../games/runtime/src/pad";
+import { hapticsEnabled, rumble } from "../../../../games/runtime/src/rumble";
 import { readPadEffects } from "../../../../games/runtime/src/padEffects";
-import { pressStart } from "@features/controller/pagePad";
+import {
+    focusDock,
+    focusedDock,
+    pressStart,
+} from "@features/controller/pagePad";
 import {
     controllerPanelOpen,
     subscribeControllerSettings,
@@ -93,6 +98,18 @@ export default function GameInputLayer({
             toggleSound();
         } else if (next === "menu") {
             pressStart();
+        } else if (next === "dock") {
+            if (panelOpen || choosingAvatar || !focusDock()) return;
+            void rumble("tap");
+            // The game's buttons wait while the panel has them.
+            host.hold("dock");
+            const left = () =>
+                setTimeout(() => {
+                    if (focusedDock()) return;
+                    document.removeEventListener("focusout", left);
+                    host.release("dock");
+                });
+            document.addEventListener("focusout", left);
         } else if (
             !choosingAvatar &&
             !panelOpen &&
@@ -112,15 +129,19 @@ export default function GameInputLayer({
         };
         mirror(false);
         const unsubscribe = soundStore().subscribe(() => mirror(true));
-        // A game starts with vibration on: it hears only a change from that.
+        // A game starts with vibration on and look the usual way round: it
+        // hears only a change from that.
+        const START = "true:false";
         let ready = false,
-            told = true;
+            told = START;
         const tellHaptics = () => {
-            const enabled = hapticsEnabled();
-            if (!ready || enabled === told) return;
-            told = enabled;
+            const enabled = hapticsEnabled(),
+                invertLook = lookInverted();
+            const now = `${enabled}:${invertLook}`;
+            if (!ready || now === told) return;
+            told = now;
             // The page's sender puts it in the form the game speaks.
-            sendRef.current({ type: `${game}:haptics`, enabled });
+            sendRef.current({ type: `${game}:haptics`, enabled, invertLook });
         };
         const stopHaptics = subscribeControllerSettings(tellHaptics);
         const receive = (event: MessageEvent) => {
@@ -134,7 +155,8 @@ export default function GameInputLayer({
             }
             // The game just loaded: tell it where things stand.
             if (kind === "ready") {
-                ready = told = true;
+                ready = true;
+                told = START;
                 tellHaptics();
                 host.sync();
             }

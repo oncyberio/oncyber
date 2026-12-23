@@ -185,6 +185,10 @@ function pressEscape(target: Element | null) {
     (target ?? document.body).dispatchEvent(new KeyboardEvent("keyup", init));
 }
 
+let menuAt = -Infinity;
+/** True while a menu here is being used by pad: the d-pad is its. */
+export const padMenuActive = (now = performance.now()) => now - menuAt < 120;
+
 /** Moves focus one step; returns the newly focused element or null. */
 export function moveFocus(
     scope: ParentNode,
@@ -251,6 +255,7 @@ export function createPadNavigator(options: PadNavigatorOptions) {
                   )
                 : ((repeat.held = null), null);
         if (scope) {
+            menuAt = now;
             if (direction) {
                 const moved = moveFocus(scope, direction);
                 if (feel && moved) void rumble("tap");

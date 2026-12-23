@@ -276,7 +276,7 @@ export function stopRumble() {
 
 /** Messages of this area, after the prefix `oncyber:game:`. */
 export const RUMBLE_MESSAGES = Object.freeze({
-    /** page -> game: `{ enabled }`, the visitor's setting. */
+    /** page -> game: `{ enabled, invertLook }`, the visitor's settings. */
     haptics: "haptics",
 });
 

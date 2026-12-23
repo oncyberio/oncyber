@@ -86,8 +86,8 @@ them, short, and stronger for bigger moments. Never while idle, never on
 every footstep, never for more than half a second without a reason, and
 never as the only sign that something happened.
 
-The page has one Vibration switch and sends it to the game as `haptics`
-(`{ enabled }`). The SDK obeys it, and stops everything while the game is
+The page has one Vibration switch and one Invert look switch, and sends them
+to the game as `haptics` (`{ enabled, invertLook }`). The SDK obeys it, and stops everything while the game is
 paused, hidden or closed. Don't add a switch of your own.
 
 ## PlayStation 5 triggers and light
@@ -130,6 +130,47 @@ onDeviceChange((device) => ui.prompts(device)); // "keyboard", "gamepad", ...
 const pad = readPad(); // once a frame: sticks, triggers 0 to 1, buttons
 ```
 
+### The camera
+
+**Up looks up.** Pushing the right stick up raises the view; the camera
+itself sinks behind the player. It is what players expect, and a game that
+does the opposite feels broken. Pass the stick through `lookStick`, which
+also turns gently for small pushes, keeps a sideways push level and applies
+the visitor's "Invert look" setting:
+
+```js
+import { lookStick } from "@oncyber/game-runtime/pad";
+
+const look = lookStick({ x: input.lookX, y: input.lookY });
+yaw -= look.x * 2.6 * seconds; // radians a second at full tilt
+pitch += look.y * 1.5 * seconds; // positive pitch looks up
+```
+
+A mouse is different: its handler gets pixels, with down positive. Don't send
+the stick through it.
+
+### Buttons on screen
+
+While the player holds a controller, show the buttons that work now, bottom
+right, and change them each time what the player can do changes: entering a
+mini game, taking a seat, opening a menu. A mini game nobody explained is a
+mini game nobody plays.
+
+```js
+import { createPadHints } from "@oncyber/game-runtime/pad-hints";
+
+const hints = createPadHints(hud, { className: "my-hints" });
+hints.set([
+    { button: "right-trigger", label: "Fire" },
+    { button: "right-stick", label: "Aim" },
+    { button: "button-b", label: "Leave" },
+]); // safe every frame; hidden for a keyboard, a mouse or a finger
+```
+
+It draws the shapes of a PlayStation pad or the letters of an Xbox one in the
+text colour. `padGlyph("button-a")` from `/pad-glyphs` gives one picture, for
+a prompt in the game's own look.
+
 Show the button of the device in the player's hands, and change it when
 they pick up another. `readPad().right` is the raw right stick, for skill
 moves and aiming. Don't call `navigator.getGamepads()`: `readPad` already
@@ -140,6 +181,12 @@ move among a menu's buttons, A press one and B close it. Pass
 `active: () => boolean` when the menu shares the screen with play.
 
 ## What the page keeps
+
+**D-pad down** steps onto Oncyber's bottom panel in every game (message
+`pad`, `{ button: "dpad-down" }`), and up or B goes back to the game. Walking
+belongs on the left stick: an action bound to both a stick and the d-pad
+answers to the stick alone. A game with an action that has only the d-pad
+keeps the whole d-pad, and so does a menu open in the game.
 
 **Start** opens Oncyber's menu in every game (message `pad`,
 `{ button: "button-start" }`), so leave it free. A game that already binds
@@ -170,6 +217,8 @@ controller visit ([devices.md](devices.md)).
 | `games/runtime/src/pad.ts`              | Sticks, buttons, labels, last device         |
 | `games/runtime/src/rumble.ts`           | Presets, effects, patterns                   |
 | `games/runtime/src/padMenu.ts`          | Focus by controller                          |
+| `games/runtime/src/padGlyphs.ts`        | Pictures of the buttons                      |
+| `games/runtime/src/padHints.ts`         | The buttons that work now, on screen         |
 | `games/runtime/src/padEffects.ts`       | Trigger feel and light                       |
 | `games/runtime/src/controlTemplates.ts` | The sheet as data, and the suggestions       |
 | `games/cli/lib/controller.mjs`          | `oncyber controller`                         |

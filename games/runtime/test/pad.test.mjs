@@ -6,13 +6,22 @@ import {
     guessKind,
     suggestControls,
 } from "../src/controlTemplates.ts";
-import { describeDevices, PAD_BUTTONS, parseGamepad } from "../src/devices.ts";
+import {
+    describeDevices,
+    dpadSpare,
+    gamepadMap,
+    PAD_BUTTONS,
+    parseGamepad,
+} from "../src/devices.ts";
 import {
     buttonLabel,
+    lookStick,
     padFamily,
     readPadState,
+    setLookInverted,
     shapeStick,
 } from "../src/pad.ts";
+import { padGlyph } from "../src/padGlyphs.ts";
 import { readPadEffects } from "../src/padEffects.ts";
 import { nextBox, padDirection, REPEAT_DELAY_MS } from "../src/padMenu.ts";
 import {
@@ -231,4 +240,42 @@ test("missing and partial controller support are advice", () => {
         }),
         ["CONTROLLER_PARTIAL", "CONTROLLER_START"]
     );
+});
+
+test("stick up looks up, straight pushes stay straight, and it can be inverted", () => {
+    const up = lookStick({ x: 0, y: 1 });
+    assert.deepEqual(up, { x: 0, y: 1 });
+    // A sideways push that strays a little doesn't tilt the view.
+    assert.equal(lookStick({ x: 0.9, y: 0.14 }).y, 0);
+    // A diagonal is as strong as the push, and small pushes are gentle.
+    const diagonal = lookStick({ x: 0.7071, y: 0.7071 });
+    assert.ok(Math.abs(Math.hypot(diagonal.x, diagonal.y) - 1) < 0.01);
+    assert.ok(lookStick({ x: 0.3, y: 0 }).x < 0.2);
+    setLookInverted(true);
+    assert.equal(lookStick({ x: 0, y: 1 }).y, -1);
+    setLookInverted(false);
+    assert.deepEqual(lookStick({ x: NaN, y: undefined }), { x: 0, y: 0 });
+});
+
+test("the page has d-pad down unless an action needs the d-pad", () => {
+    const walk = { up: { gamepad: ["left-stick-up", "dpad-up"] } };
+    assert.equal(dpadSpare(walk), true);
+    assert.equal(gamepadMap(walk, true)[0].sources.length, 1);
+    assert.equal(gamepadMap(walk)[0].sources.length, 2);
+    assert.equal(dpadSpare({ ...walk, item: { gamepad: "dpad-down" } }), false);
+    // Lanes tapped on the d-pad keep it, whatever else plays them.
+    assert.equal(
+        dpadSpare({ lane: { gamepad: ["dpad-left", "left-bumper"] } }),
+        false
+    );
+    assert.equal(dpadSpare({}), true);
+});
+
+test("a button is drawn as it looks on the pad in hand", () => {
+    assert.match(padGlyph("button-a", "playstation"), /aria-label="Cross"/);
+    assert.match(padGlyph("button-a", "xbox"), />A<\/text>/);
+    assert.match(padGlyph("right-trigger", "playstation"), />R2</);
+    for (const name of [...PAD_BUTTONS, "left-stick", "right-stick", "dpad"])
+        assert.match(padGlyph(name, "generic"), /^<svg .*<\/svg>$/, name);
+    assert.ok(!padGlyph('x"><b>', "xbox").includes("<b>"));
 });

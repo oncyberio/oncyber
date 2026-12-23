@@ -1,5 +1,6 @@
 import {
     activePad,
+    lookStick,
     readPadState,
     type PadReading,
 } from "../../../games/runtime/src/pad";
@@ -30,23 +31,39 @@ const STILL: WorldPadInput = Object.freeze({
     jump: false,
 });
 
-/** Slow near the middle for aiming, quick at the edge. */
-const look = (value: number) => Math.sign(value) * value * value;
+/**
+ * Walking sideways brings the camera gently round behind the visitor, as
+ * third-person games do, until they steer it themselves.
+ */
+export const PAD_FOLLOW_RATE = 0.6;
+const FOLLOW_AFTER_LOOK = 1.2;
+const follow = ({ x, y }: { x: number; y: number }) => {
+    const length = Math.hypot(x, y);
+    // Not when walking towards the camera: it would swing for ever.
+    return length ? x * (1 - Math.max(0, -y / length)) : 0;
+};
 
 export function worldInput(
     pad: PadReading,
     seconds: number,
-    jumps = true
+    jumps = true,
+    /** Seconds since the visitor last turned the camera. */
+    sinceLook = 0
 ): WorldPadInput {
     const dt = Math.max(
         0,
         Math.min(Number.isFinite(seconds) ? seconds : 0, 0.1)
     );
+    const look = lookStick(pad.right);
+    const trailing =
+        sinceLook > FOLLOW_AFTER_LOOK
+            ? Math.min(1, sinceLook - FOLLOW_AFTER_LOOK) * PAD_FOLLOW_RATE
+            : 0;
     return {
         strafe: pad.left.x,
         forward: -pad.left.y || 0,
-        turn: -look(pad.right.x) * PAD_TURN_RATE * dt || 0,
-        pitch: look(pad.right.y) * PAD_PITCH_RATE * dt || 0,
+        turn: -(look.x * PAD_TURN_RATE + follow(pad.left) * trailing) * dt || 0,
+        pitch: look.y * PAD_PITCH_RATE * dt || 0,
         run: pad.rightTrigger > 0.3 || pad.buttons["left-stick-press"].pressed,
         jump: jumps && pad.buttons["button-a"].down,
     };
@@ -55,6 +72,7 @@ export function worldInput(
 /** Walking by controller in a world this page draws. Read once a frame. */
 export function createWorldPad() {
     let previous: PadReading | undefined;
+    let sinceLook = 0;
     return {
         read(seconds: number): WorldPadInput {
             const pad = activePad();
@@ -67,7 +85,14 @@ export function createWorldPad() {
             const first = !previous;
             previous = reading;
             if (!padWalks()) return STILL;
-            return worldInput(reading, seconds, !first && padJumps());
+            sinceLook =
+                reading.right.x || reading.right.y ? 0 : sinceLook + seconds;
+            return worldInput(
+                reading,
+                seconds,
+                !first && padJumps(),
+                sinceLook
+            );
         },
     };
 }

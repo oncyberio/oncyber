@@ -29,7 +29,7 @@ export const GAME_PAGE_CHORDS: Readonly<Record<string, "mute">> = Object.freeze(
         KeyM: "mute",
     }
 );
-export type GameKeyIntent = "chat" | "mute" | "menu";
+export type GameKeyIntent = "chat" | "mute" | "menu" | "dock";
 const own = (table: object, code: unknown): code is string =>
     typeof code === "string" &&
     Object.prototype.hasOwnProperty.call(table, code);
@@ -147,8 +147,10 @@ export function createGameInputHost(
         receive(kind, data) {
             // Start on a controller, pressed in the game: the page's menu.
             if (kind === "pad") {
-                if ((data as { button?: unknown })?.button === "button-start")
-                    options.intent("menu");
+                const button = (data as { button?: unknown })?.button;
+                if (button === "button-start") options.intent("menu");
+                // D-pad down: onto the page's bottom panel.
+                else if (button === "dpad-down") options.intent("dock");
                 return true;
             }
             if (kind !== "key") return false;

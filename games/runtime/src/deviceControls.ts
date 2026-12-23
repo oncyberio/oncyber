@@ -7,6 +7,7 @@ import {
 import { activePad } from "./pad.ts";
 import { HAPTICS, rumble, type HapticName } from "./rumble.ts";
 import {
+    dpadSpare,
     gamepadMap,
     readGamepad,
     stickValues,
@@ -110,7 +111,8 @@ export function bindDeviceControls(
     options: { root?: HTMLElement; deadZone?: number } = {}
 ): DeviceControls {
     const layout = touchLayout(input);
-    const pads = gamepadMap(input);
+    // D-pad down opens the page's bottom panel unless an action needs it.
+    const pads = gamepadMap(input, dpadSpare(input));
     const active = () =>
         (sink.phase === undefined || sink.phase === "entered") &&
         !sink.inputPaused;

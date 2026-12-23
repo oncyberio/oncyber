@@ -164,10 +164,28 @@ export interface PadState {
 }
 export type GamepadMap = Array<{ action: string; sources: GamepadSource[] }>;
 
-export function gamepadMap(input: DeviceInput): GamepadMap {
+const DPAD = /^dpad-/;
+/**
+ * Whether the page may have the d-pad (down opens Oncyber's bottom panel):
+ * true while no action needs it, that is, every action on the d-pad has a
+ * stick too, as walking has the left one.
+ */
+export function dpadSpare(input: DeviceInput): boolean {
+    return Object.values(input ?? {}).every((binding) => {
+        const names = gamepadBindings(binding).filter(parseGamepad);
+        return (
+            !names.some((name) => DPAD.test(name)) ||
+            names.some((name) => /-stick-(?!press)/.test(name))
+        );
+    });
+}
+
+/** `spare`: leave the d-pad out, where the page has it (`dpadSpare`). */
+export function gamepadMap(input: DeviceInput, spare = false): GamepadMap {
     const map: GamepadMap = [];
     for (const [action, binding] of Object.entries(input ?? {})) {
         const sources = gamepadBindings(binding)
+            .filter((name) => !spare || !DPAD.test(name))
             .map(parseGamepad)
             .filter((s): s is GamepadSource => s !== null);
         if (sources.length) map.push({ action, sources });

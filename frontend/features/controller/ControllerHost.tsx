@@ -8,7 +8,11 @@ import {
 } from "../../../games/runtime/src/padMenu";
 import { rumble } from "../../../games/runtime/src/rumble";
 import ControllerPanel, { usePadConnected } from "./ControllerPanel";
-import { controllerPanelOpen, setControllerPanelOpen } from "./controllerStore";
+import {
+    controllerPanelOpen,
+    restoreControllerSettings,
+    setControllerPanelOpen,
+} from "./controllerStore";
 import { padHardware } from "./padHardware";
 import {
     focusDock,
@@ -138,6 +142,7 @@ export function startPagePad() {
 
 export default function ControllerHost() {
     const connected = usePadConnected();
+    useEffect(restoreControllerSettings, []);
     useEffect(() => {
         if (!connected) return;
         void padHardware.reopen();
@@ -161,10 +166,12 @@ export default function ControllerHost() {
     );
 }
 
-/* Browsers hide the ring after a mouse click; a controller always needs it. */
+/* Browsers hide the ring after a mouse click; a controller always needs it.
+   It is the colour of Oncyber's own selection. What marks its choice another
+   way (the landing's cards) says data-pad-plain. */
 const PadFocus = createGlobalStyle`
-    html[data-input="gamepad"] :is(a, button, input, select, textarea, [role], [tabindex]):focus:not(canvas):not([data-grid-scroll]) {
-        outline: ${base.focus.width}px solid ${base.color.accent} !important;
-        outline-offset: ${base.focus.offset}px !important;
+    html[data-input="gamepad"] :is(a, button, input, select, textarea, [role], [tabindex]):focus:not(canvas):not([data-grid-scroll]):not([data-pad-plain]):not([data-card-id]) {
+        outline: ${base.focus.width}px solid ${base.color.selectionStart} !important;
+        outline-offset: ${base.focus.offsetLoose}px !important;
     }
 `;

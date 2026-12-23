@@ -7,15 +7,19 @@ import {
     isPageChord,
     type KeyBindings,
 } from "./keys.ts";
-import { activePad } from "./pad.ts";
+import { dpadSpare } from "./devices.ts";
+import { activePad, setLookInverted } from "./pad.ts";
+import { padMenuActive } from "./padMenu.ts";
 import { pauseRumble, RUMBLE_MESSAGES, setHapticsEnabled } from "./rumble.ts";
 
 /**
  * Pad buttons the page owns, like its keys: Start (Options, Menu) opens
- * the page's More menu. A game that already binds Start keeps it.
+ * the page's More menu, and d-pad down steps onto its bottom panel. A game
+ * that already binds Start keeps it; one that needs the d-pad (an action
+ * with no other button) keeps that, and a menu open in the game uses it.
  */
-export const RESERVED_PAD_BUTTONS: Readonly<Record<string, "menu">> =
-    Object.freeze({ "button-start": "menu" });
+export const RESERVED_PAD_BUTTONS: Readonly<Record<string, "menu" | "dock">> =
+    Object.freeze({ "button-start": "menu", "dpad-down": "dock" });
 /** game -> page: `{ button }`, a reserved pad button was pressed in the game. */
 export const PAD_MESSAGE = "pad";
 
@@ -217,9 +221,10 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
                 typeof data.reason === "string" ? data.reason : "page"
             );
             pauseRumble(data.paused === true);
-        } else if (type === RUMBLE_MESSAGES.haptics)
+        } else if (type === RUMBLE_MESSAGES.haptics) {
             setHapticsEnabled(data.enabled !== false, false);
-        else if (type === KEY_MESSAGES.muted)
+            setLookInverted(data.invertLook === true);
+        } else if (type === KEY_MESSAGES.muted)
             options.muted?.(data.muted === true);
         else if (type === KEY_MESSAGES.probe) {
             let probe: unknown = null;
@@ -285,25 +290,30 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             answered();
         }
     };
-    // Start on a pad is the page's, as M is: hand it over.
+    // Start and d-pad down are the page's, as M is: hand them over.
     let startHeld = false,
+        downHeld = false,
         padFrame = 0;
     const watchPad = () => {
         if (disposed) return;
         padFrame = win.requestAnimationFrame(watchPad);
         const pad = activePad();
         const pressed = !!pad?.buttons[9]?.pressed;
-        if (pressed && !startHeld)
+        if (pressed && !startHeld && !ownStart)
             post({ type: prefix + PAD_MESSAGE, button: "button-start" });
         startHeld = pressed;
+        const down = !!pad?.buttons[13]?.pressed;
+        if (down && !downHeld && pageDpad && !gate.paused && !padMenuActive())
+            post({ type: prefix + PAD_MESSAGE, button: "dpad-down" });
+        downHeld = down;
     };
+    const pageDpad = dpadSpare((options.input ?? {}) as any);
     const ownStart = Object.values(options.input ?? {}).some((binding) =>
         ([] as unknown[])
             .concat(binding?.gamepad ?? [])
             .includes("button-start")
     );
     if (
-        !ownStart &&
         typeof (win.navigator as any)?.getGamepads === "function" &&
         typeof win.requestAnimationFrame === "function"
     )
@@ -441,7 +451,10 @@ export function relayPageKeys(
                     reason: String(event.data.reason ?? "page").slice(0, 24),
                     muted: event.data.muted === true,
                     ...(type === prefix + RUMBLE_MESSAGES.haptics
-                        ? { enabled: event.data.enabled !== false }
+                        ? {
+                              enabled: event.data.enabled !== false,
+                              invertLook: event.data.invertLook === true,
+                          }
                         : {}),
                 },
                 "*"
