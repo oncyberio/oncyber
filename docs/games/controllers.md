@@ -215,8 +215,9 @@ move among a menu's buttons, A press one and B close it. Pass
 **D-pad down** steps onto Oncyber's bottom panel in every game (message
 `pad`, `{ button: "dpad-down" }`), and up or B goes back to the game. Walking
 belongs on the left stick: an action bound to both a stick and the d-pad
-answers to the stick alone. A game with an action that has only the d-pad
-keeps the whole d-pad, and so does a menu open in the game.
+answers to the stick alone. The other three directions are free for actions
+of their own (next item, emotes). A game with an action that has only d-pad
+down keeps the whole d-pad, and so does a menu open in the game.
 
 **Start** opens Oncyber's menu in every game (message `pad`,
 `{ button: "button-start" }`), so leave it free. A game that already binds

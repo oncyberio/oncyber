@@ -266,8 +266,18 @@ test("the page has d-pad down unless an action needs the d-pad", () => {
     assert.equal(dpadSpare({ ...walk, item: { gamepad: "dpad-down" } }), false);
     // Lanes tapped on the d-pad keep it, whatever else plays them.
     assert.equal(
-        dpadSpare({ lane: { gamepad: ["dpad-left", "left-bumper"] } }),
+        dpadSpare({ lane: { gamepad: ["dpad-down", "left-bumper"] } }),
         false
+    );
+    // The other directions are the game's to use beside the page's down.
+    const next = { ...walk, next: { gamepad: "dpad-right" } };
+    assert.equal(dpadSpare(next), true);
+    assert.deepEqual(
+        gamepadMap(next, true).map((one) => [one.action, one.sources.length]),
+        [
+            ["up", 1],
+            ["next", 1],
+        ]
     );
     assert.equal(dpadSpare({}), true);
 });
