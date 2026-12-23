@@ -1,44 +1,66 @@
-// Shared by preview preparation, Next config and the host-only wallet API.
+// Shared by prebuild, Next and the host APIs. Making the app ID available
+// to every branch grants no signing authority.
+const origins = require("./origins.json");
 const tempoAppId = "cmxp5lanf003w0hjjo7n5fi7u";
 
-function tempoMainnetEnabled(env) {
-    return (
-        env.VERCEL === "1" &&
-        env.VERCEL_ENV === "preview" &&
-        env.VERCEL_GIT_COMMIT_REF === "dev-commerce" &&
-        env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
-        env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
-        !env.VERCEL_GIT_PULL_REQUEST_ID &&
-        env.GAME_TEMPO_MAINNET !== "off"
-    );
+function embeddedMode(env) {
+    return !env.PRIVY_GAME_WALLET || env.PRIVY_GAME_WALLET === "tempo-mainnet";
 }
 
-// A missing secret must not change the payer to an external wallet.
+function credentials(env) {
+    const secret = env.PRIVY_TEMPO_APP_SECRET?.trim();
+    // The visitor app and its issuer credentials are a separate integration.
+    if (env.PRIVY_TEMPO_APP_ID?.trim() !== tempoAppId || !secret) return;
+    return { appId: tempoAppId, appSecret: secret };
+}
+
+// One project setting selects the signing site. Never infer it from a
+// request, deployment alias, PR or arbitrary branch URL.
+function tempoOrigin(env) {
+    if (
+        env.VERCEL !== "1" ||
+        env.VERCEL_GIT_REPO_OWNER !== "oncyberio" ||
+        env.VERCEL_GIT_REPO_SLUG !== "oncyber" ||
+        env.VERCEL_GIT_PULL_REQUEST_ID ||
+        env.GAME_TEMPO_MAINNET === "off"
+    )
+        return;
+    const selected = env.PRIVY_GAME_SIGNING_ORIGIN;
+    if (
+        selected === origins.preview &&
+        env.VERCEL_ENV === "preview" &&
+        env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
+    )
+        return origins.preview;
+    // A merge or a partial production configuration must leave payments
+    // off. In particular, never switch a signed-in player to direct Tempo.
+    if (
+        selected === origins.production &&
+        env.VERCEL_ENV === "production" &&
+        env.VERCEL_GIT_COMMIT_REF === "main" &&
+        embeddedMode(env) &&
+        credentials(env) &&
+        env.PRIVY_GAME_SESSION_KEY?.length >= 32 &&
+        env.PRIVY_GAME_JWT_PRIVATE_KEY?.trim()
+    )
+        return origins.production;
+}
+
+function tempoMainnetEnabled(env) {
+    return !!tempoOrigin(env);
+}
+
 function tempoEmbeddedEnabled(env) {
-    return (
-        tempoMainnetEnabled(env) &&
-        (!env.PRIVY_GAME_WALLET || env.PRIVY_GAME_WALLET === "tempo-mainnet")
-    );
+    return tempoMainnetEnabled(env) && embeddedMode(env);
 }
 
 function tempoPrivyApp(env) {
-    if (!tempoEmbeddedEnabled(env)) return;
-    // The original visitor app remains separate. Never pair its keys with
-    // a different app ID, or let a stale branch override select it.
-    const dedicated =
-        env.PRIVY_TEMPO_APP_ID != null || env.PRIVY_TEMPO_APP_SECRET != null;
-    const id = dedicated
-        ? env.PRIVY_TEMPO_APP_ID ?? tempoAppId
-        : env.PRIVY_APP_ID;
-    const secret = dedicated
-        ? env.PRIVY_TEMPO_APP_SECRET
-        : env.PRIVY_APP_SECRET;
-    if (id?.trim() !== tempoAppId || !secret?.trim()) return;
-    return { appId: tempoAppId, appSecret: secret.trim() };
+    if (tempoEmbeddedEnabled(env)) return credentials(env);
 }
 
 module.exports = {
     tempoAppId,
+    tempoOrigin,
     tempoMainnetEnabled,
     tempoEmbeddedEnabled,
     tempoPrivyApp,

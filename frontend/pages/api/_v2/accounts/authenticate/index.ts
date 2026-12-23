@@ -4,6 +4,7 @@ import cookie from "cookie";
 
 import { proc, NoApi } from "@utils/rpc/server";
 
+import { gameLoginCookie } from "@utils/auth/gameLogin";
 import { signSession } from "@utils/auth/session";
 
 import {
@@ -112,14 +113,16 @@ export const authenticate = proc({
 
                 const token = signSession(accountId);
 
-                this.res.setHeader(
-                    "Set-Cookie",
-                    cookie.serialize(
-                        accountId.toLowerCase(),
-                        token,
-                        cookieSettings
-                    )
+                const session = cookie.serialize(
+                    accountId.toLowerCase(),
+                    token,
+                    cookieSettings
                 );
+                const proof = gameLoginCookie(this.req.headers, accountId, token, {
+                    owner,
+                    type: sig.type,
+                });
+                this.res.setHeader("Set-Cookie", proof ? [session, proof] : session);
 
                 return { success: true, token: token, user, isNew };
             } else {

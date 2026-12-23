@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { canonicalAccount } from "@features/games/commerce/social/tipKey";
+import { tempoOrigin } from "@features/games/commerce/mainnet/serverConfig";
 import { ORIGIN } from "@features/games/commerce/mainnet/terms";
 import {
     decisions,
@@ -25,13 +26,7 @@ const verdict = z.object({ decision: z.enum(decisions) }).strict();
 function trusted(req: NextApiRequest) {
     const h = req.headers;
     return (
-        process.env.VERCEL === "1" &&
-        process.env.VERCEL_ENV === "preview" &&
-        process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
-        process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
-        process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce" &&
-        !process.env.VERCEL_GIT_PULL_REQUEST_ID &&
-        process.env.GAME_TEMPO_MAINNET !== "off" &&
+        tempoOrigin(process.env) === ORIGIN &&
         h.origin === ORIGIN &&
         h.host === new URL(ORIGIN).host &&
         req.method === "POST" &&

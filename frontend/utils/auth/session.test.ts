@@ -218,3 +218,82 @@ test("the site, arena and upload functions agree on issued, migrated and retired
     await consistent(long, false);
     await consistent(signSession(user), true);
 });
+
+test("only a login on the selected site gets a wallet cookie and rotation preserves that boundary", () => {
+    const { parse } = require("cookie");
+    const {
+        gameLoginCookie,
+        hasGameLogin,
+        clearGameLogin,
+    } = require("./gameLogin");
+    const { sealNonce, openNonce } = require("./loginNonce");
+    const otherChallenge = sealNonce("login elsewhere");
+    const primary = { type: "web2", owner: user };
+    const origin = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
+    const headers = {
+        origin,
+        host: new URL(origin).host,
+        "sec-fetch-site": "same-origin",
+    };
+    Object.assign(process.env, {
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "dev-commerce",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+        VERCEL_GIT_PULL_REQUEST_ID: "",
+        PRIVY_GAME_SIGNING_ORIGIN: origin,
+        PRIVY_GAME_SESSION_KEY: "a".repeat(64),
+        GAME_TEMPO_MAINNET: "",
+        PRIVY_GAME_WALLET: "",
+    });
+    for (const override of [
+        { origin: "null" },
+        { host: "evil.test" },
+        { "sec-fetch-site": "cross-site" },
+    ])
+        expect(
+            gameLoginCookie({ ...headers, ...override }, user, legacy, primary)
+        ).toBeUndefined();
+    const challenge = sealNonce("login here");
+    expect(openNonce(otherChallenge)).toBeNull();
+    expect(openNonce(challenge)).toBe("login here");
+    expect(
+        gameLoginCookie(headers, user, legacy, {
+            type: "web2",
+            owner: "linked",
+        })
+    ).toBeUndefined();
+    const login = gameLoginCookie(headers, user, legacy, primary);
+    expect(login).toMatch(/^__Host-oc-game-/);
+    expect(login).toContain("HttpOnly");
+    expect(login).toContain("Secure");
+    expect(login).toContain("Path=/");
+    expect(login).not.toMatch(/Domain=|GoogleUser42/);
+    const signed = { ...cookies, ...parse(login.split(";")[0]) };
+    expect(clearGameLogin(signed, name)).toBe(clearGameLogin(signed, user));
+    expect(clearGameLogin(signed, name)).toContain("Max-Age=0");
+    expect(clearGameLogin(signed, "another")).toBeUndefined();
+    expect(hasGameLogin(signed, user)).toBe(true);
+    expect(hasGameLogin({ ...signed, [name]: legacy + "x" }, user)).toBe(false);
+    expect(hasGameLogin(cookies, user)).toBe(false);
+    const plain = response();
+    pageSession(cookies, plain);
+    expect(plain.getHeader("Set-Cookie")).toHaveLength(1);
+    const res = response();
+    pageSession(signed, res);
+    const refreshed = res.getHeader("Set-Cookie") as string[];
+    expect(refreshed).toHaveLength(2);
+    expect(refreshed[1]).toContain("Max-Age=300");
+    const next = Object.assign(
+        { _CCA: name },
+        ...refreshed.map((c) => parse(c.split(";")[0]))
+    );
+    expect(hasGameLogin(next, user)).toBe(true);
+    expect(hasGameLogin({ ...next, [name]: legacy }, user)).toBe(false);
+    process.env.VERCEL_GIT_COMMIT_REF = "another";
+    expect(openNonce(challenge)).toBeNull();
+    expect(openNonce(otherChallenge)).toBe("login elsewhere");
+    expect(hasGameLogin(next, user)).toBe(false);
+    expect(gameLoginCookie(headers, user, legacy, primary)).toBeUndefined();
+});

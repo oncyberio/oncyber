@@ -1,11 +1,13 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
+import { hasGameLogin } from "@utils/auth/gameLogin";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { ORIGIN, RECIPIENT, OUSD, same } from "../../mainnet/terms";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
 import type { PreviewIssue } from "../../mainnet/previewIssues";
 import {
     tempoEmbeddedEnabled,
+    tempoOrigin,
     tempoPrivyApp,
 } from "../../mainnet/serverConfig";
 import { GameWalletConflict, gameSession, gameSubject } from "./oncyberSession";
@@ -67,6 +69,7 @@ export default async function embedded(
 ) {
     res.setHeader("Cache-Control", "private, no-store");
     if (
+        tempoOrigin(process.env) !== ORIGIN ||
         !tempoEmbeddedEnabled(process.env) ||
         req.method !== "POST" ||
         req.headers.origin !== ORIGIN ||
@@ -127,8 +130,15 @@ export default async function embedded(
             oncyberSession: true,
         };
         stage = "preview-provider";
-        if (parsed.data.action !== "balance" && !key?.trim())
-            return deny("preview-config");
+        if (parsed.data.action !== "balance") {
+            if (
+                !key?.trim() ||
+                !(process.env.PRIVY_GAME_SESSION_KEY?.length >= 32)
+            )
+                return deny("preview-config");
+            if (!hasGameLogin(req.cookies, account))
+                return deny("preview-login");
+        }
         if (parsed.data.action === "available") return res.json(app);
         const { PrivyClient } = await import("./provider");
         const privy = new PrivyClient(credentials);

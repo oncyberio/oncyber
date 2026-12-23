@@ -1,5 +1,5 @@
-// Branch-only preview of a game that lives outside this repo. Keep the
-// registry, its immutable release URLs and every other site unchanged.
+// Build the host's optional payment adapters separately from the legacy
+// Luna Luna postcard preview. The promoted game itself remains immutable.
 import { gunzipSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -117,39 +117,65 @@ function install(kit) {
     );
 }
 
-if (
-    process.argv[1] === fileURLToPath(import.meta.url) &&
-    process.env.VERCEL_ENV === "preview" &&
-    process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
-) {
-    // Match next.config.js. Promoted games already include the bottle hook.
+// Publish exactly one OAuth callback, matching the origin compiled into
+// the SDK. Never derive client metadata from an incoming request.
+export async function prepareTempoClient(file, origin) {
+    if (!origin) return;
+    const client = await json(file);
+    const id = origin + "/tempo-client.json";
+    const callback = origin + "/";
+    if (
+        client.client_id === id &&
+        client.redirect_uris.length === 1 &&
+        client.redirect_uris[0] === callback
+    )
+        return;
+    client.client_id = id;
+    client.redirect_uris = [callback];
+    await writeFile(file, JSON.stringify(client, null, 4) + "\n");
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+    // Match next.config.js. Only the preview may load the archived
+    // postcard overlay or run the Sepolia preflight.
+    const preview =
+        process.env.VERCEL_ENV === "preview" &&
+        process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
     const kit = join(dirname(config), "sepolia");
-    const pilot = await json(join(kit, "pilot.json"));
     const sepolia =
-        (process.env.MOMENTS_NETWORK ?? pilot.network) === "sepolia";
-    if (process.env.LUNA_SHARED_BUILD === "0")
+        preview &&
+        process.env.VERCEL === "1" &&
+        process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
+        process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
+        (process.env.MOMENTS_NETWORK ??
+            (await json(join(kit, "pilot.json"))).network) === "sepolia";
+    if (preview && process.env.LUNA_SHARED_BUILD === "0")
         await prepare(join(frontend, "public/game-builds"), hostedFile);
     if (tempoConfig.tempoMainnetEnabled(process.env)) {
+        const origin = tempoConfig.tempoOrigin(process.env);
+        if (!origin) throw Error("Missing trusted Tempo origin");
+        await prepareTempoClient(
+            join(frontend, "public/tempo-client.json"),
+            origin
+        );
         install(join(dirname(config), "../mainnet/sdk"));
         if (tempoConfig.tempoEmbeddedEnabled(process.env)) {
             if (!tempoConfig.tempoPrivyApp(process.env))
                 console.warn(
-                    "Missing dedicated Privy app credentials for dev-commerce. Game wallet payments remain disabled."
+                    "Missing dedicated Privy app credentials. Game wallet payments remain disabled."
                 );
-            if (!process.env.PRIVY_GAME_JWT_PRIVATE_KEY)
+            if (
+                !process.env.PRIVY_GAME_JWT_PRIVATE_KEY?.trim() ||
+                !(process.env.PRIVY_GAME_SESSION_KEY?.length >= 32)
+            )
                 console.warn(
-                    "Game wallet sign-in is disabled. Configure PRIVY_GAME_JWT_PRIVATE_KEY and Privy JWT auth for new sessions. See docs/games/commerce.md#oncyber-single-sign-on."
+                    "Game wallet sign-in is disabled. Configure PRIVY_GAME_JWT_PRIVATE_KEY, PRIVY_GAME_SESSION_KEY and Privy JWT auth. See docs/games/commerce.md#oncyber-single-sign-on."
                 );
             // The Sepolia pilot installs this same kit below when enabled.
             if (!sepolia) install(kit);
         }
     }
-    if (
-        process.env.VERCEL === "1" &&
-        process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
-        process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
-        sepolia
-    ) {
+    if (sepolia) {
         install(kit);
         console.log("Installed isolated Sepolia preview packages");
         const env = {};

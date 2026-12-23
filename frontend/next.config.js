@@ -20,13 +20,13 @@ const postcardPath = GAME_BUILDS_PATH + "/" + postcard.folder;
 const commerceHost =
     process.env.VERCEL_ENV === "preview" &&
     process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
-// Real payments are exclusive to the owned branch preview. The page and
-// payment adapter separately enforce the precise origin at runtime.
+// Both the browser and the server enforce this exact deployment origin.
 const {
-    tempoMainnetEnabled,
+    tempoOrigin,
     tempoEmbeddedEnabled,
 } = require("./features/games/commerce/mainnet/serverConfig");
-const tempoMainnet = tempoMainnetEnabled(process.env);
+const trustedTempoOrigin = tempoOrigin(process.env);
+const tempoMainnet = !!trustedTempoOrigin;
 const tempoEmbedded = tempoEmbeddedEnabled(process.env);
 // Follow the registry by default. Only a deliberate rollback prepares
 // the retired postcard overlay, which targets one pre-SDK release.
@@ -211,6 +211,7 @@ const nextConfig = {
                 : "",
         NEXT_PUBLIC_MOMENT_TRIAL: sepoliaPilot ? "sepolia" : "",
         NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
+        NEXT_PUBLIC_GAME_TEMPO_ORIGIN: trustedTempoOrigin || "",
         NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: tempoEmbedded ? "1" : "",
         NEXT_PUBLIC_GAME_TEMPO_SCREEN:
             tempoMainnet && process.env.GAME_TEMPO_SCREEN_KEY ? "1" : "",

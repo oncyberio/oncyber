@@ -1,6 +1,8 @@
 /** @jest-environment node */
 import { generateKeyPairSync } from "crypto";
 import jwt from "jsonwebtoken";
+import { parse } from "cookie";
+import { gameLoginCookie } from "@utils/auth/gameLogin";
 import { gameSubject } from "./oncyberSession";
 import handler from "../../../../../pages/api/commerce/embedded";
 import { auth } from "@utils/middlewares/authMiddleware";
@@ -95,6 +97,16 @@ const request = {
     },
     body: { action: "verify", token },
 };
+function login(user: string, headers = request.headers) {
+    const name = user.toLowerCase();
+    const value = "test-account-cookie";
+    const proof = gameLoginCookie(headers, user, value, {
+        owner: user,
+        type: user.startsWith("0x") ? "ethereum" : "web2",
+    });
+    const cookies = { _CCA: name, [name]: value };
+    return proof ? { ...cookies, ...parse(proof.split(";")[0]) } : cookies;
+}
 const app = {
     account,
     appId: "cmxp5lanf003w0hjjo7n5fi7u",
@@ -136,6 +148,8 @@ beforeEach(() => {
         VERCEL_GIT_REPO_SLUG: "oncyber",
         VERCEL_GIT_COMMIT_REF: "dev-commerce",
         VERCEL_GIT_PULL_REQUEST_ID: "",
+        PRIVY_GAME_SIGNING_ORIGIN: ORIGIN,
+        PRIVY_GAME_SESSION_KEY: "test-session-key".repeat(3),
         PRIVY_GAME_WALLET: "tempo-mainnet",
         GAME_TEMPO_MAINNET: "",
         PRIVY_TEMPO_APP_ID: app.appId,
@@ -144,6 +158,7 @@ beforeEach(() => {
         PRIVY_APP_ID: "visitor",
         PRIVY_APP_SECRET: "visitor-only",
     };
+    request.cookies = login(account);
     jest.clearAllMocks();
     mockSettings.mockResolvedValue(settings);
     mockOwner.mockResolvedValue(false);
@@ -183,7 +198,6 @@ test("attests the signed-in account and its Unified signer without exposing secr
     expect((auth as jest.Mock).mock.calls[1][0]).not.toHaveProperty("body");
 });
 test("only the dedicated app can be selected, even with old visitor credentials", async () => {
-    delete process.env.PRIVY_TEMPO_APP_ID;
     delete process.env.PRIVY_GAME_WALLET;
     process.env.PRIVY_TEMPO_APP_SECRET = "  server-only\n";
     expect((await call()).json).toHaveBeenCalledWith(
@@ -195,10 +209,9 @@ test("only the dedicated app can be selected, even with old visitor credentials"
     });
     delete process.env.PRIVY_TEMPO_APP_SECRET;
     expect((await call()).json).toHaveBeenCalledWith({ issue: "preview-app" });
+    delete process.env.PRIVY_TEMPO_APP_ID;
     process.env.PRIVY_APP_ID = app.appId;
-    expect((await call()).json).toHaveBeenCalledWith(
-        expect.objectContaining(app)
-    );
+    expect((await call()).json).toHaveBeenCalledWith({ issue: "preview-app" });
     process.env.PRIVY_TEMPO_APP_ID = "visitor";
     process.env.PRIVY_TEMPO_APP_SECRET = "stale";
     expect((await call()).json).toHaveBeenCalledWith({ issue: "preview-app" });
@@ -228,6 +241,13 @@ test("reports paused spending separately from a wallet balance, only to its sign
 test("disabled and cross-site requests are rejected before auth", async () => {
     for (const flags of [
         { VERCEL_ENV: "production" },
+        { PRIVY_GAME_SIGNING_ORIGIN: "" },
+        { PRIVY_GAME_SIGNING_ORIGIN: "https://www.oncyber.com" },
+        {
+            PRIVY_GAME_SIGNING_ORIGIN: "https://www.oncyber.com",
+            VERCEL_GIT_COMMIT_REF: "main",
+            VERCEL_ENV: "production",
+        },
         { VERCEL_GIT_COMMIT_REF: "dev" },
         { VERCEL_GIT_PULL_REQUEST_ID: "2" },
         { GAME_TEMPO_MAINNET: "off" },
@@ -277,6 +297,26 @@ test("the old invitation and URL cannot enable a second login", async () => {
     expect(PrivyClient).not.toHaveBeenCalled();
 });
 
+test("an Oncyber cookie from another deployment cannot start a wallet session", async () => {
+    for (const cookies of [
+        { _CCA: account, [account]: "test-account-cookie" },
+        { ...request.cookies, [account]: "different" },
+        login(account, { ...request.headers, host: "other.vercel.app" }),
+        login(wallet),
+    ]) {
+        for (const body of [
+            { action: "session", account, appId: app.appId },
+            request.body,
+        ]) {
+            const denied = await call({ body, cookies });
+            expect(denied.status).toHaveBeenCalledWith(403);
+            expect(denied.json).toHaveBeenCalledWith({
+                issue: "preview-login",
+            });
+        }
+    }
+    expect(PrivyClient).not.toHaveBeenCalled();
+});
 test("only an active user matching the verified Privy token can proceed", async () => {
     for (const patch of [
         { is_guest: true },
@@ -492,6 +532,67 @@ describe("Oncyber session exchange", () => {
         expect(retry.jti).not.toBe(claims.jti);
     });
 
+    test("a production cutover keeps the existing subject and changes only the issuer", async () => {
+        const production = "https://www.oncyber.com";
+        process.env = {
+            ...process.env,
+            VERCEL_ENV: "production",
+            VERCEL_GIT_COMMIT_REF: "main",
+            PRIVY_GAME_SIGNING_ORIGIN: production,
+            NEXT_PUBLIC_GAME_TEMPO_ORIGIN: production,
+        };
+        let release: typeof handler;
+        let releaseAuth: jest.Mock;
+        jest.isolateModules(() => {
+            release = require("./embeddedEndpoint").default;
+            releaseAuth = require("@utils/middlewares/authMiddleware").auth;
+        });
+        releaseAuth.mockResolvedValue(account);
+        const res = {
+            status: jest.fn().mockReturnThis(),
+            end: jest.fn(),
+            json: jest.fn(),
+            setHeader: jest.fn(),
+        };
+        await release({ ...request, body } as any, res as any);
+        expect(res.status).toHaveBeenCalledWith(404);
+        expect(releaseAuth).not.toHaveBeenCalled();
+        const headers = {
+            ...request.headers,
+            origin: production,
+            host: new URL(production).host,
+        };
+        await release(
+            {
+                ...request,
+                headers,
+                body,
+                cookies: login(account, headers),
+            } as any,
+            res as any
+        );
+        const result = res.json.mock.calls[0][0];
+        expect(
+            jwt.verify(result.jwt, publicKey, {
+                ...options,
+                issuer: production,
+            })
+        ).toMatchObject({ sub, aud: app.appId, iss: production });
+        expect(() => jwt.verify(result.jwt, publicKey, options)).toThrow(
+            /issuer/
+        );
+        await release(
+            {
+                ...request,
+                headers,
+                body: { action: "balance", account },
+            } as any,
+            res as any
+        );
+        expect(mockByCustom).toHaveBeenCalledWith({ custom_user_id: sub });
+        expect(res.json).toHaveBeenLastCalledWith({ account, units: "0" });
+    });
+
     test("a mismatched origin, account, app, cookie or missing signing key never gets a JWT", async () => {
         const crossOrigin = await call({
             body,
@@ -609,6 +710,7 @@ describe("Oncyber session exchange", () => {
     test("Google lookup can block a duplicate but only the Oncyber UID identifies the player", async () => {
         const uid = "GoogleUser42";
         const email = "player@example.test";
+        request.cookies = login(uid);
         (auth as jest.Mock).mockResolvedValue(uid);
         mockAccount.mockReturnValue({
             type: "web2",

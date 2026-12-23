@@ -3,6 +3,7 @@
 import type { ServerResponse } from "http";
 import { serialize } from "cookie";
 import jwt from "jsonwebtoken";
+import { rotateGameLogin } from "./gameLogin";
 import { cookieSettings } from "../cookieSettings";
 
 const overlap = 90 * 86400;
@@ -110,12 +111,15 @@ export function pageSession(
     const updated = jwt.sign({ ...claims, exp }, replace.key, {
         algorithm: "HS256",
     });
-    const cookie = serialize(name, updated, {
-        ...cookieSettings,
-        maxAge: Math.min(cookieSettings.maxAge, exp - now),
-    });
+    const maxAge = Math.min(cookieSettings.maxAge, exp - now);
+    const cookie = serialize(name, updated, { ...cookieSettings, maxAge });
+    const proof = rotateGameLogin(cookies, user, updated, maxAge);
     const existing = res.getHeader("Set-Cookie");
     const headers = existing == null ? [] : [existing].flat().map(String);
-    res.setHeader("Set-Cookie", [...headers, cookie]);
+    res.setHeader("Set-Cookie", [
+        ...headers,
+        cookie,
+        ...(proof ? [proof] : []),
+    ]);
     return { user, token: updated };
 }

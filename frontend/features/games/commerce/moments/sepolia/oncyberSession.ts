@@ -2,15 +2,20 @@
 import { createHash, createPrivateKey, randomUUID } from "crypto";
 import jwt from "jsonwebtoken";
 import { ORIGIN, address } from "../../mainnet/terms";
+import origins from "../../mainnet/origins.json";
 import type { Principal } from "./identity";
 import type { PrivyClient } from "./provider";
+
+// The first rollout used its origin in the subject hash. Freeze that
+// namespace so promotion changes the issuer, never the player's wallet.
+const subjectNamespace = origins.preview;
 
 export function gameSubject(appId: string, account: string) {
     const id = address(account) ? account.toLowerCase() : account;
     return (
         "oc1_" +
         createHash("sha256")
-            .update(JSON.stringify([ORIGIN, appId, id]))
+            .update(JSON.stringify([subjectNamespace, appId, id]))
             .digest("hex")
     );
 }

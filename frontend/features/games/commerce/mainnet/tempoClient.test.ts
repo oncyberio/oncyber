@@ -38,7 +38,7 @@ jest.doMock("./sdk/sweep.js", () => ({
 }));
 const { openTempo } = require("./sdk/index.js");
 
-test("the public client lists only the preview callback and code flow", () => {
+test("the public client lists only its own callback and code flow", () => {
     expect(client).toEqual({
         client_id: ORIGIN + "/tempo-client.json",
         client_name: "Oncyber",
@@ -57,6 +57,10 @@ test("direct, cash-out and both grant clients match the published registration",
         value: page,
     });
     try {
+        page.location.origin = "https://another-deployment.vercel.app";
+        expect(() => openTempo()).toThrow("unavailable");
+        expect(create).not.toHaveBeenCalled();
+        page.location.origin = ORIGIN;
         const api = openTempo();
         api.authorize();
         api.sweep.start();

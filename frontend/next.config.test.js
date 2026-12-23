@@ -17,6 +17,9 @@ const variables = [
     "VERCEL_GIT_PULL_REQUEST_ID",
     "GAME_SOCIAL_COMMERCE",
     "GAME_TEMPO_MAINNET",
+    "PRIVY_GAME_SIGNING_ORIGIN",
+    "PRIVY_GAME_SESSION_KEY",
+    "PRIVY_GAME_JWT_PRIVATE_KEY",
     "PRIVY_APP_ID",
     "PRIVY_APP_SECRET",
     "PRIVY_TEMPO_APP_ID",
@@ -384,11 +387,13 @@ test("the social wallet is opt-in only on the trusted commerce branch", () => {
     expect(flag({ VERCEL_GIT_COMMIT_REF: "dev" })).toBe("");
 });
 
-test("real Tempo checkout defaults on for the owned commerce preview only", () => {
+test("only the selected owned commerce preview can enable Tempo", () => {
     const preview = {
         VERCEL: "1",
         VERCEL_ENV: "preview",
         VERCEL_GIT_COMMIT_REF: "dev-commerce",
+        PRIVY_GAME_SIGNING_ORIGIN:
+            "https://oncyber-git-dev-commerce-oncyber.vercel.app",
         VERCEL_GIT_REPO_OWNER: "oncyberio",
         VERCEL_GIT_REPO_SLUG: "oncyber",
     };
@@ -397,6 +402,9 @@ test("real Tempo checkout defaults on for the owned commerce preview only", () =
     expect(network({})).toBe("mainnet");
     for (const flags of [
         { VERCEL: "" },
+        { PRIVY_GAME_SIGNING_ORIGIN: "" },
+        { PRIVY_GAME_SIGNING_ORIGIN: "https://www.oncyber.com" },
+        { PRIVY_GAME_SIGNING_ORIGIN: "https://attacker.test" },
         { VERCEL_ENV: "production" },
         { VERCEL_GIT_COMMIT_REF: "dev" },
         { VERCEL_GIT_REPO_OWNER: "fork" },
@@ -412,6 +420,8 @@ test("signed-in players keep the embedded checkout even during preview configura
         VERCEL: "1",
         VERCEL_ENV: "preview",
         VERCEL_GIT_COMMIT_REF: "dev-commerce",
+        PRIVY_GAME_SIGNING_ORIGIN:
+            "https://oncyber-git-dev-commerce-oncyber.vercel.app",
         VERCEL_GIT_REPO_OWNER: "oncyberio",
         VERCEL_GIT_REPO_SLUG: "oncyber",
     };
@@ -465,4 +475,62 @@ test("signed-in players keep the embedded checkout even during preview configura
         "",
         "",
     ]);
+});
+
+test("one shared selector enables only the trusted site, never a preview of main", () => {
+    const production = "https://www.oncyber.com";
+    const preview = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
+    const release = {
+        VERCEL: "1",
+        VERCEL_ENV: "production",
+        VERCEL_GIT_COMMIT_REF: "main",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+        PRIVY_GAME_SIGNING_ORIGIN: production,
+        PRIVY_TEMPO_APP_ID: "cmxp5lanf003w0hjjo7n5fi7u",
+        PRIVY_TEMPO_APP_SECRET: "server-secret",
+        PRIVY_GAME_JWT_PRIVATE_KEY: "private-signer",
+        PRIVY_GAME_SESSION_KEY: "test-session-key".repeat(3),
+    };
+    const flags = (overrides) => {
+        const { env } = loadConfig({ ...release, ...overrides });
+        expect(JSON.stringify(env)).not.toMatch(
+            /server-secret|private-signer|test-session-key/
+        );
+        expect(env.NEXT_PUBLIC_GAME_PRIVY).toBe("");
+        expect(env.NEXT_PUBLIC_MOMENT_TRIAL).toBe("");
+        expect(env.NEXT_PUBLIC_GAME_POSTCARD).toBe("");
+        return [
+            env.NEXT_PUBLIC_GAME_COMMERCE,
+            env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED,
+            env.NEXT_PUBLIC_GAME_TEMPO_ORIGIN,
+        ];
+    };
+    expect(flags({})).toEqual(["mainnet", "1", production]);
+    // Neither a merge with the preview settings nor a partial cutover
+    // should enable a real payment on main.
+    for (const override of [
+        { PRIVY_GAME_SIGNING_ORIGIN: preview },
+        { PRIVY_GAME_SIGNING_ORIGIN: production + "/" },
+        { PRIVY_GAME_SIGNING_ORIGIN: "https://www.oncyber.com.example.org" },
+        { PRIVY_GAME_SIGNING_ORIGIN: "" },
+        { PRIVY_TEMPO_APP_ID: "wrong-app" },
+        { PRIVY_TEMPO_APP_SECRET: " " },
+        { PRIVY_GAME_JWT_PRIVATE_KEY: "" },
+        { PRIVY_GAME_SESSION_KEY: "" },
+        { PRIVY_GAME_WALLET: "off" },
+        { GAME_TEMPO_MAINNET: "off" },
+        { VERCEL_ENV: "preview" },
+        { VERCEL_GIT_REPO_OWNER: "other" },
+        { VERCEL_GIT_REPO_SLUG: "other" },
+        { VERCEL_GIT_PULL_REQUEST_ID: "56" },
+        { VERCEL_GIT_COMMIT_REF: "dev" },
+        { VERCEL_GIT_COMMIT_REF: "dev-commerce" },
+        {
+            VERCEL_ENV: "preview",
+            VERCEL_GIT_COMMIT_REF: "feature",
+            PRIVY_GAME_SIGNING_ORIGIN: preview,
+        },
+    ])
+        expect(flags(override)).toEqual(["", "", ""]);
 });

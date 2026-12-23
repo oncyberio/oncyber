@@ -23,6 +23,7 @@ const settings = {
     VERCEL_GIT_PULL_REQUEST_ID: "",
     GAME_TEMPO_SCREEN_KEY: "test-only",
     GAME_TEMPO_MAINNET: "",
+    PRIVY_GAME_SIGNING_ORIGIN: ORIGIN,
 };
 const previousEnv = process.env,
     previousFetch = globalThis.fetch;
@@ -136,6 +137,7 @@ test("rejects untrusted sites, other deployments, token overrides and arbitrary 
     for (const patch of [
         { VERCEL_ENV: "production" },
         { GAME_TEMPO_MAINNET: "off" },
+        { PRIVY_GAME_SIGNING_ORIGIN: "https://www.oncyber.com" },
         { VERCEL_GIT_PULL_REQUEST_ID: "42" },
         { VERCEL_GIT_REPO_OWNER: "fork" },
     ]) {

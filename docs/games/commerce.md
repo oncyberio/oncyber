@@ -134,34 +134,46 @@ set a recipient or trigger a withdrawal.
 
 ### Oncyber single sign-on
 
-Configure **Vercel team oncyber → project oncyber → Preview → dev-commerce**
-only. Keep these settings out of Production, other branches and shared
-preview variables. [Oncyber session key rotation](../session-rotation.md)
-is independent. The game integration uses a dedicated signing key.
+Use one Privy app across releases. In **Vercel → oncyber → oncyber**,
+share two public settings between **Preview (all branches)** and **Production**.
+
+| Variable                    | Value during the preview                              |
+| --------------------------- | ----------------------------------------------------- |
+| `PRIVY_TEMPO_APP_ID`        | `cmxp5lanf003w0hjjo7n5fi7u`                           |
+| `PRIVY_GAME_SIGNING_ORIGIN` | `https://oncyber-git-dev-commerce-oncyber.vercel.app` |
+
+Only **Preview → dev-commerce** gets the three sensitive values below.
+Restrict pushes and deployment access to trusted operators. Anyone who can
+run code with the signing key can issue wallet sessions. Keep secrets out
+of shared Preview settings, development, other branches and game code.
+Leave the visitor app’s `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
+[Oncyber session key rotation](../session-rotation.md) is independent.
 
 1. In Privy, open app `cmxp5lanf003w0hjjo7n5fi7u`. Allow the exact origin
    `https://oncyber-git-dev-commerce-oncyber.vercel.app`. Under
    **Wallets → Advanced**, verify TEE execution. Keep automatic wallet
    creation on login off. Signing into Oncyber or reading the balance
    must never create a wallet.
-2. In Vercel, set `PRIVY_TEMPO_APP_SECRET` to that app’s secret as a
-   sensitive server-only variable. The host pins the app ID above. If you
-   set `PRIVY_TEMPO_APP_ID`, it must match. Leave the visitor app’s
-   `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
+2. Generate a [read-only app secret](https://docs.privy.io/basics/get-started/dashboard/app-secrets)
+   for this app. Store it directly in Vercel as sensitive
+   `PRIVY_TEMPO_APP_SECRET` on the trusted branch.
 3. From the repository root, with the Vercel CLI signed in and authorized
    to manage the project’s variables, run the one-time installer.
 
     ```sh
     node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install
+    node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install-session-key
     ```
 
-    It generates a P-256 key pair in memory and sends the private PEM to
+    The first command generates a P-256 key pair in memory and sends the private PEM to
     Vercel as sensitive `PRIVY_GAME_JWT_PRIVATE_KEY` for this branch.
     **Save the entire public PEM** printed on success, including the
     `BEGIN PUBLIC KEY` and `END PUBLIC KEY` lines. The installer refuses
     to replace an existing project or branch key. If a key already exists,
     check its scope and use its saved public key. If installation status is
-    uncertain, check Vercel before retrying.
+    uncertain, check Vercel before retrying. The second command installs
+    an independent 32-byte secret as sensitive `PRIVY_GAME_SESSION_KEY`
+    to bind wallet access to a login on this site.
 
 4. Enable **client-side JWT authentication** in the same Privy app.
    Select **ES256**, set the user ID claim to `sub` and register only the
@@ -181,9 +193,11 @@ is independent. The game integration uses a dedicated signing key.
 no effect on authentication or eligibility. Loading a [live draft](live.md)
 on the regular preview disables checkout.
 
-**How verification works.** On an explicit wallet action, the host checks
-the Oncyber cookie and the app’s TEE mode before issuing a 60-second JWT.
-The opaque `sub` is stable for this origin, app and Oncyber account.
+**How verification works.** A successful Oncyber sign-in on the selected
+site sets a host-only, HttpOnly proof bound to the account and session.
+On an explicit wallet action, the host checks that proof, the Oncyber
+session and the app’s TEE mode before issuing a 60-second JWT.
+The opaque `sub` stays the same for this app and account across releases.
 Privy verifies the JWT. The host checks the returned Privy identity for
 one verified `custom_auth` link matching that subject and verifies the
 user-controlled wallet before use. Every embedded purchase needs separate
@@ -192,8 +206,10 @@ confirmation. A failed exchange never starts another login or payment.
 **Troubleshooting.** Share only the status and error code. Keep cookies,
 request bodies and tokens private.
 
--   For `preview-app`, check that the new app's secret is installed on
-    Preview → dev-commerce and the app ID matches the dedicated app.
+-   For `preview-login`, sign out and back into Oncyber once on the selected
+    site with the primary Ethereum wallet or Google account. Sessions from
+    before setup and secondary linked logins lack the host-only proof.
+-   For `preview-app`, check the trusted deployment’s secret and app ID.
 -   For `preview-config` or `preview-credentials`, check the branch scope,
     deployed app ID, matching secret and signing key. Redeploy after edits.
 -   For `preview-upgrade`, verify the app reports TEE mode
@@ -203,12 +219,34 @@ request bodies and tokens private.
     verified identity in this app before funding. Checkout cannot merge
     users, change the payer or move balances between apps.
 
+### Promote the same wallet to main
+
+Merging the code leaves payments off on `main`. To switch deliberately,
+use a short maintenance window.
+
+1. Stage a fresh read-only app secret in Production. Run each installer
+   above with `--production` to generate independent Production keys.
+   Save the new public PEM. Keep the selector on the preview for now.
+2. Set `GAME_TEMPO_MAINNET=off` on `dev-commerce` and redeploy. Retire
+   preview access in Privy, revoke the preview app secret and invalidate
+   active preview sessions. Remove the three preview secrets in Vercel.
+   Earlier deployments retain their build-time environment.
+3. In the **same** Privy app, replace the preview verification key with
+   the Production public PEM. Remove the preview origin and allow
+   `https://www.oncyber.com` as the origin and issuer. Keep the audience,
+   `sub` claim and app ID unchanged. Never trust both signing keys.
+4. Set the shared `PRIVY_GAME_SIGNING_ORIGIN` to `https://www.oncyber.com`
+   and redeploy `main` to Production. Verify the preview cannot sign,
+   then sign in on the production site and compare the existing game
+   wallet address before funding. A changed issuer must preserve the address.
+
 ### Mainnet boundaries
 
--   The build and browser restrict payment to the owned `dev-commerce`
-    preview at the exact origin above and the promoted Luna Luna release.
+-   The build, host APIs and browser restrict payment to the selected
+    deployment and the promoted Luna Luna release. Vercel must build
+    `oncyberio/oncyber` at Preview → `dev-commerce` or Production → `main`.
     Set `GAME_TEMPO_MAINNET=off` and redeploy to disable new checkouts.
-    Production, other branches, drafts and retained previews stay off.
+    Other branches, pull request builds, drafts and deployment URLs stay off.
 -   The host pins chain 4217, OUSD
     (`0x20c0000000000000000000006a37DA5C996874BE`, six decimals), a
     20,000-unit price and merchant `0xCa24d739DE03Ac3035FD16a028A6E5b601B63040`
@@ -216,8 +254,8 @@ request bodies and tokens private.
     distinct from the merchant. The merchant address is never a deposit address.
 -   The direct Tempo SDK uses the public [client metadata](https://oncyber-git-dev-commerce-oncyber.vercel.app/tempo-client.json)
     URL as its client ID. Serve that JSON without login or redirects.
-    The only redirect URI is the exact preview origin above with a trailing
-    slash. Verify both values in the Tempo window after deploying.
+    The build sets the client ID and redirect URI from the selected origin.
+    The redirect URI ends in a slash. Verify both values after deploying.
 -   Direct one-time checkout uses the official Tempo payment window without an
     access key. Repeat checkout checks the signed Tempo access key for
     one non-renewing limit of 100,000 units and one allowed call,

@@ -1,9 +1,13 @@
 import type { CashoutProvider } from "./cashout";
 import type { SweepProvider } from "./sweep";
 
+import origins from "./origins.json";
+
 // Host-owned payment terms. The game can request only the lemonade SKU.
 // These constants are deliberately independent of every testnet payer.
-export const ORIGIN = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
+// Next publishes only the origin selected by the deployment policy.
+export const ORIGIN =
+    process.env.NEXT_PUBLIC_GAME_TEMPO_ORIGIN || origins.preview;
 export const CHAIN = 4217;
 export const OUSD = "0x20c0000000000000000000006a37DA5C996874BE";
 export const RECIPIENT = "0xCa24d739DE03Ac3035FD16a028A6E5b601B63040";
