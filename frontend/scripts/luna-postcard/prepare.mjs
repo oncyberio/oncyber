@@ -146,7 +146,7 @@ export async function checkWalletApp({ appId, appSecret }, request = fetch) {
         )
             return "TEE unavailable";
         if (settings.custom_jwt_auth !== true) return "JWT setting unconfirmed";
-        return "app credentials, TEE and JWT enabled";
+        return "app credentials and TEE verified, JWT flag on, provider exchange untested";
     } catch {
         return "settings unavailable";
     }

@@ -22,7 +22,11 @@ import {
     type Payment,
 } from "../../mainnet/terms";
 import type { CashoutQuote } from "../../mainnet/cashout";
-import { isPreviewIssue, type PreviewIssue } from "../../mainnet/previewIssues";
+import {
+    isPreviewIssue,
+    jwtIssue,
+    type PreviewIssue,
+} from "../../mainnet/previewIssues";
 import type {
     EmbeddedTempo,
     EmbeddedApp,
@@ -187,7 +191,7 @@ export async function connectEmbedded(
                 enabled: true,
                 isAuthenticated: true,
                 getExternalJwt,
-                onError: () => fail("preview-jwt"),
+                onError: (error) => fail(jwtIssue(error)),
             });
             const { wallets, ready: loaded } = useWallets();
             const { createWallet } = useCreateWallet();
@@ -452,8 +456,9 @@ export async function connectEmbedded(
                         (connected && !signer()))
                 )
                     return lost();
-                if (sync.status === "error" || sync.status === "not-enabled")
-                    return fail("preview-jwt");
+                if (sync.status === "error") return fail(jwtIssue(sync.error));
+                if (sync.status === "not-enabled")
+                    return fail("preview-jwt-disabled");
                 if (resumeSigner && signer()) resumeSigner();
                 if (!ready || subject.current || sync.status !== "done") return;
                 if (!authenticated || !user?.id) return fail("preview-session");

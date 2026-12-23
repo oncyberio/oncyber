@@ -574,24 +574,62 @@ test("session sync waits for Oncyber and never launches Privy login or an extern
         { action: "verify", token: "example" },
     ]);
 });
-test.each(["error", "not-enabled"])(
-    "sync state %s never falls back to a cached Privy account",
-    async (status) => {
-        mockSync.mockReturnValue({ state: { status } });
-        await expect(start()).rejects.toThrow("preview-jwt");
+const missingProvider = "App does not have a configured external auth provider";
+test.each([
+    [{ status: "not-enabled" }, "preview-jwt-disabled"],
+    [{ status: "error", error: null }, "preview-jwt"],
+    [
+        {
+            status: "error",
+            error: {
+                status: 401,
+                privyErrorCode: "invalid_data",
+                data: { error: missingProvider },
+            },
+        },
+        "preview-jwt-disabled",
+    ],
+    [{ status: "error", error: { status: 429 } }, "preview-jwt-rate"],
+] as const)(
+    "sync failure %j never falls back to a cached Privy account",
+    async (state, issue) => {
+        mockSync.mockReturnValue({ state });
+        await expect(start()).rejects.toMatchObject({ message: issue });
         expect(mockPost).toHaveBeenCalledTimes(2);
+        expect(mockAccessToken).not.toHaveBeenCalled();
         expect(mockCreate).not.toHaveBeenCalled();
         expect(mockSign).not.toHaveBeenCalled();
     }
 );
-test("an SDK authentication error is actionable without exposing private details", async () => {
-    mockSync.mockImplementation(({ onError }) => {
-        require("react").useEffect(() => {
-            onError(Error("private SDK error"));
-        }, []);
-        return { state: { status: "loading" } };
-    });
-    await expect(start()).rejects.toThrow("preview-jwt");
-    expect(mockAccessToken).not.toHaveBeenCalled();
-    expect(mockCreate).not.toHaveBeenCalled();
-});
+test.each([
+    [{ message: missingProvider + ".", status: 401 }, "preview-jwt-disabled"],
+    [{ data: { message: missingProvider } }, "preview-jwt-disabled"],
+    [{ message: missingProvider + ". private details" }, "preview-jwt"],
+    [
+        { privyErrorCode: "private code", data: { error: "private" } },
+        "preview-jwt",
+    ],
+    [{ privyErrorCode: "missing_or_invalid_token" }, "preview-jwt-token"],
+    [{ privyErrorCode: "invalid_origin", status: 403 }, "preview-jwt-origin"],
+    [{ privyErrorCode: "session_storage_unavailable" }, "preview-jwt-storage"],
+    [{ privyErrorCode: "client_request_timeout" }, "preview-jwt-network"],
+    [{ status: null }, "preview-jwt-network"],
+    [{ status: 503 }, "preview-jwt-network"],
+    [{ code: "allowlist_rejected" }, "preview-jwt-access"],
+    [{ code: "too_many_requests" }, "preview-jwt-rate"],
+] as const)(
+    "SDK error %j returns only a safe reason",
+    async (fields, issue) => {
+        mockSync.mockImplementation(({ onError }) => {
+            require("react").useEffect(() => {
+                onError(Object.assign(Error("private SDK error"), fields));
+            }, []);
+            return { state: { status: "loading" } };
+        });
+        await expect(start()).rejects.toMatchObject({ message: issue });
+        expect(mockPost).toHaveBeenCalledTimes(2);
+        expect(mockAccessToken).not.toHaveBeenCalled();
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(mockSign).not.toHaveBeenCalled();
+    }
+);

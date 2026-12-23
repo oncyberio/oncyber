@@ -176,16 +176,22 @@ Leave the visitor app’s `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
     an independent 32-byte secret as sensitive `PRIVY_GAME_SESSION_KEY`
     to bind wallet access to a login on this site.
 
-4. Enable **client-side JWT authentication** in the same Privy app.
-   Set the user ID claim to `sub` and leave the sub-user ID blank. Select
-   **Public verification certificate**, paste the full certificate and
-   choose **ES256** if prompted. A bare `BEGIN PUBLIC KEY` block will fail
-   validation. The issuer (`iss`) is the exact preview origin above and
-   the audience (`aud`) is the app ID. Never paste an Oncyber login token,
-   session secret or private key into Privy. Plan access and the app’s
-   public `custom_jwt_auth` flag can differ. Verify the configuration with
-   an actual signed-in checkout.
-5. Redeploy `dev-commerce`. In a clean browser, sign in to Oncyber and open
+4. Redeploy the trusted site. Verify its [JWKS endpoint](https://oncyber-git-dev-commerce-oncyber.vercel.app/api/commerce/jwks)
+   returns one ES256 public key without authentication. In the same Privy
+   app, open **Authentication → JWT integration**. Allow **Client-side**
+   authentication, set **User ID claim** to `sub` and leave **Sub-user ID
+   claim** blank. Choose **JWKS endpoint** and enter
+   `https://oncyber-git-dev-commerce-oncyber.vercel.app/api/commerce/jwks`.
+   Use the exact signing origin without a trailing slash as the issuer
+   (`iss`) and the app ID as the audience (`aud`) if requested. Save, then
+   reload the dashboard and check the provider settings persisted.
+
+    The endpoint exports only the public coordinates of the actual signer.
+    The key ID (`kid`) matches the header of each Oncyber JWT. If using
+    **Public verification certificate** instead, paste the full X.509
+    certificate. Never paste an Oncyber token, session secret or private key.
+
+5. In a clean browser, sign in to Oncyber and open
    the [published Luna Luna park](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).
    Press **E** at the stand, then **Continue**. Expect a balance or
    **Add funds** without another login. Reopen the wallet with the same
@@ -235,6 +241,11 @@ request bodies and tokens private.
 -   For `preview-app`, check the trusted deployment’s secret and app ID.
 -   For `preview-config` or `preview-credentials`, check the branch scope,
     deployed app ID, matching secret and signing key. Redeploy after edits.
+-   For `preview-jwt-disabled` or “App does not have a configured external
+    auth provider”, verify the saved provider, environment and JWKS URL in
+    the correct app. Privy can show `custom_jwt_auth: true` without a
+    configured provider. The build checks that flag only. A signed-in
+    checkout tests the actual exchange with Privy.
 -   For `preview-upgrade`, verify the app reports TEE mode
     `user-controlled-server-wallets-only`. For `preview-jwt`, check the
     client-side JWT setting, ES256 public key, `sub` and allowed origin.
@@ -259,7 +270,10 @@ use a short maintenance window.
    `https://www.oncyber.com` as the origin and issuer. Keep the audience,
    `sub` claim and app ID unchanged. Never trust both signing keys.
 4. Set the shared `PRIVY_GAME_SIGNING_ORIGIN` to `https://www.oncyber.com`
-   and redeploy `main` to Production. Verify the preview cannot sign,
+   and redeploy `main` to Production. If using JWKS, confirm that
+   `https://www.oncyber.com/api/commerce/jwks` serves the Production key
+   before switching from the Production certificate to that URL. Remove
+   all trust in preview URLs before release. Verify the preview cannot sign,
    then sign in on the production site and compare the existing game
    wallet address before funding. A changed issuer must preserve the address.
 5. Rebuild the previews you use for testing so they open the production

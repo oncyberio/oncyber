@@ -1,5 +1,11 @@
 // Server only. The Oncyber cookie and its signing secret never leave Oncyber.
-import { createHash, createPrivateKey, randomUUID } from "crypto";
+import {
+    createHash,
+    createPrivateKey,
+    createPublicKey,
+    randomUUID,
+    type JsonWebKey,
+} from "crypto";
 import jwt from "jsonwebtoken";
 import { ORIGIN, address } from "../../mainnet/terms";
 import origins from "../../mainnet/origins.json";
@@ -37,9 +43,32 @@ function sessionKey(privateKey: string) {
     return key;
 }
 
+function verificationKey(key: ReturnType<typeof sessionKey>) {
+    // This checkout uses Node 22. The repo's older Node types lack the
+    // public JWK export overload. Only export from a public KeyObject.
+    const publicKey = createPublicKey(key) as ReturnType<
+        typeof createPublicKey
+    > & {
+        export(options: { format: "jwk" }): JsonWebKey;
+    };
+    const { crv, kty, x, y } = publicKey.export({ format: "jwk" });
+    if (kty !== "EC" || crv !== "P-256" || !x || !y)
+        throw Error("configuration");
+    // Bind the token's key ID to this exact public key across deployments.
+    const kid = createHash("sha256")
+        .update(JSON.stringify({ crv, kty, x, y }))
+        .digest("hex");
+    return { kty, crv, x, y, kid, alg: "ES256", use: "sig" };
+}
+
+export function gameVerificationKey(privateKey: string) {
+    return verificationKey(sessionKey(privateKey));
+}
+
 function sign(appId: string, sub: string, key: ReturnType<typeof sessionKey>) {
     return jwt.sign({}, key, {
         algorithm: "ES256",
+        keyid: verificationKey(key).kid,
         subject: sub,
         issuer: ORIGIN,
         audience: appId,

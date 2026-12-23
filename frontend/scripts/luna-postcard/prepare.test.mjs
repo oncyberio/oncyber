@@ -30,7 +30,7 @@ test("only the fixed Privy app can receive credentials and diagnostic errors sta
     assert.equal(calls, 0);
     assert.equal(
         await checkWalletApp(app, check),
-        "app credentials, TEE and JWT enabled"
+        "app credentials and TEE verified, JWT flag on, provider exchange untested"
     );
     settings.custom_jwt_auth = false;
     assert.equal(await checkWalletApp(app, check), "JWT setting unconfirmed");

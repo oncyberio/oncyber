@@ -1,10 +1,11 @@
 /** @jest-environment node */
-import { generateKeyPairSync } from "crypto";
+import { createPublicKey, generateKeyPairSync } from "crypto";
 import jwt from "jsonwebtoken";
 import { parse } from "cookie";
 import { gameLoginCookie } from "@utils/auth/gameLogin";
 import { gameSubject } from "./oncyberSession";
 import handler from "../../../../../pages/api/commerce/embedded";
+import jwks from "../../../../../pages/api/commerce/jwks";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { PrivyClient } from "./provider";
 import { ORIGIN } from "../../mainnet/terms";
@@ -477,6 +478,86 @@ describe("Oncyber session exchange", () => {
         );
         mockByWallet.mockRejectedValue({ status: 404 });
         mockByEmail.mockRejectedValue({ status: 404 });
+    });
+
+    function discover(override = {}) {
+        const res = {
+            status: jest.fn().mockReturnThis(),
+            json: jest.fn(),
+            end: jest.fn(),
+            setHeader: jest.fn(),
+        };
+        jwks(
+            {
+                method: "GET",
+                headers: { host: new URL(ORIGIN).host },
+                query: {},
+                ...override,
+            } as any,
+            res as any
+        );
+        return res;
+    }
+
+    test("the public key set verifies the live session format without exposing private fields", async () => {
+        const head = discover({ method: "HEAD" });
+        expect(head.status).toHaveBeenCalledWith(200);
+        expect(head.json).not.toHaveBeenCalled();
+        const keys = discover();
+        expect(keys.status).toHaveBeenCalledWith(200);
+        expect(keys.json).toHaveBeenCalledWith({
+            keys: [
+                {
+                    kty: "EC",
+                    crv: "P-256",
+                    alg: "ES256",
+                    use: "sig",
+                    x: expect.stringMatching(/^[\w-]{43}$/),
+                    y: expect.stringMatching(/^[\w-]{43}$/),
+                    kid: expect.stringMatching(/^[a-f0-9]{64}$/),
+                },
+            ],
+        });
+        expect(auth).not.toHaveBeenCalled();
+        expect(PrivyClient).not.toHaveBeenCalled();
+        const [key] = keys.json.mock.calls[0][0].keys;
+        const pem = createPublicKey({ key, format: "jwk" } as any).export({
+            format: "pem",
+            type: "spki",
+        });
+        expect(pem).toBe(publicKey);
+        const token = (await call({ body })).json.mock.calls[0][0].jwt;
+        const decoded = jwt.verify(token, publicKey, {
+            ...options,
+            complete: true,
+        }) as any;
+        expect(decoded.header).toMatchObject({ kid: key.kid, alg: "ES256" });
+        expect(decoded.payload.sub).toBe(sub);
+        process.env.PRIVY_GAME_JWT_PRIVATE_KEY = generateKeyPairSync("ec", {
+            namedCurve: "prime256v1",
+            privateKeyEncoding: { format: "pem", type: "pkcs8" },
+            publicKeyEncoding: { type: "spki", format: "pem" },
+        }).privateKey;
+        expect(discover().json.mock.calls[0][0].keys[0].kid).not.toBe(key.kid);
+    });
+
+    test("key discovery fails closed off-host or without the configured P-256 signer", () => {
+        for (const override of [
+            { method: "POST" },
+            { headers: { host: "other.vercel.app" } },
+            { query: { kid: "untrusted" } },
+        ])
+            expect(discover(override).status).toHaveBeenCalledWith(404);
+        for (const value of ["", "invalid", publicKey]) {
+            process.env.PRIVY_GAME_JWT_PRIVATE_KEY = value;
+            const res = discover();
+            expect(res.status).toHaveBeenCalledWith(503);
+            expect(res.json).not.toHaveBeenCalled();
+        }
+        process.env.PRIVY_GAME_JWT_PRIVATE_KEY = privateKey;
+        process.env.VERCEL_GIT_COMMIT_REF = "other";
+        expect(discover().status).toHaveBeenCalledWith(404);
+        expect(PrivyClient).not.toHaveBeenCalled();
     });
 
     test("only a session request gets a short-lived, account- and app-bound proof", async () => {
