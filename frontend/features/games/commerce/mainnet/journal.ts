@@ -69,7 +69,8 @@ function load(owner: string): TransferRecord | undefined {
     }
 }
 
-export function readTransfer(owner: string) {
+export function readTransfer(owner: string, strict = false) {
+    if (strict) return load(owner);
     try {
         return load(owner);
     } catch {

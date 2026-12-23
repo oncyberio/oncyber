@@ -11,7 +11,7 @@ import {
     useCreateWallet,
 } from "@privy-io/react-auth";
 import { useSignTransaction } from "@privy-io/react-auth/tempo";
-import { tempo } from "viem/chains";
+import { mainnet, tempo } from "viem/chains";
 import { nodeEnv } from "@env";
 import {
     CHAIN,
@@ -22,6 +22,7 @@ import {
     type Payment,
 } from "../../mainnet/terms";
 import type { CashoutQuote } from "../../mainnet/cashout";
+import { isRelayQuote, type RelayQuote } from "../../mainnet/relayOrder";
 import {
     isPreviewIssue,
     jwtIssue,
@@ -32,7 +33,12 @@ import type {
     EmbeddedApp,
     EmbeddedIdentity,
 } from "../../mainnet/embedded";
-import { embeddedTerms, sendEmbedded } from "./embeddedPayment";
+import {
+    embeddedTerms,
+    sendEmbedded,
+    sendEmbeddedRelay,
+} from "./embeddedPayment";
+import { birdPayments } from "./birdPayment";
 
 type SessionError = "account" | "wallet-setup" | "wallet-link" | PreviewIssue;
 
@@ -347,8 +353,36 @@ export async function connectEmbedded(
                 }
                 live(signal);
                 if (!signer()) throw Error("account");
+                const birds = birdPayments(owner);
+                async function signVerified(
+                    transaction: Parameters<
+                        typeof current.current.signTransaction
+                    >[0]["transaction"],
+                    abort: AbortSignal,
+                    expires: number,
+                    permitted: () => void
+                ) {
+                    await recheck(abort);
+                    permitted();
+                    const wallet = signer();
+                    if (!wallet) throw Error("account");
+                    if (expires <= Math.floor(Date.now() / 1000))
+                        throw Error("expired");
+                    const { signedTransaction } =
+                        await current.current.signTransaction({
+                            transaction,
+                            wallet,
+                        });
+                    // Abort, expiry or a changed identity during a signing
+                    // prompt must not result in a late broadcast.
+                    await recheck(abort);
+                    permitted();
+                    return signedTransaction;
+                }
                 async function send(
-                    request: string | CashoutQuote,
+                    request:
+                        | { direct: string | CashoutQuote }
+                        | { relay: RelayQuote },
                     abort: AbortSignal,
                     beforeBroadcast?: (payment: Payment) => void,
                     allow?: () => boolean
@@ -356,48 +390,67 @@ export async function connectEmbedded(
                     // A visit limit never delegates the wallet. Check the
                     // same order again after each asynchronous handoff,
                     // including immediately before signature and broadcast.
+                    const relay = "relay" in request;
+                    if (
+                        relay &&
+                        (!isRelayQuote(request.relay) ||
+                            !same(owner, request.relay.owner) ||
+                            typeof allow !== "function" ||
+                            typeof beforeBroadcast !== "function")
+                    )
+                        throw Error("invalid");
                     const permitted = () => {
                         live(abort);
-                        if (allow && !allow()) throw Error("expired");
+                        if (relay && !isRelayQuote(request.relay))
+                            throw Error("expired");
+                        if (allow && allow() !== true) throw Error("expired");
                     };
                     permitted();
                     if (busy || navigator.userActivation?.isActive === false)
                         throw Error("unavailable");
-                    const transfer = embeddedTerms(owner, request);
-                    const key = transfer.memo.toLowerCase();
-                    if (spent.has(key)) throw Error("expired");
-                    spent.add(key);
+                    const transfer = relay
+                        ? undefined
+                        : embeddedTerms(owner, request.direct);
+                    const expires = relay
+                        ? request.relay.expires
+                        : transfer.expires;
+                    const keys = relay
+                        ? [request.relay.orderId, request.relay.requestId].map(
+                              (id) => "relay:" + id.toLowerCase()
+                          )
+                        : [transfer.memo.toLowerCase()];
+                    if (keys.some((key) => spent.has(key)))
+                        throw Error("expired");
+                    for (const key of keys) spent.add(key);
                     busy = true;
                     try {
-                        return await sendEmbedded(
-                            transfer,
-                            () => {
-                                permitted();
-                                if (!signer()) throw Error("account");
-                            },
-                            async (transaction) => {
-                                await recheck(abort);
-                                permitted();
-                                const wallet = signer();
-                                if (!wallet) throw Error("account");
-                                if (
-                                    transfer.expires <=
-                                    Math.floor(Date.now() / 1000)
-                                )
-                                    throw Error("expired");
-                                const { signedTransaction } =
-                                    await current.current.signTransaction({
-                                        transaction,
-                                        wallet,
-                                    });
-                                // Abort, expiry or a changed identity during a signing
-                                // prompt must not result in a late broadcast.
-                                await recheck(abort);
-                                permitted();
-                                return signedTransaction;
-                            },
-                            beforeBroadcast
-                        );
+                        const check = () => {
+                            permitted();
+                            if (!signer()) throw Error("account");
+                        };
+                        const sign: Parameters<typeof sendEmbedded>[2] = (
+                            transaction
+                        ) =>
+                            signVerified(
+                                transaction,
+                                abort,
+                                expires,
+                                permitted
+                            );
+                        return relay
+                            ? await sendEmbeddedRelay(
+                                  owner,
+                                  request.relay,
+                                  check,
+                                  sign,
+                                  beforeBroadcast
+                              )
+                            : await sendEmbedded(
+                                  transfer,
+                                  check,
+                                  sign,
+                                  beforeBroadcast
+                              );
                     } finally {
                         busy = false;
                     }
@@ -447,12 +500,73 @@ export async function connectEmbedded(
                     },
                     async once(memo, abort, beforeBroadcast, allow) {
                         if (typeof memo !== "string") throw Error("invalid");
-                        return send(memo, abort, beforeBroadcast, allow);
+                        return send(
+                            { direct: memo },
+                            abort,
+                            beforeBroadcast,
+                            allow
+                        );
+                    },
+                    async relay(quote, abort, beforeBroadcast, allow) {
+                        return send(
+                            { relay: quote },
+                            abort,
+                            beforeBroadcast,
+                            allow
+                        );
+                    },
+                    async birdQuote(sighting, abort) {
+                        live(abort);
+                        if (busy || !signer()) throw Error("unavailable");
+                        busy = true;
+                        try {
+                            await recheck(abort);
+                            const quote = await birds.quote(sighting, abort);
+                            live(abort);
+                            if (!signer()) throw Error("account");
+                            return quote;
+                        } finally {
+                            busy = false;
+                        }
+                    },
+                    async observe(quote, abort, beforeBroadcast, allow) {
+                        if (
+                            !same(owner, quote?.owner) ||
+                            typeof allow !== "function" ||
+                            typeof beforeBroadcast !== "function"
+                        )
+                            throw Error("invalid");
+                        if (busy || navigator.userActivation?.isActive !== true)
+                            throw Error("unavailable");
+                        const check = () => {
+                            live(abort);
+                            if (!signer()) throw Error("account");
+                            if (allow() !== true) throw Error("expired");
+                        };
+                        busy = true;
+                        try {
+                            check();
+                            return await birds.observe(
+                                quote,
+                                abort,
+                                check,
+                                (transaction) =>
+                                    signVerified(
+                                        transaction,
+                                        abort,
+                                        quote.expires,
+                                        check
+                                    ),
+                                beforeBroadcast
+                            );
+                        } finally {
+                            busy = false;
+                        }
                     },
                     async sendCashout(quote, abort) {
                         if (!quote || typeof quote !== "object")
                             throw Error("invalid");
-                        return send(quote, abort);
+                        return send({ direct: quote }, abort);
                     },
                     dispose,
                 });
@@ -482,7 +596,7 @@ export async function connectEmbedded(
             <PrivyProvider
                 appId={app.appId}
                 config={{
-                    supportedChains: [tempo],
+                    supportedChains: [tempo, mainnet],
                     defaultChain: tempo,
                     embeddedWallets: {
                         ethereum: { createOnLogin: "off" },

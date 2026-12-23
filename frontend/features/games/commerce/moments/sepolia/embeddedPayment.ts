@@ -9,12 +9,18 @@ import {
 import { tempo } from "viem/chains";
 import { Transaction } from "viem/tempo";
 import {
+    DEPOSITORY,
+    isRelayQuote,
+    type RelayQuote,
+} from "../../mainnet/relayOrder";
+import {
     gasReserve,
     positiveUnits,
     type CashoutQuote,
 } from "../../mainnet/cashout";
 import {
     CHAIN,
+    MAX_CAP,
     MAX_DRINK_FEE,
     OUSD,
     PRICE,
@@ -29,9 +35,14 @@ const abi = parseAbi([
     "function transferWithMemo(address to, uint256 amount, bytes32 memo)",
     "function balanceOf(address owner) view returns (uint256)",
 ]);
+const relayAbi = parseAbi([
+    "function approve(address spender, uint256 amount) returns (bool)",
+    "function allowance(address owner, address spender) view returns (uint256)",
+    "function depositErc20(address depositor, address token, uint256 amount, bytes32 id)",
+]);
 const now = () => Math.floor(Date.now() / 1000);
 
-// The only two requests accepted by the embedded payer. A withdrawal must
+// The only two direct OUSD transfers. A withdrawal must
 // already have passed host address verification and one-shot quote consumption.
 export function embeddedTerms(
     owner: string,
@@ -80,11 +91,12 @@ type Transfer = {
     fee: bigint;
     expires: number;
 };
+type Call = { to: Hex; data: Hex };
 type SignRequest = {
     type: 118;
     from: Hex;
     chainId: number;
-    calls: readonly [{ to: Hex; data: Hex }];
+    calls: readonly [Call] | readonly [Call, Call];
     feeToken: Hex;
     nonce: number;
     gasLimit: bigint;
@@ -109,18 +121,7 @@ export async function checkedEnvelope(request: SignRequest, raw: Hex) {
     return raw as `0x76${string}`;
 }
 
-export async function sendEmbedded(
-    transfer: Transfer,
-    check: () => void,
-    sign: (request: SignRequest) => Promise<Hex>,
-    beforeBroadcast?: (payment: Payment) => void
-): Promise<Payment> {
-    const { owner, to, units, fee, memo, expires } = transfer;
-    const live = () => {
-        check();
-        if (expires <= now()) throw Error("expired");
-    };
-    live();
+async function tempoClient() {
     const client = createPublicClient({
         chain: tempo,
         cacheTime: 0,
@@ -131,6 +132,25 @@ export async function sendEmbedded(
     });
     if (tempo.id !== CHAIN || (await client.getChainId()) !== CHAIN)
         throw Error("network");
+    return client;
+}
+
+type Sign = (request: SignRequest) => Promise<Hex>;
+type Client = Awaited<ReturnType<typeof tempoClient>>;
+
+export async function sendEmbedded(
+    transfer: Transfer,
+    check: () => void,
+    sign: Sign,
+    beforeBroadcast?: (payment: Payment) => void
+): Promise<Payment> {
+    const { owner, to, units, fee, memo, expires } = transfer;
+    const live = () => {
+        check();
+        if (expires <= now()) throw Error("expired");
+    };
+    live();
+    const client = await tempoClient();
     const call = {
         address: OUSD,
         abi,
@@ -181,7 +201,151 @@ export async function sendEmbedded(
         maxPriorityFeePerGas: 0n,
         validBefore: expires,
     };
-    const raw = await sign({ ...request, calls: [{ ...request.calls[0] }] });
+    return signAndSend(client, request, live, sign, beforeBroadcast);
+}
+
+// A Relay invoice is a separate capability. Never use calldata from a game,
+// wallet, routing service or quote. The two calls succeed or revert together.
+export async function sendEmbeddedRelay(
+    owner: string,
+    quote: RelayQuote,
+    check: () => void,
+    sign: Sign,
+    beforeBroadcast: (payment: Payment) => void
+): Promise<Payment> {
+    if (
+        !isRelayQuote(quote) ||
+        !Object.isFrozen(quote) ||
+        !address(owner) ||
+        !same(owner, quote.owner) ||
+        same(owner, DEPOSITORY) ||
+        same(owner, OUSD) ||
+        same(owner, RECIPIENT) ||
+        !hash(quote.orderId) ||
+        !hash(quote.requestId) ||
+        !positiveUnits(quote.units) ||
+        !positiveUnits(quote.fee) ||
+        quote.fee > MAX_DRINK_FEE ||
+        quote.units + quote.fee > MAX_CAP ||
+        typeof beforeBroadcast !== "function"
+    )
+        throw Error("invalid");
+    const { units, orderId, fee, expires } = quote;
+    const live = () => {
+        check();
+        if (!isRelayQuote(quote) || expires <= now()) throw Error("expired");
+    };
+    live();
+    const client = await tempoClient();
+    live();
+    const calls = [
+        {
+            to: OUSD,
+            data: encodeFunctionData({
+                abi: relayAbi,
+                functionName: "approve",
+                args: [DEPOSITORY, units],
+            }),
+        },
+        {
+            to: DEPOSITORY,
+            data: encodeFunctionData({
+                abi: relayAbi,
+                functionName: "depositErc20",
+                args: [owner, OUSD, units, orderId],
+            }),
+        },
+    ] as const;
+    const token = {
+        address: OUSD,
+        blockTag: "pending",
+        authorizationList: undefined,
+    } as const;
+    const [code, allowance, balance, price, nonce] = await Promise.all([
+        client.getCode({ address: DEPOSITORY, blockTag: "pending" }),
+        client.readContract({
+            ...token,
+            abi: relayAbi,
+            functionName: "allowance",
+            args: [owner, DEPOSITORY],
+        }),
+        client.readContract({
+            ...token,
+            abi,
+            functionName: "balanceOf",
+            args: [owner],
+        }),
+        client.getGasPrice(),
+        client.getTransactionCount({ address: owner, blockTag: "pending" }),
+    ]);
+    if (
+        !code ||
+        !/^0x(?:[0-9a-f]{2})+$/i.test(code) ||
+        /^0x0+$/.test(code) ||
+        allowance !== 0n ||
+        !Number.isSafeInteger(nonce) ||
+        nonce < 0
+    )
+        throw Error("account");
+    live();
+    const batch = {
+        type: "tempo",
+        account: owner,
+        calls,
+        feeToken: OUSD,
+        nonce,
+        validBefore: expires,
+        blockTag: "pending",
+        authorizationList: undefined,
+    } as const;
+    const estimate = await client.estimateGas({ ...batch, prepare: false });
+    const reserve = gasReserve(estimate, price);
+    if (reserve > fee)
+        throw Object.assign(Error("fee"), { notSubmitted: true });
+    if (typeof balance !== "bigint" || balance < units + reserve)
+        throw Object.assign(Error("funds"), { notSubmitted: true });
+    const fees = {
+        gas: estimate + 1024n,
+        maxFeePerGas: price * 2n,
+        maxPriorityFeePerGas: 0n,
+    };
+    live();
+    // A separate deposit simulation would not see this exact approval.
+    await client.call({ ...batch, ...fees, batch: false });
+    live();
+    return signAndSend(
+        client,
+        {
+            type: 118,
+            from: owner,
+            chainId: CHAIN,
+            calls,
+            nonce,
+            feeToken: OUSD,
+            validBefore: expires,
+            gasLimit: fees.gas,
+            maxFeePerGas: fees.maxFeePerGas,
+            maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+        },
+        live,
+        sign,
+        beforeBroadcast
+    );
+}
+
+async function signAndSend(
+    client: Client,
+    request: SignRequest,
+    live: () => void,
+    sign: Sign,
+    beforeBroadcast?: (payment: Payment) => void
+): Promise<Payment> {
+    const owner = request.from;
+    const [first, second] = request.calls;
+    const raw = await sign({
+        ...request,
+        calls: second ? [{ ...first }, { ...second }] : [{ ...first }],
+    });
     live();
     const serializedTransaction = await checkedEnvelope(request, raw);
     live();

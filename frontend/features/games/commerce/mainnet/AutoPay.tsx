@@ -12,7 +12,6 @@ import {
     isValidCap,
 } from "./terms";
 
-const title = "Auto-pay in Luna Luna";
 // A linear $15 slider would put every old choice in the first pixel.
 // Keep half-cent steps through 10¢, then use 5¢, 25¢ and 50¢ stops.
 const stops: bigint[] = [MIN_CAP];
@@ -43,12 +42,15 @@ export function AutoPaySwitch({
     disabled,
     onChange,
     managing = false,
+    birdwatch = false,
 }: {
     checked: boolean;
     disabled: boolean;
     onChange: (checked: boolean) => void;
     managing?: boolean;
+    birdwatch?: boolean;
 }) {
+    const title = birdwatch ? "Shared spending limit" : "Auto-pay in Luna Luna";
     return (
         <Switch
             data-on={checked || undefined}
@@ -73,7 +75,11 @@ export function AutoPaySwitch({
             <span>
                 {title}
                 {!managing && (
-                    <small id="refill-hint">Skip confirmation on refills</small>
+                    <small id="refill-hint">
+                        {birdwatch
+                            ? "Tempo + Ethereum"
+                            : "Skip confirmation on refills"}
+                    </small>
                 )}
             </span>
             <input
@@ -101,6 +107,7 @@ export function AutoPay({
     onDraft,
     review,
     topUp,
+    birdwatch = false,
 }: {
     enabled: boolean;
     disabled: boolean;
@@ -112,6 +119,7 @@ export function AutoPay({
     onDraft: (draft?: string) => void;
     review: boolean;
     topUp?: () => void;
+    birdwatch?: boolean;
 }) {
     const editing = draft !== undefined;
     const parsed = editing ? readLimit(draft) : undefined;
@@ -126,6 +134,7 @@ export function AutoPay({
     return (
         <div>
             <AutoPaySwitch
+                birdwatch={birdwatch}
                 checked={enabled}
                 disabled={disabled}
                 onChange={onToggle}
@@ -197,23 +206,27 @@ export function AutoPay({
                                 <strong>{budgetText(cap)}</strong> limit
                                 <Icon name="edit" size={14} />
                             </button>
-                            <span>
-                                <svg
-                                    width="12"
-                                    height="18"
-                                    viewBox="0 0 12 18"
-                                    aria-hidden="true"
-                                >
-                                    <path
-                                        d="M4.5 1h3m-3 2v2c0 2-2 2-2 4v6.5a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1V9c0-2-2-2-2-4V3M3 9h6M3 14h6"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.4"
-                                        strokeLinecap="round"
-                                    />
-                                </svg>
-                                {drinks(cap)}
-                            </span>
+                            {birdwatch ? (
+                                <span>Fees included</span>
+                            ) : (
+                                <span>
+                                    <svg
+                                        width="12"
+                                        height="18"
+                                        viewBox="0 0 12 18"
+                                        aria-hidden="true"
+                                    >
+                                        <path
+                                            d="M4.5 1h3m-3 2v2c0 2-2 2-2 4v6.5a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1V9c0-2-2-2-2-4V3M3 9h6M3 14h6"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth="1.4"
+                                            strokeLinecap="round"
+                                        />
+                                    </svg>
+                                    {drinks(cap)}
+                                </span>
+                            )}
                         </div>
                     )}
                     <Rail
@@ -228,10 +241,12 @@ export function AutoPay({
                             value={position}
                             aria-label="Auto-pay spending limit"
                             aria-valuetext={
-                                budgetText(cap) +
-                                " total, covers " +
-                                drinks(cap) +
-                                " with fees"
+                                birdwatch
+                                    ? budgetText(cap) + " total including fees"
+                                    : budgetText(cap) +
+                                      " total, covers " +
+                                      drinks(cap) +
+                                      " with fees"
                             }
                             aria-describedby="limit-terms"
                             disabled={disabled || !enabled || editing}

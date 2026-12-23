@@ -1,0 +1,281 @@
+/** @jest-environment jsdom */
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { ObservationPanel } from "./BirdCheckout";
+import { balanceChanged } from "../commerce/accountWallet";
+import type { BirdSession, Review } from "./session";
+
+jest.mock("./host", () => ({ watchBirds: jest.fn() }));
+jest.mock("../commerce/accountWallet", () => ({ balanceChanged: jest.fn() }));
+jest.mock("../commerce/CommerceSignIn", () => () => <button>Sign in</button>);
+
+const sighting = Object.freeze({
+    sanctuary: 2,
+    bird: 3,
+    name: "Robin",
+    place: "Park",
+    fee: 1_000_000_000_000_000n,
+    block: 135,
+});
+const owner = "0x" + "11".repeat(20);
+const hash = (byte: string) => "0x" + byte.repeat(32);
+const start = 1_900_000_000;
+const cap = 3_000_000n;
+const gas = sighting.fee / 10n;
+const funding = Object.freeze({
+    owner,
+    recipient: owner,
+    destination: 1 as const,
+    output: sighting.fee + gas / 10n,
+    orderId: hash("aa"),
+    requestId: hash("bb"),
+    units: 2_120_000n,
+    fee: 5_000n,
+    expires: start + 60,
+});
+function quote(topup: boolean, selected = cap): Review {
+    const expires = Math.floor(Date.now() / 1000) + 45;
+    return Object.freeze({
+        bird: Object.freeze({
+            owner,
+            sighting,
+            gas,
+            balance: topup ? gas : funding.output + gas,
+            expires,
+        }),
+        funding: topup ? funding : undefined,
+        balance: 5_000_000n,
+        rate: 200_000_000_000n,
+        expires,
+        debit: topup ? 2_125_000n : 180_000n,
+        total: topup ? 2_305_000n : 180_000n,
+        cap: selected,
+        remaining: topup ? selected : selected - 2_121_500n,
+    });
+}
+const topUpReceipt = {
+    step: "funding",
+    record: { status: "pending", receipt: { transaction: hash("cc") } },
+};
+const observationReceipt = {
+    step: "observation",
+    record: { status: "pending", transaction: hash("dd"), sighting },
+};
+const dialog = HTMLDialogElement.prototype;
+const { show, showModal, close } = dialog;
+const previousAct = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+const host = document.createElement("div");
+let root: ReturnType<typeof createRoot>;
+beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    jest.setSystemTime(start * 1000);
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    dialog.show = jest.fn();
+    dialog.showModal = jest.fn();
+    dialog.close = jest.fn();
+    document.body.append(host);
+    root = createRoot(host);
+});
+afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    Object.assign(dialog, { show, showModal, close });
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = previousAct;
+    jest.useRealTimers();
+});
+
+function panel(signedIn = true) {
+    const finish = jest.fn();
+    const session = {
+        owner,
+        limit: jest.fn(),
+        clear: jest.fn(),
+        unresolved: jest.fn(),
+        review: jest.fn(),
+        sign: jest.fn(),
+        check: jest.fn(),
+    } satisfies BirdSession;
+    const access = {
+        current: jest.fn(() => session),
+        connect: jest.fn(async () => session),
+        addFunds: jest.fn(),
+    };
+    act(() =>
+        root.render(
+            <ObservationPanel
+                request={{ s: sighting, finish }}
+                access={access}
+                signedIn={signedIn}
+            />
+        )
+    );
+    return { session, access, finish };
+}
+const button = () => host.querySelector<HTMLButtonElement>("footer button");
+const toggle = () =>
+    host.querySelector<HTMLInputElement>('input[role="switch"]');
+const consent = () =>
+    host.querySelector<HTMLInputElement>(".confirm-address input");
+const click = async (el: HTMLElement) =>
+    act(async () => {
+        el.click();
+    });
+const advance = (ms: number) =>
+    act(() => {
+        jest.advanceTimersByTime(ms);
+    });
+
+test("signed-out visitors see Oncyber sign-in without a wallet connection, limit or payment action", async () => {
+    const { access, session, finish } = panel(false);
+    expect(host.textContent).toContain("Sign in to Oncyber");
+    expect(host.textContent).toContain("Robin · Park");
+    expect(dialog.show).toHaveBeenCalled();
+    expect(toggle()).toBeNull();
+    expect(button()).toBeNull();
+    await click(host.querySelector('[aria-label="Close"]'));
+    expect(finish).toHaveBeenCalledWith(false);
+    expect(access.connect).not.toHaveBeenCalled();
+    expect(session.review).not.toHaveBeenCalled();
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("the shared limit starts off and an explicit selection only requests a review", async () => {
+    const { session, access } = panel();
+    session.review.mockResolvedValue(quote(true, 5_000_000n));
+    expect(toggle().getAttribute("aria-label")).toBe("Shared spending limit");
+    expect(toggle().checked).toBe(false);
+    expect(button().disabled).toBe(true);
+    await click(button());
+    expect(access.connect).not.toHaveBeenCalled();
+    await click(toggle());
+    expect(button().disabled).toBe(false);
+    expect(host.querySelector('[aria-label="Edit $3 limit"]')).not.toBeNull();
+    const five = Array.from(host.querySelectorAll("button")).find(
+        (el) => el.textContent === "$5"
+    );
+    await click(five);
+    expect(session.review).not.toHaveBeenCalled();
+    await click(toggle());
+    expect(button().disabled).toBe(true);
+    await click(toggle());
+    await click(button());
+    expect(session.review).toHaveBeenCalledWith(
+        sighting,
+        5_000_000n,
+        expect.any(AbortSignal)
+    );
+    expect(host.textContent).toContain(
+        "Allow up to $5 across both chains for 15 minutes"
+    );
+    expect(consent().checked).toBe(false);
+    expect(button().disabled).toBe(true);
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("funding never records an observation without a second review, checkbox and click", async () => {
+    const { session, finish } = panel();
+    const first = quote(true),
+        second = quote(false);
+    session.review.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    session.sign
+        .mockImplementationOnce(async () => {
+            session.limit.mockReturnValue({
+                cap,
+                remaining: second.remaining,
+                expires: start + 900,
+            });
+            return topUpReceipt;
+        })
+        .mockResolvedValueOnce(observationReceipt);
+    session.check
+        .mockResolvedValueOnce({
+            step: "funding",
+            record: { ...topUpReceipt.record, status: "delivered" },
+        })
+        .mockResolvedValueOnce({
+            step: "observation",
+            record: { ...observationReceipt.record, status: "confirmed" },
+        });
+    await click(toggle());
+    await click(button());
+    expect(host.textContent).toContain(owner);
+    expect(host.textContent).toContain("0.001 ETH");
+    expect(host.textContent).toContain("0.0001 ETH");
+    expect(host.textContent).toContain("2.125 OUSD");
+    expect(button().textContent).toContain("Fund with");
+    await click(button());
+    expect(session.sign).not.toHaveBeenCalled();
+    await click(consent());
+    expect(button().disabled).toBe(false);
+    expect(session.sign).not.toHaveBeenCalled();
+    await click(button());
+    expect(session.sign).toHaveBeenCalledTimes(1);
+    expect(session.sign.mock.calls[0][0]).toBe(first);
+    expect(session.review).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("Ethereum funded");
+    expect(button().textContent).toBe("Review observation");
+    expect(host.querySelector("a").href).toBe(
+        "https://explore.tempo.xyz/tx/" + hash("cc")
+    );
+    expect(finish).not.toHaveBeenCalled();
+    await click(button());
+    expect(session.review).toHaveBeenCalledTimes(2);
+    expect(session.review).toHaveBeenLastCalledWith(
+        sighting,
+        cap,
+        expect.any(AbortSignal)
+    );
+    expect(host.textContent).toContain("I checked the bird and cost");
+    expect(button().textContent).toBe("Pay & observe");
+    expect(consent().checked).toBe(false);
+    expect(button().disabled).toBe(true);
+    await click(button());
+    expect(session.sign).toHaveBeenCalledTimes(1);
+    await click(consent());
+    expect(session.sign).toHaveBeenCalledTimes(1);
+    await click(button());
+    expect(session.sign).toHaveBeenCalledTimes(2);
+    expect(session.sign.mock.calls[1][0]).toBe(second);
+    expect(session.check).toHaveBeenCalledTimes(2);
+    expect(balanceChanged).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("Observation recorded");
+    expect(host.querySelector("a").href).toBe(
+        "https://etherscan.io/tx/" + hash("dd")
+    );
+    expect(button().textContent).toBe("Done");
+    await click(button());
+    expect(finish).toHaveBeenCalledWith(true);
+});
+
+test("an expired checked quote cannot carry consent to the next review", async () => {
+    const { session } = panel();
+    session.review.mockImplementation(async () => quote(true));
+    await click(toggle());
+    await click(button());
+    await click(consent());
+    expect(button().disabled).toBe(false);
+    advance(45_000);
+    expect(consent()).toBeNull();
+    expect(button().textContent).toBe("Refresh review");
+    await click(button());
+    expect(session.review).toHaveBeenCalledTimes(2);
+    expect(consent().checked).toBe(false);
+    expect(button().disabled).toBe(true);
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("a saved pending transfer only permits checking its receipt", async () => {
+    const { session, finish } = panel();
+    session.unresolved.mockReturnValue(topUpReceipt);
+    session.check.mockResolvedValue(topUpReceipt);
+    await click(toggle());
+    await click(button());
+    expect(button().textContent).toBe("Check receipt");
+    await click(button());
+    expect(session.check).toHaveBeenCalledTimes(1);
+    expect(session.review).not.toHaveBeenCalled();
+    expect(session.sign).not.toHaveBeenCalled();
+    await click(host.querySelector('[aria-label="Close"]'));
+    expect(finish).toHaveBeenCalledWith(false);
+});

@@ -1,8 +1,9 @@
 /** @jest-environment jsdom */
 import { act } from "react";
 import { connectEmbedded } from "./EmbeddedTempo";
-import { sendEmbedded } from "./embeddedPayment";
+import { sendEmbedded, sendEmbeddedRelay } from "./embeddedPayment";
 import type { EmbeddedTempo } from "../../mainnet/embedded";
+import type { RelayQuote } from "../../mainnet/relayOrder";
 
 const owner = "0x" + "12".repeat(20),
     account = "0x" + "34".repeat(20),
@@ -37,13 +38,22 @@ jest.mock("../../mainnet/terms", () => ({
     ...jest.requireActual("../../mainnet/terms"),
     ORIGIN: globalThis.location.origin,
 }));
-jest.mock("viem/chains", () => ({ tempo: { id: 4217 } }), { virtual: true });
+jest.mock("viem/chains", () => ({ tempo: { id: 4217 }, mainnet: { id: 1 } }), {
+    virtual: true,
+});
+const mockBirds = { quote: jest.fn(), observe: jest.fn() };
+jest.mock("./birdPayment", () => ({ birdPayments: () => mockBirds }));
+const mockIssued = new WeakSet();
+jest.mock("../../mainnet/relayOrder", () => ({
+    isRelayQuote: (quote: unknown) => mockIssued.has(quote as object),
+}));
 jest.mock("./embeddedPayment", () => ({
     embeddedTerms: (_owner, request) => ({
         memo: typeof request === "string" ? request : request.memo,
         expires: Math.floor(Date.now() / 1000) + 25,
     }),
     sendEmbedded: jest.fn(),
+    sendEmbeddedRelay: jest.fn(),
 }));
 jest.mock(
     "@privy-io/react-auth",
@@ -52,6 +62,7 @@ jest.mock(
             expect(config.embeddedWallets.ethereum.createOnLogin).toBe("off");
             expect(config.embeddedWallets.solana.createOnLogin).toBe("off");
             expect(config.defaultChain.id).toBe(4217);
+            expect(config.supportedChains.map((c) => c.id)).toEqual([4217, 1]);
             expect(config.loginMethods).toBeUndefined();
             return children;
         },
@@ -102,6 +113,16 @@ beforeEach(() => {
             return { address: owner, transaction: transfer.memo };
         }
     );
+    (sendEmbeddedRelay as jest.Mock).mockImplementation(
+        async (_payer, quote, check, sign, before) => {
+            check();
+            await sign({ type: 118 });
+            check();
+            const result = { address: owner, transaction: quote.orderId };
+            before(result);
+            return result;
+        }
+    );
     mockSign.mockResolvedValue({ signedTransaction: "0x76" });
 });
 afterEach(async () => {
@@ -118,6 +139,89 @@ async function start() {
     });
     return result;
 }
+function invoice(changes: Partial<RelayQuote> = {}) {
+    const value: RelayQuote = Object.freeze({
+        owner,
+        recipient: changes.owner ?? owner,
+        destination: 1,
+        output: 800_000_000_000_000n,
+        units: 2_021_440n,
+        fee: 5_000n,
+        expires: Math.floor(Date.now() / 1000) + 30,
+        orderId: memo,
+        requestId: "0x" + "dc".repeat(32),
+        ...changes,
+    });
+    mockIssued.add(value);
+    return value;
+}
+test("Relay requires an issued quote, verified owner and one-use request and order IDs", async () => {
+    const payer = await start();
+    const quote = invoice(),
+        before = jest.fn();
+    const submit = (order: RelayQuote) =>
+        payer.relay(order, lifetime.signal, before, () => true);
+    await expect(submit({ ...quote })).rejects.toThrow("invalid");
+    await expect(submit(invoice({ owner: account }))).rejects.toThrow(
+        "invalid"
+    );
+    await expect(
+        payer.relay(quote, lifetime.signal, before, undefined)
+    ).rejects.toThrow("invalid");
+    await expect(
+        payer.relay(quote, lifetime.signal, undefined, () => true)
+    ).rejects.toThrow("invalid");
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(await submit(quote)).toEqual({ address: owner, transaction: memo });
+    expect(mockSign).toHaveBeenCalledWith({
+        wallet: mockWallets[1],
+        transaction: { type: 118 },
+    });
+    expect(sendEmbedded).not.toHaveBeenCalled();
+    await expect(submit(quote)).rejects.toThrow("expired");
+    await expect(
+        submit(invoice({ orderId: "0x" + "42".repeat(32) }))
+    ).rejects.toThrow("expired");
+    await expect(
+        submit(invoice({ requestId: "0x" + "43".repeat(32) }))
+    ).rejects.toThrow("expired");
+    expect(sendEmbeddedRelay).toHaveBeenCalledTimes(1);
+    expect(before).toHaveBeenCalledTimes(1);
+});
+test.each(["before signing", "during signing", "rebound", "aborted"])(
+    "a Relay order cannot broadcast if permission is lost %s",
+    async (when) => {
+        const payer = await start();
+        let allowed = true;
+        const abort = new AbortController();
+        const before = jest.fn();
+        mockPost.mockImplementationOnce(async () => {
+            if (when === "before signing") allowed = false;
+            return response(verified);
+        });
+        if (when === "rebound")
+            mockPost.mockResolvedValueOnce(
+                response({ ...verified, walletId: "other" })
+            );
+        mockSign.mockImplementationOnce(async () => {
+            if (when === "during signing") allowed = false;
+            if (when === "aborted") abort.abort();
+            return { signedTransaction: "0x76" };
+        });
+        await act(async () => {
+            await expect(
+                payer.relay(invoice(), abort.signal, before, () => allowed)
+            ).rejects.toThrow();
+        });
+        expect(mockSign).toHaveBeenCalledTimes(
+            when === "before signing" ? 0 : 1
+        );
+        expect(before).not.toHaveBeenCalled();
+        expect(mockDisconnect).toHaveBeenCalledTimes(
+            when === "rebound" ? 1 : 0
+        );
+    }
+);
 test("only creates on a verified commerce choice and revalidates the exact signer", async () => {
     const signer = mockWallets.pop();
     mockPost.mockResolvedValueOnce(
@@ -218,6 +322,124 @@ test("losing permission during signing stops the send before broadcast", async (
     ).rejects.toThrow("expired");
     expect(mockSign).toHaveBeenCalledTimes(1);
     expect(submitted).not.toHaveBeenCalled();
+});
+
+describe("Ethereum observations", () => {
+    const original = Object.getOwnPropertyDescriptor(
+        navigator,
+        "userActivation"
+    );
+    const activation = { isActive: true };
+    const sighting = Object.freeze({
+        bird: 4,
+        sanctuary: 2,
+        name: "Robin",
+        place: "Park",
+        fee: 441_540_000_000_000n,
+        block: 35,
+    });
+    const transaction = { type: 2, chainId: 1, from: owner };
+    const result = { address: owner, transaction: memo };
+    beforeEach(() => {
+        activation.isActive = true;
+        Object.defineProperty(navigator, "userActivation", {
+            configurable: true,
+            value: activation,
+        });
+        mockBirds.quote.mockResolvedValue(
+            Object.freeze({
+                owner,
+                sighting,
+                balance: 1_000_000_000_000_000n,
+                gas: 100_000n,
+                expires: Math.floor(Date.now() / 1000) + 45,
+            })
+        );
+        mockBirds.observe.mockImplementation(
+            async (_quote, _abort, check, sign, before) => {
+                check();
+                await sign(transaction);
+                check();
+                before(result);
+                return result;
+            }
+        );
+    });
+    afterEach(() => {
+        if (original)
+            Object.defineProperty(navigator, "userActivation", original);
+        else Reflect.deleteProperty(navigator, "userActivation");
+    });
+    test("a fresh host action signs only as the verified game wallet", async () => {
+        const payer = await start();
+        const { signal } = lifetime;
+        const q = await payer.birdQuote(sighting, signal);
+        expect(mockBirds.quote).toHaveBeenCalledWith(sighting, signal);
+        expect(mockSign).not.toHaveBeenCalled();
+        const before = jest.fn(),
+            allow = () => true;
+        activation.isActive = false;
+        await expect(payer.observe(q, signal, before, allow)).rejects.toThrow(
+            "unavailable"
+        );
+        activation.isActive = true;
+        await expect(
+            payer.observe({ ...q, owner: account }, signal, before, allow)
+        ).rejects.toThrow("invalid");
+        await expect(
+            payer.observe(q, signal, undefined, allow)
+        ).rejects.toThrow("invalid");
+        await expect(
+            payer.observe(q, signal, before, undefined)
+        ).rejects.toThrow("invalid");
+        await expect(
+            payer.observe(q, signal, before, () => false)
+        ).rejects.toThrow("expired");
+        expect(mockBirds.observe).not.toHaveBeenCalled();
+        const submit = payer.observe(q, signal, before, allow);
+        await expect(payer.observe(q, signal, before, allow)).rejects.toThrow(
+            "unavailable"
+        );
+        await expect(submit).resolves.toEqual(result);
+        expect(mockSign).toHaveBeenCalledWith({
+            transaction,
+            wallet: mockWallets[1],
+        });
+        expect(mockSign).toHaveBeenCalledTimes(1);
+        expect(before).toHaveBeenCalledWith(result);
+        expect(sendEmbeddedRelay).not.toHaveBeenCalled();
+        expect(sendEmbedded).not.toHaveBeenCalled();
+    });
+    test.each(["before", "during", "rebound", "aborted"])(
+        "lost permission %s a signature prevents broadcast",
+        async (when) => {
+            const payer = await start();
+            const abort = new AbortController();
+            const q = await payer.birdQuote(sighting, abort.signal);
+            const before = jest.fn();
+            let allowed = true;
+            mockPost.mockImplementationOnce(async () => {
+                if (when === "before") allowed = false;
+                return response(verified);
+            });
+            if (when === "rebound")
+                mockPost.mockResolvedValueOnce(
+                    response({ ...verified, walletId: "other" })
+                );
+            mockSign.mockImplementationOnce(async () => {
+                if (when === "aborted") abort.abort();
+                if (when === "during") allowed = false;
+                return { signedTransaction: "0x02" };
+            });
+            await act(async () => {
+                await expect(
+                    payer.observe(q, abort.signal, before, () => allowed)
+                ).rejects.toThrow();
+            });
+            expect(mockSign).toHaveBeenCalledTimes(when === "before" ? 0 : 1);
+            expect(before).not.toHaveBeenCalled();
+        }
+    );
 });
 
 describe("Privy funding", () => {

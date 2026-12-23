@@ -6,6 +6,49 @@ the [SDK and local simulator](social-sdk.md) to test purchases, inventory,
 gifts and shared goals with test credits. No game can select a network,
 request a signature or provide payment data at checkout.
 
+## Birdwatching on dev-commerce
+
+[Open the published game](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/birdwatching?privyTest=1).
+Choose a sanctuary with the arrows. Hold **Space** or **Hold to focus**
+to add a bird to your field notes for free. The illustrations are original.
+The live names, locations and observation price come from [Birds](https://www.birds.app/).
+Practice mode works without a wallet or a live feed.
+
+1. Choose **Observe onchain** for a live bird. Sign in to Oncyber and
+   turn on the shared limit to review a paid observation. The slider goes
+   up to $15. This visit's limit lasts 15 minutes and ends on leaving,
+   reloading, changing account or removing it. It covers this game's
+   Tempo OUSD and Ethereum ETH together. Luna Luna has its own allowance.
+2. Check the game wallet address, fee and maximum gas. Existing ETH counts
+   at the reviewed Chainlink ETH/USD rate, rounded up to a microdollar.
+   The limit reserves maximum gas even if the transaction costs less.
+3. If ETH is short, review a separate Relay transfer from Tempo to the
+   same address on Ethereum. The request includes the shortfall and an
+   extra 10% of the gas estimate for price changes. Check the maximum
+   OUSD debit, including the Tempo fee. Funding can finish even if the
+   bird moves. Any unused ETH stays in the wallet. Delivered ETH counts
+   only once within the same active limit.
+4. Review the current bird and price again. Only **Pay & observe** can
+   submit the observation. A late change may still cause a revert and
+   cost gas. The wallet calls [the Birds observation contract](https://etherscan.io/token/0xcf24e99e8706ff84f90e92e73ad644a1e17beb45)
+   directly because it mints to the caller. A confirmed observation needs
+   the matching event and ERC-1155 mint to this wallet. If a receipt is
+   pending, reopen checkout to check its status before trying again.
+
+Only the dev-commerce origin with embedded mainnet checkout and published
+release `dc6f323b2ee27d7c` can open this review. The game sends
+`request-birds` and receives `bird-list` with public IDs, names and
+availability. A focused player can send `observe-bird` with two IDs and a
+single private reply port. The only replies are `closed` and `confirmed`.
+The host checks both contract implementations, current positions and fee.
+The game never receives an address, signature or permission to spend.
+
+Configure the server-only `GAME_RELAY_API_KEY` on the preview and rebuild
+to use [Relay quote v3](https://docs.relay.link/references/api/api_guides/migrating-to-quote-v3).
+Without it the preview uses public v2, which Relay schedules to retire on
+February 23, 2027. A failed v3 review does not switch to v2. The route is
+restricted to native ETH delivered to the same wallet on Ethereum.
+
 ## Visit the Luna Luna pilot
 
 1. Walk up to a lemonade stand. Press **E · Open a bottle · 2¢** or tap

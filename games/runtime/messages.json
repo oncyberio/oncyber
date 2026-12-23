@@ -3,6 +3,27 @@
     "contract": 3,
     "prefix": "oncyber:game:",
     "kinds": {
+        "request-birds": {
+            "from": "game",
+            "sdk": null,
+            "note": "Only the pinned Birdwatching release requests the latest sightings.",
+            "page": "birdwatch/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "bird-list": {
+            "from": "page",
+            "sdk": null,
+            "note": "Only the pinned Birdwatching release consumes public sighting names and IDs.",
+            "page": "birdwatch/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "observe-bird": {
+            "from": "game",
+            "sdk": null,
+            "note": "Only the pinned Birdwatching release can open the host review for a sighting.",
+            "page": "birdwatch/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
         "moments-ready": {
             "from": "page",
             "sdk": "moments.ts",

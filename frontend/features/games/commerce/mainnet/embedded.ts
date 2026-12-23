@@ -1,6 +1,17 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import type { CashoutQuote } from "./cashout";
 import type { Payment } from "./terms";
+import type { RelayQuote } from "./relayOrder";
+import type { Sighting } from "../../birdwatch/birds";
+
+export type BirdQuote = Readonly<{
+    owner: string;
+    sighting: Sighting;
+    balance: bigint;
+    // Maximum network fee in wei, excluding the observation price.
+    gas: bigint;
+    expires: number;
+}>;
 
 export interface EmbeddedTempo {
     readonly address: string;
@@ -12,6 +23,19 @@ export interface EmbeddedTempo {
         allow?: () => boolean
     ): Promise<Payment>;
     sendCashout(quote: CashoutQuote, signal: AbortSignal): Promise<Payment>;
+    relay?(
+        quote: RelayQuote,
+        signal: AbortSignal,
+        beforeBroadcast: (payment: Payment) => void,
+        allow: () => boolean
+    ): Promise<Payment>;
+    birdQuote?(sighting: Sighting, signal: AbortSignal): Promise<BirdQuote>;
+    observe?(
+        quote: BirdQuote,
+        signal: AbortSignal,
+        beforeBroadcast: (payment: Payment) => void,
+        allow: () => boolean
+    ): Promise<Payment>;
     dispose(): void;
 }
 

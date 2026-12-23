@@ -1,0 +1,313 @@
+/** @jest-environment node */
+import { holdGamePause } from "../contract/gamePause";
+import { readBirds, type Sighting } from "./birds";
+import { watchBirds } from "./host";
+
+jest.mock("./birds", () => ({ readBirds: jest.fn() }));
+const read = readBirds as jest.MockedFunction<typeof readBirds>;
+const origin = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
+const pair = { bird: 5, sanctuary: 1, name: "Momo", place: "Meadow" };
+const sighting = { ...pair, block: 93, fee: 441_540_000_000_000n };
+const request = { type: "oncyber:game:request-birds" };
+const observe = { type: "oncyber:game:observe-bird", bird: 5, sanctuary: 1 };
+const list = { type: "oncyber:game:bird-list", pairs: [pair], paid: true };
+const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+const flush = async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+};
+let dispose: () => void;
+beforeEach(() => {
+    jest.useFakeTimers();
+    read.mockReset().mockResolvedValue([sighting]);
+});
+afterEach(() => {
+    dispose?.();
+    jest.useRealTimers();
+    Reflect.deleteProperty(globalThis, "window");
+    Reflect.deleteProperty(globalThis, "document");
+    if (oldNavigator)
+        Object.defineProperty(globalThis, "navigator", oldNavigator);
+    else Reflect.deleteProperty(globalThis, "navigator");
+});
+
+function events() {
+    const map = new Map<string, Function>();
+    return {
+        addEventListener: (name: string, callback: Function) =>
+            map.set(name, callback),
+        removeEventListener: (name: string, callback: Function) => {
+            if (map.get(name) === callback) map.delete(name);
+        },
+        emit: (name: string, value?: unknown) => map.get(name)?.(value),
+    };
+}
+const channel = () => ({ postMessage: jest.fn(), close: jest.fn() });
+
+function visit(paid = true, host = origin, nested = false) {
+    const win = {
+        ...events(),
+        location: { origin: host },
+        top: null,
+        parent: null,
+    };
+    win.top = nested ? {} : win;
+    win.parent = win;
+    const source = { postMessage: jest.fn() };
+    const frame = {
+        ...events(),
+        src: "/hosted/release",
+        contentWindow: source,
+        isConnected: true,
+    };
+    const doc = {
+        ...events(),
+        activeElement: frame,
+        hidden: false,
+        visibilityState: "visible",
+        hasFocus: () => true,
+    };
+    const activation = { isActive: true };
+    Object.assign(globalThis, { window: win, document: doc });
+    Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: { userActivation: activation },
+    });
+    const cleanup = jest.fn();
+    const present = jest.fn(
+        (_s: Sighting, _close: (ok: boolean) => void) => cleanup
+    );
+    dispose = watchBirds(frame as unknown as HTMLIFrameElement, paid, present);
+    function send(data: unknown, options: object = {}) {
+        win.emit("message", {
+            isTrusted: true,
+            source,
+            origin: "null",
+            ports: [],
+            data,
+            ...options,
+        });
+    }
+    function offer(data: unknown = observe, options: object = {}) {
+        const port = channel();
+        send(data, { ports: [port], ...options });
+        return port;
+    }
+    return {
+        frame,
+        doc,
+        win,
+        activation,
+        source,
+        present,
+        cleanup,
+        offer,
+        send,
+    };
+}
+function closed(port: ReturnType<typeof channel>) {
+    expect(port.postMessage.mock.calls).toEqual([["closed"]]);
+    expect(port.close).toHaveBeenCalledTimes(1);
+}
+
+test("opaque game sees only public fields, and requests cannot drive RPC", async () => {
+    const { send, source } = visit();
+    await flush();
+    expect(source.postMessage.mock.calls).toEqual([[list, "*"]]);
+    for (let i = 0; i < 4; i++) send(request);
+    expect(source.postMessage).toHaveBeenCalledTimes(5);
+    expect(read).toHaveBeenCalledTimes(1);
+    send({ ...request, refresh: true });
+    send(request, { source: {} });
+    send(request, { origin });
+    send(request, { isTrusted: false });
+    expect(source.postMessage).toHaveBeenCalledTimes(5);
+    jest.advanceTimersByTime(25_000);
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(source.postMessage).toHaveBeenLastCalledWith(list, "*");
+});
+test("unpaid visitors see real birds without an observation capability", async () => {
+    const { source, offer, present } = visit(false);
+    await flush();
+    expect(source.postMessage).toHaveBeenCalledWith(
+        { ...list, paid: false },
+        "*"
+    );
+    closed(offer());
+    expect(present).not.toHaveBeenCalled();
+});
+test("failed refresh removes all stale offers, successful refresh replaces them", async () => {
+    const { source, offer, present } = visit();
+    await flush();
+    read.mockRejectedValueOnce(Error("unavailable"));
+    jest.advanceTimersByTime(25_000);
+    await flush();
+    expect(source.postMessage).toHaveBeenLastCalledWith(
+        { type: list.type, paid: false },
+        "*"
+    );
+    closed(offer());
+    const replacement = { ...sighting, bird: 6, block: 99 };
+    read.mockResolvedValueOnce([replacement]);
+    jest.advanceTimersByTime(25_000);
+    await flush();
+    closed(offer());
+    offer({ ...observe, bird: 6 });
+    expect(present.mock.calls[0][0]).toBe(replacement);
+});
+test("no overlapping reads, no late delivery after expiry or navigation", async () => {
+    let resolve: (rows: Sighting[]) => void;
+    read.mockImplementationOnce(
+        () =>
+            new Promise((done) => {
+                resolve = done;
+            })
+    );
+    const { frame, source, offer } = visit();
+    jest.advanceTimersByTime(26_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0][0].aborted).toBe(true);
+    closed(offer());
+    frame.emit("load");
+    resolve([sighting]);
+    await flush();
+    jest.advanceTimersByTime(60_000);
+    expect(source.postMessage).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(1);
+});
+test("refuses a stale snapshot even if timers have been suspended", async () => {
+    const { offer, present } = visit();
+    await flush();
+    jest.setSystemTime(Date.now() + 40_000);
+    closed(offer());
+    expect(present).not.toHaveBeenCalled();
+});
+test("suspends in background and rechecks on return to the foreground", async () => {
+    const { doc, offer, present } = visit();
+    await flush();
+    doc.hidden = true;
+    doc.emit("visibilitychange");
+    jest.advanceTimersByTime(50_000);
+    closed(offer());
+    expect(read).toHaveBeenCalledTimes(1);
+    doc.hidden = false;
+    doc.emit("visibilitychange");
+    closed(offer());
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+    offer();
+    expect(present).toHaveBeenCalledTimes(1);
+});
+test.each([
+    ["https://www.oncyber.com", false],
+    [origin + ".example", false],
+    [origin, true],
+] as const)("no reads or offers on %s with nested=%s", async (host, nested) => {
+    const { offer, present } = visit(true, host, nested);
+    await flush();
+    offer();
+    expect(read).not.toHaveBeenCalled();
+    expect(present).not.toHaveBeenCalled();
+});
+test("requires the original trusted frame, an exact pair and one private port", async () => {
+    const { offer, send, present } = visit();
+    await flush();
+    for (const options of [
+        { isTrusted: false },
+        { source: {} },
+        { origin: "https://games.example" },
+    ]) {
+        expect(offer(observe, options).postMessage).not.toHaveBeenCalled();
+    }
+    const ports = [channel(), channel()];
+    send(observe, { ports });
+    send(observe);
+    ports.forEach((p) => expect(p.close).toHaveBeenCalled());
+    closed(offer({ ...observe, fee: sighting.fee }));
+    closed(offer({ ...observe, bird: "5" }));
+    closed(offer({ ...observe, bird: 6 }));
+    closed(offer({ ...observe, sanctuary: 2 }));
+    closed(offer({ type: observe.type, bird: 5 }));
+    expect(present).not.toHaveBeenCalled();
+});
+test("no foreground offer without trust, focus, activation and the active game", async () => {
+    const { doc, frame, win, activation, offer, present } = visit();
+    await flush();
+    activation.isActive = false;
+    closed(offer());
+    activation.isActive = true;
+    doc.activeElement = null;
+    closed(offer());
+    doc.activeElement = frame;
+    doc.hasFocus = () => false;
+    closed(offer());
+    doc.hasFocus = () => true;
+    doc.visibilityState = "hidden";
+    closed(offer());
+    doc.visibilityState = "visible";
+    const resume = holdGamePause();
+    try {
+        closed(offer());
+    } finally {
+        resume();
+    }
+    win.location.origin = "https://example.org";
+    closed(offer());
+    win.location.origin = origin;
+    frame.isConnected = false;
+    closed(offer());
+    frame.isConnected = true;
+    frame.src = "/replaced";
+    closed(offer());
+    expect(present).not.toHaveBeenCalled();
+});
+
+test("only the trusted dialog can confirm once, with no wallet data on either channel", async () => {
+    const { offer, source, present, cleanup } = visit();
+    await flush();
+    const port = offer();
+    expect(present.mock.calls[0][0]).toBe(sighting);
+    const finish = present.mock.calls[0][1];
+    closed(offer());
+    expect(present).toHaveBeenCalledTimes(1);
+    expect(port.postMessage).not.toHaveBeenCalled();
+    finish(true);
+    finish(false);
+    expect(port.postMessage.mock.calls).toEqual([["confirmed"]]);
+    expect(port.close).toHaveBeenCalledTimes(1);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    for (const message of source.postMessage.mock.calls)
+        expect(message).toEqual([list, "*"]);
+});
+
+test.each(["load", "pagehide", "teardown", "timeout"])(
+    "cancels once before late confirmation on %s",
+    async (reason) => {
+        const { frame, win, offer, present, cleanup } = visit();
+        await flush();
+        const port = offer();
+        if (reason === "load") frame.emit("load");
+        if (reason === "pagehide") win.emit("pagehide");
+        if (reason === "teardown") dispose();
+        if (reason === "timeout") jest.advanceTimersByTime(300_000);
+        present.mock.calls[0][1](true);
+        dispose();
+        expect(cleanup).toHaveBeenCalledTimes(1);
+        closed(port);
+    }
+);
+test("handles immediate cancellation and a dialog that cannot open", async () => {
+    const { offer, present, cleanup } = visit();
+    await flush();
+    present.mockImplementationOnce((_, close) => {
+        close(false);
+        return cleanup;
+    });
+    closed(offer());
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    present.mockImplementationOnce(() => {
+        throw Error("unavailable");
+    });
+    closed(offer());
+});

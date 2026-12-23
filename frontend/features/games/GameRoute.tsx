@@ -24,10 +24,10 @@ export default function GameRoute({
     const privyTest = Array.isArray(query.privyTest)
         ? query.privyTest[0]
         : query.privyTest;
-    // A wallet test always runs the published park, even for its publisher.
+    // A wallet test always runs the published game, even for its publisher.
     // A client-side change of editing mode needs a clean frame too.
     const liveMode =
-        game.id === PARK &&
+        (game.id === PARK || game.id === "birdwatching") &&
         (nodeEnv.TEMPO_MAINNET || nodeEnv.GAME_CHECKOUT_HOST) &&
         privyTest === "1"
             ? "published"

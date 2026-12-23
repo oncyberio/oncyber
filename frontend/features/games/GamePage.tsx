@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import styled from "styled-components";
 import { nodeEnv } from "@env";
 import stand from "./commerce/lemonade.json";
@@ -11,6 +12,7 @@ import type { WalletActivity } from "./commerce/mainnet/WalletActivity";
 import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
 import { previewOrigin } from "./commerce/mainnet/checkoutChannel";
 import { ORIGIN as TEMPO_ORIGIN } from "./commerce/mainnet/terms";
+import origins from "./commerce/mainnet/origins.json";
 import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
 import {
@@ -137,6 +139,10 @@ import {
 import { gameChrome } from "./interface/gameChrome";
 import { ActionButton, GameNotice } from "./interface/gameControls";
 
+const BirdCheckout = dynamic(
+    () => import("./birdwatch/BirdCheckout").then((m) => m.BirdCheckout),
+    { ssr: false }
+);
 const PEER_INTERVAL = 100;
 /** How long "a moderator removed you" stays up before leaving. */
 const REMOVED_NOTICE_MS = 2500;
@@ -1095,6 +1101,24 @@ export default function GamePage({
         gameFrame.src ===
             `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html`;
     const hostedPark = hostedRelease && nodeEnv.GAME_COMMERCE && GAME === PARK;
+    // Only the reviewed, promoted build can request an observation. A new
+    // game upload, a draft or a different site keeps free play only.
+    const watchingBirds =
+        hostedRelease &&
+        GAME === "birdwatching" &&
+        !!game.registered &&
+        gameFrame.release === "dc6f323b2ee27d7c" &&
+        nodeEnv.TEMPO_MAINNET &&
+        nodeEnv.TEMPO_EMBEDDED &&
+        TEMPO_ORIGIN === origins.preview &&
+        ready &&
+        !replaced &&
+        !liveStatus &&
+        !error &&
+        !departure.leaving &&
+        typeof window !== "undefined" &&
+        window.top === window &&
+        window.location.origin === TEMPO_ORIGIN;
     // A preview can request one hosted review from the promoted park. The
     // preview itself gets no wallet capability, even during a test visit.
     const checkoutHost =
@@ -1108,6 +1132,7 @@ export default function GamePage({
     const shared = hostedPark && gameFrame.hostFeatures;
     const gameWallet =
         !replaced &&
+        !watchingBirds &&
         nodeEnv.SOCIAL_COMMERCE &&
         !checkoutHost &&
         !(GAME === PARK && nodeEnv.TEMPO_MAINNET) &&
@@ -1490,6 +1515,14 @@ export default function GamePage({
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
             {collecting && !mintAccount && guestPrint}
+            {watchingBirds && (
+                <BirdCheckout
+                    key={JSON.stringify([GAME, accountId, frameSrc])}
+                    account={isSignedIn ? accountId : undefined}
+                    frame={frame}
+                    onBusyChange={setCheckoutBusy}
+                />
+            )}
             {gameWallet && (
                 <SocialCheckout
                     key={JSON.stringify([GAME, accountId, frameSrc])}
