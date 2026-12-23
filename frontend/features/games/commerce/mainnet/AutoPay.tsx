@@ -57,19 +57,16 @@ export function AutoPaySwitch({
             data-locked={disabled || undefined}
         >
             <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
-                <g
+                <path
+                    fill="currentColor"
+                    d="M19.6 2.4c.7-.8 2-.1 1.7.9L18 11.5h6.1c1 0 1.5 1.1.8 1.9l-1.6 1.85q-4.5 2.1-10 3.5l.8-2.6H7.9c-1 0-1.5-1.1-.8-1.9ZM12.2 23.25q3.4-.7 6.7-2L12 29.6c-.7.8-2 .1-1.7-.9Z"
+                />
+                <path
+                    d="M26.6 10.1c2.5 0 3.8.8 3.8 1.8 0 2.5-6.7 6-13.6 8.1S1.6 23.4 1.6 21c0-1.5 1.4-3.3 3.4-4.8"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2"
                     strokeLinecap="round"
-                    strokeLinejoin="round"
-                >
-                    <path d="M3.5 17A12.5 12.5 0 0 1 26 8.5M26 3.5v5h-5" />
-                    <path d="M28.5 15A12.5 12.5 0 0 1 6 23.5M6 28.5v-5h5" />
-                </g>
-                <path
-                    fill="currentColor"
-                    d="M17.5 7.8c.5-.6 1.4-.2 1.2.6l-1.4 5.8H21c.7 0 1 .7.6 1.2l-7.1 8.8c-.5.6-1.4.2-1.2-.6l1.4-5.8H11c-.7 0-1-.7-.6-1.2z"
                 />
             </svg>
             <span>
@@ -132,7 +129,7 @@ export function AutoPay({
     const last = scale.length - 1;
     const fill = position / last;
     return (
-        <div>
+        <div className={birdwatch ? "bird-limit" : undefined}>
             <AutoPaySwitch
                 birdwatch={birdwatch}
                 checked={enabled}
@@ -143,7 +140,11 @@ export function AutoPay({
                 id="lemonade-cap"
                 aria-hidden={!enabled}
                 onTransitionEnd={(event) => {
-                    if (enabled && event.propertyName === "grid-template-rows")
+                    if (
+                        !birdwatch &&
+                        enabled &&
+                        event.propertyName === "grid-template-rows"
+                    )
                         event.currentTarget.scrollIntoView?.({
                             block: "nearest",
                         });
@@ -252,7 +253,9 @@ export function AutoPay({
                                       drinks(cap) +
                                       " with fees"
                             }
-                            aria-describedby="limit-terms"
+                            aria-describedby={
+                                birdwatch ? "refill-hint" : "limit-terms"
+                            }
                             disabled={disabled || !enabled || editing}
                             onChange={(event) => {
                                 const units =
@@ -281,14 +284,14 @@ export function AutoPay({
                             ))}
                         </div>
                     </Rail>
-                    <small id="limit-terms">
-                        {editing ? (
-                            "Enter $0.05 to $15 in $0.005 steps."
-                        ) : (
-                            <>
-                                {birdwatch
-                                    ? "Shared by both chains. "
-                                    : review
+                    {editing ? (
+                        <small id="limit-terms">
+                            Enter $0.05 to $15 in $0.005 steps.
+                        </small>
+                    ) : (
+                        !birdwatch && (
+                            <small id="limit-terms">
+                                {review
                                     ? "Review the full " +
                                       budgetText(cap) +
                                       " limit, fees included. "
@@ -296,9 +299,9 @@ export function AutoPay({
                                 {remembered
                                     ? "Valid for 7 days on this browser."
                                     : "Ends in 15 minutes or on exit."}
-                            </>
-                        )}
-                    </small>
+                            </small>
+                        )
+                    )}
                     {!editing && topUp && (
                         <button
                             className="link top-up"
@@ -328,9 +331,6 @@ const Switch = styled.label`
     -webkit-tap-highlight-color: transparent;
     > svg {
         color: ${base.color.selectionEnd};
-    }
-    g {
-        transform-origin: center;
     }
     > span {
         font-size: 15px;
@@ -377,17 +377,11 @@ const Switch = styled.label`
         background: var(--oc-panel);
         transform: translateX(18px);
     }
-    &[data-on] g {
-        transform: rotate(180deg);
-    }
     @media (prefers-reduced-motion: no-preference) {
         input,
         input::before {
             transition: transform var(--oc-standard) var(--oc-ease),
                 background-color var(--oc-fast);
-        }
-        g {
-            transition: transform calc(2 * var(--oc-enter)) var(--oc-ease);
         }
         svg {
             transition: transform var(--oc-standard) var(--oc-ease);

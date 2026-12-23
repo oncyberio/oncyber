@@ -369,6 +369,7 @@ export function ObservationPanel({
             ref={dialog}
             aria-label="Birdwatching checkout"
             data-game-overlay="purchase"
+            data-birdwatch=""
             onCancel={(e) => {
                 e.preventDefault();
                 close();
@@ -584,12 +585,6 @@ export function ObservationPanel({
                                         review
                                     />
                                 )}
-                                <p>
-                                    If you need ETH, review a swap from Tempo
-                                    OUSD with Privy first. Your limit counts
-                                    that ETH once. Network fees are estimated
-                                    and can change.
-                                </p>
                             </>
                         )}
                         {limit && (

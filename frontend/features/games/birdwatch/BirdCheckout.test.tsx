@@ -141,6 +141,22 @@ test("signed-out visitors see Oncyber sign-in without a wallet connection, limit
     expect(session.sign).not.toHaveBeenCalled();
 });
 
+test("the limit opens without extra copy and keeps guidance for custom amounts", async () => {
+    panel();
+    expect(host.textContent).not.toContain("If you need ETH");
+    await click(toggle());
+    const slider = host.querySelector('input[type="range"]');
+    const hint = slider.getAttribute("aria-describedby");
+    expect(document.getElementById(hint).textContent).toBe("Tempo + Ethereum");
+    expect(host.querySelector("#limit-terms")).toBeNull();
+    await click(host.querySelector('[aria-label="Edit $3 limit"]'));
+    const entry = host.querySelector('input[inputmode="decimal"]');
+    expect(entry.getAttribute("aria-describedby")).toBe("limit-terms");
+    expect(host.querySelector("#limit-terms").textContent).toContain(
+        "$0.05 to $15"
+    );
+});
+
 test("the shared limit starts off and an explicit selection only requests a review", async () => {
     const { session, access } = panel();
     session.review.mockResolvedValue(quote(true, 5_000_000n));

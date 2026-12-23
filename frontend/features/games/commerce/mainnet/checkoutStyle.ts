@@ -89,6 +89,32 @@ export const Sheet = styled.dialog`
         gap: var(--gap);
         padding-bottom: var(--gap);
     }
+    /* Grow the limit controls downwards without recentering the sighting. */
+    &[data-birdwatch] .content {
+        flex: none;
+        margin-block-start: max(0px, 40svh - 248px);
+    }
+    @media (min-width: 640px) and (max-height: 540px) {
+        &[data-birdwatch]:has(.bird-limit) {
+            --gap: 12px;
+            padding: 8px;
+            > aside {
+                width: 624px;
+            }
+            .content {
+                max-width: none;
+                grid-template-columns: 1fr 1fr;
+                grid-template-rows: auto auto 1fr;
+                column-gap: 24px;
+            }
+            .bird-limit {
+                grid-area: 1 / 2 / 4;
+            }
+            .support {
+                min-height: 32px;
+            }
+        }
+    }
     h2,
     p,
     small {
