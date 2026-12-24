@@ -12,7 +12,7 @@ export type Outcome = 0 | 1;
 export interface Market {
     id: string;
     question: string;
-    /** Its event's page on Polymarket, where the rules are. */
+    /** Its page on Polymarket, where the rules are: /market/<slug>. */
     slug: string;
     /** Polymarket's name for each answer: "Yes" and "No", or two teams. */
     outcomes: [string, string];
@@ -87,7 +87,7 @@ export function readMarket(raw: any): Market | null {
     const schedule = raw.feesEnabled === true ? raw.feeSchedule : null;
     const rate = Number(schedule?.rate);
     const ends = Date.parse(raw.endDate);
-    const slug = raw.events?.[0]?.slug;
+    const slug = raw.slug;
     return {
         id,
         question,

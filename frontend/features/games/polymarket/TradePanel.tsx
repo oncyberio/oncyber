@@ -253,8 +253,8 @@ export function TradePanel({
 
     const where =
         region?.state === "closed"
-            ? `Polymarket takes no new orders where you are (${region.country}). Practice works everywhere.`
-            : "Practice money. No order is sent to Polymarket.";
+            ? `Practice money: nothing is sent to Polymarket, which takes no new orders where you are (${region.country}).`
+            : "Practice money: nothing is sent to Polymarket.";
 
     return (
         <TradeSheet
@@ -297,7 +297,9 @@ export function TradePanel({
                             }}
                         >
                             <div className="question">
-                                <small>Polymarket, with practice money</small>
+                                <small>
+                                    Practice balance {money(practice.cash)}
+                                </small>
                                 <h2 id="trade-question">
                                     {market?.question ??
                                         (failed
@@ -306,7 +308,7 @@ export function TradePanel({
                                 </h2>
                                 {market?.slug && (
                                     <a
-                                        href={`https://polymarket.com/event/${market.slug}`}
+                                        href={`https://polymarket.com/market/${market.slug}`}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                     >
@@ -386,7 +388,12 @@ export function TradePanel({
                                                     ? "Dollars to spend"
                                                     : "Shares to sell"
                                             }
-                                            size={Math.max(2, typed.length)}
+                                            style={{
+                                                width: `${
+                                                    Math.max(1, typed.length) +
+                                                    0.4
+                                                }ch`,
+                                            }}
                                             value={typed}
                                             onFocus={(e) =>
                                                 e.currentTarget.select()
@@ -576,17 +583,12 @@ function Holdings({
     market: Market;
 }) {
     const list = practice.positions;
-    const line = (
-        <>
-            <span>Practice balance</span>
-            <bdi>{money(practice.cash)}</bdi>
-        </>
-    );
-    if (!list.length) return <p className="balance-line">{line}</p>;
+    if (!list.length) return null;
     return (
         <details>
             <summary className="balance-line">
-                {line}
+                <span>What you hold</span>
+                <bdi>{list.length}</bdi>
                 <span className="suffix">
                     <Icon name="chevron" size={16} />
                 </span>

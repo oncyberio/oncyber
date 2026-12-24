@@ -96,7 +96,9 @@ export const TradeSheet = styled(Sheet)`
         cursor: text;
     }
     .entry input {
-        max-width: 8ch;
+        max-width: 10ch;
+        /* As wide as what is typed, so the sign stands beside it. */
+        field-sizing: content;
     }
     .breakdown p,
     .balance-line {

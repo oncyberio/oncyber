@@ -14,7 +14,6 @@ const market = {
     closed: false,
     acceptingOrders: true,
     enableOrderBook: true,
-    events: [],
 };
 let ask = "0.5";
 let blocked = true;
@@ -74,9 +73,9 @@ async function open(onPlaced = jest.fn(), onClose = jest.fn()) {
 test("buys with practice money, and says so", async () => {
     const { onPlaced } = await open();
     expect(document.body.textContent).toContain("Will it rain?");
-    expect(document.body.textContent).toContain("with practice money");
+    expect(document.body.textContent).toContain("Practice balance $1,000");
     expect(document.body.textContent).toContain(
-        "takes no new orders where you are (United States)"
+        "nothing is sent to Polymarket, which takes no new orders where you are (United States)"
     );
     await act(async () => button(/^Buy Yes for \$10$/).click());
     await flush();

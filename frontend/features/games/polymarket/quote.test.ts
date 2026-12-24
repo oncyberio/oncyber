@@ -15,7 +15,7 @@ const raw = {
     enableOrderBook: true,
     feesEnabled: true,
     feeSchedule: { rate: 0.05, exponent: 1 },
-    events: [{ slug: "boxing" }],
+    slug: "boxing",
 };
 const market = readMarket(raw) as Market;
 const book: Book = {
