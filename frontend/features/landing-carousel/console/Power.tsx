@@ -3,6 +3,7 @@ import styled from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
 import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import Icon from "../components/Icon";
+import { useCyberTranslation } from "@components/context/I18nContext";
 
 const Curtain = styled.dialog`
     position: fixed;
@@ -49,6 +50,12 @@ const Curtain = styled.dialog`
         opacity: 0.7;
         font: inherit;
     }
+    button.audio {
+        left: max(4.8vw, env(safe-area-inset-left));
+        right: auto;
+        padding: 12px;
+        border-radius: 50%;
+    }
     button:hover,
     button:focus-visible {
         opacity: 1;
@@ -59,11 +66,22 @@ const Curtain = styled.dialog`
     }
     @media (orientation: portrait) {
         video {
-            object-fit: contain;
-            transform: scale(1.7);
+            /* Render at the displayed size and fade the letterbox edges to black. */
+            position: absolute;
+            inset: 0 auto 0 -35%;
+            width: 170%;
+            height: auto;
+            aspect-ratio: 16/9;
+            margin-block: auto;
+            mask-image: linear-gradient(
+                transparent,
+                ${base.color.black} 12%,
+                ${base.color.black} 88%,
+                transparent
+            );
         }
         &[data-ending="true"] video {
-            transform: scale(1.9);
+            transform: scale(1.118);
         }
     }
 `;
@@ -100,7 +118,11 @@ export default function Power({
     onDone: () => void;
     replay?: boolean;
 }) {
+    const { t } = useCyberTranslation();
     const video = useRef<HTMLVideoElement>(null);
+    // Only show this control if the browser forced silent playback.
+    // A saved mute preference should always win.
+    const [silent, setSilent] = useState<boolean | null>(null);
     const curtain = useRef<HTMLDialogElement>(null);
     const done = useRef(onDone);
     done.current = onDone;
@@ -162,6 +184,7 @@ export default function Power({
                 if (disposed) return;
                 if (clip.muted) return close();
                 clip.muted = true;
+                setSilent(true);
                 clip.play().catch(close);
             });
             poll();
@@ -202,8 +225,28 @@ export default function Power({
                 onEnded={() => skip.current()}
             />
             <button type="button">
-                Skip <Icon name="forward" />
+                {t("Skip")} <Icon name="forward" />
             </button>
+            {silent !== null && !muted && (
+                <button
+                    type="button"
+                    className="audio"
+                    aria-label={t(silent ? "Enable sound" : "Mute sound")}
+                    title={t(silent ? "Enable sound" : "Mute sound")}
+                    onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ")
+                            event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        const clip = video.current;
+                        clip.muted = !clip.muted;
+                        setSilent(clip.muted);
+                    }}
+                >
+                    <Icon name={silent ? "muted" : "sound"} size={20} />
+                </button>
+            )}
         </Curtain>
     );
 }

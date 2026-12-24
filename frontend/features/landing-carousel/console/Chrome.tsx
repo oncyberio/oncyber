@@ -241,24 +241,7 @@ export function Footer({
                     aria-label={sound}
                     onClick={toggle}
                 >
-                    <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.7"
-                        strokeLinejoin="round"
-                        strokeLinecap="round"
-                        aria-hidden="true"
-                    >
-                        <path d="M3 9v6h4l5 4V5L7 9z" />
-                        <path
-                            d={
-                                muted
-                                    ? "M16 9l6 6m-6 0 6-6"
-                                    : "M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"
-                            }
-                        />
-                    </svg>
+                    <Icon name={muted ? "muted" : "sound"} strokeWidth="1.7" />
                 </button>
                 <Link
                     href="/about"

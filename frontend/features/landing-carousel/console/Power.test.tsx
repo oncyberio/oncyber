@@ -64,7 +64,26 @@ test("reduced motion, autoplay fallback, skip, repeat visits and deliberate repl
     reduced = false;
     await mount("first");
     expect(play).toHaveBeenCalledTimes(2);
-    expect(view.querySelector("video")?.muted).toBe(true);
+    const clip = view.querySelector("video");
+    expect(clip?.muted).toBe(true);
+    const audio = view.querySelector<HTMLButtonElement>(
+        '[aria-label="Enable sound"]'
+    );
+    expect(audio).not.toBeNull();
+    clip.currentTime = 0.65;
+    act(() => {
+        audio.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+        );
+        audio.click();
+    });
+    expect(clip.muted).toBe(false);
+    expect(clip.currentTime).toBe(0.65);
+    expect(view.querySelector("dialog")?.open).toBe(true);
+    expect(audio.getAttribute("aria-label")).toBe("Mute sound");
+    act(() => audio.click());
+    expect(clip.muted).toBe(true);
+    expect(done).toHaveBeenCalledTimes(1);
     act(() => view.querySelector("button").click());
     await advance();
     expect(done).toHaveBeenCalledTimes(2);
@@ -74,7 +93,15 @@ test("reduced motion, autoplay fallback, skip, repeat visits and deliberate repl
     expect(done).toHaveBeenCalledTimes(3);
     await mount("replay", true);
     expect(play).toHaveBeenCalledTimes(3);
+    expect(view.querySelector("video")?.muted).toBe(false);
+    expect(view.querySelector("button.audio")).toBeNull();
     act(() => view.querySelector("video").dispatchEvent(new Event("error")));
     expect(done).toHaveBeenCalledTimes(4);
     expect(view.querySelector("dialog")).toBeNull();
+    act(() => root.render(<Power key="silent" muted replay onDone={done} />));
+    await advance();
+    expect(view.querySelector("video")?.muted).toBe(true);
+    expect(view.querySelector("button.audio")).toBeNull();
+    act(() => view.querySelector("button").click());
+    expect(done).toHaveBeenCalledTimes(5);
 });
