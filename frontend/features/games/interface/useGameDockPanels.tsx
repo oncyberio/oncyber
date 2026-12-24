@@ -11,11 +11,12 @@ import {
     type TravelDestination,
 } from "@features/social/travelAll";
 import type { LobbyDestination } from "@features/lobby/sceneTypes";
-import { PanelClose } from "@features/content-host/PanelClose";
 import type { ExperienceShellAction } from "@features/content-host/ExperienceShell";
 import {
     DockMoreAction,
+    DockMoreBar,
     DockMoreBody,
+    DockMoreGroup,
     DockMorePanel,
     DockMoreTop,
 } from "@features/content-host/DockMorePanel";
@@ -375,13 +376,7 @@ export function useGameDockPanels({
                     onWheel={(event) => event.stopPropagation()}
                     onTouchMove={(event) => event.stopPropagation()}
                 >
-                    <div className="experience-panel-heading">
-                        <h2>More</h2>
-                        <PanelClose
-                            label="Close options"
-                            onClick={() => close("more")}
-                        />
-                    </div>
+                    <DockMoreBar onClose={() => close("more")} />
                     <DockMoreBody>
                         <DockMoreTop
                             close={() => close("more")}
@@ -406,7 +401,27 @@ export function useGameDockPanels({
                                       ]
                                     : []),
                             ]}
-                        >
+                        />
+                        {!!menu?.items.length && (
+                            <DockMoreGroup name="In this game" tone="main">
+                                {menu.items.map(({ id, label }) => (
+                                    <DockMoreAction
+                                        key={id}
+                                        icon={
+                                            isGamePhoto({ id, label })
+                                                ? "camera"
+                                                : menuIcon(label)
+                                        }
+                                        label={label}
+                                        onClick={() => {
+                                            selection.current = id;
+                                            close("more");
+                                        }}
+                                    />
+                                ))}
+                            </DockMoreGroup>
+                        )}
+                        <DockMoreGroup tone="quiet">
                             {canFullscreen && (
                                 <DockMoreAction
                                     icon={fullscreen ? "minimize" : "maximize"}
@@ -453,9 +468,7 @@ export function useGameDockPanels({
                                     }}
                                 />
                             )}
-                        </DockMoreTop>
-                        {staffPick.curator && (
-                            <div className="more-actions">
+                            {staffPick.curator && (
                                 <DockMoreAction
                                     icon="star"
                                     label={
@@ -468,10 +481,8 @@ export function useGameDockPanels({
                                     disabled={staffPick.busy}
                                     onClick={staffPick.toggle}
                                 />
-                            </div>
-                        )}
-                        {chat && (
-                            <div className="more-actions">
+                            )}
+                            {chat && (
                                 <DockMoreAction
                                     icon="message-circle"
                                     label={
@@ -482,32 +493,8 @@ export function useGameDockPanels({
                                         close("more");
                                     }}
                                 />
-                            </div>
-                        )}
-                        {!!menu?.items.length && (
-                            <div
-                                className="more-actions"
-                                role="group"
-                                aria-label="In this game"
-                            >
-                                <h3>In this game</h3>
-                                {menu.items.map(({ id, label }) => (
-                                    <DockMoreAction
-                                        key={id}
-                                        icon={
-                                            isGamePhoto({ id, label })
-                                                ? "camera"
-                                                : menuIcon(label)
-                                        }
-                                        label={label}
-                                        onClick={() => {
-                                            selection.current = id;
-                                            close("more");
-                                        }}
-                                    />
-                                ))}
-                            </div>
-                        )}
+                            )}
+                        </DockMoreGroup>
                     </DockMoreBody>
                 </GameMorePanel>
             )}

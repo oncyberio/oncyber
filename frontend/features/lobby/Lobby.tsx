@@ -23,11 +23,11 @@ import {
     phoneDockButtonSize,
 } from "@features/content-host/experienceChrome";
 import {
+    DockMoreBar,
     DockMoreBody,
     DockMorePanel,
     DockMoreTop,
 } from "@features/content-host/DockMorePanel";
-import { PanelClose } from "@features/content-host/PanelClose";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
     readFlashArtwork,
@@ -1443,13 +1443,7 @@ export default function Lobby({
                             onWheel={(event) => event.stopPropagation()}
                             onTouchMove={(event) => event.stopPropagation()}
                         >
-                            <div className="experience-panel-heading">
-                                <h2>More</h2>
-                                <PanelClose
-                                    label="Close options"
-                                    onClick={closeMore}
-                                />
-                            </div>
+                            <DockMoreBar onClose={closeMore} />
                             <DockMoreBody>
                                 <DockMoreTop
                                     close={closeMore}

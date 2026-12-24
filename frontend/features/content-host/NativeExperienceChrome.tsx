@@ -43,11 +43,12 @@ import {
 import EmotePanel from "@features/lobby/EmotePanel";
 import {
     DockMoreAction as MoreAction,
+    DockMoreBar as MoreBar,
     DockMoreBody as MoreBody,
+    DockMoreGroup as MoreGroup,
     DockMorePanel as MorePanel,
     DockMoreTop as MoreTop,
 } from "./DockMorePanel";
-import { PanelClose } from "./PanelClose";
 import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
 import {
     TRAVEL_ALL_COMMAND,
@@ -771,13 +772,7 @@ export default function NativeExperienceChrome({
                         onPointerDown={(event) => event.stopPropagation()}
                         onMouseDown={(event) => event.stopPropagation()}
                     >
-                        <div className="experience-panel-heading">
-                            <h2>More</h2>
-                            <PanelClose
-                                label="Close options"
-                                onClick={closeMore}
-                            />
-                        </div>
+                        <MoreBar onClose={closeMore} />
                         <MoreBody>
                             <MoreTop
                                 close={closeMore}
@@ -796,7 +791,8 @@ export default function NativeExperienceChrome({
                                         },
                                     },
                                 ]}
-                            >
+                            />
+                            <MoreGroup name="This space" tone="main">
                                 {secondaryActions.map((action) => (
                                     <MoreAction
                                         key={action.id}
@@ -823,121 +819,85 @@ export default function NativeExperienceChrome({
                                         });
                                     }}
                                 />
-                            </MoreTop>
-                            {multiplayer && (
-                                <div className="more-actions">
-                                    {!phoneControls && (
+                                {multiplayer &&
+                                    !mobile &&
+                                    typeof navigator !== "undefined" &&
+                                    typeof navigator.mediaDevices
+                                        ?.getDisplayMedia === "function" && (
                                         <MoreAction
-                                            icon="message-circle"
+                                            icon="share-2"
                                             label={
-                                                chat.isChatDisplayed
-                                                    ? "Hide chat"
-                                                    : "Show chat"
+                                                voice.voiceState.type ===
+                                                    "enabled" &&
+                                                voice.voiceState.state.isPlaying
+                                                    ? "Stop sharing"
+                                                    : "Share screen or audio"
+                                            }
+                                            disabled={
+                                                voice.loading ||
+                                                voice.voiceState.type ===
+                                                    "pending"
                                             }
                                             onClick={() => {
-                                                chat.setIsChatDisplayed(
-                                                    !chat.isChatDisplayed
-                                                );
-                                                setMoreOpen(false);
+                                                if (
+                                                    voice.voiceState.type ===
+                                                    "disabled"
+                                                ) {
+                                                    if (!chat.admins.length) {
+                                                        // Said above the
+                                                        // dock, where More
+                                                        // was opened.
+                                                        setMoreOpen(false);
+                                                        setNotice(
+                                                            "No moderator is available to allow sharing right now."
+                                                        );
+                                                        return;
+                                                    }
+                                                    void voice.requestVoicePermission(
+                                                        "broadcast"
+                                                    );
+                                                    setMoreOpen(false);
+                                                } else if (
+                                                    voice.voiceState.type ===
+                                                    "enabled"
+                                                ) {
+                                                    if (
+                                                        voice.voiceState.state
+                                                            .isPlaying
+                                                    ) {
+                                                        void voice.togglePlaying(
+                                                            false
+                                                        );
+                                                        setMoreOpen(false);
+                                                    } else
+                                                        toggleTab(
+                                                            "audioSharing"
+                                                        );
+                                                }
                                             }}
                                         />
                                     )}
-                                    {!mobile &&
-                                        typeof navigator !== "undefined" &&
-                                        typeof navigator.mediaDevices
-                                            ?.getDisplayMedia ===
-                                            "function" && (
-                                            <MoreAction
-                                                icon="share-2"
-                                                label={
-                                                    voice.voiceState.type ===
-                                                        "enabled" &&
-                                                    voice.voiceState.state
-                                                        .isPlaying
-                                                        ? "Stop sharing"
-                                                        : "Share screen or audio"
-                                                }
-                                                disabled={
-                                                    voice.loading ||
-                                                    voice.voiceState.type ===
-                                                        "pending"
-                                                }
-                                                onClick={() => {
-                                                    if (
-                                                        voice.voiceState
-                                                            .type === "disabled"
-                                                    ) {
-                                                        if (
-                                                            !chat.admins.length
-                                                        ) {
-                                                            // Said above the
-                                                            // dock, where More
-                                                            // was opened.
-                                                            setMoreOpen(false);
-                                                            setNotice(
-                                                                "No moderator is available to allow sharing right now."
-                                                            );
-                                                            return;
-                                                        }
-                                                        void voice.requestVoicePermission(
-                                                            "broadcast"
-                                                        );
-                                                        setMoreOpen(false);
-                                                    } else if (
-                                                        voice.voiceState
-                                                            .type === "enabled"
-                                                    ) {
-                                                        if (
-                                                            voice.voiceState
-                                                                .state.isPlaying
-                                                        ) {
-                                                            void voice.togglePlaying(
-                                                                false
-                                                            );
-                                                            setMoreOpen(false);
-                                                        } else
-                                                            toggleTab(
-                                                                "audioSharing"
-                                                            );
-                                                    }
-                                                }}
-                                            />
-                                        )}
-                                    {!mobile &&
-                                        voice.voiceState.type === "enabled" &&
-                                        voice.voiceState.state.videoStreamState
-                                            ?.hasVideo && (
-                                            <MoreAction
-                                                icon="sliders"
-                                                label="Choose screen display"
-                                                onClick={() =>
-                                                    toggleTab(
-                                                        "select-media-placeholder"
-                                                    )
-                                                }
-                                            />
-                                        )}
-                                </div>
-                            )}
-                            <div className="more-actions">
-                                <MoreAction
-                                    icon="info"
-                                    label="Send feedback"
-                                    onClick={() => toggleTab("feedback")}
-                                />
-                            </div>
+                                {multiplayer &&
+                                    !mobile &&
+                                    voice.voiceState.type === "enabled" &&
+                                    voice.voiceState.state.videoStreamState
+                                        ?.hasVideo && (
+                                        <MoreAction
+                                            icon="sliders"
+                                            label="Choose screen display"
+                                            onClick={() =>
+                                                toggleTab(
+                                                    "select-media-placeholder"
+                                                )
+                                            }
+                                        />
+                                    )}
+                            </MoreGroup>
                             {/* Everything only the space's admins can do
                                 lives here, so the Back of each panel it
                                 opens returns to where it was opened. */}
                             {multiplayer && room.isMod && (
-                                <div
-                                    className="more-actions"
-                                    role="group"
-                                    aria-labelledby="native-more-admin"
-                                >
-                                    <h3 id="native-more-admin">
-                                        Admin controls
-                                    </h3>
+                                <MoreGroup name="Admin controls">
                                     <MoreAction
                                         icon="users"
                                         label="Moderate people"
@@ -950,8 +910,31 @@ export default function NativeExperienceChrome({
                                             toggleTab("voiceRequests")
                                         }
                                     />
-                                </div>
+                                </MoreGroup>
                             )}
+                            <MoreGroup tone="quiet">
+                                {multiplayer && !phoneControls && (
+                                    <MoreAction
+                                        icon="message-circle"
+                                        label={
+                                            chat.isChatDisplayed
+                                                ? "Hide chat"
+                                                : "Show chat"
+                                        }
+                                        onClick={() => {
+                                            chat.setIsChatDisplayed(
+                                                !chat.isChatDisplayed
+                                            );
+                                            setMoreOpen(false);
+                                        }}
+                                    />
+                                )}
+                                <MoreAction
+                                    icon="info"
+                                    label="Send feedback"
+                                    onClick={() => toggleTab("feedback")}
+                                />
+                            </MoreGroup>
                         </MoreBody>
                     </MorePanel>
                 )}

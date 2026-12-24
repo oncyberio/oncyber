@@ -111,13 +111,14 @@ test("the game's group leaves page rows intact and sends the choice after closin
     );
     expect(map.textContent).toBe("Park map");
     expect(page).not.toBeNull();
-    expect(document.activeElement.getAttribute("aria-label")).toBe("Copy link");
+    // The game's own come first; the page's small things are at the end.
+    expect(document.activeElement).toBe(map);
     act(() => {
         document.activeElement.dispatchEvent(
             new KeyboardEvent("keydown", { key: "End", bubbles: true })
         );
     });
-    expect(document.activeElement).toBe(map);
+    expect(document.activeElement).toBe(page);
     act(() => map.click());
     expect(select).toHaveBeenCalledWith("map");
     expect(select).toHaveBeenCalledTimes(1);
