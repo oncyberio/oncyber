@@ -282,6 +282,11 @@ as ever. `readPad({ player: id })` and `currentFamily(id)` read their
 controller directly. The buttons are the same for both, with whatever the
 visitor changed.
 
+-   **Your own menus** read the visitor's controller. To let the second
+    player press too, give them a navigator of their own beside it:
+    `createPadNavigator({ scope, player: id })`, disposed when they leave.
+-   **A host of your own** between the controls and the session passes the
+    player on: `action(name, value, player)`.
 -   **No party needed.** A visitor who came alone and whose friend joins gets
     a trip of two with no room behind it (`trip.room` is empty). It can come
     in the middle of a visit: `party(trip)` runs, and `arrived` fires on the

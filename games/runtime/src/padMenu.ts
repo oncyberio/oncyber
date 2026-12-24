@@ -154,6 +154,11 @@ export function focusables(root: ParentNode): HTMLElement[] {
 }
 
 export interface PadNavigatorOptions {
+    /**
+     * Whose controller this reads: a member playing beside the visitor
+     * (players.ts). For a menu two people share, make one for each.
+     */
+    player?: string;
     /** Where focus may move: a menu, a panel, the page. Null pauses. */
     scope(): ParentNode | null;
     /** B. Default: Escape on the focused element, which closes most menus. */
@@ -239,11 +244,12 @@ export function createPadNavigator(options: PadNavigatorOptions) {
         previous: PadReading | undefined;
     const repeat: { held?: Direction | null; since?: number; last?: number } =
         {};
+    const { player } = options;
     const feel = options.haptics !== false;
     const tick = (now: number) => {
         if (!alive) return;
         frame = requestAnimationFrame(tick);
-        const pad = activePad();
+        const pad = activePad(player);
         if (!pad) {
             previous = undefined;
             return;
@@ -264,23 +270,23 @@ export function createPadNavigator(options: PadNavigatorOptions) {
             menuAt = now;
             if (direction) {
                 const moved = moveFocus(scope, direction);
-                if (feel && moved) void rumble("tap");
+                if (feel && moved) void rumble("tap", { player });
                 if (!moved) options.onEdge?.(direction);
             }
             if (reading.buttons["button-a"].down) {
                 const element = document.activeElement as HTMLElement | null;
                 if (element && element !== document.body) {
-                    if (feel) void rumble("select");
+                    if (feel) void rumble("select", { player });
                     if (options.onPress) options.onPress(element);
                     else element.click();
                 } else {
                     const first = focusables(scope)[0];
                     first?.focus();
-                    if (feel && first) void rumble("tap");
+                    if (feel && first) void rumble("tap", { player });
                 }
             }
             if (reading.buttons["button-b"].down) {
-                if (feel) void rumble("back");
+                if (feel) void rumble("back", { player });
                 if (options.onBack) options.onBack();
                 else pressEscape(document.activeElement);
             }
