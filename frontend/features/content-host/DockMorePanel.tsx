@@ -19,6 +19,7 @@ import { backToWorld, wrapFocus } from "@features/controller/pagePad";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import { usePadConnected } from "@features/controller/usePadConnected";
 import { PadGlyph, usePadInHand } from "@features/controller/PadGlyph";
+import { dockSurface } from "./dockPanelStyles";
 import { nativeUtilitySurface } from "./NativeVisitorPanel";
 import { ExperienceIcon, ExperiencePanel } from "./ExperienceShell";
 
@@ -27,6 +28,31 @@ export interface DockMoreItem {
     art?: Art;
     label: string;
     onClick(): void;
+}
+
+/** The count and the list of available actions can change while a panel is open. */
+export function useMoreFocus(open: boolean, panelId: string) {
+    const target = useRef<string>();
+    useEffect(() => {
+        if (!open || !target.current) return;
+        const buttons = document
+            .getElementById(panelId)
+            ?.querySelectorAll<HTMLButtonElement>(
+                ".more-panel-body button:enabled"
+            );
+        const match = Array.from(buttons || []).find(
+            (button) =>
+                button.getAttribute("aria-label")?.split(" · ")[0] ===
+                target.current
+        );
+        const button = match || buttons?.[0];
+        button?.focus({ preventScroll: true });
+        button?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        target.current = undefined;
+    }, [open, panelId]);
+    return (name: string) => {
+        target.current = name;
+    };
 }
 
 const ARROWS: Record<string, Direction> = {
@@ -129,6 +155,7 @@ export function DockMoreTop({
     items: DockMoreItem[];
     close(): void;
 }) {
+    const glass = "more-glass-" + useId().replace(/:/g, "");
     const connected = usePadConnected();
     const [plugs, setPlugs] = useState(false);
     const held = usePadInHand();
@@ -136,7 +163,31 @@ export function DockMoreTop({
     const controller = connected || plugs;
     if (!controller && !items.length) return null;
     return (
-        <div className="more-actions" data-tone="first">
+        <div
+            className="more-actions"
+            data-tone="first"
+            style={
+                { "--more-glass": `url("#${glass}")` } as React.CSSProperties
+            }
+        >
+            {/* Let midtones show the tile through, keeping bright rims and dark buttons. */}
+            <svg
+                aria-hidden="true"
+                width="0"
+                height="0"
+                style={{ position: "absolute" }}
+            >
+                <filter id={glass} colorInterpolationFilters="sRGB">
+                    <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  .23 .6 .17 0 0" />
+                    <feComponentTransfer>
+                        <feFuncA
+                            type="table"
+                            tableValues=".95 .75 .53 .44 .38 .39 .4 .48 .6 .78 1"
+                        />
+                    </feComponentTransfer>
+                    <feComposite in2="SourceGraphic" operator="in" />
+                </filter>
+            </svg>
             {controller && (
                 <DockMoreAction
                     label="Controller"
@@ -153,7 +204,7 @@ export function DockMoreTop({
                     onClick={() => {
                         close();
                         backToWorld();
-                        setControllerPanelOpen(true);
+                        setControllerPanelOpen(true, "more");
                     }}
                 />
             )}
@@ -176,7 +227,7 @@ export function DockMoreGroup({
 }: {
     /** Read out, not drawn. */
     name?: string;
-    tone?: "main" | "quiet";
+    tone?: "main" | "quiet" | "admin";
     children: React.ReactNode;
 }) {
     const id = useId();
@@ -318,6 +369,10 @@ const selection = css`
         outline: none;
         background: ${landing.color.paper};
         color: ${landing.color.paperInk};
+        .more-label small {
+            color: inherit;
+            background: color-mix(in srgb, currentColor 10%, transparent);
+        }
         .experience-icon {
             filter: brightness(0);
         }
@@ -340,32 +395,9 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         );
         padding: 0;
         overflow: hidden;
-        border: 1px solid ${landing.color.lineStrong};
-        border-radius: ${landing.radius.card}px;
-        background: linear-gradient(
-                160deg,
-                ${base.color.line.subtle},
-                transparent 60%
-            ),
-            color-mix(in srgb, ${landing.color.canvas} 96%, transparent);
-        box-shadow: inset 0 1px 0 ${base.color.line.faint},
-            ${landing.shadow.card};
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
+        ${dockSurface}
     }
     position: absolute;
-    animation: more-in ${base.motion.enter}ms ${base.motion.ease};
-    @keyframes more-in {
-        from {
-            opacity: 0;
-            translate: 0 8px;
-            scale: 0.985;
-        }
-    }
-    &::before,
-    &::after {
-        display: none;
-    }
     ${panelIconInk}
     .pad-glyph {
         display: inline-flex;
@@ -465,7 +497,10 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         grid-auto-columns: minmax(0, 1fr);
         > button {
             ${tile}
-            flex-direction:column;
+            background:radial-gradient(ellipse at 48% 0%,${base.color.line
+                .soft}, transparent 80%),linear-gradient(150deg,${base.color
+                .line.subtle},${base.color.line.faint});
+            flex-direction: column;
             gap: 5px;
             padding: 9px 6px 14px;
             font-size: 16px;
@@ -478,11 +513,13 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
                         0 5px 20px ${landing.sidebar.shadow};
                 }
                 &:hover .more-art {
+                    opacity: 1;
                     transform: translateY(-3px) scale(1.06);
                 }
             }
             &:focus-visible .more-art,
             html[data-input="gamepad"] &:focus .more-art {
+                opacity: 1;
                 transform: translateY(-3px) scale(1.06);
             }
         }
@@ -493,8 +530,11 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         height: 96px;
         object-fit: contain;
         user-select: none;
-        filter: drop-shadow(0 6px 5px ${landing.sidebar.shade});
-        transition: transform ${base.motion.enter}ms ${base.motion.ease};
+        opacity: 0.92;
+        filter: var(--more-glass)
+            drop-shadow(0 4px 7px ${landing.sidebar.shade});
+        transition: transform ${base.motion.enter}ms ${base.motion.ease},
+            opacity ${base.motion.standard}ms ease;
     }
     .more-art:not([data-art="pad"]):not([data-art="dual"]) {
         padding: 7px 0;
@@ -504,6 +544,7 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 6px 12px;
     }
+    [data-tone="admin"] > button,
     [data-tone="main"] > button:not(.more-card),
     [data-tone="quiet"] > button {
         border: 0;
@@ -525,6 +566,46 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         text-align: left;
         &:nth-child(odd of button:not(.more-card)):last-child {
             grid-column: 1/-1;
+        }
+    }
+    [data-tone="admin"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding-top: 14px;
+        border-top: 1px solid ${landing.color.lineStrong};
+        > h3 {
+            position: static;
+            grid-column: 1 / -1;
+            width: auto;
+            height: auto;
+            margin: 0 2px;
+            clip-path: none;
+            font-size: ${base.font.size.body}px;
+            font-weight: ${base.font.weight.medium};
+            color: ${landing.color.secondary};
+        }
+        > button {
+            min-height: 48px;
+            text-align: left;
+            justify-content: flex-start;
+            padding: 10px 12px;
+            background: ${base.color.line.faint};
+            .experience-icon {
+                flex: none;
+                opacity: 0.8;
+            }
+            .more-label {
+                flex: 1;
+            }
+            &:only-of-type {
+                grid-column: 1/-1;
+            }
+            &:focus:has(.pad-glyph) .experience-icon {
+                display: none;
+            }
+        }
+        @media (max-width: 520px) {
+            grid-template-columns: 1fr;
+            gap: 8px;
         }
     }
     [data-tone="quiet"] {

@@ -2,12 +2,8 @@ import React, { useEffect, useRef } from "react";
 import styled, { css } from "styled-components";
 import { brandFoundation } from "@styles/brand";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
-import {
-    mobileDockPanelLayout,
-    mobileDockPanelMotion,
-    lobbyPanelSurface,
-    lobbyPanelIconButton,
-} from "@features/lobby/lobbyPanelStyles";
+import { mobileDockPanelLayout } from "@features/lobby/lobbyPanelStyles";
+import { dockFocus, dockHeading, dockSurface } from "./dockPanelStyles";
 import Icon from "@features/landing-carousel/components/Icon";
 import useClickAway from "@features/lobby/useClickAway";
 
@@ -18,8 +14,8 @@ export const nativePanelTitles: Record<string, string> = {
     "select-media-placeholder": "Choose screen display",
     feedback: "Send feedback",
     report: "Report a visitor",
-    users: "People in this space",
-    voiceRequests: "Voice requests",
+    users: "Moderate people",
+    voiceRequests: "Requests to speak",
     explore: "Explore spaces",
     "profile-explore": "Profile",
 };
@@ -66,6 +62,7 @@ export default function NativeVisitorPanel({
     return (
         <NativePanelFrame
             ref={frame}
+            data-pad-plain=""
             data-native-utility-panel
             className={className}
             role="dialog"
@@ -78,7 +75,7 @@ export default function NativeVisitorPanel({
                 event.stopPropagation();
                 if (event.key === "Escape" && !event.nativeEvent.isComposing) {
                     event.preventDefault();
-                    close.current();
+                    (onBack || close.current)();
                 }
             }}
         >
@@ -89,7 +86,7 @@ export default function NativeVisitorPanel({
                         aria-label="Back to More"
                         onClick={onBack}
                     >
-                        <Icon name="back" size={17} />
+                        <Icon name="back" size={19} />
                     </button>
                 )}
                 <h2 ref={heading} tabIndex={-1}>
@@ -100,7 +97,7 @@ export default function NativeVisitorPanel({
                     aria-label={`Close ${title.toLowerCase()}`}
                     onClick={onClose}
                 >
-                    <Icon name="close" size={16} />
+                    <Icon name="close" size={19} />
                 </button>
             </div>
             <div className="native-panel-body">{children}</div>
@@ -110,7 +107,6 @@ export default function NativeVisitorPanel({
 
 export const nativeUtilitySurface = css`
     ${brandFoundation}
-    ${lobbyPanelSurface}
     color: ${lobby.color.ink};
     text-shadow: none;
     font-size: ${base.font.size.md}px;
@@ -131,13 +127,14 @@ export const nativeUtilitySurface = css`
     button:focus-visible,
     input:focus-visible,
     textarea:focus-visible {
-        outline: 2px solid ${base.color.accent};
+        outline: ${base.focus.width}px solid ${base.color.paper};
         outline-offset: 2px;
     }
 `;
 
 export const NativePanelFrame = styled.section`
     ${nativeUtilitySurface}
+    ${dockSurface}
     position: fixed;
     z-index: 10020;
     left: 50%;
@@ -145,7 +142,7 @@ export const NativePanelFrame = styled.section`
     transform: translateX(-50%);
     display: flex;
     flex-direction: column;
-    width: ${lobby.panel.compactWidth}px;
+    width: 402px;
     max-width: calc(100vw - 32px);
     max-height: calc(
         100dvh - max(82px, env(safe-area-inset-bottom) + 70px) -
@@ -154,32 +151,14 @@ export const NativePanelFrame = styled.section`
     overflow: hidden;
     pointer-events: auto;
     .native-panel-heading {
-        display: flex;
-        align-items: center;
-        flex-shrink: 0;
-        gap: 8px;
-        min-height: 56px;
-        padding: 12px 12px 12px 16px;
-        border-bottom: 1px solid ${base.color.line.subtle};
-    }
-    .native-panel-heading h2 {
-        flex: 1;
-        min-width: 0;
-        margin: 0;
-        font-size: 14px;
-        line-height: 20px;
-        font-weight: 500;
-        outline: none;
-    }
-    .native-panel-heading > button {
-        ${lobbyPanelIconButton}
+        ${dockHeading}
     }
     .native-panel-body {
         min-height: 0;
         overflow-y: auto;
         overscroll-behavior: contain;
         scrollbar-width: thin;
-        padding: 16px;
+        padding: 5px 20px 21px;
     }
     .native-panel-body > :first-child {
         margin-top: 0;
@@ -189,14 +168,9 @@ export const NativePanelFrame = styled.section`
     }
     @media (max-width: 680px) {
         ${mobileDockPanelLayout}
-        ${mobileDockPanelMotion}
-        .native-panel-heading {
-            min-height: 56px;
-            padding: 8px 12px 8px 16px;
-        }
-        .native-panel-heading > button {
-            width: 40px;
-            height: 40px;
+        border-radius:${base.radius.panel}px;
+        .native-panel-body {
+            padding-inline: 16px;
         }
     }
 `;
@@ -236,8 +210,9 @@ export const UtilityButton = styled.button<{ $primary?: boolean }>`
     border-radius: ${base.radius.control}px;
     background: ${({ $primary }) =>
         $primary ? base.color.ink : base.color.line.faint};
-    color: ${({ $primary }) => ($primary ? "#16191f" : base.color.ink)};
-    font: 500 13px/20px ${base.font.sans};
+    color: ${({ $primary }) =>
+        $primary ? base.color.paperInk : base.color.ink};
+    font: ${base.font.weight.medium} 14px/20px ${base.font.sans};
     cursor: pointer;
     &:hover:not(:disabled) {
         filter: brightness(1.12);
@@ -246,10 +221,7 @@ export const UtilityButton = styled.button<{ $primary?: boolean }>`
         opacity: 0.45;
         cursor: default;
     }
-    &:focus-visible {
-        outline: 2px solid ${base.color.accent};
-        outline-offset: 2px;
-    }
+    ${dockFocus}
     @media (max-width: 680px) {
         min-height: 44px;
     }
@@ -289,7 +261,7 @@ export const UtilityRow = styled.button`
     border-radius: ${base.radius.control}px;
     background: ${base.color.line.faint};
     color: ${base.color.ink};
-    font: 13px/20px ${base.font.sans};
+    font: 15px/20px ${base.font.sans};
     text-align: left;
     cursor: pointer;
     &:hover:not(:disabled) {
@@ -299,10 +271,7 @@ export const UtilityRow = styled.button`
         opacity: 0.4;
         cursor: default;
     }
-    &:focus-visible {
-        outline: 2px solid ${base.color.accent};
-        outline-offset: 2px;
-    }
+    ${dockFocus}
     > svg,
     > img,
     > .experience-icon {

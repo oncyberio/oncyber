@@ -17,15 +17,15 @@ const {
 const postcard = require("./features/games/commerce/moments/preview.json");
 const postcardDir = path.join(__dirname, GAME_BUILDS_DIR, postcard.folder);
 const postcardPath = GAME_BUILDS_PATH + "/" + postcard.folder;
-const commerceHost =
-    process.env.VERCEL_ENV === "preview" &&
-    process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
 // Both the browser and the server enforce this exact deployment origin.
 const {
+    commerceOrigin,
+    postcardOrigin,
     tempoCheckoutHost,
     tempoOrigin,
     tempoEmbeddedEnabled,
 } = require("./features/games/commerce/mainnet/serverConfig");
+const commerceHost = !!commerceOrigin(process.env);
 const trustedTempoOrigin = tempoOrigin(process.env);
 const tempoMainnet = !!trustedTempoOrigin;
 const tempoEmbedded = tempoEmbeddedEnabled(process.env);
@@ -43,7 +43,8 @@ const previewNetwork =
     process.env.VERCEL_GIT_REPO_SLUG === "oncyber"
         ? require("./features/games/commerce/moments/sepolia/pilot.json").network
         : undefined;
-const sepoliaPilot = (commercePostcard || (sharedPark && previewNetwork)) &&
+const sepoliaPilot = !!postcardOrigin(process.env) &&
+    (commercePostcard || (sharedPark && previewNetwork)) &&
     (process.env.MOMENTS_NETWORK ?? previewNetwork) === "sepolia";
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
 

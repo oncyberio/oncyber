@@ -1,4 +1,4 @@
-import { mountMomentPreview } from "./bridge";
+import { mountMomentPreview, shopSite } from "./bridge";
 import { printTicket } from "../../../../../games/runtime/src/momentPrint";
 import type { Capability } from "./sepolia/postcard";
 import type { ReactNode } from "react";
@@ -93,8 +93,7 @@ function attachWallet(host: Host, capability: Capability, signal: AbortSignal) {
     // Restoring a print can only open the preview. Authorization, funding
     // and publication all need new user gestures with the current identity.
     if (
-        location.origin ===
-            "https://oncyber-git-dev-commerce-oncyber.vercel.app" &&
+        location.origin === shopSite() &&
         window.top === window &&
         host.frame.isConnected &&
         !host.busy()

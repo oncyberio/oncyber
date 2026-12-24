@@ -1,6 +1,6 @@
 import { isTrustedContentHostWindow } from "../../content-host/security";
 import { frameTarget, fromFrame } from "../../frame/frameOrigin";
-import origins from "../commerce/mainnet/origins.json";
+import { shopSite } from "../commerce/moments/previewSite";
 import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
 import { gamePauseHeld, subscribeGamePause } from "../contract/gamePause";
 import { readBirdSnapshot, type Sighting } from "./birds";
@@ -48,7 +48,7 @@ export function watchBirds(
         source === frame.contentWindow &&
         src === frame.src &&
         window.top === window &&
-        window.location.origin === origins.preview &&
+        window.location.origin === shopSite() &&
         isTrustedContentHostWindow();
     if (!trusted()) return () => {};
 

@@ -17,7 +17,7 @@ export function previewOrigin(origin: string) {
 }
 
 function selected(host: string) {
-    return host === origins.preview || host === origins.production;
+    return Object.values(origins).includes(host);
 }
 
 export function openCheckout(host: string, finish: (paid: boolean) => void) {

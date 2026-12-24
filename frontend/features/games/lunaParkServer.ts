@@ -6,8 +6,12 @@ import {
     LUNA_BIRDS_RELEASE,
     LUNA_BIRDS_ROOM,
     LUNA_BIRDS_SAVES,
+    LUNA_DEV_RELEASE,
+    LUNA_DEV_ROOM,
+    LUNA_DEV_SAVES,
     PARK_DEPLOYMENT_ID,
 } from "./lunaBirdsRelease";
+import { commerceOrigin } from "./commerce/mainnet/serverConfig";
 import { PARK } from "./townsfolk/npcCast";
 
 export type ParkHeaders = Record<string, string | string[] | undefined>;
@@ -18,7 +22,7 @@ export function parkDeployment(headers?: ParkHeaders) {
     if (branch !== "dev" && branch !== "dev-commerce") return null;
     const commerce = branch === "dev-commerce";
     if (commerce && process.env.LUNA_SHARED_BUILD === "0") return null;
-    const release = commerce ? LUNA_BIRDS_RELEASE : "287e8e53f65976b4";
+    const release = commerce ? LUNA_BIRDS_RELEASE : LUNA_DEV_RELEASE;
     const host = "oncyber-git-" + branch + "-oncyber.vercel.app";
     const origin = "https://" + host;
     const deployment = process.env.VERCEL_DEPLOYMENT_ID;
@@ -70,20 +74,26 @@ export function previewPark(
     // Double dashes are reserved from game registration. The native public
     // and party rooms still use Arena's supported social and party grammar.
     const { release } = build;
-    const commerce = release === LUNA_BIRDS_RELEASE;
-    const branchRoom = commerce ? LUNA_BIRDS_ROOM : PARK + "--dev-" + release;
+    const birds = release === LUNA_BIRDS_RELEASE;
+    // On dev the same build sells only while dev's address signs payments.
+    const commerce = birds || commerceOrigin(process.env) === build.origin;
+    const branchRoom = birds ? LUNA_BIRDS_ROOM : LUNA_DEV_ROOM;
     const selected: GameFrame = {
         source: "branch",
         src: build.root + "index.html",
         branchRoom,
-        savedNamespace: commerce ? LUNA_BIRDS_SAVES : PARK + "--dev",
+        savedNamespace: birds ? LUNA_BIRDS_SAVES : LUNA_DEV_SAVES,
         release,
     };
     // The pinned park only keeps the features declared by the live game.
     // Never copy live prices, NPCs, or grants into the ordinary dev park.
     if (commerce) {
         selected.hostFeatures = frame.hostFeatures;
-        if (!isLunaBirdsFrame(selected)) return null;
+        if (!isLunaBirdsFrame(selected)) {
+            if (birds) return null;
+            // dev keeps its park, without the shop.
+            delete selected.hostFeatures;
+        }
     }
     const best = { scope: "visitor", stateVersion: 1, maxBytes: 128 } as const;
     // A visitor's record against each opponent at the chess and checkers
@@ -106,7 +116,7 @@ export function previewPark(
             socialRoom: "oncyber-" + branchRoom + "-social-v1",
             together: true,
             relay: false,
-            ...(commerce
+            ...(birds
                 ? {}
                 : {
                       saved: {

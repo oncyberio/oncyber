@@ -98,12 +98,10 @@ test("a computer is offered the controller before one is plugged in", () => {
 
 test("a count after a name stands apart from it", () => {
     act(() =>
-        root.render(
-            <DockMoreAction label="Users list · 12" onClick={jest.fn()} />
-        )
+        root.render(<DockMoreAction label="People · 12" onClick={jest.fn()} />)
     );
     const button = container.querySelector("button");
-    expect(button.getAttribute("aria-label")).toBe("Users list · 12");
+    expect(button.getAttribute("aria-label")).toBe("People · 12");
     expect(button.querySelector("small").textContent).toBe("12");
 });
 

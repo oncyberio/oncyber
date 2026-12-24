@@ -473,6 +473,45 @@ request bodies and tokens private.
     verified identity in this app before funding. Checkout cannot merge
     users, change the payer or move balances between apps.
 
+### Sign on dev instead of dev-commerce
+
+`dev` can be the signing site too. One preview signs at a time, so this
+moves payments: afterwards `dev-commerce` opens dev's checkout in a window,
+like any other branch, once its code knows dev's address. On `dev` a partial
+setup leaves payments off, and nothing changes until step 3. Wallet
+addresses stay the same.
+
+1. In the same Privy app, also allow the origin
+   `https://oncyber-git-dev-oncyber.vercel.app`.
+2. Give **Preview → dev** its own three sensitive values. Store a read-only
+   app secret as `PRIVY_TEMPO_APP_SECRET`, then run:
+
+    ```sh
+    node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install --dev
+    node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install-session-key --dev
+    ```
+
+    For postcards, also give it `PRIVY_APP_ID`, `PRIVY_APP_SECRET` and any
+    `MOMENTS_*` values `dev-commerce` has. Without them `dev` offers the
+    labeled simulator. Copy `PRIVY_TEMPO_SWAP_SECRET` and
+    `GAME_TEMPO_SCREEN_KEY` if they are in use.
+
+3. Set the shared `PRIVY_GAME_SIGNING_ORIGIN` to dev's origin and redeploy
+   `dev`. Its [JWKS endpoint](https://oncyber-git-dev-oncyber.vercel.app/api/commerce/jwks)
+   must return one key.
+4. In Privy, under **Authentication → JWT integration**, replace the JWKS
+   endpoint and the issuer with dev's. Checkout cannot sign players in
+   between steps 3 and 4.
+5. Sign out of Oncyber on `dev` and back in, open
+   [Luna Luna](https://oncyber-git-dev-oncyber.vercel.app/games/luna-luna-1987), press **E** at the stand and
+   compare the wallet address before funding.
+6. Remove the `dev-commerce` origin in Privy, revoke its app secret and
+   delete its three values in Vercel.
+
+To go back, restore the setting and the Privy endpoint and issuer. Luna Luna
+sells there from dev's own build, `LUNA_DEV_RELEASE` in `lunaBirdsRelease.ts`.
+Anyone who can push to `dev` can then run code beside the signing key.
+
 ### Promote the same wallet to main
 
 Merging the code leaves payments off on `main`. To switch deliberately,
@@ -506,7 +545,8 @@ use a short maintenance window.
 -   The build, host APIs and browser restrict payment to the selected
     deployment and the promoted Luna Luna release or the reviewed
     dev-commerce bundle. Vercel must build
-    `oncyberio/oncyber` at Preview → `dev-commerce` or Production → `main`.
+    `oncyberio/oncyber` at Preview → `dev-commerce`, Preview →
+    [`dev`](#sign-on-dev-instead-of-dev-commerce) or Production → `main`.
     Set `GAME_TEMPO_MAINNET=off` and redeploy to disable new checkouts.
     Other branches cannot sign. They can [open a hosted review](#test-checkout-from-a-branch).
 -   The host pins chain 4217, OUSD

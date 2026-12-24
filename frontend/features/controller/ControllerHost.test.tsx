@@ -93,6 +93,22 @@ test("in a world: Start opens the panel, B closes it, and moves are felt", () =>
     leave();
 });
 
+test("B returns to More when it opened the controller settings", () => {
+    const more = jest.fn();
+    render(
+        <>
+            <button data-dock-action="more" onClick={more} />
+            <ControllerHost />
+        </>
+    );
+    act(() => setControllerPanelOpen(true, "more"));
+    step();
+    expect(panel().querySelector('[aria-label="Back to More"]')).not.toBeNull();
+    press(1);
+    expect(panel()).toBeNull();
+    expect(more).toHaveBeenCalledTimes(1);
+});
+
 test("Start opens the lobby's menu where the dock has no More", () => {
     const menu = jest.fn();
     const leave = claimPad({ menu });

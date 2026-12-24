@@ -421,6 +421,64 @@ test("only the selected owned commerce preview can enable Tempo", () => {
         expect(network(flags)).toBe("");
 });
 
+test("dev signs payments only once it is selected and fully configured", () => {
+    const site = "https://oncyber-git-dev-oncyber.vercel.app";
+    const ready = {
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "dev",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+        PRIVY_GAME_SIGNING_ORIGIN: site,
+        PRIVY_TEMPO_APP_ID: "cmxp5lanf003w0hjjo7n5fi7u",
+        PRIVY_TEMPO_APP_SECRET: "server-secret",
+        PRIVY_GAME_JWT_PRIVATE_KEY: "private-signer",
+        PRIVY_GAME_SESSION_KEY: "test-session-key".repeat(3),
+    };
+    const flags = (overrides) => {
+        const { env } = loadConfig({ ...ready, ...overrides });
+        expect(JSON.stringify(env)).not.toMatch(
+            /server-secret|private-signer|test-session-key/
+        );
+        return [
+            env.NEXT_PUBLIC_GAME_COMMERCE,
+            env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED,
+            env.NEXT_PUBLIC_GAME_TEMPO_ORIGIN,
+            env.NEXT_PUBLIC_GAME_CHECKOUT_HOST,
+        ];
+    };
+    expect(flags({})).toEqual(["mainnet", "1", site, ""]);
+    for (const off of [
+        { PRIVY_GAME_SIGNING_ORIGIN: "" },
+        { PRIVY_GAME_SIGNING_ORIGIN: site + "/" },
+        { PRIVY_TEMPO_APP_ID: "wrong-app" },
+        { PRIVY_TEMPO_APP_SECRET: "" },
+        { PRIVY_GAME_JWT_PRIVATE_KEY: " " },
+        { PRIVY_GAME_SESSION_KEY: "short" },
+        { PRIVY_GAME_WALLET: "off" },
+        { GAME_TEMPO_MAINNET: "off" },
+        { VERCEL_ENV: "production" },
+        { VERCEL_GIT_REPO_OWNER: "fork" },
+        { VERCEL_GIT_PULL_REQUEST_ID: "7" },
+    ])
+        expect(flags(off)).toEqual(["", "", "", ""]);
+    // One site signs at a time: the others open its checkout in a window.
+    for (const ref of ["dev-commerce", "feature/shop"])
+        expect(flags({ VERCEL_GIT_COMMIT_REF: ref })).toEqual([
+            "",
+            "",
+            "",
+            site,
+        ]);
+    // Postcards need the visitor app's keys, and dev builds without them.
+    const trial = (overrides) =>
+        loadConfig({ ...ready, ...overrides }).env.NEXT_PUBLIC_MOMENT_TRIAL;
+    const visitor = { PRIVY_APP_ID: "visitor", PRIVY_APP_SECRET: "secret" };
+    expect(trial({})).toBe("");
+    expect(trial(visitor)).toBe("sepolia");
+    expect(trial({ ...visitor, PRIVY_GAME_SIGNING_ORIGIN: "" })).toBe("");
+});
+
 test("other owned previews can open the selected checkout without a local signer or SDK", () => {
     const preview = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
     const production = "https://www.oncyber.com";

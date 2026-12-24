@@ -24,6 +24,7 @@ import {
 } from "../../../games/runtime/src/pad";
 import { rumble, rumblePattern } from "../../../games/runtime/src/rumble";
 import {
+    controllerFromMore,
     controllerGameButtons,
     controllerInvertLook,
     controllerPanelOpen,
@@ -36,7 +37,14 @@ import {
     worldButton,
 } from "./controllerStore";
 import { PadGlyph, type PadHint } from "./PadGlyph";
-import { landingGrid, padWorld } from "./pagePad";
+import {
+    dockSurface,
+    dockHeading,
+    dockSwitch,
+    dockFocus,
+} from "@features/content-host/dockPanelStyles";
+import Icon from "@features/landing-carousel/components/Icon";
+import { landingGrid, padWorld, pressDock } from "./pagePad";
 import { joyConLink } from "./joyConLink";
 import { padHardware } from "./padHardware";
 import { usePadConnected } from "./usePadConnected";
@@ -132,6 +140,11 @@ function Panel() {
             ? hands.length < 2
             : !hands.includes(family === "joy-con-left" ? "left" : "right");
     const close = () => setControllerPanelOpen(false);
+    const fromMore = controllerFromMore();
+    const back = () => {
+        close();
+        if (fromMore) pressDock("more");
+    };
 
     const feel = () => {
         rumblePattern([
@@ -152,6 +165,7 @@ function Panel() {
 
     return (
         <Shade
+            data-from-more={fromMore || undefined}
             onPointerDown={(event) => {
                 if (event.target === event.currentTarget) close();
             }}
@@ -166,10 +180,19 @@ function Panel() {
                     if (event.key !== "Escape") return;
                     event.preventDefault();
                     event.stopPropagation();
-                    close();
+                    back();
                 }}
             >
                 <header>
+                    {fromMore && (
+                        <button
+                            type="button"
+                            aria-label="Back to More"
+                            onClick={back}
+                        >
+                            <Icon name="back" size={19} />
+                        </button>
+                    )}
                     <h2>Controller</h2>
                     <PanelClose
                         label="Close controller settings"
@@ -223,7 +246,6 @@ function Panel() {
                     }}
                 >
                     <span>Vibration</span>
-                    <span>{vibration ? "On" : "Off"}</span>
                 </button>
                 <button
                     type="button"
@@ -236,7 +258,6 @@ function Panel() {
                     }}
                 >
                     <span>Invert look (stick up looks down)</span>
-                    <span>{inverted ? "On" : "Off"}</span>
                 </button>
                 {playstation && padHardware.supported() && !linked && (
                     <button
@@ -334,45 +355,25 @@ const Shade = styled.div`
     display: grid;
     place-items: center;
     padding: 16px;
+    &[data-from-more] {
+        align-items: end;
+        padding-bottom: max(82px, calc(env(safe-area-inset-bottom) + 70px));
+    }
 `;
 
 const Card = styled.section`
-    box-sizing: border-box;
-    width: min(360px, 100%);
+    ${dockSurface}
+    width: min(402px, 100%);
     max-height: 100%;
     overflow-y: auto;
     display: grid;
     gap: 2px;
-    padding: 12px;
-    border: 1px solid ${landing.color.line};
-    border-radius: ${landing.radius.card}px;
-    background: ${landing.color.canvas};
-    box-shadow: ${landing.shadow.card};
-    color: ${lobby.color.ink};
-    font-family: ${base.font.sans};
-    font-size: ${base.font.size.md}px;
+    padding: 0 12px 15px;
+    font-size: 15px;
     line-height: 20px;
-    animation: controller-panel-in ${base.motion.enter}ms ${base.motion.ease};
-    @keyframes controller-panel-in {
-        from {
-            opacity: 0;
-            transform: translateY(8px) scale(0.98);
-        }
-    }
     header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-    }
-    header {
-        min-height: 36px;
-        margin-bottom: 6px;
-        padding-left: 10px;
-    }
-    h2 {
-        margin: 0;
-        font-size: ${base.font.size.body}px;
-        font-weight: ${base.font.weight.medium};
+        ${dockHeading}
+        padding:0;
     }
     button {
         color: inherit;
@@ -401,6 +402,14 @@ const Card = styled.section`
         background: transparent;
         text-align: left;
         ${panelSelection}
+    }
+    .row[role="switch"] {
+        ${dockSwitch}
+        &:focus-visible, html[data-input="gamepad"] &:focus {
+            background: ${base.color.line.faint};
+            color: inherit;
+        }
+        ${dockFocus}
     }
     .row > :last-child:not(:first-child) {
         opacity: 0.64;

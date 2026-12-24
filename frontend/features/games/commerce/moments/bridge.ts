@@ -1,5 +1,5 @@
-import { previewSite } from "./previewSite";
-export { previewSite } from "./previewSite";
+import { previewSite, shopSite } from "./previewSite";
+export { previewSite, shopSite } from "./previewSite";
 import { isTrustedContentHostWindow } from "../../../content-host/security";
 import { fromFrame } from "../../../frame/frameOrigin";
 import { GAME_MESSAGE_PREFIX } from "../../contract/gameContract";
@@ -47,8 +47,7 @@ export function mountMomentPreview({
 }: Host) {
     const allowed = () =>
         (present
-            ? location.origin ===
-              "https://oncyber-git-dev-commerce-oncyber.vercel.app"
+            ? location.origin === shopSite()
             : previewSite(location.origin)) &&
         isTrustedContentHostWindow() &&
         window.top === window;
