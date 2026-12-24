@@ -1,0 +1,415 @@
+import React, { useContext, useEffect, useRef, useState } from "react";
+import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
+import { useCyberTranslation } from "@components/context/I18nContext";
+import { ActionButton } from "@styles/brand";
+import Icon from "../components/Icon";
+import {
+    characters,
+    initialOutfit,
+    restoreOutfit,
+    shirts,
+    wearOutfit,
+    type Outfit,
+} from "./AvatarLooks";
+import type { createAvatarRenderer } from "./AvatarRenderer";
+import { Stage, Figure, Trigger, Editor } from "./AvatarStyles";
+
+type Props = {
+    editing: boolean;
+    onEditingChange(editing: boolean): void;
+    onPortraitChange?(url: string): void;
+    onMessage?(message: string): void;
+    onSound?(sound: "move" | "select" | "back"): void;
+};
+
+type Renderer = ReturnType<typeof createAvatarRenderer>;
+
+export default function AvatarStage({
+    editing,
+    onEditingChange,
+    onPortraitChange,
+    onSound,
+    onMessage,
+}: Props) {
+    const account = useContext(UserContext);
+    const { t } = useCyberTranslation();
+    const { user, isSignedIn, userData, token } = account;
+    const canvas = useRef<HTMLCanvasElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const [renderer, setRenderer] = useState<Renderer>();
+    const [ready, setReady] = useState(false);
+    const [saved, setSaved] = useState(initialOutfit);
+    const [draft, setDraft] = useState<Outfit>();
+    const outfit = editing && draft ? draft : saved;
+
+    const owner = isSignedIn ? user.id : "guest";
+    const previousOwner = useRef(owner);
+    useEffect(() => {
+        const restored = restoreOutfit(account);
+        // A context update acknowledging our own save must not erase
+        // an in-memory dye when the browser refuses local storage.
+        if (
+            previousOwner.current !== owner ||
+            saved.character !== restored.character ||
+            restored.shirt
+        )
+            setSaved(restored);
+        previousOwner.current = owner;
+    }, [user?.id, isSignedIn, userData?.settings?.vrm, userData?.walletId]);
+
+    useEffect(() => {
+        onPortraitChange?.(saved.character.image);
+    }, [saved.character, onPortraitChange]);
+
+    useEffect(() => {
+        let preview: Renderer;
+        let cancelled = false;
+        void import("./AvatarRenderer")
+            .then(({ createAvatarRenderer }) => {
+                if (cancelled) return;
+                preview = createAvatarRenderer(canvas.current, setReady);
+                setRenderer(preview);
+            })
+            .catch(() => {
+                // The catalogue portrait and picker also work without WebGL.
+            });
+        return () => {
+            cancelled = true;
+            preview?.dispose();
+        };
+    }, []);
+
+    useEffect(() => {
+        void renderer?.change(outfit.character);
+    }, [renderer, outfit.character]);
+
+    useEffect(() => {
+        renderer?.paint(shirts[outfit.shirt].paint);
+    }, [renderer, outfit.shirt]);
+
+    const wasEditing = useRef(false);
+    useEffect(() => {
+        renderer?.turn(0);
+        renderer?.aim(false);
+        if (!editing && wasEditing.current) {
+            setDraft(undefined);
+            trigger.current?.focus({ preventScroll: true });
+        }
+        wasEditing.current = editing;
+    }, [editing, renderer]);
+
+    function save() {
+        const { settings, stored } = wearOutfit(account, outfit);
+        setSaved(outfit);
+        if (settings) {
+            account.dispatch({ type: UPDATE_USER_DATA, payload: { settings } });
+            if (isSignedIn) {
+                const failed = () =>
+                    onMessage?.(
+                        t(
+                            "Avatar changed for this visit. Couldn’t save to your account."
+                        )
+                    );
+                void import("@utils/saveToDb")
+                    .then(({ updateUser }) =>
+                        updateUser(token, { settings }, user.id)
+                    )
+                    .then((result) => {
+                        if (!result?.success) failed();
+                    })
+                    .catch(failed);
+            }
+        }
+        if (!stored) onMessage?.(t("Avatar changed for this visit"));
+        else if (outfit.shirt)
+            onMessage?.(t("Shirt color saved to Home on this device"));
+        onSound?.("select");
+        onEditingChange(false);
+    }
+
+    return (
+        <Stage data-editing={editing}>
+            <Figure>
+                <div className="shadow" />
+                <canvas aria-hidden="true" ref={canvas} hidden={!ready} />
+                {!ready && <img src={outfit.character.image} alt="" />}
+                {!editing && (
+                    <Trigger
+                        type="button"
+                        data-console-avatar
+                        aria-label={t("Customize avatar")}
+                        ref={trigger}
+                        aria-haspopup="dialog"
+                        onPointerEnter={() => renderer?.aim(true)}
+                        onPointerLeave={() => renderer?.aim(false)}
+                        onFocus={() => renderer?.aim(true)}
+                        onBlur={() => renderer?.aim(false)}
+                        onClick={() => {
+                            onSound?.("select");
+                            onEditingChange(true);
+                        }}
+                    >
+                        <span>
+                            <Icon name="edit" />
+                        </span>
+                        <span>{t("Customize avatar")}</span>
+                    </Trigger>
+                )}
+            </Figure>
+            {editing && (
+                <Wardrobe
+                    outfit={outfit}
+                    setOutfit={setDraft}
+                    preview={ready ? renderer : null}
+                    save={save}
+                    cancel={() => {
+                        onSound?.("back");
+                        onEditingChange(false);
+                    }}
+                    onSound={onSound}
+                />
+            )}
+        </Stage>
+    );
+}
+
+function Wardrobe({
+    outfit,
+    setOutfit,
+    preview,
+    save,
+    cancel,
+    onSound,
+}: {
+    outfit: Outfit;
+    setOutfit(outfit: Outfit): void;
+    preview: Renderer;
+    save(): void;
+    cancel(): void;
+    onSound?: Props["onSound"];
+}) {
+    const panel = useRef<HTMLElement>(null);
+    const { t } = useCyberTranslation();
+    const angle = useRef(0);
+    const drag = useRef<{ pointerId: number; x: number; start: number }>();
+    const tintable = preview && characters.includes(outfit.character);
+
+    useEffect(() => {
+        if (panel.current.contains(document.activeElement)) return;
+        const selected = panel.current.querySelector<HTMLButtonElement>(
+            '[aria-pressed="true"]'
+        );
+        (selected || panel.current.querySelector("button")).focus({
+            preventScroll: true,
+        });
+    }, [preview]);
+
+    function rotate(direction: number) {
+        angle.current += (direction * Math.PI) / 4;
+        preview?.turn(angle.current);
+        onSound?.("move");
+    }
+
+    function navigate(event: React.KeyboardEvent<HTMLElement>) {
+        const key = event.key.toLowerCase();
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (
+            ![
+                "escape",
+                "q",
+                "e",
+                "enter",
+                "tab",
+                "arrowleft",
+                "arrowright",
+                "arrowup",
+                "arrowdown",
+            ].includes(key)
+        )
+            return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (key === "escape") return cancel();
+        if (key === "q" || key === "e") return rotate(key === "q" ? -1 : 1);
+
+        const buttons = Array.from(panel.current.querySelectorAll("button"));
+        const here = document.activeElement as HTMLButtonElement;
+        if (key === "tab") {
+            const step = event.shiftKey ? -1 : 1;
+            buttons[
+                (buttons.indexOf(here) + step + buttons.length) % buttons.length
+            ].focus();
+            return;
+        }
+        if (key === "enter") {
+            if (event.repeat) return;
+            here.click();
+            if (here.hasAttribute("aria-pressed")) {
+                const target =
+                    here.dataset.row === "shirt" || !tintable
+                        ? '[data-row="actions"]'
+                        : '[data-row="shirt"][aria-pressed="true"]';
+                panel.current.querySelector<HTMLButtonElement>(target)?.focus();
+            }
+            return;
+        }
+        // The console sends controller directions through the same handler.
+        // A horizontal move previews the option. Vertical moves keep the draft.
+        const rows = Array.from(
+            new Set(buttons.map((button) => button.dataset.row))
+        );
+        const row = here.dataset.row;
+        const current = buttons.filter((button) => button.dataset.row === row);
+        const column = current.indexOf(here);
+        const step = key === "arrowleft" || key === "arrowup" ? -1 : 1;
+        if (key === "arrowleft" || key === "arrowright") {
+            const target =
+                current[(column + step + current.length) % current.length];
+            target.focus();
+            if (target.hasAttribute("aria-pressed")) target.click();
+        } else {
+            const next =
+                rows[(rows.indexOf(row) + step + rows.length) % rows.length];
+            const group = buttons.filter(
+                (button) => button.dataset.row === next
+            );
+            const chosen = group.find(
+                (button) => button.getAttribute("aria-pressed") === "true"
+            );
+            (
+                chosen ||
+                group[Math.floor((column * group.length) / current.length)]
+            ).focus();
+        }
+        onSound?.("move");
+    }
+
+    return (
+        <Editor
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="console-outfit-title"
+            ref={panel}
+            onKeyDown={navigate}
+            onMouseDown={(event) => {
+                if (!(event.target as Element).closest("button"))
+                    event.preventDefault();
+            }}
+        >
+            <div className="outfit-panel">
+                <h2 id="console-outfit-title">{t("Your avatar")}</h2>
+                <h3>
+                    {t("Character")} <span>{outfit.character.name}</span>
+                </h3>
+                <div className="characters">
+                    {characters.map((character, index) => (
+                        <button
+                            type="button"
+                            key={character.id}
+                            data-row={Math.floor(index / 4)}
+                            aria-label={character.name}
+                            aria-pressed={outfit.character === character}
+                            onClick={(event) => {
+                                setOutfit({ ...outfit, character });
+                                if (event.detail) onSound?.("select");
+                            }}
+                        >
+                            <img src={character.image} alt="" />
+                        </button>
+                    ))}
+                </div>
+                {tintable && (
+                    <>
+                        <h3>
+                            {t("Shirt")}{" "}
+                            <span>{t(shirts[outfit.shirt].name)}</span>
+                        </h3>
+                        <div className="shirts">
+                            {shirts.map(({ name, paint }, shirt) => (
+                                <button
+                                    type="button"
+                                    key={name}
+                                    data-row="shirt"
+                                    style={{ backgroundColor: paint }}
+                                    title={t(name)}
+                                    aria-label={t(name)}
+                                    aria-pressed={outfit.shirt === shirt}
+                                    onClick={(event) => {
+                                        setOutfit({ ...outfit, shirt });
+                                        if (event.detail) onSound?.("select");
+                                    }}
+                                >
+                                    {!paint && <Icon name="refresh" />}
+                                </button>
+                            ))}
+                        </div>
+                    </>
+                )}
+                <div className="outfit-actions">
+                    <ActionButton
+                        data-row="actions"
+                        aria-label={t("Save avatar")}
+                        $variant="white"
+                        $shape="pill"
+                        onClick={save}
+                    >
+                        {t("Save")}
+                    </ActionButton>
+                    <ActionButton
+                        data-row="actions"
+                        $shape="pill"
+                        onClick={cancel}
+                    >
+                        {t("Cancel")}
+                    </ActionButton>
+                </div>
+            </div>
+            {preview && (
+                <div className="turntable">
+                    <ActionButton
+                        data-row="turn"
+                        aria-label={t("Turn left")}
+                        $shape="pill"
+                        onClick={() => rotate(-1)}
+                    >
+                        <Icon name="chevron" />
+                    </ActionButton>
+                    <span
+                        aria-hidden="true"
+                        onPointerDown={(event) => {
+                            if (event.button !== 0 || drag.current) return;
+                            drag.current = {
+                                pointerId: event.pointerId,
+                                x: event.clientX,
+                                start: angle.current,
+                            };
+                            event.currentTarget.setPointerCapture(
+                                event.pointerId
+                            );
+                        }}
+                        onPointerMove={(event) => {
+                            const origin = drag.current;
+                            if (origin?.pointerId !== event.pointerId) return;
+                            angle.current =
+                                origin.start +
+                                ((event.clientX - origin.x) * 4) /
+                                    event.currentTarget.clientWidth;
+                            preview.turn(angle.current, true);
+                        }}
+                        onLostPointerCapture={() => {
+                            drag.current = undefined;
+                        }}
+                    />
+                    <ActionButton
+                        data-row="turn"
+                        aria-label={t("Turn right")}
+                        $shape="pill"
+                        onClick={() => rotate(1)}
+                    >
+                        <Icon name="chevron" />
+                    </ActionButton>
+                </div>
+            )}
+        </Editor>
+    );
+}

@@ -151,6 +151,7 @@ const ARENA_PREVIEW_BRANCHES = [
     ...GAMES_BRANCHES,
     "dev",
     "dev-commerce",
+    "console-home",
     // The multiplayer lag work; remove when the branch merges.
     "claude/project-thread-w2jhut",
 ];

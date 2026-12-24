@@ -1,0 +1,243 @@
+import { RefObject, useEffect, useRef, useState } from "react";
+import { PadState, samplePad } from "./navigation";
+
+const controls = "a[href],button:enabled,input:enabled,textarea:enabled";
+const account = ".account-profile,.sign-in";
+const selectedTile = '[data-tile][aria-pressed="true"]';
+
+function visible(root: Element) {
+    return Array.from(root.querySelectorAll<HTMLElement>(controls)).filter(
+        (el) => el.offsetWidth && !el.closest("[inert]")
+    );
+}
+
+/** Follow the visual layout in panels, including wrapped rows on phones. */
+function spatial(root: HTMLElement, active: HTMLElement, x: number, y: number) {
+    const choices = visible(root);
+    if (!choices.includes(active)) return choices[0];
+    const center = (el: HTMLElement) => {
+        const b = el.getBoundingClientRect();
+        return [b.left + b.width / 2, b.top + b.height / 2];
+    };
+    const [a, b] = center(active);
+    let best = Infinity;
+    let next: HTMLElement;
+    for (const el of choices) {
+        const [c, d] = center(el);
+        const ahead = (c - a) * x + (d - b) * y;
+        const score = ahead + Math.abs((c - a) * y - (d - b) * x) * 2.6;
+        if (ahead > 8 && score < best) {
+            best = score;
+            next = el;
+        }
+    }
+    return next;
+}
+
+type Options = {
+    booting: boolean;
+    editing: boolean;
+    browsing: boolean;
+    cycle: (delta: number) => void;
+    move: (delta: number) => void;
+    launch: () => void;
+    search: () => void;
+    details: () => void;
+    save: () => void;
+    back: () => void;
+    sound: () => void;
+};
+
+function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
+    const active = document.activeElement as HTMLElement;
+    if (!active || document.hidden) return;
+    if (opt.booting) {
+        if (pad)
+            root.querySelector<HTMLElement>(
+                "[data-console-boot] button"
+            )?.click();
+        return;
+    }
+    const sendKey = () =>
+        active.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key,
+                bubbles: true,
+                cancelable: true,
+            })
+        );
+    if (opt.editing) {
+        if (
+            pad &&
+            (key.startsWith("Arrow") ||
+                ["Enter", "Escape", "q", "e"].includes(key))
+        )
+            sendKey();
+        return;
+    }
+    const modal = document.querySelector<HTMLElement>(
+        'dialog[open], [role="dialog"][aria-modal="true"]'
+    );
+    const ownDialog = modal?.hasAttribute("data-console-dialog");
+    if (!pad && modal && !ownDialog) return;
+    if (!modal && active !== document.body && !root.contains(active)) return;
+    const input = active.matches(
+        'input, textarea, select, [contenteditable="true"]'
+    );
+    if (
+        input &&
+        key !== "Escape" &&
+        (key !== "ArrowDown" || !ownDialog) &&
+        !pad
+    )
+        return;
+    const x = Number(key === "ArrowRight") - Number(key === "ArrowLeft");
+    const y = Number(key === "ArrowDown") - Number(key === "ArrowUp");
+    const find = (selector: string) =>
+        root.querySelector<HTMLElement>(selector);
+    const focus = (el: HTMLElement) => {
+        if (!el || active === el) return;
+        el.focus({ preventScroll: el.matches("[data-tile]") });
+        opt.sound();
+    };
+    if (modal) {
+        if (x || y) {
+            focus(
+                input && y > 0 && ownDialog
+                    ? modal.querySelector("[data-match]")
+                    : spatial(modal, active, x, y)
+            );
+            return true;
+        }
+        if (!pad) return;
+        if (key === "Enter") {
+            if (input && ownDialog)
+                modal.querySelector<HTMLElement>("[data-match]")?.click();
+            else if (modal.contains(active) && active.matches("button,a"))
+                active.click();
+            else focus(visible(modal)[0]);
+        }
+        if (key === "Escape") {
+            if (!sendKey()) return;
+            if (
+                modal instanceof HTMLDialogElement &&
+                modal.open &&
+                modal.dispatchEvent(new Event("cancel", { cancelable: true }))
+            )
+                modal.close();
+        }
+        return;
+    }
+    const tile =
+        active.matches("[data-tile],[data-slide]") ||
+        active === document.body ||
+        active.id === "worlds";
+    if (key === "Enter") {
+        if (opt.browsing && tile && !active.matches("[data-slide]"))
+            opt.launch();
+        else if (pad && active.matches("button,a")) active.click();
+        else if (pad) focus(find("[data-content] button"));
+        else return;
+    } else if (x || y) {
+        if (opt.browsing && tile) {
+            if (x) opt.move(x);
+            else
+                focus(
+                    find(y < 0 ? 'nav [aria-pressed="true"]' : "[data-launch]")
+                );
+        } else if (opt.browsing && active.matches("[data-console-avatar]")) {
+            focus(
+                find(y < 0 ? account : y > 0 ? "[data-launch]" : selectedTile)
+            );
+        } else if (x && active.closest("header,footer")) {
+            const row = visible(active.closest("header,footer"));
+            focus(row[row.indexOf(active) + x]);
+        } else if (opt.browsing && y > 0 && active.matches(account))
+            focus(find("[data-console-avatar]"));
+        else if (
+            opt.browsing &&
+            ((y > 0 && active.closest("header")) ||
+                (y < 0 && active.closest("footer")))
+        )
+            focus(find(selectedTile));
+        else focus(spatial(root, active, x, y));
+    } else if (key === "Escape") opt.back();
+    else if (key === "/") opt.search();
+    else if (key === "Menu") find(account)?.click();
+    else if (key === "e" || key === "q") opt.cycle(key === "e" ? 1 : -1);
+    else if (!opt.browsing) return;
+    else if (key === "s") opt.save();
+    else if (key === "i") opt.details();
+    else if (key === "v") find("[data-console-avatar]")?.click();
+    else return;
+    return true;
+}
+
+/** One input loop across the stage, the avatar picker and modal controls. */
+export default function useController(
+    root: RefObject<HTMLElement>,
+    options: Options
+) {
+    const latest = useRef(options);
+    latest.current = options;
+    const [connected, setConnected] = useState(false);
+    const [hints, setHints] = useState(true);
+    useEffect(() => {
+        let frame: number;
+        let previous: PadState;
+        const keyboard = (event: KeyboardEvent) => {
+            if (
+                event.defaultPrevented ||
+                event.isComposing ||
+                event.altKey ||
+                !root.current
+            )
+                return;
+            let key =
+                event.key.length === 1 ? event.key.toLowerCase() : event.key;
+            if (event.ctrlKey || event.metaKey) {
+                if (key !== "k") return;
+                key = "/";
+            }
+            if (event.repeat && !key.startsWith("Arrow")) return;
+            if (press(root.current, latest.current, key, false)) {
+                event.preventDefault();
+                setHints(false);
+            }
+        };
+        function poll(now: number) {
+            frame = requestAnimationFrame(poll);
+            if (document.hidden || !root.current) return;
+            let pad: Gamepad;
+            try {
+                pad = Array.from(navigator.getGamepads()).find(
+                    (g) => g?.mapping === "standard"
+                );
+            } catch {
+                cancelAnimationFrame(frame);
+                return;
+            }
+            if (Boolean(previous) !== Boolean(pad)) {
+                setConnected(!!pad);
+                setHints(!!pad);
+            }
+            if (!pad) {
+                previous = undefined;
+                return;
+            }
+            const sample = samplePad(pad, now, previous);
+            previous = sample;
+            if (sample.key) {
+                setHints(true);
+                press(root.current, latest.current, sample.key, true);
+            }
+        }
+        document.addEventListener("keydown", keyboard);
+        if (navigator.getGamepads) frame = requestAnimationFrame(poll);
+        return () => {
+            document.removeEventListener("keydown", keyboard);
+            cancelAnimationFrame(frame);
+        };
+    }, [root]);
+    return { connected, hints, setHints };
+}

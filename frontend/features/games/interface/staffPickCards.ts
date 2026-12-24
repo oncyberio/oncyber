@@ -9,6 +9,7 @@ export interface StaffPickGame {
     thumbnail: string;
     players: { min: number; max: number };
     tags: string[];
+    house?: boolean;
 }
 
 /** The staff pick id of a game, beside the spaces' own ids. */
@@ -39,6 +40,8 @@ export function staffPickGameCard(game: StaffPickGame): LandingCard {
         creator: "",
         owner: "",
         room: "game",
+        ...(game.players ? { players: game.players } : {}),
+        ...(game.house ? { house: true } : {}),
         visits: 0,
         chains: [],
         collections: [],

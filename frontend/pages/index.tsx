@@ -1,1 +1,45 @@
-export { default, getServerSideProps } from "./landing-carousel";
+import type { GetServerSideProps } from "next";
+import { landingServerSideProps } from "@utils/serverside/landingServerSideProps";
+import { readStaffPickIds } from "@utils/staffPicks";
+import { gamesPreviewEnabled } from "@features/games/gamesPreview";
+import { publicGames } from "@features/games/publish/searchGames";
+import { staffPickGameCards } from "@features/games/interface/staffPickCards";
+import {
+    gameShelf,
+    homeQuery,
+} from "@features/landing-carousel/console/catalog";
+import type { LandingPageProps } from "@features/landing-carousel/types";
+
+export { default } from "./landing-carousel";
+
+async function readHomeGames() {
+    if (!gamesPreviewEnabled()) return [];
+    const [{ loadRegisteredGame }, { linkedGameIds }] = await Promise.all([
+        import("@features/games/publish/publishedGamesServer"),
+        import("@features/games/gameSlugServer"),
+    ]);
+    const games = await publicGames({
+        linked: linkedGameIds,
+        picks: readStaffPickIds,
+        load: loadRegisteredGame,
+    });
+    return staffPickGameCards(games);
+}
+
+export const getServerSideProps: GetServerSideProps<LandingPageProps> = async (
+    context
+) => {
+    if (!homeQuery(context.query)) return landingServerSideProps(context);
+    const [result, games] = await Promise.all([
+        landingServerSideProps(context),
+        readHomeGames().catch(() => []),
+    ]);
+    if (!("props" in result)) return result;
+    const props = await result.props;
+    return {
+        props: {
+            ...props,
+            consoleGames: gameShelf(props.initialFeed.cards, games),
+        },
+    };
+};

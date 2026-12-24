@@ -1,0 +1,393 @@
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCyberTranslation } from "@components/context/I18nContext";
+import { gamesPreviewEnabled } from "@features/games/gamesPreview";
+import Header from "../components/Header";
+import { coverSources } from "../coverSources";
+import type { LandingCard } from "../types";
+import type { TemplateGridData } from "../components/TemplateCatalog";
+import AvatarStage from "./AvatarStage";
+import Screen from "./Screen";
+import Power from "./Power";
+import Create from "./Create";
+import { CatalogGrid, HomePanel, Panel } from "./Panels";
+import { Footer, Tabs, Tools } from "./Chrome";
+import { gameShelf, isGame, LUNA, LUNA_SCREEN } from "./catalog";
+import { Destination, navigate, Navigation, Shelf, wrap } from "./navigation";
+import useController from "./useController";
+import useFeedback from "./useFeedback";
+import CardShelf from "./Shelf";
+import { Shell } from "./styles";
+
+interface Props {
+    games: LandingCard[];
+    cards: LandingCard[];
+    templates: TemplateGridData;
+    prepareCreate: () => void;
+    warmLobby: () => void;
+    enterLobby: () => void;
+    loading: boolean;
+    error: boolean;
+    retry: () => void;
+    hasMore: boolean;
+    loadMore: () => void;
+}
+
+const savedKey = "oncyber:console-saved";
+
+export default function Home({
+    games,
+    cards,
+    templates,
+    prepareCreate,
+    warmLobby,
+    enterLobby,
+    loading,
+    error,
+    retry,
+    hasMore,
+    loadMore,
+}: Props) {
+    const root = useRef<HTMLDivElement>(null);
+    const { t } = useCyberTranslation();
+    const { muted, toggle, sound, message, notify } = useFeedback();
+    const [booting, setBooting] = useState(true);
+    const [playId, replay] = useReducer((n) => n + 1, 0);
+    const [editing, setEditing] = useState(false);
+    const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
+    const [panel, setPanel] = useState<Panel>();
+    const [saved, setSaved] = useState<string[]>([]);
+    const [selected, setSelected] = useState<Partial<Record<Shelf, string>>>(
+        {}
+    );
+    const [found, setFound] = useState<LandingCard[]>([]);
+    const shelves = useMemo(() => {
+        const all = [
+            ...cards,
+            ...found.filter(
+                (hit) => !cards.some((item) => item.href === hit.href)
+            ),
+        ];
+        return {
+            Games: gameShelf(all, games),
+            Galleries: all.filter((card) => !isGame(card)),
+            Templates: templates?.cards ?? [],
+        };
+    }, [games, cards, found, templates]);
+    const catalogue = [
+        ...shelves.Games,
+        ...shelves.Galleries,
+        ...shelves.Templates,
+    ];
+    const initial: Navigation["previous"] =
+        gamesPreviewEnabled() &&
+        (shelves.Games.length || !shelves.Galleries.length)
+            ? "Games"
+            : "Galleries";
+    const [{ view, shelf }, dispatch] = useReducer(navigate, {
+        view: "home",
+        shelf: initial,
+        previous: initial,
+    });
+    const list = shelves[shelf];
+    const current = list.find((card) => card.id === selected[shelf]) || list[0];
+    const browsing = view === "home";
+    const creating = view === "create" || view === "game";
+    const tab = creating || shelf === "Templates" ? "create" : shelf;
+    const tabs: Navigation["previous"][] = gamesPreviewEnabled()
+        ? ["Games", "Galleries"]
+        : ["Galleries"];
+    const sections = [...tabs, "create"] as const;
+    const luna = current?.href === LUNA;
+    const sources = current ? coverSources(current) : [];
+    const ready =
+        shelf === "Templates" ? !!templates && !templates.loading : !loading;
+    const action = current?.opening
+        ? t("Opening Studio…")
+        : shelf === "Templates"
+        ? t(current?.buildStatus || "Use template")
+        : t(shelf === "Games" ? "Play" : "Visit");
+    const more =
+        shelf === "Galleries" && hasMore && !loading ? loadMore : undefined;
+
+    useEffect(() => {
+        try {
+            const ids = JSON.parse(localStorage.getItem(savedKey));
+            if (Array.isArray(ids))
+                setSaved(ids.filter((value) => typeof value === "string"));
+        } catch {}
+    }, []);
+    useEffect(() => {
+        if (browsing) return;
+        root.current
+            ?.querySelector<HTMLElement>("[data-content] button")
+            ?.focus({ preventScroll: true });
+    }, [view]);
+    useEffect(() => {
+        if (shelf !== "Galleries" || !browsing || error || !more) return;
+        if (!current || list.indexOf(current) >= list.length - 3) more();
+    }, [shelf, browsing, list, current, error, more]);
+
+    function go(next: Destination) {
+        setPanel(undefined);
+        if (next === "Templates" || next === "saved") prepareCreate();
+        sound(next === "back" ? "back" : "select");
+        dispatch(next);
+    }
+    function select(card: LandingCard) {
+        const next = card.templateStatus
+            ? "Templates"
+            : isGame(card)
+            ? "Games"
+            : "Galleries";
+        if (!catalogue.some((item) => item.href === card.href))
+            setFound((old) => [...old, card]);
+        setSelected((old) => ({ ...old, [next]: card.id }));
+        if (!browsing || shelf !== next || panel) go(next);
+        else sound("move");
+    }
+    function move(delta: number) {
+        if (!current) return;
+        select(list[wrap(list.indexOf(current) + delta, list.length)]);
+        requestAnimationFrame(() =>
+            root.current
+                ?.querySelector<HTMLElement>('[data-tile][aria-pressed="true"]')
+                ?.focus({ preventScroll: true })
+        );
+    }
+    function save() {
+        if (!current) return;
+        const remove = saved.includes(current.id);
+        const ids = remove
+            ? saved.filter((id) => id !== current.id)
+            : [...saved, current.id];
+        setSaved(ids);
+        sound("select");
+        notify(t(remove ? "Removed from saved" : "Added to saved"));
+        try {
+            localStorage.setItem(savedKey, JSON.stringify(ids));
+        } catch {
+            notify(t("Saved for this session"));
+        }
+    }
+    function launch() {
+        if (!current || current.opening) return;
+        if (shelf === "Templates") {
+            if (templates?.opening) return;
+            setPanel(undefined);
+            templates?.open(current);
+        } else
+            root.current?.querySelector<HTMLElement>("[data-launch]")?.click();
+    }
+    function search() {
+        prepareCreate();
+        setPanel("search");
+    }
+    function details() {
+        if (current) setPanel("details");
+    }
+    function back() {
+        go("back");
+    }
+    const { connected, hints, setHints } = useController(root, {
+        booting,
+        editing,
+        browsing,
+        launch,
+        search,
+        details,
+        move,
+        save,
+        back,
+        cycle: (delta) =>
+            go(sections[wrap(sections.indexOf(tab) + delta, sections.length)]),
+        sound: () => sound("move"),
+    });
+    return (
+        <Shell
+            ref={root}
+            data-machine="home-console"
+            data-state={view}
+            data-editing={editing || undefined}
+            data-pad={(connected && hints) || undefined}
+        >
+            <Power
+                key={playId}
+                replay={playId > 0}
+                muted={muted}
+                onDone={() => setBooting(false)}
+            />
+            {browsing && (
+                <>
+                    <Screen
+                        src={luna ? LUNA_SCREEN : sources[0]}
+                        fallbackSrc={luna ? sources[0] : sources[1]}
+                        luna={luna}
+                    />
+                    <AvatarStage
+                        editing={editing}
+                        onEditingChange={setEditing}
+                        onPortraitChange={setPortrait}
+                        onMessage={notify}
+                        onSound={sound}
+                    />
+                </>
+            )}
+            <div hidden={editing} className="interface">
+                <Header
+                    consolePortrait={portrait}
+                    onHome={() => go(initial)}
+                    menu={
+                        <Tabs
+                            hints={hints}
+                            tabs={tabs}
+                            active={tab}
+                            select={(target) =>
+                                go(
+                                    target === "create" && view === "create"
+                                        ? "back"
+                                        : target
+                                )
+                            }
+                        />
+                    }
+                    search={
+                        <Tools
+                            search={search}
+                            warm={warmLobby}
+                            enter={() => {
+                                warmLobby();
+                                enterLobby();
+                            }}
+                        />
+                    }
+                />
+                <main
+                    id="worlds"
+                    tabIndex={-1}
+                    aria-label={t("Explore Oncyber worlds")}
+                    data-content=""
+                >
+                    {creating ? (
+                        <Create
+                            game={view === "game"}
+                            onGameChange={(value) =>
+                                go(value ? "game" : "create")
+                            }
+                            onGallery={() => go("Templates")}
+                            onMessage={notify}
+                        />
+                    ) : !browsing ? (
+                        <CatalogGrid
+                            shelf={shelf}
+                            saved={view === "saved"}
+                            list={
+                                view === "saved"
+                                    ? catalogue.filter((item) =>
+                                          saved.includes(item.id)
+                                      )
+                                    : list
+                            }
+                            select={select}
+                            search={search}
+                            back={back}
+                            more={view === "grid" ? more : undefined}
+                        />
+                    ) : current ? (
+                        <CardShelf
+                            key={shelf}
+                            shelf={shelf}
+                            list={list}
+                            current={current}
+                            select={select}
+                            move={move}
+                            launch={launch}
+                            details={details}
+                            more={more}
+                            back={back}
+                        />
+                    ) : (
+                        <div className="hero empty">
+                            <h1 role="status">
+                                {t(
+                                    !ready
+                                        ? "Loading…"
+                                        : error && shelf !== "Templates"
+                                        ? "Couldn’t load worlds."
+                                        : shelf === "Games"
+                                        ? "No games yet."
+                                        : shelf === "Templates"
+                                        ? "No templates found."
+                                        : "No galleries found."
+                                )}
+                            </h1>
+                            {ready && (
+                                <button
+                                    className="plain more"
+                                    onClick={
+                                        error && shelf !== "Templates"
+                                            ? retry
+                                            : () => go("create")
+                                    }
+                                >
+                                    {t(
+                                        error && shelf !== "Templates"
+                                            ? "Try again"
+                                            : "Create"
+                                    )}
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    {shelf === "Templates" && templates?.error && (
+                        <p role="alert">{templates.error}</p>
+                    )}
+                </main>
+                <Footer
+                    {...{
+                        muted,
+                        toggle,
+                        connected,
+                        hints,
+                        search,
+                        details,
+                        launch,
+                        back,
+                        action,
+                    }}
+                    current={browsing ? current : null}
+                    grid={browsing ? () => go("grid") : null}
+                    controls={() => setPanel("controls")}
+                />
+            </div>
+            {panel && (
+                <HomePanel
+                    {...{
+                        panel,
+                        connected,
+                        hints,
+                        setHints,
+                        current,
+                        action,
+                        launch,
+                        save,
+                        select,
+                        catalogue,
+                    }}
+                    saved={saved.includes(current?.id)}
+                    showSaved={() => go("saved")}
+                    onReplay={() => {
+                        setPanel(undefined);
+                        setBooting(true);
+                        replay();
+                    }}
+                    close={() => setPanel(undefined)}
+                />
+            )}
+            {message && (
+                <div role="status" className="notice">
+                    {message}
+                </div>
+            )}
+        </Shell>
+    );
+}

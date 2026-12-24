@@ -7,6 +7,7 @@ import { firstScreenCovers } from "@features/landing-carousel/coverPreloads";
 import JsonLd from "@components/JsonLd";
 import ProfileSeo from "@components/seo/ProfileSeo";
 import { featuredSpacesStructuredData } from "@utils/structuredData";
+import { LUNA, LUNA_SCREEN } from "@features/landing-carousel/console/catalog";
 import { LandingPageProps } from "@features/landing-carousel/types";
 
 // Shown for a profile link to nobody (status 404).
@@ -23,12 +24,16 @@ export default function LandingCarousel(props: LandingPageProps) {
     // the page is the home page again.
     const visiting =
         typeof query.profile === "string" ? props.profile : undefined;
-    // Only the grid of worlds shows these covers first: not the lobby, not
-    // the create step (it opens on templates), and not a search.
+    const games = props.consoleGames;
     const covers =
         query.lobby === "1" || query.create
             ? []
-            : firstScreenCovers(props.initialFeed?.cards, props.initialFilters);
+            : firstScreenCovers(
+                  games?.length ? games : props.initialFeed?.cards,
+                  props.initialFilters
+              );
+    if (games?.[0]?.href === LUNA && covers.length)
+        covers.unshift({ href: LUNA_SCREEN });
     return (
         <>
             {visiting ? (

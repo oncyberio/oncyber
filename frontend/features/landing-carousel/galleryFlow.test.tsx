@@ -35,6 +35,7 @@ jest.mock(
     { virtual: true }
 );
 
+jest.mock("./console/Home", () => () => <div data-test-console="" />);
 jest.mock("next/router", () => ({ useRouter: () => mockRouter }));
 // Create shows the worlds' loading grid until its catalog arrives; it
 // measures itself with a ResizeObserver, which jsdom lacks.
@@ -454,3 +455,36 @@ it("does not warm the avatar while the document is hidden", async () => {
     expect(mockAvatarPreload).not.toHaveBeenCalled();
     hidden.mockReturnValue(false);
 });
+
+it.each([{ lobby: "1" }, { lobby: "1", profile: "visitor", profileLink: "1" }])(
+    "loads fresh home data on leaving a direct lobby link %o",
+    async (query) => {
+        jest.useFakeTimers();
+        const media = window.matchMedia;
+        window.matchMedia = jest.fn(() => ({ matches: false })) as any;
+        try {
+            await render(query);
+            await click("[data-test-lobby] button");
+            await act(async () => {
+                jest.advanceTimersByTime(700);
+            });
+            expect(mockRouter.push).toHaveBeenCalledWith(
+                { pathname: "/", query: {} },
+                undefined,
+                { shallow: false, scroll: false }
+            );
+            mockRouter.query = {};
+            await act(async () =>
+                root.render(
+                    <LandingCarouselPage {...props} consoleGames={[]} />
+                )
+            );
+            expect(
+                container.querySelector("[data-test-console]")
+            ).not.toBeNull();
+        } finally {
+            jest.useRealTimers();
+            window.matchMedia = media;
+        }
+    }
+);

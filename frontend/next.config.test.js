@@ -318,7 +318,7 @@ describe("which arena a preview plays on", () => {
         }
     });
 
-    test.each(["dev", "dev-commerce", "games-dev"])(
+    test.each(["dev", "dev-commerce", "console-home", "games-dev"])(
         "a %s preview uses the Paris arena",
         (branch) => {
             expect(

@@ -1,0 +1,229 @@
+// tokens-ok-file: Painted light, reflections and shadows on the cylindrical stage.
+
+export const portraitStage =
+    "(max-aspect-ratio: 9/10), (max-width: 790px) and (min-height: 511px)";
+
+// Preserve the same section of a cover at any render resolution.
+export function displayGeometry(
+    w: number,
+    h: number,
+    width: number,
+    ph: number,
+    mobile: boolean,
+    luna: boolean,
+    cssHeight: number
+) {
+    const wide = w / h > 2.05;
+    const top = mobile
+            ? Math.min(
+                  0.3,
+                  Math.max(0.194, (cssHeight < 740 ? 105 : 131) / cssHeight)
+              )
+            : wide
+            ? 0.207
+            : 0.164,
+        bottom = mobile ? 0.46 : wide ? 0.54 : 0.572;
+    const mid = (top + bottom) * 0.5,
+        height = (bottom - top) * h;
+    const lens = 0.81;
+    const span = Math.atan(lens);
+    const unroll = (w * span) / lens;
+    const imageAspect = width / ph;
+    const wallAspect = unroll / height;
+    const zoom =
+        mobile && luna ? Math.min(1, 0.705 / (wallAspect / imageAspect)) : 1;
+    const texWidth = Math.min(1, wallAspect / imageAspect) * zoom;
+    const vSpan =
+        zoom *
+        Math.min(
+            1,
+            Math.max(
+                luna ? 0.553 : 0.485,
+                (imageAspect / wallAspect) * (luna ? 1.105 : 1.055)
+            )
+        );
+    const x0 = Math.min(
+        1 - texWidth,
+        Math.max(
+            0,
+            (luna ? 0.61 : 0.5) - texWidth * (luna && mobile ? 0.42 : 0.5)
+        )
+    );
+    const y0 = luna ? Math.min(0.117, 0.49 * (1 - vSpan)) : 0.5 * (1 - vSpan);
+
+    return { mid, height, lens, span, x0, y0, texWidth, vSpan };
+}
+
+// Intersect the viewing rays with a cylindrical screen. Height scales with
+// perspective, and longitude determines the horizontal UV. Paint it just
+// when the selection or viewport changes, independent of the avatar loop.
+
+export function drawScreen(
+    canvas: HTMLCanvasElement,
+    photo: HTMLImageElement,
+    luna: boolean,
+    cssHeight: number
+) {
+    const w = canvas.width,
+        h = canvas.height;
+    const width = photo.naturalWidth,
+        ph = photo.naturalHeight;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx || !w || !h || !width || !ph) return false;
+    const { mid, height, lens, span, x0, y0, texWidth, vSpan } =
+        displayGeometry(
+            w,
+            h,
+            width,
+            ph,
+            window.matchMedia(portraitStage).matches,
+            luna,
+            cssHeight
+        );
+    const topEdge = new Path2D(),
+        base = new Path2D();
+    const Y = (x) => height * 0.5 * Math.hypot(1, ((x * 2) / w - 1) * lens);
+    const U = (x) => Math.atan(((x * 2) / w - 1) * lens) / (span * 2) + 0.5;
+    const path = new Path2D();
+    for (let x = 0; x <= w; x += 2) {
+        const dy = Y(x);
+        topEdge.lineTo(x, mid * h - dy);
+        base.lineTo(x, mid * h + dy);
+        path.lineTo(x, mid * h - dy);
+    }
+    for (let x = w; x >= 0; x -= 2) path.lineTo(x, mid * h + Y(x));
+    path.closePath();
+    ctx.fillStyle = "#06080f";
+    ctx.fillRect(0, 0, w, h);
+    // Indirect light above the screen and a soft mirror on the dark floor.
+    const bleed = document.createElement("canvas");
+    bleed.width = Math.round(w / 8);
+    bleed.height = Math.round(h / 8);
+    const glow = bleed.getContext("2d");
+    if (!glow) return false;
+    glow.scale(bleed.width / w, bleed.height / h);
+    for (let x = 0; x < w; x += 8) {
+        const u = U(x),
+            dy = Y(x + 4);
+        glow.save();
+        glow.translate(x, mid * h + dy + 2);
+        glow.scale(1, -1);
+        glow.drawImage(
+            photo,
+            (x0 + u * texWidth) * width,
+            y0 * ph,
+            (U(x + 8) - u) * texWidth * width,
+            vSpan * ph,
+            0,
+            -dy * 1.65,
+            9,
+            dy * 1.65
+        );
+        glow.restore();
+        glow.drawImage(
+            photo,
+            (x0 + u * texWidth) * width,
+            y0 * ph,
+            (U(x + 8) - u) * texWidth * width,
+            vSpan * ph,
+            x,
+            -h * 0.08,
+            9,
+            h * 0.45
+        );
+    }
+    ctx.save();
+    ctx.filter = "blur(" + Math.round(h * 0.036) + "px) saturate(130%)";
+    ctx.globalAlpha = 0.44;
+    ctx.drawImage(bleed, 0, 0, w, h);
+    ctx.filter = "blur(" + Math.round(h * 0.006) + "px)";
+    ctx.globalAlpha = 0.27;
+    ctx.drawImage(bleed, 0, 0, w, h);
+    ctx.restore();
+    ctx.save();
+    ctx.clip(path);
+    const sy = y0 * ph,
+        sh = vSpan * ph;
+    for (let x = 0; x < w; x++) {
+        const u = U(x),
+            dy = Y(x + 0.5);
+        ctx.drawImage(
+            photo,
+            (x0 + u * texWidth) * width,
+            sy,
+            (U(x + 1) - u) * texWidth * width,
+            sh,
+            x,
+            mid * h - dy - 1,
+            1,
+            2 * dy + 2
+        );
+    }
+    const lensFade = ctx.createLinearGradient(0, 0, w, 0);
+    for (const [k, a] of [
+        [0, 0.61],
+        [0.19, 0.23],
+        [0.52, 0],
+        [0.65, 0.02],
+        [0.83, 0.18],
+        [1, 0.67],
+    ])
+        lensFade.addColorStop(k, "rgba(2,6,15," + a + ")");
+    ctx.fillStyle = lensFade;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+    const stroke = (
+        p: Path2D,
+        color: string | CanvasGradient,
+        thick: number,
+        glow = 0,
+        y = 0
+    ) => {
+        ctx.save();
+        ctx.translate(0, h * y);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(0.7, h * thick);
+        if (typeof color === "string") ctx.shadowColor = color;
+        ctx.shadowBlur = h * glow;
+        ctx.stroke(p);
+        ctx.restore();
+    };
+    // Recessed ceiling trim follows the wall and two short light strips on the wings.
+    const trim = ctx.createLinearGradient(0, 0, w, 0);
+    for (const [k, v] of [
+        [0, 0.34],
+        [0.21, 0.07],
+        [0.5, 0.01],
+        [0.79, 0.07],
+        [1, 0.34],
+    ])
+        trim.addColorStop(k, "rgba(222,232,255," + v + ")");
+    stroke(topEdge, "#02050c55", 0.018, 0, -0.012);
+    stroke(topEdge, "#02030caa", 0.005, 0, -0.021);
+    stroke(topEdge, trim, 0.0015, 0, -0.023);
+    stroke(topEdge, "#010514bb", 0.004, 0, -0.002);
+    stroke(topEdge, "#ecf4ffb8", 0.0013, 0.007);
+    stroke(base, "#07080d", 0.012, 0, 0.006);
+    stroke(base, "#0404118c", 0.007, 0.004, 0.014);
+    stroke(base, "#e9f6ffb0", 0.0015, 0.005, 0.001);
+    stroke(base, "#eaf2ff70", 0.001, 0.008, 0.009);
+    const rail = ctx.createLinearGradient(0, 0, w, 0);
+    for (const [k, v] of [
+        [0, 0.22],
+        [0.024, 0.95],
+        [0.154, 0.93],
+        [0.155, 0.0],
+        [0.845, 0],
+        [0.846, 0.93],
+        [0.976, 0.95],
+        [1, 0.22],
+    ])
+        rail.addColorStop(k, "rgba(229,239,255," + v + ")");
+    stroke(base, rail, 0.003, 0.006, 0.005);
+    ctx.save();
+    ctx.globalAlpha = 0.4;
+    ctx.filter = "blur(" + Math.round(h * 0.005) + "px)";
+    stroke(base, rail, 0.006, 0.006, 0.017);
+    ctx.restore();
+    return true;
+}

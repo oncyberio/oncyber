@@ -17,7 +17,8 @@ import {
 } from "./templateSearch";
 import type { LandingCard } from "./types";
 import { creationToggleStep, creationStep } from "./creationSteps";
-import Header from "./components/Header";
+import { homeQuery } from "./console/catalog";
+import ConsoleHome from "./console/Home";
 import ImmersiveViewportStyle from "@features/content-host/ImmersiveViewportStyle";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -209,13 +210,24 @@ function LandingContent(props: LandingPageProps) {
             if (open) {
                 query.lobby = "1";
                 delete query.create;
-            } else delete query.lobby;
+            } else {
+                delete query.lobby;
+                delete query.profile;
+                delete query.profileLink;
+            }
+            // Direct lobby and profile links did not request a game shelf.
+            // Fetch it on exit, keeping filtered discovery and an existing
+            // console's cached cards on the shallow path.
+            const loadHome =
+                router.pathname === "/" &&
+                !props.consoleGames &&
+                homeQuery(query);
             void router.push({ pathname: router.pathname, query }, undefined, {
-                shallow: true,
+                shallow: !loadHome,
                 scroll: false,
             });
         },
-        [router, props.notFound]
+        [router, props.notFound, props.consoleGames]
     );
     // A profile link (/@name) opens the lobby with their sidebar on the left.
     const visitedProfile =
@@ -655,7 +667,9 @@ function LandingContent(props: LandingPageProps) {
             {t("about")}
         </AboutLink>
     );
-    const lobbyPopulation = useLobbyPopulation(!creating && !inLobby);
+    const home =
+        !!props.consoleGames && !props.notFound && homeQuery(router.query);
+    const lobbyPopulation = useLobbyPopulation(!creating && !inLobby && !home);
     const viewControls = (
         <ViewControls>
             {!creating && (
@@ -693,6 +707,62 @@ function LandingContent(props: LandingPageProps) {
             )}
         </ViewControls>
     );
+
+    const fallback = (
+        <noscript>
+            <FallbackLinks>
+                {/* Keep the About and publishing links available without JavaScript. */}
+                <a href="/about">
+                    <span>About Oncyber</span>
+                </a>
+                <a href="/llms.txt">
+                    <span>
+                        For AI agents: publish a 3D experience or change a space
+                        on Oncyber (llms.txt)
+                    </span>
+                </a>
+                {[
+                    ...props.initialFeed.cards,
+                    ...(props.notFound?.sections ?? []),
+                ].map((card) => (
+                    <a href={card.href} key={card.id}>
+                        <CoverImage card={card} />
+                        <span>{card.title}</span>
+                    </a>
+                ))}
+            </FallbackLinks>
+        </noscript>
+    );
+    if (home)
+        return (
+            <ConsolePage>
+                <a className="skip-link" href="#worlds">
+                    {t("Skip to worlds")}
+                </a>
+                {loadTemplates && (
+                    <TemplateCatalog
+                        onChange={setTemplates}
+                        query=""
+                        category="all"
+                        active
+                    />
+                )}
+                <ConsoleHome
+                    games={props.consoleGames}
+                    cards={cards}
+                    templates={templates}
+                    prepareCreate={prepareCreate}
+                    warmLobby={warmLobbyAvatar}
+                    enterLobby={() => setLobby(true)}
+                    loading={loading || loadingMore}
+                    error={error || loadMoreError}
+                    retry={loadMoreError ? loadMore : discovery.retry}
+                    hasMore={hasMore}
+                    loadMore={loadMore}
+                />
+                {fallback}
+            </ConsolePage>
+        );
 
     return (
         <LobbyPage
@@ -975,32 +1045,7 @@ function LandingContent(props: LandingPageProps) {
                             {viewControls}
                         </EmptyFooter>
                     )}
-                    <noscript>
-                        <FallbackLinks>
-                            {/* The footer is drawn in the browser; this is
-                                its about link for whoever reads the HTML. */}
-                            <a href="/about">
-                                <span>About Oncyber</span>
-                            </a>
-                            {/* An agent asked to publish here reads the
-                                HTML: the way in for it. */}
-                            <a href="/llms.txt">
-                                <span>
-                                    For AI agents: publish a 3D experience or
-                                    change a space on Oncyber (llms.txt)
-                                </span>
-                            </a>
-                            {[
-                                ...props.initialFeed.cards,
-                                ...(props.notFound?.sections ?? []),
-                            ].map((card) => (
-                                <a href={card.href} key={card.id}>
-                                    <CoverImage card={card} />
-                                    <span>{card.title}</span>
-                                </a>
-                            ))}
-                        </FallbackLinks>
-                    </noscript>
+                    {fallback}
                 </BrowseSurface>
             </main>
             {!inLobby && (
@@ -1046,6 +1091,14 @@ function LandingContent(props: LandingPageProps) {
         </LobbyPage>
     );
 }
+
+const ConsolePage = styled(Page)`
+    && {
+        height: 100dvh;
+        min-height: 0;
+        overscroll-behavior: none;
+    }
+`;
 
 const EnterPortalIcon = styled.span`
     display: block;

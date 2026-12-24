@@ -20,6 +20,9 @@ export interface LandingCard {
     artistAddresses?: string[];
     owner: string;
     room: string;
+    /** Published game metadata from the public registry. */
+    players?: { min: number; max: number };
+    house?: boolean;
     visits: number;
     chains: string[];
     collections: string[];
@@ -66,6 +69,8 @@ export interface LandingFeed {
 
 export interface LandingPageProps {
     initialFeed: LandingFeed;
+    /** Only the default home asks for the full public game shelf. */
+    consoleGames?: LandingCard[];
     initialFilters: DiscoveryFilters;
     /** Feed opened by a URL without a category (staff picks once there are 5+). */
     defaultCategory?: FeedCategory;
