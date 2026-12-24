@@ -13,6 +13,9 @@ export function guestAvatar() {
     const serve = ({ middlewares }) => {
         middlewares.use(GUEST_AVATAR_PATH, (request, response) => {
             response.setHeader("content-type", "model/gltf-binary");
+            // The site frames this server sandboxed, with an opaque origin,
+            // and this answers before Vite's own `cors` setting.
+            response.setHeader("access-control-allow-origin", "null");
             response.end(readFileSync(FILE));
         });
     };
