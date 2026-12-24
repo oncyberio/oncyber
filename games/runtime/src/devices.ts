@@ -13,7 +13,8 @@ export interface InputSink {
     phase?: string;
     /** True while the page has paused the game's input (keys.ts); devices send nothing then. */
     inputPaused?: boolean;
-    action(action: string, value?: number): void;
+    /** `player`: someone else on this computer (players.ts); absent for the visitor. */
+    action(action: string, value?: number, player?: string): void;
     delta?(action: string, value: number): void;
     clearInput?(): void;
 }
@@ -77,6 +78,10 @@ const labelFor = (action: string) =>
 /** True for an action whose name tells a player nothing: "b", "action2". */
 export const actionUnnamed = (action: string) =>
     /\d$/.test(action) || action.replace(/[^a-z]/gi, "").length < 3;
+
+/** True for a pause or menu of the game's own: on a controller that is Start. */
+export const actionPauses = (action: string) =>
+    /^(toggle|open)?(pause|menu|options|settings)(game|menu)?$/i.test(action);
 
 /** The standard gamepad mapping. Stick axes read up and right as positive. */
 export type GamepadSource =
@@ -267,7 +272,11 @@ export interface DeviceFinding {
  * labels: only a failed run on a claimed device blocks a release.
  */
 export function describeDevices(
-    gameJson: { devices?: unknown; runtime?: { input?: DeviceInput } },
+    gameJson: {
+        devices?: unknown;
+        runtime?: { input?: DeviceInput };
+        party?: unknown;
+    },
     scenarioActions: string[] = []
 ) {
     const findings: DeviceFinding[] = [];
@@ -319,6 +328,7 @@ export function describeDevices(
                 ([action, binding]) =>
                     binding?.keyboard?.length &&
                     !gamepadBindings(binding).some(parseGamepad) &&
+                    !actionPauses(action) &&
                     !/^turn(left|right)$/i.test(action)
             )
             .map(([action]) => action);
@@ -340,7 +350,24 @@ export function describeDevices(
             code: "CONTROLLER_START",
             message: `${start.join(
                 ", "
-            )}: Start opens Oncyber's menu in other games; use another button so it can here too`,
+            )}: Start opens Oncyber's menu and pauses, in every game. Take it off this action: the menu and the pause come with the page, and the game's own actions go in it (connectGameMenu)`,
+        });
+    // A pause or menu of the game's own, on some other button.
+    const pauses = Object.entries(input)
+        .filter(
+            ([action, binding]) =>
+                actionPauses(action) &&
+                gamepadBindings(binding).some(
+                    (name) => name !== "button-start" && parseGamepad(name)
+                )
+        )
+        .map(([action]) => action);
+    if (pauses.length)
+        findings.push({
+            code: "CONTROLLER_PAUSE",
+            message: `${pauses.join(
+                ", "
+            )}: players press Start for this, and the page already answers it: it opens the menu and pauses. Leave the action on the keyboard only`,
         });
     const tapped = Object.entries(input)
         .filter(
@@ -373,6 +400,26 @@ export function describeDevices(
             message: `${unnamed.join(
                 ", "
             )}: players can move every button, and would read this name. Add "label" beside the button in game.json, in words: "Short pass"`,
+        });
+    // Two people with a controller each (docs/games/controllers.md).
+    const party = gameJson.party as {
+        local?: unknown;
+        solo?: unknown;
+        formats?: Array<{ id?: unknown; sizes?: unknown }>;
+    } | null;
+    const together =
+        Array.isArray(party?.formats) &&
+        party.formats.some(
+            (one) =>
+                one?.id !== party.solo &&
+                Array.isArray(one?.sizes) &&
+                one.sizes.includes(2)
+        );
+    if (declared.includes("gamepad") && together && party.local === undefined)
+        findings.push({
+            code: "CONTROLLER_TOGETHER",
+            message:
+                'two can play this, but not on one computer. Ask the game\'s developer; if they want it, read each player with context.player(id) and add "local": 2 to "party" in game.json',
         });
     const touchable = new Set([
         ...layout.stick.map((s) => s.action),

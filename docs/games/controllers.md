@@ -240,6 +240,64 @@ Motion is a bonus. Most players won't have it, so a stick or a button always
 does the same thing. Nothing drifts to a corner for good: point relative to
 where the hand was, and let the stick move the same thing.
 
+## Two people, two controllers
+
+Someone picks up a second controller, anywhere on Oncyber, and is asked to
+join. From then on they travel with the visitor and count as one more in the
+party. The visitor keeps the keyboard and the first controller. A keyboard and
+one controller work too: "Add a player on this computer" in the Controller
+panel. Joining, choosing an avatar and leaving are the page's: a game has no
+screen for them.
+
+A game says how many it takes in `game.json`, 2 to 4:
+
+```json
+"party": { "sizes": [1, 8], "local": 2 }
+```
+
+Without `local` nothing changes for it: every controller drives the visitor.
+With it, the second player is a member of the roster like any other, with
+their own `id`, name, avatar, seat and state. Two things are different:
+
+-   `with` is the id of the member whose computer they play on.
+-   Their controls are read here. No packet of theirs ever comes.
+
+```js
+import { isLocal } from "@oncyber/game-runtime/roster";
+import { rumble } from "@oncyber/game-runtime/rumble";
+
+update(context) {
+    for (const member of players) {
+        if (!isLocal(roster, member.id)) continue; // over the match channel
+        const { input, pressed } = context.player(member.id);
+        move(member, input.moveX, input.moveY);
+        if (pressed.shoot) shoot(member);
+    }
+}
+rumble("hit", { player: member.id });
+```
+
+`context.player()` with no id, or with the visitor's own, is `context.input`
+as ever. `readPad({ player: id })` and `currentFamily(id)` read their
+controller directly. The buttons are the same for both, with whatever the
+visitor changed.
+
+-   **No party needed.** A visitor who came alone and whose friend joins gets
+    a trip of two with no room behind it (`trip.room` is empty). It can come
+    in the middle of a visit: `party(trip)` runs, and `arrived` fires on the
+    party link. Offer the match then.
+-   **In a party** everyone's screen has the same roster. The one they are
+    with sends for both: put both players' input in the packet.
+    `matchAuthority` never picks a member who has `with`.
+-   **Unplugged** is `away` for 20 seconds, then they have left, as for a
+    dropped connection.
+-   **One screen.** Frame both players, or split the view. Say who is who
+    with names or colours, and show both players' buttons.
+-   **Results** between two people on one computer are not counted as a match
+    between two accounts.
+
+Try it with two controllers, or with the keyboard and one.
+
 ## Reading the controller
 
 Read actions from `context.input` and `context.pressed`. A stick is a
@@ -381,11 +439,18 @@ answers to the stick alone. The other three directions are free for actions
 of their own (next item, emotes). A game with an action that has only d-pad
 down keeps the whole d-pad, and so does a menu open in the game.
 
+A second controller answers to the page only while it is asked to join; then
+it is that player's alone, except Start, which opens the menu for anyone. The
+page tells the game whose is whose (message `pad-players`), and the runtime
+keeps them apart.
+
 **Start** opens Oncyber's menu in every game (message `pad`,
-`{ button: "button-start" }`): the controller is its one big piece, Settings
-comes next, then the game's own actions
-([contract.md](contract.md#game-actions-in-more)) and the small things. So
-leave it free. A game that already binds
+`{ button: "button-start" }`) and pauses it: the page sends `pause` and, when
+the last panel closes, `resume`. Your game's own actions go in that menu
+([contract.md](contract.md#game-actions-in-more)). A match with someone on
+another computer goes on under it, and so does a place visitors share; the
+rule is in [controls-sheet.md](controls-sheet.md#the-same-in-every-game). So
+leave Start free and give no other button a pause. A game that already binds
 `button-start` keeps it, and the check suggests moving it
 (`CONTROLLER_START`). While a page menu is open the controller works in the
 menu and the game gets nothing.
@@ -397,17 +462,19 @@ a pulse up to the clap and lands softly on the other side.
 
 ## Findings
 
-| Code                 | Meaning                                                     |
-| -------------------- | ----------------------------------------------------------- |
-| `CONTROLLER_MISSING` | No controller support claimed. Run `npx oncyber controller` |
-| `CONTROLLER_PARTIAL` | Some keyboard actions have no button                        |
-| `CONTROLLER_START`   | The game takes Start from the page's menu                   |
-| `CONTROLLER_LEAVE`   | A tap leaves: the action has no `hold`                      |
-| `CONTROLLER_NAMES`   | An action's name would tell a player nothing: add `label`   |
-| `CONTROLLER_RAW`     | The game reads the controller past the player's own buttons |
-| `CONTROLLER_LOOK`    | The camera takes the right stick without `lookStick`        |
-| `UI_CONTROL_UNKNOWN` | A `data-control` names an action `game.json` doesn't have   |
-| `UI_KEY_FIXED`       | A key is written into the interface                         |
+| Code                  | Meaning                                                     |
+| --------------------- | ----------------------------------------------------------- |
+| `CONTROLLER_MISSING`  | No controller support claimed. Run `npx oncyber controller` |
+| `CONTROLLER_PARTIAL`  | Some keyboard actions have no button                        |
+| `CONTROLLER_START`    | The game takes Start from the page's menu                   |
+| `CONTROLLER_PAUSE`    | A pause or menu of the game's own is on another button      |
+| `CONTROLLER_LEAVE`    | A tap leaves: the action has no `hold`                      |
+| `CONTROLLER_NAMES`    | An action's name would tell a player nothing: add `label`   |
+| `CONTROLLER_TOGETHER` | Two can play, but not on one computer: no `party.local`     |
+| `CONTROLLER_RAW`      | The game reads the controller past the player's own buttons |
+| `CONTROLLER_LOOK`     | The camera takes the right stick without `lookStick`        |
+| `UI_CONTROL_UNKNOWN`  | A `data-control` names an action `game.json` doesn't have   |
+| `UI_KEY_FIXED`        | A key is written into the interface                         |
 
 All are advice. A game that claims `gamepad` must still pass the
 controller visit ([devices.md](devices.md)).
@@ -417,6 +484,7 @@ controller visit ([devices.md](devices.md)).
 | Path                                    | What                                          |
 | --------------------------------------- | --------------------------------------------- |
 | `games/runtime/src/pad.ts`              | Sticks, buttons, labels, last device          |
+| `games/runtime/src/players.ts`          | Whose each controller is                      |
 | `games/runtime/src/rumble.ts`           | Presets, effects, patterns                    |
 | `games/runtime/src/padMenu.ts`          | Focus by controller                           |
 | `games/runtime/src/padGlyphs.ts`        | Pictures of the buttons                       |

@@ -252,6 +252,25 @@ test("missing and partial controller support are advice", () => {
         }),
         ["CONTROLLER_PARTIAL", "CONTROLLER_START"]
     );
+    // A pause on any other button is one the player won't look for.
+    const pausing = (gamepad) =>
+        codes({
+            devices: ["desktop", "gamepad"],
+            runtime: {
+                input: {
+                    jump: { gamepad: "button-a" },
+                    pause: { keyboard: ["KeyP"], gamepad },
+                },
+            },
+        });
+    assert.deepEqual(pausing("button-select"), ["CONTROLLER_PAUSE"]);
+    assert.deepEqual(pausing("button-start"), ["CONTROLLER_START"]);
+    // On the keyboard alone it is right, and no button is suggested.
+    assert.deepEqual(pausing(undefined), []);
+    assert.deepEqual(
+        suggestControls({ pause: { keyboard: ["KeyP"] } }, "sports"),
+        []
+    );
 });
 
 test("stick up looks up, straight pushes stay straight, and it can be inverted", () => {

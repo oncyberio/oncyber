@@ -130,6 +130,10 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    `label` in plain words beside each button: players can move them. Do the
    same before republishing an older game that has no controller. See
    `docs/games/controllers.md` and `docs/games/controls-sheet.md`.
+   Some buttons mean the same in every game, and the page answers them:
+   Start opens the menu and pauses (a match with people elsewhere goes on
+   under it: `pauseMode`), A confirms, B goes back, B held a second leaves.
+   Bind nothing to Start, and put no pause of your own on another button.
 2. **Check.** `npx oncyber check` takes 1 to 3 minutes (more with no
    GPU: set `GAMES_CHECK_TIMEOUT_S=600`), so give it a long timeout or
    run it in the background and read `.oncyber/check.json`. Each finding
@@ -338,6 +342,7 @@ before the page.
 | Hold to leave           | `"hold": 1000` beside a controller button in `game.json`: leaving takes a second without letting go, shown round the button's border; keys still act at once | `@oncyber/game-runtime/pad-hold` | `docs/games/controllers.md` |
 | Players change buttons  | Nothing: every game gets the screen, by controller, mouse or touch. Give each action a `label` in `game.json`, and a `group` where a part of the game has its own buttons (without one it is on every page); `padPresets` offers layouts; `openPadRemap()` opens it from your menu | `@oncyber/game-runtime/pad-remap` | `docs/games/controllers.md` |
 | Controller camera       | `lookStick`: stick up looks up, gentle near the middle, obeys the visitor's Invert look        | `@oncyber/game-runtime/pad` | `docs/games/controllers.md` |
+| Two on one computer     | `"local": 2` in `game.json` → `party`: a friend with a second controller is a roster member with `with`; read each with `context.player(id)`. Without it every controller drives the visitor | `@oncyber/game-runtime/players`, `@oncyber/game-runtime/roster` | `docs/games/controllers.md` |
 | Trigger feel and light  | PlayStation 5 triggers that push back, and the light bar, when the visitor allows it          | `@oncyber/game-runtime/pad-effects` | `docs/games/controllers.md`                     |
 | Joy-Cons                | Two Joy-Cons are one controller, with no code. Their motion (`turn`, `tilt`, `swing`), for pointing and swinging, when the visitor allows it | `@oncyber/game-runtime/pad-motion` | `docs/games/controllers.md` |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |

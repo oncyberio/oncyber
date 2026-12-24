@@ -7,13 +7,38 @@ The data is `games/runtime/src/controlTemplates.ts`, and a test keeps this
 page the same as it. The second button is the one to use when the first is
 taken.
 
+## The same in every game
+
+A player tries these before reading anything. They are rules, not
+suggestions, and no game has to build them: the page and the SDK do.
+
+| Button                    | What it does                                  | Check                                  |
+| ------------------------- | --------------------------------------------- | -------------------------------------- |
+| Start / Options           | Opens the menu and pauses                     | `CONTROLLER_START`, `CONTROLLER_PAUSE` |
+| A / Cross                 | Confirms in a menu                            |                                        |
+| B / Circle                | Goes back in a menu                           |                                        |
+| B / Circle, held a second | Leaves a ride or a game, never on a tap       | `CONTROLLER_LEAVE`                     |
+| D-pad down                | Steps onto Oncyber's bottom bar               |                                        |
+| Right stick up            | Looks up, unless the player chose Invert look | `CONTROLLER_LOOK`                      |
+| View / Create             | A map or a list, when there is one            |                                        |
+
+**What Start does depends on who is playing.** Alone, or with everyone on
+one computer, the game stops until the menu closes. When anyone plays from
+another computer it goes on: the menu opens over it, this player's controls
+let go, and nobody else waits. A place many visitors share, like a park,
+never stops either. `pauseMode(roster, players)` from
+`@oncyber/game-runtime/roster` says which it is, as `mode` for
+`sessionPausing` ([loading-and-pausing.md](loading-and-pausing.md)). Never
+draw a "Paused" screen of your own over a match others are in, and put the
+game's own actions (restart, change team) in the menu with `connectGameMenu`.
+
 ## In every kind
 
 -   Left stick (and the d-pad when it is free) moves. Right stick looks.
 -   Where the player holds something that points (a hand, a cursor, a baton),
     the left stick moves it and A picks. Next and previous (a song, a page, a
     weapon) go on the bumpers, never on the stick.
--   A confirms and B goes back in menus. Start is Oncyber's menu.
+-   The buttons above keep their meaning.
 -   Don't ask for a long hold or two buttons at once where one press works,
     and keep the most used actions on the face buttons and triggers.
 -   Show the button's name for the controller in the player's hands.

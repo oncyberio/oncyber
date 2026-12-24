@@ -92,6 +92,12 @@
             "page": "interface/GameInputLayer.tsx",
             "doc": "docs/games/controllers.md"
         },
+        "pad-players": {
+            "from": "page",
+            "sdk": "players.ts",
+            "page": "room/useLocalPlayers.ts",
+            "doc": "docs/games/controllers.md"
+        },
         "pad-motion": {
             "from": "both",
             "sdk": "padMotion.ts",

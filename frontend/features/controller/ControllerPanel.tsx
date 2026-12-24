@@ -47,6 +47,15 @@ import Icon from "@features/landing-carousel/components/Icon";
 import { landingGrid, padWorld, pressDock } from "./pagePad";
 import { joyConLink } from "./joyConLink";
 import { padHardware } from "./padHardware";
+import {
+    addLocalPlayer,
+    localAvatar,
+    localPlayers,
+    noLocalPlayers,
+    removeLocalPlayer,
+    roomForLocal,
+    subscribeLocalPlayers,
+} from "./localPlayers";
 import { usePadConnected } from "./usePadConnected";
 
 const no = () => false;
@@ -131,6 +140,11 @@ function Panel() {
         };
     }, []);
     const connected = usePadConnected();
+    const { players } = useSyncExternalStore(
+        subscribeLocalPlayers,
+        localPlayers,
+        noLocalPlayers
+    );
     const family = currentFamily();
     const playstation = family === "playstation";
     const joyCon = family.startsWith("joy-con");
@@ -231,6 +245,38 @@ function Panel() {
                                 ? "Change this game’s buttons"
                                 : "Change your buttons"}
                         </span>
+                        <span aria-hidden="true">→</span>
+                    </button>
+                )}
+                {players.map(({ slot, avatar, pad }) => (
+                    <button
+                        key={slot}
+                        type="button"
+                        className="row"
+                        aria-label={`Remove player ${slot}`}
+                        onClick={() => {
+                            removeLocalPlayer(slot);
+                            // The row under the finger is gone.
+                            first.current?.focus();
+                        }}
+                    >
+                        <span className="who">
+                            <img src={localAvatar(avatar).image} alt="" />
+                            Player {slot}, {localAvatar(avatar).name}
+                        </span>
+                        <span>{pad < 0 ? "Unplugged" : "Remove"}</span>
+                    </button>
+                ))}
+                {roomForLocal() && (
+                    <button
+                        type="button"
+                        className="row"
+                        onClick={() => {
+                            close();
+                            addLocalPlayer();
+                        }}
+                    >
+                        <span>Add a player on this computer</span>
                         <span aria-hidden="true">→</span>
                     </button>
                 )}
@@ -413,6 +459,18 @@ const Card = styled.section`
     }
     .row > :last-child:not(:first-child) {
         opacity: 0.64;
+    }
+    .who {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .who img {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        object-fit: cover;
+        background: ${base.color.line.subtle};
     }
     .lead {
         min-height: 64px;

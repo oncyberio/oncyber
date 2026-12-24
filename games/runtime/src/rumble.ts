@@ -1,4 +1,5 @@
 import { activePad, type RawPad } from "./pad.ts";
+import { padPlayers } from "./players.ts";
 
 /**
  * Rumble: controller vibration for games and for the Oncyber page. One
@@ -173,12 +174,13 @@ const hidden = () =>
  */
 export function rumble(
     effect: RumbleEffect | HapticName,
-    options: { pad?: RawPad } = {}
+    /** `player`: someone playing beside the visitor, by member id (players.ts). */
+    options: { pad?: RawPad; player?: string } = {}
 ): Promise<void> {
     if (!enabled || paused || hidden()) return Promise.resolve();
     let pad: any;
     try {
-        pad = options.pad ?? activePad();
+        pad = options.pad ?? activePad(options.player);
     } catch {
         return Promise.resolve();
     }
@@ -207,8 +209,9 @@ const timers = new Set<ReturnType<typeof setTimeout>>();
  */
 export function rumblePattern(
     steps: readonly RumbleStep[],
-    options: { loop?: number } = {}
+    options: { loop?: number; player?: string } = {}
 ): { stop(): void } {
+    const { player } = options;
     const own = new Set<ReturnType<typeof setTimeout>>();
     let stopped = false;
     const sorted = [...(steps ?? [])]
@@ -224,7 +227,7 @@ export function rumblePattern(
             const timer = setTimeout(() => {
                 own.delete(timer);
                 timers.delete(timer);
-                if (!stopped) void rumble(step);
+                if (!stopped) void rumble(step, { player });
             }, Math.max(0, offset + step.at));
             own.add(timer);
             timers.add(timer);
@@ -249,14 +252,14 @@ export function rumblePattern(
                 timers.delete(timer);
             }
             own.clear();
-            resetMotors();
+            resetMotors(player);
         },
     };
 }
 
-function resetMotors() {
+function resetMotors(player?: string) {
     try {
-        const pad: any = activePad();
+        const pad: any = activePad(player);
         const reset = pad?.vibrationActuator?.reset;
         if (typeof reset === "function")
             Promise.resolve(reset.call(pad.vibrationActuator)).catch(
@@ -272,6 +275,7 @@ export function stopRumble() {
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
     resetMotors();
+    for (const { id } of padPlayers()) resetMotors(id);
 }
 
 /** Messages of this area, after the prefix `oncyber:game:`. */

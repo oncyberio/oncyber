@@ -19,6 +19,7 @@ import { readPadEffects } from "../../../../games/runtime/src/padEffects";
 import type { PadMotion } from "../../../../games/runtime/src/padMotion";
 import {
     focusDock,
+    byStartNow,
     focusedDock,
     pressStart,
 } from "@features/controller/pagePad";
@@ -34,7 +35,7 @@ import {
 } from "@features/controller/controllerStore";
 import { joyConLink } from "@features/controller/joyConLink";
 import { padHardware } from "@features/controller/padHardware";
-import { gamePauseHeld } from "../contract/gamePause";
+import { gamePauseHeld, holdGamePause } from "../contract/gamePause";
 
 /** The dock owns navigation and audio. Escape stays with the browser. */
 export default function GameInputLayer({
@@ -46,7 +47,10 @@ export default function GameInputLayer({
     choosingAvatar,
     tabToChat,
     panelOpen,
+    startPauses,
 }: {
+    /** Start's menu pauses the game too; never in a place others share. */
+    startPauses?: boolean;
     choosingAvatar?: boolean;
     tabToChat?: boolean;
     panelOpen?: boolean;
@@ -100,6 +104,31 @@ export default function GameInputLayer({
         host.hold("controller");
         return () => host.release("controller");
     }, [host, padPanel]);
+
+    // Start is the pause button (docs/games/controllers.md): the game pauses
+    // under the menu it opened, until every panel is closed. The dock's
+    // panels opened any other way leave the world running.
+    const resume = useRef<(() => void) | null>(null);
+    const menuOpen = padPanel || !!panelOpen;
+    useEffect(() => {
+        if (menuOpen) {
+            if (startPauses && byStartNow()) resume.current ??= holdGamePause();
+            return;
+        }
+        // One panel leads to the next: More closes as Controller opens.
+        const timer = setTimeout(() => {
+            resume.current?.();
+            resume.current = null;
+        }, 120);
+        return () => clearTimeout(timer);
+    }, [menuOpen, startPauses]);
+    useEffect(
+        () => () => {
+            resume.current?.();
+            resume.current = null;
+        },
+        []
+    );
 
     intent.current = (next) => {
         if (next === "mute") {

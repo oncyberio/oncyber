@@ -5,6 +5,7 @@ import {
     touchFollowTurn,
 } from "../../../frontend/features/lobby/touchPad.ts";
 import { activePad, nintendoButtons } from "./pad.ts";
+import { onPadPlayers, padOwner } from "./players.ts";
 import { createHold, drawHold, holdOf } from "./padHold.ts";
 import { onPadLayout, padButtonNow } from "./padLayout.ts";
 import { padMenuActive } from "./padMenu.ts";
@@ -132,31 +133,38 @@ export function bindDeviceControls(
         touch: {} as Record<string, number>,
         gamepad: {} as Record<string, number>,
     };
+    // The same for the people beside the visitor, each on their own pad.
+    const beside: Record<string, Record<string, number>> = Object.create(null);
     const log: Record<
         string,
         { device: string; value: number; count: number }
     > = Object.create(null);
     const send = (
         device: "touch" | "gamepad",
-        values: Record<string, number>
+        values: Record<string, number>,
+        player = ""
     ) => {
+        const last = player ? (beside[player] ??= {}) : sent[device];
         for (const [action, value] of Object.entries(values)) {
             // Not taking input: forget what was held, so a control still down
             // when input comes back is a new press.
             if (!active() && value !== 0) {
-                sent[device][action] = 0;
+                last[action] = 0;
                 continue;
             }
-            const before = sent[device][action] ?? 0;
+            const before = last[action] ?? 0;
             if (before === value) continue;
-            sent[device][action] = value;
+            last[action] = value;
             // A button on screen with this action takes a new press.
             const taken =
                 device === "gamepad" &&
                 !(before > 0) &&
                 takeUiControl(action, value);
             try {
-                if (!taken) sink.action(action, value);
+                if (!taken) {
+                    if (player) sink.action(action, value, player);
+                    else sink.action(action, value);
+                }
             } catch {
                 continue;
             }
@@ -169,7 +177,7 @@ export function bindDeviceControls(
                 haptic &&
                 Object.hasOwn(HAPTICS, haptic)
             )
-                void rumble(haptic as HapticName);
+                void rumble(haptic as HapticName, { player });
             log[action] = {
                 device,
                 value,
@@ -184,6 +192,25 @@ export function bindDeviceControls(
                 Object.keys(sent[device]).map((action) => [action, 0])
             )
         );
+    // Someone left, or their pad is unplugged: let go of what they held.
+    const letGo = (player: string) => {
+        send(
+            "gamepad",
+            Object.fromEntries(
+                Object.keys(beside[player] ?? {}).map((action) => [action, 0])
+            ),
+            player
+        );
+        for (const key of Object.keys(holds))
+            if (key.startsWith(`${player} `)) delete holds[key];
+    };
+    const stopPlayers = onPadPlayers((players) => {
+        for (const player of Object.keys(beside))
+            if (!players.some((one) => one.id === player && one.pad >= 0)) {
+                letGo(player);
+                delete beside[player];
+            }
+    });
 
     // ---------------------------------------------------------------- touch
     let container: HTMLElement | undefined, style: HTMLStyleElement | undefined;
@@ -351,12 +378,14 @@ export function bindDeviceControls(
         string,
         ReturnType<typeof createHold> & { beat?: number; down?: boolean }
     > = Object.create(null);
-    const held = (values: Record<string, number>, now: number) => {
+    let drawnBy = "";
+    const held = (values: Record<string, number>, now: number, player = "") => {
         for (const action of Object.keys(values)) {
             const ms = holdOf(action, input[action]);
             const down = values[action] > 0.5;
-            if (!ms && !holds[action] && !input[action]?.hold) continue;
-            const hold = (holds[action] ??= createHold());
+            const key = player ? `${player} ${action}` : action;
+            if (!ms && !holds[key] && !input[action]?.hold) continue;
+            const hold = (holds[key] ??= createHold());
             // A press that closed a menu, or came from the page, isn't one.
             const state = hold.step(
                 down,
@@ -366,7 +395,12 @@ export function bindDeviceControls(
             );
             values[action] = state.held ? 1 : 0;
             if (!ms) continue;
-            drawHold(action, state.held ? 0 : state.progress);
+            const progress = state.held ? 0 : state.progress;
+            // One border for everyone: whoever is holding fills it.
+            if (progress || drawnBy === key) {
+                drawHold(action, progress);
+                drawnBy = progress ? key : "";
+            }
             // Felt as it fills: light at first, firm at the end.
             const beat = Math.floor(state.progress * 7);
             if (down && !state.held && !(hold.down ?? false))
@@ -377,10 +411,13 @@ export function bindDeviceControls(
                 };
             hold.down = down;
             if (state.done) {
-                if (!input[action]?.haptic) void rumble("select");
+                if (!input[action]?.haptic) void rumble("select", { player });
             } else if (!state.held && beat > (hold.beat ?? 0)) {
                 const p = state.progress;
-                void rumble({ weak: 0.1 + 0.25 * p, strong: 0.2 * p, ms: 40 });
+                void rumble(
+                    { weak: 0.1 + 0.25 * p, strong: 0.2 * p, ms: 40 },
+                    { player }
+                );
             }
             hold.beat = state.held ? 0 : beat;
         }
@@ -406,9 +443,17 @@ export function bindDeviceControls(
         // Notes which pad is in use, for rumble and button names.
         activePad();
         const merged: Record<string, number> = {};
-        for (const raw of list) {
+        const now = performance.now();
+        for (const [at, raw] of list.entries()) {
             if (!raw || (raw as any).connected === false) continue;
             const pad = nintendoButtons(raw);
+            const player = padOwner((raw as any).index ?? at);
+            if (player === null) continue;
+            if (player) {
+                const values = readGamepad(pads, pad, options.deadZone);
+                send("gamepad", held(values, now, player), player);
+                continue;
+            }
             for (const [action, value] of Object.entries(
                 readGamepad(pads, pad, options.deadZone)
             ))
@@ -419,11 +464,14 @@ export function bindDeviceControls(
                     merged[action] = value;
         }
         // No pad connected: let go of anything a pad was holding.
-        if (Object.keys(merged).length)
-            send("gamepad", held(merged, performance.now()));
+        if (Object.keys(merged).length) send("gamepad", held(merged, now));
         else {
             held(
-                Object.fromEntries(Object.keys(holds).map((name) => [name, 0])),
+                Object.fromEntries(
+                    Object.keys(holds)
+                        .filter((name) => !name.includes(" "))
+                        .map((name) => [name, 0])
+                ),
                 0
             );
             release("gamepad");
@@ -435,6 +483,7 @@ export function bindDeviceControls(
         for (const reset of resetTouch) reset();
         sent.touch = {};
         sent.gamepad = {};
+        for (const player of Object.keys(beside)) beside[player] = {};
     };
     window.addEventListener("blur", blur);
     // For the check and for debugging: what the devices last sent.
@@ -458,6 +507,7 @@ export function bindDeviceControls(
             alive = false;
             cancelAnimationFrame(frame);
             stopLayout();
+            stopPlayers();
             window.removeEventListener("pointerdown", firstTouch, {
                 capture: true,
             });

@@ -6,6 +6,7 @@ import {
     padLayout,
     setPadLayout,
 } from "./padLayout.ts";
+import { padOf, padOwner, setPadPlayers } from "./players.ts";
 
 /**
  * Controllers: what a game (or the Oncyber page) reads from a gamepad each
@@ -417,10 +418,20 @@ export function connectedPads(): RawPad[] {
 let lastPadIndex = -1;
 /**
  * The pad the visitor is using: the one touched last, else the first.
- * Rumble goes to this one.
+ * Rumble goes to this one. With the member id of someone playing beside
+ * them (players.ts), that person's own.
  */
-export function activePad(): (RawPad & { index?: number }) | undefined {
-    const pads = connectedPads() as Array<RawPad & { index?: number }>;
+export function activePad(
+    player = ""
+): (RawPad & { index?: number }) | undefined {
+    const all = connectedPads() as Array<RawPad & { index?: number }>;
+    if (player) {
+        const index = padOf(player);
+        return index < 0
+            ? undefined
+            : all.find((pad, i) => (pad.index ?? i) === index);
+    }
+    const pads = all.filter((pad, i) => padOwner(pad.index ?? i) === "");
     if (!pads.length) return undefined;
     for (const pad of pads)
         if (padActive(pad)) {
@@ -430,28 +441,35 @@ export function activePad(): (RawPad & { index?: number }) | undefined {
     return pads.find((pad, i) => (pad.index ?? i) === lastPadIndex) ?? pads[0];
 }
 
-let previousReading: PadReading | undefined;
+const previousReadings = new Map<string, PadReading>();
 /**
  * The visitor's pad now, read once a frame. `down` and `up` compare with
  * the previous call, so call it once per frame from one place. Buttons are
  * the player's own (`remapReading`); `exact` gives them as they are on the
- * controller, for a menu.
+ * controller, for a menu. `player` reads the pad of someone playing beside
+ * the visitor, by their member id.
  */
 export function readPad(
-    options: { deadZone?: number; group?: string; exact?: boolean } = {}
+    options: {
+        deadZone?: number;
+        group?: string;
+        exact?: boolean;
+        player?: string;
+    } = {}
 ): PadReading {
+    const player = options.player ?? "";
     const reading = readPadState(
-        activePad(),
-        previousReading,
+        activePad(player),
+        previousReadings.get(player),
         options.deadZone
     );
-    previousReading = reading;
+    previousReadings.set(player, reading);
     return options.exact ? reading : remapReading(reading, options.group);
 }
 
-/** The pad family in use, "generic" with none. */
-export function currentFamily(): PadFamily {
-    return padFamily();
+/** The pad family in use, "generic" with none. `player` as in `readPad`. */
+export function currentFamily(player = ""): PadFamily {
+    return padFamily(player ? activePad(player)?.id ?? "" : undefined);
 }
 
 let device: InputDevice = "keyboard";
@@ -538,7 +556,8 @@ export function onDeviceChange(
 
 /** For tests: forget what was read and the device used. */
 export function resetPadState() {
-    previousReading = undefined;
+    previousReadings.clear();
+    setPadPlayers([]);
     lastPadIndex = -1;
     device = "keyboard";
     invertLook = false;
