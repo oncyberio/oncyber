@@ -286,7 +286,7 @@
     "features/onboarding/components/TutoModal.tsx": 14,
     "features/social/FriendsPanel.tsx": 12,
     "features/social/PartyPanel.tsx": 6,
-    "features/space-info/SpaceInfoSidebar.tsx": 7,
+    "features/space-info/SpaceInfoSidebar.tsx": 2,
     "features/spaces/create/components/DestinationSelector/BuyModal/DestinationPreview/index.tsx": 2,
     "features/spaces/create/components/DestinationSelector/BuyModal/index.tsx": 1,
     "features/spaces/create/components/DestinationSelector/DestinationCell.tsx": 20,

@@ -13,6 +13,8 @@ import {
     type NoticeSwap,
 } from "./liveNotice";
 
+export type LiveMode = "auto" | "live" | "published";
+
 /**
  * Live editing on this page (docs/games/live.md): on a site where it runs
  * (a preview or a development server), for a signed-in visitor, the page asks for the signed-in account's newest draft of
@@ -33,75 +35,71 @@ export function useGameLive(options: {
     game: string;
     frame: RefObject<HTMLIFrameElement>;
     fromGame(event: MessageEvent): boolean;
-    signedIn: boolean;
+    account: string | null;
+    mode: LiveMode;
 }) {
-    const { game } = options;
+    const { game, account, mode } = options;
     const latest = useRef(options);
     latest.current = options;
-    // On a site where it runs, a signed-in owner's page follows their
-    // drafts by itself. `?live` only matters to ask for it signed out
-    // (the page then says to sign in) or to show the chip before a draft.
-    const [site, setSite] = useState({ allowed: false, asked: false });
-    const live = site.allowed && (site.asked || options.signedIn);
-    const [draft, setDraft] = useState<NoticeDraft | null>(null);
+    const asked = mode === "live";
+    const live = mode !== "published" && liveEditingAllowed();
+    const [draft, setDraft] = useState<
+        (NoticeDraft & { account: string; url: string }) | null
+    >(null);
     const [status, setStatus] = useState<NoticeSwap | null>(null);
     const [problem, setProblem] = useState("");
+    const changedAccount = !!draft && draft.account !== account;
+
+    // Hand over the URL only after React has detached checkout from this
+    // frame. Once it has received draft code it must stay out of commerce,
+    // even if the owner signs out or the automatic pickup window closes.
     useEffect(() => {
-        setSite({
-            allowed: liveEditingAllowed(),
-            asked: new URLSearchParams(window.location.search).has("live"),
-        });
-    }, []);
+        if (!draft || latest.current.account !== draft.account) return;
+        latest.current.frame.current?.contentWindow?.postMessage(
+            {
+                type: `${GAME_MESSAGE_PREFIX}live-code`,
+                version: String(draft.version),
+                url: new URL(draft.url, window.location.origin).href,
+            },
+            "*"
+        );
+    }, [draft]);
 
     useEffect(() => {
-        if (!live) return;
+        if (!live || !account || changedAccount) return;
         let version = 0;
-        let url = "";
         let stopped = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const hand = () => {
-            const target = latest.current.frame.current?.contentWindow;
-            if (!target || !url) return;
-            // The address is the permission for this one draft; the frame
-            // checks it is this site's (games/runtime/src/live.ts).
-            target.postMessage(
-                {
-                    type: `${GAME_MESSAGE_PREFIX}live-code`,
-                    version: String(version),
-                    url: new URL(url, window.location.origin).href,
-                },
-                "*"
-            );
-        };
         const pull = async (after: number) => {
-            if (!latest.current.signedIn) {
-                setProblem("Sign in to see your live drafts");
-                return;
-            }
             try {
-                const next = await GameLiveService.pull({ game, after });
+                // The server checks freshness using the same clock as the
+                // push. An explicit ?live or an active session can resume.
+                const next = await GameLiveService.pull({
+                    game,
+                    after,
+                    ...(!asked && !version ? { auto: true } : {}),
+                });
+                if (stopped || latest.current.account !== account) return;
                 setProblem("");
-                if (!next) return;
-                setDraft((was) =>
-                    was?.version === next.version &&
-                    was.note === next.note &&
-                    was.files?.join() === next.files?.join()
-                        ? was
-                        : {
-                              version: next.version,
-                              at: next.at,
-                              note: next.note,
-                              files: next.files,
-                          }
-                );
-                if (next.url) {
-                    version = next.version;
-                    url = next.url;
-                    hand();
-                }
+                if (
+                    !next?.url ||
+                    next.version <= after ||
+                    next.version < version
+                )
+                    return;
+                version = next.version;
+                setDraft({
+                    account,
+                    version,
+                    url: next.url,
+                    at: next.at,
+                    note: next.note,
+                    files: next.files,
+                });
             } catch (error) {
+                if (stopped) return;
                 // Not this account's game: a visitor's page stays quiet.
-                if (!site.asked) {
+                if (!asked) {
                     stopped = true;
                     return;
                 }
@@ -113,20 +111,16 @@ export function useGameLive(options: {
         const loop = async () => {
             if (stopped) return;
             if (document.visibilityState === "visible") await pull(version);
-            timer = setTimeout(loop, LIVE_PULL_MS);
+            if (!stopped) timer = setTimeout(loop, LIVE_PULL_MS);
         };
         loop();
         const receive = (event: MessageEvent) => {
-            if (!latest.current.fromGame(event)) return;
+            if (stopped || !latest.current.fromGame(event)) return;
             const kind = readGameMessage(event.data?.type, game)?.kind;
             // A frame that greets the page is a new document: it runs the
             // build, so it is handed the newest draft, at a fresh address.
-            if (kind === "hello" && version) {
-                const was = version;
-                version = 0;
-                pull(was - 1);
-            }
-            if (kind === "live-status") {
+            if (kind === "hello" && version) void pull(version - 1);
+            if (kind === "live-status" && version) {
                 const data = event.data;
                 const swap: NoticeSwap = {
                     version: String(data.version ?? ""),
@@ -166,11 +160,19 @@ export function useGameLive(options: {
             clearTimeout(timer);
             window.removeEventListener("message", receive);
         };
-    }, [live, site.asked, game]);
+    }, [live, asked, game, account, changedAccount]);
 
     // News of a draft opens the card; it folds by itself after a while, so
     // nothing stays over the game. The chip opens and folds it too.
-    const notice = liveNotice({ draft, swap: status, problem });
+    const notice = liveNotice({
+        draft,
+        swap: status,
+        problem: changedAccount
+            ? "Live editing paused. Reload to play the published game."
+            : !account
+            ? "Sign in to see your live drafts"
+            : problem,
+    });
     const [open, setOpen] = useState(false);
     const folding = useRef<ReturnType<typeof setTimeout>>();
     const cardId = useId();
@@ -189,7 +191,7 @@ export function useGameLive(options: {
     }, [notice.title, notice.note, notice.files, notice.error, notice.tone]);
 
     // Unasked, nothing shows until the owner has pushed a draft.
-    if (!live || (!site.asked && !draft)) return null;
+    if (!draft && !(live && asked)) return null;
     const dot =
         notice.tone === "bad"
             ? gameChrome.color.error

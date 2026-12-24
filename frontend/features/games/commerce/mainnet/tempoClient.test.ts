@@ -1,0 +1,229 @@
+/** @jest-environment node */
+import { CHAIN, ORIGIN, OUSD, PRICE, RECIPIENT } from "./terms";
+
+const client = require("../../../../public/tempo-client.json");
+
+// These dependencies live in the isolated SDK, which is installed only
+// for commerce builds. Run this check in ordinary frontend CI as well.
+function plugin(name: string, exports: object) {
+    let path: string;
+    try {
+        path = require.resolve(name, { paths: [__dirname + "/sdk"] });
+    } catch {
+        return jest.doMock(name, () => exports, { virtual: true });
+    }
+    jest.doMock(path, () => exports);
+}
+
+const create = jest.fn((config) => config);
+const waitForTransactionReceipt = jest.fn();
+const feeManager = "0xfeec000000000000000000000000000000000000";
+const viem = jest.requireActual(
+    require.resolve("viem", { paths: [__dirname + "/sdk"] })
+);
+plugin("accounts", {
+    Accounts: { create },
+    Store: { memory: () => ({}) },
+    Permissions: {},
+});
+plugin("accounts/plugins/dialog", { dialog: () => ({}) });
+plugin("accounts/plugins/viem", { viem: () => ({}) });
+plugin("viem", {
+    createPublicClient: () => ({
+        getChainId: async () => CHAIN,
+        waitForTransactionReceipt,
+    }),
+    http: () => ({}),
+    parseAbi: viem.parseAbi,
+    // The legacy frontend viem only decodes one event at a time.
+    parseEventLogs:
+        viem.parseEventLogs ??
+        (({ abi, logs, strict }) =>
+            logs.flatMap((log) => {
+                try {
+                    return [
+                        {
+                            ...log,
+                            ...viem.decodeEventLog({ abi, strict, ...log }),
+                        },
+                    ];
+                } catch {
+                    return [];
+                }
+            })),
+});
+plugin("viem/chains", { tempo: {} });
+plugin("viem/tempo", { Addresses: { feeManager } });
+jest.doMock("./sdk/allowance.js", () => ({
+    allowance: ({ keyedAccount }) => ({ authorize: keyedAccount }),
+}));
+jest.doMock("./sdk/sweep.js", () => ({
+    sweep: ({ keyedAccount }) => ({ start: keyedAccount }),
+}));
+const { openTempo } = require("./sdk/index.js");
+
+test("the public client lists only its own callback and code flow", () => {
+    expect(client).toEqual({
+        client_id: ORIGIN + "/tempo-client.json",
+        client_name: "Oncyber",
+        redirect_uris: [ORIGIN + "/"],
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+    });
+});
+
+test("direct, cash-out and both grant clients match the published registration", () => {
+    const page = { location: { origin: ORIGIN } };
+    Object.assign(page, { top: page });
+    Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        value: page,
+    });
+    try {
+        page.location.origin = "https://another-deployment.vercel.app";
+        expect(() => openTempo()).toThrow("unavailable");
+        expect(create).not.toHaveBeenCalled();
+        page.location.origin = ORIGIN;
+        const api = openTempo();
+        api.authorize();
+        api.sweep.start();
+        expect(create).toHaveBeenCalledTimes(4);
+        for (const [config] of create.mock.calls) {
+            expect(config.clientId).toBe(client.client_id);
+            expect(config.redirectUri).toBe(client.redirect_uris[0]);
+            expect(config.clientSecret).toBeUndefined();
+            expect(config.clientAssertion).toBeUndefined();
+            expect(config.scope).toBe("");
+        }
+    } finally {
+        Reflect.deleteProperty(globalThis, "window");
+    }
+});
+
+describe("verified OUSD fees", () => {
+    const owner = "0x" + "12".repeat(20);
+    const other = "0x" + "34".repeat(20);
+    const memo = "0x" + "56".repeat(32);
+    const transaction = "0x" + "78".repeat(32);
+    const payment = { address: owner, transaction };
+    const signal = new AbortController().signal;
+    const onFee = jest.fn();
+    const transfer = (
+        from: string,
+        to: string,
+        amount: bigint,
+        note?: string
+    ) => ({
+        address: OUSD,
+        transactionHash: transaction,
+        removed: false,
+        topics: [
+            viem.keccak256(
+                viem.toHex(
+                    note
+                        ? "TransferWithMemo(address,address,uint256,bytes32)"
+                        : "Transfer(address,address,uint256)"
+                )
+            ),
+            viem.pad(from),
+            viem.pad(to),
+            ...(note ? [note] : []),
+        ],
+        data: viem.toHex(amount, { size: 32 }),
+    });
+    const drink = { ...transfer(owner, RECIPIENT, PRICE, memo), logIndex: 2 };
+    const fee = { ...transfer(owner, feeManager, 1147n), logIndex: 3 };
+    const receipt = {
+        status: "success",
+        blockHash: "0x" + "ab".repeat(32),
+        transactionHash: transaction,
+        feePayer: owner,
+        feeToken: OUSD,
+        logs: [transfer(owner, RECIPIENT, PRICE), drink, fee],
+    };
+    beforeEach(() => {
+        const page = { location: { origin: ORIGIN } };
+        Object.defineProperty(globalThis, "window", {
+            configurable: true,
+            value: Object.assign(page, { top: page }),
+        });
+        onFee.mockReset();
+        waitForTransactionReceipt.mockReset().mockResolvedValue(receipt);
+    });
+    afterEach(() => {
+        Reflect.deleteProperty(globalThis, "window");
+    });
+    test("reports only the net post-refund charge from the purchase receipt", async () => {
+        expect(await openTempo().verify(payment, memo, signal, onFee)).toBe(
+            true
+        );
+        expect(waitForTransactionReceipt).toHaveBeenCalledTimes(1);
+        expect(onFee.mock.calls).toEqual([[1147n]]);
+    });
+    test.each([
+        ["sponsored", { feePayer: other }],
+        ["unknown payer", { feePayer: undefined }],
+        ["different fee token", { feeToken: other }],
+        ["unknown token", { feeToken: undefined }],
+        ["missing", { logs: [drink] }],
+        ["removed", { logs: [drink, { ...fee, removed: true }] }],
+        ["out of order", { logs: [{ ...fee, logIndex: 1 }, drink] }],
+        ["wrong contract", { logs: [drink, { ...fee, address: other }] }],
+        [
+            "wrong transaction",
+            { logs: [drink, { ...fee, transactionHash: memo }] },
+        ],
+        [
+            "wrong payer",
+            { logs: [drink, { ...fee, ...transfer(other, feeManager, 1n) }] },
+        ],
+        ["malformed", { logs: [drink, { ...fee, data: "0x01" }] }],
+        ["duplicate", { logs: [drink, fee, fee] }],
+        ["reversal", { logs: [drink, fee, transfer(feeManager, owner, 30n)] }],
+    ])(
+        "omits %s fee evidence without rejecting payment",
+        async (_, overrides) => {
+            waitForTransactionReceipt.mockResolvedValue({
+                ...receipt,
+                ...overrides,
+            });
+            expect(await openTempo().verify(payment, memo, signal, onFee)).toBe(
+                true
+            );
+            expect(onFee).not.toHaveBeenCalled();
+        }
+    );
+    test("never emits a fee for an unconfirmed or mismatched purchase", async () => {
+        const api = openTempo();
+        expect(await api.verify(payment, transaction, signal, onFee)).toBe(
+            false
+        );
+        waitForTransactionReceipt.mockResolvedValue({
+            ...receipt,
+            status: "reverted",
+        });
+        expect(await api.verify(payment, memo, signal, onFee)).toBe(false);
+        expect(onFee).not.toHaveBeenCalled();
+    });
+    test("verification works with no observer or a failing observer", async () => {
+        const api = openTempo();
+        expect(await api.verify(payment, memo, signal)).toBe(true);
+        onFee.mockImplementation(() => {
+            throw Error("unavailable");
+        });
+        expect(await api.verify(payment, memo, signal, onFee)).toBe(true);
+    });
+    test("cash-out still matches only the memo transfer", async () => {
+        const api = openTempo();
+        const quote = { owner, to: RECIPIENT, units: PRICE, memo };
+        expect(await api.cashout.verify(quote, payment, signal)).toBe(true);
+        expect(
+            await api.cashout.verify(
+                { ...quote, to: feeManager },
+                payment,
+                signal
+            )
+        ).toBe(false);
+    });
+});

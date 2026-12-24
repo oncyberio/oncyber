@@ -187,3 +187,61 @@ test("FIXED: a successful save then shows the new name in the world", async () =
         mockWorld.current.updatePlayer.mock.invocationCallOrder[0]
     );
 });
+
+async function inlineEditor() {
+    const done = jest.fn();
+    await act(async () =>
+        root.render(
+            <UserContext.Provider value={account as any}>
+                <Profile guestLabel="NoName #0192" onDone={done} />
+            </UserContext.Provider>
+        )
+    );
+    const inputs = container.querySelectorAll<HTMLInputElement>("form input");
+    const save = () =>
+        act(async () =>
+            container
+                .querySelector<HTMLButtonElement>('button[type="submit"]')
+                .click()
+        );
+    return { done, inputs, save };
+}
+test("the inline editor shows a ticket without renaming an account on a bio-only edit", async () => {
+    const { inputs, done, save } = await inlineEditor();
+    expect(inputs[0].value).toBe("");
+    expect(inputs[0].placeholder).toBe("NoName #0192");
+    expect(document.activeElement).toBe(inputs[0]);
+    mockUpdateUser.mockResolvedValue({ success: true });
+    await act(async () => setInput(inputs[1], "just a visitor"));
+    await save();
+    expect(mockUpdateUser).toHaveBeenCalledWith(
+        "t",
+        { description: "just a visitor" },
+        "u1"
+    );
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(mockWorld.current.updatePlayer).not.toHaveBeenCalled();
+});
+test("inline editing stays open through invalid and taken names and saves the accepted name once", async () => {
+    const { inputs, done, save } = await inlineEditor();
+    await act(async () => setInput(inputs[0], "bad name"));
+    await save();
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+    mockUpdateUser
+        .mockResolvedValueOnce({ success: false, message: "Already in use" })
+        .mockResolvedValueOnce({ success: true });
+    await act(async () => setInput(inputs[0], "taken"));
+    await save();
+    expect(container.textContent).toContain("Already in use");
+    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
+    await act(async () => setInput(inputs[0], "@New_Name"));
+    await save();
+    expect(mockUpdateUser).toHaveBeenLastCalledWith(
+        "t",
+        { username: "new_name" },
+        "u1"
+    );
+    expect(mockDispatch).toHaveBeenCalledTimes(1);
+    expect(done).toHaveBeenCalledTimes(1);
+});

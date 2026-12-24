@@ -1,0 +1,460 @@
+/** @jest-environment jsdom */
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { BirdCheckout, ObservationPanel } from "./BirdCheckout";
+import { balanceChanged } from "../commerce/accountWallet";
+import type { BirdSession, Review } from "./session";
+import * as sessions from "./session";
+import { watchBirds } from "./host";
+
+jest.mock("./host", () => ({ watchBirds: jest.fn() }));
+jest.mock("../commerce/accountWallet", () => ({ balanceChanged: jest.fn() }));
+jest.mock("../commerce/CommerceSignIn", () => () => <button>Sign in</button>);
+
+const sighting = Object.freeze({
+    sanctuary: 2,
+    bird: 3,
+    name: "Robin",
+    place: "Park",
+    fee: 1_000_000_000_000_000n,
+    block: 135,
+});
+const owner = "0x" + "11".repeat(20);
+const hash = (byte: string) => "0x" + byte.repeat(32);
+const start = 1_900_000_000;
+const cap = 3_000_000n;
+const gas = sighting.fee / 10n;
+const funding = Object.freeze({
+    owner,
+    recipient: owner,
+    destination: 1 as const,
+    output: sighting.fee + gas / 10n,
+    provider: "privy" as const,
+    reference: "test",
+    estimated: sighting.fee + gas / 10n,
+    units: 2_120_000n,
+    fee: 5_000n,
+    expires: start + 60,
+});
+function quote(topup: boolean, selected = cap): Review {
+    const expires = Math.floor(Date.now() / 1000) + 45;
+    return Object.freeze({
+        bird: Object.freeze({
+            owner,
+            sighting,
+            gas,
+            balance: topup ? gas : funding.output + gas,
+            expires,
+        }),
+        funding: topup ? funding : undefined,
+        balance: 5_000_000n,
+        rate: 200_000_000_000n,
+        expires,
+        debit: topup ? 2_125_000n : 180_000n,
+        total: topup ? 2_305_000n : 180_000n,
+        cap: selected,
+        remaining: topup ? selected : selected - 2_121_500n,
+    });
+}
+const topUpReceipt = {
+    step: "funding",
+    record: { status: "pending", receipt: { reference: "bird-swap" } },
+};
+const observationReceipt = {
+    step: "observation",
+    record: { status: "pending", transaction: hash("dd"), sighting },
+};
+const dialog = HTMLDialogElement.prototype;
+const { show, showModal, close } = dialog;
+const previousAct = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+const host = document.createElement("div");
+let root: ReturnType<typeof createRoot>;
+beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    jest.setSystemTime(start * 1000);
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    dialog.show = jest.fn();
+    dialog.showModal = jest.fn();
+    dialog.close = jest.fn();
+    document.body.append(host);
+    root = createRoot(host);
+});
+afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    Object.assign(dialog, { show, showModal, close });
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = previousAct;
+    jest.useRealTimers();
+});
+
+function panel(signedIn = true) {
+    const finish = jest.fn();
+    const session = {
+        owner,
+        limit: jest.fn(),
+        clear: jest.fn(),
+        unresolved: jest.fn(),
+        review: jest.fn(),
+        finishPurchase: jest.fn(),
+        sign: jest.fn(),
+        check: jest.fn(),
+    } satisfies BirdSession;
+    const access = {
+        current: jest.fn(() => session),
+        connect: jest.fn(async () => session),
+        addFunds: jest.fn(),
+    };
+    act(() =>
+        root.render(
+            <ObservationPanel
+                request={{ s: sighting, finish }}
+                access={access}
+                signedIn={signedIn}
+            />
+        )
+    );
+    return { session, access, finish };
+}
+const button = () => host.querySelector<HTMLButtonElement>("footer button");
+const toggle = () =>
+    host.querySelector<HTMLInputElement>('input[role="switch"]');
+const consent = () =>
+    host.querySelector<HTMLInputElement>(".confirm-address input");
+const click = async (el: HTMLElement) =>
+    act(async () => {
+        el.click();
+    });
+const price = () =>
+    act(async () => {
+        jest.advanceTimersByTime(450);
+    });
+const advance = (ms: number) =>
+    act(() => {
+        jest.advanceTimersByTime(ms);
+    });
+
+test("the park borrows the existing wallet only on review and releases the visit when closed", async () => {
+    const bridge = watchBirds as jest.MockedFunction<typeof watchBirds>;
+    bridge.mockReturnValue(jest.fn());
+    const session = {
+        owner,
+        limit: jest.fn(),
+        clear: jest.fn(),
+        unresolved: jest.fn(),
+        review: jest.fn(async () => quote(false)),
+        finishPurchase: jest.fn(),
+        sign: jest.fn(),
+        check: jest.fn(),
+    };
+    const factory = jest
+        .spyOn(sessions, "birdSession")
+        .mockReturnValue(session);
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const wallet = {
+        address: owner,
+        once: jest.fn(),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const balance = jest.fn(async () => 0n);
+    const review = {
+        connect: jest.fn(async () => ({ wallet, balance })),
+        current: jest.fn((w) => w === wallet),
+        release: jest.fn(),
+    };
+    const openBirdReview = jest.fn(() => review);
+    const busy = jest.fn();
+    try {
+        act(() =>
+            root.render(
+                <BirdCheckout
+                    frame={{ current: frame }}
+                    account="player"
+                    birdVisit={{ current: { openBirdReview } }}
+                    onBusyChange={busy}
+                />
+            )
+        );
+        const [source, paid, present, park] = bridge.mock.calls[0];
+        expect([source, paid, park]).toEqual([frame, true, true]);
+        expect(openBirdReview).not.toHaveBeenCalled();
+        let cleanup: () => void;
+        const finish = jest.fn(() => cleanup());
+        act(() => {
+            cleanup = present(sighting, finish);
+        });
+        expect(busy).toHaveBeenLastCalledWith(true);
+        expect(frame.inert).toBe(true);
+        expect(review.connect).not.toHaveBeenCalled();
+        const panel = document.querySelector("[data-birdwatch]");
+        await click(panel.querySelector("input[role=switch]"));
+        await price();
+        expect(review.connect).toHaveBeenCalledTimes(1);
+        expect(factory).toHaveBeenCalledWith(
+            wallet,
+            balance,
+            expect.any(Function),
+            "player"
+        );
+        const active = factory.mock.calls[0][2];
+        expect(active()).toBe(true);
+        expect(session.sign).not.toHaveBeenCalled();
+        await click(panel.querySelector('[aria-label="Close"]'));
+        expect(finish).toHaveBeenCalledWith(false);
+        expect(busy).toHaveBeenLastCalledWith(false);
+        expect(active()).toBe(false);
+        expect(review.release).toHaveBeenCalledTimes(1);
+        expect(wallet.dispose).not.toHaveBeenCalled();
+        expect(frame.inert).toBeFalsy();
+    } finally {
+        frame.remove();
+        factory.mockRestore();
+    }
+});
+
+test("signed-out visitors see Oncyber sign-in without a wallet connection, limit or payment action", async () => {
+    const { access, session, finish } = panel(false);
+    expect(host.textContent).toContain("Sign in to Oncyber");
+    expect(host.querySelector(".hero h2").textContent).toBe("Robin");
+    expect(host.querySelector(".hero p").textContent).toBe("Park");
+    expect(dialog.show).toHaveBeenCalled();
+    expect(toggle()).toBeNull();
+    expect(button()).toBeNull();
+    await click(host.querySelector('[aria-label="Close"]'));
+    expect(finish).toHaveBeenCalledWith(false);
+    expect(access.connect).not.toHaveBeenCalled();
+    expect(session.review).not.toHaveBeenCalled();
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("the collectible video uses the same pair, respects motion and can fail independently", () => {
+    const previous = window.matchMedia;
+    let reduce = true;
+    let update: () => void;
+    window.matchMedia = (() => ({
+        get matches() {
+            return reduce;
+        },
+        addEventListener: (_: string, fn: () => void) => (update = fn),
+        removeEventListener: jest.fn(),
+    })) as unknown as typeof matchMedia;
+    try {
+        panel();
+        const image = host.querySelector(".bird-art img");
+        expect(host.querySelector("video")).toBeNull();
+        reduce = false;
+        act(() => update());
+        const clip = host.querySelector("video");
+        expect(clip.src).toBe(
+            image.getAttribute("src").replace(".webp", ".mp4")
+        );
+        expect(clip.muted && clip.loop && clip.playsInline).toBe(true);
+        act(() => {
+            clip.dispatchEvent(new Event("error"));
+        });
+        expect(host.querySelector("video")).toBeNull();
+        expect(host.querySelector(".bird-art img")).toBe(image);
+        expect(toggle().checked).toBe(false);
+    } finally {
+        window.matchMedia = previous;
+    }
+});
+
+test("the limit opens without extra copy and keeps guidance for custom amounts", async () => {
+    panel();
+    const portrait = host.querySelector(".hero img");
+    expect(portrait.getAttribute("src")).toBe(
+        "https://birdsspaces.nyc3.cdn.digitaloceanspaces.com/sanctuaries/2/birds/3/idle-01.webp"
+    );
+    expect(portrait.getAttribute("alt")).toBe("Robin · Park");
+    expect(host.textContent).not.toContain("If you need ETH");
+    expect(host.textContent).not.toContain("Tempo + Ethereum");
+    expect(toggle().hasAttribute("aria-describedby")).toBe(false);
+    await click(toggle());
+    const slider = host.querySelector('input[type="range"]');
+    expect(host.querySelector(".bird-limit").textContent).not.toMatch(
+        /Tempo|Ethereum/
+    );
+    expect(host.querySelector(".hero img")).toBe(portrait);
+    expect(slider.getAttribute("aria-label")).toBe("Spending limit");
+    expect(slider.hasAttribute("aria-describedby")).toBe(false);
+    expect(host.querySelector("#limit-terms")).toBeNull();
+    await click(host.querySelector('[aria-label="Edit $3 limit"]'));
+    const entry = host.querySelector('input[inputmode="decimal"]');
+    expect(entry.getAttribute("aria-describedby")).toBe("limit-terms");
+    expect(host.querySelector("#limit-terms").textContent).toContain(
+        "$0.05 to $15"
+    );
+});
+
+test("the slider opts into a visit limit and gets an all-in quote without signing", async () => {
+    const { session, access } = panel();
+    session.review.mockResolvedValue(quote(true, 5_000_000n));
+    expect(toggle().checked).toBe(false);
+    expect(access.connect).not.toHaveBeenCalled();
+    await click(toggle());
+    const five = Array.from(host.querySelectorAll("button")).find(
+        (el) => el.textContent === "$5"
+    );
+    await click(five);
+    expect(session.review).not.toHaveBeenCalled();
+    expect(button().disabled).toBe(true);
+    await price();
+    expect(session.review).toHaveBeenCalledTimes(1);
+    expect(session.review).toHaveBeenCalledWith(
+        sighting,
+        5_000_000n,
+        expect.any(AbortSignal)
+    );
+    expect(host.textContent).toContain("15 min");
+    expect(consent()).toBeNull();
+    expect(button().textContent).toBe("Pay & observe · $2.31");
+    expect(button().disabled).toBe(false);
+    expect(host.textContent).not.toContain("Tempo balance");
+    expect(host.textContent).not.toContain("Fund Ethereum");
+    const details = host.querySelector("details");
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain(owner);
+    expect(details.textContent).toContain("2.125 OUSD");
+    expect(details.textContent).toContain("Privy swap");
+    await click(toggle());
+    expect(host.textContent).not.toContain(owner);
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("one click approves the exact swap and sighting and never a second swap", async () => {
+    const { session, finish } = panel();
+    const first = quote(true);
+    session.review.mockResolvedValue(first);
+    session.sign.mockResolvedValue(topUpReceipt);
+    session.finishPurchase.mockResolvedValue(observationReceipt);
+    session.check
+        .mockResolvedValueOnce({
+            step: "funding",
+            record: { ...topUpReceipt.record, status: "delivered" },
+        })
+        .mockResolvedValueOnce({
+            step: "observation",
+            record: { ...observationReceipt.record, status: "confirmed" },
+        });
+    await click(toggle());
+    await price();
+    expect(host.textContent).toContain("you keep the ETH");
+    expect(session.sign).not.toHaveBeenCalled();
+    await click(button());
+    expect(session.sign).toHaveBeenCalledTimes(1);
+    expect(session.finishPurchase).toHaveBeenCalledTimes(1);
+    expect(session.finishPurchase).toHaveBeenCalledWith(
+        first,
+        session.sign.mock.calls[0][1]
+    );
+    expect(session.review).toHaveBeenCalledTimes(1);
+    expect(session.check).toHaveBeenCalledTimes(2);
+    expect(balanceChanged).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("Collected");
+    expect(host.querySelector("a").href).toBe(
+        "https://etherscan.io/tx/" + hash("dd")
+    );
+    await click(button());
+    expect(finish).toHaveBeenCalledWith(true);
+});
+
+test("if the swap settles outside approval, show the ETH without resubmission", async () => {
+    const { session } = panel();
+    session.review.mockResolvedValue(quote(true));
+    session.sign.mockResolvedValue(topUpReceipt);
+    session.check.mockResolvedValue({
+        step: "funding",
+        record: { ...topUpReceipt.record, status: "delivered" },
+    });
+    await click(toggle());
+    await price();
+    await click(button());
+    expect(host.textContent).toContain("Observation paused");
+    expect(button().textContent).toBe("Review again");
+    expect(session.sign).toHaveBeenCalledTimes(1);
+    expect(session.review).toHaveBeenCalledTimes(1);
+});
+
+test("an active limit prices existing ETH even when its budget impact is zero", async () => {
+    const { session } = panel();
+    session.limit.mockReturnValue({
+        cap,
+        remaining: 900000n,
+        expires: start + 360,
+    });
+    session.review.mockResolvedValue({ ...quote(false), debit: 0n, total: 0n });
+    advance(1000);
+    await price();
+    expect(button().textContent).toBe("Pay & observe · $2.20");
+    expect(toggle()).toBeNull();
+    expect(host.querySelector("details").textContent).toContain("Remove limit");
+    expect(host.textContent).not.toContain("I checked");
+    expect(host.textContent).toContain("From wallet ETH");
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("a quote arriving after the limit changed cannot be used", async () => {
+    const { session } = panel();
+    let done: (q: Review) => void;
+    session.review.mockReturnValueOnce(new Promise((r) => (done = r)));
+    await click(toggle());
+    await price();
+    await click(toggle());
+    await act(async () => done(quote(true)));
+    expect(button().textContent).toBe("Set spending limit");
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("expired prices can only be refreshed, never paid", async () => {
+    const { session } = panel();
+    session.review.mockImplementation(async () => quote(true));
+    await click(toggle());
+    await price();
+    advance(45_000);
+    expect(button().textContent).toBe("Refresh total");
+    await click(button());
+    expect(session.review).toHaveBeenCalledTimes(2);
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("a recovered observation shows its own portrait and name", async () => {
+    const { session } = panel();
+    session.unresolved.mockReturnValue({
+        step: "observation",
+        record: {
+            ...observationReceipt.record,
+            sighting: { ...sighting, bird: 44, name: "Ziggy" },
+        },
+    });
+    await click(toggle());
+    await price();
+    const portrait = host.querySelector(".bird-art img");
+    expect(portrait.getAttribute("src")).toMatch(
+        /\/sanctuaries\/2\/birds\/44\/idle-01\.webp$/
+    );
+    act(() => {
+        portrait.dispatchEvent(new Event("error"));
+    });
+    expect(portrait.getAttribute("src")).toBe("/game-media/birds/44.webp");
+    expect(portrait.getAttribute("alt")).toBe("Ziggy · Bird #44");
+    expect(host.querySelector(".hero p").textContent).toBe("Ziggy · Park");
+    expect(session.review).not.toHaveBeenCalled();
+});
+
+test("a saved pending transfer only permits checking its receipt", async () => {
+    const { session, finish } = panel();
+    session.unresolved.mockReturnValue(topUpReceipt);
+    session.check.mockResolvedValue(topUpReceipt);
+    await click(toggle());
+    await price();
+    expect(button().textContent).toBe("Check receipt");
+    await click(button());
+    expect(session.check).toHaveBeenCalledTimes(1);
+    expect(session.review).not.toHaveBeenCalled();
+    expect(session.sign).not.toHaveBeenCalled();
+    await click(host.querySelector('[aria-label="Close"]'));
+    expect(finish).toHaveBeenCalledWith(false);
+});

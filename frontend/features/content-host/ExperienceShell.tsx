@@ -20,6 +20,7 @@ import { goToLobby, goToPreviousExperience } from "@utils/experienceNavigation";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
 import { isTypingTarget } from "@features/games/contract/gameInput";
+import type { WalletActivity } from "@features/games/commerce/mainnet/WalletActivity";
 import {
     aboveDockBottom,
     experienceControl,
@@ -117,6 +118,7 @@ export interface ExperienceShellProps {
     chat?: ExperienceShellChat;
     children?: React.ReactNode;
     showHeader?: boolean;
+    walletActivity?: WalletActivity;
     /**
      * M turns the place's sound off and on (features/sound). A page that
      * takes M through its own key handling (a game) passes false.
@@ -187,6 +189,7 @@ export default function ExperienceShell({
     chat,
     children,
     showHeader = true,
+    walletActivity,
     soundKey,
     connectionState,
     spaceId,
@@ -265,6 +268,7 @@ export default function ExperienceShell({
             data-phone-chat-open={phoneChatOpen || undefined}
             aria-label="Oncyber world controls"
             data-pointer-locked={locked || undefined}
+            data-wallet-activity={!!walletActivity || undefined}
         >
             <ImmersiveViewportStyle />
             {showHeader && !framedWorld && (
@@ -272,6 +276,7 @@ export default function ExperienceShell({
                     menu={null}
                     search={null}
                     immersive
+                    walletActivity={walletActivity}
                     onHome={() => goToLobby(onExit)}
                     onConnected={onConnected}
                 />
@@ -572,10 +577,10 @@ const Shell = styled.div`
     z-index: 10010;
     pointer-events: none;
     color: #e8e9ec;
-    --landing-header-height: 88px;
+    --landing-header-height: ${lobbyTokens.header.experienceHeight}px;
     --accent: #d3ec42;
     > header {
-        margin: 0 24px;
+        margin: 0 ${lobbyTokens.header.experienceGutter}px;
         pointer-events: none;
     }
     /* While looking around, the top bar steps aside until Esc. */
@@ -583,7 +588,9 @@ const Shell = styled.div`
     .experience-place {
         transition: opacity 180ms ease, transform 180ms ease;
     }
-    &[data-pointer-locked] > header,
+    /* A repeat purchase can settle while the game still owns the pointer. */
+    &[data-pointer-locked]:not([data-wallet-activity]) > header,
+    &[data-pointer-locked][data-wallet-activity] > header .brand,
     &[data-pointer-locked] .experience-place {
         opacity: 0;
         transform: translateY(-8px);

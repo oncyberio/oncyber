@@ -26,6 +26,8 @@ import UIInput, { InputProps as UIInputProps } from "@ui/components/Input";
 import { Input } from "@components/forms/Input";
 import { StyledWrapper } from "@ui/components/Input/styles";
 import { baseTokens as base } from "@styles/tokens";
+import { ActionButton } from "@styles/brand";
+import { darkDialogColors } from "@components/Dialogs/styles";
 import LinkedAccountSelector from "../LinkAccount/LinkedAccountSelector";
 import { SITE_DISPLAY_HOST, siteUrl } from "@utils/siteUrl";
 
@@ -68,7 +70,10 @@ const mergeAssetsReq = (
     return req;
 };
 
-export default function Profile() {
+export default function Profile({
+    onDone,
+    guestLabel,
+}: { onDone?: () => void; guestLabel?: string } = {}) {
     const { asPath } = useRouter();
 
     const { t } = useCyberTranslation();
@@ -80,7 +85,8 @@ export default function Profile() {
 
     const [isShowMore, setShowMore] = useState(false);
 
-    const [username, setUsername] = useState(userData?.username || "");
+    const initialName = guestLabel ? "" : userData?.username || "";
+    const [username, setUsername] = useState(initialName);
 
     const [usernameStatus, setUsernameStatus] = useState<any>("copy");
 
@@ -90,7 +96,12 @@ export default function Profile() {
 
     const [currentWalletId, setCurrentWalletId] = useState(defaultWallet);
 
-    const [avatar, setAvatar] = useState({
+    // Uploaded photos use the numeric sentinel 1 in both save paths.
+    const [avatar, setAvatar] = useState<{
+        img: string;
+        contract_address: string;
+        token_id: string | 1;
+    }>({
         img: userData?.avatar,
         contract_address: userData?.avatarContractAddress || "",
         token_id: userData?.avatarTokenId || "",
@@ -111,8 +122,8 @@ export default function Profile() {
     }, []);
 
     useEffect(() => {
-        setUsername(userData?.username || "");
-    }, [userData?.username]);
+        setUsername(initialName);
+    }, [initialName]);
 
     useEffect(() => {
         setDescription(userData?.description || "");
@@ -159,14 +170,21 @@ export default function Profile() {
     ]);
 
     async function handleProfileChange() {
-        if (!username) {
+        const keepGuest = guestLabel && !username;
+        if (!username && !keepGuest) {
             setError(t`USERNAME_CANT_BE_EMPTY`);
             return;
         }
 
+        if (onDone && username && !/^[a-z0-9_-]{1,18}$/.test(username)) {
+            setError(
+                t("Use up to 18 letters, numbers, underscores or hyphens.")
+            );
+            return;
+        }
         const result = validateUsername(username);
 
-        if (result.success === false) {
+        if (!keepGuest && result.success === false) {
             setError(result.error);
 
             return;
@@ -175,9 +193,9 @@ export default function Profile() {
         setError("");
         setLoading(true);
 
-        const usernameChanged = (userData?.username || "").trim() != username;
+        const usernameChanged = !keepGuest && initialName.trim() !== username;
 
-        const avatarChanged = userData.avatar !== avatar.img;
+        const avatarChanged = (userData?.avatar || "") !== (avatar.img || "");
 
         let data;
 
@@ -197,6 +215,22 @@ export default function Profile() {
                 avatarTokenId: avatar.token_id,
             };
 
+            if (onDone) {
+                // Only send the fields the sidebar actually changed.
+                delete payload.socials;
+                if (!avatarChanged) {
+                    delete payload.avatar;
+                    delete payload.avatarContractAddress;
+                    delete payload.avatarTokenId;
+                }
+                if (description === (userData?.description || ""))
+                    delete payload.description;
+                if (!usernameChanged && !Object.keys(payload).length) {
+                    setLoading(false);
+                    onDone();
+                    return;
+                }
+            }
             if (usernameChanged) {
                 payload.username = username.trim();
             }
@@ -235,6 +269,7 @@ export default function Profile() {
         });
 
         setLoading(false);
+        onDone?.();
     }
 
     const onSelectAvatar = useEventCallback((index) => {
@@ -284,7 +319,7 @@ export default function Profile() {
     const avatarId = `${avatar?.contract_address}/${avatar?.token_id}`;
 
     return (
-        <Container isLight={isLight}>
+        <Container isLight={isLight} data-inline={onDone ? true : undefined}>
             {/* <Header>
                 <div>
                     <IconImg
@@ -307,6 +342,14 @@ export default function Profile() {
             <UploaderAvatar
                 currentAvatar={avatar.img}
                 onImageReady={async (url) => {
+                    if (onDone) {
+                        setAvatar({
+                            img: url,
+                            contract_address: "0xnotanaddress",
+                            token_id: 1,
+                        });
+                        return;
+                    }
                     const resp = await updateProfile({
                         avatar: url,
                         avatarContractAddress: "0xnotanaddress",
@@ -428,77 +471,128 @@ export default function Profile() {
                     </AvatarWrapper>
                 )}
 
-                <div>
-                    {error ? (
-                        <p style={{ color: "var(--danger-color)" }}>{error}</p>
-                    ) : null}
-
-                    <p>{t`USERNAME`}</p>
-                    <Input
-                        hasError={!!usernameError}
-                        placeholder={user?.id?.slice?.(0, 12) + "..."}
-                        staticText={`${SITE_DISPLAY_HOST}/@`}
-                        value={username || ""}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                            const value = e.target.value
-                                .toLowerCase()
-                                .replace(PROFILE_LINK_PREFIX, "")
-                                .replace(/[^a-zA-Z0-9-_]+/, "");
-
-                            // Disallow invalid URI characters (only A-Z a-z 0-9 - _ . ! ~ * ' ( ) are accepted)
-                            // cf https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/encodeURIComponent#description
-                            if (encodeURIComponent(value) !== value) return;
-
-                            handleUsernameChange(value);
-                        }}
-                        overrideTheme="dark"
-                        borderColor={
-                            usernameError
-                                ? "var(--danger-color)"
-                                : "var(--field-border-color)"
-                        }
-                        borderRadius="11px"
-                        color="var(--title-color)"
-                        background="var(--field-bg-color)"
-                        staticTextStyle={{
-                            background: "transparent",
-                            color: "var(--content-color)",
+                {onDone ? (
+                    <form
+                        id="account-inline-profile"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            if (!loading) void handleProfileChange();
                         }}
                     >
-                        <LinkStatus
-                            status={usernameStatus}
-                            link={
-                                siteUrl("/@") +
-                                (username || user?.id?.toLowerCase?.())
-                            }
-                            onCopy={() => {
-                                setUsernameStatus("success");
-                                setTimeout(() => {
-                                    setUsernameStatus("copy");
-                                }, 2000);
-                            }}
-                        />
-                    </Input>
-                </div>
+                        <label>
+                            {t`USERNAME`}
+                            <input
+                                autoFocus
+                                value={username}
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                autoComplete="off"
+                                disabled={loading}
+                                maxLength={18}
+                                placeholder={guestLabel ?? t("Username")}
+                                onChange={(event) => {
+                                    setError("");
+                                    setUsername(
+                                        event.target.value
+                                            .replace(/^@/, "")
+                                            .toLowerCase()
+                                    );
+                                }}
+                            />
+                        </label>
+                        <label>
+                            {t`SHORT_DESCRIPTION`}
+                            <input
+                                value={description}
+                                maxLength={49}
+                                disabled={loading}
+                                onChange={(event) =>
+                                    setDescription(event.target.value)
+                                }
+                            />
+                        </label>
+                        {error && <p role="alert">{error}</p>}
+                    </form>
+                ) : (
+                    <>
+                        <div>
+                            {error ? (
+                                <p style={{ color: "var(--danger-color)" }}>
+                                    {error}
+                                </p>
+                            ) : null}
 
-                <div>
-                    <p>{t`SHORT_DESCRIPTION`}</p>
-                    <UIInput
-                        overrideTheme="dark"
-                        borderColor="var(--field-border-color)"
-                        borderRadius="11px"
-                        color="var(--title-color)"
-                        background="var(--field-bg-color)"
-                        value={description}
-                        onChange={(e) =>
-                            e.target.value.length < 50 &&
-                            setDescription(e.target.value)
-                        }
-                        type="text"
-                        placeholder={t`SHORT_DESCRIPTION`}
-                        data-cy="edit-profile-description"
-                    />
-                </div>
+                            <p>{t`USERNAME`}</p>
+                            <Input
+                                hasError={!!usernameError}
+                                placeholder={user?.id?.slice?.(0, 12) + "..."}
+                                staticText={`${SITE_DISPLAY_HOST}/@`}
+                                value={username || ""}
+                                onChange={(
+                                    e: ChangeEvent<HTMLInputElement>
+                                ) => {
+                                    const value = e.target.value
+                                        .toLowerCase()
+                                        .replace(PROFILE_LINK_PREFIX, "")
+                                        .replace(/[^a-zA-Z0-9-_]+/, "");
+
+                                    // Disallow invalid URI characters (only A-Z a-z 0-9 - _ . ! ~ * ' ( ) are accepted)
+                                    // cf https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/encodeURIComponent#description
+                                    if (encodeURIComponent(value) !== value)
+                                        return;
+
+                                    handleUsernameChange(value);
+                                }}
+                                overrideTheme="dark"
+                                borderColor={
+                                    usernameError
+                                        ? "var(--danger-color)"
+                                        : "var(--field-border-color)"
+                                }
+                                borderRadius="11px"
+                                color="var(--title-color)"
+                                background="var(--field-bg-color)"
+                                staticTextStyle={{
+                                    background: "transparent",
+                                    color: "var(--content-color)",
+                                }}
+                            >
+                                <LinkStatus
+                                    status={usernameStatus}
+                                    link={
+                                        siteUrl("/@") +
+                                        (username || user?.id?.toLowerCase?.())
+                                    }
+                                    onCopy={() => {
+                                        setUsernameStatus("success");
+                                        setTimeout(() => {
+                                            setUsernameStatus("copy");
+                                        }, 2000);
+                                    }}
+                                />
+                            </Input>
+                        </div>
+
+                        <div>
+                            <p>{t`SHORT_DESCRIPTION`}</p>
+                            <UIInput
+                                overrideTheme="dark"
+                                borderColor="var(--field-border-color)"
+                                borderRadius="11px"
+                                color="var(--title-color)"
+                                background="var(--field-bg-color)"
+                                value={description}
+                                onChange={(e) =>
+                                    e.target.value.length < 50 &&
+                                    setDescription(e.target.value)
+                                }
+                                type="text"
+                                placeholder={t`SHORT_DESCRIPTION`}
+                                data-cy="edit-profile-description"
+                            />
+                        </div>
+                    </>
+                )}
             </Form>
 
             {/* <div className="categories-wrapper" style={{marginBottom: 0}}>
@@ -563,14 +657,30 @@ export default function Profile() {
                     {t`CANCEL`}
                 </NButton> */}
 
-                <NButton
-                    size="small"
-                    overrideTheme="dark"
-                    onClick={(e) => !loading && handleProfileChange()}
-                    data-cy="edit-profile-save"
-                >
-                    {loading ? t`LOADING` + "…" : t`SAVE`}
-                </NButton>
+                {onDone ? (
+                    <>
+                        <ActionButton onClick={onDone} disabled={loading}>
+                            {t("Cancel")}
+                        </ActionButton>
+                        <ActionButton
+                            $variant="white"
+                            type="submit"
+                            form="account-inline-profile"
+                            disabled={loading}
+                        >
+                            {loading ? t("Saving…") : t("Save")}
+                        </ActionButton>
+                    </>
+                ) : (
+                    <NButton
+                        size="small"
+                        overrideTheme="dark"
+                        onClick={(e) => !loading && handleProfileChange()}
+                        data-cy="edit-profile-save"
+                    >
+                        {loading ? t`LOADING` + "…" : t`SAVE`}
+                    </NButton>
+                )}
             </Footer>
         </Container>
     );
@@ -621,6 +731,47 @@ const AvatarWrapper = styled.div`
 const Container = styled.div<{
     isLight: boolean;
 }>`
+    &[data-inline] {
+        ${darkDialogColors}
+        background:transparent;
+        min-width: 0;
+        .scrollbar-hidden {
+            max-height: none;
+            overflow: visible;
+        }
+        form {
+            display: grid;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        label {
+            display: grid;
+            gap: 6px;
+            color: var(--oc-secondary);
+            font-size: 13px;
+        }
+        input {
+            box-sizing: border-box;
+            min-width: 0;
+            width: 100%;
+            border: 1px solid var(--oc-line-strong);
+            border-radius: var(--oc-radius-control);
+            background: var(--oc-surface);
+            color: var(--oc-ink);
+            font: inherit;
+            font-size: 16px;
+            padding: 10px 12px;
+        }
+        input:focus-visible {
+            outline: 2px solid var(--oc-accent);
+        }
+        [role="alert"] {
+            color: var(--danger-color);
+        }
+        > div:last-child {
+            gap: 8px;
+        }
+    }
     background: ${({ isLight }) => (isLight ? "#fff" : "transparent")};
     color: ${({ isLight }) => (isLight ? "#000" : "var(--title-color)")};
     display: flex;

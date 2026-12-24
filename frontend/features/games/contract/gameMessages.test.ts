@@ -14,11 +14,13 @@ const here = join(__dirname, "..");
 // The page's files: this feature's folders, and the frame helpers it shares
 // with worlds (features/frame).
 const pageFiles = (dir: string, prefix = ""): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-        entry.isDirectory()
-            ? pageFiles(join(dir, entry.name), `${prefix}${entry.name}/`)
-            : [`${prefix}${entry.name}`]
-    );
+    readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.name !== "node_modules")
+        .flatMap((entry) =>
+            entry.isDirectory()
+                ? pageFiles(join(dir, entry.name), `${prefix}${entry.name}/`)
+                : [`${prefix}${entry.name}`]
+        );
 const kinds = Object.entries(
     list.kinds as Record<
         string,
@@ -44,7 +46,39 @@ test("every listed kind is handled by the page file the list names", () => {
     }
 });
 
-test("the page sends and hears no kind the list leaves out", () => {
+// Exempt only the comparison inside each known account declaration.
+// If its context changes or occurs twice, require review instead of guessing.
+const identity = "commerce/moments/sepolia/identity.ts";
+const tempo = "commerce/tempo.ts";
+const accountChecks = new Map([
+    [
+        identity,
+        `
+    const wallets = verified.filter(
+        (l) => l.type === "wallet" && l.chain_type === "ethereum"
+    );`,
+    ],
+    [
+        tempo,
+        `
+    const connected =
+        login?.type === "ethereum" &&
+        expected &&
+        login.walletId?.toLowerCase() === expected.toLowerCase()
+            ? login.eth
+            : null;`,
+    ],
+]);
+
+function pageKinds(file: string, source: string) {
+    const text = storedRows(file, source.replace(/\r\n/g, "\n"));
+    const account = accountChecks.get(file);
+    const start = account ? text.indexOf(account) : -1;
+    const exempt =
+        start >= 0 && start === text.lastIndexOf(account)
+            ? start + account.indexOf("type ===")
+            : -1;
+
     // How the page's files spell a kind where one is sent or matched.
     const spellings = [
         /\bpost(?:Game\.current)?\("([a-z][a-z-]*)"/g,
@@ -66,6 +100,12 @@ test("the page sends and hears no kind the list leaves out", () => {
         "stage",
         "stage-failed",
         "load-failed",
+        // Ledger inventory classes and authenticated private room proofs.
+        // None of these are game-frame messages.
+        "consumable",
+        "collectible",
+        "pair",
+        "reward",
         // Who a result's player is.
         "cpu",
         // What a game's setting is (gameSettings.ts).
@@ -73,6 +113,59 @@ test("the page sends and hears no kind the list leaves out", () => {
         "choice",
         "range",
     ]);
+    const found: string[] = [];
+    for (const spelling of spellings)
+        for (const match of text.matchAll(spelling)) {
+            const kind = match[1];
+            if (!notMessages.has(kind) && match.index !== exempt)
+                found.push(kind);
+        }
+    return found;
+}
+
+test.each([
+    ["health/gameHealthSummary.ts", "multiplayer", 'post("multiplayer")'],
+    ["health/gameHealthSummary.ts", "multiplayer", 'message.kind === "multiplayer"'],
+    [identity, "wallet", 'messages.some((l) => l.type === "wallet")'],
+    [identity, "wallet", 'verified.filter((l) => l.type === "wallet")'],
+    [identity, "wallet", 'message.type === "wallet"'],
+    [identity, "wallet", 'post("wallet")'],
+    [tempo, "ethereum", 'incoming.relogin?.type === "ethereum"'],
+    [tempo, "ethereum", 'message.login?.type === "ethereum"'],
+    [tempo, "ethereum", 'login?.type === "ethereum"'],
+    [tempo, "ethereum", 'message.type === "ethereum"'],
+    [tempo, "ethereum", 'postGame.current("ethereum")'],
+])("%s detects %s in %s", (file, kind, probe) => {
+    const source = readFileSync(join(here, file), "utf8");
+    expect(pageKinds(file, source)).not.toContain(kind);
+    expect(pageKinds(file, source + "\n" + probe)).toContain(kind);
+});
+
+// Stored field-health rows are not frame messages. Exempt only the
+// two complete guards in the reader, once each, never the kind globally.
+function storedRows(file: string, text: string) {
+    if (file !== "health/gameHealthSummary.ts") return text;
+    for (const line of [
+        '    if (value.kind === "multiplayer") {',
+        '            } else if (event.kind === "multiplayer") {',
+    ]) {
+        const guard = "\n" + line + "\n";
+        if (text.indexOf(guard) === text.lastIndexOf(guard))
+            text = text.replace(guard, "\n");
+    }
+    return text;
+}
+
+test("stored multiplayer rows leave message checks intact", () => {
+    const file = "health/gameHealthSummary.ts";
+    const text = readFileSync(join(here, file), "utf8").replace(/\r\n/g, "\n");
+    const handler = 'if (message.kind === "multiplayer") post("multiplayer");';
+    expect(storedRows(file, text + handler)).toContain(handler);
+    expect(storedRows(file, text + text)).toBe(text + text);
+    expect(storedRows("other.ts", text)).toBe(text);
+});
+
+test("the page sends and hears no kind the list leaves out", () => {
     const used = new Map<string, string>();
     for (const file of [
         ...pageFiles(here),
@@ -80,17 +173,7 @@ test("the page sends and hears no kind the list leaves out", () => {
     ]) {
         if (!/\.tsx?$/.test(file) || /\.(test|jest)\./.test(file)) continue;
         const text = readFileSync(join(here, file), "utf8");
-        for (const spelling of spellings)
-            for (const [match, kind] of text.matchAll(spelling)) {
-                // This server-side comparison reads a stored analytics row.
-                // Keep checking every post and every frame message handler.
-                if (
-                    file === "health/gameHealthSummary.ts" &&
-                    match === 'kind === "multiplayer"'
-                )
-                    continue;
-                if (!notMessages.has(kind)) used.set(kind, file);
-            }
+        for (const kind of pageKinds(file, text)) used.set(kind, file);
     }
     expect(used.size).toBeGreaterThan(25);
     const unlisted = [...used]

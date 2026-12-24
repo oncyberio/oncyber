@@ -7,8 +7,12 @@ import {
     useState,
 } from "react";
 import Link from "@components/InAppLink";
+import { nodeEnv } from "@env";
+import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
+import { commerceTokens } from "@styles/tokens/commerce";
+import type { WalletActivity } from "@features/games/commerce/mainnet/WalletActivity";
 import dynamic from "next/dynamic";
-import styled from "styled-components";
+import styled, { keyframes } from "styled-components";
 import {
     nativePhoneControlsQuery,
     phoneHeaderLeft,
@@ -17,6 +21,10 @@ import {
 import { UserContext } from "@components/context/UserContext";
 import CyberloopMark from "./CyberloopMark";
 import AccountSidebar from "./AccountSidebar";
+import {
+    manageAtCounter,
+    useAccountWallet,
+} from "@features/games/commerce/accountWallet";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
 import { blueAction, compactActionSizing } from "@styles/brand";
 import { showError, showModal } from "@components/Dialogs";
@@ -27,6 +35,11 @@ const ConnectModal = dynamic(() => import("@ui/components/ConnectWallet"), {
     ssr: false,
 });
 
+const WalletSettings = dynamic(
+    () => import("@features/games/commerce/WalletSettings"),
+    { ssr: false }
+);
+
 const FriendsPanel = dynamic(() => import("@features/social/FriendsPanel"), {
     ssr: false,
 });
@@ -36,10 +49,21 @@ const AccountDashboard = dynamic(
     { ssr: false }
 );
 
+// A repeatable ticket number for display only. It grants no access, can
+// collide, and never goes into the profile, a payment or a room identifier.
+function unnamedTicket(account: string) {
+    const seed = "oncyber-display/" + account.toLowerCase();
+    let hash = 2166136261;
+    for (let i = 0; i < seed.length; i++)
+        hash = Math.imul(hash ^ seed.charCodeAt(i), 16777619);
+    return "NoName #" + String((hash >>> 0) % 10000).padStart(4, "0");
+}
+
 export default function Header({
     menu,
     search,
     immersive = false,
+    walletActivity,
     onHome,
     onConnected,
     authRequest = 0,
@@ -47,6 +71,7 @@ export default function Header({
     menu: ReactNode;
     search: ReactNode;
     immersive?: boolean;
+    walletActivity?: WalletActivity;
     onHome?: () => void;
     onConnected?: (
         userData: any,
@@ -56,11 +81,18 @@ export default function Header({
     /** Bump to open the sign-in modal from elsewhere (the / command menu). */
     authRequest?: number;
 }) {
-    const { user, userData, authenticated, isAnonymous, logout } =
-        useContext(UserContext);
+    const {
+        user,
+        userData,
+        authenticated,
+        isAnonymous,
+        logout,
+        walletConnection,
+        isSignedIn,
+    } = useContext(UserContext);
     const { t } = useCyberTranslation();
     const username = userData?.username?.replace(/^@/, "");
-    const accountName = username ? `@${username}` : t("My account");
+
     const wallet = userData?.walletId || user?.id || "";
     const accountDetail =
         userData?.walletCustomName ||
@@ -70,7 +102,11 @@ export default function Header({
             ? `${wallet.slice(0, 6)}…${wallet.slice(-4)}`
             : wallet);
     const [authOpen, setAuthOpen] = useState(false);
-    const [accountOpen, setAccountOpen] = useState(false);
+    const [openFor, setOpenFor] = useState<string>();
+    const accountOpen = !!openFor && openFor === user?.id;
+    function setAccountOpen(open: boolean) {
+        setOpenFor(open ? user?.id : undefined);
+    }
     const [friendsOpen, setFriendsOpen] = useState(false);
     const accountButton = useRef<HTMLButtonElement>(null);
     const openingFocus = useRef<"first" | "last">("first");
@@ -78,6 +114,29 @@ export default function Header({
     const accountButtonId = `${accountMenuId}-trigger`;
     const signedIn = !!(user?.id && authenticated && !isAnonymous);
 
+    const [managing, setManaging] = useState<string>();
+    const preview = useAccountWallet(
+        signedIn && isSignedIn ? String(user.id) : undefined,
+        accountOpen
+    );
+    // This reported placeholder is presentation only. Do not hide other
+    // underscored names or write a replacement to the profile.
+    const guestLabel =
+        nodeEnv.GAME_COMMERCE &&
+        signedIn &&
+        (!username || username.toLowerCase() === "regulatory_tomato");
+    const accountName = guestLabel
+        ? unnamedTicket(String(user.id))
+        : username
+        ? `@${username}`
+        : t("My account");
+    const summary = preview?.mainnet
+        ? preview.amount ??
+          (preview.spendable ? `${preview.spendable} ${t("available")}` : "")
+        : preview?.amount
+        ? `${t("Test")} ${preview.amount}`
+        : "";
+    const detail = preview?.address ?? accountDetail;
     function closeAccountMenu() {
         setAccountOpen(false);
         accountButton.current?.focus();
@@ -86,6 +145,7 @@ export default function Header({
     useEffect(() => {
         setAccountOpen(false);
         setFriendsOpen(false);
+        setManaging(undefined);
     }, [user?.id, signedIn]);
 
     useEffect(() => {
@@ -135,7 +195,11 @@ export default function Header({
                         alt="Oncyber"
                     />
                 </Link>
-                <div className="account-actions">
+                <div
+                    className="account-actions"
+                    data-paid={walletActivity?.paid || undefined}
+                    data-automatic={walletActivity?.automatic || undefined}
+                >
                     {!immersive && search}
                     {signedIn ? (
                         <div className="account-menu">
@@ -144,9 +208,14 @@ export default function Header({
                                 ref={accountButton}
                                 id={accountButtonId}
                                 className="account-profile"
+                                data-wallet={!!preview || undefined}
                                 aria-label={`${accountName} — ${t(
                                     "Account menu"
-                                )}`}
+                                )}${
+                                    summary
+                                        ? ", " + summary + ", " + detail
+                                        : ""
+                                }`}
                                 aria-haspopup="dialog"
                                 aria-expanded={accountOpen}
                                 aria-controls={accountMenuId}
@@ -168,12 +237,51 @@ export default function Header({
                                     }
                                 }}
                             >
-                                <span className="account-copy">
+                                <span
+                                    className="account-copy"
+                                    data-balance={!!summary || undefined}
+                                    data-mainnet={
+                                        (!!summary && preview?.mainnet) ||
+                                        undefined
+                                    }
+                                >
                                     <span className="account-name">
                                         {accountName}
                                     </span>
                                     <span className="account-detail">
-                                        {accountDetail}
+                                        {preview?.amount &&
+                                            walletActivity?.fee && (
+                                                <span
+                                                    className="payment-fee"
+                                                    aria-hidden="true"
+                                                >
+                                                    {walletActivity.fee} fee
+                                                </span>
+                                            )}
+                                        {summary && (
+                                            <span
+                                                key={summary}
+                                                className="balance-amount"
+                                            >
+                                                {preview?.spendable ? (
+                                                    <>
+                                                        {preview.spendable}
+                                                        <span className="wallet-availability">
+                                                            {" "}
+                                                            {t("available")}
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    summary
+                                                )}
+                                            </span>
+                                        )}
+                                        {(!summary || !preview?.mainnet) && (
+                                            <bdi>
+                                                {summary && " · "}
+                                                {detail}
+                                            </bdi>
+                                        )}
                                     </span>
                                 </span>
                                 <ProfilePortrait
@@ -192,13 +300,27 @@ export default function Header({
                             </span>
                         </button>
                     )}
+                    {walletActivity?.row}
                 </div>
             </Container>
             {signedIn && accountOpen && (
                 <AccountSidebar
                     id={accountMenuId}
                     name={accountName}
-                    detail={accountDetail}
+                    detail={
+                        preview &&
+                        (userData?.type === "web2" ||
+                            accountDetail.toLowerCase() ===
+                                preview.address?.toLowerCase())
+                            ? ""
+                            : accountDetail
+                    }
+                    wallet={preview}
+                    guestLabel={guestLabel ? accountName : undefined}
+                    onWallet={() => {
+                        if (!manageAtCounter(String(user.id)))
+                            setManaging(String(user.id));
+                    }}
                     photo={userData?.avatar}
                     initialFocus={openingFocus.current}
                     onClose={() => setAccountOpen(false)}
@@ -206,6 +328,17 @@ export default function Header({
                     onConnections={() => editProfile("connections")}
                     onFriends={() => setFriendsOpen(true)}
                     onSignOut={signOut}
+                />
+            )}
+            {signedIn && managing === String(user.id) && preview && (
+                <WalletSettings
+                    key={managing}
+                    login={walletConnection}
+                    account={managing}
+                    onClose={() => {
+                        setManaging(undefined);
+                        accountButton.current?.focus();
+                    }}
                 />
             )}
             {signedIn && friendsOpen && (
@@ -233,6 +366,16 @@ export default function Header({
     );
 }
 
+const fadeFee = keyframes`
+    to { opacity: 0; transform: translateY(-40%); }
+`;
+const settle = keyframes`
+    from { opacity: 0; transform: translateY(-60%); }
+    to { opacity: 1; transform: none; }
+`;
+const lift = keyframes`
+    40% { transform: translateY(-3px) scale(1.06); }
+`;
 const Container = styled.header`
     position: relative;
     z-index: 5;
@@ -267,6 +410,15 @@ const Container = styled.header`
         height: auto;
     }
     .account-actions {
+        --portrait: ${lobby.control.size}px;
+        --profile-gap: 14px;
+        --receipt-time: ${commerceTokens.receiptMs -
+        commerceTokens.paidHold -
+        base.motion.standard}ms;
+        &[data-automatic] {
+            --receipt-time: ${commerceTokens.receiptMs}ms;
+        }
+        position: relative;
         display: flex;
         align-items: center;
         justify-self: end;
@@ -292,7 +444,7 @@ const Container = styled.header`
     .account-profile {
         display: flex;
         align-items: center;
-        gap: 14px;
+        gap: var(--profile-gap);
         padding: 0;
         min-width: 0;
         color: var(--oc-ink);
@@ -300,6 +452,36 @@ const Container = styled.header`
         border: 0;
         border-radius: var(--oc-radius-control);
         cursor: pointer;
+    }
+    @media (min-width: 701px) {
+        &[data-immersive] .account-profile[data-wallet] {
+            position: relative;
+            isolation: isolate;
+            text-shadow: none;
+        }
+        /* Fade the scene from the top edge, like the chat history. The wash
+           sits behind the entire group and never extends its hit area. */
+        &[data-immersive] .account-profile[data-wallet]::before {
+            content: "";
+            position: absolute;
+            inset: -56px -36px -100px -124px;
+            z-index: -1;
+            pointer-events: none;
+            background: radial-gradient(
+                ellipse 90% 91% at 77% 11%,
+                ${lobby.glass.tint} 36%,
+                ${lobby.glass.profileWash} 54%,
+                ${lobby.glass.profileFade} 79%,
+                transparent 100%
+            );
+            -webkit-mask-image: ${lobby.chat.scrimMask};
+            mask-image: ${lobby.chat.scrimMask};
+            -webkit-mask-size: 140% 100%;
+            mask-size: 140% 100%;
+        }
+        &[data-immersive] .account-profile[data-wallet] .account-detail {
+            color: ${lobby.color.controlInk};
+        }
     }
     .account-profile:focus-visible {
         outline: 2px solid var(--accent);
@@ -312,6 +494,39 @@ const Container = styled.header`
         text-align: right;
         min-width: 0;
         max-width: min(14vw, 180px);
+    }
+    .account-copy[data-balance] {
+        max-width: min(25vw, 222px);
+    }
+    .balance-amount {
+        font-variant-numeric: tabular-nums;
+    }
+    [data-paid] .account-detail {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: ${base.radius.inset}px;
+        overflow: visible;
+    }
+    .payment-fee {
+        color: ${base.color.selectionEnd};
+        font-size: ${base.font.size.xs}px;
+        text-shadow: ${lobby.header.textShadow};
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        [data-paid] .balance-amount {
+            animation: ${settle} calc(2 * var(--oc-standard)) var(--oc-ease)
+                both;
+        }
+        .payment-fee {
+            animation: ${settle} var(--oc-enter) var(--oc-ease) var(--oc-fast)
+                    both,
+                ${fadeFee} var(--oc-standard) var(--oc-ease)
+                    calc(var(--receipt-time) - var(--oc-standard)) forwards;
+        }
+        [data-paid] .account-avatar {
+            animation: ${lift} calc(2 * var(--oc-standard)) var(--oc-ease);
+        }
     }
     .account-name,
     .account-detail {
@@ -329,8 +544,8 @@ const Container = styled.header`
     }
     .account-avatar {
         display: block;
-        width: 40px;
-        height: 40px;
+        width: var(--portrait);
+        height: var(--portrait);
         flex-shrink: 0;
         border-radius: 50%;
     }
@@ -357,18 +572,38 @@ const Container = styled.header`
             height: 44px;
         }
         .account-actions {
+            --portrait: 34px;
+            --profile-gap: ${base.radius.inset}px;
             gap: 16px;
         }
         .account-copy {
             display: none;
         }
-        .account-avatar {
-            width: 34px;
-            height: 34px;
+        .account-copy[data-mainnet] {
+            display: flex;
+            max-width: min(31vw, 142px);
+        }
+        .account-copy[data-mainnet] .account-name {
+            display: none;
+        }
+        &[data-immersive] .account-copy[data-mainnet] .account-detail {
+            color: ${lobby.color.controlInk};
+            text-shadow: ${lobby.header.textShadow};
+        }
+        [data-paid] .account-copy[data-mainnet] .account-detail {
+            flex-direction: column-reverse;
+            align-items: flex-end;
+            gap: 0;
         }
         .account-actions > button,
         .account-actions > a {
             font-size: 12px;
+        }
+    }
+    @media (max-width: 420px) {
+        .wallet-availability {
+            display: block;
+            font-size: 10px;
         }
     }
     /* Over the lobby or a space on a phone: slim gutters, so the row

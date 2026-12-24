@@ -222,8 +222,96 @@ finding `STAGE_SOCIAL`.
 
 ## Talking with a character
 
-A page with a registered cast can offer a private conversation. The current
-cast belongs to Luna Luna 1987. Unregistered games keep their usual controls.
+### Give a character a voice
+
+Declare your cast once in `game.json`. For example, a harbour game can give
+Marin two lines for visitors who play without model access.
+
+```json
+{
+    "npcs": [
+        {
+            "id": "marin",
+            "name": "Marin",
+            "role": "Boatwright",
+            "avatar": "tide",
+            "personality": "A patient boatwright who explains things with sailing stories.",
+            "knowledge": "Ferries leave from the east pier. Ring the brass bell to call one.",
+            "voice": true,
+            "lines": [
+                "Looking for the ferry? Follow the blue rope to the east pier.",
+                "Give the brass bell a ring. The ferryman will hear it."
+            ]
+        }
+    ]
+}
+```
+
+```js
+import { npc } from "@oncyber/game-runtime/townsfolk";
+
+const talk = npc({ id: "marin" }, { range: 3 });
+
+// Pass the visible head position in viewport fractions from the top left.
+// Your game supplies distance in world units, facing and line of sight.
+function updateGuide(visible, distance, facing, x, y) {
+    if (visible) talk.update({ distance, facing, x, y });
+    else talk.leave();
+    // Drive your own actor with talk.phase and talk.gesture on each new talk.beat.
+}
+
+function onTalkPressed() {
+    talk.open();
+}
+
+function onSceneExit() {
+    talk.dispose();
+}
+```
+
+Call `updateGuide` every frame and bind `onTalkPressed` to the game's talk
+action (T on desktop). The host supplies a clickable conversation target.
+Your game draws the character. When drawing a name tag yourself, pass
+`inWorldTag: true`, `talkWidth` and `pixelsPerMetre` to `update`, and hide the
+tag while `talk.bubbleVisible`. The default range is three game units.
+
+You can also pass the full definition to `npc`. With several characters,
+use one `npcs(manifest.npcs)` connection. Update it once per frame with an
+array of visible candidates, each with `id`, `distance`, `facing`, `x` and
+`y`. Animate just the character named by `talk.focused`. The nearest
+character the visitor faces gets focus. Ties favour the current one.
+
+-   Use up to eight characters and 6,000 compact JSON characters total.
+    Each needs a unique `id` (1–24 lowercase letters, digits or hyphens,
+    starting with a letter), `name` (32 characters), `personality` (320)
+    and `knowledge` (1,000). Keep fields plain text without markup or links.
+-   Optional fields include `role` (60), `lines` (up to five, 180 each),
+    `voice` (defaults to false) and `avatar` (same format as an id).
+    The page can use regular portraits such as `tide`, `summer` and `lemon`.
+    Custom keys get a default portrait. All fields are public. Never put
+    secrets or personal data in a character card.
+-   A visitor chooses a private recipient. Global messages stay global.
+    A signed-in visitor's submitted turn can use the host's text model
+    with up to ten recent turns for that character. The host rechecks the
+    active cast and uses the same daily per-account budget across games.
+    A guest, an exhausted budget or a service failure uses the character's
+    lines, falling back to the first sentence of `knowledge`.
+-   **Speak** appears inside the NPC’s private chat. It requires
+    `voice: true`, browser support, a muted room mic and
+    a visitor action. Recognition can use the browser vendor's servers.
+    Spoken questions can receive a spoken answer when sound is on.
+    Typing stays silent. The game receives acting cues only.
+-   Run `oncyber check` to validate the declaration. The host uses the
+    current published cast, including after a rollback. Refresh after
+    changing a cast. A standalone tab, dev
+    launcher or private revision preview cannot call the hosted NPC service
+    through this helper. Test with a guest and a signed-in visitor on the
+    published game. Check that leaving range cancels replies and that
+    turning away never sends a private message to the room.
+
+### Existing Luna Luna attendants
+
+Luna Luna keeps its built-in cast and the lower-level bridge.
 Use `connectTownsfolk({redraw})` from `@oncyber/game-runtime/townsfolk`.
 Call `offer(cast, x, y)` while the worker is in view and in reach, using a
 point above the head in fractions of the viewport from the upper left.

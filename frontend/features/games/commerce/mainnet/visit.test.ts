@@ -1,0 +1,1575 @@
+/** @jest-environment node */
+import { mainnetVisit, type State } from "./visit";
+import type { EmbeddedTempo } from "./embedded";
+import * as consent from "./consent";
+import {
+    CAP,
+    MAX_CAP,
+    MIN_CAP,
+    CAP_STEP,
+    CHAIN,
+    PRICE,
+    OUSD,
+    RECIPIENT,
+    LIFETIME,
+    MAX_DRINK_FEE,
+    type Grant,
+    type TempoProvider,
+    exactGrant,
+    matchesPayment,
+} from "./terms";
+
+const owner = "0x" + "12".repeat(20);
+const transaction = "0x" + "34".repeat(32);
+const payment = { address: owner, transaction };
+const activation = { isActive: true };
+const stalled = () => new Promise<never>(() => {});
+const flush = async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+};
+const clock = () => Math.floor(Date.now() / 1000);
+const next = () => jest.advanceTimersByTime(6000);
+const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+const priorCrypto = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+let dispose: () => void;
+beforeEach(() => {
+    jest.useFakeTimers();
+    activation.isActive = true;
+    Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: { userActivation: activation },
+    });
+    Object.defineProperty(globalThis, "crypto", {
+        configurable: true,
+        value: require("node:crypto").webcrypto,
+    });
+});
+afterEach(() => {
+    dispose?.();
+    jest.useRealTimers();
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else Reflect.deleteProperty(globalThis, "navigator");
+    if (priorCrypto) Object.defineProperty(globalThis, "crypto", priorCrypto);
+    else Reflect.deleteProperty(globalThis, "crypto");
+});
+
+function checkout(options: Parameters<typeof mainnetVisit>[3] = {}) {
+    let state: State = { open: false };
+    const api = {
+        once: jest.fn(async () => payment),
+        spend: jest.fn(async () => payment),
+        balance: jest.fn(async () => CAP),
+        connect: jest.fn(async () => owner),
+        fund: jest.fn(async () => {}),
+        verify: jest.fn(
+            async (..._args: Parameters<TempoProvider["verify"]>) => true
+        ),
+        authorize: jest.fn(
+            async (): Promise<Grant> => ({
+                address: owner,
+                expires: clock() + LIFETIME,
+                remaining: CAP,
+            })
+        ),
+        remaining: jest.fn(async () => CAP - PRICE - BigInt(400)),
+        revoke: jest.fn(async () => {}),
+        forget: jest.fn(),
+    };
+    const load = jest.fn(async () => api),
+        active = jest.fn(() => true);
+    const visit = mainnetVisit(
+        load,
+        active,
+        (s) => {
+            state = s;
+        },
+        options
+    );
+    dispose = visit.dispose;
+    let id = 0;
+    function ask(product = "lemonade") {
+        const finish = jest.fn();
+        visit.suggest({
+            request: String(++id),
+            product,
+            action: "buy",
+            finish,
+        });
+        return finish;
+    }
+    return { api, ask, active, visit, load, view: () => state };
+}
+
+test("only a foreground lemonade order loads Tempo, then waits for host confirmation", async () => {
+    const { ask, api, visit, active, load, view } = checkout();
+    expect(ask("other")).toHaveBeenCalledWith({
+        ok: false,
+        reason: "unavailable",
+    });
+    active.mockReturnValueOnce(false);
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "unavailable" });
+    expect(load).not.toHaveBeenCalled();
+    const finish = ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(api.once).not.toHaveBeenCalled();
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+    const paying = visit.confirm(false);
+    visit.confirm(false);
+    await paying;
+    expect(api.once).toHaveBeenCalledTimes(1);
+    const id = api.once.mock.calls[0] as unknown[];
+    expect(id[0]).toMatch(/^0x[a-f0-9]{64}$/);
+    expect(api.verify).toHaveBeenCalledWith(payment, id[0], expect.anything());
+    expect(finish).toHaveBeenCalledWith({ ok: true });
+    expect(view().purchase).toEqual({ automatic: false });
+    expect(view().notice).toBeUndefined();
+    expect(api.authorize).not.toHaveBeenCalled();
+    expect(api.connect).not.toHaveBeenCalled();
+    next();
+    expect(view().purchase).toBeUndefined();
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(api.once).toHaveBeenCalledTimes(1);
+});
+
+test("a missing receipt blocks a second payment and retries only the read", async () => {
+    const { ask, api, visit, view } = checkout();
+    api.verify.mockResolvedValue(false);
+    const finish = ask();
+    await flush();
+    const paying = visit.confirm(false);
+    await flush();
+    expect(view().checking).toBe(false);
+    expect(view().busy).toBe("Verifying payment…");
+    jest.advanceTimersByTime(2500);
+    await paying;
+    expect(view().checking).toBe(true);
+    expect(finish).not.toHaveBeenCalled();
+    await visit.confirm(false);
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+    next();
+    expect(api.once).toHaveBeenCalledTimes(1);
+    expect(api.verify).toHaveBeenCalledTimes(2);
+    visit.dismissUnconfirmed();
+    expect(finish).toHaveBeenCalledWith({ ok: false, reason: "failed" });
+});
+
+async function embeddedVisit(
+    account = "player",
+    gameVisit = true,
+    birdwatch = false
+) {
+    const signer = {
+        address: owner,
+        once: jest.fn(
+            async (..._args: Parameters<EmbeddedTempo["once"]>) => payment
+        ),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const focused = jest.fn(() => true);
+    let disconnect: () => void;
+    const context = checkout({
+        gameVisit,
+        birdwatch,
+        account,
+        autoPayFocused: focused,
+        connectEmbedded: async (_signal, lost) => {
+            disconnect = lost;
+            return signer;
+        },
+    });
+    const first = context.ask();
+    await flush();
+    await context.visit.chooseEmbedded();
+    return { ...context, signer, focused, disconnect, first };
+}
+
+test("only the pinned park can borrow a connected drink wallet, with one checkout active at a time", async () => {
+    const ordinary = await embeddedVisit();
+    ordinary.visit.close();
+    expect(ordinary.visit.openBirdReview()).toBeUndefined();
+    ordinary.visit.dispose();
+    const { visit, signer, ask, view, disconnect } = await embeddedVisit(
+        "player",
+        true,
+        true
+    );
+    expect(visit.openBirdReview()).toBeUndefined();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    const grant = view().grant;
+    const session = visit.openBirdReview();
+    expect(session).toBeDefined();
+    const { wallet, balance } = await session.connect(
+        new AbortController().signal
+    );
+    expect(wallet).toBe(signer);
+    expect(await balance()).toBe(CAP);
+    expect(session.current(wallet)).toBe(true);
+    expect(visit.openBirdReview()).toBeUndefined();
+    next();
+    visit.manage();
+    expect(view().open).toBe(false);
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "unavailable" });
+    expect(signer.once).toHaveBeenCalledTimes(1);
+    expect(view().grant).toBe(grant);
+    session.release();
+    expect(session.current(wallet)).toBe(false);
+    const review = visit.openBirdReview();
+    expect(review.current(signer)).toBe(true);
+    disconnect();
+    expect(review.current(signer)).toBe(false);
+    review.release();
+    await visit.manage();
+    expect(view().open).toBe(true);
+});
+
+test("bird-first review shares the same signer with lemonade and never auto-approves a drink", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(),
+        dispose: jest.fn(),
+        sendCashout: jest.fn(),
+    };
+    const connectEmbedded = jest.fn(async () => signer);
+    const { visit, ask, view, load } = checkout({
+        account: "player",
+        gameVisit: true,
+        birdwatch: true,
+        connectEmbedded,
+    });
+    const session = visit.openBirdReview();
+    expect(connectEmbedded).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+    await session.connect(new AbortController().signal);
+    expect(session.current(signer)).toBe(true);
+    session.release();
+    ask();
+    await flush();
+    expect(view()).toMatchObject({
+        open: true,
+        embedded: true,
+        owner,
+        balance: CAP,
+    });
+    expect(view().grant).toBeUndefined();
+    expect(signer.once).not.toHaveBeenCalled();
+    expect(connectEmbedded).toHaveBeenCalledTimes(1);
+    visit.reset();
+    expect(signer.dispose).toHaveBeenCalledTimes(1);
+});
+
+test.each(["reset", "dispose", "release"])(
+    "cancels pending bird connections on %s",
+    async (reason) => {
+        const signer = {
+            address: owner,
+            once: jest.fn(),
+            dispose: jest.fn(),
+            sendCashout: jest.fn(),
+        };
+        let done: (wallet: EmbeddedTempo) => void;
+        const { visit } = checkout({
+            account: "player",
+            gameVisit: true,
+            birdwatch: true,
+            connectEmbedded: () =>
+                new Promise((resolve) => {
+                    done = resolve;
+                }),
+        });
+        const review = visit.openBirdReview();
+        const promise = review.connect(new AbortController().signal);
+        await flush();
+        if (reason === "reset") visit.reset();
+        if (reason === "dispose") visit.dispose();
+        if (reason === "release") review.release();
+        done(signer);
+        await expect(promise).rejects.toThrow("account");
+        expect(signer.dispose).toHaveBeenCalledTimes(1);
+        expect(review.current(signer)).toBe(false);
+    }
+);
+
+test.each([
+    ["guest-1", true],
+    ["", true],
+    ["player", false],
+] as const)(
+    "embedded auto-pay needs a signed-in game visit (%s, %s)",
+    async (account, game) => {
+        const { visit, view, signer } = await embeddedVisit(account, game);
+        expect(view().visitAllowanceAvailable).toBe(false);
+        await visit.checkAllowance();
+        await visit.confirm(true);
+        expect(signer.once).not.toHaveBeenCalled();
+        expect(view().grant).toBeUndefined();
+    }
+);
+
+test("restoring a cached page never restores embedded auto-pay", async () => {
+    const { visit, view, ask, signer } = await embeddedVisit();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    expect(view().grant).toBeDefined();
+    visit.leavePage();
+    next();
+    ask();
+    await flush();
+    expect(view().grant).toBeUndefined();
+    expect(view().open).toBe(true);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+});
+
+test("a 5¢ game visit allows exactly two drinks including reserved fees", async () => {
+    const { visit, ask, signer, view } = await embeddedVisit();
+    await visit.checkAllowance(MIN_CAP);
+    expect(view()).toMatchObject({
+        allowanceCap: MIN_CAP,
+        allowanceCheck: "standard",
+    });
+    await visit.confirm(true);
+    expect(signer.once).not.toHaveBeenCalled();
+    await visit.confirm(true, MIN_CAP);
+    expect(view().grant).toMatchObject({
+        cap: MIN_CAP,
+        remaining: MIN_CAP - PRICE - MAX_DRINK_FEE,
+    });
+    expect(view().allowanceCap).toBeUndefined();
+    visit.cancelAllowanceCheck();
+    next();
+    const second = ask();
+    await flush();
+    expect(second).toHaveBeenCalledWith({ ok: true });
+    expect(view().grant).toBeUndefined();
+    next();
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(signer.once).toHaveBeenCalledTimes(2);
+});
+
+test("the embedded 15 OUSD maximum requires an exact review and retains the original visit expiry", async () => {
+    const { visit, ask, signer, api, view } = await embeddedVisit();
+    await visit.confirm(true, MAX_CAP);
+    await visit.checkAllowance(CAP);
+    await visit.confirm(true, MAX_CAP);
+    expect(signer.once).not.toHaveBeenCalled();
+    await visit.checkAllowance(MAX_CAP);
+    expect(view()).toMatchObject({
+        allowanceCap: MAX_CAP,
+        allowanceCheck: "review",
+    });
+    await visit.confirm(true, MAX_CAP - CAP_STEP);
+    await visit.confirm(true);
+    expect(signer.once).not.toHaveBeenCalled();
+    const expires = clock() + LIFETIME;
+    api.verify.mockImplementationOnce(
+        async (_payment, _memo, _signal, onFee) => {
+            onFee(411n);
+            return true;
+        }
+    );
+    await visit.confirm(true, MAX_CAP);
+    const left = MAX_CAP - PRICE - 411n;
+    expect(view().grant).toEqual({
+        address: owner,
+        cap: MAX_CAP,
+        remaining: left,
+        expires,
+    });
+    next();
+    ask();
+    await flush();
+    expect(view().grant).toEqual({
+        address: owner,
+        cap: MAX_CAP,
+        remaining: left - PRICE - MAX_DRINK_FEE,
+        expires,
+    });
+    jest.advanceTimersByTime(LIFETIME * 1000);
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(view().grant).toBeUndefined();
+    expect(signer.once).toHaveBeenCalledTimes(2);
+    expect(api.authorize).not.toHaveBeenCalled();
+});
+
+test("a cancelled, superseded or invalid game limit cannot authorize a payment", async () => {
+    const { visit, signer, view } = await embeddedVisit();
+    const cap = MIN_CAP + CAP_STEP;
+    await visit.checkAllowance(cap);
+    await visit.checkAllowance(MIN_CAP);
+    await visit.confirm(true, cap);
+    visit.cancelAllowanceCheck();
+    await visit.confirm(true, MIN_CAP);
+    for (const invalid of [
+        0n,
+        MIN_CAP - CAP_STEP,
+        cap + 1n,
+        MAX_CAP + CAP_STEP,
+    ]) {
+        await visit.checkAllowance(invalid);
+        expect(view().allowanceCheck).toBe("block");
+        expect(view().message).toBeDefined();
+        await visit.confirm(true, invalid);
+        await visit.confirm(true, MIN_CAP);
+    }
+    visit.cancelAllowanceCheck();
+    expect(view().message).toBeUndefined();
+    expect(view().allowanceCap).toBeUndefined();
+    expect(view().allowanceCheck).toBeUndefined();
+    await visit.checkAllowance(cap);
+    await visit.connect();
+    expect(view().allowanceCap).toBeUndefined();
+    visit.back();
+    await visit.confirm(true, cap);
+    expect(signer.once).not.toHaveBeenCalled();
+    await visit.confirm(false);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+});
+
+test("the embedded visit limit needs an explicit review, reserves fees and never refills", async () => {
+    const { visit, view, api, signer, ask, first } = await embeddedVisit();
+    expect(view()).toMatchObject({
+        visitAllowanceAvailable: true,
+        rememberAvailable: false,
+    });
+    await visit.confirm(true);
+    expect(signer.once).not.toHaveBeenCalled();
+    await visit.checkAllowance();
+    expect(view().allowanceCheck).toBe("standard");
+    expect(view().grant).toBeUndefined();
+    const expires = clock() + LIFETIME;
+    api.verify.mockImplementationOnce(
+        async (_payment, _memo, _signal, onFee) => {
+            onFee(410n);
+            return true;
+        }
+    );
+    await visit.confirm(true);
+    const firstLeft = CAP - PRICE - 410n;
+    expect(first).toHaveBeenCalledWith({ ok: true });
+    expect(view().grant).toEqual({
+        address: owner,
+        expires,
+        cap: CAP,
+        remaining: firstLeft,
+    });
+    expect(view().purchase).toEqual({ fee: 410n, automatic: false });
+    expect(view().notice).toBeUndefined();
+    expect(signer.once.mock.calls[0][3]()).toBe(false);
+    for (let i = 1; i <= 3; i++) {
+        next();
+        expect(view().purchase).toBeUndefined();
+        const paid = ask();
+        expect(view().open).toBe(false);
+        await flush();
+        expect(paid).toHaveBeenCalledWith({ ok: true });
+        expect(view().purchase).toEqual({ automatic: true });
+        if (i < 3)
+            expect(view().grant).toEqual({
+                address: owner,
+                expires,
+                cap: CAP,
+                remaining: firstLeft - BigInt(i) * (PRICE + MAX_DRINK_FEE),
+            });
+    }
+    expect(view().grant).toBeUndefined();
+    next();
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(signer.once).toHaveBeenCalledTimes(4);
+    visit.dispose();
+    for (const fn of [
+        api.authorize,
+        api.once,
+        api.spend,
+        api.remaining,
+        api.revoke,
+        api.forget,
+    ])
+        expect(fn).not.toHaveBeenCalled();
+});
+
+test("an embedded visit can pause, pay once, resume, and remove its limit locally", async () => {
+    const { visit, view, api, signer, ask } = await embeddedVisit();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    const limit = view().grant;
+    await visit.manage();
+    expect(view().purchase).toBeUndefined();
+    visit.pause(true);
+    visit.close();
+    next();
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    await visit.confirm(false);
+    expect(signer.once.mock.calls[1]).toHaveLength(3);
+    expect(view().grant).toBe(limit);
+    await visit.manage();
+    visit.pause(false);
+    visit.close();
+    next();
+    ask();
+    await flush();
+    expect(signer.once.mock.calls[2][3]).toEqual(expect.any(Function));
+    await visit.manage();
+    await visit.revoke();
+    expect(view().grant).toBeUndefined();
+    expect(api.revoke).not.toHaveBeenCalled();
+    expect(api.forget).not.toHaveBeenCalled();
+});
+
+test.each(["expiry", "disconnect", "reset", "inactive", "focus", "too soon"])(
+    "an embedded order needs review after %s",
+    async (reason) => {
+        const { visit, ask, signer, focused, view, disconnect } =
+            await embeddedVisit();
+        await visit.checkAllowance();
+        await visit.confirm(true);
+        if (reason === "expiry") jest.advanceTimersByTime(LIFETIME * 1000);
+        if (reason === "disconnect") disconnect();
+        if (reason === "reset") visit.reset();
+        if (reason === "inactive") activation.isActive = false;
+        if (reason === "focus") focused.mockReturnValue(false);
+        if (reason !== "too soon") next();
+        ask();
+        await flush();
+        expect(view().open).toBe(true);
+        expect(signer.once).toHaveBeenCalledTimes(1);
+    }
+);
+
+test.each([
+    "blur",
+    "cancel",
+    "owner",
+    "timeout",
+    "focus",
+    "activation",
+    "disconnect",
+])(
+    "the embedded signer rechecks the same live interaction before sending (%s)",
+    async (reason) => {
+        const { visit, ask, api, signer, view, disconnect, focused } =
+            await embeddedVisit();
+        await visit.checkAllowance();
+        await visit.confirm(true);
+        next();
+        let reject: (error: Error) => void;
+        signer.once.mockImplementationOnce(
+            () =>
+                new Promise<never>((_, fail) => {
+                    reject = fail;
+                })
+        );
+        const paid = ask();
+        const allowed = signer.once.mock.calls[1][3];
+        expect(allowed()).toBe(true);
+        expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+        if (reason === "blur") visit.invalidateAuto();
+        if (reason === "cancel") visit.cancel("2");
+        if (reason === "owner") signer.address = RECIPIENT;
+        if (reason === "timeout") jest.advanceTimersByTime(5001);
+        if (reason === "focus") focused.mockReturnValue(false);
+        if (reason === "activation") activation.isActive = false;
+        if (reason === "disconnect") disconnect();
+        expect(allowed()).toBe(false);
+        const beforeBroadcast = signer.once.mock.calls[1][2];
+        expect(() => beforeBroadcast(payment)).toThrow("inactive");
+        reject(Object.assign(Error("inactive"), { notSubmitted: true }));
+        await flush();
+        expect(view().grant).toBeUndefined();
+        expect(view().purchase).toBeUndefined();
+        expect(view().needsReview).toBe(false);
+        expect(paid).not.toHaveBeenCalledWith({ ok: true });
+        expect(api.verify).toHaveBeenCalledTimes(1);
+        expect(api.forget).not.toHaveBeenCalled();
+    }
+);
+
+test("a failed embedded signature leaves a one-off retry, without an active limit", async () => {
+    const { visit, api, signer, view, first } = await embeddedVisit();
+    await visit.checkAllowance();
+    signer.once.mockRejectedValueOnce(Error("signature"));
+    await visit.confirm(true);
+    expect(view()).toMatchObject({
+        open: true,
+        balance: CAP,
+        needsReview: false,
+    });
+    expect(view().grant).toBeUndefined();
+    expect(view().allowanceCheck).toBeUndefined();
+    expect(view().purchase).toBeUndefined();
+    await visit.confirm(true);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+    await visit.confirm(false);
+    expect(signer.once.mock.calls[1]).toHaveLength(3);
+    expect(api.verify).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledWith({ ok: true });
+    expect(view().grant).toBeUndefined();
+    expect(view().purchase).toEqual({ automatic: false });
+});
+
+test("the local allowance expires even while the embedded signer is awaiting approval", async () => {
+    const { visit, signer, ask, view, api } = await embeddedVisit();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    jest.advanceTimersByTime(LIFETIME * 1000 - 4000);
+    let finish: () => void;
+    signer.once.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        return payment;
+    });
+    const order = ask();
+    const allowed = signer.once.mock.calls[1][3];
+    expect(allowed()).toBe(true);
+    jest.advanceTimersByTime(4000);
+    expect(allowed()).toBe(false);
+    finish();
+    await flush();
+    expect(signer.once).toHaveBeenCalledTimes(2);
+    expect(api.verify).toHaveBeenCalledTimes(1);
+    expect(view().grant).toBeUndefined();
+    expect(view().open).toBe(true);
+    expect(order).not.toHaveBeenCalledWith({ ok: true });
+});
+
+test("an unverified embedded payment discards auto-pay and guards the next purchase", async () => {
+    const { visit, api, signer, view, first } = await embeddedVisit();
+    api.verify.mockResolvedValue(false);
+    await visit.checkAllowance();
+    const paying = visit.confirm(true);
+    await flush();
+    const [, , submit, allowed] = signer.once.mock.calls[0];
+    expect(allowed()).toBe(false);
+    expect(() => submit(payment)).toThrow("inactive");
+    expect(view().purchase).toBeUndefined();
+    jest.advanceTimersByTime(2500);
+    await paying;
+    expect(view().checking).toBe(true);
+    expect(view().grant).toBeUndefined();
+    expect(view().purchase).toBeUndefined();
+    await visit.confirm(false);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+    expect(api.forget).not.toHaveBeenCalled();
+});
+
+function hostedOrder() {
+    return {
+        action: "buy" as const,
+        request: "popup",
+        product: "lemonade",
+        finish: jest.fn(),
+        keepOpen: jest.fn(),
+    };
+}
+
+test("a hosted order uses a single confirmed embedded payment, with no access to saved grants", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(async () => payment),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const connectEmbedded = jest.fn(async () => signer);
+    const hostedOffer = hostedOrder();
+    const storage = jest.spyOn(consent, "consentStore");
+    try {
+        const { api, visit, view, load } = checkout({
+            gameVisit: true,
+            hostedOffer,
+            account: "player",
+            connectEmbedded,
+        });
+        Object.assign(api, {
+            sweep: { forget: jest.fn() },
+            restoreGrant: jest.fn(),
+        });
+        visit.manage();
+        await visit.resume();
+        expect(load).not.toHaveBeenCalled();
+        const other = hostedOrder();
+        visit.suggest(other);
+        expect(other.finish).toHaveBeenCalledWith({
+            ok: false,
+            reason: "unavailable",
+        });
+        visit.suggest(hostedOffer);
+        await flush();
+        expect(view()).toMatchObject({
+            open: true,
+            buying: true,
+            embeddedAvailable: true,
+            rememberAvailable: false,
+            automaticAvailable: false,
+        });
+        expect(connectEmbedded).not.toHaveBeenCalled();
+        expect(storage).not.toHaveBeenCalled();
+        await visit.confirm(false);
+        await visit.chooseEmbedded();
+        visit.personal.keep();
+        expect(view().visitAllowanceAvailable).toBe(false);
+        await visit.checkAllowance();
+        expect(view().allowanceCheck).toBeUndefined();
+        await visit.confirm(true);
+        expect(signer.once).not.toHaveBeenCalled();
+        expect(view().personal?.stage).toBeUndefined();
+        api.verify.mockResolvedValueOnce(false);
+        const paying = visit.confirm(false);
+        await flush();
+        expect(signer.once).toHaveBeenCalledTimes(1);
+        expect(hostedOffer.finish).not.toHaveBeenCalled();
+        expect(hostedOffer.keepOpen).toHaveBeenCalled();
+        jest.advanceTimersByTime(2500);
+        await paying;
+        expect(api.verify).toHaveBeenCalledTimes(2);
+        expect(hostedOffer.finish).toHaveBeenCalledWith({ ok: true });
+        visit.suggest(hostedOffer);
+        await visit.confirm(false);
+        expect(hostedOffer.finish).toHaveBeenCalledTimes(1);
+        expect(signer.once).toHaveBeenCalledTimes(1);
+        expect(signer.sendCashout).not.toHaveBeenCalled();
+        for (const fn of [
+            api.authorize,
+            api.spend,
+            api.once,
+            api.connect,
+            api.fund,
+        ])
+            expect(fn).not.toHaveBeenCalled();
+    } finally {
+        storage.mockRestore();
+    }
+});
+
+test.each([
+    { account: undefined, connectEmbedded: jest.fn() },
+    { account: "guest-1", connectEmbedded: jest.fn() },
+    { account: "player", connectEmbedded: undefined },
+])(
+    "a hosted order without signed-in embedded access fails closed",
+    async (options) => {
+        const hostedOffer = hostedOrder();
+        const { visit, load } = checkout({ ...options, hostedOffer });
+        visit.suggest(hostedOffer);
+        await visit.confirm(false);
+        expect(hostedOffer.finish).toHaveBeenCalledWith({
+            ok: false,
+            reason: "unavailable",
+        });
+        expect(load).not.toHaveBeenCalled();
+    }
+);
+
+test("a funding popup can stall or be stopped without submitting the order", async () => {
+    const { ask, api, visit, view } = checkout();
+    const finish = ask();
+    await flush();
+    await visit.connect();
+    expect(view().balance).toBe(CAP);
+    api.fund.mockImplementation(stalled);
+    const attempt = visit.fund();
+    jest.advanceTimersByTime(90001);
+    await attempt;
+    expect(view().busy).toBeUndefined();
+    expect(view().message).toMatch(/too long/);
+    const retry = visit.fund();
+    visit.stop();
+    await retry;
+    expect(view().busy).toBeUndefined();
+    await visit.refresh();
+    expect(view().message).toBeUndefined();
+    expect(api.once).not.toHaveBeenCalled();
+    expect(api.spend).not.toHaveBeenCalled();
+    expect(api.authorize).not.toHaveBeenCalled();
+    visit.close();
+    expect(finish).toHaveBeenCalledWith({ ok: false, reason: "cancelled" });
+});
+
+test("a blocked connection or RPC does not trap the panel", async () => {
+    const { visit, api, view } = checkout();
+    visit.manage();
+    await flush();
+    api.connect.mockImplementationOnce(stalled);
+    const connect = visit.connect();
+    jest.advanceTimersByTime(65000);
+    await connect;
+    expect(view().busy).toBeUndefined();
+    await visit.connect();
+    api.balance.mockImplementationOnce(stalled);
+    const refresh = visit.refresh();
+    jest.advanceTimersByTime(10000);
+    await refresh;
+    expect(view().busy).toBeUndefined();
+    expect(view().message).toMatch(/too long/);
+});
+
+test("limited purchases track actual fees and cannot enlarge the budget", async () => {
+    const { visit, ask, api, view } = checkout();
+    ask();
+    await flush();
+    await visit.confirm(true);
+    expect(view().grant.remaining).toBe(CAP - PRICE - BigInt(400));
+    expect(api.spend).toHaveBeenCalledTimes(1);
+    expect(api.once).not.toHaveBeenCalled();
+    next();
+    // Even a valid receipt cannot restore an old, larger chain balance.
+    const paid = ask();
+    await flush();
+    expect(paid).toHaveBeenCalledWith({ ok: true });
+    expect(api.spend).toHaveBeenCalledTimes(2);
+    expect(view().grant).toBeUndefined();
+    next();
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(api.authorize).toHaveBeenCalledTimes(1);
+    expect(api.spend).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+    "missing cap",
+    "different cap",
+    "invalid cap",
+    "different remaining",
+    "review changed",
+    "review cancelled",
+])("direct authorization refuses %s before spending", async (reason) => {
+    const { visit, ask, view, api } = checkout();
+    ask();
+    await flush();
+    const cap = MIN_CAP + CAP_STEP;
+    await visit.checkAllowance(cap);
+    await visit.confirm(true, MIN_CAP);
+    expect(api.authorize).not.toHaveBeenCalled();
+    api.authorize.mockResolvedValueOnce({
+        address: owner,
+        expires: clock() + LIFETIME,
+        cap:
+            reason === "missing cap"
+                ? undefined
+                : reason === "different cap"
+                ? CAP
+                : reason === "invalid cap"
+                ? null
+                : cap,
+        remaining: reason === "different remaining" ? CAP : cap,
+    });
+    const paying = visit.confirm(true, cap);
+    if (reason === "review changed") {
+        await visit.checkAllowance(MIN_CAP);
+    } else if (reason === "review cancelled") visit.cancelAllowanceCheck();
+    await paying;
+    expect(api.authorize).toHaveBeenCalledWith(
+        expect.anything(),
+        undefined,
+        cap
+    );
+    expect(api.forget).toHaveBeenCalled();
+    expect(api.spend).not.toHaveBeenCalled();
+    expect(view().grant).toBeUndefined();
+    expect(view().allowanceCheck).toBeUndefined();
+    visit.cancelAllowanceCheck();
+    expect(view().message).toMatch(/permission/);
+    await visit.confirm(true, cap);
+    expect(api.authorize).toHaveBeenCalledTimes(1);
+});
+
+test("a local direct check cannot be bypassed after cancellation", async () => {
+    const { visit, ask, api } = checkout();
+    ask();
+    await flush();
+    await visit.confirm(true, CAP + 1n);
+    await visit.confirm(true, CAP + CAP_STEP);
+    await visit.confirm(true, MAX_CAP);
+    await visit.confirm(true, MAX_CAP + CAP_STEP);
+    await visit.checkAllowance(MIN_CAP);
+    visit.cancelAllowanceCheck();
+    await visit.confirm(true, MIN_CAP);
+    await visit.confirm(true);
+    expect(api.authorize).not.toHaveBeenCalled();
+    await visit.confirm(false);
+    expect(api.once).toHaveBeenCalledTimes(1);
+});
+
+test("a signed 15 OUSD maximum cannot replace a smaller reviewed permission", async () => {
+    const { visit, ask, view, api } = checkout();
+    ask();
+    await flush();
+    const cap = MAX_CAP - CAP_STEP;
+    await visit.checkAllowance(cap);
+    expect(view().allowanceCheck).toBe("review");
+    api.authorize.mockResolvedValueOnce({
+        address: owner,
+        expires: clock() + LIFETIME,
+        cap: MAX_CAP,
+        remaining: MAX_CAP,
+    });
+    await visit.confirm(true, cap);
+    expect(api.forget).toHaveBeenCalled();
+    expect(api.spend).not.toHaveBeenCalled();
+    expect(view().grant).toBeUndefined();
+});
+
+test.each(["close", "revoke", "expire", "inactive", "too soon"])(
+    "no automatic order after %s",
+    async (reason) => {
+        const { visit, api, ask, view } = checkout();
+        ask();
+        await flush();
+        await visit.confirm(true);
+        if (reason === "close") visit.reset();
+        if (reason === "revoke") {
+            visit.manage();
+            await visit.revoke();
+            visit.close();
+        }
+        if (reason === "expire") jest.advanceTimersByTime(LIFETIME * 1000);
+        if (reason === "inactive") activation.isActive = false;
+        if (reason !== "too soon") next();
+        ask();
+        await flush();
+        expect(view().open).toBe(true);
+        expect(api.spend).toHaveBeenCalledTimes(1);
+        expect(api.once).not.toHaveBeenCalled();
+    }
+);
+test("a different account cannot spend after a funding connection", async () => {
+    const { visit, api, ask, view } = checkout();
+    ask();
+    await flush();
+    await visit.connect();
+    api.authorize.mockResolvedValueOnce({
+        address: "0x" + "22".repeat(20),
+        remaining: CAP,
+        expires: clock() + 100,
+    });
+    await visit.confirm(true);
+    expect(view().grant).toBeUndefined();
+    expect(api.spend).not.toHaveBeenCalled();
+    expect(api.forget).toHaveBeenCalled();
+});
+test("a lost or aborted payment response does not serve or retry the drink", async () => {
+    const { visit, api, ask, view } = checkout();
+    const finish = ask();
+    await flush();
+    api.spend.mockImplementationOnce(stalled);
+    const payment = visit.confirm(true);
+    await flush();
+    visit.stop();
+    await payment;
+    expect(finish).toHaveBeenCalledWith({ ok: false, reason: "failed" });
+    expect(view().grant).toBeUndefined();
+    expect(view().message).toMatch(/unconfirmed/);
+    expect(view().open).toBe(false);
+    const nextOrder = ask();
+    expect(view().checking).toBe(true);
+    await visit.confirm(false);
+    visit.dismissUnconfirmed();
+    expect(view()).toMatchObject({ open: true, buying: true, checking: false });
+    expect(nextOrder).not.toHaveBeenCalled();
+    expect(api.spend).toHaveBeenCalledTimes(1);
+    expect(api.once).not.toHaveBeenCalled();
+});
+test("scope is one cumulative 10¢ OUSD transfer-with-memo grant to the shop", () => {
+    const limits = [{ token: OUSD, limit: CAP }];
+    const call = {
+        address: OUSD,
+        selector: "0x95777d59",
+        recipients: [RECIPIENT],
+    };
+    const signed = { chainId: CHAIN, limits, scopes: [call] };
+    const check = (
+        fields: Partial<Parameters<typeof exactGrant>[0]>,
+        seconds = LIFETIME
+    ) => exactGrant({ ...signed, ...fields }, clock() + seconds, clock());
+    expect(check({})).toBe(true);
+    expect(check({}, 0)).toBe(false);
+    expect(check({}, LIFETIME + 1)).toBe(false);
+    expect(check({ chainId: 42431 })).toBe(false);
+    expect(check({ limits: [] })).toBe(false);
+    expect(check({ limits: [...limits, ...limits] })).toBe(false);
+    expect(check({ limits: [{ ...limits[0], period: 60 }] })).toBe(false);
+    expect(check({ limits: [{ token: owner, limit: CAP }] })).toBe(false);
+    expect(check({ limits: [{ token: OUSD, limit: CAP + BigInt(1) }] })).toBe(
+        false
+    );
+    expect(check({ scopes: "any" })).toBe(false);
+    expect(check({ scopes: [call, call] })).toBe(false);
+    expect(check({ scopes: [{ ...call, recipients: [] }] })).toBe(false);
+    expect(
+        check({ scopes: [{ ...call, recipients: [RECIPIENT, owner] }] })
+    ).toBe(false);
+    expect(check({ scopes: [{ ...call, selector: "0x095ea7b3" }] })).toBe(
+        false
+    );
+});
+
+test("an OUSD transfer has to match the buyer, order, merchant and exact price once", () => {
+    const memo = "0x" + "56".repeat(32);
+    const args = { from: owner, to: RECIPIENT, amount: PRICE, memo };
+    const row = { args };
+    const accepts = (overrides: Partial<typeof args>) =>
+        matchesPayment([{ args: { ...args, ...overrides } }], owner, memo);
+    expect(accepts({})).toBe(true);
+    expect(accepts({ amount: PRICE + BigInt(1) })).toBe(false);
+    expect(accepts({ from: RECIPIENT })).toBe(false);
+    expect(accepts({ to: owner })).toBe(false);
+    expect(accepts({ memo: transaction })).toBe(false);
+    expect(matchesPayment([], owner, memo)).toBe(false);
+    expect(matchesPayment([row, row], owner, memo)).toBe(false);
+    expect(
+        matchesPayment(
+            [row, { args: { ...args, memo: transaction } }],
+            owner,
+            memo
+        )
+    ).toBe(true);
+});
+
+test("Manage opens the game wallet once and refreshes an existing wallet without funding or charging", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(),
+        addFunds: jest.fn(),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const connectEmbedded = jest.fn(async () => signer);
+    const { visit, api, view } = checkout({ connectEmbedded });
+    api.balance.mockResolvedValueOnce(0n);
+    const opening = visit.manage();
+    visit.manage();
+    await opening;
+    expect(view()).toMatchObject({
+        open: true,
+        owner,
+        embedded: true,
+        balance: 0n,
+    });
+    expect(view().funding).toBeFalsy();
+    visit.close();
+    await visit.manage();
+    await flush();
+    expect(view().balance).toBe(CAP);
+    expect(connectEmbedded).toHaveBeenCalledTimes(1);
+    expect(api.balance).toHaveBeenCalledTimes(2);
+    for (const action of [
+        signer.once,
+        signer.sendCashout,
+        signer.addFunds,
+        api.connect,
+        api.fund,
+        api.once,
+    ])
+        expect(action).not.toHaveBeenCalled();
+});
+
+test("only explicit Manage or retry can start a wallet session, even if a game loaded the checkout", async () => {
+    const connectEmbedded = jest.fn().mockRejectedValue(Error("account"));
+    const { visit, ask, view } = checkout({ connectEmbedded });
+    await visit.resume();
+    ask();
+    await flush();
+    expect(connectEmbedded).not.toHaveBeenCalled();
+    visit.close();
+    await visit.manage();
+    expect(view().message).toMatch(/game wallet/);
+    await visit.resume();
+    visit.manage();
+    expect(connectEmbedded).toHaveBeenCalledTimes(1);
+    await visit.init();
+    expect(connectEmbedded).toHaveBeenCalledTimes(2);
+});
+
+test("closing Manage before checkout loads cancels the wallet request", async () => {
+    const connectEmbedded = jest.fn();
+    const { visit, ask, view } = checkout({ connectEmbedded });
+    const opening = visit.manage();
+    visit.close();
+    ask();
+    await opening;
+    await flush();
+    expect(view()).toMatchObject({ buying: true, ready: true });
+    expect(connectEmbedded).not.toHaveBeenCalled();
+});
+
+test("closing embedded sign-in clears the portal and a cancelled balance read drops the signer", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const connectEmbedded = jest
+        .fn(async () => signer)
+        .mockImplementationOnce(stalled);
+    const { api, view, visit } = checkout({ connectEmbedded });
+    const login = visit.manage();
+    await flush();
+    expect(connectEmbedded).toHaveBeenCalledTimes(1);
+    expect(view().connectingEmbedded).toBe(true);
+    visit.close();
+    await login;
+    expect(view().connectingEmbedded).toBe(false);
+    api.balance.mockImplementationOnce(stalled);
+    const balance = visit.manage();
+    await flush();
+    expect(view().embedded).toBe(true);
+    visit.stop();
+    await balance;
+    expect(signer.dispose).toHaveBeenCalledTimes(1);
+    expect(view().owner).toBeUndefined();
+    expect(view().embedded).toBe(false);
+    expect(api.once).not.toHaveBeenCalled();
+});
+
+test("reload after an interrupted payment requires an activity check before another order", async () => {
+    const storage = new Map();
+    const fallback = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "sessionStorage"
+    );
+    Object.defineProperty(globalThis, "sessionStorage", {
+        configurable: true,
+        value: {
+            setItem: (key, value) => storage.set(key, value),
+            removeItem: (key) => storage.delete(key),
+            getItem: (key) => storage.get(key),
+        },
+    });
+    try {
+        const first = checkout();
+        first.ask();
+        await flush();
+        first.api.once.mockImplementationOnce(stalled);
+        const payment = first.visit.confirm(false);
+        first.visit.dispose();
+        await payment;
+        const second = checkout();
+        const order = second.ask();
+        await flush();
+        expect(second.view().checking).toBe(true);
+        expect(second.api.once).not.toHaveBeenCalled();
+        second.visit.dismissUnconfirmed();
+        expect(storage.size).toBe(0);
+        expect(order).not.toHaveBeenCalled();
+        expect(second.view().buying).toBe(true);
+        expect(second.api.once).not.toHaveBeenCalled();
+    } finally {
+        if (fallback)
+            Object.defineProperty(globalThis, "sessionStorage", fallback);
+        else Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
+});
+
+test("a slow deposit outlives the idle timer, returns to a fresh review and never buys", async () => {
+    const { visit, api, view } = checkout();
+    const finish = jest.fn(),
+        keepOpen = jest.fn();
+    visit.suggest({
+        action: "buy",
+        product: "lemonade",
+        request: "order",
+        finish,
+        keepOpen,
+    });
+    await flush();
+    await visit.connect();
+    jest.advanceTimersByTime(110000);
+    const count = keepOpen.mock.calls.length;
+    let done: () => void;
+    api.fund.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                done = resolve;
+            })
+    );
+    const opening = visit.fund();
+    jest.advanceTimersByTime(60000);
+    expect(finish).not.toHaveBeenCalled();
+    expect(view().open).toBe(true);
+    expect(keepOpen.mock.calls.length).toBeGreaterThan(count);
+    done();
+    await opening;
+    visit.back();
+    expect(view()).toMatchObject({ buying: true, funding: false, open: true });
+    jest.advanceTimersByTime(120001);
+    expect(finish).toHaveBeenCalledWith({ ok: false, reason: "cancelled" });
+    expect(api.once).not.toHaveBeenCalled();
+});
+
+test("background refresh cannot change a later screen, compete with a manual read or touch the game", async () => {
+    const { ask, visit, api, view } = checkout();
+    const finish = ask();
+    await flush();
+    await visit.connect();
+    let done: (balance: bigint) => void;
+    api.balance.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                done = resolve;
+            })
+    );
+    visit.peekBalance();
+    visit.peekBalance();
+    expect(api.balance).toHaveBeenCalledTimes(2);
+    expect(view().busy).toBeUndefined();
+    visit.back();
+    done(CAP * 2n);
+    await flush();
+    expect(view().balance).toBe(CAP);
+    visit.peekBalance();
+    expect(api.balance).toHaveBeenCalledTimes(2);
+    expect(finish).not.toHaveBeenCalled();
+    expect(api.once).not.toHaveBeenCalled();
+});
+
+test("a Privy game wallet receives at its own address and never opens a Tempo account deposit", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const { visit, view, api } = checkout({
+        connectEmbedded: async () => signer,
+    });
+    await visit.manage();
+    await visit.connect();
+    expect(view()).toMatchObject({ owner, funding: true, embedded: true });
+    await visit.fund();
+    expect(api.fund).not.toHaveBeenCalled();
+    expect(api.connect).not.toHaveBeenCalled();
+});
+
+test.each(["blur", "cancelled", "slow", "focus", "activation"])(
+    "automatic requests cannot sign after the original interaction goes stale (%s)",
+    async (reason) => {
+        const focused = jest.fn(() => true);
+        const { visit, ask, api, view } = checkout({ autoPayFocused: focused });
+        ask();
+        await flush();
+        await visit.confirm(true);
+        next();
+        let check: () => boolean;
+        let reject: (error: Error) => void;
+        api.spend.mockImplementationOnce((...args: unknown[]) => {
+            check = args[2] as () => boolean;
+            return new Promise<never>((_, fail) => {
+                reject = fail;
+            });
+        });
+        const result = ask();
+        expect(check()).toBe(true);
+        if (reason === "blur") visit.invalidateAuto();
+        if (reason === "cancelled") visit.cancel("2");
+        if (reason === "slow") jest.advanceTimersByTime(5001);
+        if (reason === "focus") focused.mockReturnValue(false);
+        if (reason === "activation") activation.isActive = false;
+        expect(check()).toBe(false);
+        reject(Object.assign(Error("expired"), { notSubmitted: true }));
+        await flush();
+        expect(view().needsReview).toBe(false);
+        expect(view().grant.remaining).toBe(CAP - PRICE - 400n);
+        expect(api.verify).toHaveBeenCalledTimes(1);
+        expect(result).not.toHaveBeenCalledWith({ ok: true });
+    }
+);
+
+test("explicit reviews still work after a focus loss and high fees do not burn an allowance", async () => {
+    const { visit, ask, api, view } = checkout({ autoPayFocused: () => false });
+    ask();
+    await flush();
+    await visit.confirm(true);
+    next();
+    ask();
+    expect(view().open).toBe(true);
+    api.spend.mockRejectedValueOnce(
+        Object.assign(Error("fee"), { notSubmitted: true })
+    );
+    await visit.confirm(false);
+    expect(view().message).toContain("0.5¢");
+    expect(view().grant.remaining).toBe(CAP - PRICE - 400n);
+    expect(view().checking).toBe(false);
+    expect(api.once).not.toHaveBeenCalled();
+    expect(api.verify).toHaveBeenCalledTimes(1);
+});
+
+test("a signed-in player can look up an interrupted receipt after reload without reordering", async () => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+    const memory = new Map<string, string>();
+    Object.defineProperty(globalThis, "sessionStorage", {
+        configurable: true,
+        value: {
+            getItem: (key: string) => memory.get(key) ?? null,
+            setItem: (key: string, value: string) => memory.set(key, value),
+            removeItem: (key: string) => memory.delete(key),
+        },
+    });
+    try {
+        const account = "player-1";
+        const initial = checkout({ account });
+        initial.ask();
+        await flush();
+        initial.api.verify.mockImplementationOnce(stalled);
+        const paying = initial.visit.confirm(false);
+        await flush();
+        const [original, originalMemo] = initial.api.verify.mock
+            .calls[0] as unknown[];
+        expect(original).toEqual(payment);
+        initial.visit.dispose();
+        await paying;
+        expect(memory.size).toBe(1);
+        const other = checkout({ account: "player-2" });
+        other.visit.manage();
+        await flush();
+        expect(other.view().checking).toBe(false);
+        expect(other.view().receipt).toBeUndefined();
+        other.visit.dispose();
+        const { visit, ask, api, view } = checkout({ account });
+        expect(view().needsReview).toBe(true);
+        api.verify.mockResolvedValueOnce(false);
+        await visit.resume();
+        expect(view().open).toBe(false);
+        expect(view().needsReview).toBe(true);
+        expect(memory.size).toBe(1);
+        const newOrder = ask();
+        expect(view()).toMatchObject({ checking: true, receipt: transaction });
+        await flush();
+        expect(api.verify).toHaveBeenLastCalledWith(
+            payment,
+            originalMemo,
+            expect.anything()
+        );
+        expect(view()).toMatchObject({
+            open: true,
+            buying: true,
+            checking: false,
+            needsReview: false,
+        });
+        expect(view().owner).toBeUndefined();
+        expect(newOrder).not.toHaveBeenCalled();
+        expect(memory.size).toBe(0);
+        expect(api.spend).not.toHaveBeenCalled();
+        expect(api.once).not.toHaveBeenCalled();
+        visit.close();
+        ask();
+        expect(view().buying).toBe(true);
+        expect(view().checking).toBe(false);
+    } finally {
+        if (prior) Object.defineProperty(globalThis, "sessionStorage", prior);
+        else Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
+});
+
+test.each([
+    { code: "invalid_client" },
+    { code: "invalid_request", reason: "invalid_redirect_uri" },
+])(
+    "a definite registration rejection never leaves a payment guard (%j)",
+    async (error) => {
+        const { api, visit, ask, view } = checkout();
+        api.once.mockRejectedValueOnce(error);
+        ask();
+        await flush();
+        await visit.confirm(false);
+        expect(view()).toMatchObject({
+            needsReview: false,
+            checking: false,
+            buying: true,
+            open: true,
+        });
+        expect(view().message).toContain("No payment was submitted");
+        expect(api.verify).not.toHaveBeenCalled();
+        visit.close();
+        ask();
+        expect(view().checking).toBe(false);
+    }
+);
+test("one automatic receipt retry serves only the live request and never repays", async () => {
+    const { api, visit, ask, view } = checkout();
+    api.verify.mockResolvedValueOnce(false);
+    const order = ask();
+    await flush();
+    const paying = visit.confirm(false);
+    await flush();
+    expect(view().checking).toBe(false);
+    jest.advanceTimersByTime(2600);
+    await paying;
+    expect(api.verify).toHaveBeenCalledTimes(2);
+    expect(api.once).toHaveBeenCalledTimes(1);
+    expect(order).toHaveBeenCalledWith({ ok: true });
+    expect(view().open).toBe(false);
+});
+test("Privy runs on intent only, funds the verified signer, and never falls back to a Tempo popup", async () => {
+    const signer = {
+        address: owner,
+        addFunds: jest.fn(async () => {}),
+        once: jest.fn(async () => payment),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const connectEmbedded = jest.fn(async () => signer);
+    const { api, visit, ask, view } = checkout({ connectEmbedded });
+    api.balance.mockResolvedValueOnce(0n).mockResolvedValueOnce(0n);
+    const order = ask();
+    await flush();
+    expect(connectEmbedded).not.toHaveBeenCalled();
+    await visit.chooseEmbedded();
+    expect(view()).toMatchObject({
+        owner,
+        embedded: true,
+        funding: true,
+        embeddedFunding: true,
+        balance: 0n,
+    });
+    expect(signer.addFunds).not.toHaveBeenCalled();
+    await visit.addEmbeddedFunds();
+    await visit.addEmbeddedFunds();
+    expect(signer.addFunds).toHaveBeenCalledTimes(1);
+    expect(view()).toMatchObject({ balance: 0n, deposit: "received" });
+    await visit.refresh();
+    expect(view().balance).toBe(CAP);
+    visit.back();
+    expect(signer.once).not.toHaveBeenCalled();
+    signer.once.mockRejectedValueOnce(
+        Object.assign(Error("fee"), { notSubmitted: true })
+    );
+    await visit.confirm(false);
+    expect(view().message).toMatch(/network fee is too high/);
+    expect(view().needsReview).toBe(false);
+    await visit.confirm(false);
+    expect(api.verify).toHaveBeenCalledTimes(1);
+    expect(order).toHaveBeenCalledWith({ ok: true });
+    for (const fn of [
+        api.connect,
+        api.fund,
+        api.once,
+        api.authorize,
+        api.spend,
+    ])
+        expect(fn).not.toHaveBeenCalled();
+});
+
+test("Privy distinguishes a failed signature from a lost broadcast response and refreshes on the next drink", async () => {
+    const signer = {
+        address: owner,
+        once: jest
+            .fn()
+            .mockRejectedValueOnce(Error("signature"))
+            .mockImplementationOnce(async (_memo, _signal, beforeBroadcast) => {
+                beforeBroadcast(payment);
+                throw Error("unreachable");
+            }),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const { api, visit, ask, view } = checkout({
+        connectEmbedded: async () => signer,
+    });
+    const order = ask();
+    await flush();
+    await visit.chooseEmbedded();
+    await visit.confirm(false);
+    expect(view().needsReview).toBe(false);
+    expect(api.verify).not.toHaveBeenCalled();
+    await visit.confirm(false);
+    expect(order).toHaveBeenCalledWith({ ok: true });
+    expect(api.verify).toHaveBeenCalledWith(
+        payment,
+        signer.once.mock.calls[1][0],
+        expect.anything(),
+        expect.any(Function)
+    );
+    api.balance.mockResolvedValueOnce(0n);
+    ask();
+    await flush();
+    expect(view().balance).toBe(0n);
+    expect(signer.once).toHaveBeenCalledTimes(2);
+    expect(api.once).not.toHaveBeenCalled();
+});
+
+test.each(["wallet-setup", "wallet-link"])(
+    "%s cannot fall back to a wallet picker, funding or payment",
+    async (issue) => {
+        const connectEmbedded = jest.fn().mockRejectedValue(Error(issue));
+        const { visit, view, ask, api } = checkout({ connectEmbedded });
+        const finish = ask();
+        await flush();
+        await visit.chooseEmbedded(true);
+        expect(view()).toMatchObject({
+            open: true,
+            connectingEmbedded: false,
+            walletIssue: issue,
+            busy: undefined,
+        });
+        await visit.connect();
+        await visit.confirm(false);
+        await visit.confirm(true);
+        expect(connectEmbedded).toHaveBeenCalledTimes(1);
+        for (const fn of [
+            api.connect,
+            api.once,
+            api.fund,
+            api.authorize,
+            api.spend,
+        ])
+            expect(fn).not.toHaveBeenCalled();
+        visit.close();
+        expect(finish).toHaveBeenCalledWith({ ok: false, reason: "cancelled" });
+        expect(view().walletIssue).toBeUndefined();
+    }
+);
+
+test("a signed-in visit cannot switch to direct Tempo while waiting for its game wallet or after a failed connection", async () => {
+    const signer = {
+        address: owner,
+        once: jest.fn(async () => payment),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const connectEmbedded = jest
+        .fn(async () => signer)
+        .mockRejectedValueOnce(Error("account"));
+    const { visit, view, ask, api } = checkout({ connectEmbedded });
+    ask();
+    expect(view().embeddedAvailable).toBe(true);
+    await flush();
+    await visit.confirm(false);
+    await visit.chooseEmbedded();
+    expect(view().owner).toBeUndefined();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    await visit.confirm(false);
+    expect(view().allowanceCheck).toBeUndefined();
+    await visit.connect();
+    expect(connectEmbedded).toHaveBeenCalledTimes(2);
+    expect(view()).toMatchObject({ embedded: true, owner, funding: true });
+    visit.close();
+    visit.manage();
+    await flush();
+    visit.disconnect();
+    expect(view()).toMatchObject({ embedded: true, owner });
+    expect(signer.dispose).not.toHaveBeenCalled();
+    for (const fn of [
+        api.connect,
+        api.fund,
+        api.authorize,
+        api.spend,
+        api.once,
+        signer.once,
+    ])
+        expect(fn).not.toHaveBeenCalled();
+});

@@ -100,7 +100,7 @@ export async function describeRelease({ id, out, manifest }) {
         );
     let entry;
     try {
-        entry = catalogEntry(id, manifest);
+        entry = catalogEntry(id, manifest, files);
     } catch (error) {
         // catalogEntry names the file as the repository would.
         throw new Error(String(error.message).replace(`games/${id}/`, ""));

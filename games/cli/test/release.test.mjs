@@ -131,6 +131,38 @@ test("a build with no index.html, or a manifest with no listing, is refused befo
     }
 });
 
+test("the CLI checks the product image against the release before upload", async () => {
+    const out = mkdtempSync(join(tmpdir(), "oncyber-product-"));
+    const drink = { name: "Juice", cents: 5, image: "juice.png" };
+    const commerce = { products: { drink } };
+    const describe = () =>
+        describeRelease({
+            id: "juice-stand",
+            out,
+            manifest: { ...manifest, commerce },
+        });
+    try {
+        writeFileSync(join(out, "index.html"), "<!doctype html>");
+        await assert.rejects(
+            describe(),
+            /commerce\.products\.drink\.image.*juice.png/
+        );
+        const image = Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+5y8AAAAASUVORK5CYII=",
+            "base64"
+        );
+        writeFileSync(join(out, drink.image), image);
+        const { entry, files } = await describe();
+        assert.deepEqual(entry.commerce, commerce);
+        assert.equal(
+            files.find((f) => f.path === drink.image).bytes,
+            image.length
+        );
+    } finally {
+        rmSync(out, { recursive: true, force: true });
+    }
+});
+
 test("the check's word is taken only for the build it checked", async () => {
     const dir = mkdtempSync(join(tmpdir(), "oncyber-cli-"));
     try {

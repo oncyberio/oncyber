@@ -27,6 +27,13 @@ as its owner and run `npx oncyber live --once --note "<what changed>"`: each
 saved version is swapped into that page without reloading, and the page
 shows the note and the changed files to whoever is watching.
 
+Opening a preview normally picks up a draft pushed in the last five minutes
+and listens for new pushes. Older drafts stay saved. To resume one, open
+`<site>/games/<id>?live` as its owner. Once a draft loads, the page keeps
+it active and checkout stays disabled until a fresh visit to the published
+game. The [Luna Luna wallet test](commerce.md#oncyber-single-sign-on)
+always skips live editing.
+
 A swap makes a new instance of the game and hands it the old one's state:
 `suspend()` saves it, `restore(saved, how)` takes it. `how.handed` is true
 when another version saved the state (a swap, or a rollback) and false

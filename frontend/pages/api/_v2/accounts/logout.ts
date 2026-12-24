@@ -5,6 +5,7 @@ import { proc, NoApi } from "@utils/rpc/server";
 import dayjs from "dayjs";
 
 import cookie from "cookie";
+import { clearGameLogin } from "@utils/auth/gameLogin";
 
 export const logout = proc({
     cors: true,
@@ -16,19 +17,18 @@ export const logout = proc({
     }),
 
     async handler({ accountId }) {
-        const _cookie = cookie.serialize(
-            accountId || this.req?.cookies?.["_CCA"],
-            "",
-            {
-                httpOnly: true,
-                path: "/",
-                secure: true,
-                expires: dayjs("1970-01-01").toDate(),
-                maxAge: 0,
-            }
-        );
+        const account = accountId || this.req?.cookies?.["_CCA"];
+        if (!account) return { success: true };
+        const _cookie = cookie.serialize(account.toLowerCase(), "", {
+            httpOnly: true,
+            path: "/",
+            secure: true,
+            expires: dayjs("1970-01-01").toDate(),
+            maxAge: 0,
+        });
 
-        this.res.setHeader("Set-Cookie", _cookie);
+        const proof = clearGameLogin(this.req.cookies, account);
+        this.res.setHeader("Set-Cookie", proof ? [_cookie, proof] : _cookie);
 
         return { success: true };
     },

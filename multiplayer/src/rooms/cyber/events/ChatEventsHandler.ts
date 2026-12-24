@@ -113,7 +113,7 @@ export function isModOnlyCommand(data: unknown): boolean {
     return name !== undefined && MOD_ONLY_RTM_COMMANDS.has(name);
 }
 
-export function ChatEventHandlers(room: RealtimeRoom) {
+export function ChatEventHandlers(room: RealtimeRoom, privateIdentity = false) {
     // ---- text chat + RTM commands ----
 
     // Broadcast to ALL clients INCLUDING the sender: command dispatch relies
@@ -189,6 +189,7 @@ export function ChatEventHandlers(room: RealtimeRoom) {
     // ---- per-user attributes (voiceState / walletId), keyed by sessionId ----
 
     room.onMessage("attr-set-user", (client, { key, value }) => {
+        if (privateIdentity && key === "walletId") return;
         if (!USER_ATTR_KEYS.has(key)) {
             console.warn("[attr-set-user] rejected key", key, client.sessionId);
             return;

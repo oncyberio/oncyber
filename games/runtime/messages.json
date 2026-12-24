@@ -3,6 +3,70 @@
     "contract": 3,
     "prefix": "oncyber:game:",
     "kinds": {
+        "request-birds": {
+            "from": "game",
+            "sdk": null,
+            "note": "The reviewed Birdwatching and Luna Luna releases request public sightings.",
+            "page": "birdwatch/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "bird-list": {
+            "from": "page",
+            "sdk": null,
+            "note": "The pinned releases consume public sightings. Luna Luna also receives the source block and timestamp.",
+            "page": "birdwatch/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "bird-landings": {
+            "from": "page",
+            "sdk": null,
+            "note": "The preview park uses anonymous stationary cells from the room to choose shared perches.",
+            "page": "birdwatch/useBirdLandings.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "observe-bird": {
+            "from": "game",
+            "sdk": null,
+            "note": "Only the two pinned releases on dev-commerce may open the host review for a sighting.",
+            "page": "birdwatch/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "moments-ready": {
+            "from": "page",
+            "sdk": "moments.ts",
+            "page": "commerce/moments/bridge.ts",
+            "doc": "docs/games/moments.md"
+        },
+        "moment": {
+            "from": "game",
+            "sdk": "moments.ts",
+            "page": "commerce/moments/bridge.ts",
+            "doc": "docs/games/moments.md"
+        },
+        "social-request": {
+            "from": "game",
+            "sdk": "commerce.ts",
+            "page": "commerce/social/bridge.ts",
+            "doc": "docs/games/social-sdk.md"
+        },
+        "social-result": {
+            "from": "page",
+            "sdk": "commerce.ts",
+            "page": "commerce/social/bridge.ts",
+            "doc": "docs/games/social-sdk.md"
+        },
+        "purchase": {
+            "from": "game",
+            "sdk": "commerce.ts",
+            "page": "commerce/WorldCheckout.tsx",
+            "doc": "docs/games/commerce.md"
+        },
+        "purchase-result": {
+            "from": "page",
+            "sdk": "commerce.ts",
+            "page": "commerce/WorldCheckout.tsx",
+            "doc": "docs/games/commerce.md"
+        },
         "park-teleport": {
             "from": "both",
             "sdk": null,

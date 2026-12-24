@@ -1,0 +1,21 @@
+--- a/oncyber/src/game.js
++++ b/oncyber/src/game.js
+@@ -10,2 +10,3 @@
+ import { bottleCounter } from './bottle-counter.js';
++import { profileMeshes } from '../moment-runtime/profile-light.js';
+ import { galleryPhoto } from './gallery-moment.js';
+@@ -298,3 +299,3 @@
+     function lightAvatarMesh(mesh) {
+-        if (!mesh.isMesh) return;
++        if (!mesh.isMesh || profileMeshes.has(mesh)) return;
+         const paired = outfits.get(mesh);
+--- a/oncyber/src/namePills.js
++++ b/oncyber/src/namePills.js
+@@ -2,2 +2,3 @@
+ import * as T from 'three';
++import { unlitProfile } from '../moment-runtime/profile-light.js';
+ import portraits from './portraits.js';
+@@ -226,2 +227,3 @@
+         fitted(buffer, vrm) {
++            unlitProfile(requests.get(buffer), vrm.scene);
+             icons.set(vrm, {

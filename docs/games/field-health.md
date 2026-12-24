@@ -140,8 +140,12 @@ How it is collected:
     (`FRAME_SAMPLE_RATE`); failures and the first frame for every visit.
     Frame windows that began before the first frame are dropped.
 
-On the dev preview, `NEXT_PUBLIC_GAME_HEALTH_KEY` enables game health
-only. Private game-version reviews are excluded. The page sends the release, device, host build and a random visit ID.
+The game-only preview sender requires a preview build, the public branch
+ref `dev` and the public game health setting. Other previews, including
+`dev-commerce`, neither contribute to the dev sample nor read it through
+the field report. They can still inspect an aggregate export offline.
+Isolated version previews are excluded on every branch. The page
+sends the release, device, host build and a random visit ID.
 It omits exception text and locations, disables person profiles and
 geolocation, and sends no peer IDs or coordinates. The page samples 5% of
 visits for multiplayer after the game is ready, using existing room updates

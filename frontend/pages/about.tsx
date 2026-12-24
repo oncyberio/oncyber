@@ -193,17 +193,15 @@ export default function About({ lead, faq }: Props) {
                 {gamesOn && (
                     <section aria-labelledby="about-bring">
                         <h2 id="about-bring" className="label">
-                            Bring your own
+                            Make or bring a game
                         </h2>
                         <div className="bring">
                             <p>
-                                Made a 3D experience with an AI agent? Paste
-                                this into it. It moves your work onto Oncyber,
-                                asks what to keep, and publishes it: visitors
-                                arrive as their own avatars, with their friends,
-                                voice and chat. The same prompt lets your agent
-                                change a space you already have here, and add a
-                                game on top of it.
+                                Open an empty folder or an existing project in
+                                your coding agent and paste this prompt. It asks
+                                who can play and on which devices, then helps
+                                you test and publish a link. You can also add a
+                                game to a space you already have.
                             </p>
                             <CopyPromptButton
                                 agents={["claude", "codex", "cursor"]}

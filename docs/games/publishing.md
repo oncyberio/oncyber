@@ -203,10 +203,14 @@ Input:
     or end in `-party` (those spell party rooms). Free, or already owned by
     this account.
 -   `manifest` contains the game's `game.json`, at most 64 KiB. The site
-    reads its [saved keys](saved-data.md), shared play settings and
-    device claims. If the manifest or listing claims a controller, the
-    site requires a passing gamepad result and standard bindings in
-    `runtime.input`. The listing is `entry`.
+    checks its [saved keys](saved-data.md), shared play settings, device
+    claims and any [declared products](social-sdk.md#declare-products-in-gamejson).
+    If the manifest or listing claims a controller, the site requires a
+    passing gamepad result and standard bindings in `runtime.input`.
+    Each `commerce.products` entry needs an `image` path to a nonempty PNG,
+    JPEG or WebP in `files`. Product names, prices and image paths follow
+    the live revision through promotion and rollback. The site chooses
+    the payout route. The listing is `entry`.
 -   `entry`: the listing built from it, as `pnpm games:catalog` builds one.
     The site validates every field with the listing's rules
     ([listing.md](listing.md)) and keeps only these:

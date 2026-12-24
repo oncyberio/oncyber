@@ -1,6 +1,6 @@
 import { z } from "zod";
 import crypto from "crypto";
-import jwt from "jsonwebtoken";
+import { signSession } from "@utils/auth/session";
 import { proc, NoApi } from "@utils/rpc/server";
 import { db } from "@utils/firebaseAdmin";
 import { codeLife } from "./authorize";
@@ -62,11 +62,7 @@ export const exchange = proc({
 
             transaction.update(ref, { used: true });
 
-            const token = jwt.sign(
-                { user: data.userId },
-                process.env.SECRET_JWT_KEY,
-                { expiresIn: "30d" }
-            );
+            const token = signSession(data.userId);
 
             return { token, userId: data.userId };
         });

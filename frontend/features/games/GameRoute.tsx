@@ -1,5 +1,8 @@
 import Head from "next/head";
+import { useRouter } from "next/router";
+import { nodeEnv } from "@env";
 import GamePage from "./GamePage";
+import { PARK } from "./townsfolk/npcCast";
 import GameDeviceGate from "./interface/GameDeviceGate";
 import GameKillSwitchGate from "./health/GameKillSwitchGate";
 import type { GameRouteProps } from "./gameRouteProps";
@@ -17,6 +20,20 @@ export default function GameRoute({
     frame,
     canonical,
 }: GameRouteProps) {
+    const { query } = useRouter();
+    const privyTest = Array.isArray(query.privyTest)
+        ? query.privyTest[0]
+        : query.privyTest;
+    // A wallet test always runs the published game, even for its publisher.
+    // A client-side change of editing mode needs a clean frame too.
+    const liveMode =
+        (game.id === PARK || game.id === "birdwatching") &&
+        (nodeEnv.TEMPO_MAINNET || nodeEnv.GAME_CHECKOUT_HOST) &&
+        privyTest === "1"
+            ? "published"
+            : query.live !== undefined
+            ? "live"
+            : "auto";
     return (
         <>
             <Head>
@@ -31,9 +48,14 @@ export default function GameRoute({
                     killSwitch={killSwitch}
                 >
                     <GamePage
-                        key={JSON.stringify([frame?.src, frame?.preview])}
+                        key={JSON.stringify([
+                            frame?.src,
+                            frame?.preview,
+                            liveMode,
+                        ])}
                         game={game}
                         frame={frame}
+                        liveMode={liveMode}
                     />
                 </GameKillSwitchGate>
             </GameDeviceGate>

@@ -2,6 +2,7 @@
 # credentials: the server the arena VM runs. Rooms live in process memory
 # (LocalPresence), so this stays one machine.
 # Secrets (fly secrets set -a oncyber-arena ...): SECRET_JWT_KEY,
+# SESSION_JWT_KEY + SESSION_JWT_ROTATE_AT (optional rotation, see README),
 # LOBBY_IDENTITY_SECRET, FIREBASE_ADMIN_PROJECT_ID, FIREBASE_ADMIN_CLIENT_EMAIL,
 # FIREBASE_ADMIN_PRIVATE_KEY, MONITOR_PASSWORD,
 # CLOUDFLARE_TURN_KEY_ID + CLOUDFLARE_TURN_API_TOKEN (voice relay; or coturn's

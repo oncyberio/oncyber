@@ -10,6 +10,13 @@ The site's half of publishing is described in
 [docs/games/publishing.md](../../docs/games/publishing.md); this package is
 the command's half.
 
+## Local multiplayer checkout
+
+Run `npx oncyber dev --commerce --players 4` to try the SDK with four
+sandboxed players and simulated balances. Add `--game` after building to
+load your own game into each frame. See `npx oncyber docs social-sdk` for
+sample products, the API and failure tests. No sign-in or wallet required.
+
 ## Static texture variants
 
 Marked imports such as `import rock from "./rock.png?texture=color"`
@@ -210,6 +217,11 @@ none (`build: { sourcemap: true }` in your settings keeps them in `dist`).
 A new game's `package.json` names this package by version
 (`"oncyber": "^<version>"`); made from a checkout, it names the checkout
 (`"file:..."`) instead.
+
+For procedural characters use `@oncyber/figure/actors` with
+`@oncyber/figure/base.vrm?url`. Only games importing the model ship it.
+`npx oncyber docs procedural-avatars` includes the CC0 credit.
+See `animated-crowds` for instanced poses and `procedural-art` for scenery.
 
 ## What works outside the repository, and what does not
 

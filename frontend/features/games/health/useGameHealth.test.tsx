@@ -149,6 +149,7 @@ test("dev monitors only the sampled visit, discards hidden time and ignores spoo
         });
         env.NEXT_PUBLIC_GAME_HEALTH_KEY = "mock";
         env.NEXT_PUBLIC_VERCEL_ENV = "preview";
+        env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF = "dev";
         global.fetch = send;
         hidden.mockReturnValue(false);
         random.mockReturnValue(0.05);
@@ -203,6 +204,7 @@ test("dev monitors only the sampled visit, discards hidden time and ignores spoo
         for (const prop of [
             "NEXT_PUBLIC_GAME_HEALTH_KEY",
             "NEXT_PUBLIC_VERCEL_ENV",
+            "NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF",
         ]) {
             if (original[prop] === undefined) delete env[prop];
             else env[prop] = original[prop];

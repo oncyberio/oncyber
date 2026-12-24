@@ -1,9 +1,7 @@
-import { provesUser } from "../../../identity/oncyberToken";
-import { Room } from "colyseus";
+import type { Client, Room } from "colyseus";
 
 import { CyberState } from "../schema/CyberState";
 
-import fetch from "node-fetch";
 import { checkIsMod } from "../../../utils/isMod";
 import type { VoiceDirector } from "../voice/VoiceDirector";
 
@@ -15,14 +13,17 @@ type RtcRateRoom = Room<CyberState> & {
 
 type VoiceRoom = Room<CyberState> & { voice?: VoiceDirector };
 
-export function PlayersEventHandlers(room: Room<CyberState>, game = false) {
+export function PlayersEventHandlers(room: Room<CyberState>, game: boolean, galleryLogin: (client: Client, userId: unknown, token: unknown) => boolean) {
     // Messages can race a leave/kick: the sender's player may already be gone
     // from the state map, so every handler has to tolerate a missing player.
     room.onMessage("move", (client, data) => {
         room.state.players.get(client.sessionId)?._onMoveMessage(data, game);
     });
 
+    // Legacy worlds send identity in init/login. All games
+    // bind identity once at admission and rejoin on an account change.
     room.onMessage("init", (client, data) => {
+        if (game) return;
         room.state.players.get(client.sessionId)?._onInitMessage(data);
     });
 
@@ -39,13 +40,7 @@ export function PlayersEventHandlers(room: Room<CyberState>, game = false) {
     });
 
     room.onMessage("login", async (client, data) => {
-        const [token, username, avatar, walletId] = data;
-
-        // A login message names any wallet; only a verified session counts.
-        if (!provesUser(walletId, token)) return;
-
-        room.state.disconnectDuplicatePlayer(walletId, "onLogin");
-
+        if (game || !Array.isArray(data) || !galleryLogin(client, data[3], data[0])) return;
         room.state.players.get(client.sessionId)?._onLoginMessage(data, room.metadata);
     });
 

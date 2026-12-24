@@ -3,6 +3,12 @@
  * `validateGameJson` is what `pnpm games:check` runs before the game boots.
  * No dependencies, so the check script, the games and tests share it.
  */
+import {
+    parseStorefront,
+    type DeclaredStorefront,
+    type StorefrontFiles,
+} from "./storefront.ts";
+import type { NpcDefinition } from "./townsfolk.ts";
 import type { GameManifest } from "./index.ts";
 
 /** How a visitor from the lobby lands. */
@@ -33,9 +39,12 @@ export interface PartyDeclaration {
 export interface GameJson {
     name: string;
     avatar?: string;
+    /** Public character cards for the hosted conversation service. */
+    npcs?: NpcDefinition[];
     arrival?: ArrivalDeclaration;
     party?: PartyDeclaration;
     runtime?: GameManifest;
+    commerce?: DeclaredStorefront;
 }
 
 export const PARTY_MAX = 8;
@@ -47,6 +56,8 @@ const size = (v: unknown): v is number =>
     Number.isInteger(v) && (v as number) >= 1 && (v as number) <= PARTY_MAX;
 
 export interface ManifestFinding {
+    /** Dot path inside game.json when the offending field is known. */
+    path?: string;
     code: string;
     message: string;
 }
@@ -168,7 +179,7 @@ function validateInput(runtime: Record<string, any>): string[] {
  */
 export function validateGameJson(
     value: unknown,
-    options: { requireContract?: boolean } = {}
+    options: { requireContract?: boolean; files?: StorefrontFiles } = {}
 ): ManifestFinding[] {
     const finding = (message: string): ManifestFinding => ({
         code: "MANIFEST_INVALID",
@@ -178,6 +189,12 @@ export function validateGameJson(
     const findings: ManifestFinding[] = [];
     if (typeof value.name !== "string" || !value.name.trim())
         findings.push(finding("name is required"));
+    if (value.commerce !== undefined) {
+        const { problem } = parseStorefront(value.commerce, {
+            files: options.files,
+        });
+        if (problem) findings.push({ code: "MANIFEST_INVALID", ...problem });
+    }
     if (value.arrival !== undefined)
         findings.push(...validateArrival(value.arrival).map(finding));
     else if (options.requireContract)

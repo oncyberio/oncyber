@@ -1,0 +1,58 @@
+--- a/src/kinetic.ts
++++ b/src/kinetic.ts
+@@ -97,11 +97,12 @@
+     const y = id ? 2.03 : 1.55;
+     const trim = id < 0 ? red : id > 0 ? jade : blue;
+     const wheel = new T.Group();
+-    wheel.position.set(id * Math.sqrt(1.52 ** 2 - 0.48 ** 2), y, 0);
++    // Stagger the tooth faces at the two mesh points to avoid coplanar edges.
++    wheel.position.set(id * Math.sqrt(1.52 ** 2 - 0.48 ** 2), y, id ? 0.018 : 0);
+     parent.root.add(wheel);
+     part.put(new T.TorusGeometry(r - 0.045, 0.048, 6, n * 2), trim, 0, y);
+     part.put(
+-        new T.TorusGeometry(r - 0.118, 0.013, 4, n * 2),
++        new T.TorusGeometry(r - 0.118, 0.022, 5, n * 2),
+         yellow,
+         0,
+         y,
+@@ -214,13 +217,14 @@
+             s < 0 ? 0 : Math.PI
+         );
+         b.ball(yellow, 2.32 * s, 1.42, 1.18, 0.121);
+-        for (const z of [-0.36, 0.78, 1.88])
+-            b.pipe(black, [2.85 * s, 0.22, z], [2.85 * s, 1.09, z], 0.037);
+-        for (const y of [0.63, 1.05])
+-            b.pipe(black, [2.85 * s, y, -0.38], [2.85 * s, y, 1.93], 0.03);
++        // The front row already has a corner post. A single brass top rail
++        // replaces the black and brass tubes that nearly shared a surface.
++        for (const z of [-0.36, 0.78])
++            b.pipe(black, [2.85 * s, 0.22, z], [2.85 * s, 1.09, z], 0.042);
++        b.pipe(black, [2.85 * s, 0.63, -0.38], [2.85 * s, 0.63, 1.89], 0.039);
+         for (let i = 0; i < 5; i++) {
+-            const x = s * (0.96 + 0.467 * i);
+-            b.pipe(black, [x, 0.27, 1.88], [x, 1.09, 1.88], 0.03);
++            const x = s * (0.96 + 0.4725 * i);
++            b.pipe(black, [x, 0.27, 1.88], [x, 1.09, 1.88], 0.04);
+             b.ball(bulbs, x, 1.11, 1.88, 0.043);
+         }
+         b.pipe(brass, [0.95 * s, 1.04, 1.88], [2.86 * s, 1.04, 1.88], 0.04);
+@@ -240,18 +244,7 @@
+                 Math.PI / 2
+             );
+         }
+-        b.pipe(
+-            brass,
+-            [2.85 * side, 1.04, 1.89],
+-            [2.85 * side, 1.04, -0.33],
+-            0.033
+-        );
+-        b.pipe(
+-            brass,
+-            [2.85 * side, 1.04, -0.33],
+-            [2.85 * side, 1.04, -1.89],
+-            0.033
+-        );
++        b.pipe(brass, [2.85 * side, 1.04, 1.88], [2.85 * side, 1.04, -0.33], 0.04);
+         for (const h of [0.32, 2.87])
+             b.box(black, 2.87 * side, h, -1.11, 0.082, 0.054, 1.59);
+     }

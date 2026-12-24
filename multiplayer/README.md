@@ -25,6 +25,32 @@ credentials through Cloudflare's API; the token never reaches browsers),
 otherwise coturn with `TURN_SECRET` + `TURN_HOST`. The lobby world server
 serves the same `/turnCredentials`.
 
+### [Account session key rotation](../docs/session-rotation.md)
+
+Keep `SECRET_JWT_KEY` for existing sessions. To rotate, deploy the verifier
+first and set the same `SESSION_JWT_KEY` and `SESSION_JWT_ROTATE_AT` on the
+arena, Cloud Functions and host before cutover. Use a distinct random key of at least 32 bytes
+and a UTC timestamp in `YYYY-MM-DDTHH:mm:ssZ` format. Both keys verify during
+staging. Old sessions expire at their original deadline or 90 days after
+cutover, whichever comes first. Keep the new key and timestamp after retirement.
+Before removing `SECRET_JWT_KEY`, check any other uses, including the fallback
+for `WORLD_ACCESS_SECRET` on password-protected worlds.
+
+### One avatar per account per world
+
+The arena keeps one live visit per verified account and exact world label
+across rooms in its single process. Private party labels are distinct.
+Only the arena can establish ownership from the signed session. A display
+name, public player field or avatar URL conveys no ownership.
+
+A new game visit replaces the previous socket with code 4001. Automatic
+retries set `reconnect: true` and yield if another visit owns the avatar.
+The page also coordinates tabs while a connection is pending. Older arenas
+use the verified join token to replace a duplicate in the same room. Deploy
+the updated arena for cross-room ownership and protection against stale
+retries from another device. Scaling to several processes requires a shared
+ownership store with atomic replacement.
+
 ### Party rooms and server physics
 
 A `CyberRoom` whose label is a party's (`isPartyRoom` in
@@ -39,6 +65,32 @@ turns server physics off) and a host past the cap is refused with a reason.
 A host may set or stop a scene about once every two seconds, and a world
 whose steps keep taking over 8 ms is stopped and the room told why. The
 arena's WebSocket takes messages of at most 2 MiB.
+
+### Private game room proofs
+
+Game commerce is optional. Configure the same dedicated `GAME_ROOM_PROOF_SECRET`
+on the arena and host API only for an approved test deployment. Use at least 32
+random bytes, distinct from both session keys. Leave it unset to keep ordinary
+rooms unchanged. Both sides must use the same test tenant. Rotate the key on
+both sides together and retire existing sessions when changing environments.
+
+A verified, unexpired Oncyber session at join binds a visit to an account in
+the room's private map. Guests keep playing. When enabled, the game room's
+public player fields contain a session ID and a blank wallet ID. Sign-in and
+account changes require a new visit. The host sends `game-social` with
+`{op:"pair", request, target}` where `target` is the other player's current
+room session ID. Only the requester receives the opaque reply. A proof lasts
+at most 15 seconds and attests co-presence at issuance. Obtain a fresh one
+on confirmation. The host API checks the game, room, both visits, accounts and
+confirmation terms, then consumes the proof ID inside the ledger transaction.
+
+The optional `targets-v1` example accepts `start`, one `shoot` per server
+target, and `finish` or `cancel` on the same private channel. The room scores
+integer coordinates on a 1000 by 1000 board. It issues one outcome for four
+or more hits across five attempts within 15 seconds. Only the commerce API
+can claim that round ID once against a funded test pool. This example has
+no stakes. A scripted client can aim accurately, so never use it to pay out
+money. Ordinary match reports and player-run physics cannot authorize rewards.
 
 ## Shared world with WebTransport (protocol v2)
 

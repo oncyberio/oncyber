@@ -29,6 +29,8 @@ export const lobbyTokens = {
     glass: {
         fallback: "#282624",
         tint: "rgba(40, 38, 36, 0.6)",
+        profileWash: "rgba(40, 38, 36, 0.52)",
+        profileFade: "rgba(40, 38, 36, 0.16)",
         sheen: "linear-gradient(135deg, #ffffff0e, #ffffff02 38%, transparent 62%, #bddbff08)",
         blur: 8,
         panelBlur: 4,
@@ -44,6 +46,9 @@ export const lobbyTokens = {
     },
     /** The top bar over the lobby and spaces. */
     header: {
+        /** The immersive navbar and the checkout directly beneath it. */
+        experienceHeight: 88,
+        experienceGutter: 24,
         /** A phone's left and right gutter, slim so the row spreads wide
          * (Rayan, 2026-12-04); the notch's safe area still wins. */
         phoneGutter: 10,

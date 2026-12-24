@@ -40,6 +40,39 @@ it("sends the game's pose as the native move message", () => {
     expect(room.send).toHaveBeenCalledWith("move", [1, 2, 3, 0.5, 9, true]);
 });
 
+it("shares the same anonymous landing sites across local views and beyond the avatar cap", () => {
+    const pose = (positionX: number, animation = 0, positionY = 0) => ({
+        positionX,
+        positionY,
+        positionZ: 7.19,
+        animation,
+    });
+    const members = {
+        me: pose(4.1),
+        guest: pose(4.2),
+        riding: pose(2, 23, 8),
+        running: pose(0, 2),
+        empty: pose(0, -1),
+        meadow: pose(800),
+        seated: pose(-32.82, 23),
+        ...Object.fromEntries(
+            Array.from({ length: 42 }, (_, i) => ["id" + i, pose(i + 10)])
+        ),
+    };
+    const a = connected(members),
+        b = connected(Object.fromEntries(Object.entries(members).reverse()));
+    b.room.sessionId = "seated";
+    a.game.setPose({ x: 18, y: 0, z: -22, h: 0, a: 0 });
+    const cells = a.game.landingCells();
+    expect(cells).toEqual(b.game.landingCells());
+    expect(cells).toHaveLength(44);
+    expect(cells.slice(0, 2)).toEqual([
+        [-33, 7],
+        [4, 7],
+    ]);
+    expect(cells[43]).toEqual([51, 7]);
+});
+
 it("tells the room when the visitor changes avatar", () => {
     const { game, room } = connected({});
     game.setAvatar("https://example.com/new.vrm");
@@ -449,16 +482,124 @@ describe("moderator commands", () => {
         jest.useRealTimers();
     });
 
-    it("joins with the proof under its own name, never as the token", async () => {
+    it("proves a signed-in visit to both generations of arena, never a guest", async () => {
         const { seat, game } = await joined({}, "session-token");
         expect(seat.mock.calls[0][0]).toMatchObject({
-            token: "",
+            token: "session-token",
             proof: "session-token",
         });
+        expect(seat.mock.calls[0][0]).not.toHaveProperty("reconnect");
         await game.close();
         const guest = await joined({});
         expect(guest.seat.mock.calls[1][0]).not.toHaveProperty("proof");
+        expect(guest.seat.mock.calls[1][0]).toHaveProperty("token", "");
         await guest.game.close();
+    });
+
+    it.each([1005, 4001])(
+        "yields the avatar on %i without retrying",
+        async (code) => {
+            const { game, room, seat, voice } = await joined(
+                { other: {} },
+                "proof"
+            );
+            game.onRoom = jest.fn();
+            room.onLeave.mock.calls[0][0](code);
+            expect(game.state).toMatchObject({
+                status: "error",
+                replaced: true,
+                players: 0,
+                contacts: [],
+            });
+            expect(voice.close).toHaveBeenCalledTimes(1);
+            expect(game.onRoom).toHaveBeenCalledWith(null);
+            expect(game.samplePeers()).toEqual([]);
+            expect(game.sendChat({})).toBe(false);
+            jest.advanceTimersByTime(30_000);
+            await game.connect();
+            expect(seat).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    it("marks retries and steps aside when another visit took over during a drop", async () => {
+        const { game, room, seat, voice } = await joined({}, "proof");
+        Object.assign(voice, { holdInput: () => null });
+        (seats.takeSeat as jest.Mock).mockRejectedValueOnce({ code: 4001 });
+        const retry = jest.spyOn(game, "connect");
+        room.onLeave.mock.calls[0][0](1006);
+        jest.advanceTimersByTime(500);
+        await retry.mock.results[0].value;
+        expect(seat.mock.calls[1][0]).toMatchObject({ reconnect: true });
+        expect(game.state.replaced).toBe(true);
+        jest.advanceTimersByTime(30_000);
+        expect(seat).toHaveBeenCalledTimes(2);
+    });
+
+    it("yields a pending reservation only to the same account in this world", async () => {
+        const original = Object.getOwnPropertyDescriptor(
+            globalThis,
+            "BroadcastChannel"
+        );
+        const channels = new Set<Channel>();
+        class Channel {
+            onmessage?: (event: { data: string }) => void;
+            constructor(public name: string) {
+                channels.add(this);
+            }
+            close() {
+                channels.delete(this);
+            }
+            postMessage(data: string) {
+                expect(data).toBe("claim");
+                expect(this.name).not.toContain("private-proof");
+                for (const other of channels)
+                    if (other !== this && other.name === this.name)
+                        other.onmessage?.({ data });
+            }
+        }
+        Object.defineProperty(globalThis, "BroadcastChannel", {
+            value: Channel,
+            configurable: true,
+        });
+        try {
+            const open = (
+                userId: string,
+                label: string,
+                proof = "private-proof"
+            ) =>
+                new GameRoom(
+                    { userId, proof, name: "Same", pfp: "", avatarUrl: "" },
+                    jest.fn(),
+                    label
+                );
+            const older = open("a", "park");
+            const others = [
+                open("b", "park"),
+                open("a", "city"),
+                open("a", "park", ""),
+            ];
+            const current = open("a", "park");
+            jest.spyOn(seats, "requestSeat").mockResolvedValue({
+                reservation: {},
+            });
+            const take = jest.spyOn(seats, "takeSeat");
+            const pending = older.connect();
+            for (const visit of others) void visit.connect();
+            expect(older.state.replaced).toBeFalsy();
+            void current.connect();
+            expect(older.state.replaced).toBe(true);
+            for (const visit of [...others, current]) {
+                expect(visit.state.replaced).toBeFalsy();
+                void visit.close();
+            }
+            await pending;
+            expect(take).not.toHaveBeenCalled();
+            expect(channels.size).toBe(0);
+        } finally {
+            if (original)
+                Object.defineProperty(globalThis, "BroadcastChannel", original);
+            else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+        }
     });
 
     it("leaves for good when a moderator removes this visitor, and ignores anyone else", async () => {
@@ -502,9 +643,19 @@ describe("moderator commands", () => {
     });
 
     it("uses the live room for park landings and rechecks moderator status", async () => {
-        const mod = { isAdmin: true, animation: 0, positionX: -10, positionY: 0, positionZ: 21 };
+        const mod = {
+            isAdmin: true,
+            animation: 0,
+            positionX: -10,
+            positionY: 0,
+            positionZ: 21,
+        };
         const { game, handlers, room } = await joined({
-            me: {}, mod, z: {}, ada: {}, idle: { ...mod, animation: -1 },
+            me: {},
+            mod,
+            z: {},
+            ada: {},
+            idle: { ...mod, animation: -1 },
         });
         const heard = jest.fn();
         game.onCommand = heard;
@@ -518,7 +669,8 @@ describe("moderator commands", () => {
         expect(game.parkDestination("idle")).toBeNull();
         expect(game.parkDestination("z")).toBeNull();
         expect(game.parkDestination("mod", true)).toEqual({
-            target: { x: -10, y: 0, z: 21, a: 0 }, slot: 2,
+            target: { x: -10, y: 0, z: 21, a: 0 },
+            slot: 2,
         });
         mod.positionX = 32;
         expect(game.parkDestination("mod", true).target.x).toBe(32);

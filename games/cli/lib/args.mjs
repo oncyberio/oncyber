@@ -24,11 +24,18 @@ export const COMMANDS = {
         },
     },
     dev: {
-        usage: "dev [-- <vite arguments>]",
-        about: "The game alone, on a local port (npm run dev). What follows -- goes to Vite.",
+        usage: "dev [--commerce [--players <count>] [--game]] [-- <vite arguments>]",
+        about: "Run the game locally with Vite or try purchases in a simulated multiplayer room.",
         max: 0,
         rest: true,
-        flags: {},
+        flags: { commerce: false, players: true, game: false },
+        help: {
+            commerce:
+                "run a loopback-only checkout simulator with sample players and test credits",
+            players: "number of players in the simulator, 1 to 8 (default 2)",
+            game: "use the game's built dist/ instead of the sample controls in each frame",
+        },
+        more: "social-sdk",
     },
     build: {
         usage: "build",
@@ -489,7 +496,8 @@ export const HELP = `oncyber: build a game for Oncyber
 
   oncyber new <id> [--name "Name"]   a working starter game in ./<id>
   oncyber new <id> --experience      a place to be together instead: no rounds
-  oncyber dev                        in a game folder: the game alone, on a local port
+  oncyber dev                        run the game alone on a local port
+  oncyber dev --commerce --players 4  try the multiplayer checkout locally
   oncyber build                      build the game to ./dist
   oncyber webgpu [--dry-run]         convert supported WebGL code before publishing
   oncyber controller [--write]       a controller layout that fits the game

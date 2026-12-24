@@ -1,0 +1,11 @@
+{
+    "name": "oncyber-tempo-checkout",
+    "private": true,
+    "version": "0.0.1",
+    "type": "module",
+    "dependencies": {
+        "accounts": "1.43.20261221220855",
+        "mppx": "0.23.8",
+        "viem": "2.58.15"
+    }
+}

@@ -186,7 +186,14 @@ export function cameraPose(
         y: (feet.y || 0) + camera.look.y,
         z: feet.z + camera.look.z,
     };
-    const flat = Math.cos(camera.pitch) * camera.distance;
+    // Under the visitor there is only floor: shorten the arm rather than
+    // sink through it.
+    const room = Math.max(0, camera.look.y - CAMERA.floor * camera.scale);
+    const arm =
+        camera.pitch > 0
+            ? Math.min(camera.distance, room / Math.sin(camera.pitch))
+            : camera.distance;
+    const flat = Math.cos(camera.pitch) * arm;
     const lobby = lobbyFov(width);
     // The lobby's handed-over field of view gives way to the follow camera's.
     const fov =
@@ -196,7 +203,7 @@ export function cameraPose(
     return {
         position: {
             x: target.x + Math.sin(camera.yaw) * flat,
-            y: target.y - Math.sin(camera.pitch) * camera.distance,
+            y: target.y - Math.sin(camera.pitch) * arm,
             z: target.z + Math.cos(camera.yaw) * flat,
         },
         target,

@@ -5,7 +5,7 @@ import { GESTURE_BRIEF } from "./gestures";
 
 // Only the host selects a character and setting. The frame gives a short
 // cast id and a point in the picture, never a prompt or a destination URL.
-export const PARK = "luna-luna-1987";
+export { PARK } from "./npcCast";
 
 function worker(
     id: string,
@@ -26,6 +26,7 @@ function worker(
             : "lemonade";
     return {
         cast: "luna-" + id,
+        sellsLemonade: uniform === "lemonade",
         id: "townsfolk:luna-" + id,
         avatar: "/models/regulars/luna-" + uniform + ".webp",
         name,

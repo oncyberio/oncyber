@@ -28,12 +28,7 @@ export type RoomIdentity = {
     name: string;
     pfp: string;
     avatarUrl: string;
-    token?: string;
-    /**
-     * A signed-in account's session token, read by the room only to name a
-     * moderator. Not sent as `token`, which would put the account's other
-     * window out of the room.
-     */
+    /** A signed-in visitor's Oncyber session. Never sent to the game. */
     proof?: string;
     /** Party rooms: lets this page take its seat back after a drop. */
     matchKey?: string;
@@ -74,6 +69,8 @@ export type GameRoomState = {
     moderator: boolean;
     /** A moderator removed this visitor: the room is closed for good. */
     removed: boolean;
+    /** Another visit owns this account's avatar in this world. */
+    replaced?: boolean;
     /** The voice area the visitor is in (a bench, a match), from the room's plan. */
     voiceArea?: { id: string; mode: string; count: number } | null;
     /** Who the visitor hears now (their microphones reach them), from the plan. */
@@ -175,6 +172,7 @@ export class GameRoom implements SocialRoom {
     private relayHandler: GameRelayHandler | null = null;
     private relayAt = 0;
     private closed = false;
+    private visits: BroadcastChannel | null = null;
     private attempts = 0;
     /** This visit has held a seat at least once. */
     private joined = false;
@@ -269,7 +267,41 @@ export class GameRoom implements SocialRoom {
         return voice;
     }
 
+    // A new visit takes over even if the old tab is waiting for a seat or
+    // offline. Never broadcast on focus or during an automatic reconnect.
+    // The arena verifies ownership across browsers and devices.
+    private claimVisit() {
+        if (!this.identity.proof || typeof BroadcastChannel === "undefined")
+            return;
+        const { userId } = this.identity;
+        const account = /^0x[0-9a-f]{40}$/i.test(userId)
+            ? userId.toLowerCase()
+            : userId;
+        try {
+            const channel = new BroadcastChannel(
+                JSON.stringify(["oncyber:game-visit", this.label, account])
+            );
+            this.visits = channel;
+            channel.onmessage = ({ data }) => {
+                if (data !== "claim" || this.visits !== channel) return;
+                const previous = this.room;
+                this.lost(false);
+                if (previous)
+                    void Promise.resolve(previous.leave(true)).catch(() => {});
+            };
+            channel.postMessage("claim");
+        } catch {
+            // Storage partitioning or browser policy can disable the channel.
+            this.visits?.close();
+            this.visits = null;
+        }
+    }
+
     async connect() {
+        if (this.closed) return;
+        const reconnect = this.attempts > 0 || this.joined;
+        if (!reconnect) this.claimVisit();
+        let acquired: Room | undefined;
         try {
             const { reservation } = await requestSeat(
                 {
@@ -279,7 +311,10 @@ export class GameRoom implements SocialRoom {
                     username: encodeURIComponent(this.identity.name),
                     avatar: this.identity.pfp,
                     VRM: this.identity.avatarUrl,
-                    token: this.identity.token || "",
+                    // Existing arenas verify token for duplicate visits.
+                    // Game permissions and private rooms verify proof.
+                    token: this.identity.proof || "",
+                    ...(reconnect ? { reconnect: true } : {}),
                     ...(this.identity.proof
                         ? { proof: this.identity.proof }
                         : {}),
@@ -293,7 +328,8 @@ export class GameRoom implements SocialRoom {
                 },
                 { unavailable: "The game room is unavailable." }
             );
-            const room = await takeSeat(reservation);
+            if (this.closed) return;
+            const room = (acquired = await takeSeat(reservation));
             if (this.closed) {
                 void Promise.resolve(room.leave(true)).catch(() => {});
                 return;
@@ -368,12 +404,19 @@ export class GameRoom implements SocialRoom {
                     console.warn("[game room] voice:", error);
                 });
         } catch (error) {
+            if (this.closed) return;
+            if ((error as { code?: number })?.code === REPLACED) {
+                this.lost(false);
+                return;
+            }
             console.warn("[game room] room:", error);
             // Keep trying, on a first join too: a room server that is
             // still waking, or one refused request, must not leave the
             // visitor offline for the whole visit. After the quick
             // retries the page says so, and the room goes on asking.
             this.lost(true);
+            if (acquired)
+                void Promise.resolve(acquired.leave(true)).catch(() => {});
             if (!this.joined && this.attempts > RECONNECT_DELAYS.length)
                 this.update({ status: "error" });
         }
@@ -408,15 +451,23 @@ export class GameRoom implements SocialRoom {
         this.last.clear();
         this.arrivals = [];
         this.distances.clear();
+        this.positions.clear();
         this.visible.clear();
         this.update({
             players: 0,
             contacts: [],
+            moderator: false,
+            voiceArea: null,
+            voiceHeard: [],
+            replaced: !rejoin,
             status: rejoin ? "connecting" : "error",
             voiceState: this.held ? "connecting" : "off",
             voiceError: this.held ? "Reconnecting voice…" : "",
         });
-        if (!rejoin) return;
+        if (!rejoin) {
+            void this.close();
+            return;
+        }
         const delay =
             RECONNECT_DELAYS[
                 Math.min(this.attempts, RECONNECT_DELAYS.length - 1)
@@ -450,7 +501,12 @@ export class GameRoom implements SocialRoom {
         const p = players?.get?.(id);
         if (!p || (group && !this.moderates(id))) return null;
         const { positionX: x, positionY: y, positionZ: z, animation: a } = p;
-        if (![x, y, z, a].every(Number.isFinite) || !Number.isInteger(a) || a < 0 || a > 31)
+        if (
+            ![x, y, z, a].every(Number.isFinite) ||
+            !Number.isInteger(a) ||
+            a < 0 ||
+            a > 31
+        )
             return null;
         let slot = 0;
         if (group) {
@@ -479,7 +535,6 @@ export class GameRoom implements SocialRoom {
                 players: 0,
                 contacts: [],
             });
-            this.onRoom?.(null);
             void this.close();
         } else if (asked === "muted") {
             if (this.state.voiceState === "live") void this.toggleVoice();
@@ -566,6 +621,35 @@ export class GameRoom implements SocialRoom {
         } catch {
             // Socket closing; the next room owns poses.
         }
+    }
+
+    /** All stationary visitors, including ourselves, at the positions the
+     * room accepted. Never derive the flock from the nearest-avatar list. */
+    landingCells(): number[][] | null {
+        const players = (this.room?.state as any)?.players;
+        if (!players?.forEach || this.closed) return null;
+        const cells = new Map<number, number[]>();
+        players.forEach((p: any) => {
+            const { positionX: x, positionY: y, positionZ: z, animation } = p;
+            if (
+                (animation !== 0 && animation !== 23) ||
+                ![x, y, z].every(Number.isFinite) ||
+                Math.abs(y) > 1.1 ||
+                Math.abs(x) > 60 ||
+                z < -100 ||
+                z > 55
+            )
+                return;
+            // Half-metre cells avoid targeting a moving foot or exposing
+            // identities. Crowds at the same railing share one landing.
+            const i = Math.round(x * 2),
+                j = Math.round(z * 2);
+            cells.set(i * 512 + j, [i / 2, j / 2]);
+        });
+        return Array.from(cells.keys())
+            .sort((a, b) => a - b)
+            .slice(0, MAX_PAGE_PEERS)
+            .map((k) => cells.get(k)!);
     }
 
     /** Everyone else in the room, ready for the game's peer renderer. */
@@ -746,16 +830,20 @@ export class GameRoom implements SocialRoom {
 
     async close() {
         this.closed = true;
+        this.visits?.close();
+        this.visits = null;
         this.cancelResume();
         if (this.retry) clearTimeout(this.retry);
         this.voice?.close();
         this.voice = null;
         const room = this.room;
         this.room = null;
-        if (room)
+        if (room) {
+            this.onRoom?.(null);
             await Promise.race([
                 Promise.resolve(room.leave(true)).catch(() => {}),
                 new Promise((resolve) => setTimeout(resolve, 2000)),
             ]);
+        }
     }
 }

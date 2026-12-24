@@ -274,8 +274,9 @@ headless browser's frame rate (a few frames a second on a software
 renderer), not the channel's: a game sends one state per frame up to
 thirty a second.
 
-On the development server, `/games/<id>?party=2` in two windows is a
-party of two in a real room.
+On the development server, open `/games/<id>?party=2` in two windows
+with different accounts or as two guests. Using one signed-in account
+in both windows moves its avatar to the latest visit.
 
 ## Not built yet
 

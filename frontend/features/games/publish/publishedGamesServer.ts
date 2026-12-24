@@ -63,6 +63,8 @@ import { localReleasesDir } from "./gameReleaseServer";
 import { GAME_SLUG, gamePath } from "../gameSlug";
 import { gameLinkRef } from "../gameSlugServer";
 import type { SavedDeclarations } from "../saved/savedData";
+import type { NpcDefinition } from "../townsfolk/npcCast";
+import { gameKillSwitch, killSwitchForRelease } from "../health/gameDisabled";
 import {
     pinnedReleaseBase,
     pinnedUploadsConfig,
@@ -86,6 +88,7 @@ import {
     RELEASE_MANIFEST,
     UPLOAD_ID,
     hasCurrentBuild,
+    checkedNpcs,
     houseOwner,
     mayPublish,
     planBegin,
@@ -103,6 +106,7 @@ import {
     recordSlug,
     registeredGameEntry,
     registeredGameFrame,
+    publishedProducts,
     releaseFilesProblem,
     releaseIdOf,
     releaseManifestText,
@@ -125,6 +129,8 @@ export type UploadMode = "site" | "storage" | "pinata";
 export interface PendingUpload {
     version?: Stage;
     features?: ReturnType<typeof hostFeatures>;
+    npcs?: NpcDefinition[];
+    products?: ReturnType<typeof publishedProducts>;
     id: string;
     owner: string;
     game: string;
@@ -203,6 +209,13 @@ export async function publishedGame(
     if (!publishingEnabled()) return null;
     const cached = cache.get(id);
     if (cached && now - cached.at < CACHE_MS) return cached.record;
+    const found = await readGame(id);
+    if (cache.size >= CACHE_MAX) cache.clear();
+    cache.set(id, { at: now, record: found });
+    return found;
+}
+
+async function readGame(id: string): Promise<PublishedGame | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const record = await Promise.race([
         db
@@ -216,10 +229,30 @@ export async function publishedGame(
     ])
         .catch(() => null)
         .finally(() => clearTimeout(timer));
-    const found = record?.id === id ? record : null;
-    if (cache.size >= CACHE_MAX) cache.clear();
-    cache.set(id, { at: now, record: found });
-    return found;
+    return record?.id === id ? record : null;
+}
+
+/** A reply must see a rollback or takedown even while the page is cached. */
+export async function publishedNpcCast(
+    gameId: string,
+    revision: number | string
+): Promise<NpcDefinition[] | null> {
+    if (
+        !publishingEnabled() ||
+        publishIdProblem(gameId) ||
+        (typeof revision === "string"
+            ? !/^[a-f0-9]{32}$/.test(revision)
+            : !Number.isSafeInteger(revision) || revision < 1)
+    )
+        return null;
+    const record = await readGame(gameId);
+    if (
+        !record ||
+        killSwitchForRelease(gameKillSwitch(gameId), record.current).paused
+    )
+        return null;
+    const cast = registeredGameFrame(record).npcCast;
+    return cast?.revision === revision ? cast.npcs : null;
 }
 
 /**
@@ -440,10 +473,18 @@ export async function beginPublish(
                 "Declare standard gamepad bindings in game.json runtime.input before claiming controller support."
             );
     }
-    const filesProblem = releaseFilesProblem(input.files);
+    // Use one snapshot of the validated fields for the check, release ID
+    // and upload signing, even across an asynchronous registry lookup.
+    const files = input.files.map(({ path, bytes, sha256, md5 }) => ({
+        path,
+        bytes,
+        sha256,
+        md5,
+    }));
+    const filesProblem = releaseFilesProblem(files);
     if (filesProblem)
         refuse(`This build cannot be published: ${filesProblem}.`);
-    const release = releaseIdOf(input.files);
+    const release = releaseIdOf(files);
     if (input.check.release !== release)
         refuse(
             "The check result is for other files than these; run the check again and publish what it checked."
@@ -457,9 +498,11 @@ export async function beginPublish(
         ? sourceStore(input.id, target.mode === "site")
         : undefined;
     // Hold saved keys to what a published game may keep (every scope,
-    // for a game of the site's own).
+    // for a game of the site's own), and check the rest of the manifest
+    // before creating an upload.
+    const npcs = checkedNpcs(input.id, input.manifest.npcs);
+    const products = publishedProducts(input.manifest.commerce, files);
     const saved = publishedSaved(input.manifest.saved, houseOwner(owner));
-    // And whether it is one place for everyone at its link.
     const together = sharedPlace(input.manifest);
     const upload: PendingUpload = {
         id: randomBytes(18).toString("base64url"),
@@ -467,9 +510,11 @@ export async function beginPublish(
         ...(input.version
             ? { version: input.version, features: hostFeatures(input.manifest) }
             : {}),
+        ...(npcs.length ? { npcs } : {}),
+        ...(products ? { products } : {}),
         game: input.id,
         release,
-        files: input.files.map(({ path, bytes, sha256 }) => ({
+        files: files.map(({ path, bytes, sha256 }) => ({
             path,
             bytes,
             sha256,
@@ -550,11 +595,9 @@ export async function beginPublish(
                 // Nothing to send for a release that is already stored.
                 files: stored
                     ? []
-                    : await signStorageUploads(
-                          bucket,
-                          upload,
-                          input.files
-                      ).catch((error) => storageFailed("begin", error)),
+                    : await signStorageUploads(bucket, upload, files).catch(
+                          (error) => storageFailed("begin", error)
+                      ),
             },
         };
     }
@@ -776,6 +819,7 @@ export async function finishPublish(
     // An upload may have started before these checks were required.
     requirePublishCheck(upload, upload.entry, upload.manifestGamepad);
     const { game, release, files } = upload;
+    const npcs = upload.version ? undefined : upload.npcs;
     const gameRef = db.collection(GAMES).doc(game);
     // Before anything is stored under the id: it is free, or this account's.
     const before = await gameRef.get();
@@ -833,6 +877,8 @@ export async function finishPublish(
             id: game,
             entry: upload.entry,
             saved: upload.saved,
+            products: upload.products,
+            npcs,
             together: upload.together === true,
             release: stored,
             now,
@@ -887,6 +933,8 @@ export async function finishPublish(
                 id: game,
                 entry: upload.entry,
                 saved: upload.saved,
+                products: upload.products,
+                npcs,
                 together: upload.together === true,
                 release: stored,
                 now,
@@ -901,7 +949,8 @@ export async function finishPublish(
                     next.record,
                     upload.version,
                     now,
-                    upload.features
+                    upload.features,
+                    upload.npcs
                 );
                 if (!prior.versions)
                     transaction.set(
@@ -1171,5 +1220,7 @@ async function previewGame(record: PublishedGame, version: unknown) {
     game.relay = false;
     const frame = registeredGameFrame(target);
     delete frame.hostFeatures;
+    delete frame.products;
+    delete frame.npcCast;
     return { game, frame: { ...frame, preview: row.number } };
 }

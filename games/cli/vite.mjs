@@ -75,6 +75,12 @@ export const sdkAliases = () => [
         replacement: `${kits}/avatar/motion/$1`,
     },
     { find: /^@oncyber\/figure$/, replacement: `${figure}/index.ts` },
+    { find: /^@oncyber\/figure\/actors$/, replacement: `${figure}/actors.ts` },
+    // Only games that import the base with ?url ship a release-local model.
+    {
+        find: /^@oncyber\/figure\/base\.vrm(?=\?|$)/,
+        replacement: `${SDK}/frontend/public/models/figure_male.packed.vrm`,
+    },
 ];
 
 const plain = (value) =>

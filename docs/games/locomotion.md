@@ -229,7 +229,7 @@ is read back from the camera it placed.
 One file: `games/kits/locomotion/src/constants.ts`. Walk 3.2 m/s, run 5.4,
 acceleration 6.4 m/s², jump 6 m/s against gravity 18 (1 m high, twice);
 camera 5 m back from a point 1.2 m above the feet, pitch -0.28 rad (limits
--0.65 to 0.05), 58° field of view (72° under 600 px wide); drag 0.0032 rad
+-0.9 to 0.4; looking up brings the camera in, 0.35 m over the ground at the lowest), 58° field of view (72° under 600 px wide); drag 0.0032 rad
 per pixel. Two seconds of forward from rest covers 5.6 m.
 
 They are copies of the lobby's own code

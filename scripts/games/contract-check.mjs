@@ -56,6 +56,7 @@ export function contractFindings({
     root,
     id,
     manifest,
+    files,
     listed = isListed(root, id),
     // The game's folder, when it is not games/<id>/ (layout.mjs).
     source = join(root, "games", id),
@@ -63,7 +64,9 @@ export function contractFindings({
     const findings = [],
         warnings = [];
     const add = (code, message) => findings.push({ code, message });
-    findings.push(...validateGameJson(manifest, { requireContract: listed }));
+    findings.push(
+        ...validateGameJson(manifest, { requireContract: listed, files })
+    );
     let scenario = null;
     const scenarioPath = join(source, "scenario.json");
     if (existsSync(scenarioPath)) {
@@ -151,12 +154,12 @@ export function contractFindings({
     }
     // A game's own message prefix still works, but it is the old form.
     const own = new RegExp(`["'\`]${id}:(?:(?:${KINDS})\\b)?["'\`]`);
-    const files = sourceFiles(join(source, "src"), /\.[cm]?[jt]sx?$/);
+    const sources = sourceFiles(join(source, "src"), /\.[cm]?[jt]sx?$/);
     const gameplayScan = manifest?.runtime
-        ? portability(source, manifest, files)
+        ? portability(source, manifest, sources)
         : undefined;
     if (gameplayScan) findings.push(...gameplayScan.findings);
-    const speaksOwn = files.filter((path) =>
+    const speaksOwn = sources.filter((path) =>
         own.test(readFileSync(path, "utf8"))
     );
     if (speaksOwn.length)

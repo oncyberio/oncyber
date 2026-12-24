@@ -1,0 +1,150 @@
+--- a/src/park.ts
++++ b/src/park.ts
+@@ -86,6 +86,12 @@
+         airStorage?: Immersion['airStorage'];
+         riverStorage?: RiverStorage;
+         canStorage?: RiverStorage;
++        bottles?: {
++            readonly pending: boolean;
++            readonly price: string;
++            order(drink: { readonly active: boolean }, serve: () => void,
++                notice: (text: string) => void): Promise<void>;
++        };
+         galleryScores?: import('./galleryScores').GalleryScores;
+         tour?: ReturnType<typeof import('./parkTour').parkTour>;
+         visitorName?: () => string;
+@@ -622,7 +628,10 @@
+             extra = choice = undefined;
+             label = bench ? 'Stand up' : amenity.action;
+             // Keep the serving counter and the hand clear during a sip.
+-            if (amenity.kind === 0 && drink.active) label = '';
++            if (amenity.kind === 0) {
++                if (drink.active || host?.bottles?.pending) label = '';
++                else if (host?.bottles) label += ' · ' + host.bottles.price;
++            }
+             if (!bench && amenity.kind===4 && !resting.available(amenity)) label = '';
+             if (amenity.kind === canStand) {
+                 const lane = cans.place.nearest(cans.nearest(visitor));
+@@ -803,7 +812,11 @@
+                 s.local.divideScalar(s.pavilion.root.scale.x);
+         }
+     }
+-    function interact() {
++    function serveBottle() {
++        if (drink.open()) showTime = Math.max(showTime, 3);
++    }
++    function interact(explicit = false) {
++        if (host?.bottles?.pending) return;
+         if (tourAction && host?.tour) {
+             begin();
+             const to = host.tour.next(visitor, yaw);
+@@ -876,7 +889,11 @@
+                 jumps = hopHeight = verticalSpeed = walking = 0;
+                 locals();
+             } else if (amenity.kind === 0) {
+-                if (drink.open()) showTime = Math.max(showTime, 3);
++                if (!host?.bottles) serveBottle();
++                else if (explicit && !drink.active) {
++                    reset();
++                    void host.bottles.order(drink, serveBottle, tell);
++                }
+             } else if (amenity.kind === 1) $('map').click();
+             else if (amenity.kind === 2) shop.postcard();
+             else shop.ticket();
+@@ -1079,7 +1096,7 @@
+     }
+     altitudeButton($('secondary'), true);
+     altitudeButton($('descend'), false);
+-    $('action').onclick = interact;
++    $('action').onclick = () => interact(true);
+     function jump(index: number) {
+         if (trail.inside) tell('');
+         settleAtPage = false;
+@@ -1252,7 +1269,7 @@
+                 )
+                     stand();
+                 held.add(e.code);
+-            } else if (e.code === 'KeyE') interact();
++            } else if (e.code === 'KeyE' && !e.repeat) interact(true);
+             else if (e.code === 'Space') {
+                 e.preventDefault();
+                 if (trail.inside || extra || (amenity?.kind === canStand && cans.place.guest)) secondary();
+@@ -2231,7 +2248,7 @@
+             key(code: string, steer?: number) {
+                 if (code === 'KeyV') return $('sound').click();
+                 if (desk.visible) return desk.key(code);
+-                if (code === 'KeyE') interact();
++                if (code === 'KeyE') interact(true);
+                 if (code === 'KeyI') readScores();
+                 if (code === 'KeyR') perform();
+                 if (code === 'Space' && !bird.active) {
+--- a/oncyber/src/game.js
++++ b/oncyber/src/game.js
+@@ -7,2 +7,5 @@
+ import { connectMoments, printTicket } from '@oncyber/game-runtime/moments';
++import { connectCommerce } from '@oncyber/game-runtime/commerce';
++import stand from '../moment-runtime/lemonade.json';
++import { bottleCounter } from './bottle-counter.js';
+ import { galleryPhoto } from './gallery-moment.js';
+@@ -83,2 +86,6 @@
+     const moments = connectMoments();
++    const bottles = window.parent !== window &&
++        location.origin === 'https://oncyber-git-dev-commerce-oncyber.vercel.app'
++        ? bottleCounter(connectCommerce(stand.commerce), signal)
++        : undefined;
+     signal.addEventListener('abort', () => moments.dispose(), { once: true });
+@@ -1037,3 +1044,3 @@
+         const canMove =
+-            !inputPaused && !picture.open && screen === 'arrival' && kit.arrival.crouch === 0;
++            !bottles?.pending && !inputPaused && !picture.open && screen === 'arrival' && kit.arrival.crouch === 0;
+         if (landing) {
+@@ -1077,3 +1084,3 @@
+         }
+-        const go = canMove && !park.paused();
++        const go = canMove && !bottles?.pending && !park.paused();
+         park.move(
+@@ -1196,2 +1203,3 @@
+             galleryScores,
++            bottles,
+             canStorage: {
+@@ -1764,2 +1772,3 @@
+     function dispose() {
++        bottles?.dispose();
+         moments.dispose();
+--- /dev/null
++++ b/oncyber/src/bottle-counter.js
+@@ -0,0 +1,34 @@
++// Game side. Only the host knows who's paying, how or how much is left.
++export function bottleCounter(store, signal) {
++    const price = store.price('lemonade');
++    let closed = false;
++    let waiting = false;
++    function dispose() {
++        if (closed) return;
++        closed = true;
++        store.dispose();
++        signal.removeEventListener('abort', dispose);
++    }
++    signal.addEventListener('abort', dispose, { once: true });
++    return {
++        price,
++        get pending() { return waiting; },
++        async order(drink, serve, notice) {
++            if (closed || signal.aborted || waiting || drink.active) return;
++            waiting = true;
++            let result;
++            try {
++                result = await store.buy('lemonade');
++            } catch {
++                result = { bought: false, reason: 'failed' };
++            } finally {
++                waiting = false;
++            }
++            if (closed || signal.aborted) return;
++            if (result.bought === true) serve();
++            else if (result.reason === 'unavailable') notice('Checkout unavailable');
++            else if (result.reason === 'failed') notice('Payment unconfirmed · Check your wallet');
++        },
++        dispose,
++    };
++}

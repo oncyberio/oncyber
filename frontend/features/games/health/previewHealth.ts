@@ -5,6 +5,7 @@ import type { GameHealthEvent } from "./gameHealth";
 export function previewHealthEnabled() {
     return (
         process.env.NEXT_PUBLIC_VERCEL_ENV === "preview" &&
+        process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF === "dev" &&
         !!process.env.NEXT_PUBLIC_GAME_HEALTH_KEY
     );
 }
@@ -32,7 +33,9 @@ export function capturePreviewHealth(event: GameHealthEvent, visit: string) {
                 ...safe,
                 gameEnvironment: "dev",
                 gameBuild:
-                    process.env.NEXT_PUBLIC_GAME_HEALTH_BUILD || "unknown",
+                    process.env.NEXT_PUBLIC_GAME_HEALTH_BUILD ||
+                    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ||
+                    "unknown",
                 distinct_id: visit,
                 $process_person_profile: false,
                 $geoip_disable: true,

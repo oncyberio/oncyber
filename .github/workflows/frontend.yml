@@ -48,6 +48,10 @@ jobs:
                   cache: pnpm
             # One workspace install from the root, exactly as the lockfile says.
             - run: pnpm install --frozen-lockfile
+            # The Sepolia wallet is a separately locked package outside pnpm.
+            - run: >-
+                  npm ci --prefix frontend/features/games/commerce/moments/sepolia
+                  --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
             - run: pnpm -C frontend exec jest --ci
             - run: pnpm -C frontend test:scripts
             # The world command's script commands (scripts/world-script.mjs).
@@ -89,5 +93,9 @@ jobs:
                   node-version: 22
                   cache: pnpm
             - run: pnpm install --frozen-lockfile
+            # The Sepolia wallet is a separately locked package outside pnpm.
+            - run: >-
+                  npm ci --prefix frontend/features/games/commerce/moments/sepolia
+                  --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
             # Fails only on errors that are not in frontend/scripts/type-baseline.json.
             - run: pnpm -C frontend check:types

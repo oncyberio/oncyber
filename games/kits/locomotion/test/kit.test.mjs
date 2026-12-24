@@ -205,6 +205,16 @@ test("drag, wheel and arrows look around within the lobby's limits", () => {
     );
 });
 
+test("looking up, the camera comes in close and stays over the ground", () => {
+    const camera = createFollowCamera();
+    const level = cameraPose(camera, { x: 0, y: 0, z: 0 });
+    camera.pitch = camera.targetPitch = CAMERA.pitchMax;
+    const up = cameraPose(camera, { x: 0, y: 0, z: 0 });
+    assert.ok(up.position.y >= CAMERA.floor - 1e-9);
+    assert.ok(up.position.y < up.target.y);
+    assert.ok(up.position.z < level.position.z);
+});
+
 const view = {
     cameraOffset: { x: 1.2, y: 1.5, z: 3 },
     cameraTargetOffset: { x: 0.1, y: 1.1, z: 0 },

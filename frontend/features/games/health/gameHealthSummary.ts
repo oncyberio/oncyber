@@ -307,6 +307,10 @@ export async function fetchPosthogGameHealth(
     fetcher: typeof fetch = fetch,
     games?: string[]
 ): Promise<GameHealthEvent[] | null> {
+    // Only the dev preview owns the dev sample. Other branch previews
+    // must not query it or silently fall back to production rows.
+    if (env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF !== "dev")
+        return null;
     const key = env.POSTHOG_PERSONAL_API_KEY;
     const project = env.POSTHOG_PROJECT_ID;
     if (!key || !project || !/^\d+$/.test(project)) return null;
