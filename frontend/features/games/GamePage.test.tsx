@@ -1807,8 +1807,8 @@ test.each([
 );
 
 test.each([
-    ["dev", false, "80db03e81496da92", false],
-    ["former commerce preview", true, "80db03e81496da92", false],
+    ["dev", false, "579ef6cab84a6929", false],
+    ["former commerce preview", true, "579ef6cab84a6929", false],
     ["different branch pack", true, "1111111111111111", false],
 ] as const)("a bundled park cannot request checkout on %s", async (_, enabled, release, charge) => {
     const before = nodeEnv.GAME_COMMERCE;
