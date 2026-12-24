@@ -168,6 +168,22 @@ try {
         const published = JSON.parse(
             readFileSync(join(dir, "release.json"), "utf8")
         );
+        const manifest = JSON.parse(
+            readFileSync(join(root, "games", id, "game.json"), "utf8")
+        );
+        const gamepad = manifest.devices?.includes("gamepad")
+            ? "passed"
+            : "unclaimed";
+        if (
+            published.check?.status !== "passed" ||
+            published.check.renderer !== "webgpu" ||
+            published.check.gameplay !== "passed" ||
+            published.check.uiSeparation !== "passed" ||
+            published.check.gamepad !== gamepad
+        )
+            fail(
+                `Check WebGPU, gameplay, UI separation and claimed devices again. Run pnpm games:publish ${id}`
+            );
         const files = listBuild(dir);
         // Only what passed its check is uploaded: the folder must still be
         // the release its release.json describes.

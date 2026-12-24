@@ -1,3 +1,5 @@
+import { claimPad } from "@features/controller/pagePad";
+import { playArrival } from "@features/controller/travelHaptics";
 import { useContext, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import styled from "styled-components";
@@ -265,6 +267,8 @@ export default function GamePage({
     const [ready, setReady] = useState(false);
     const [movement, setMovement] = useState<MovementMode | null>(null);
     const [error, setError] = useState("");
+    // The game reads the controller itself; the page keeps Start.
+    useEffect(() => claimPad({ game: true }), []);
     const [stalled, setStalled] = useState(false);
     const [identity, setIdentity] = useState<GameIdentity | null>(null);
     // A party that travelled here together plays in a room of its own,
@@ -632,16 +636,19 @@ export default function GamePage({
         let arrivalStaged: (() => void) | null = null;
         const stageArrival = (options: { travelView?: unknown }) =>
             new Promise<void>((resolve) => {
+                const view = options?.travelView as
+                    | { peers?: unknown }
+                    | undefined;
                 const timer = setTimeout(done, 1500);
                 function done() {
                     clearTimeout(timer);
                     arrivalStaged = null;
+                    // Felt as the game is revealed; the trip's own document
+                    // has already gone quiet.
+                    if (view) playArrival();
                     resolve();
                 }
                 arrivalStaged = done;
-                const view = options?.travelView as
-                    | { peers?: unknown }
-                    | undefined;
                 // The trip's final view carries the members the lobby showed.
                 if (partyRef.current && !partyRef.current.late && view?.peers) {
                     const next = gameParty(partyRef.current.id, view.peers);

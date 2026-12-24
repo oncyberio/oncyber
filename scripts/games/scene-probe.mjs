@@ -33,6 +33,12 @@ export function installSceneProbe(win) {
     const frames = [];
     const apis = new Set();
     const canvases = new Set();
+    // Mere API availability, a scratch context or a game-supplied backend
+    // label says nothing about the renderer that presented the game.
+    const outputs = new Map();
+    const present = (canvas, api) => {
+        if (canvas) outputs.set(canvas, api);
+    };
     const textures = new Map();
     const textureIds = new WeakMap();
     let nextTexture = 1,
@@ -152,6 +158,7 @@ export function installSceneProbe(win) {
     };
     const glDraw = (gl, triangles) => {
         const state = glState(gl);
+        if (state.screen) present(gl.canvas, "webgl");
         if (state.changed || !state.pass || state.frame !== frame) {
             state.pass = openPass(state.screen);
             state.frame = frame;
@@ -269,8 +276,20 @@ export function installSceneProbe(win) {
     // ---- WebGPU
     const topologies = new WeakMap();
     const passes = new WeakMap();
-    const screenTextures = new WeakSet();
-    const screenViews = new WeakSet();
+    const screenTextures = new WeakMap();
+    const screenViews = new WeakMap();
+    const targets = new WeakMap();
+    const devices = new WeakMap();
+    const lost = new WeakSet();
+    wrapResult(
+        win.GPUCanvasContext?.prototype,
+        "configure",
+        (context, [config]) => {
+            const device = config.device;
+            devices.set(context.canvas, device);
+            device.lost.then(() => lost.add(device));
+        }
+    );
     const gpuTriangles = (topology, count, instances = 1) =>
         (topology === "triangle-strip"
             ? Math.max(0, count - 2)
@@ -320,14 +339,15 @@ export function installSceneProbe(win) {
         (context, args, texture) => {
             apis.add("webgpu");
             if (context.canvas) canvases.add(context.canvas);
-            if (texture) screenTextures.add(texture);
+            if (texture) screenTextures.set(texture, context.canvas);
         }
     );
     wrapResult(
         win.GPUTexture?.prototype,
         "createView",
         (texture, args, view) => {
-            if (view && screenTextures.has(texture)) screenViews.add(view);
+            if (view && screenTextures.has(texture))
+                screenViews.set(view, screenTextures.get(texture));
         }
     );
     wrapResult(
@@ -360,15 +380,28 @@ export function installSceneProbe(win) {
         (encoder, [descriptor], pass) => {
             if (!pass) return;
             apis.add("webgpu");
-            const screen = [...(descriptor?.colorAttachments ?? [])].some(
-                (attachment) =>
-                    attachment &&
-                    (screenViews.has(attachment.view) ||
-                        screenViews.has(attachment.resolveTarget))
-            );
-            passes.set(pass, { pass: openPass(screen), topology: undefined });
+            const canvas = [...(descriptor?.colorAttachments ?? [])]
+                .map(
+                    (a) =>
+                        screenViews.get(a?.view) ??
+                        screenViews.get(a?.resolveTarget)
+                )
+                .find(Boolean);
+            passes.set(pass, { pass: openPass(!!canvas), encoder, canvas });
         }
     );
+    // Follow a screen draw through finish() and submit(). A discarded
+    // command buffer must not qualify a WebGL game as WebGPU.
+    wrapResult(
+        win.GPUCommandEncoder?.prototype,
+        "finish",
+        (encoder, _, buffer) => {
+            if (targets.has(encoder)) targets.set(buffer, targets.get(encoder));
+        }
+    );
+    wrapResult(win.GPUQueue?.prototype, "submit", (_, [buffers]) => {
+        for (const buffer of buffers) present(targets.get(buffer), "webgpu");
+    });
     const pass = win.GPURenderPassEncoder?.prototype;
     wrap(pass, "setPipeline", (encoder, [pipeline]) => {
         const state = passes.get(encoder);
@@ -377,16 +410,20 @@ export function installSceneProbe(win) {
     for (const name of ["draw", "drawIndexed"])
         wrap(pass, name, (encoder, [count, instances]) => {
             const state = passes.get(encoder);
-            if (state)
+            if (state) {
+                if (state.canvas && count > 0 && (instances ?? 1) > 0)
+                    targets.set(state.encoder, state.canvas);
                 drew(
                     state.pass,
                     gpuTriangles(state.topology, count, instances ?? 1)
                 );
+            }
         });
     for (const name of ["drawIndirect", "drawIndexedIndirect", "executeBundles"]) // prettier-ignore
         wrap(pass, name, (encoder) => {
             const state = passes.get(encoder);
             if (!state) return;
+            if (state.canvas) targets.set(state.encoder, state.canvas);
             unsized++;
             drew(state.pass, 0);
         });
@@ -449,7 +486,29 @@ export function installSceneProbe(win) {
                     layoutHeight: one.clientHeight ?? null,
                 };
             }
+            const visible = new Set();
+            for (const [surface, api] of outputs) {
+                if (
+                    surface.clientWidth > 0 &&
+                    surface.clientHeight > 0 &&
+                    surface.isConnected !== false &&
+                    (surface.checkVisibility?.({
+                        opacityProperty: true,
+                        visibilityProperty: true,
+                    }) ??
+                        true)
+                )
+                    visible.add(
+                        lost.has(devices.get(surface)) ? "device lost" : api
+                    );
+            }
             return {
+                renderer:
+                    visible.size === 1
+                        ? [...visible][0]
+                        : visible.size
+                        ? "mixed"
+                        : null,
                 apis: [...apis],
                 frames: frames.length,
                 triangles: spread("triangles"),

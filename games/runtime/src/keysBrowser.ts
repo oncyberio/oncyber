@@ -7,6 +7,24 @@ import {
     isPageChord,
     type KeyBindings,
 } from "./keys.ts";
+import { dpadSpare } from "./devices.ts";
+import { activePad, setLookInverted } from "./pad.ts";
+import { cleanLayout, type PadPresetInput } from "./padLayout.ts";
+import { linkPadLayout, PAD_LAYOUT_MESSAGE } from "./padLink.ts";
+import { padMenuActive } from "./padMenu.ts";
+import { takeUiControl } from "./uiControls.ts";
+import { pauseRumble, RUMBLE_MESSAGES, setHapticsEnabled } from "./rumble.ts";
+
+/**
+ * Pad buttons the page owns, like its keys: Start (Options, Menu) opens
+ * the page's More menu, and d-pad down steps onto its bottom panel. A game
+ * that already binds Start keeps it; one that needs the d-pad (an action
+ * with no other button) keeps that, and a menu open in the game uses it.
+ */
+export const RESERVED_PAD_BUTTONS: Readonly<Record<string, "menu" | "dock">> =
+    Object.freeze({ "button-start": "menu", "dpad-down": "dock" });
+/** game -> page: `{ button }`, a reserved pad button was pressed in the game. */
+export const PAD_MESSAGE = "pad";
 
 /**
  * The one place a game's keyboard is read. A game calls `bindPageKeys` with
@@ -40,6 +58,12 @@ export interface PageKeysOptions {
      * sound output (audio.ts), which hears the same setting as `audio`.
      */
     muted?(muted: boolean): void;
+    /**
+     * Controller layouts to offer beside the game's own, where the player
+     * changes the buttons (docs/games/controllers.md):
+     * `[{ label: "Classic", buttons: { shoot: "button-x" } }]`.
+     */
+    padPresets?: readonly PadPresetInput[];
     /** Facts for checks, e.g. `{ position: [x, y, z] }`. */
     probe?(): unknown;
     /** Where the page is. A nested UI frame passes its own relay (see `relayPageKeys`). */
@@ -200,11 +224,16 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             typeof data?.type === "string" && data.type.startsWith(prefix)
                 ? data.type.slice(prefix.length)
                 : "";
-        if (type === KEY_MESSAGES.input)
+        if (type === KEY_MESSAGES.input) {
             gate.set(
                 data.paused === true,
                 typeof data.reason === "string" ? data.reason : "page"
             );
+            pauseRumble(data.paused === true);
+        } else if (type === RUMBLE_MESSAGES.haptics) {
+            setHapticsEnabled(data.enabled !== false, false);
+            setLookInverted(data.invertLook === true);
+        } else if (type === PAD_LAYOUT_MESSAGE) buttons.receive(data);
         else if (type === KEY_MESSAGES.muted)
             options.muted?.(data.muted === true);
         else if (type === KEY_MESSAGES.probe) {
@@ -271,6 +300,44 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             answered();
         }
     };
+    // The player's own buttons: the page keeps them, and draws the screen.
+    const buttons = linkPadLayout({
+        game: options.game,
+        input: (options.input ?? {}) as any,
+        presets: options.padPresets,
+        post: (message) =>
+            post({ type: prefix + PAD_LAYOUT_MESSAGE, ...message }),
+        hold: () => gate.hold("controller"),
+        release: () => gate.release("controller"),
+    });
+    // Start and d-pad down are the page's, as M is: hand them over.
+    let startHeld = false,
+        downHeld = false,
+        padFrame = 0;
+    const watchPad = () => {
+        if (disposed) return;
+        padFrame = win.requestAnimationFrame(watchPad);
+        const pad = activePad();
+        const pressed = !!pad?.buttons[9]?.pressed;
+        if (pressed && !startHeld && !ownStart)
+            post({ type: prefix + PAD_MESSAGE, button: "button-start" });
+        startHeld = pressed;
+        const down = !!pad?.buttons[13]?.pressed;
+        if (down && !downHeld && pageDpad && !gate.paused && !padMenuActive())
+            post({ type: prefix + PAD_MESSAGE, button: "dpad-down" });
+        downHeld = down;
+    };
+    const pageDpad = dpadSpare((options.input ?? {}) as any);
+    const ownStart = Object.values(options.input ?? {}).some((binding) =>
+        ([] as unknown[])
+            .concat(binding?.gamepad ?? [])
+            .includes("button-start")
+    );
+    if (
+        typeof (win.navigator as any)?.getGamepads === "function" &&
+        typeof win.requestAnimationFrame === "function"
+    )
+        padFrame = win.requestAnimationFrame(watchPad);
     win.addEventListener("keydown", key);
     win.addEventListener("keyup", key);
     win.addEventListener("blur", blur);
@@ -298,6 +365,8 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             if (disposed) return;
             disposed = true;
             letGo();
+            buttons.dispose();
+            win.cancelAnimationFrame?.(padFrame);
             win.removeEventListener("keydown", key);
             win.removeEventListener("keyup", key);
             win.removeEventListener("blur", blur);
@@ -336,7 +405,10 @@ export function bindSessionKeys(
         probe: () => session.inspect(),
         ...options,
         action(name, value) {
-            if (session.phase === "entered") session.action(name, value);
+            if (session.phase !== "entered") return;
+            // A button on screen with this action takes the press.
+            if (takeUiControl(name, value)) return;
+            session.action(name, value);
         },
         paused(reason) {
             session.setInputPaused(true, reason);
@@ -364,14 +436,27 @@ export function relayPageKeys(
     prefix = `${game}:`
 ) {
     const down = new Set(
-        [KEY_MESSAGES.input, KEY_MESSAGES.muted].map((kind) => prefix + kind)
+        [
+            KEY_MESSAGES.input,
+            KEY_MESSAGES.muted,
+            RUMBLE_MESSAGES.haptics,
+            PAD_LAYOUT_MESSAGE,
+        ].map((kind) => prefix + kind)
     );
     const relay = (event: MessageEvent) => {
         const type = event.data?.type;
         if (typeof type !== "string") return;
         if (event.source === frame.contentWindow) {
-            if (type !== prefix + KEY_MESSAGES.key || win.parent === win)
+            if (win.parent === win) return;
+            if (type === prefix + PAD_MESSAGE) {
+                if (Object.hasOwn(RESERVED_PAD_BUTTONS, event.data.button))
+                    win.parent.postMessage(
+                        { type, button: event.data.button },
+                        "*"
+                    );
                 return;
+            }
+            if (type !== prefix + KEY_MESSAGES.key) return;
             const { code, mod } = event.data;
             if (mod === true && Object.hasOwn(PAGE_CHORDS, code))
                 win.parent.postMessage({ type, code, mod: true }, "*");
@@ -392,6 +477,15 @@ export function relayPageKeys(
                     paused: event.data.paused === true,
                     reason: String(event.data.reason ?? "page").slice(0, 24),
                     muted: event.data.muted === true,
+                    ...(type === prefix + RUMBLE_MESSAGES.haptics
+                        ? {
+                              enabled: event.data.enabled !== false,
+                              invertLook: event.data.invertLook === true,
+                          }
+                        : {}),
+                    ...(type === prefix + PAD_LAYOUT_MESSAGE
+                        ? { layout: cleanLayout(event.data.layout) }
+                        : {}),
                 },
                 "*"
             );

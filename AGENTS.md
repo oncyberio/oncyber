@@ -273,6 +273,12 @@ git-ignored. When the SDK gains or changes a helper, update `games/llms.txt` in
 the same change; `pnpm games:test` fails when it names something that isn't
 there.
 
+Keep games built against the portable SDK 0.3.0 contract working. Add new
+checks as warnings or require them only for features a game opts into.
+Preserve existing SDK calls, project layouts, and publish payloads. Test
+extensions alongside the fixed cases in `games/cli/test/fixtures/portable-v1.json`
+and see [publishing compatibility](docs/games/publishing.md#compatibility).
+
 Formatting is Prettier: four spaces, 80 columns. Format the files you change,
 not the whole repository.
 

@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createStarter, packageSpec, starterProblem } from "../lib/starter.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -29,6 +29,37 @@ const all = (at = target) =>
             ? all(join(at, name))
             : [join(at, name)]
     );
+
+async function replayGameplay(folder) {
+    const { action, default: step } = await import(
+        pathToFileURL(join(folder, "test/gameplay.mjs")).href
+    );
+    const manifest = JSON.parse(
+        readFileSync(join(folder, "game.json"), "utf8")
+    );
+    assert.ok(Object.hasOwn(manifest.runtime.input, action));
+    const held = { [action]: 1 };
+    const idle = step(undefined, { [action]: 0 }, 1 / 60);
+    const first = step(undefined, held, 1 / 60);
+    assert.notDeepEqual(first, idle);
+    const saved = JSON.stringify(first);
+    const next = step(first, held, 1 / 60);
+    assert.deepEqual(step(JSON.parse(saved), held, 1 / 60), next);
+    assert.notDeepEqual(next, JSON.parse(saved));
+    return { idle, next };
+}
+
+function checkInterface(folder) {
+    const read = (file) => readFileSync(join(folder, "src", file), "utf8");
+    const game = read("game.js");
+    const ui = read("ui.js");
+    assert.match(game, /import \{ createUi \} from "\.\/ui\.js"/);
+    assert.doesNotMatch(game, /\bdocument\.|\bquerySelector\(/);
+    assert.match(ui, /from "\.\/ui\.html\?raw"/);
+    assert.match(ui, /from "\.\/ui\.css\?inline"/);
+    assert.doesNotMatch(ui, /from "\.\/(?:game|rules|round|match)\.js"/);
+    assert.match(read("ui.html"), /data-hud="title-card"/);
+}
 
 test("the starter has every file a game is held to, and none of the template's leftovers", () => {
     for (const file of [
@@ -46,6 +77,7 @@ test("the starter has every file a game is held to, and none of the template's l
         "src/world.js",
         "src/round.js",
         "src/match.js",
+        "test/gameplay.mjs",
         "test/round.test.js",
         "public/licenses/three-MIT.txt",
     ])
@@ -59,7 +91,7 @@ test("the starter has every file a game is held to, and none of the template's l
     for (const file of ["package-lock.json", "node_modules", ".check", "dist"])
         assert.ok(!existsSync(join(target, file)), file);
     for (const path of all())
-        if (/\.(js|json|html|css|md)$/.test(path))
+        if (/\.(m?js|json|html|css|md)$/.test(path))
             assert.doesNotMatch(
                 readFileSync(path, "utf8"),
                 /lantern-tag|Lantern Tag|%[A-Z]+%/,
@@ -91,7 +123,10 @@ test("the starter is named as asked, and speaks as itself", () => {
     // The title's logo is drawn from the manifest's name, a word at a
     // time: nothing in the interface spells the starter's.
     assert.match(read("src/game.js"), /name: manifest\.name,/);
-    assert.match(read("src/ui.js"), /<h1 class="logo"><\/h1>/);
+    checkInterface(target);
+    assert.match(read("src/ui.html"), /<h1 class="logo"><\/h1>/);
+    assert.match(read("src/ui.html"), /<template id="option-template">/);
+    assert.match(read("src/ui.html"), /<template id="row-template">/);
 });
 
 test("the config is a few lines, and the source says where to start", () => {
@@ -172,6 +207,13 @@ test("the starter's own tests pass where it was created", () => {
     assert.equal(run.status, 0, run.stdout + run.stderr);
 });
 
+test("a step into reach catches the first lantern once across a save", async () => {
+    const { idle, next } = await replayGameplay(target);
+    assert.equal(idle.round.scores.self, 0);
+    assert.equal(next.round.scores.self, 1);
+    assert.deepEqual(next.round.lit, {});
+});
+
 test("an id or a name that would not survive is refused, and nothing is overwritten", () => {
     assert.match(starterProblem({ id: "Sky", name: "x" }), /lowercase/);
     assert.match(starterProblem({ id: "ab", name: "x" }), /3 to 32/);
@@ -229,7 +271,7 @@ test("from a checkout, a new game names this package by where it is", () => {
     );
 });
 
-test("--experience writes a place: format world, one shared party, no rounds", () => {
+test("--experience writes a place: format world, one shared party, no rounds", async () => {
     const place = join(dir, "sun-deck");
     const made = createStarter({
         target: place,
@@ -250,6 +292,8 @@ test("--experience writes a place: format world, one shared party, no rounds", (
         "src/host.js",
         "src/world.js",
         "src/motion.js",
+        "src/rules.js",
+        "test/gameplay.mjs",
         "public/models/sculpture.glb",
         "public/licenses/Cinzel-OFL-1.1.txt",
         "public/licenses/three-MIT.txt",
@@ -258,7 +302,8 @@ test("--experience writes a place: format world, one shared party, no rounds", (
     for (const file of [
         "src/round.js",
         "src/match.js",
-        "test",
+        "test/round.test.js",
+        "test/match.test.js",
         "public/licenses/Fredoka-OFL-1.1.txt",
     ])
         assert.ok(!existsSync(at(file)), file);
@@ -269,13 +314,14 @@ test("--experience writes a place: format world, one shared party, no rounds", (
             .sort()
     );
     for (const path of all(place))
-        if (/\.(js|json|html|css|md)$/.test(path))
+        if (/\.(m?js|json|html|css|md)$/.test(path))
             assert.doesNotMatch(
                 readFileSync(path, "utf8"),
                 /lantern-tag|Lantern Tag|Rooftop|%[A-Z]+%|round\.js|match\.js/,
                 path
             );
     const manifest = JSON.parse(readFileSync(at("game.json"), "utf8"));
+    checkInterface(place);
     assert.equal(manifest.name, "Sun Deck");
     assert.equal(manifest.format, "world");
     assert.deepEqual(manifest.runtime.input.camera.keyboard, ["KeyQ"]);
@@ -287,8 +333,11 @@ test("--experience writes a place: format world, one shared party, no rounds", (
     assert.ok(manifest.runtime.assets.includes("models/sculpture.glb"));
     const pkg = JSON.parse(readFileSync(at("package.json"), "utf8"));
     assert.deepEqual(pkg.oncyber, { id: "sun-deck", site: "oncyber" });
-    // No rules to test without a browser.
+    // The CLI checks movement on the roof without a match test suite.
     assert.ok(!("test" in pkg.scripts));
+    const { idle, next } = await replayGameplay(place);
+    assert.ok(next.x > idle.x && next.z < idle.z);
+    assert.ok(Math.abs(Math.hypot(next.x, next.z) - 1.4) < 1e-10);
     assert.match(
         readFileSync(at("src/world.js"), "utf8"),
         /^\/\/ STARTER: the place/

@@ -111,13 +111,14 @@ test("the game's group leaves page rows intact and sends the choice after closin
     );
     expect(map.textContent).toBe("Park map");
     expect(page).not.toBeNull();
-    expect(document.activeElement.getAttribute("aria-label")).toBe("Copy link");
+    // The game's own come first; the page's small things are at the end.
+    expect(document.activeElement).toBe(map);
     act(() => {
         document.activeElement.dispatchEvent(
             new KeyboardEvent("keydown", { key: "End", bubbles: true })
         );
     });
-    expect(document.activeElement).toBe(map);
+    expect(document.activeElement).toBe(page);
     act(() => map.click());
     expect(select).toHaveBeenCalledWith("map");
     expect(select).toHaveBeenCalledTimes(1);
@@ -247,6 +248,10 @@ const menuItem = (text: string) =>
         ...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
     ].find((item) => item.textContent === text);
 
+// Its label goes on to say how many are here.
+const usersList = () =>
+    container.querySelector<HTMLButtonElement>('[aria-label^="Users list"]');
+
 test("Users list opens the People panel a space has, and follows the room", () => {
     function Room({ alone = false }) {
         dock = useGameDockPanels({
@@ -261,7 +266,7 @@ test("Users list opens the People panel a space has, and follows the room", () =
     }
     act(() => root.render(<Room />));
     act(() => dock.actions[1].onClick());
-    act(() => button("Users list").click());
+    act(() => usersList().click());
     expect(dock.panel).toBe("people");
     expect(container.querySelector("#lobby-people")).not.toBeNull();
     expect(container.textContent).toContain("2 in this world");
@@ -303,7 +308,7 @@ test("a moderator mutes and removes from a person's menu, never another moderato
     }
     act(() => root.render(<Room />));
     act(() => dock.actions[1].onClick());
-    act(() => button("Users list").click());
+    act(() => usersList().click());
     expect(button("Manage Grace")).toBeNull();
     act(() => button("Manage Ada").click());
     act(() => menuItem("Mute").click());
@@ -335,7 +340,7 @@ test("a moderator takes everyone to the world they choose in Search", () => {
     }
     act(() => root.render(<Room />));
     act(() => dock.actions[1].onClick());
-    act(() => button("Users list").click());
+    act(() => usersList().click());
     act(() => button("Manage Rayan").click());
     act(() => menuItem("Take everyone to another world").click());
     expect(dock.panel).toBe("search");
@@ -388,7 +393,7 @@ test("park visitors find Go to them and only moderators can bring everyone", () 
     }
     function open() {
         act(() => dock.actions[1].onClick());
-        act(() => button("Users list").click());
+        act(() => usersList().click());
     }
     act(() => root.render(<Room />));
     open();

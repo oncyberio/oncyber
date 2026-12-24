@@ -214,7 +214,7 @@ test("after a mistake: that command's usage, never the whole help", () => {
     assert.equal(
         mistake(["check", "--fast"]),
         [
-            "usage: npx oncyber check [--only <stages>] [--no-build] [--video] [--headed]",
+            "usage: npx oncyber check [--only <stages>] [--no-build] [--video] [--headed] | check --portability",
             "`npx oncyber check --help` says what each part does.",
         ].join("\n")
     );

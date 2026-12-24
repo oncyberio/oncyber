@@ -19,6 +19,10 @@ export default defineConfig({
                 replacement: `${runtime}/deviceControls.ts`,
             },
             {
+                find: /^@oncyber\/game-runtime\/ui-controls$/,
+                replacement: `${runtime}/uiControls.ts`,
+            },
+            {
                 find: /^@oncyber\/game-runtime\/device-check$/,
                 replacement: `${runtime}/deviceCheck.ts`,
             },

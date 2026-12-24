@@ -6,6 +6,7 @@ import {
     PUBLISH_KEEP_RELEASES,
     RELEASE_ID,
     PublishRefused,
+    requirePublishCheck,
     directNpcCast,
     type PublishedGame,
     type PublishedRelease,
@@ -90,10 +91,16 @@ export type Book = {
 export type Snapshot = Pick<PublishedGame, "entry" | "saved" | "together"> & {
     parts: string[];
     local?: boolean;
+    // Identical files can come from different source or device declarations.
+    uiSeparation?: PublishedRelease["uiSeparation"];
+    gamepad?: PublishedRelease["gamepad"];
 };
 export function snapshot(game: PublishedGame, parts: string[] = []): Snapshot {
+    const build = game.releases.find((r) => r.release === game.current);
     return {
         entry: game.entry,
+        ...(build?.uiSeparation ? { uiSeparation: build.uiSeparation } : {}),
+        ...(build?.gamepad ? { gamepad: build.gamepad } : {}),
         ...(game.saved ? { saved: game.saved } : {}),
         ...(game.together ? { together: true } : {}),
         parts,
@@ -271,8 +278,22 @@ export function changeGame(
             r.number === row.number ? { ...r, pinned } : r
         );
     } else {
-        if (!game.releases.some((r) => r.release === row.release))
-            throw new PublishRefused("Build no longer retained.");
+        const build = game.releases.find((r) => r.release === row.release);
+        if (!build) throw new PublishRefused("Build no longer retained.");
+        // Rechecking identical files cannot qualify a different revision's
+        // source or controller bindings. Rollback restores only past live work.
+        if (input.action !== "rollback")
+            requirePublishCheck(
+                {
+                    ...build,
+                    uiSeparation:
+                        build.uiSeparation === "passed"
+                            ? data.uiSeparation
+                            : undefined,
+                    gamepad: build.gamepad ? data.gamepad : undefined,
+                },
+                data.entry
+            );
         if (input.action === "rollback") {
             if (!row.wasLive || row.number === book.live)
                 throw new PublishRefused(

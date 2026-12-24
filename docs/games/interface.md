@@ -61,10 +61,9 @@ await fly(caughtAt, iconEl); // what was won flies to its counter
 | A reward here; a won thing flies there  | `burst(el)`, `await fly(from, to)`                     |
 | The same springs in CSS                 | `installSprings(root)`: `--juice-pop`, `--juice-enter` |
 
--   Keep the interface in a module of its own that the live entry imports
-    (the starter's `src/ui.js` and `src/ui.css`): `oncyber live` then
-    restyles it in the open page. The game calls it with values; it never
-    reaches into the game. Import the typeface from the host module.
+-   Keep `src/ui.js`, `src/ui.html` and `src/ui.css` together in the
+    live entry so `oncyber live` can restyle the open page. Import the
+    typeface from the host module.
 -   Menus are driven by the actions `game.json` declares, not by key
     listeners of their own. Every piece is marked `data-hud` and stays in
     the safe areas. The loading is the page's: no splash in the game's
@@ -114,12 +113,66 @@ await fly(caughtAt, iconEl); // what was won flies to its counter
    ([keys-focus.md](keys-focus.md)). The loading is the page's: no splash
    or loading screen in the game's look
    ([loading-and-pausing.md](loading-and-pausing.md)).
-9. **One module, in the live entry.** Keep the interface in a module of its
-   own that the game's live entry imports (`src/ui.js` and `src/ui.css` in
-   the starter), with its look imported as text
-   (`import css from "./ui.css?inline"`) and put in the page by the module:
-   then `oncyber live` restyles it in the open page ([live.md](live.md)).
-   The game calls it; it never reaches into the game.
+9. **Keep the game in charge of state.** The interface displays values
+   and sends actions. A visitor switching views with a button should
+   trigger the same action as a visitor using the controller.
+
+## Separating the interface
+
+Put the static layout, including reusable `<template>` elements, in
+`src/ui.html` and the styles in `src/ui.css`. In `src/ui.js` bind events,
+clone templates or create dynamic nodes with `document.createElement`.
+Use `textContent` for a visitor's name or a changing score. Keep inline
+HTML strings out of JavaScript, including the UI module. The source
+check also flags JSX and tagged HTML or CSS templates.
+
+Both starters import the files as text in `src/ui.js`. That lets a
+[live draft](live.md) replace the layout, styles and listeners together.
+
+```js
+import markup from "./ui.html?raw";
+import css from "./ui.css?inline";
+```
+
+Mount the imported markup once and install the stylesheet when
+`createUi` runs. The starters remove the previous root and style on
+reload and bind listeners with the game's `signal`. An existing host
+can also mount the HTML and load the stylesheet during page setup.
+In that case, have `ui.js` bind to the existing elements.
+
+For a ride camera like Luna Luna's, the entry owns the view choice.
+Both the button callback and the declared `camera` action call the
+same function. The UI receives the result to update the button.
+
+```js
+// src/game.js
+import { createUi } from "./ui.js";
+
+export default function createGame(context) {
+    let thirdPerson = true;
+    const ui = createUi({ signal: context.signal, actions: { camera } });
+    function camera() {
+        thirdPerson = !thirdPerson;
+        ui.view(thirdPerson);
+    }
+    ui.view(thirdPerson);
+    return {
+        update(seconds) {
+            if (context.pressed.camera) camera();
+            // Advance the simulation and draw the chosen view.
+        },
+        // Keep the other lifecycle methods here.
+    };
+}
+```
+
+In `ui.js`, call `actions.camera()` on click and implement
+`view(thirdPerson)` by setting the label and `aria-pressed`. Call UI
+methods as statements. A condition like `if (ui.isOpen())` reads state
+from the interface. Replace it with a flag in gameplay, updated by
+open and close callbacks. Keep imports of the game and rules out of
+the UI. The [contract](contract.md#which-imports-the-check-follows)
+describes the import checks.
 
 ## Motion and feedback: `@oncyber/game-ui/juice`
 
@@ -226,10 +279,12 @@ reason the page around the game is plain: so the game is what has a look.
 
 ## The check
 
-`pnpm games:check <id>` (`npx oncyber check`) gives two warnings about the
-interface. Neither fails the check, and neither judges the design: each is
-a fact the check can read, and they only catch a game that never got an
-interface of its own.
+`npx oncyber check --portability` checks the separation of gameplay and
+presentation. A `UI_SEPARATION` finding blocks publishing. Run the full
+`npx oncyber check` after fixes to record `uiSeparation: "passed"`.
+
+The full check also gives two design warnings under `ui`. These are
+advisory and independent of the required source check.
 
 -   `UI_STARTER`: the game still wears the starter's look. The check reads
     three marks of Lantern Tag's look in the game's own files and warns
@@ -240,8 +295,8 @@ interface of its own.
         in the game's;
     -   its **typeface**: the game's styles name the same family first;
     -   its **icon**: more than half of the shapes the starter draws (the
-        paths in `index.html` and the code under `src/`) are in the
-        game's.
+        paths in `index.html` and the markup, SVG and code under `src/`)
+        are in the game's.
 
     One of them alone is no warning: Fredoka is a fair choice for another
     game, and so is a lantern in a game about lanterns. New colours on the

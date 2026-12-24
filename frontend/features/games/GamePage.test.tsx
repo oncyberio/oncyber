@@ -18,6 +18,13 @@ import {
     waitForLobbyDestinationEntry,
 } from "@utils/lobbyDestinationBridge";
 import { readLobbyGroupCohort } from "@utils/lobbyGroupContext";
+import {
+    controllerRemapOpen,
+    setControllerRemapOpen,
+    setControllerVibration,
+    setGameButtons,
+} from "@features/controller/controllerStore";
+import { padMap } from "../../../games/runtime/src/padLayout";
 import { nodeEnv } from "@env";
 import { UserContext } from "@components/context/UserContext";
 import GameLiveService from "@api/gameLive/_api";
@@ -324,6 +331,49 @@ afterEach(async () => {
     jest.restoreAllMocks();
     await act(async () => root.unmount());
     host.remove();
+});
+
+test("a visitor's vibration switch reaches the game, in the form it speaks", async () => {
+    await mount();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    expect(types()).not.toContain("oncyber:game:haptics");
+    act(() => setControllerVibration(false));
+    expect(last("oncyber:game:haptics")).toEqual({
+        type: "oncyber:game:haptics",
+        enabled: false,
+        invertLook: false,
+    });
+    act(() => setControllerVibration(true));
+    expect(last("oncyber:game:haptics").enabled).toBe(true);
+});
+
+test("the page keeps a game's buttons, and tells the game which moved", async () => {
+    await mount();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    const input = {
+        jump: { gamepad: "button-a" },
+        fire: { gamepad: "button-x" },
+    };
+    await fromGame({ type: "oncyber:game:pad-layout", map: padMap(input) });
+    expect(last("oncyber:game:pad-layout").layout).toEqual({});
+    const layout = {
+        "": { "button-a": "button-x", "button-x": "button-a" },
+    };
+    act(() => setGameButtons(layout));
+    expect(last("oncyber:game:pad-layout").layout).toEqual(layout);
+    await fromGame({ type: "oncyber:game:pad-layout", open: true });
+    expect(controllerRemapOpen()).toBe(true);
+    expect(last("oncyber:game:input")).toMatchObject({
+        paused: true,
+        reason: "controller",
+    });
+    act(() => setControllerRemapOpen(false));
+    expect(last("oncyber:game:input").paused).toBe(false);
+    expect(last("oncyber:game:pad-layout")).toMatchObject({ closed: true });
 });
 
 test("a contract game is answered in the one prefix and told how to enter", async () => {
@@ -1757,8 +1807,8 @@ test.each([
 );
 
 test.each([
-    ["dev", false, "80db03e81496da92", false],
-    ["former commerce preview", true, "80db03e81496da92", false],
+    ["dev", false, "579ef6cab84a6929", false],
+    ["former commerce preview", true, "579ef6cab84a6929", false],
     ["different branch pack", true, "1111111111111111", false],
 ] as const)("a bundled park cannot request checkout on %s", async (_, enabled, release, charge) => {
     const before = nodeEnv.GAME_COMMERCE;

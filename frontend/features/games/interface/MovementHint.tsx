@@ -6,6 +6,7 @@ import {
     aboveDockBottom,
     nativeChatBottom,
 } from "@features/content-host/experienceChrome";
+import { PadGlyph, usePadInHand } from "@features/controller/PadGlyph";
 import { gamePauseHeld, subscribeGamePause } from "../contract/gamePause";
 
 export type MovementMode = "walk" | "flight";
@@ -69,7 +70,26 @@ export function MovementHint({ mode }: { mode: MovementMode }) {
         gamePauseHeld,
         () => false
     );
+    const pad = usePadInHand();
     if (paused) return null;
+    if (pad)
+        return (
+            <Hint
+                data-game-overlay="movement"
+                data-game-overlay-edge="right"
+                role="note"
+                aria-label="Move with the left stick, look with the right one."
+            >
+                <div aria-hidden="true">
+                    Move
+                    <PadGlyph name="left-stick" family={pad} />
+                </div>
+                <div aria-hidden="true">
+                    Look
+                    <PadGlyph name="right-stick" family={pad} />
+                </div>
+            </Hint>
+        );
     const walking = mode === "walk";
     return (
         <Hint
@@ -137,6 +157,12 @@ const Hint = styled.div`
         inset: -32px -44px;
         background: ${game.prompt.halo};
         z-index: -1;
+    }
+    .pad-glyph {
+        display: flex;
+        justify-content: center;
+        margin-top: 8px;
+        font-size: 34px;
     }
     .keys,
     .height {

@@ -48,6 +48,7 @@ import {
 
 import { AbstractControls } from "../abstract";
 import { applyKeyboardTurn } from "../keyboardTurn";
+import { createSpacePad } from "../spacePad";
 
 import { Physics } from '../physics';
 
@@ -169,6 +170,8 @@ export default class PlayerControls extends AbstractControls {
         this.isPressingTimer = -Infinity
 
         this.isJumping = false
+
+        this.spacePad = createSpacePad()
 
         this.dragMode = IS_FLY
 
@@ -900,6 +903,8 @@ export default class PlayerControls extends AbstractControls {
 
 
         if(this.isPlaying) return
+
+        this.spacePad.update(this, deltaTime);
 
         if (!IS_MOBILE) applyKeyboardTurn(this, deltaTime, !IS_FIRST_PERSON);
 

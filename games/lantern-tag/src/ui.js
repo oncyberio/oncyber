@@ -1,12 +1,6 @@
-// Lantern Tag's interface: what it is made of and how it behaves. How it
-// looks is ui.css. The game never reaches into the page: it says what is
-// true (the screen, the count, the time left, how the round went) and the
-// interface draws it, with the motion that makes it this game's own. A
-// caught lantern's light flies to the count, the clock burns down like a
-// wick, the round's total counts itself up.
-//
-// Both files belong to the game's live entry (src/game.js imports this
-// one), so a live draft (`oncyber live`) restyles the interface in place.
+// The game sends values to display and callbacks for buttons. Only the
+// interface owns the DOM. Import the layout and styles here so a live
+// draft replaces all three files together.
 import {
     bindNumber,
     burst,
@@ -20,138 +14,28 @@ import {
     setState,
     stagger,
 } from "@oncyber/game-ui/juice";
+import { onDeviceChange } from "@oncyber/game-runtime/pad";
+import { bindUiControls, drawControl } from "@oncyber/game-runtime/ui-controls";
 import css from "./ui.css?inline";
-
-// The lantern on its post: a hat over an eight-sided lamp, as world.js
-// builds it. The one icon of the game, drawn once and used everywhere.
-const ART = `
-<svg class="art" aria-hidden="true">
-    <symbol id="lt-lamp" viewBox="0 0 40 48">
-        <path d="M20 4 37 15H3Z" fill="var(--lamp-hat)" stroke="var(--night-0)" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M20 15 7 30h13Z" fill="var(--lamp-a)"/>
-        <path d="M20 15l13 15H20Z" fill="var(--lamp-b)"/>
-        <path d="M7 30l13 15V30Z" fill="var(--lamp-b)"/>
-        <path d="M33 30 20 45V30Z" fill="var(--lamp-c)"/>
-        <path d="M20 15l13 15-13 15L7 30Z" fill="none" stroke="var(--night-0)" stroke-width="3" stroke-linejoin="round"/>
-    </symbol>
-</svg>`;
-const lamp = (lit) =>
-    `<svg class="lamp${
-        lit ? " lit" : ""
-    }" viewBox="0 0 40 48" aria-hidden="true"><use href="#lt-lamp"/></svg>`;
-
-// Every piece the page measures against its safe areas is marked
-// `data-hud` (docs/games/safe-area.md). Those boxes rest where they are;
-// what moves is inside them.
-const MARKUP = `${ART}
-<section class="screen" id="title">
-    <div class="title" data-hud="title-card">
-        <div class="title__lamp">${lamp(true)}</div>
-        <p class="eyebrow">A night-time courtyard</p>
-        <h1 class="logo"></h1>
-        <p class="title__text">
-            Lanterns light up around the courtyard. Walk to one to catch it
-            before it fades. A round lasts 90 seconds.
-        </p>
-        <div class="actions">
-            <button class="btn" id="title-lobby" hidden>Lobby</button>
-            <button class="btn btn--go" id="title-go">
-                <kbd class="key" data-key="interact"></kbd>Step into the
-                courtyard
-            </button>
-        </div>
-    </div>
-</section>
-
-<div class="hud" id="hud">
-    <div id="score" data-hud="score">
-        <div class="plaque tally">
-            ${lamp(true)}
-            <b class="tally__count" id="score-value">0</b>
-        </div>
-        <div class="plaque clock" id="time" data-state="calm">
-            <svg class="clock__ring" viewBox="0 0 44 44" aria-hidden="true">
-                <circle class="clock__track" cx="22" cy="22" r="18"/>
-                <circle class="clock__left" cx="22" cy="22" r="18" pathLength="100"/>
-                <g class="clock__head"><circle cx="22" cy="4" r="3"/></g>
-            </svg>
-            <b class="clock__text" id="time-value">1:30</b>
-        </div>
-    </div>
-    <div id="board" data-hud="board"></div>
-    <p id="notice" data-hud="notice" role="status"></p>
-    <div class="buttons" id="arrival-row" data-hud="arrival-row">
-        <button class="btn btn--small" id="lobby">Lobby</button>
-        <button class="btn btn--small" id="avatar" hidden>Avatar</button>
-        <button class="btn btn--small btn--go" id="start">
-            <kbd class="key" data-key="interact"></kbd>Start a round
-        </button>
-    </div>
-    <div class="buttons" id="match-row" data-hud="match-row">
-        <button class="btn btn--small" id="leave-round">Leave round</button>
-    </div>
-    <p id="hint" data-hud="hint"></p>
-</div>
-
-<section class="screen" id="menu">
-    <div class="card" data-hud="menu-card">
-        <div class="card__body">
-            <h2 class="card__title">Start a round</h2>
-            <p class="card__text" id="menu-text"></p>
-            <div class="options" id="options"></div>
-            <div class="actions">
-                <button class="btn" id="menu-back">Back</button>
-                <button class="btn btn--go" id="menu-go">
-                    <kbd class="key" data-key="interact"></kbd>Start
-                </button>
-            </div>
-        </div>
-    </div>
-</section>
-
-<section class="screen" id="results">
-    <div class="card card--results" data-hud="results-card">
-        <span class="ribbon">Round over</span>
-        <div class="card__body">
-            <div class="total">${lamp(true)}<b id="results-count">0</b></div>
-            <h2 class="card__title" id="results-title"></h2>
-            <p class="best" id="results-best"></p>
-            <div class="rows" id="results-board"></div>
-            <div class="actions">
-                <button class="btn" id="results-lobby">Lobby</button>
-                <button class="btn btn--go" id="results-done">
-                    <kbd class="key" data-key="interact"></kbd>Back to the
-                    courtyard
-                </button>
-            </div>
-        </div>
-    </div>
-</section>`;
+import markup from "./ui.html?raw";
 
 // What sparks are made of: the palette's light (ui.css).
 const LIGHT = ["var(--glow-hi)", "var(--glow)", "var(--paper)"];
 
-/** How a key is written on a key cap: "KeyE" is E, "ShiftLeft" is Shift. */
-const keyName = (code) =>
-    String(code ?? "")
-        .replace(/^Key|^Digit/, "")
-        .replace(/^(Shift|Control|Alt|Meta)(Left|Right)$/, "$1")
-        .replace(/^Arrow(\w+)$/, "$1");
-
 /**
  * Make the interface. `name` is the game's, drawn as the title's logo.
  * `actions` is what its buttons do (the game's own functions, by name)
- * and `sound(name, step)`, called where its motion wants a sound. `keys`
- * is the first key bound to each action, as game.json declares them.
+ * and `sound(name, step)`, called where its motion wants a sound. `input`
+ * is game.json's: the keys and the controller buttons of each action.
  * `signal` ends its listeners with the game.
  */
-export function createUi({ signal, name = "", actions = {}, keys = {} }) {
+export function createUi({ signal, name = "", actions = {}, input = {} }) {
     const style = document.createElement("style");
     style.dataset.ui = "";
     style.textContent = css;
     const root = document.createElement("div");
     root.id = "ui";
-    root.innerHTML = MARKUP;
+    root.innerHTML = markup;
     // A live draft makes the game again in the same page: what the version
     // before left goes, this one's takes its place.
     for (const old of document.querySelectorAll("#ui, style[data-ui]"))
@@ -162,6 +46,8 @@ export function createUi({ signal, name = "", actions = {}, keys = {} }) {
     installSprings(root);
 
     const $ = (selector) => root.querySelector(selector);
+    const clone = (selector) =>
+        $(selector).content.firstElementChild.cloneNode(true);
     // The game's name as its logo, a word at a time: each is outlined on
     // its own, and the last one is lit.
     const logo = $("#title .logo");
@@ -211,12 +97,25 @@ export function createUi({ signal, name = "", actions = {}, keys = {} }) {
         (event) => event.target.closest?.("button") && sound("press"),
         { signal }
     );
-    // A key cap names the key game.json binds; with none bound it goes.
-    for (const cap of root.querySelectorAll("kbd[data-key]")) {
-        const name = keyName(keys[cap.dataset.key]);
-        if (name) cap.textContent = name;
-        else cap.remove();
+    // `data-control` in ui.html: the key, or the button of the controller in
+    // hand, that presses a button, drawn on it (docs/games/controllers.md).
+    const controls = bindUiControls({ input, root, className: "key" });
+    // The caps in a line of hints. Walking is four keys, and one stick.
+    function drawCaps(part) {
+        const seen = new Set();
+        for (const cap of part.querySelectorAll("[data-key]")) {
+            drawControl(cap, input, cap.dataset.key);
+            if (seen.has(cap.innerHTML)) cap.hidden = true;
+            seen.add(cap.innerHTML);
+        }
     }
+    const stopDevice = onDeviceChange(() => {
+        for (const part of $("#hint").children) drawCaps(part);
+    });
+    signal?.addEventListener("abort", () => {
+        controls.dispose();
+        stopDevice();
+    });
 
     // ------------------------------------------------------------- screens
 
@@ -313,9 +212,10 @@ export function createUi({ signal, name = "", actions = {}, keys = {} }) {
                     for (const name of names) {
                         const cap = document.createElement("kbd");
                         cap.className = "key";
-                        cap.textContent = keyName(keys[name]);
+                        cap.dataset.key = name;
                         part.append(cap);
                     }
+                    drawCaps(part);
                     part.append(words);
                     return part;
                 })
@@ -425,19 +325,13 @@ export function createUi({ signal, name = "", actions = {}, keys = {} }) {
     }
 
     function row({ rank, name, value, current: mine, gone }) {
-        const line = document.createElement("div");
-        line.className = "row";
+        const line = clone("#row-template");
         if (mine) line.setAttribute("aria-current", "true");
-        for (const [part, text] of [
-            ["rank", rank],
-            ["name", gone ? `${name} (left)` : name],
-            ["value", value],
-        ]) {
-            const span = document.createElement("span");
-            span.className = `row__${part}`;
-            span.textContent = String(text);
-            line.append(span);
-        }
+        line.querySelector(".row__rank").textContent = String(rank);
+        line.querySelector(".row__name").textContent = gone
+            ? `${name} (left)`
+            : String(name);
+        line.querySelector(".row__value").textContent = String(value);
         return line;
     }
 
@@ -453,12 +347,8 @@ export function createUi({ signal, name = "", actions = {}, keys = {} }) {
         $("#menu-text").textContent = text;
         $("#options").replaceChildren(
             ...options.map((option, index) => {
-                const item = document.createElement("button");
-                item.className = "option";
+                const item = clone("#option-template");
                 item.dataset.option = option.id;
-                item.innerHTML = `${lamp(
-                    false
-                )}<span><span class="option__name"></span><span class="option__note"></span></span>`;
                 item.querySelector(".option__name").textContent = option.label;
                 item.querySelector(".option__note").textContent = option.note;
                 item.addEventListener(
@@ -558,9 +448,13 @@ export function createUi({ signal, name = "", actions = {}, keys = {} }) {
         focus,
         results,
         /** The way back to the lobby exists only inside the page. */
-        lobby: (there) => ($("#title-lobby").hidden = !there),
+        lobby(there) {
+            $("#title-lobby").hidden = !there;
+        },
         /** Changing avatar is the page's: no page, no button. */
-        avatar: (there) => ($("#avatar").hidden = !there),
+        avatar(there) {
+            $("#avatar").hidden = !there;
+        },
         dispose() {
             for (const id of timers) clearTimeout(id);
             timers.clear();

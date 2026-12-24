@@ -10,6 +10,7 @@ export const FIRST_VISIT = [
     "scenario",
     "lifecycle",
     "frames",
+    "renderer",
     "sound",
     "loading",
     "health",
@@ -19,6 +20,7 @@ export const FIRST_VISIT = [
 /** Stages with a visit of their own (`static` reads the files only). */
 export const OWN_VISIT = [
     "static",
+    "gameplay",
     "locomotion",
     "process",
     "devices",
@@ -35,10 +37,12 @@ export const OWN_VISIT = [
 /** The page of docs/games/ with each stage's rules, without `.md`. */
 export const STAGE_PAGE = {
     static: "contract",
+    gameplay: "contract",
     boot: "contract",
     scenario: "contract",
     lifecycle: "contract",
     frames: "scene-profile",
+    renderer: "contract",
     sound: "sound",
     loading: "loading-and-pausing",
     health: "field-health",
@@ -187,7 +191,15 @@ export async function launchBrowser(chromium, options = {}) {
     // Chrome's own updater reaches out at start; a check talks to nobody.
     options = {
         ...options,
-        args: [...(options.args ?? []), "--disable-component-update"],
+        args: [
+            ...(options.args ?? []),
+            // The macOS headless shell can expose WebGPU but lose the
+            // device on its first canvas frame without GPU compositing.
+            ...(process.platform === "darwin" && options.headless !== false
+                ? ["--enable-gpu"]
+                : []),
+            "--disable-component-update",
+        ],
     };
     try {
         return await chromium.launch({
