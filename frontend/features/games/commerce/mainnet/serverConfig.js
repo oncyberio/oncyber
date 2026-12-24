@@ -1,6 +1,9 @@
 // Shared by prebuild, Next and the host APIs. Making the app ID available
 // to every branch grants no signing authority.
 const origins = require("./origins.json");
+// The two branches whose own preview address may sign payments. One of
+// them at a time, by PRIVY_GAME_SIGNING_ORIGIN.
+const previews = { "dev-commerce": origins.preview, dev: origins.dev };
 const tempoAppId = "cmxp5lanf003w0hjjo7n5fi7u";
 
 function embeddedMode(env) {
@@ -26,8 +29,7 @@ function selectedOrigin(env) {
     )
         return;
     const selected = env.PRIVY_GAME_SIGNING_ORIGIN;
-    if (selected === origins.preview || selected === origins.production)
-        return selected;
+    if (Object.values(origins).includes(selected)) return selected;
 }
 
 // Other first-party previews may open the trusted site. This public URL
@@ -40,7 +42,9 @@ function tempoCheckoutHost(env) {
         env.VERCEL_ENV !== "preview" ||
         (env.VERCEL_TARGET_ENV && env.VERCEL_TARGET_ENV !== "preview") ||
         !branch?.trim() ||
-        branch === (selected === origins.preview ? "dev-commerce" : "main") ||
+        (selected === origins.production
+            ? branch === "main"
+            : previews[branch] === selected) ||
         env.GAMES_PREVIEW === "0" ||
         env.LUNA_SHARED_BUILD === "0" ||
         env.PRIVY_TEMPO_APP_ID !== tempoAppId ||
@@ -50,26 +54,56 @@ function tempoCheckoutHost(env) {
     return selected;
 }
 
-function tempoOrigin(env) {
-    const selected = selectedOrigin(env);
-    if (
-        selected === origins.preview &&
-        env.VERCEL_ENV === "preview" &&
-        env.VERCEL_GIT_COMMIT_REF === "dev-commerce"
-    )
-        return origins.preview;
-    // A merge or a partial production configuration must leave payments
-    // off. In particular, never switch a signed-in player to direct Tempo.
-    if (
-        selected === origins.production &&
-        env.VERCEL_ENV === "production" &&
-        env.VERCEL_GIT_COMMIT_REF === "main" &&
+// Everything the site needs to sign a player in to a game wallet.
+function configured(env) {
+    return !!(
         embeddedMode(env) &&
         credentials(env) &&
         env.PRIVY_GAME_SESSION_KEY?.length >= 32 &&
         env.PRIVY_GAME_JWT_PRIVATE_KEY?.trim()
+    );
+}
+
+function tempoOrigin(env) {
+    const selected = selectedOrigin(env);
+    if (
+        selected &&
+        env.VERCEL_ENV === "preview" &&
+        previews[env.VERCEL_GIT_COMMIT_REF] === selected &&
+        (selected !== origins.dev || configured(env))
+    )
+        return selected;
+    // A merge or a partial configuration must leave payments off here, and
+    // on dev above. In particular, never switch a signed-in player to direct Tempo.
+    if (
+        selected === origins.production &&
+        env.VERCEL_ENV === "production" &&
+        env.VERCEL_GIT_COMMIT_REF === "main" &&
+        configured(env)
     )
         return origins.production;
+}
+
+// The address whose build carries the shop: dev-commerce always does, dev
+// only while it is the site selected to sign payments.
+function commerceOrigin(env) {
+    if (env.VERCEL_ENV !== "preview") return;
+    if (env.VERCEL_GIT_COMMIT_REF === "dev-commerce") return origins.preview;
+    if (env.LUNA_SHARED_BUILD !== "0" && tempoOrigin(env) === origins.dev)
+        return origins.dev;
+}
+
+// Postcards mint on a test network and need the visitor app's keys. Every
+// change lands on dev, so there missing keys leave postcards off instead of
+// failing the build.
+function postcardOrigin(env) {
+    const origin = commerceOrigin(env);
+    if (
+        origin === origins.dev &&
+        !(env.PRIVY_APP_ID?.trim() && env.PRIVY_APP_SECRET?.trim())
+    )
+        return;
+    return origin;
 }
 
 function tempoMainnetEnabled(env) {
@@ -88,6 +122,8 @@ module.exports = {
     tempoAppId,
     tempoCheckoutHost,
     tempoOrigin,
+    commerceOrigin,
+    postcardOrigin,
     tempoMainnetEnabled,
     tempoEmbeddedEnabled,
     tempoPrivyApp,

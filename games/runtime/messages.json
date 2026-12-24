@@ -27,7 +27,7 @@
         "observe-bird": {
             "from": "game",
             "sdk": null,
-            "note": "Only the two pinned releases on dev-commerce may open the host review for a sighting.",
+            "note": "Only the pinned releases on the preview that signs payments may open the host review for a sighting.",
             "page": "birdwatch/host.ts",
             "doc": "docs/games/commerce.md"
         },

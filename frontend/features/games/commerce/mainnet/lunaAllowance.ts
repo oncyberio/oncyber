@@ -1,6 +1,5 @@
 import { deployments } from "../../birdwatch/contracts";
 import { accountTag } from "./browserState";
-import origins from "./origins.json";
 import {
     address,
     CHAIN,
@@ -9,6 +8,7 @@ import {
     ORIGIN,
     OUSD,
     PRICE,
+    previewSigner,
     RECIPIENT,
     same,
 } from "./terms";
@@ -67,7 +67,7 @@ function decode(raw: string): Snapshot & { device: string } {
 export function lunaStorage(account: string) {
     try {
         if (
-            ORIGIN !== origins.preview ||
+            !previewSigner() ||
             location.origin !== ORIGIN ||
             !window.isSecureContext ||
             !crypto.subtle ||

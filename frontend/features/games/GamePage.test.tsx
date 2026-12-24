@@ -170,6 +170,9 @@ jest.mock("@api/gameSaved/_api", () => ({
 jest.mock("./commerce/mainnet/terms", () => ({
     ...jest.requireActual("./commerce/mainnet/terms"),
     ORIGIN: globalThis.location.origin,
+    previewSigner: () =>
+        jest.requireActual("./commerce/mainnet/origins.json").preview ===
+        globalThis.location.origin,
 }));
 jest.mock("./birdwatch/birds", () => ({
     ...jest.requireActual("./birdwatch/birds"),

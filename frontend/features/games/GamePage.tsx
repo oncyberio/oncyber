@@ -15,8 +15,10 @@ import { isLunaBirdsFrame } from "./lunaBirdsRelease";
 import type { WalletActivity } from "./commerce/mainnet/WalletActivity";
 import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
 import { previewOrigin } from "./commerce/mainnet/checkoutChannel";
-import { ORIGIN as TEMPO_ORIGIN } from "./commerce/mainnet/terms";
-import origins from "./commerce/mainnet/origins.json";
+import {
+    ORIGIN as TEMPO_ORIGIN,
+    previewSigner,
+} from "./commerce/mainnet/terms";
 import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
 import {
@@ -93,7 +95,7 @@ import LobbySummonNotice from "@features/lobby/LobbySummonNotice";
 import { useParkTravel } from "./room/useParkTravel";
 import { PARK } from "./townsfolk/parkCast";
 import postcard from "./commerce/moments/preview.json";
-import { previewSite } from "./commerce/moments/previewSite";
+import { previewSite, shopSite } from "./commerce/moments/previewSite";
 import {
     LUNA_TURN_DELAY_MS,
     LUNA_TURN_ON,
@@ -1124,7 +1126,7 @@ export default function GamePage({
     const birdSite =
         nodeEnv.TEMPO_MAINNET &&
         nodeEnv.TEMPO_EMBEDDED &&
-        TEMPO_ORIGIN === origins.preview &&
+        previewSigner() &&
         !!game.registered &&
         typeof window !== "undefined" &&
         window.top === window &&
@@ -1435,11 +1437,7 @@ export default function GamePage({
                 )
                     return;
                 let attach = mountMomentPreview;
-                if (
-                    nodeEnv.MOMENT_TRIAL &&
-                    location.origin ===
-                        "https://oncyber-git-dev-commerce-oncyber.vercel.app"
-                ) {
+                if (nodeEnv.MOMENT_TRIAL && location.origin === shopSite()) {
                     try {
                         const { prepareHost, prepareGuest } = await import(
                             "@features/games/commerce/moments/live"

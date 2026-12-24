@@ -35,6 +35,8 @@ test("help and unsupported options never invoke Vercel", () => {
         ["--global-config", "--yes"],
         ["--project", "other"],
         ["--production", "--force"],
+        ["--dev", "--production"],
+        ["--dev", "--git-branch", "dev"],
         ["--production", "--production"],
         ["--production", "--git-branch", "dev-commerce"],
         ["--environment", "production"],
@@ -50,8 +52,10 @@ test("help and unsupported options never invoke Vercel", () => {
 
 test("host session keys use separate random 32-byte secrets sent only on stdin", () => {
     const keys = new Set();
-    for (const production of [false, true]) {
+    for (const site of ["dev-commerce", "dev", "production"]) {
+        const production = site === "production";
         const args = ["--install-session-key"];
+        if (site === "dev") args.push("--dev");
         if (production) args.push("--production");
         args.push("--global-config", "private dir");
         let input,
@@ -64,7 +68,7 @@ test("host session keys use separate random 32-byte secrets sent only on stdin",
                         target: ["preview"],
                         gitBranch: "dev-commerce",
                     },
-                    ...(production
+                    ...(site !== "dev-commerce"
                         ? [
                               {
                                   key: sessionKey,
@@ -85,7 +89,7 @@ test("host session keys use separate random 32-byte secrets sent only on stdin",
                 "--environment",
                 ...(production
                     ? ["production"]
-                    : ["preview", "--git-branch", "dev-commerce"]),
+                    : ["preview", "--git-branch", site]),
                 "--sensitive",
                 "--yes",
                 "--scope",
@@ -106,14 +110,14 @@ test("host session keys use separate random 32-byte secrets sent only on stdin",
         assert.match(output, /Installed PRIVY_GAME_SESSION_KEY/);
         assert.match(
             output,
-            production ? /Production/ : /Preview → dev-commerce/
+            production ? /Production/ : new RegExp(`Preview → ${site}\\.`)
         );
         assert.doesNotMatch(
             output,
             /[0-9a-f]{64}|PRIVATE KEY|PUBLIC KEY|hidden/
         );
     }
-    assert.equal(keys.size, 2);
+    assert.equal(keys.size, 3);
 });
 
 test("host session key installation also fails closed on shared keys, collisions and unknown scopes", () => {
