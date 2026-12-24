@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "@components/InAppLink";
 import { WalletCard } from "./WalletCard";
 import type { AccountWallet } from "@features/games/commerce/accountWallet";
+import type { PendingCheckout } from "@features/games/commerce/mainnet/CheckoutProfile";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
 import { brandFoundation } from "@styles/brand";
 import { baseTokens } from "@styles/tokens";
@@ -36,6 +37,7 @@ type Props = {
     name: string;
     detail: string;
     wallet?: AccountWallet;
+    pending?: PendingCheckout;
     guestLabel?: string;
     onWallet(): void;
     photo?: string;
@@ -64,6 +66,7 @@ export default function AccountSidebar({
     name,
     detail,
     wallet,
+    pending,
     guestLabel,
     onWallet,
     photo,
@@ -142,6 +145,7 @@ export default function AccountSidebar({
             id={id}
             aria-modal="true"
             aria-labelledby={`${id}-title`}
+            data-checkout={!!pending || undefined}
             data-closing={closing || undefined}
             onCancel={(event) => {
                 event.preventDefault();
@@ -252,6 +256,8 @@ export default function AccountSidebar({
                         <WalletCard
                             view={wallet}
                             manage={() => finish(onWallet)}
+                            pending={pending}
+                            returnToCheckout={() => finish()}
                         />
                     )}
                     <nav
@@ -740,6 +746,13 @@ const Surface = styled.dialog`
         &[data-closing] .account-sidebar,
         &[data-closing]::backdrop {
             animation: none;
+        }
+    }
+    &[data-checkout] {
+        padding: var(--checkout-edge);
+        .account-sidebar {
+            width: var(--checkout-width);
+            border-radius: var(--checkout-radius);
         }
     }
 `;

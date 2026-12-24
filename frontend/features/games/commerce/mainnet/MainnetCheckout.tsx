@@ -31,7 +31,10 @@ import {
     savedFundingAmount,
     rememberFundingAmount,
 } from "./FundingChoices";
+import { lunaStorage } from "./lunaAllowance";
+import { UNTIL_REMOVED } from "./visitFunds";
 import { CheckoutBrand } from "./CheckoutBrand";
+import { CheckoutProfile } from "./CheckoutProfile";
 import items from "../checkoutItems.json";
 import { Sheet, paidHold } from "./checkoutStyle";
 import { walletActivity, type WalletActivity } from "./WalletActivity";
@@ -174,8 +177,9 @@ function Budget({
     const { grant, paused } = view;
     const cap = grant.cap ?? CAP;
     const count = cap < 1_000_000n && drinks(grant.remaining);
-    const end = new Date(grant.expires * 1000);
-    const until = end.toLocaleString(undefined, {
+    const end =
+        grant.expires === UNTIL_REMOVED ? null : new Date(grant.expires * 1000);
+    const until = end?.toLocaleString(undefined, {
         ...(grant.remembered
             ? ({ month: "short", day: "numeric" } as const)
             : {}),
@@ -203,10 +207,16 @@ function Budget({
                 {remainingText(grant.remaining)} of {budgetText(cap)} left
                 {count && " · " + count + " with fees"}
                 <br />
-                {grant.remembered
-                    ? "On this browser until "
-                    : "Until you leave or "}
-                <time dateTime={end.toISOString()}>{until}</time>.
+                {end ? (
+                    <>
+                        {grant.remembered
+                            ? "On this browser until "
+                            : "Until you leave or "}
+                        <time dateTime={end.toISOString()}>{until}</time>.
+                    </>
+                ) : (
+                    "On this browser until spent or removed."
+                )}
             </p>
             <button
                 className="link"
@@ -297,6 +307,8 @@ export function CheckoutSheet({
     const gameWallet = openGameWallet || view.embedded;
     const visitLimit = view.embedded && view.visitAllowanceAvailable;
     const privyFunding = view.embedded && view.embeddedFunding;
+    const walletBalance =
+        owner && balance != null ? "$" + balanceText(balance) : undefined;
     const lowBalance =
         view.embedded && balance !== undefined && balance <= PRICE;
     const [value, change] = useState("");
@@ -550,6 +562,21 @@ export function CheckoutSheet({
                     ) : (
                         <CheckoutBrand busy={pending} />
                     )}
+                    {!providerOpen && !closing && !paid && (
+                        <CheckoutProfile
+                            account={view.account}
+                            item={
+                                buying && !walletIssue
+                                    ? {
+                                          name: catalog.lemonade.name,
+                                          image:
+                                              "/" +
+                                              items.products.lemonade.image,
+                                      }
+                                    : undefined
+                            }
+                        />
+                    )}
                     <button
                         type="button"
                         aria-label="Close"
@@ -651,6 +678,10 @@ export function CheckoutSheet({
                                     type="button"
                                     className="line"
                                     aria-label="Add funds"
+                                    aria-describedby={
+                                        walletBalance && "checkout-balance"
+                                    }
+                                    title="Add funds"
                                     disabled={locked || checking}
                                     onClick={addFunds}
                                 >
@@ -658,13 +689,19 @@ export function CheckoutSheet({
                                         <Icon name="wallet" size={20} />
                                         {gameWallet
                                             ? "Game wallet"
-                                            : balance !== undefined
-                                            ? balanceText(balance) + " OUSD"
                                             : "Tempo Wallet"}
                                     </span>
                                     <span className="add">
-                                        <Icon name="plus" size={16} />
-                                        Add funds
+                                        {walletBalance && (
+                                            <span id="checkout-balance">
+                                                {walletBalance}
+                                            </span>
+                                        )}
+                                        <Icon
+                                            name="plus"
+                                            size={28}
+                                            strokeWidth={2}
+                                        />
                                     </span>
                                 </button>
                                 <Address address={RECIPIENT} />
@@ -788,6 +825,16 @@ export function CheckoutSheet({
                                             Check again
                                         </button>
                                     )}
+                                    {view.canDiscardLimit && (
+                                        <button
+                                            type="button"
+                                            className="link"
+                                            disabled={locked}
+                                            onClick={visit.revoke}
+                                        >
+                                            Remove saved limit
+                                        </button>
+                                    )}
                                     {!openGameWallet && <WalletLinks />}
                                 </div>
                             ) : (
@@ -796,6 +843,7 @@ export function CheckoutSheet({
                                 !openGameWallet && (
                                     <AutoPay
                                         park={view.parkBudget}
+                                        persistent={view.persistentPark}
                                         enabled={allow}
                                         disabled={locked || !canOfferLimit}
                                         cap={cap}
@@ -1123,6 +1171,14 @@ export function MainnetCheckout({
             {
                 gameVisit: !!frame,
                 birdwatch: !!birdVisit,
+                luna:
+                    embedded &&
+                    frame &&
+                    birdVisit &&
+                    !hostedOffer &&
+                    hostedAccount(account)
+                        ? lunaStorage(account)
+                        : undefined,
                 hostedOffer,
                 autoPayFocused: () => {
                     const game = frame?.current;
@@ -1135,11 +1191,16 @@ export function MainnetCheckout({
                 },
                 account,
                 connectEmbedded: embedded
-                    ? async (signal, disconnected) => {
+                    ? async (signal, disconnected, expectedWallet) => {
                           const { connectEmbedded } = await import(
                               "@features/games/commerce/moments/sepolia/EmbeddedTempo"
                           );
-                          return connectEmbedded(account, signal, disconnected);
+                          return connectEmbedded(
+                              account,
+                              signal,
+                              disconnected,
+                              expectedWallet
+                          );
                       }
                     : undefined,
             }
@@ -1185,6 +1246,7 @@ export function MainnetCheckout({
         window.addEventListener("pagehide", visit.leavePage);
         window.addEventListener("storage", visit.resume);
         window.addEventListener("focus", resume);
+        window.addEventListener("pageshow", resume);
         document.addEventListener("visibilitychange", visibility);
         if (!frame) visit.manage();
         else if (account) initial = setTimeout(resume, base.motion.standard);
@@ -1194,6 +1256,7 @@ export function MainnetCheckout({
             window.removeEventListener("pagehide", visit.leavePage);
             window.removeEventListener("storage", visit.resume);
             window.removeEventListener("focus", resume);
+            window.removeEventListener("pageshow", resume);
             document.removeEventListener("visibilitychange", visibility);
             ref.current = undefined;
             if (birdVisit?.current === visit) birdVisit.current = undefined;

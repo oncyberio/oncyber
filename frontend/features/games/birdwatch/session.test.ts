@@ -20,6 +20,7 @@ import {
 import { checkRelayReceipt } from "../commerce/mainnet/relaySettlement";
 import { screenTransfer } from "../commerce/mainnet/screen";
 import { mainnetVisit, type State } from "../commerce/mainnet/visit";
+import { UNTIL_REMOVED, visitFunds } from "../commerce/mainnet/visitFunds";
 import {
     LIFETIME,
     MAX_CAP,
@@ -811,6 +812,139 @@ test("a pre-migration Relay deposit is reconciled read-only without a new Privy 
     expect((await session.check(signal)).record.status).toBe("delivered");
     expect(wallet.swap).not.toHaveBeenCalled();
     expect(session.limit()).toBeUndefined();
+});
+
+describe("Luna Luna's persistent bird allowance", () => {
+    function park(
+        wei: bigint,
+        saved = { remaining: cap, credit: 0n, paused: false }
+    ) {
+        const { wallet, active, balance } = fixture(wei);
+        const checkpoint = {
+            current: () => true,
+            replace: jest.fn(
+                async (_state: typeof saved | "hold" | "remove") => {}
+            ),
+        };
+        const failed = jest.fn();
+        const funds = visitFunds(owner, cap, UNTIL_REMOVED, undefined, {
+            ...saved,
+            checkpoint,
+            failed,
+        });
+        const shared = {
+            current: () => (funds.active(seconds()) ? funds : undefined),
+            start: jest.fn(),
+            remove: jest.fn(() => funds.revoke()),
+        };
+        const session = birdSession(wallet, balance, active, "account", shared);
+        return { wallet, active, funds, shared, session, checkpoint, failed };
+    }
+
+    test("a new session reuses verified prepaid ETH without resuming the prior mint", async () => {
+        const first = park(0n);
+        const output = fee + gas + gas / 10n;
+        const units = 2_230_000n;
+        (getPrivyFunding as jest.Mock).mockResolvedValueOnce(
+            funding({ output, units })
+        );
+        status.mockResolvedValueOnce({ ...delivered, output });
+        const q = await first.session.review(sighting, cap, signal);
+        await first.session.sign(q, signal);
+        expect(first.checkpoint.replace.mock.calls).toEqual([["hold"]]);
+        await first.session.check(signal);
+        const remaining = cap - units - delivered.gas;
+        const saved = first.checkpoint.replace.mock.calls[1][0];
+        expect(saved).toEqual({ remaining, credit: output, paused: false });
+        if (typeof saved === "string") throw Error("Missing checkpoint");
+        first.session.detach();
+        expect(first.shared.remove).not.toHaveBeenCalled();
+        expect(first.wallet.swap).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime((LIFETIME + 1) * 1000);
+        const { session, funds, shared, wallet, checkpoint } = park(
+            output,
+            saved
+        );
+        expect(session.limit()).toEqual({
+            cap,
+            remaining,
+            expires: UNTIL_REMOVED,
+        });
+        expect(await session.finishPurchase(q, signal)).toBeUndefined();
+        await expect(session.sign(q, signal)).rejects.toThrow("inactive");
+        const fresh = await session.review(sighting, cap, signal);
+        expect(fresh.total).toBe(0n);
+        expect(screenTransfer).not.toHaveBeenCalled();
+        checkpoint.replace.mockImplementationOnce(async () => {
+            expect(funds.credit()).toBe(output - fee - gas);
+            expect(wallet.observe).not.toHaveBeenCalled();
+        });
+        await session.sign(fresh, signal);
+        await session.check(signal);
+        expect(checkpoint.replace.mock.calls).toEqual([
+            ["hold"],
+            [{ remaining, credit: output - fee - gas, paused: false }],
+        ]);
+        expect(wallet.swap).not.toHaveBeenCalled();
+        expect(wallet.observe).toHaveBeenCalledTimes(1);
+        session.clear();
+        expect(shared.remove).toHaveBeenCalledWith(funds);
+        expect(session.limit()).toBeUndefined();
+    });
+
+    test.each([gas, fee + gas])(
+        "a failed reservation or a changed wallet while saving cannot sign (%s wei)",
+        async (wei) => {
+            const { wallet, active, checkpoint, funds, shared, session } =
+                park(wei);
+            const q = await session.review(sighting, cap, signal);
+            if (q.funding)
+                checkpoint.replace.mockRejectedValueOnce(Error("storage"));
+            else
+                checkpoint.replace.mockImplementationOnce(async () => {
+                    active.mockReturnValue(false);
+                });
+            await expect(session.sign(q, signal)).rejects.toThrow(
+                q.funding ? "storage" : "expired"
+            );
+            expect(shared.remove).toHaveBeenCalledWith(funds);
+            expect(wallet.swap).not.toHaveBeenCalled();
+            expect(wallet.observe).not.toHaveBeenCalled();
+            expect(session.unresolved()).toBeUndefined();
+        }
+    );
+
+    test("a stale hold cannot sign against or remove a newly restored allowance", async () => {
+        const { wallet, checkpoint, shared, session } = park(fee + gas);
+        const next = park(fee + gas);
+        const q = await session.review(sighting, cap, signal);
+        checkpoint.replace.mockImplementationOnce(async () => {
+            shared.current = () => next.funds;
+            session.limit();
+        });
+        await expect(session.sign(q, signal)).rejects.toThrow("expired");
+        expect(wallet.observe).not.toHaveBeenCalled();
+        expect(shared.remove).not.toHaveBeenCalled();
+        expect(session.limit()?.remaining).toBe(cap);
+    });
+
+    test.each([gas, fee + gas])(
+        "failed checkpoint after verification keeps the receipt and stops further spending (%s wei)",
+        async (wei) => {
+            const { wallet, checkpoint, failed, session } = park(wei);
+            const q = await session.review(sighting, cap, signal);
+            await session.sign(q, signal);
+            checkpoint.replace.mockRejectedValueOnce(Error("storage"));
+            const result = await session.check(signal);
+            expect(result.record.status).toBe(
+                q.funding ? "delivered" : "confirmed"
+            );
+            expect(failed).toHaveBeenCalledTimes(1);
+            expect(await session.finishPurchase(q, signal)).toBeUndefined();
+            expect(session.limit()).toBeUndefined();
+            expect(wallet.observe).toHaveBeenCalledTimes(q.funding ? 0 : 1);
+        }
+    );
 });
 
 describe("Luna Luna's shared visit limit", () => {

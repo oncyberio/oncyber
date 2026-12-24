@@ -11,6 +11,10 @@ import { nodeEnv } from "@env";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import { commerceTokens } from "@styles/tokens/commerce";
 import type { WalletActivity } from "@features/games/commerce/mainnet/WalletActivity";
+import {
+    ProfileTrigger,
+    useCheckoutProfile,
+} from "@features/games/commerce/mainnet/CheckoutProfile";
 import dynamic from "next/dynamic";
 import styled, { keyframes } from "styled-components";
 import {
@@ -138,6 +142,14 @@ export default function Header({
         ? `${t("Test")} ${preview.amount}`
         : "";
     const detail = preview?.address ?? accountDetail;
+    const accountLabel = `${accountName} — ${t("Account menu")}${
+        summary ? ", " + summary + ", " + detail : ""
+    }`;
+    const checkout = useCheckoutProfile(
+        immersive && signedIn && isSignedIn && preview?.mainnet
+            ? String(user.id)
+            : undefined
+    );
     function closeAccountMenu() {
         setAccountOpen(false);
         accountButton.current?.focus();
@@ -215,13 +227,7 @@ export default function Header({
                                 id={accountButtonId}
                                 className="account-profile"
                                 data-wallet={!!preview || undefined}
-                                aria-label={`${accountName} — ${t(
-                                    "Account menu"
-                                )}${
-                                    summary
-                                        ? ", " + summary + ", " + detail
-                                        : ""
-                                }`}
+                                aria-label={accountLabel}
                                 aria-haspopup="dialog"
                                 aria-expanded={accountOpen}
                                 aria-controls={accountMenuId}
@@ -318,6 +324,19 @@ export default function Header({
                     {walletActivity?.row}
                 </div>
             </Container>
+            {checkout && (
+                <ProfileTrigger
+                    slot={checkout}
+                    profile={accountButton}
+                    label={accountLabel}
+                    controls={accountMenuId}
+                    open={accountOpen}
+                    onOpen={() => {
+                        openingFocus.current = "first";
+                        setAccountOpen(true);
+                    }}
+                />
+            )}
             {signedIn && accountOpen && (
                 <AccountSidebar
                     id={accountMenuId}
@@ -331,6 +350,7 @@ export default function Header({
                             : accountDetail
                     }
                     wallet={preview}
+                    pending={checkout?.item}
                     guestLabel={guestLabel ? accountName : undefined}
                     onWallet={() => {
                         if (!manageAtCounter(String(user.id)))

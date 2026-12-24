@@ -559,6 +559,51 @@ const eligible = {
     visitAllowanceAvailable: true,
 };
 
+test("the wallet balance and plus open funding without starting a payment", () => {
+    const { visit, render } = checkout(eligible);
+    const add = button("Add funds");
+    expect(add.textContent).toBe("Game wallet$4.92");
+    expect(
+        document.getElementById(add.getAttribute("aria-describedby"))
+            .textContent
+    ).toBe("$4.92");
+    act(() => {
+        add.querySelector(".add svg").dispatchEvent(
+            new MouseEvent("click", { bubbles: true })
+        );
+    });
+    expect(visit.connect).toHaveBeenCalledTimes(1);
+    expect(visit.confirm).not.toHaveBeenCalled();
+    expect(visit.fund).not.toHaveBeenCalled();
+    render({ ...eligible, balance: 0n });
+    expect(add.textContent).toBe("Game wallet$0.00");
+    expect(button(pay)).toBeUndefined();
+    render({ ...eligible, balance: undefined });
+    expect(add.textContent).toBe("Game wallet");
+    expect(add.hasAttribute("aria-describedby")).toBe(false);
+});
+
+test("Luna discloses a non-expiring limit before opt-in and after restoration", () => {
+    const options = { ...eligible, parkBudget: true, persistentPark: true };
+    const { render } = checkout(options);
+    expect(checkbox().checked).toBe(false);
+    act(() => checkbox().click());
+    expect(host.textContent).toContain("No expiry");
+    expect(host.textContent).toContain("until spent or removed");
+    render({
+        ...options,
+        grant: {
+            address: eligible.owner,
+            cap: 7000000n,
+            remaining: 6979978n,
+            expires: Number.MAX_SAFE_INTEGER,
+        },
+    });
+    expect(host.textContent).toContain("until spent or removed");
+    expect(host.querySelector("#budget-left time")).toBeNull();
+    expect(host.textContent).not.toContain("Invalid Date");
+});
+
 test("the visit limit is off by default and only applies after review and Pay", () => {
     const { visit, render } = checkout(eligible);
     expect(host.textContent).toContain("Game wallet");

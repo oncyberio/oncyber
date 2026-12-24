@@ -53,10 +53,11 @@ The live names, locations and observation price come from [Birds](https://www.bi
 Practice mode works without a wallet or a live feed.
 
 1. Choose **Observe onchain** for a live bird. Sign in and set a spending
-   limit up to $15. It covers this game's OUSD and ETH together for 15
-   minutes. Leaving, reloading, changing account or removing it ends the
-   limit. In Luna Luna, the same game-wallet limit covers lemonade and
-   observations. Standalone Birdwatching has its own visit.
+   limit up to $15. In Luna Luna, the same game-wallet limit covers
+   lemonade, observations and swaps. The signed-in preview can remember
+   the unspent amount on this browser until you spend or remove it.
+   Standalone Birdwatching has its own 15-minute limit. Leaving, reloading,
+   changing account or removing the standalone limit ends it.
 2. Checkout gets an estimate automatically. Check the bird and total on
    **Pay & observe**. Open **Advanced** for the wallet, contract, exact
    amounts and remaining limit. Changing the limit refreshes the quote.
@@ -191,11 +192,20 @@ Never put the secret in a public variable, a game, or shared previews.
    from the game budget. After funding, turn auto-pay back on and review
    your selection. A new deposit never resets or raises an active limit.
 
-   With a signed-in game wallet, only this tab gets permission. It expires
-   after 15 minutes or when you leave or reload, whichever comes first.
-   Open the remaining amount beside your balance or **Manage wallet**
-   to pause or remove permission. The separate hosted checkout window
+   On the signed-in Luna Luna preview, **No expiry** means a newly approved
+   limit stays on this browser until spent or removed. Signing in with the
+   same account and game wallet restores only the remainder. It never
+   refills. Earlier visit-only limits cannot be recovered. If browser
+   storage or Web Locks are unavailable, the game wallet offers a limit
+   for this visit only, up to 15 minutes. Check the duration by the slider.
+   Open the remaining amount beside your balance or **Manage wallet** to
+   pause, resume or remove permission. The separate hosted checkout window
    only supports single purchases.
+
+   The **+** beside your game wallet balance opens funding. During checkout,
+   tap your profile to open settings. In **Wallet**, tap the **Pending**
+   item to return to the same checkout. Closing checkout removes this
+   shortcut. Submitted transactions can still settle.
 
    Signed-in players using a direct Tempo account can keep the remaining
    amount across visits for up to seven days on the same browser.
@@ -394,14 +404,24 @@ user-controlled wallet before use. A failed exchange never starts another
 login or payment.
 
 An embedded purchase needs confirmation unless the player has opted in
-to auto-pay for this visit. The host holds the budget in memory. It never
-delegates signing to a server. Each purchase must match the approved
+to auto-pay. The host never delegates signing to a server. Each purchase must match the approved
 network, asset, payer, merchant, product, price and fee cap. The budget
 reserves the maximum fee before signing. All funding sources feed the
 same Tempo OUSD wallet. The host only authorizes purchases against that
 wallet. Relay funding requires separate approval on the sending chain.
 The game never receives source-chain permissions. A bridge cannot trigger
 a purchase or refill the spending limit.
+
+On `dev-commerce`, the Luna host stores the approved cap, exact remaining
+microdollars, prepaid ETH credit, pause state, wallet address and random
+revision on this browser. The signed-in `/api/commerce/luna-allowance`
+route stores only a keyed commitment in the server-only Firestore ledger.
+Each restore checks that commitment and reconnects to the same wallet.
+Before signing, a browser lock and a Firestore transaction consume the
+old revision. A verified receipt lets the host save the new remainder.
+This prevents a second tab or a restored copy from spending an old amount.
+Clearing site data or interrupting settlement can require a fresh approval.
+Reloading never resumes a purchase or signs a transaction.
 
 **Troubleshooting.** Share only the status and error code. Keep cookies,
 request bodies and tokens private.

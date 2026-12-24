@@ -415,12 +415,18 @@ export const Sheet = styled.dialog`
         flex-shrink: 0;
     }
     .line .add {
-        font-size: ${base.font.size.md}px;
+        margin-inline-start: auto;
         font-weight: ${base.font.weight.medium};
+        font-variant-numeric: tabular-nums;
+    }
+    .line .add svg {
+        padding: 5px;
         background: var(--oc-hover);
-        gap: 4px;
-        padding: 6px 10px;
-        border-radius: ${action.radius.pill}px;
+        border-radius: 50%;
+    }
+    .line:enabled:is(:hover, :focus-visible) .add svg {
+        background: var(--oc-ink);
+        color: var(--oc-panel);
     }
     button.line,
     summary.line {

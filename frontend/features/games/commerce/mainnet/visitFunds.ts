@@ -1,51 +1,134 @@
-// A visit has one balance in microdollars. It is local to one verified
-// wallet and cannot sign anything. Each product validates its own terms.
+import type { Checkpoint } from "./lunaAllowance";
+
+// No expiry timer is armed for a non-renewing, explicitly saved Luna limit.
+// This sentinel never goes into a provider request or an on-chain permission.
+export const UNTIL_REMOVED = Number.MAX_SAFE_INTEGER;
+
+type Persistence = {
+    checkpoint: Checkpoint;
+    remaining: bigint;
+    credit: bigint;
+    paused: boolean;
+    failed(): void;
+};
+
+// One verified payer shares a balance in microdollars and any already
+// accounted-for ETH. Each product still validates its own terms.
 export function visitFunds(
     owner: string,
     cap: bigint,
     expires: number,
-    changed?: (remaining: bigint) => void
+    changed?: (remaining: bigint) => void,
+    saved?: Persistence
 ) {
-    let remaining = cap;
+    let remaining = saved?.remaining ?? cap;
+    let credit = saved?.credit ?? 0n;
+    let paused = !!saved?.paused;
     let held = false;
     let revoked = false;
+    let claimed = false;
+    let saving: Promise<void> | undefined;
+    let writing = false;
+    const checkpoint = saved?.checkpoint;
     const active = (at: number) =>
-        !revoked && Number.isSafeInteger(at) && at < expires;
+        !revoked &&
+        Number.isSafeInteger(at) &&
+        at < expires &&
+        (!checkpoint || checkpoint.current());
+    const publish = () => {
+        if (!checkpoint) return;
+        writing = true;
+        saving = checkpoint
+            .replace({ remaining, credit, paused })
+            .catch(() => {
+                revoked = true;
+                checkpoint.detach?.();
+                saved.failed();
+            })
+            .finally(() => {
+                writing = false;
+            });
+    };
     return {
         owner,
         cap,
         expires,
         active,
+        persistent: !!checkpoint,
         remaining: () => remaining,
+        credit: () => credit,
         pending: () => held,
-        revoke() {
-            revoked = true;
+        pause(value: boolean) {
+            if (held) throw Error("busy");
+            paused = value;
+            publish();
         },
-        reserve(units: bigint, at: number) {
+        revoke(preserve = false) {
+            revoked = true;
+            if (!checkpoint) return;
+            if (preserve) {
+                if (!writing) checkpoint.detach?.();
+            } else {
+                void checkpoint
+                    .replace("remove")
+                    .catch(() => {})
+                    .finally(() => checkpoint.detach?.());
+            }
+        },
+        async beforeSign() {
+            if (!checkpoint) return;
+            if (revoked || !held || claimed) throw Error("limit");
+            claimed = true;
+            await saving;
+            if (revoked) throw Error("limit");
+            try {
+                await checkpoint.replace("hold");
+            } catch (error) {
+                // This tab never acquired the reservation. Its error cleanup
+                // must not erase the revision another tab is claiming.
+                revoked = true;
+                checkpoint.detach?.();
+                throw error;
+            }
+            if (revoked) throw Error("limit");
+        },
+        async flush() {
+            await saving;
+        },
+        reserve(units: bigint, at: number, useCreditWei = 0n) {
             if (
                 !active(at) ||
                 held ||
                 typeof units !== "bigint" ||
                 units < 0n ||
-                units > remaining
+                units > remaining ||
+                typeof useCreditWei !== "bigint" ||
+                useCreditWei < 0n
             )
                 return;
             held = true;
             remaining -= units;
+            credit = credit > useCreditWei ? credit - useCreditWei : 0n;
             changed?.(remaining);
             let settled = false;
-            return (actual: bigint) => {
+            return (actual: bigint, addCreditWei = 0n) => {
                 if (
                     revoked ||
                     settled ||
+                    (checkpoint && !claimed) ||
                     typeof actual !== "bigint" ||
-                    actual < 0n
+                    actual < 0n ||
+                    typeof addCreditWei !== "bigint" ||
+                    addCreditWei < 0n
                 )
                     return false;
                 settled = true;
                 remaining += units - actual;
                 if (remaining < 0n) remaining = 0n;
+                credit += addCreditWei;
                 held = false;
+                claimed = false;
+                publish();
                 changed?.(remaining);
                 return true;
             };

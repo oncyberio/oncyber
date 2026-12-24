@@ -699,6 +699,39 @@ test("only the trusted dialog can confirm once, with no wallet data on either ch
         expect(message).toEqual([list, "*"]);
 });
 
+test("returning from the page cache requires a new snapshot and a new host action", async () => {
+    const { offer, win, inline, dismiss } = focusedPark();
+    await flush();
+    const first = offer(focus);
+    win.emit("pagehide", { persisted: true });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    inline.mock.calls[0][1]("confirmed");
+    expect(first.postMessage.mock.calls).toEqual([["inline"], ["closed"]]);
+    jest.advanceTimersByTime(24_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    closed(offer(focus));
+    win.emit("pageshow", { persisted: true });
+    closed(offer(focus));
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(inline).toHaveBeenCalledTimes(1);
+    expect(offer(focus).postMessage.mock.calls).toEqual([["inline"]]);
+    expect(inline).toHaveBeenCalledTimes(2);
+});
+
+test("a replaced game frame cannot resume bird checkout through the page cache", async () => {
+    const { offer, win, frame, inline } = focusedPark();
+    await flush();
+    win.emit("pagehide", { persisted: true });
+    frame.emit("load");
+    win.emit("pageshow", { persisted: true });
+    jest.advanceTimersByTime(24_000);
+    await flush();
+    offer(focus);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(inline).not.toHaveBeenCalled();
+});
+
 test.each(["load", "pagehide", "teardown", "timeout"])(
     "cancels once before late confirmation on %s",
     async (reason) => {

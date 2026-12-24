@@ -140,7 +140,8 @@ async function attest<T extends EmbeddedApp>(
 export async function connectEmbedded(
     account: string,
     signal: AbortSignal,
-    disconnected: () => void
+    disconnected: () => void,
+    expectedWallet?: string
 ): Promise<EmbeddedTempo> {
     if (!account) throw Error("account");
     const app = await attest<EmbeddedApp>(account, signal, {
@@ -369,6 +370,7 @@ export async function connectEmbedded(
                 let initial = await initialIdentity(linkedWallets().length > 0);
                 let created: string | undefined;
                 if (initial.needs === "create") {
+                    if (expectedWallet !== undefined) throw Error("account");
                     // Only an explicit commerce choice reaches this call.
                     // Never provision a second wallet on an uncertain response.
                     live(signal);
@@ -380,6 +382,8 @@ export async function connectEmbedded(
                     initial.needs !== "ready" ||
                     !initial.walletId ||
                     !address(initial.wallet) ||
+                    (expectedWallet !== undefined &&
+                        !same(initial.wallet, expectedWallet)) ||
                     same(initial.wallet, account) ||
                     (created && !same(created, initial.wallet))
                 )

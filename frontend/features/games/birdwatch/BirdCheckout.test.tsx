@@ -94,6 +94,7 @@ function panel(signedIn = true) {
         owner,
         limit: jest.fn(),
         clear: jest.fn(),
+        detach: jest.fn(),
         unresolved: jest.fn(),
         review: jest.fn(),
         finishPurchase: jest.fn(),
@@ -141,6 +142,7 @@ test("the park borrows the existing wallet only on review and releases the visit
         owner,
         limit: jest.fn(),
         clear: jest.fn(),
+        detach: jest.fn(),
         unresolved: jest.fn(),
         review: jest.fn(async () => quote(false)),
         finishPurchase: jest.fn(),
@@ -162,6 +164,8 @@ test("the park borrows the existing wallet only on review and releases the visit
     const review = {
         connect: jest.fn(async () => ({ wallet, balance })),
         funds: { current: jest.fn(), start: jest.fn(), remove: jest.fn() },
+        persistent: false,
+        restore: undefined,
         inline: jest.fn(() => false),
         current: jest.fn((w) => w === wallet),
         release: jest.fn(),
@@ -211,6 +215,12 @@ test("the park borrows the existing wallet only on review and releases the visit
         expect(review.release).toHaveBeenCalledTimes(1);
         expect(wallet.dispose).not.toHaveBeenCalled();
         expect(frame.inert).toBeFalsy();
+        act(() => {
+            window.dispatchEvent(new Event("pagehide"));
+        });
+        expect(session.detach).toHaveBeenCalledTimes(1);
+        expect(session.clear).not.toHaveBeenCalled();
+        expect(review.funds.remove).not.toHaveBeenCalled();
     } finally {
         frame.remove();
         factory.mockRestore();
@@ -243,6 +253,7 @@ test("a shared limit prices the host action without a second slider or automatic
         owner,
         limit: () => limit,
         clear: jest.fn(),
+        detach: jest.fn(),
         unresolved: jest.fn(),
         review: jest.fn(async () => quote(false, limit.cap)),
         sign: jest.fn(),

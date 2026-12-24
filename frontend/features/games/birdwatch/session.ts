@@ -328,7 +328,7 @@ export function birdSession(
                         expires: until,
                     };
                 }
-                const budget = grant.budget;
+                const { budget, funds } = grant;
                 const top = funding && budget.reserveTopUp(funding, now());
                 // Only the balance used for accounting changes. The signer
                 // must still hold the exact reviewed transaction and nonce.
@@ -360,6 +360,14 @@ export function birdSession(
                             !legal()
                         )
                             throw Error("expired");
+                    }
+                    if (funds?.persistent) {
+                        // A prepaid mint may cost zero additional dollars.
+                        // Its reserved ETH still has to survive a reload.
+                        await funds.beforeSign();
+                        if (!legal()) throw Error("expired");
+                    }
+                    if (funding) {
                         const actionId = await wallet.swap(
                             funding,
                             signal,
@@ -423,12 +431,12 @@ export function birdSession(
                     }
                 } catch (error) {
                     if (!result) {
-                        clear();
+                        if (grant?.budget === budget) clear();
                         throw error;
                     }
                 }
                 if (!result) {
-                    clear();
+                    if (grant?.budget === budget) clear();
                     throw Error("unconfirmed");
                 }
                 return result;
@@ -513,13 +521,24 @@ export function birdSession(
                 success = state === "confirmed";
             }
             if (pending) {
-                if (
-                    pending.hash !== tx ||
-                    !success ||
-                    !pending.release(gas, delivered, signal)
-                )
-                    clear();
+                const reservation = pending;
                 pending = undefined;
+                if (
+                    reservation.hash !== tx ||
+                    !success ||
+                    !reservation.release(gas, delivered, signal)
+                ) {
+                    clear();
+                } else if (grant?.funds?.persistent) {
+                    const { funds } = grant;
+                    try {
+                        await funds.flush();
+                    } catch {
+                        // The receipt is final. Stop future spending,
+                        // including automatic continuation of a funded mint.
+                        if (grant?.funds === funds) clear();
+                    }
+                }
             }
             return item;
         });
@@ -528,6 +547,7 @@ export function birdSession(
         owner,
         limit,
         clear,
+        detach: forget,
         review,
         sign,
         finishPurchase,

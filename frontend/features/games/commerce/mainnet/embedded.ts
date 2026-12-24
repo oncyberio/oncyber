@@ -61,7 +61,8 @@ export type EmbeddedIdentity = EmbeddedApp & { subject: string } & (
 export async function connectEmbedded(
     _account: string,
     _signal: AbortSignal,
-    _disconnected: () => void
+    _disconnected: () => void,
+    _expectedWallet?: string
 ): Promise<EmbeddedTempo> {
     throw Error("unavailable");
 }

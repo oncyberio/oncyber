@@ -1,4 +1,6 @@
 import { Interface, keccak256 } from "ethers/lib/utils";
+import { BIRDS, OBSERVATIONS, deployments } from "./contracts";
+export { OBSERVATIONS } from "./contracts";
 
 export type Sighting = Readonly<{
     sanctuary: number;
@@ -9,29 +11,11 @@ export type Sighting = Readonly<{
     block: number;
 }>;
 
-// Official Ethereum contracts published at https://www.birds.app/.
-// Both are ERC-1967 proxies. A new implementation requires review before
-// we use its pricing, event format or rules for choosing the observer.
-export const OBSERVATIONS =
-    "0xCF24e99e8706fF84F90e92e73aD644a1e17bEB45" as const;
-const BIRDS = "0x75de5Bc35248026faBcb2382Cf322Bc79dFD1A8C";
 const rpc = "https://ethereum-rpc.publicnode.com";
 const slot =
     "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
 const proxyHash =
     "0x8ffd8408031cf90a8ebc2f0b8ec396e775f67a525b32a4a52f5b2dbddbc64e63";
-const deployments = [
-    {
-        proxy: OBSERVATIONS,
-        implementation: "0xd790524b095835ff806e844b9f454440ae551ba9",
-        hash: "0x25ccd1bbc3af2decfc6eb1d69c2b990b6542d09c6c3288bf39b32dbb2aad46d1",
-    },
-    {
-        proxy: BIRDS,
-        implementation: "0x7e6af0854f86a4607c687b55375eee5f6a516bbb",
-        hash: "0x7c2812e4a032d3ac27cbc5e5924d879b508c7178e12238bbbd9eb61480f1d334",
-    },
-];
 const abi = new Interface([
     "function birdsNFT() view returns(address)",
     "function observer() view returns(address)",

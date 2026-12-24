@@ -8,6 +8,7 @@ import Header from "./Header";
 import { nodeEnv } from "@env";
 import { lobbyTokens } from "@styles/tokens";
 import { walletActivity } from "@features/games/commerce/mainnet/WalletActivity";
+import { CheckoutProfile } from "@features/games/commerce/mainnet/CheckoutProfile";
 import {
     balanceChanged,
     registerCounter,
@@ -466,6 +467,67 @@ describe("commerce account controls", () => {
             } finally {
                 clear();
             }
+        });
+        it("returns from Pending to the same open checkout and forgets it on close", async () => {
+            request.mockResolvedValue(response("4182000"));
+            const mount = (account?: string) =>
+                act(() =>
+                    root.render(
+                        <UserContext.Provider value={visitor as any}>
+                            <div data-experience-chrome>
+                                <Header immersive menu={null} search={null} />
+                            </div>
+                            {account && (
+                                <dialog open data-game-overlay="purchase">
+                                    <CheckoutProfile
+                                        account={account}
+                                        item={{
+                                            name: "Cold lemonade",
+                                            image: "/game-media/lemonade.webp",
+                                        }}
+                                    />
+                                    <input defaultValue="4" />
+                                </dialog>
+                            )}
+                        </UserContext.Provider>
+                    )
+                );
+            const profile = () =>
+                container.querySelector<HTMLButtonElement>(
+                    'dialog [aria-haspopup="dialog"]'
+                );
+            const pending = () =>
+                document.querySelector<HTMLButtonElement>(
+                    ".account-wallet .pending-checkout"
+                );
+            mount("other-account");
+            await settle();
+            expect(profile()).toBeNull();
+            mount(visitor.user.id);
+            const review = container.querySelector("input");
+            review.value = "7";
+            const show = () =>
+                act(() => {
+                    profile().focus();
+                    profile().click();
+                });
+            show();
+            expect(pending().textContent).toContain("Cold lemonade");
+            expect(pending().textContent).toContain("Pending");
+            expect(pending().querySelector("img").getAttribute("src")).toBe(
+                "/game-media/lemonade.webp"
+            );
+            act(() => pending().click());
+            expect(document.activeElement).toBe(profile());
+            expect(container.querySelector("input")).toBe(review);
+            expect(review.value).toBe("7");
+            show();
+            mount();
+            expect(pending()).toBeNull();
+            expect(
+                document.querySelector(".account-wallet").textContent
+            ).toContain("Manage wallet");
+            expect(request).toHaveBeenCalledTimes(1);
         });
         it("keeps the auto-pay limit and verified wallet balance independently actionable", async () => {
             request.mockResolvedValueOnce(response("4160000"));

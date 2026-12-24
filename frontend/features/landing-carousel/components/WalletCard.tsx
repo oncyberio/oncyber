@@ -3,14 +3,20 @@ import styled from "styled-components";
 import { ActionButton } from "@styles/brand";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import type { AccountWallet } from "@features/games/commerce/accountWallet";
+import type { PendingCheckout } from "@features/games/commerce/mainnet/CheckoutProfile";
+import { baseTokens as base } from "@styles/tokens";
 import Icon from "./Icon";
 
 export function WalletCard({
     view,
     manage,
+    pending,
+    returnToCheckout,
 }: {
     view: AccountWallet;
     manage: () => void;
+    pending?: PendingCheckout;
+    returnToCheckout: () => void;
 }) {
     const { t } = useCyberTranslation();
     const { address, payer, failed, checking, amount, loading, spendable } =
@@ -83,7 +89,29 @@ export function WalletCard({
                 </div>
             )}
             <div className="wallet-actions">
-                {spendable ? (
+                {pending ? (
+                    <button
+                        type="button"
+                        className="pending-checkout"
+                        data-account-item
+                        onClick={returnToCheckout}
+                        aria-label={`${t("Return to checkout")}, ${
+                            pending.name
+                        }, ${t("Pending")}`}
+                    >
+                        <img
+                            src={pending.image}
+                            alt=""
+                            width="36"
+                            height="36"
+                        />
+                        <span>
+                            <strong>{pending.name}</strong>
+                            <small>{t("Pending")}</small>
+                        </span>
+                        <Icon name="forward" size={16} />
+                    </button>
+                ) : spendable ? (
                     <span className="wallet-feedback">
                         {t("Payments are paused on this preview.")}
                     </span>
@@ -179,6 +207,39 @@ const Card = styled.section`
     }
     .wallet-actions button {
         font-size: 14px;
+    }
+    .pending-checkout {
+        flex: 1;
+        min-width: 0;
+        padding: 4px;
+        text-align: left;
+        color: var(--oc-ink);
+        background: transparent;
+        border: 0;
+        border-radius: var(--oc-radius-inset);
+        img {
+            border-radius: var(--oc-radius-inset);
+            object-fit: contain;
+            background: var(--oc-panel);
+        }
+        span {
+            flex: 1;
+            display: grid;
+            min-width: 0;
+        }
+        strong {
+            font-weight: ${base.font.weight.medium};
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        small {
+            color: var(--oc-secondary);
+            font-size: ${base.font.size.sm}px;
+        }
+        &:hover {
+            background: var(--oc-hover);
+        }
     }
     .refresh-wallet {
         width: 40px;

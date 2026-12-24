@@ -130,10 +130,15 @@ afterEach(async () => {
     });
     globalThis.fetch = previous;
 });
-async function start() {
+async function start(expectedWallet?: string) {
     let result: Promise<EmbeddedTempo>;
     await act(async () => {
-        result = connectEmbedded(account, lifetime.signal, mockDisconnect);
+        result = connectEmbedded(
+            account,
+            lifetime.signal,
+            mockDisconnect,
+            expectedWallet
+        );
         result.catch(() => {});
     });
     return result;
@@ -1129,6 +1134,22 @@ describe("Oncyber-only game wallet sessions", () => {
         expect(mockCreate).not.toHaveBeenCalled();
         expect(mockSign).not.toHaveBeenCalled();
     });
+    test("a saved Luna limit can only reconnect its existing wallet", async () => {
+        mockWallets.pop();
+        mockPost.mockResolvedValueOnce(
+            response({ ...app, subject, needs: "create" })
+        );
+        await expect(start(owner)).rejects.toThrow();
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(mockSign).not.toHaveBeenCalled();
+    });
+
+    test("a saved Luna limit rejects a different attested wallet", async () => {
+        await expect(start("0x" + "34".repeat(20))).rejects.toThrow();
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(mockSign).not.toHaveBeenCalled();
+    });
+
     test("a new wallet waits for its verified link without a second create", async () => {
         const signer = mockWallets.pop();
         mockCreate.mockImplementation(async () => {

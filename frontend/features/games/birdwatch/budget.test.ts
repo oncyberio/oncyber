@@ -3,6 +3,7 @@ import { defaultAbiCoder } from "ethers/lib/utils";
 import type { BirdQuote } from "../commerce/mainnet/embedded";
 import type { PrivyFunding } from "./privySwap";
 import { MAX_CAP, MAX_DRINK_FEE } from "../commerce/mainnet/terms";
+import { UNTIL_REMOVED, visitFunds } from "../commerce/mainnet/visitFunds";
 import { birdBudget, dollars, readRate } from "./budget";
 
 const now = 1_800_000_000;
@@ -64,7 +65,7 @@ test("integer microdollars always cover the entire wei amount", () => {
     expect(() => dollars(fee, -rate)).toThrow();
 });
 
-test("visit requires a wallet, a valid cap at most $15 and at most fifteen minutes", () => {
+test("a standalone visit requires a wallet, a valid cap at most $15 and at most fifteen minutes", () => {
     expect(visit().remaining()).toBe(15_000_000n);
     expect(() =>
         birdBudget("0x" + "00".repeat(20), MAX_CAP, now + 1)
@@ -73,6 +74,29 @@ test("visit requires a wallet, a valid cap at most $15 and at most fifteen minut
         expect(() => visit(invalid)).toThrow();
     for (const invalid of [now, now - 1, now + 901, now + 1.5, NaN])
         expect(() => birdBudget(owner, MAX_CAP, invalid)).toThrow();
+    expect(() => birdBudget(owner, MAX_CAP, UNTIL_REMOVED)).toThrow();
+});
+
+test("only a persistent shared budget can outlive a visit, and quotes still expire", () => {
+    const shared = (expiry: number) =>
+        visitFunds(owner, MAX_CAP, expiry, undefined, {
+            checkpoint: { current: () => true, replace: jest.fn() },
+            remaining: MAX_CAP,
+            credit: 0n,
+            paused: false,
+            failed: jest.fn(),
+        });
+    const funds = shared(UNTIL_REMOVED);
+    const budget = birdBudget(owner, MAX_CAP, UNTIL_REMOVED, funds);
+    expect(() =>
+        birdBudget(owner, MAX_CAP, now + 901, shared(now + 901))
+    ).toThrow();
+    expect(() => birdBudget(other, MAX_CAP, UNTIL_REMOVED, funds)).toThrow();
+    const later = now + 3600;
+    expect(budget.reserveObservation(bird(), rate, later)).toBeUndefined();
+    expect(
+        budget.reserveObservation(bird({ expires: later + 45 }), rate, later)
+    ).toBeDefined();
 });
 
 test("holds are exclusive across chains and only a verified top-up produces prepaid wei", () => {

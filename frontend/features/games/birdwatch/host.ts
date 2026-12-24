@@ -40,6 +40,7 @@ export function watchBirds(
     const source = frame.contentWindow;
     const src = frame.src;
     let disposed = false;
+    let suspended = false;
     const trusted = () =>
         !disposed &&
         !!source &&
@@ -52,7 +53,10 @@ export function watchBirds(
     if (!trusted()) return () => {};
 
     const visible = () =>
-        trusted() && !document.hidden && document.visibilityState === "visible";
+        !suspended &&
+        trusted() &&
+        !document.hidden &&
+        document.visibilityState === "visible";
 
     let snapshot: Snapshot | undefined;
     let lastBlock = 0;
@@ -255,12 +259,29 @@ export function watchBirds(
             checkInline?.();
         }
     }
+    // A cached page keeps its JS heap and frame. Drop all invitations and
+    // quotes on departure and require a fresh snapshot on return.
+    function hide(event: PageTransitionEvent) {
+        if (!event?.persisted) return dispose();
+        suspended = true;
+        clearTimeout(clock);
+        invalidate();
+        cancel?.();
+    }
+    function show(event: PageTransitionEvent) {
+        if (!event.persisted || !suspended) return;
+        if (!trusted()) return dispose();
+        suspended = false;
+        schedule();
+        void refresh();
+    }
     function dispose() {
         if (disposed) return;
         disposed = true;
         clearTimeout(clock);
         window.removeEventListener("message", receive);
-        window.removeEventListener("pagehide", dispose);
+        window.removeEventListener("pagehide", hide);
+        window.removeEventListener("pageshow", show);
         frame.removeEventListener("load", dispose);
         document.removeEventListener("visibilitychange", visibility);
         invalidate();
@@ -268,7 +289,8 @@ export function watchBirds(
     }
 
     window.addEventListener("message", receive);
-    window.addEventListener("pagehide", dispose);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
     frame.addEventListener("load", dispose);
     document.addEventListener("visibilitychange", visibility);
     // Let the new Ethereum head propagate for four seconds. Align to
@@ -280,7 +302,7 @@ export function watchBirds(
             ? period - ((((Date.now() - offset) % period) + period) % period)
             : period;
         clock = setTimeout(() => {
-            if (disposed) return;
+            if (disposed || suspended) return;
             schedule();
             void refresh();
         }, delay);

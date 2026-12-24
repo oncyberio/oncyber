@@ -12,7 +12,10 @@ import { ActionButton } from "../interface/gameControls";
 import CommerceSignIn from "../commerce/CommerceSignIn";
 import { ObservationArt } from "./ObservationArt";
 import { ObservationAction } from "./ObservationAction";
+import { UNTIL_REMOVED } from "../commerce/mainnet/visitFunds";
 import { AutoPay } from "../commerce/mainnet/AutoPay";
+import { CheckoutProfile } from "../commerce/mainnet/CheckoutProfile";
+import items from "../commerce/checkoutItems.json";
 import { paidHold, Sheet } from "../commerce/mainnet/checkoutStyle";
 import { balanceText, budgetText } from "../commerce/mainnet/display";
 import { amount } from "../commerce/mainnet/terms";
@@ -34,6 +37,7 @@ import {
 
 type Request = {
     s: Sighting;
+    restore?: (signal: AbortSignal) => Promise<void>;
     finish: (confirmed: boolean) => void;
     leave?: () => void;
     submitted?: () => void;
@@ -83,6 +87,7 @@ type Access = {
         | { cap: bigint; remaining: bigint; expires: number }
         | undefined;
     inlineReady?: () => boolean;
+    persistent?: () => boolean;
 };
 
 export function BirdCheckout({
@@ -104,7 +109,9 @@ export function BirdCheckout({
         function reset() {
             const old = wallet;
             wallet = undefined;
-            session?.clear();
+            // A page or connection change discards the current review.
+            // Only an explicit removal or a payment error revokes the limit.
+            session?.detach();
             session = undefined;
             lifetime?.abort();
             if (!birdVisit) old?.dispose();
@@ -126,6 +133,7 @@ export function BirdCheckout({
                   }
                 : undefined,
             inlineReady: () => !!park?.inline(),
+            persistent: () => !!park?.persistent,
             async connect() {
                 if (disposed || !account || frame.current !== source)
                     throw Error("account");
@@ -188,7 +196,8 @@ export function BirdCheckout({
         };
         const present = ({ s, finish, leave, submitted }: Request) => {
             if (birdVisit) {
-                park = birdVisit.current?.openBirdReview();
+                park = birdVisit.current?.openBirdReview(!!leave);
+                if (!park && leave) return;
                 if (!park) throw Error("busy");
                 if (leave && !park.inline()) {
                     park.release();
@@ -200,7 +209,7 @@ export function BirdCheckout({
             source.inert = true;
             onBusyChange(true);
             document.exitPointerLock?.();
-            setRequest({ s, finish, leave, submitted });
+            setRequest({ s, finish, leave, submitted, restore: park?.restore });
             return () => {
                 if (!session) reset();
                 park?.release();
@@ -242,6 +251,7 @@ export function BirdCheckout({
             request={request}
             access={access.current}
             signedIn={!!account}
+            account={account}
         />,
         document.body
     );
@@ -262,10 +272,12 @@ export function ObservationPanel({
     request,
     access,
     signedIn,
+    account,
 }: {
     request: Request;
     access: Access;
     signedIn: boolean;
+    account?: string;
 }) {
     const { s, finish, leave } = request;
     const [details, showDetails] = useState(false);
@@ -331,6 +343,11 @@ export function ObservationPanel({
         display(undefined);
         needsFunds(false);
     };
+    // An explicit Observe can take focus during the initial wallet reconnect.
+    // Recheck only an existing saved limit before offering a new slider.
+    useEffect(() => {
+        if (signedIn && request.restore) run(checking, request.restore);
+    }, [request.restore, signedIn]);
     function run(label: string, work: (signal: AbortSignal) => Promise<void>) {
         if (job.current) return;
         const task = (job.current = new AbortController());
@@ -570,6 +587,22 @@ export function ObservationPanel({
             <aside>
                 <header>
                     <span data-checkout-brand>Birds.app</span>
+                    {!provider && (
+                        <CheckoutProfile
+                            account={account}
+                            item={
+                                !confirmed && items.birds[shown.bird]
+                                    ? {
+                                          name:
+                                              shown.name + " · " + shown.place,
+                                          image:
+                                              "/" +
+                                              items.birds[shown.bird].image,
+                                      }
+                                    : undefined
+                            }
+                        />
+                    )}
                     <button type="button" aria-label="Close" onClick={close}>
                         <Icon name="close" size={20} />
                     </button>
@@ -657,32 +690,38 @@ export function ObservationPanel({
                             </>
                         ) : (
                             <>
-                                {!limit && (
-                                    <AutoPay
-                                        birdwatch
-                                        park={!!access.parkLimit}
-                                        enabled={enabled}
-                                        disabled={locked}
-                                        cap={cap}
-                                        remembered={false}
-                                        onToggle={(on) => {
-                                            reset();
-                                            toggle(on);
-                                            edit(undefined);
-                                        }}
-                                        onCap={(v) => {
-                                            reset();
-                                            edit(undefined);
-                                            select(v);
-                                        }}
-                                        draft={draft}
-                                        onDraft={(value) => {
-                                            reset();
-                                            edit(value);
-                                        }}
-                                        review
-                                    />
-                                )}
+                                {!limit &&
+                                    !(
+                                        request.restore &&
+                                        pricing &&
+                                        !enabled
+                                    ) && (
+                                        <AutoPay
+                                            birdwatch
+                                            park={!!access.parkLimit}
+                                            persistent={access.persistent?.()}
+                                            enabled={enabled}
+                                            disabled={locked}
+                                            cap={cap}
+                                            remembered={false}
+                                            onToggle={(on) => {
+                                                reset();
+                                                toggle(on);
+                                                edit(undefined);
+                                            }}
+                                            onCap={(v) => {
+                                                reset();
+                                                edit(undefined);
+                                                select(v);
+                                            }}
+                                            draft={draft}
+                                            onDraft={(value) => {
+                                                reset();
+                                                edit(value);
+                                            }}
+                                            review
+                                        />
+                                    )}
                                 <details className="bird-details">
                                     <summary className="line">
                                         Advanced
@@ -781,20 +820,24 @@ export function ObservationPanel({
                                                     )}{" "}
                                                     of {budgetText(limit.cap)}{" "}
                                                     left ·{" "}
-                                                    {Math.max(
-                                                        1,
-                                                        Math.ceil(
-                                                            (limit.expires -
-                                                                now()) /
-                                                                60
-                                                        )
-                                                    )}{" "}
-                                                    min
+                                                    {limit.expires ===
+                                                    UNTIL_REMOVED
+                                                        ? "No expiry"
+                                                        : Math.max(
+                                                              1,
+                                                              Math.ceil(
+                                                                  (limit.expires -
+                                                                      now()) /
+                                                                      60
+                                                              )
+                                                          ) + " min"}
                                                 </p>
                                                 <button
                                                     type="button"
                                                     className="link"
-                                                    disabled={locked}
+                                                    disabled={
+                                                        locked || !session
+                                                    }
                                                     onClick={() => {
                                                         session.clear();
                                                         toggle(false);

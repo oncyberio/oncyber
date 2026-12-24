@@ -1,5 +1,5 @@
 import { Interface } from "ethers/lib/utils";
-import { visitFunds } from "../commerce/mainnet/visitFunds";
+import { UNTIL_REMOVED, visitFunds } from "../commerce/mainnet/visitFunds";
 import type { BirdQuote } from "../commerce/mainnet/embedded";
 
 import { maxOutput, type PrivyFunding } from "./privySwap";
@@ -80,14 +80,14 @@ export function birdBudget(
         !isValidCap(cap) ||
         !Number.isSafeInteger(expires) ||
         expires <= started ||
-        expires > started + LIFETIME ||
+        (expires > started + LIFETIME &&
+            !(funds.persistent && expires === UNTIL_REMOVED)) ||
         !same(funds.owner, owner) ||
         funds.cap !== cap ||
         funds.expires !== expires
     )
         throw Error("Invalid visit limit");
 
-    let credit = 0n;
     const used = new Set<string>();
     const active = (q: PrivyFunding | BirdQuote, now: number) =>
         !funds.pending() &&
@@ -100,12 +100,13 @@ export function birdBudget(
         now < q.expires;
     function cost(wei: bigint, rate: bigint) {
         if (typeof wei !== "bigint" || wei < 0n) throw Error("Invalid cost");
+        const credit = funds.credit();
         return dollars(wei > credit ? wei - credit : 0n, rate);
     }
 
     return {
         remaining: funds.remaining,
-        credit: () => credit,
+        credit: funds.credit,
         cost,
         reserveTopUp(q: PrivyFunding, now: number) {
             if (
@@ -145,9 +146,7 @@ export function birdBudget(
                         return false;
                     // The sold amount is fixed. Reconcile actual network fees
                     // when available, retaining the reserve otherwise.
-                    if (!settle(q.units + (actualFee ?? q.fee))) return false;
-                    credit += delivered;
-                    return true;
+                    return settle(q.units + (actualFee ?? q.fee), delivered);
                 },
             };
         },
@@ -170,12 +169,11 @@ export function birdBudget(
             const total = fee + q.gas;
             const debit = cost(total, rate);
             if (used.has(key) || total > q.balance) return;
-            const settle = funds.reserve(debit, now);
+            // Hold prepaid wei and the remaining dollar cost together,
+            // even if prior funding covers the entire gas bound.
+            const settle = funds.reserve(debit, now, total);
             if (!settle) return;
             used.add(key);
-            // Prepaid wei have already been charged once in OUSD. Keep
-            // the full gas bound charged even if the final gas is lower.
-            credit = credit > total ? credit - total : 0n;
             return {
                 settle(): boolean {
                     return settle(debit);

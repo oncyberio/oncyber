@@ -101,6 +101,7 @@ export function AutoPay({
     disabled,
     cap,
     remembered,
+    persistent = false,
     onToggle,
     onCap,
     draft,
@@ -114,6 +115,7 @@ export function AutoPay({
     disabled: boolean;
     cap: bigint;
     remembered: boolean;
+    persistent?: boolean;
     onToggle: (enabled: boolean) => void;
     onCap: (cap: bigint) => void;
     draft?: string;
@@ -214,7 +216,9 @@ export function AutoPay({
                                 <Icon name="edit" size={14} />
                             </button>
                             {birdwatch || park ? (
-                                <span>15 min</span>
+                                <span>
+                                    {persistent ? "No expiry" : "15 min"}
+                                </span>
                             ) : (
                                 <span>
                                     <svg
@@ -298,8 +302,9 @@ export function AutoPay({
                         </small>
                     ) : park ? (
                         <small id="limit-terms">
-                            Includes fees. If a bird moves after a swap, you
-                            keep the ETH.
+                            {persistent
+                                ? "On this browser until spent or removed. Includes fees."
+                                : "Includes fees. If a bird moves after a swap, you keep the ETH."}
                         </small>
                     ) : (
                         !birdwatch && (
