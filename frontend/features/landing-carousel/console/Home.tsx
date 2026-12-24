@@ -1,12 +1,4 @@
-import {
-    lazy,
-    Suspense,
-    useEffect,
-    useMemo,
-    useReducer,
-    useRef,
-    useState,
-} from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { withChunkReload } from "@utils/browser/chunkReload";
 import { useCyberTranslation } from "@components/context/I18nContext";
@@ -48,7 +40,6 @@ interface Props {
 }
 
 const savedKey = "oncyber:console-saved";
-const TemplateCatalog = lazy(() => import("../components/TemplateCatalog"));
 
 function PendingView({
     error,
@@ -68,6 +59,13 @@ function PendingView({
         </div>
     );
 }
+
+// Templates are optional in Search. Keep a failed chunk local to the
+// catalog instead of triggering the app's full-page chunk reload.
+const TemplateCatalog = dynamic(() => import("../components/TemplateCatalog"), {
+    ssr: false,
+    loading: (props) => (props.error ? <PendingView {...props} /> : null),
+});
 
 const Create = dynamic(
     withChunkReload(() => import("./Create")),
@@ -292,14 +290,12 @@ export default function Home({
                         }
                     }}
                 >
-                    <Suspense fallback={null}>
-                        <TemplateCatalog
-                            onChange={setTemplates}
-                            query=""
-                            category="all"
-                            active={shelf === "Templates"}
-                        />
-                    </Suspense>
+                    <TemplateCatalog
+                        onChange={setTemplates}
+                        query=""
+                        category="all"
+                        active={shelf === "Templates"}
+                    />
                 </PanelBoundary>
             )}
             <Power
