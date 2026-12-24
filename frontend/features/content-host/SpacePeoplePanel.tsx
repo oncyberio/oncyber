@@ -23,11 +23,13 @@ import { spacePeople } from "./spacePeople";
 export default function SpacePeoplePanel({
     status,
     onClose,
+    onBack,
     onTravelAll,
     returnFocusRef,
 }: {
     status: string;
     onClose(): void;
+    onBack?(): void;
     /** Moderators: choose a world to take everyone to. */
     onTravelAll?(): void;
     returnFocusRef?: { current: HTMLElement | null };
@@ -57,6 +59,7 @@ export default function SpacePeoplePanel({
             population={Math.max(players.length, room.numOfUsers || 0)}
             status={status}
             onClose={onClose}
+            onBack={onBack}
             returnFocusRef={returnFocusRef}
             hearing={
                 plan

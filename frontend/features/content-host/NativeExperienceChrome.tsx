@@ -48,6 +48,7 @@ import {
     DockMoreGroup as MoreGroup,
     DockMorePanel as MorePanel,
     DockMoreTop as MoreTop,
+    useMoreFocus,
 } from "./DockMorePanel";
 import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
 import {
@@ -151,6 +152,7 @@ export default function NativeExperienceChrome({
         return () => root.removeAttribute("data-space-panel");
     }, [spacePanel]);
     const moreOpen = spacePanel === "more";
+    const focusOnReturn = useMoreFocus(moreOpen, "native-more-options");
     const searchOpen = spacePanel === "search";
     const avatarsOpen = spacePanel === "avatars";
     const peopleOpen = spacePanel === "people";
@@ -339,6 +341,18 @@ export default function NativeExperienceChrome({
         setVoiceDebug(readVoiceDebug(window.location.search) != null);
     }, []);
     const multiplayer = selectedMode === Mode.MULTIPLAYER;
+    const canModerate = multiplayer && room.isMod;
+    // U also opens the visitor list for non-moderators. Only the queue
+    // is restricted. Each row updates its actions when the role changes.
+    const hideQueue = currentTab === "voiceRequests" && !canModerate;
+    const panelTitle =
+        currentTab === "users" && !canModerate
+            ? "People"
+            : nativePanelTitles[currentTab];
+    const requestCount = voice?.voiceRequests?.length;
+    useEffect(() => {
+        if (hideQueue) setCurrentTab("");
+    }, [hideQueue, setCurrentTab]);
     // The prompt stays open across renders: it calls the latest one.
     const submitPassword = useRef(enterPassword);
     submitPassword.current = enterPassword;
@@ -543,7 +557,7 @@ export default function NativeExperienceChrome({
             ? [
                   {
                       id: "people",
-                      label: "Users list",
+                      label: "People",
                       icon: "users",
                       active: peopleOpen,
                       expanded: peopleOpen,
@@ -653,6 +667,7 @@ export default function NativeExperienceChrome({
                 }))}
             >
                 {children &&
+                    !hideQueue &&
                     [
                         "explore",
                         "audioSharing",
@@ -667,9 +682,7 @@ export default function NativeExperienceChrome({
                         <NativeVisitorPanel
                             key={currentTab}
                             className="visitor-native-panel"
-                            title={
-                                nativePanelTitles[currentTab] || "Space options"
-                            }
+                            title={panelTitle || "Space options"}
                             returnFocusRef={moreButton}
                             // A report or feedback being written is not
                             // thrown away by a stray click on the world.
@@ -678,6 +691,7 @@ export default function NativeExperienceChrome({
                             }
                             onClose={() => setCurrentTab("")}
                             onBack={() => {
+                                focusOnReturn(panelTitle);
                                 setCurrentTab("");
                                 setMoreOpen(true);
                             }}
@@ -735,6 +749,14 @@ export default function NativeExperienceChrome({
                             phoneControls ? moreButton : peopleButton
                         }
                         onClose={() => setPeopleOpen(false)}
+                        onBack={
+                            phoneControls
+                                ? () => {
+                                      focusOnReturn("People");
+                                      setMoreOpen(true);
+                                  }
+                                : undefined
+                        }
                         onTravelAll={openSearchForEveryone}
                     />
                 )}
@@ -891,14 +913,21 @@ export default function NativeExperienceChrome({
                             {/* Everything only the space's admins can do
                                 lives here, so the Back of each panel it
                                 opens returns to where it was opened. */}
-                            {multiplayer && room.isMod && (
-                                <MoreGroup name="Admin controls">
+                            {canModerate && (
+                                <MoreGroup tone="admin" name="Admin controls">
                                     <MoreAction
-                                        label="Moderate people"
+                                        icon="shield"
+                                        label={nativePanelTitles.users}
                                         onClick={() => toggleTab("users")}
                                     />
                                     <MoreAction
-                                        label="Requests to speak"
+                                        icon="mic"
+                                        label={
+                                            nativePanelTitles.voiceRequests +
+                                            (requestCount
+                                                ? ` · ${requestCount}`
+                                                : "")
+                                        }
                                         onClick={() =>
                                             toggleTab("voiceRequests")
                                         }

@@ -20,6 +20,7 @@ import {
     DockMoreGroup,
     DockMorePanel,
     DockMoreTop,
+    useMoreFocus,
 } from "@features/content-host/DockMorePanel";
 import NativeVisitorPanel from "@features/content-host/NativeVisitorPanel";
 import { goToExperience } from "@utils/experienceNavigation";
@@ -92,7 +93,7 @@ export function useGameDockPanels({
         items: GameSetting[];
         change(id: string, value: GameSettingValue): void;
     };
-    onCredits?(): void;
+    onCredits?(onBack?: () => void): void;
     /** Gives the game its focus back after a panel closes. */
     onClosed?(): void;
 }) {
@@ -120,6 +121,11 @@ export function useGameDockPanels({
     }, [panel, moderation]);
     const selection = useRef<string | null>(null);
     const morePanel = useRef<HTMLElement>(null);
+    const focusOnReturn = useMoreFocus(panel === "more", "game-more-options");
+    const backToMore = (name: string) => {
+        focusOnReturn(name);
+        setPanel("more");
+    };
     const [fullscreen, setFullscreen] = useState(false);
     const canFullscreen =
         typeof document !== "undefined" &&
@@ -162,11 +168,12 @@ export function useGameDockPanels({
     }, [panel]);
     useEffect(() => {
         if (panel !== "more") return;
-        morePanel.current
-            ?.querySelector<HTMLButtonElement>(
-                ".more-panel-body button:enabled"
-            )
-            ?.focus({ preventScroll: true });
+        if (!morePanel.current?.contains(document.activeElement))
+            morePanel.current
+                ?.querySelector<HTMLButtonElement>(
+                    ".more-panel-body button:enabled"
+                )
+                ?.focus({ preventScroll: true });
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
@@ -302,6 +309,7 @@ export function useGameDockPanels({
                 <div ref={peoplePanel} style={{ display: "contents" }}>
                     <LobbyPeoplePanel
                         place="world"
+                        onBack={() => backToMore("People")}
                         players={people}
                         population={
                             users.status === "connected"
@@ -365,7 +373,7 @@ export function useGameDockPanels({
                         returnFocusRef={moreButton}
                         // The hook's own press-away closes it, with More's.
                         closeOnClickAway={false}
-                        onBack={() => setPanel("more")}
+                        onBack={() => backToMore("Settings")}
                         onClose={() => close("settings")}
                     >
                         <GameSettingsList
@@ -404,11 +412,11 @@ export function useGameDockPanels({
                                               art: "people" as const,
                                               label:
                                                   users.status === "connected"
-                                                      ? `Users list · ${
+                                                      ? `People · ${
                                                             users.contacts
                                                                 .length + 1
                                                         }`
-                                                      : "Users list",
+                                                      : "People",
                                               onClick: () => setPanel("people"),
                                           },
                                       ]
@@ -440,6 +448,22 @@ export function useGameDockPanels({
                                         );
                                     }
                                 )}
+                            </DockMoreGroup>
+                        )}
+                        {staffPick.curator && (
+                            <DockMoreGroup name="Admin controls" tone="admin">
+                                <DockMoreAction
+                                    icon="star"
+                                    label={
+                                        staffPick.busy
+                                            ? "Saving…"
+                                            : staffPick.picked
+                                            ? "Remove from staff picks"
+                                            : "Add to staff picks"
+                                    }
+                                    disabled={staffPick.busy}
+                                    onClick={staffPick.toggle}
+                                />
                             </DockMoreGroup>
                         )}
                         <DockMoreGroup tone="quiet">
@@ -485,22 +509,8 @@ export function useGameDockPanels({
                                     label="Credits"
                                     onClick={() => {
                                         setPanel(null);
-                                        onCredits();
+                                        onCredits(() => backToMore("Credits"));
                                     }}
-                                />
-                            )}
-                            {staffPick.curator && (
-                                <DockMoreAction
-                                    icon="star"
-                                    label={
-                                        staffPick.busy
-                                            ? "Saving…"
-                                            : staffPick.picked
-                                            ? "Remove from staff picks"
-                                            : "Add to staff picks"
-                                    }
-                                    disabled={staffPick.busy}
-                                    onClick={staffPick.toggle}
                                 />
                             )}
                             {chat && (

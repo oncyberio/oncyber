@@ -10,8 +10,10 @@ import {
     DEFAULT_SUMMON_RADIUS,
     TELEPORT_TO_USER,
 } from "@components/_3DExhibit-v2/three/factory/multiplayer/constants";
-import { KeyboardEvent, useContext, useEffect, useState } from "react";
-import styled, { css } from "styled-components";
+import { KeyboardEvent, useContext, useLayoutEffect } from "react";
+import styled from "styled-components";
+import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
+import { dockSurface, dockFocus } from "@features/content-host/dockPanelStyles";
 import { usePanel } from "../../context/PanelProvider";
 import ReactDOM from "react-dom";
 import { IS_MOBILE } from "@components/_3DExhibit-v2/three/constants";
@@ -26,15 +28,7 @@ export default function UserDropdown({
     user,
     onClose = undefined as (() => void) | undefined,
 }) {
-    const {
-        userId: currentUserId,
-        chat,
-        voice,
-        room,
-        MultiplayerService,
-    } = useMultiplayer();
-
-    const { token } = useContext(UserContext);
+    const { chat, room, MultiplayerService } = useMultiplayer();
 
     const { t } = useCyberTranslation();
 
@@ -42,28 +36,44 @@ export default function UserDropdown({
 
     const world = useWorld();
 
-    const [position, setPosition] = useState([]);
-
     const { user: _user } = useContext(UserContext);
 
     const { pushMessage } = chat;
 
-    useEffect(() => {
-        if (dropTargetRef?.current) {
-            const t = dropTargetRef.current.getBoundingClientRect();
+    useLayoutEffect(() => {
+        const menu = clickRef.current;
+        if (!menu) return;
+        const place = () => {
+            const anchor = dropTargetRef?.current?.getBoundingClientRect();
+            const x = anchor?.right ?? user.offset?.x ?? 0;
+            const top = anchor?.top ?? user.offset?.y ?? 0;
+            const below = (anchor?.bottom ?? top) + 6;
+            const y =
+                below + menu.offsetHeight < window.innerHeight - 8
+                    ? below
+                    : top - menu.offsetHeight - 6;
+            menu.style.left =
+                Math.max(
+                    8,
+                    Math.min(x, window.innerWidth - 8) - menu.offsetWidth
+                ) + "px";
+            menu.style.top =
+                Math.max(
+                    8,
+                    Math.min(y, window.innerHeight - menu.offsetHeight - 8)
+                ) + "px";
+        };
+        place();
+        if (onClose) focusFirstMenuItem(menu);
+        window.addEventListener("resize", place);
+        window.addEventListener("scroll", place, true);
+        return () => {
+            window.removeEventListener("resize", place);
+            window.removeEventListener("scroll", place, true);
+        };
+    }, [clickRef, dropTargetRef, user.sessionId]);
 
-            setPosition([t.x, t.y]);
-        } else {
-            setPosition([user.offset.x, user.offset.y]);
-        }
-    }, []);
-
-    // Opened from its "•••", the menu takes the keyboard.
-    useEffect(() => {
-        if (onClose) focusFirstMenuItem(clickRef.current);
-    }, []);
-
-    const { isMod, currentExhibit, label, id: roomId } = room;
+    const { isMod } = room;
 
     // Our own row (shown in "active mods"): the only action that makes sense
     // is summoning everyone to us — teleport/kick/report to self are no-ops.
@@ -146,7 +156,8 @@ export default function UserDropdown({
                     clickRef.current = el;
                     addModalTogglerRef("menu-dropdown", el);
                 }}
-                position={position}
+                data-person-menu=""
+                data-pad-plain=""
                 role="menu"
                 onKeyDown={menuKeyDown(onClose)}
             >
@@ -241,7 +252,7 @@ export function menuKeyDown(onClose?: () => void) {
         else return;
         event.preventDefault();
         event.stopPropagation();
-        items[next]?.focus({ preventScroll: true });
+        items[next]?.focus();
     };
 }
 
@@ -282,53 +293,43 @@ export function DropdownItem({
     );
 }
 
-export const DropdownWrapper = styled.ul<{
-    position?: Array<number>;
-}>`
+export const DropdownWrapper = styled.ul`
+    ${dockSurface}
     position: absolute;
     right: 0;
-    top: 12px;
-    z-index: 10000000000;
-
-    /* The lobby People panel's row menu. */
-    min-width: 168px;
+    top: calc(100% + 4px);
+    z-index: 10021;
+    pointer-events: auto;
+    width: max-content;
+    min-width: min(190px, 75vw);
+    max-width: min(280px, 85vw);
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
     margin: 0;
-    padding: 4px;
+    padding: 6px;
     list-style: none;
-
-    background: #15181ef5;
-    border: 1px solid #ffffff1a;
-    border-radius: 10px;
-    box-shadow: 0 10px 28px #00000080;
-    color: #f3f3f1;
-
-    ${(props) => {
-        if (props.position) {
-            return css`
-                top: calc(${props.position[1]}px + 14px);
-                left: calc(${props.position[0]}px - 26px);
-                right: auto;
-            `;
-        }
-    }}
-
+    border-radius: ${base.radius.card}px;
+    &[data-person-menu] {
+        position: fixed;
+        right: auto;
+    }
     & > li {
         display: flex;
         align-items: center;
         gap: 8px;
 
-        min-height: 30px;
+        min-height: 40px;
         padding: 0 10px;
         box-sizing: border-box;
-        border-radius: 6px;
+        border-radius: ${base.radius.control}px;
 
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 400;
-        line-height: 1;
+        line-height: 1.3;
         cursor: pointer;
-        white-space: nowrap;
-        text-transform: capitalize;
-        transition: background 0.12s ease;
+        overflow-wrap: anywhere;
+        transition: background ${base.motion.fast}ms ${base.motion.ease};
 
         & > span {
             flex: 1;
@@ -336,17 +337,14 @@ export const DropdownWrapper = styled.ul<{
 
         & .item-icon {
             opacity: 0.7;
-            transition: opacity 0.12s ease;
+            transition: opacity ${base.motion.fast}ms ${base.motion.ease};
         }
 
-        &:focus-visible {
-            outline: 2px solid var(--oc-accent, #2567ff);
-            outline-offset: -2px;
-        }
+        ${dockFocus}
 
         &:hover,
         &:focus-visible {
-            background: #ffffff10;
+            background: ${base.color.line.soft};
 
             & .item-icon {
                 opacity: 1;
@@ -354,7 +352,7 @@ export const DropdownWrapper = styled.ul<{
         }
 
         &.danger {
-            color: #ff8a80;
+            color: ${lobby.color.micOff};
         }
     }
 `;

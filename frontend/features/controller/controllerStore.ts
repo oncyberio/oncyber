@@ -22,15 +22,18 @@ import { padHardware } from "./padHardware";
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((listener) => listener());
 let open = false;
+let fromMore = false;
 
 export function subscribeControllerSettings(listener: () => void) {
     listeners.add(listener);
     return () => void listeners.delete(listener);
 }
 export const controllerPanelOpen = () => open;
-export function setControllerPanelOpen(next: boolean) {
+export const controllerFromMore = () => open && fromMore;
+export function setControllerPanelOpen(next: boolean, origin?: "more") {
     if (open === next) return;
     open = next;
+    fromMore = next && origin === "more";
     tell();
 }
 export function setControllerVibration(on: boolean) {
