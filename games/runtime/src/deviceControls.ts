@@ -4,7 +4,7 @@ import {
     stickVector,
     touchFollowTurn,
 } from "../../../frontend/features/lobby/touchPad.ts";
-import { activePad } from "./pad.ts";
+import { activePad, nintendoButtons } from "./pad.ts";
 import { createHold, drawHold, holdOf } from "./padHold.ts";
 import { onPadLayout, padButtonNow } from "./padLayout.ts";
 import { padMenuActive } from "./padMenu.ts";
@@ -406,8 +406,9 @@ export function bindDeviceControls(
         // Notes which pad is in use, for rumble and button names.
         activePad();
         const merged: Record<string, number> = {};
-        for (const pad of list) {
-            if (!pad || (pad as any).connected === false) continue;
+        for (const raw of list) {
+            if (!raw || (raw as any).connected === false) continue;
+            const pad = nintendoButtons(raw);
             for (const [action, value] of Object.entries(
                 readGamepad(pads, pad, options.deadZone)
             ))

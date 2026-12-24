@@ -37,10 +37,12 @@ import {
 } from "./controllerStore";
 import { PadGlyph, type PadHint } from "./PadGlyph";
 import { landingGrid, padWorld } from "./pagePad";
+import { joyConLink } from "./joyConLink";
 import { padHardware } from "./padHardware";
 import { usePadConnected } from "./usePadConnected";
 
 const no = () => false;
+const noHands: readonly ("left" | "right")[] = [];
 
 function legend(): PadHint[] {
     const menu: PadHint[] = [
@@ -98,6 +100,11 @@ function Panel() {
         padHardware.connected,
         no
     );
+    const hands = useSyncExternalStore(
+        joyConLink.subscribe,
+        joyConLink.hands,
+        () => noHands
+    );
     const buttons = useSyncExternalStore(
         subscribeControllerSettings,
         controllerGameButtons,
@@ -116,7 +123,14 @@ function Panel() {
         };
     }, []);
     const connected = usePadConnected();
-    const playstation = currentFamily() === "playstation";
+    const family = currentFamily();
+    const playstation = family === "playstation";
+    const joyCon = family.startsWith("joy-con");
+    // The browser asks for each Joy-Con on its own.
+    const unlinked =
+        family === "joy-con"
+            ? hands.length < 2
+            : !hands.includes(family === "joy-con-left" ? "left" : "right");
     const close = () => setControllerPanelOpen(false);
 
     const feel = () => {
@@ -165,8 +179,20 @@ function Panel() {
                 {!connected && (
                     <p className="connect">
                         <b>Connect a controller</b>
-                        PlayStation or Xbox, by cable or Bluetooth. Then press
-                        any button on it.
+                        PlayStation, Xbox or Joy-Con, by cable or Bluetooth.
+                        Then press any button on it. To pair a Joy-Con, hold the
+                        small round button on its rail until the lights run.
+                    </p>
+                )}
+                {(family === "joy-con-left" || family === "joy-con-right") && (
+                    <p className="connect">
+                        <b>
+                            Connect the{" "}
+                            {family === "joy-con-left" ? "right" : "left"}{" "}
+                            Joy-Con too
+                        </b>
+                        The two become one controller, with a stick to walk and
+                        one to look.
                     </p>
                 )}
                 {changes && (
@@ -232,6 +258,40 @@ function Panel() {
                     <p className="row still">
                         <span>PS5 triggers and light</span>
                         <span>Connected</span>
+                    </p>
+                )}
+                {joyCon && joyConLink.supported() && unlinked && (
+                    <button
+                        type="button"
+                        className="row"
+                        onClick={async () => {
+                            setNote("");
+                            if (!(await joyConLink.connect()))
+                                setNote(
+                                    "Not connected. Choose the Joy-Con in the browser’s list; a click may be needed instead of a button press."
+                                );
+                        }}
+                    >
+                        <span>
+                            {hands.length
+                                ? `Connect the ${
+                                      hands[0] === "left" ? "right" : "left"
+                                  } Joy-Con’s motion`
+                                : "Connect Joy-Con motion"}
+                        </span>
+                        <span aria-hidden="true">→</span>
+                    </button>
+                )}
+                {joyCon && hands.length > 0 && (
+                    <p className="row still">
+                        <span>Joy-Con motion</span>
+                        <span>
+                            {hands.length > 1
+                                ? "Connected"
+                                : hands[0] === "left"
+                                ? "Left connected"
+                                : "Right connected"}
+                        </span>
                     </p>
                 )}
                 {connected && (

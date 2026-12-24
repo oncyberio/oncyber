@@ -28,6 +28,7 @@
         "./pad": "./src/pad.ts",
         "./rumble": "./src/rumble.ts",
         "./pad-effects": "./src/padEffects.ts",
+        "./pad-motion": "./src/padMotion.ts",
         "./pad-glyphs": "./src/padGlyphs.ts",
         "./pad-hints": "./src/padHints.ts",
         "./pad-hold": "./src/padHold.ts",

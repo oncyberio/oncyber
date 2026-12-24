@@ -48,7 +48,7 @@ never stops a publish.
 Every game gets this, with no code: with a controller connected, Oncyber's
 Controller panel has "Change this game's buttons". The player picks a row,
 picks another, and the two swap; or picks a row and presses the button they
-want. It shows the controller in their hands, PlayStation or Xbox, and is
+want. It shows the controller in their hands, PlayStation, Xbox or Joy-Con, and is
 kept for that game. Two buttons always swap, so no action is ever left
 without one. Start, the d-pad's page button and the sticks stay put.
 
@@ -198,6 +198,48 @@ Treat it as a bonus: anyone else still gets rumble. Set an effect when the
 state changes, not every frame, and turn it off when the state ends. The
 page turns it off when the visitor leaves.
 
+## Joy-Cons
+
+Two Joy-Cons are one controller, with every button, both sticks and rumble: a
+game that works with a controller works with them, with no code. On these, A
+sits on the right and B at the bottom. A confirms, as their owners expect, so
+`button-a` is A and `button-b` is B; X and Y stay where they are printed. The
+SDK does this for bindings, `readPad`, the names and the drawings. A game that
+reads `navigator.getGamepads()` by itself passes each pad through
+`nintendoButtons` from `/pad` first.
+
+One Joy-Con alone is held sideways: one stick, four buttons, SL and SR. It has
+no look stick and no d-pad, and its pictures show which of the four to press
+instead of a letter. The page suggests connecting the other one.
+
+### Their motion
+
+A Joy-Con also knows how it moves. The browser tells only the page, over
+WebHID (Chrome or Edge on a computer), after the visitor connects each one
+once in the Controller panel. A game asks for it:
+
+```js
+import { watchPadMotion } from "@oncyber/game-runtime/pad-motion";
+
+const motion = watchPadMotion(); // when the part that uses it begins
+const hand = motion.read().right; // every frame; undefined without motion
+if (hand) {
+    aim.x += hand.turn.x * seconds; // radians, to the right
+    aim.y += hand.turn.y * seconds; // radians, up
+}
+motion.stop(); // when it ends
+```
+
+`turn` is where the front end is going, in radians a second, however the
+Joy-Con is rolled in the hand: add it up to point at things. `tilt` is how it
+is held (`x` rolled to the right, `y` pointing up, in radians), and `swing` how
+hard it is moved, in g. The message is `pad-motion`, both ways: the game sends
+`{ on }`, the page sends `{ left, right }`.
+
+Motion is a bonus. Most players won't have it, so a stick or a button always
+does the same thing. Nothing drifts to a corner for good: point relative to
+where the hand was, and let the stick move the same thing.
+
 ## Reading the controller
 
 Read actions from `context.input` and `context.pressed`. A stick is a
@@ -254,8 +296,8 @@ hints.set([
 ]); // safe every frame; hidden for a keyboard, a mouse or a finger
 ```
 
-It draws the shapes of a PlayStation pad or the letters of an Xbox one in the
-text colour. `padGlyph("button-a")` from `/pad-glyphs` gives one picture, for
+It draws the shapes of a PlayStation pad or the letters of an Xbox or Nintendo
+one in the text colour. `padGlyph("button-a")` from `/pad-glyphs` gives one picture, for
 a prompt in the game's own look.
 
 ### Hold to leave

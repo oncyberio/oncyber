@@ -15,6 +15,7 @@ import {
     setControllerPanelOpen,
     worldButton,
 } from "./controllerStore";
+import { joyConLink } from "./joyConLink";
 import { padHardware } from "./padHardware";
 import { usePadConnected } from "./usePadConnected";
 import {
@@ -163,6 +164,7 @@ export default function ControllerHost() {
     useEffect(() => {
         if (!connected) return;
         void padHardware.reopen();
+        void joyConLink.reopen();
         const stop = startPagePad();
         const root = document.documentElement;
         const unsubscribe = onDeviceChange((device) => {

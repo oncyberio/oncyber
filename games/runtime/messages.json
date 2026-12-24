@@ -92,6 +92,12 @@
             "page": "interface/GameInputLayer.tsx",
             "doc": "docs/games/controllers.md"
         },
+        "pad-motion": {
+            "from": "both",
+            "sdk": "padMotion.ts",
+            "page": "interface/GameInputLayer.tsx",
+            "doc": "docs/games/controllers.md"
+        },
         "pad-effects": {
             "from": "game",
             "sdk": "padEffects.ts",

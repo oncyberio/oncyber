@@ -16,6 +16,7 @@ import { toggleSound } from "@features/sound/soundKey";
 import { lookInverted } from "../../../../games/runtime/src/pad";
 import { hapticsEnabled, rumble } from "../../../../games/runtime/src/rumble";
 import { readPadEffects } from "../../../../games/runtime/src/padEffects";
+import type { PadMotion } from "../../../../games/runtime/src/padMotion";
 import {
     focusDock,
     focusedDock,
@@ -31,6 +32,7 @@ import {
     setGameButtons,
     subscribeControllerSettings,
 } from "@features/controller/controllerStore";
+import { joyConLink } from "@features/controller/joyConLink";
 import { padHardware } from "@features/controller/padHardware";
 import { gamePauseHeld } from "../contract/gamePause";
 
@@ -170,6 +172,20 @@ export default function GameInputLayer({
             if (was && !remapping)
                 sendRef.current({ type: `${game}:pad-layout`, closed: true });
         });
+        // How the Joy-Cons move, for as long as the game asks.
+        let stopMotion: (() => void) | undefined;
+        const tellMotion = (on: boolean) => {
+            stopMotion?.();
+            stopMotion = undefined;
+            if (!on) return;
+            const send = (motion: PadMotion) =>
+                sendRef.current({ type: `${game}:pad-motion`, ...motion });
+            // An answer at once, so the game stops asking.
+            send({});
+            stopMotion = joyConLink.read((motion) => {
+                if (!gamePauseHeld()) send(motion);
+            });
+        };
         const receive = (event: MessageEvent) => {
             if (!fromGame(event)) return;
             const data = event.data;
@@ -177,6 +193,10 @@ export default function GameInputLayer({
             if (host.receive(kind, data)) return;
             if (kind === "pad-effects") {
                 void padHardware.play(readPadEffects(data));
+                return;
+            }
+            if (kind === "pad-motion") {
+                tellMotion(data.on === true);
                 return;
             }
             if (kind === "pad-layout") {
@@ -210,6 +230,7 @@ export default function GameInputLayer({
             stopHaptics();
             stopLayout();
             clearGameButtons();
+            stopMotion?.();
             // A game's trigger feel and light never outlive the game.
             void padHardware.reset();
             stops.forEach((stop) => stop());
