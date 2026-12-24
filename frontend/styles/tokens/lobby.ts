@@ -40,7 +40,10 @@ export const lobbyTokens = {
     /** The dock's More menu: solid, its buttons lighter the more they matter. */
     menu: {
         panel: "#1d1b1a",
-        bar: "#262422",
+        /** Under the pointer, on its light bar. */
+        barHover: "#20201e1a",
+        /** The dark sheet's shade on the light one it lies over. */
+        lift: "0 -3px 12px #00000047",
         /** A compartment, sunk into the panel. */
         well: "#121110",
         strong: "#4b4743",

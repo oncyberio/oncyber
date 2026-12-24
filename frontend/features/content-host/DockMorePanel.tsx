@@ -187,9 +187,11 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
     position: absolute;
     width: min(720px, calc(100vw - 32px));
     padding: 0;
-    /* Solid: many small words can't be read over a moving world. */
+    /* A light sheet with the dark one lying over it. Both solid: many small
+       words can't be read over a moving world. */
     && {
-        background: ${menu.panel};
+        border: 0;
+        background: ${base.color.paper};
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
     }
@@ -219,12 +221,10 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         min-height: 48px;
         margin: 0;
         padding: 0 8px 0 18px;
-        border-bottom: 1px solid ${base.color.line.subtle};
-        background: ${menu.bar};
     }
     .experience-panel-heading h2 {
         margin: 0;
-        color: ${lobbyTokens.color.ink};
+        color: ${base.color.paperInk};
         font-size: ${menu.title}px;
         font-weight: ${base.font.weight.medium};
     }
@@ -238,15 +238,31 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         min-width: 36px;
         height: 36px;
         padding: 0 9px;
-        ${panelSelection}
+        border: 0;
+        background: transparent;
+        color: ${base.color.paperInk};
+        transition: background ${base.motion.fast}ms ease;
+        .experience-icon {
+            filter: brightness(0);
+            opacity: 0.85;
+        }
+        &:hover {
+            background: ${menu.barHover};
+        }
+        &:focus-visible,
+        html[data-input="gamepad"] &:focus {
+            outline: none;
+            background: ${base.color.paperInk};
+            color: ${base.color.paper};
+            .experience-icon {
+                filter: brightness(0) invert(1);
+                opacity: 1;
+            }
+        }
     }
     .pad-glyph {
         display: inline-flex;
         font-size: 22px;
-        color: ${lobbyTokens.color.ink};
-    }
-    button:focus > .pad-glyph {
-        color: inherit;
     }
 
     .more-panel-body {
@@ -254,6 +270,9 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         gap: 8px;
         min-height: 0;
         padding: 12px;
+        border-radius: ${base.radius.card}px;
+        background: ${menu.panel};
+        box-shadow: ${menu.lift};
         overflow-y: auto;
         overscroll-behavior: contain;
         scrollbar-width: thin;
