@@ -82,9 +82,9 @@ the original and keep its character, controls and working multiplayer.
     - Their HTML interface moves into `index.html` and `src/ui.js`, with
       its own look kept (`src/ui.css`), inside `--oncyber-safe-*`.
     - With Oncyber's avatars and walking, keep the starter's player,
-      camera and arrival code and put their world around it; their own
-      character can stay as the figure shown for a visitor with no avatar
-      (`createFigure` in `src/world.js`). Tell them their camera is now
+      camera and arrival code and put their world around it. A visitor
+      with no avatar wears Oncyber's guest avatar, so their own character
+      goes, or becomes someone in the world. Tell them their camera is now
       the lobby's. With their own avatars or controls, keep theirs and
       drop the starter's.
     - Where visitors arrive (the spawn in `src/game.js`) needs about 6 m

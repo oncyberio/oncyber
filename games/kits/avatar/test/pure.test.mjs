@@ -408,6 +408,8 @@ test("page avatar service: only vouched refs, size capped, a copy per caller", a
     assert.equal(one.byteLength, 4);
     await assert.rejects(service.avatar("/big.vrm"), /AVATAR_TOO_LARGE/);
     await assert.rejects(service.avatar("/missing.vrm"), /AVATAR_HTTP_404/);
+    // The empty ref is the guest avatar, which needs no vouching.
+    assert.equal((await service.avatar("")).byteLength, 4);
 });
 
 test("answerInspect: only with ?check, only to the parent", () => {
@@ -492,4 +494,25 @@ test("uneven arrivals do not rewind strides or extrapolate seats and jumps", () 
         const poses = [0, 0.1].map((t) => ({ t, x: t, y: t, z: t, h: t, a }));
         assert.equal(samplePose(poses, 0.16).x, 0.1);
     }
+});
+
+test("the guest avatar a game opened by itself wears is the site's own", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { GUEST_AVATAR_PATH } = await import("../src/page.ts");
+    const runtime = await import("../../../runtime/src/avatar.ts");
+    assert.equal(runtime.GUEST_AVATAR_PATH, GUEST_AVATAR_PATH);
+    const file = (path) => readFileSync(new URL(path, import.meta.url));
+    assert.ok(
+        file("../models/summer.vrm").equals(
+            file(`../../../../frontend/public${GUEST_AVATAR_PATH}`)
+        ),
+        "copy frontend/public/models/regulars/summer.vrm to games/kits/avatar/models"
+    );
+});
+
+test("a made-up figure in a visitor's place is pointed out", async () => {
+    const { standInAdvice } = await import("../src/facts.js");
+    assert.equal(standInAdvice({ avatarSelf: "stand-in" }).length, 1);
+    assert.deepEqual(standInAdvice({ avatarSelf: "vrm" }), []);
+    assert.deepEqual(standInAdvice(null), []);
 });

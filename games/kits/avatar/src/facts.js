@@ -6,7 +6,7 @@
 
 /**
  * @typedef {object} AvatarFacts
- * @property {"vrm" | "stand-in" | "none"} avatarSelf What the visitor's body is right now.
+ * @property {"vrm" | "stand-in" | "none"} avatarSelf What the visitor's body is right now: an Oncyber avatar ("vrm"), a figure the game made ("stand-in", which no game should draw: see standInAdvice), or nothing yet.
  * @property {boolean} avatarSelfInFrame The visitor's body was drawn in the last frame, inside the camera's view.
  * @property {number} avatarOthers Other players the page announced.
  * @property {number} avatarOthersDrawn Of those, how many were drawn in the last frame.
@@ -144,6 +144,20 @@ export function arrivalProblems(facts) {
     if (facts.avatarHandsEmpty !== true)
         problems.push("the avatar's hands are not empty");
     return problems;
+}
+
+/**
+ * What to say of a game that draws a figure of its own for a visitor who has
+ * no avatar. Advice, not a failure: builds from before this rule keep working.
+ * @param {Partial<AvatarFacts> | null | undefined} facts
+ * @returns {string[]}
+ */
+export function standInAdvice(facts) {
+    return facts?.avatarSelf === "stand-in"
+        ? [
+              "a visitor with no avatar is drawn as a made-up figure; take the figure out and let the avatar kit dress them: loadSelf() puts Oncyber's guest avatar on whoever has none (docs/games/avatar-kit.md)",
+          ]
+        : [];
 }
 
 /**

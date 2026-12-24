@@ -10,6 +10,7 @@
 // games.mjs calls these; nothing here launches a browser.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { standInAdvice } from "../../games/kits/avatar/src/facts.js";
 import { portability, sourceFiles } from "./portability.mjs";
 import {
     CONTRACT_VERSION,
@@ -289,6 +290,8 @@ export function enterFindings({ id, contract, visit, report }) {
     const inspect = report?.inspect;
     if (!inspect || typeof inspect !== "object" || report.bootOnly)
         return { findings, warnings };
+    for (const message of standInAdvice(inspect))
+        warnings.push({ code: "AVATAR_STAND_IN", message });
     if (inspect.hostArrival !== visit.arrival)
         findings.push({
             code: "CONTRACT_ENTER_ARRIVAL",

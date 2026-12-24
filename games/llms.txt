@@ -191,9 +191,10 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
 
 -   For a shared world, set `"format": "world"` and describe what visitors
     share in `party.shared`. Send poses with `bridge.pose` and pass incoming
-    peers to `kit.setPeers` even when visiting alone. Keep each remote
-    stand-in and name tag visible until the avatar loads. Before publishing,
-    test with two independent visitors and block one avatar download.
+    peers to `kit.setPeers` even when visiting alone. Everyone is
+    a real avatar: the kit puts Oncyber's guest avatar on whoever has none,
+    or whose own will not load. Never draw a made-up figure in a person's
+    place (`AVATAR_STAND_IN`). Before publishing, test with two independent visitors and block one avatar download.
 -   Start in third person. Use `playerView` and bind Q to switch the
     view. A seat may start in first person. Preserve the walking choice
     when dismounting. See `docs/games/experience.md`.

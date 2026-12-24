@@ -93,9 +93,28 @@ export function connectPage(options: PageOptions = {}) {
                 origin
             );
     };
+    // Oncyber's own avatars are addressed from the site's root. A build is
+    // served from the site, so they are right as they stand; in a dev frame
+    // (docs/games/live-dev.md) the root is the game's own server, where
+    // nobody's avatar is, so they are read against the page's site.
+    const elsewhere = origin !== win.location.origin;
+    const avatarAddress = (value: string) =>
+        elsewhere && /^\/(?!\/)/.test(value) ? origin + value : value;
     const setTrip = (next: Trip | null) => {
         const before = JSON.stringify(trip);
-        trip = next && { ...next, self: next.self || selfId };
+        const dressed = <T extends { avatarUrl: string }>(members: T[]) =>
+            elsewhere
+                ? members.map((member) => ({
+                      ...member,
+                      avatarUrl: avatarAddress(member.avatarUrl),
+                  }))
+                : members;
+        trip = next && {
+            ...next,
+            members: dressed(next.members),
+            arrived: dressed(next.arrived),
+            self: next.self || selfId,
+        };
         if (JSON.stringify(trip) !== before) fire("party", trip);
     };
     const receive = (event: MessageEvent) => {
@@ -107,7 +126,7 @@ export function connectPage(options: PageOptions = {}) {
             identity = {
                 name: text(data.name, NAME_MAX) || "You",
                 pfp: text(data.pfp, 2048),
-                avatarUrl: text(data.avatarUrl, 2048),
+                avatarUrl: avatarAddress(text(data.avatarUrl, 2048)),
                 motion: data.motion === true,
             };
             clearInterval(helloTimer);
@@ -140,6 +159,8 @@ export function connectPage(options: PageOptions = {}) {
                             id: p.id.slice(0, 64),
                             name: text(p.name, NAME_MAX) || "Player",
                         };
+                        if (elsewhere && typeof row.vrm === "string")
+                            row.vrm = avatarAddress(row.vrm);
                         if (
                             row.moveMs !== undefined &&
                             (!Number.isInteger(row.moveMs) ||
