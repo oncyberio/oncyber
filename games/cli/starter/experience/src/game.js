@@ -34,7 +34,7 @@ import { createRenderer } from "./renderer.js";
 import { keepOnRoof } from "./rules.js";
 import { createSound } from "./sound.js";
 import { createUi } from "./ui.js";
-import { createFigure, createWorld } from "./world.js";
+import { createWorld } from "./world.js";
 
 export const bridge = kept("bridge", () => ({
     link: null,
@@ -71,7 +71,6 @@ export default function createGame(context) {
     const size = { w: 0, h: 0 };
 
     let world = null,
-        figure = null,
         kit = null,
         sound = null,
         models = null,
@@ -284,7 +283,6 @@ export default function createGame(context) {
         placePlayer(walker.state);
         placeCamera();
         kit.update(0.3, camera);
-        figure.update(0, kit.self.motion, 0);
         leaving.active = true;
         leaving.t = 0;
         return new Promise((resolve) => {
@@ -357,8 +355,6 @@ export default function createGame(context) {
 
         placeCamera();
         kit.update(seconds, camera);
-        figure.root.visible = kit.self.kind !== "vrm";
-        figure.update(kit.arrival.crouch, kit.self.motion, seconds);
 
         sendPose(kit.pose(pose, pose.rotation));
         render();
@@ -388,7 +384,6 @@ export default function createGame(context) {
         ({ scene: sculpture } = await models.parse(bytes));
         scene.add(sculpture);
         progress(0.4, "Watching the sun…");
-        figure = createFigure(HEIGHT);
         kit = createAvatarKit({
             services,
             // The batched name tags use a WebGL-only shader.
@@ -396,7 +391,6 @@ export default function createGame(context) {
             // Preview each choice while the picker still holds the clock.
             onWear() {
                 if (!booted || leaving.active) return;
-                figure.root.visible = false;
                 render();
             },
             // The lobby's own clips come from the page (`services.motion`,
@@ -409,10 +403,9 @@ export default function createGame(context) {
                 }),
             height: HEIGHT,
             heading: Math.PI,
-            standIn: false,
             signal,
         });
-        player.add(kit.self.root, figure.root);
+        player.add(kit.self.root);
         scene.add(player, kit.group);
         sound = createSound(context.audio);
         setScreen("boot");
@@ -427,7 +420,6 @@ export default function createGame(context) {
         ]);
         progress(1, "Ready");
         booted = true;
-        figure.root.visible = kit.self.kind !== "vrm";
         world.update(golden().set);
         render();
     }
@@ -518,9 +510,6 @@ export default function createGame(context) {
     function inspect() {
         const facts = kit ? kit.inspect() : {};
         const feet = walker.state;
-        const middle = new THREE.Vector3(feet.x, HEIGHT * 0.5, feet.z).project(
-            camera
-        );
         const sun = golden();
         return {
             booted,
@@ -558,15 +547,7 @@ export default function createGame(context) {
             sculpture: sculpture?.parent === scene,
             leaving: leaving.active,
             ...facts,
-            avatarSelf:
-                facts.avatarSelf === "none" ? "stand-in" : facts.avatarSelf,
-            avatarSelfInFrame:
-                player.visible &&
-                (facts.avatarSelf === "none"
-                    ? Math.abs(middle.x) <= 1 &&
-                      Math.abs(middle.y) <= 1 &&
-                      middle.z < 1
-                    : facts.avatarSelfInFrame),
+            avatarSelfInFrame: player.visible && facts.avatarSelfInFrame,
         };
     }
 
@@ -574,7 +555,6 @@ export default function createGame(context) {
         ui.dispose();
         sound?.dispose();
         kit?.dispose();
-        figure?.dispose();
         world?.dispose();
         models?.dispose();
         veil.geometry.dispose();

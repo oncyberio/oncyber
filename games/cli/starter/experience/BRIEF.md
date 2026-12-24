@@ -50,7 +50,7 @@ when the light changes phase (golden hour, last light, next golden hour).
 
 The avatar kit draws everyone as their avatars, with name tags and the
 arrival pose; the Avatar button asks the page for its picker. A visitor
-with no avatar is a pale figure in a red hat, made in code. The avatars'
+with no avatar wears Oncyber's guest avatar. The avatars'
 idle, walk, run, jump and flip come from the lobby. src/motion.js supplies
 stand-in clips when the host has none. The locomotion kit does
 the walking, the camera and the arrival framing. The models kit loads the

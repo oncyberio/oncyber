@@ -35,9 +35,9 @@ created. What makes it an experience is in `game.json`:
 -   **Check visibility before publishing.** Open the same world in two
     separate browser profiles without forming a party. In one profile,
     block the other visitor's avatar download before they join. Walk both
-    visitors into view. Each should see the other move, including a moving
-    stand-in with a name tag in the profile that blocked the download.
-    Let the kit replace the stand-in when the model loads.
+    visitors into view. Each should see the other move: in the profile that
+    blocked the download, as Oncyber's guest avatar with a name tag. The kit
+    does this by itself.
 -   **How friends get there.** A published experience has no card in the
     lobby yet, so it is reached by its link (and from the homepage, if
     Oncyber's staff pick it). Send your friends the link: everyone who

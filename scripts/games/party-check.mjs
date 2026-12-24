@@ -23,6 +23,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
+import { serveGuestAvatar } from "./motion-page.mjs";
 import { launchBrowser } from "./stages.mjs";
 
 // The channel's limits, as multiplayer/src/rooms/cyber/match/limits.ts
@@ -207,6 +208,7 @@ window.__party = {
 function serve(id, out) {
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://localhost");
+        if (serveGuestAvatar(url, res)) return;
         if (url.pathname === "/") {
             res.writeHead(200, { "content-type": "text/html" });
             return res.end(harness(id));

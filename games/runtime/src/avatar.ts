@@ -24,6 +24,22 @@ export const AVATAR_PICKER_KIND = "avatar-picker";
 /** What the page says when the visitor has chosen. */
 export const AVATAR_KIND = "avatar";
 
+/**
+ * Oncyber's guest avatar, on the page's site: who has no avatar, or one that
+ * will not load, wears this one. Nobody is drawn as a made-up figure.
+ */
+export const GUEST_AVATAR_PATH = "/models/regulars/summer.vrm";
+
+/** The guest avatar's bytes, from the page's site (or `oncyber dev`). */
+export async function guestAvatar(signal?: AbortSignal): Promise<ArrayBuffer> {
+    const response = await fetch(
+        new URL(GUEST_AVATAR_PATH, pageOrigin(window.location)),
+        { signal }
+    );
+    if (!response.ok) throw new Error(`AVATAR_HTTP_${response.status}`);
+    return response.arrayBuffer();
+}
+
 /** The avatar a visitor chose: public presentation only. */
 export interface PageAvatar {
     /** The page's id for it, or its address when it has none. */

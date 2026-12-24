@@ -64,8 +64,8 @@ origin and its front marked. It prints what it measured:
     an object that keeps it under `root`, and every argument has a
     default. Metres, y up, standing on y = 0 with its origin under its
     middle, its front to +z. It builds and nothing else: the game places
-    what it returns. The starter's `createLantern` and `createBearer` in
-    `games/lantern-tag/src/world.js` are two.
+    what it returns. The starter's `createLantern` in
+    `games/lantern-tag/src/world.js` is one.
 -   **`faults` are what will draw wrong**: the back of one-sided faces
     (the game draws nothing there, a hole: close the shape, or give that
     material `side: THREE.DoubleSide`), positions that are not numbers, a

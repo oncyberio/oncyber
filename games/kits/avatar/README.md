@@ -14,7 +14,7 @@ renderer. How to use it, the rule it serves and the check that enforces it:
 | File             | What it holds                                                                   | Imports three.js |
 | ---------------- | ------------------------------------------------------------------------------- | ---------------- |
 | `src/index.ts`   | `createAvatarKit`: the visitor, the other players, arrival, `inspect()`         | yes              |
-| `src/rig.ts`     | One avatar: stand-in body, VRM, lobby clips, the crouch                         | yes              |
+| `src/rig.ts`     | One avatar: the VRM, lobby clips, the crouch                                    | yes              |
 | `src/vrm.ts`     | Bytes from `services.avatar()` to a VRM                                         | yes              |
 | `src/tag.ts`     | Name tag and talking indicator                                                  | yes              |
 | `src/motion.ts`  | Which clip plays, and the motion in a room pose's `a`                           | no               |
@@ -24,6 +24,7 @@ renderer. How to use it, the rule it serves and the check that enforces it:
 | `src/page.ts`    | `pageAvatarService` and `answerInspect` for games not on the lifecycle host yet | no               |
 | `src/probe.js`   | Proof a body was drawn                                                          | no               |
 | `motion/`        | The lobby's clips, copied by `npm run motion`                                   |                  |
+| `models/`        | Oncyber's guest avatar, for a game opened by itself and the check               |                  |
 
 ```sh
 npm ci && npm test
