@@ -437,9 +437,9 @@ const menu = connectGameMenu({
     the items at once and sends the pixels when they have loaded, as an
     `ImageBitmap` up to 2048 pixels a side, never an address. One that
     can't be loaded leaves its item a row.
--   Oncyber's own buttons (Controller, Settings, people) always stand first,
-    in a row that doesn't scroll. A game can't move, rename or cover them,
-    so don't repeat them among its items.
+-   Oncyber's own actions always stand first: the controller as the menu's one
+    big piece, then Settings and people in large type. A game can't move,
+    rename or cover them, so don't repeat them among its items.
 -   The page answers `menu-ready` with `{ ids }` in registration order.
     Selecting an item dismisses More and sends `menu-action` with `{ id }`.
     The helper accepts only the registered IDs from the expected parent

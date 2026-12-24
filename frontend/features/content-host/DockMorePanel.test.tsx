@@ -42,7 +42,7 @@ const render = () =>
         )
     );
 const labels = () =>
-    [...container.querySelectorAll(".more-actions button")].map((button) =>
+    [...container.querySelectorAll(".more-panel-body button")].map((button) =>
         button.getAttribute("aria-label")
     );
 
@@ -94,6 +94,17 @@ test("a computer is offered the controller before one is plugged in", () => {
     expect(labels()).toEqual(["Controller", "Settings", "Map"]);
     delete (navigator as any).getGamepads;
     delete (window as any).matchMedia;
+});
+
+test("a count after a name stands apart from it", () => {
+    act(() =>
+        root.render(
+            <DockMoreAction label="Users list · 12" onClick={jest.fn()} />
+        )
+    );
+    const button = container.querySelector("button");
+    expect(button.getAttribute("aria-label")).toBe("Users list · 12");
+    expect(button.querySelector("small").textContent).toBe("12");
 });
 
 test("an item with a picture is a card that does the same", () => {

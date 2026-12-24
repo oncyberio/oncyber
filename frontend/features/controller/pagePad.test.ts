@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import { moveFocus } from "../../../games/runtime/src/padMenu";
 import { controllerPanelOpen, setControllerPanelOpen } from "./controllerStore";
 import {
     claimPad,
@@ -11,6 +12,7 @@ import {
     padWalks,
     padWorld,
     pressStart,
+    wrapFocus,
 } from "./pagePad";
 
 beforeEach(() => {
@@ -71,4 +73,37 @@ test("the last world to claim the controller has it until it leaves", () => {
     expect(padWorld()).toBeDefined();
     noteWalking(-5000);
     expect(padWorld()).toBeUndefined();
+});
+
+test("the menu goes round, and its big piece leads to the list beside it", () => {
+    document.body.innerHTML = `<div id="menu" data-pad-wrap>
+        <button id="big" data-pad-lead data-box="0,0,200">Controller</button>
+        <button id="one" data-box="210,0,40">Settings</button>
+        <button id="two" data-box="210,80,40">Map</button>
+        <button id="end" data-box="210,160,40">Copy link</button>
+        <button id="end2" data-box="300,160,40">Credits</button>
+    </div>`;
+    (Element.prototype.getBoundingClientRect as jest.Mock).mockImplementation(
+        function (this: HTMLElement) {
+            const [left, top, height] = (this.dataset.box ?? "0,0,200")
+                .split(",")
+                .map(Number);
+            const box = { left, top, width: 80, height, x: left, y: top };
+            return { ...box, right: left + 80, bottom: top + height };
+        }
+    );
+    const menu = document.getElementById("menu");
+    const at = () => document.activeElement.id;
+    document.getElementById("big").focus();
+    moveFocus(menu, "right");
+    expect(at()).toBe("one");
+    moveFocus(menu, "left");
+    expect(at()).toBe("big");
+    moveFocus(menu, "down");
+    expect(at()).toBe("one");
+    expect(wrapFocus(menu, "up")).toBe(true);
+    expect(at()).toBe("end");
+    expect(wrapFocus(menu, "down")).toBe(true);
+    expect(at()).toBe("big");
+    expect(wrapFocus(menu, "left")).toBe(false);
 });

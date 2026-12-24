@@ -215,8 +215,14 @@ export function moveFocus(
         current.dispatchEvent(new Event("change", { bubbles: true }));
         return current;
     }
+    // A tall piece beside a list leads to the list's first item, not to the
+    // one that happens to be level with its middle.
+    const leads =
+        !!current?.matches?.("[data-pad-lead]") &&
+        (direction === "right" || direction === "down") &&
+        index + 1 < items.length;
     const boxes = items.map((item) => item.getBoundingClientRect());
-    const next = nextBox(boxes[index], boxes, direction);
+    const next = leads ? index + 1 : nextBox(boxes[index], boxes, direction);
     if (next < 0) return null;
     items[next].focus();
     items[next].scrollIntoView?.({ block: "nearest", inline: "nearest" });

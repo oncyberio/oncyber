@@ -163,7 +163,9 @@ export function useGameDockPanels({
     useEffect(() => {
         if (panel !== "more") return;
         morePanel.current
-            ?.querySelector<HTMLButtonElement>(".more-actions button:enabled")
+            ?.querySelector<HTMLButtonElement>(
+                ".more-panel-body button:enabled"
+            )
             ?.focus({ preventScroll: true });
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== "Escape") return;
@@ -398,7 +400,13 @@ export function useGameDockPanels({
                                 ...(users
                                     ? [
                                           {
-                                              label: "Users list",
+                                              label:
+                                                  users.status === "connected"
+                                                      ? `Users list · ${
+                                                            users.contacts
+                                                                .length + 1
+                                                        }`
+                                                      : "Users list",
                                               onClick: () => setPanel("people"),
                                           },
                                       ]
