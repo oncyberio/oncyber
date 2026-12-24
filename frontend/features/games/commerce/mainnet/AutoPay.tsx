@@ -1,8 +1,9 @@
-import { useId, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import styled, { css } from "styled-components";
 import { actionTokens as action, baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { budgetText, drinks } from "./display";
+import { OrbitBolt } from "./OrbitBolt";
 import {
     CAP,
     CAP_STEP,
@@ -43,50 +44,36 @@ export function AutoPaySwitch({
     onChange,
     managing = false,
     birdwatch = false,
+    park = false,
 }: {
     checked: boolean;
     disabled: boolean;
     onChange: (checked: boolean) => void;
     managing?: boolean;
     birdwatch?: boolean;
+    park?: boolean;
 }) {
-    const title = birdwatch ? "Spending limit" : "Auto-pay in Luna Luna";
-    const mask = "orbit-" + useId().replace(/:/g, "");
-    const ring = "M27.5 16C35.5 16 27.2 21.5 16.3 24.35S-4 26.6 5.7 21.1";
+    const title =
+        birdwatch && !park ? "Spending limit" : "Auto-pay in Luna Luna";
     return (
         <Switch
             data-on={checked || undefined}
             data-locked={disabled || undefined}
         >
-            <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
-                <defs>
-                    <mask id={mask}>
-                        <rect width="32" height="32" fill="white" />
-                        <path
-                            d={ring}
-                            stroke="black"
-                            strokeWidth="4.5"
-                            fill="none"
-                        />
-                    </mask>
-                </defs>
-                <path
-                    fill="currentColor"
-                    mask={"url(#" + mask + ")"}
-                    d="M20 1.8c.75-.86 2.1-.1 1.72.95L18.1 12h6.05c1 0 1.48 1.15.82 1.9L10.3 30.3c-.7.8-2.02.13-1.68-.9L13 18.1H7.35c-1.02 0-1.5-1.18-.85-1.94Z"
-                />
-                <path
-                    d={ring}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.85"
-                    strokeLinecap="round"
-                />
-            </svg>
+            <OrbitBolt />
             <span>
                 {title}
-                {!managing && !birdwatch && (
-                    <small id="refill-hint">Skip confirmation on refills</small>
+                {!managing && park ? (
+                    <small id="refill-hint">
+                        Lemonade &amp; bird observations
+                    </small>
+                ) : (
+                    !managing &&
+                    !birdwatch && (
+                        <small id="refill-hint">
+                            Skip confirmation on refills
+                        </small>
+                    )
                 )}
             </span>
             <input
@@ -96,7 +83,7 @@ export function AutoPaySwitch({
                 aria-describedby={
                     managing
                         ? "budget-left"
-                        : birdwatch
+                        : birdwatch && !park
                         ? undefined
                         : "refill-hint"
                 }
@@ -121,6 +108,7 @@ export function AutoPay({
     review,
     topUp,
     birdwatch = false,
+    park = false,
 }: {
     enabled: boolean;
     disabled: boolean;
@@ -133,6 +121,7 @@ export function AutoPay({
     review: boolean;
     topUp?: () => void;
     birdwatch?: boolean;
+    park?: boolean;
 }) {
     const editing = draft !== undefined;
     const parsed = editing ? readLimit(draft) : undefined;
@@ -147,6 +136,7 @@ export function AutoPay({
     return (
         <div className={birdwatch ? "bird-limit" : undefined}>
             <AutoPaySwitch
+                park={park}
                 birdwatch={birdwatch}
                 checked={enabled}
                 disabled={disabled}
@@ -223,7 +213,7 @@ export function AutoPay({
                                 <strong>{budgetText(cap)}</strong> limit
                                 <Icon name="edit" size={14} />
                             </button>
-                            {birdwatch ? (
+                            {birdwatch || park ? (
                                 <span>15 min</span>
                             ) : (
                                 <span>
@@ -262,7 +252,7 @@ export function AutoPay({
                                     : "Auto-pay spending limit"
                             }
                             aria-valuetext={
-                                birdwatch
+                                birdwatch || park
                                     ? budgetText(cap) + " total including fees"
                                     : budgetText(cap) +
                                       " total, covers " +
@@ -270,7 +260,7 @@ export function AutoPay({
                                       " with fees"
                             }
                             aria-describedby={
-                                birdwatch && !editing
+                                birdwatch && !park && !editing
                                     ? undefined
                                     : "limit-terms"
                             }
@@ -305,6 +295,11 @@ export function AutoPay({
                     {editing ? (
                         <small id="limit-terms">
                             Enter $0.05 to $15 in $0.005 steps.
+                        </small>
+                    ) : park ? (
+                        <small id="limit-terms">
+                            Includes fees. If a bird moves after a swap, you
+                            keep the ETH.
                         </small>
                     ) : (
                         !birdwatch && (

@@ -2,17 +2,21 @@ import { isTrustedContentHostWindow } from "../../content-host/security";
 import { frameTarget, fromFrame } from "../../frame/frameOrigin";
 import origins from "../commerce/mainnet/origins.json";
 import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
-import { gamePauseHeld } from "../contract/gamePause";
+import { gamePauseHeld, subscribeGamePause } from "../contract/gamePause";
 import { readBirdSnapshot, type Sighting } from "./birds";
 
 const list = GAME_MESSAGE_PREFIX + "bird-list";
 const request = GAME_MESSAGE_PREFIX + "request-birds";
 const observe = GAME_MESSAGE_PREFIX + "observe-bird";
+const focus = GAME_MESSAGE_PREFIX + "bird-focus";
 type Snapshot = Awaited<ReturnType<typeof readBirdSnapshot>> & { at: number };
+type Result = "closed" | "confirmed" | "leave";
 
-function reply(port: MessagePort, confirmed: boolean) {
+function reply(port: MessagePort, result: Result) {
     try {
-        port.postMessage(confirmed ? "confirmed" : "closed");
+        port.postMessage(
+            result === "confirmed" || result === "leave" ? result : "closed"
+        );
     } finally {
         port.close();
     }
@@ -24,9 +28,14 @@ export function watchBirds(
     frame: HTMLIFrameElement,
     paid: boolean,
     present: (s: Sighting, close: (confirmed: boolean) => void) => () => void,
-    park = false
+    park = false,
+    inline?: (
+        s: Sighting,
+        finish: (result: Result) => void
+    ) => (() => void) | undefined
 ): () => void {
     const period = park ? 12_000 : 25_000;
+    const maxAge = period + 10_000;
     const source = frame.contentWindow;
     const src = frame.src;
     let disposed = false;
@@ -48,11 +57,12 @@ export function watchBirds(
     let lastBlock = 0;
     let reading: AbortController | undefined;
     let cancel: (() => void) | undefined;
+    let checkInline: (() => void) | undefined;
 
     const current = () => {
         if (!snapshot) return;
         const age = Date.now() - snapshot.at;
-        if (age >= 0 && age < period + 10_000) return snapshot;
+        if (age >= 0 && age < maxAge) return snapshot;
     };
 
     function announce() {
@@ -100,6 +110,7 @@ export function watchBirds(
             clearTimeout(deadline);
             if (reading === controller) {
                 reading = undefined;
+                checkInline?.();
                 announce();
             }
         }
@@ -112,55 +123,108 @@ export function watchBirds(
             if (!ports.length && Object.keys(data).length === 1) announce();
             return;
         }
-        if (data?.type !== observe) return;
+        const focusing = data?.type === focus;
+        if (!focusing && data?.type !== observe) return;
         if (ports.length !== 1) {
             ports.forEach((port) => port.close());
             return;
         }
         const [port] = ports;
-        const row = current()?.rows.find(
-            (s) => data.sanctuary === s.sanctuary && data.bird === s.bird
-        );
+        const { bird, sanctuary } = data;
+        const match = () => {
+            const state = current();
+            return state?.rows.find(
+                (s) =>
+                    sanctuary === s.sanctuary &&
+                    bird === s.bird &&
+                    s.block === state.block
+            );
+        };
+        const row = match();
         if (
             paid !== true ||
             !row ||
             cancel ||
-            Object.keys(data).length !== 3 ||
+            Reflect.ownKeys(data).length !== 3 ||
+            !Object.hasOwn(data, "type") ||
             !Object.hasOwn(data, "bird") ||
             !Object.hasOwn(data, "sanctuary") ||
             !visible() ||
             frame.inert ||
             !document.hasFocus() ||
             document.activeElement !== frame ||
-            !navigator.userActivation?.isActive ||
+            (focusing
+                ? !park || !inline
+                : !navigator.userActivation?.isActive) ||
             gamePauseHeld()
         )
-            return reply(port, false);
+            return reply(port, "closed");
 
-        // No message from the game can approve an observation. Only the
-        // trusted dialog can report that the matching receipt was verified.
+        // A focus message can only invite a host-rendered control. The
+        // game has no route to approve it or report a verified receipt.
         let destroy: (() => void) | undefined;
-        const stop = () => finish(false);
-        const finish = (confirmed: boolean) => {
+        let unsubscribe: (() => void) | undefined;
+        let stale: ReturnType<typeof setTimeout>;
+        const stop = () => finish("closed");
+        const available = () =>
+            visible() &&
+            document.hasFocus() &&
+            !gamePauseHeld() &&
+            match()?.fee === row.fee;
+        const finish = (result: Result) => {
             if (cancel !== stop) return;
             cancel = undefined;
             clearTimeout(expiry);
-            reply(port, confirmed === true && trusted());
-            destroy?.();
-            if (confirmed === true && park) {
+            if (focusing) {
+                checkInline = undefined;
+                clearTimeout(stale);
+                window.removeEventListener("blur", stop);
+                unsubscribe?.();
+                port.onmessage = null;
+                if (!destroy || !available()) result = "closed";
+            }
+            try {
+                reply(port, trusted() ? result : "closed");
+            } finally {
+                destroy?.();
+            }
+            if (result === "confirmed" && park) {
                 // The observation may itself have moved the bird. Never
                 // replay a list read before the verified transaction.
                 invalidate();
                 void refresh();
             }
-            announce();
+            if (!focusing || result === "confirmed") announce();
         };
         cancel = stop;
         const expiry = setTimeout(stop, 300_000);
         try {
-            const dispose = present(row, finish);
-            if (cancel === stop) destroy = dispose;
-            else dispose();
+            const dispose = focusing
+                ? inline(row, finish)
+                : present(row, (confirmed) =>
+                      finish(confirmed === true ? "confirmed" : "closed")
+                  );
+            if (cancel !== stop) return dispose?.();
+            if (!dispose) return stop();
+            destroy = dispose;
+            if (focusing) {
+                port.onmessage = ({ data }) => {
+                    if (data === "cancel") stop();
+                };
+                window.addEventListener("blur", stop);
+                unsubscribe = subscribeGamePause((held) => {
+                    if (held) stop();
+                });
+                // Only a matching, fresh public read can extend the display.
+                // A stalled RPC must not leave an expired price on screen.
+                checkInline = () => {
+                    if (!available()) return stop();
+                    clearTimeout(stale);
+                    stale = setTimeout(stop, snapshot.at + maxAge - Date.now());
+                };
+                checkInline();
+                if (cancel === stop) port.postMessage("inline");
+            }
         } catch {
             stop();
         }
@@ -175,7 +239,10 @@ export function watchBirds(
         // A wallet or login handoff may briefly hide the tab. Suspend public
         // reads and clear stale prices without dismissing the trusted dialog.
         if (visible()) void refresh();
-        else invalidate();
+        else {
+            invalidate();
+            checkInline?.();
+        }
     }
     function dispose() {
         if (disposed) return;

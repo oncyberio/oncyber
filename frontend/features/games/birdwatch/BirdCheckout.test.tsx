@@ -161,6 +161,8 @@ test("the park borrows the existing wallet only on review and releases the visit
     const balance = jest.fn(async () => 0n);
     const review = {
         connect: jest.fn(async () => ({ wallet, balance })),
+        funds: { current: jest.fn(), start: jest.fn(), remove: jest.fn() },
+        inline: jest.fn(() => false),
         current: jest.fn((w) => w === wallet),
         release: jest.fn(),
     };
@@ -196,7 +198,8 @@ test("the park borrows the existing wallet only on review and releases the visit
             wallet,
             balance,
             expect.any(Function),
-            "player"
+            "player",
+            review.funds
         );
         const active = factory.mock.calls[0][2];
         expect(active()).toBe(true);
@@ -227,6 +230,66 @@ test("signed-out visitors see Oncyber sign-in without a wallet connection, limit
     expect(access.connect).not.toHaveBeenCalled();
     expect(session.review).not.toHaveBeenCalled();
     expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("a shared limit prices the host action without a second slider or automatic spend", async () => {
+    const limit = {
+        cap: 7_000_000n,
+        remaining: 6_979_978n,
+        expires: start + 840,
+    };
+    const leave = jest.fn();
+    const client = {
+        owner,
+        limit: () => limit,
+        clear: jest.fn(),
+        unresolved: jest.fn(),
+        review: jest.fn(async () => quote(false, limit.cap)),
+        sign: jest.fn(),
+        finishPurchase: jest.fn(),
+        check: jest.fn(),
+    } satisfies BirdSession;
+    let connected = false;
+    const access = {
+        current: () => (connected ? client : undefined),
+        connect: async () => {
+            connected = true;
+            return client;
+        },
+        addFunds: jest.fn(),
+        parkLimit: () => limit,
+        inlineReady: () => true,
+    };
+    act(() =>
+        root.render(
+            <ObservationPanel
+                signedIn
+                request={{ s: sighting, finish: jest.fn(), leave }}
+                access={access}
+            />
+        )
+    );
+    await price();
+    expect(client.review).toHaveBeenCalledWith(
+        sighting,
+        limit.cap,
+        expect.any(AbortSignal)
+    );
+    expect(host.querySelector("aside")).toBeNull();
+    expect(toggle()).toBeNull();
+    const action = host.querySelector<HTMLButtonElement>("[data-observe]");
+    expect(action.textContent).toContain("Observe onchain · $2.20");
+    advance(400);
+    await click(action);
+    action.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true })
+    );
+    expect(client.sign).not.toHaveBeenCalled();
+    advance(46000);
+    expect(action.textContent).toContain("Refresh price");
+    expect(client.review).toHaveBeenCalledTimes(1);
+    await click(host.querySelector("button"));
+    expect(leave).toHaveBeenCalledTimes(1);
 });
 
 test("the collectible video uses the same pair, respects motion and can fail independently", () => {

@@ -31,6 +31,13 @@ export function budgetText(units: bigint) {
         : "$" + decimalAmount(units).replace(/\.00$/, "");
 }
 
+// A running remainder is a summary. Keep the authorized cap exact.
+export function remainingText(units: bigint) {
+    if (units > 0n && units < 50n) return "<0.01¢";
+    const rounded = ((units + 50n) / 100n) * 100n;
+    return rounded < 1_000_000n ? cents(rounded) : "$" + balanceText(units);
+}
+
 // Count only drinks the allowance can cover even at the fee ceiling.
 // This is a limit, independent of the funds held in the wallet.
 export function drinks(limit: bigint) {

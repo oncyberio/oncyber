@@ -11,6 +11,7 @@ import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../interface/gameControls";
 import CommerceSignIn from "../commerce/CommerceSignIn";
 import { ObservationArt } from "./ObservationArt";
+import { ObservationAction } from "./ObservationAction";
 import { AutoPay } from "../commerce/mainnet/AutoPay";
 import { Sheet } from "../commerce/mainnet/checkoutStyle";
 import { balanceText, budgetText } from "../commerce/mainnet/display";
@@ -30,7 +31,11 @@ import {
     type Review,
 } from "./session";
 
-type Request = { s: Sighting; finish: (confirmed: boolean) => void };
+type Request = {
+    s: Sighting;
+    finish: (confirmed: boolean) => void;
+    leave?: () => void;
+};
 type Props = {
     frame: RefObject<HTMLIFrameElement>;
     birdVisit?: RefObject<Pick<MainnetVisit, "openBirdReview">>;
@@ -50,7 +55,7 @@ const issues = {
         "This browser already verified that bird and sanctuary. Try another pair.",
     expired: "The bird or price may have changed. Check the sanctuary again.",
     fee: "The quote exceeded the fee limit. Try again later.",
-    funds: "Add OUSD to your game wallet before funding Ethereum.",
+    funds: "Add funds to your game wallet to observe this bird.",
     limit: "Increase the limit or choose another time. The fee and gas must both fit.",
     screen: "The spending limit couldn’t be verified. Try again later.",
     pending: "An earlier payment still needs checking.",
@@ -72,6 +77,10 @@ type Access = {
     connect: () => Promise<BirdSession>;
     current: () => BirdSession;
     addFunds: (signal: AbortSignal) => Promise<void>;
+    parkLimit?: () =>
+        | { cap: bigint; remaining: bigint; expires: number }
+        | undefined;
+    inlineReady?: () => boolean;
 };
 
 export function BirdCheckout({
@@ -102,6 +111,19 @@ export function BirdCheckout({
             !birdVisit || park?.current(wallet) ? session : undefined;
         access.current = {
             current,
+            parkLimit: birdVisit
+                ? () => {
+                      const limit = park?.funds.current();
+                      return (
+                          limit && {
+                              cap: limit.cap,
+                              remaining: limit.remaining(),
+                              expires: limit.expires,
+                          }
+                      );
+                  }
+                : undefined,
+            inlineReady: () => !!park?.inline(),
             async connect() {
                 if (disposed || !account || frame.current !== source)
                     throw Error("account");
@@ -148,7 +170,13 @@ export function BirdCheckout({
                     frame.current === source &&
                     source.isConnected &&
                     (!birdVisit || !!park?.current(verified));
-                session = birdSession(verified, balance, live, account);
+                session = birdSession(
+                    verified,
+                    balance,
+                    live,
+                    account,
+                    park?.funds
+                );
                 return session;
             },
             addFunds(signal) {
@@ -156,31 +184,45 @@ export function BirdCheckout({
                 return wallet.addFunds(signal);
             },
         };
+        const present = ({ s, finish, leave }: Request) => {
+            if (birdVisit) {
+                park = birdVisit.current?.openBirdReview();
+                if (!park) throw Error("busy");
+                if (leave && !park.inline()) {
+                    park.release();
+                    park = undefined;
+                    return;
+                }
+            }
+            const was = source.inert;
+            source.inert = true;
+            onBusyChange(true);
+            document.exitPointerLock?.();
+            setRequest({ s, finish, leave });
+            return () => {
+                if (!session) reset();
+                park?.release();
+                park = undefined;
+                setRequest(undefined);
+                onBusyChange(false);
+                source.inert = was;
+                if (!disposed && !document.hidden)
+                    source.focus({ preventScroll: true });
+            };
+        };
         const stop = watchBirds(
             source,
             true,
-            (s, finish) => {
-                if (birdVisit) {
-                    park = birdVisit.current?.openBirdReview();
-                    if (!park) throw Error("busy");
-                }
-                const was = source.inert;
-                source.inert = true;
-                onBusyChange(true);
-                document.exitPointerLock?.();
-                setRequest({ s, finish });
-                return () => {
-                    if (!session) reset();
-                    park?.release();
-                    park = undefined;
-                    setRequest(undefined);
-                    onBusyChange(false);
-                    source.inert = was;
-                    if (!disposed && !document.hidden)
-                        source.focus({ preventScroll: true });
-                };
-            },
-            !!birdVisit
+            (s, finish) => present({ s, finish }),
+            !!birdVisit,
+            birdVisit && account
+                ? (s, done) =>
+                      present({
+                          s,
+                          finish: (ok) => done(ok ? "confirmed" : "closed"),
+                          leave: () => done("leave"),
+                      })
+                : undefined
         );
         window.addEventListener("pagehide", reset);
         return () => {
@@ -222,7 +264,9 @@ export function ObservationPanel({
     access: Access;
     signedIn: boolean;
 }) {
-    const { s, finish } = request;
+    const { s, finish, leave } = request;
+    const [details, showDetails] = useState(false);
+    const inline = !!leave && !details;
     const dialog = useRef<HTMLDialogElement>(null);
     const job = useRef<AbortController>();
     const [busy, setBusy] = useState("");
@@ -244,15 +288,17 @@ export function ObservationPanel({
             job.current?.abort();
         };
     }, []);
-    const provider = !!busy || !signedIn;
+    const provider = (!!busy && (!inline || busy !== checking)) || !signedIn;
     useLayoutEffect(() => {
         const el = dialog.current;
+        if (inline)
+            el.querySelector("[data-observe]")?.setAttribute("autofocus", "");
         if (provider) el.show();
         else el.showModal();
         return () => el.close();
-    }, [provider]);
+    }, [provider, inline]);
     const session = access.current();
-    const limit = session?.limit();
+    const limit = session?.limit() ?? access.parkLimit?.();
     const pending = record?.record.status === "pending";
     const topped = record?.record.status === "delivered";
     const confirmed =
@@ -263,6 +309,9 @@ export function ObservationPanel({
         job.current?.abort();
         finish(confirmed);
     };
+    useEffect(() => {
+        if (inline && confirmed) finish(true);
+    }, [inline, confirmed, finish]);
     const expired = !!review && (review.expires <= now() || !session);
     const fund = review?.funding;
     const selecting = !!limit || enabled;
@@ -382,12 +431,13 @@ export function ObservationPanel({
         !status;
     useEffect(() => {
         if (!needsQuote) return;
-        const timer = setTimeout(prepare, 400);
+        const timer = setTimeout(prepare, inline ? 0 : 400);
         return () => clearTimeout(timer);
-    }, [needsQuote, cap, s, access]);
+    }, [needsQuote, cap, s, access, inline]);
 
     function submit() {
         if (
+            (inline && (!limit || !access.inlineReady?.())) ||
             !session ||
             !review ||
             expired ||
@@ -469,6 +519,36 @@ export function ObservationPanel({
             });
         prepare();
     };
+    if (inline) {
+        const ready =
+            review && !expired && !!limit && !busy && !status && !record;
+        const issue = !!status || (!busy && (!!record || !limit));
+        return (
+            <ObservationAction
+                dialog={dialog}
+                name={s.name}
+                place={s.place}
+                price={ready ? balanceText(estimatedTotal(review)) : undefined}
+                swapping={ready && !!fund}
+                label={
+                    busy ||
+                    (issue
+                        ? "View details"
+                        : expired
+                        ? "Refresh price"
+                        : checking)
+                }
+                disabled={!!busy || (!ready && !issue && !expired)}
+                choose={
+                    ready ? submit : issue ? () => showDetails(true) : prepare
+                }
+                leave={() => {
+                    job.current?.abort();
+                    leave();
+                }}
+            />
+        );
+    }
     return (
         <Sheet
             ref={dialog}
@@ -576,6 +656,7 @@ export function ObservationPanel({
                                 {!limit && (
                                     <AutoPay
                                         birdwatch
+                                        park={!!access.parkLimit}
                                         enabled={enabled}
                                         disabled={locked}
                                         cap={cap}

@@ -1,4 +1,5 @@
 import { Interface } from "ethers/lib/utils";
+import { visitFunds } from "../commerce/mainnet/visitFunds";
 import type { BirdQuote } from "../commerce/mainnet/embedded";
 
 import { maxOutput, type PrivyFunding } from "./privySwap";
@@ -67,24 +68,30 @@ export function dollars(wei: bigint, rate: bigint): bigint {
 
 // The controller supplies host-issued quotes and verifies the transaction
 // receipts. An interrupted or unverifiable payment leaves the visit locked.
-export function birdBudget(owner: string, cap: bigint, expires: number) {
+export function birdBudget(
+    owner: string,
+    cap: bigint,
+    expires: number,
+    funds = visitFunds(owner, cap, expires)
+) {
     const started = time();
     if (
         !address(owner) ||
         !isValidCap(cap) ||
         !Number.isSafeInteger(expires) ||
         expires <= started ||
-        expires > started + LIFETIME
+        expires > started + LIFETIME ||
+        !same(funds.owner, owner) ||
+        funds.cap !== cap ||
+        funds.expires !== expires
     )
         throw Error("Invalid visit limit");
 
-    let remaining = cap;
     let credit = 0n;
-    let pending = false;
     const used = new Set<string>();
     const active = (q: PrivyFunding | BirdQuote, now: number) =>
-        !pending &&
-        Number.isSafeInteger(now) &&
+        !funds.pending() &&
+        funds.active(now) &&
         now >= started &&
         now < expires &&
         same(q?.owner, owner) &&
@@ -97,7 +104,7 @@ export function birdBudget(owner: string, cap: bigint, expires: number) {
     }
 
     return {
-        remaining: () => remaining,
+        remaining: funds.remaining,
         credit: () => credit,
         cost,
         reserveTopUp(q: PrivyFunding, now: number) {
@@ -112,7 +119,7 @@ export function birdBudget(owner: string, cap: bigint, expires: number) {
                 typeof q.fee !== "bigint" ||
                 q.fee < 0n ||
                 q.fee > 50_000n ||
-                q.units + q.fee > remaining ||
+                q.units + q.fee > funds.remaining() ||
                 typeof q.reference !== "string" ||
                 !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
                     q.reference
@@ -121,9 +128,9 @@ export function birdBudget(owner: string, cap: bigint, expires: number) {
                 return;
             const key = q.reference.toLowerCase();
             if (used.has(key)) return;
+            const settle = funds.reserve(q.units + q.fee, now);
+            if (!settle) return;
             used.add(key);
-            remaining -= q.units + q.fee;
-            pending = true;
             let settled = false;
             return {
                 settle(delivered: bigint, actualFee?: bigint): boolean {
@@ -138,10 +145,8 @@ export function birdBudget(owner: string, cap: bigint, expires: number) {
                         return false;
                     // The sold amount is fixed. Reconcile actual network fees
                     // when available, retaining the reserve otherwise.
-                    remaining += q.fee - (actualFee ?? q.fee);
-                    if (remaining < 0n) remaining = 0n;
+                    if (!settle(q.units + (actualFee ?? q.fee))) return false;
                     credit += delivered;
-                    pending = false;
                     return true;
                 },
             };
@@ -164,20 +169,16 @@ export function birdBudget(owner: string, cap: bigint, expires: number) {
             const key = [block, sanctuary, bird].join("/");
             const total = fee + q.gas;
             const debit = cost(total, rate);
-            if (used.has(key) || total > q.balance || debit > remaining) return;
+            if (used.has(key) || total > q.balance) return;
+            const settle = funds.reserve(debit, now);
+            if (!settle) return;
             used.add(key);
             // Prepaid wei have already been charged once in OUSD. Keep
             // the full gas bound charged even if the final gas is lower.
             credit = credit > total ? credit - total : 0n;
-            remaining -= debit;
-            pending = true;
-            let settled = false;
             return {
                 settle(): boolean {
-                    if (settled) return false;
-                    settled = true;
-                    pending = false;
-                    return true;
+                    return settle(debit);
                 },
             };
         },

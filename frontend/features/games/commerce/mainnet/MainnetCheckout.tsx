@@ -12,7 +12,13 @@ import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
 import { balanceChanged, registerCounter } from "../accountWallet";
 import { connectFrame, foreground, type Offer } from "../social/bridge";
-import { balanceText, budgetText, cents, drinks } from "./display";
+import {
+    balanceText,
+    budgetText,
+    cents,
+    drinks,
+    remainingText,
+} from "./display";
 import { walletView } from "./WalletView";
 import { useFundingBalance } from "./useFundingBalance";
 import { screeningEnabled } from "./screen";
@@ -167,6 +173,7 @@ function Budget({
 }) {
     const { grant, paused } = view;
     const cap = grant.cap ?? CAP;
+    const count = cap < 1_000_000n && drinks(grant.remaining);
     const end = new Date(grant.expires * 1000);
     const until = end.toLocaleString(undefined, {
         ...(grant.remembered
@@ -193,9 +200,8 @@ function Budget({
             </div>
             <p id="budget-left">
                 {paused && "Paused · "}
-                {budgetText(grant.remaining)} of {budgetText(cap)} left
-                {drinks(grant.remaining) &&
-                    " · " + drinks(grant.remaining) + " with fees"}
+                {remainingText(grant.remaining)} of {budgetText(cap)} left
+                {count && " · " + count + " with fees"}
                 <br />
                 {grant.remembered
                     ? "On this browser until "
@@ -483,6 +489,10 @@ export function CheckoutSheet({
                         " & set " +
                         budgetText(cap) +
                         " limit"
+                  : view.parkBudget &&
+                    grant &&
+                    grant.remaining < PRICE + MAX_DRINK_FEE
+                  ? "Pay " + cents(PRICE) + " once"
                   : "Pay " + cents(PRICE),
               run: () =>
                   autoPay ? visit.confirm(true, cap) : visit.confirm(false),
@@ -785,6 +795,7 @@ export function CheckoutSheet({
                                 !lowBalance &&
                                 !openGameWallet && (
                                     <AutoPay
+                                        park={view.parkBudget}
                                         enabled={allow}
                                         disabled={locked || !canOfferLimit}
                                         cap={cap}

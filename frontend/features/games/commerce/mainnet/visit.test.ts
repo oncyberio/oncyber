@@ -262,6 +262,31 @@ test("bird-first review shares the same signer with lemonade and never auto-appr
     expect(signer.dispose).toHaveBeenCalledTimes(1);
 });
 
+test("a shared limit below the drink reserve cannot auto-pay or block an explicit one-off purchase", async () => {
+    const { visit, signer, view, ask } = await embeddedVisit(
+        "player",
+        true,
+        true
+    );
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    const review = visit.openBirdReview();
+    const funds = review.funds.current();
+    const cost = funds.remaining() - 1n;
+    expect(funds.reserve(cost, clock())(cost)).toBe(true);
+    review.release();
+    next();
+    ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+    await visit.confirm(false);
+    expect(signer.once).toHaveBeenCalledTimes(2);
+    expect(signer.once.mock.calls[1]).toHaveLength(3);
+    expect(view().grant.remaining).toBe(1n);
+    expect(view().open).toBe(false);
+});
+
 test.each(["reset", "dispose", "release"])(
     "cancels pending bird connections on %s",
     async (reason) => {
@@ -495,6 +520,116 @@ test("the embedded visit limit needs an explicit review, reserves fees and never
         api.forget,
     ])
         expect(fn).not.toHaveBeenCalled();
+});
+
+async function parkWithSevenDollars(receiptDelay = 0) {
+    const context = await embeddedVisit("player", true, true);
+    const cap = 7_000_000n;
+    await context.visit.checkAllowance(cap);
+    context.api.verify.mockImplementationOnce(async () => {
+        jest.advanceTimersByTime(receiptDelay);
+        return true;
+    });
+    await context.visit.confirm(true, cap);
+    expect(context.first).toHaveBeenCalledWith({ ok: true });
+    expect(context.view().grant.cap).toBe(cap);
+    return context;
+}
+
+test.each([0, 1800, 3000])(
+    "Luna auto-pays the next drink after a 2.6s sip with a $7 limit and %ims receipt delay",
+    async (delay) => {
+        const { view, signer, ask, visit } = await parkWithSevenDollars(delay);
+        const left = view().grant.remaining;
+        // Even a slow first transaction must not turn an immediate duplicate
+        // into another drink. The original Pay gesture starts the safety window.
+        expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+        expect(view().open).toBe(false);
+        jest.advanceTimersByTime(2600);
+        const second = ask();
+        expect(view().open).toBe(false);
+        expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+        const wait = 5500 - delay - 2600;
+        if (wait > 0) {
+            jest.advanceTimersByTime(wait - 1);
+            await visit.confirm(false);
+            expect(view().grant.remaining).toBe(left);
+            expect(signer.once).toHaveBeenCalledTimes(1);
+            jest.advanceTimersByTime(1);
+        }
+        await flush();
+        expect(second).toHaveBeenCalledWith({ ok: true });
+        expect(signer.once).toHaveBeenCalledTimes(2);
+        expect(view().open).toBe(false);
+        expect(view().purchase.automatic).toBe(true);
+        expect(view().grant.remaining).toBe(left - PRICE - MAX_DRINK_FEE);
+    }
+);
+
+test("a third drink uses the second gesture's time even when its payment waited", async () => {
+    const { ask, signer, view } = await parkWithSevenDollars();
+    jest.advanceTimersByTime(2600);
+    const second = ask();
+    jest.advanceTimersByTime(2900);
+    await flush();
+    expect(second).toHaveBeenCalledWith({ ok: true });
+    // The prior user gesture is now 5.5 seconds old, the receipt only 2.6.
+    jest.advanceTimersByTime(2600);
+    const third = ask();
+    await flush();
+    expect(third).toHaveBeenCalledWith({ ok: true });
+    expect(view().open).toBe(false);
+    expect(signer.once).toHaveBeenCalledTimes(3);
+});
+
+test("a repeat without a focused gesture does not touch the visit limit or open checkout", async () => {
+    const { ask, view, focused, signer } = await parkWithSevenDollars();
+    const grant = view().grant;
+    jest.advanceTimersByTime(2600);
+    focused.mockReturnValueOnce(false);
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+    activation.isActive = false;
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+    next();
+    expect(view().grant).toBe(grant);
+    expect(view().open).toBe(false);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+});
+
+test.each(["blur", "activation", "focus", "hidden", "cancel", "stop"])(
+    "a stale repeat during the gesture guard stays in-game and preserves the limit (%s)",
+    async (reason) => {
+        const { view, ask, signer, visit, active, focused } =
+            await parkWithSevenDollars();
+        const grant = view().grant;
+        jest.advanceTimersByTime(2600);
+        const second = ask();
+        if (reason === "blur") visit.invalidateAuto();
+        if (reason === "activation") activation.isActive = false;
+        if (reason === "focus") focused.mockReturnValue(false);
+        if (reason === "hidden") active.mockReturnValue(false);
+        if (reason === "cancel") visit.cancel("2");
+        if (reason === "stop") visit.stop();
+        next();
+        await flush();
+        expect(second).toHaveBeenCalledWith({ ok: false, reason: "cancelled" });
+        expect(view().open).toBe(false);
+        expect(view().grant).toBe(grant);
+        expect(signer.once).toHaveBeenCalledTimes(1);
+    }
+);
+
+test("waiting for the prior activation never extends the next signing window", async () => {
+    const { ask, signer, visit } = await parkWithSevenDollars();
+    signer.once.mockImplementationOnce(stalled);
+    jest.advanceTimersByTime(2600);
+    ask();
+    jest.advanceTimersByTime(2900);
+    const allow = signer.once.mock.calls[1][3];
+    expect(allow()).toBe(true);
+    jest.advanceTimersByTime(2100);
+    expect(allow()).toBe(false);
+    visit.cancel("2");
 });
 
 test("an embedded visit can pause, pay once, resume, and remove its limit locally", async () => {
