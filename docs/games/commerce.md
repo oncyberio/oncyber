@@ -28,10 +28,15 @@ player's actual postcard preview.
 ## Birdwatching on dev-commerce
 
 [Open Luna Luna](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).
-Stop near the entrance garden or along the paths. Press **E** or tap
-**Watch** when a bird comes in. At a bench use **Space** to watch without
-changing seats. Once the bird settles, **Space** or **Observe onchain**
-opens checkout. Press **E** to leave the close-up.
+Look at a nearby bird. **Watch** appears when the bird is near the center
+of the view. Press **E** or tap **Watch**. At a bench, use **Space** to
+watch without changing seats. Press **E** to leave the close-up.
+
+With an active Luna Luna limit, the host shows a fee-inclusive dollar
+estimate beside **Observe onchain** when the bird lands. Pressing that
+priced button or **Space** pays for the observation immediately. Looking at
+a bird is free. If the quote expires, refresh the price before choosing
+again. Without an active limit the unpriced action opens checkout.
 
 The park receives `bird-landings` with anonymous half-metre cells for
 stationary visitors, including the local player, from the room's accepted
@@ -50,13 +55,15 @@ Practice mode works without a wallet or a live feed.
 1. Choose **Observe onchain** for a live bird. Sign in and set a spending
    limit up to $15. It covers this game's OUSD and ETH together for 15
    minutes. Leaving, reloading, changing account or removing it ends the
-   limit. A lemonade allowance is separate.
+   limit. In Luna Luna, the same game-wallet limit covers lemonade and
+   observations. Standalone Birdwatching has its own visit.
 2. Checkout gets an estimate automatically. Check the bird and total on
    **Pay & observe**. Open **Advanced** for the wallet, contract, exact
    amounts and remaining limit. Changing the limit refreshes the quote.
    Existing ETH is valued at the reviewed Chainlink ETH/USD rate. Checkout
    reserves the maximum Ethereum cost, even if the transaction costs less.
-3. **Pay & observe** approves one observation and, only if ETH is short,
+3. **Pay & observe** or the priced **Observe onchain** action approves one
+   observation and, only if ETH is short,
    the quoted [Privy swap](https://docs.privy.io/wallets/actions/swap/overview)
    from Tempo OUSD to ETH at the same wallet. These are separate transactions.
    The OUSD sale amount is fixed. The estimate includes a network fee
@@ -71,11 +78,13 @@ Practice mode works without a wallet or a live feed.
 
 On dev-commerce, embedded mainnet checkout accepts observation requests
 from published Birdwatching release `dc6f323b2ee27d7c` and the reviewed
-Luna Luna build `f01519a61b09fe4a` bundled with this preview. The park must
+Luna Luna build `6a3fcd8e66192205` bundled with this preview. The park must
 match the exact release, asset URL, features, room and save namespace in
 `lunaBirdsRelease.ts`. Opening a retained version does not enable observations.
-Lemonade and observations use one verified game wallet and take turns opening
-checkout. A drink allowance cannot authorize an observation or a swap.
+Lemonade and observations take turns reserving funds against one verified
+game wallet. A single timer and remaining amount apply whichever purchase
+comes first. A pending reservation blocks the next charge. The host still
+checks separate transaction terms for each product.
 
 The game sends `request-birds` and receives `bird-list` with public IDs,
 names and availability. The park also receives the Ethereum block number
@@ -85,7 +94,9 @@ paid offers disappear until the next verified list. A focused player can
 send `observe-bird` with two IDs and a single private reply port. The only
 replies are `closed` and `confirmed`. The host checks both implementations,
 current positions and fee. The game never receives an address, signature
-or permission to spend.
+or permission to spend. The park can also send a private `bird-focus`
+invitation to display a price. Only the host renders the priced button.
+The game can cancel the invitation but cannot select a quote or sign.
 
 The host requests a quote only for the Oncyber account's existing verified
 Privy wallet. The server never submits swaps. The embedded user signer
@@ -160,11 +171,12 @@ Never put the secret in a public variable, a game, or shared previews.
    purchases up to the selected total. Moving the slider or editing
    the amount grants no permission. Existing limits stay unchanged.
 
-   The limit includes this drink, later lemonades and fees. It never
-   refills. The drink count allows for the maximum fee of 0.5¢ per drink,
-   so 5¢ covers two drinks, 7.5¢ covers three, and 10¢ covers four. You
-   still need enough OUSD for each purchase. The count describes how
-   far the limit goes, independent of your current balance or time left.
+   The limit includes this drink, later lemonades and fees. In the
+   signed-in Luna Luna game wallet it also includes paid observations
+   and any required swaps. The remaining amount below the profile is
+   rounded for display. The host checks the exact amount on each order.
+   A repeat after the 2.6-second sip stays in the game. It may briefly
+   wait for the previous browser activation to expire before signing.
    When the selected limit exceeds your balance, **Add funds from another
    chain** suggests the difference rounded down to whole USDC cents.
    Check the quote and edit the amount as needed. Funding is separate
@@ -472,8 +484,9 @@ use a short maintenance window.
     maximum gas cost against the reviewed fee ceiling, remaining allowance
     and wallet balance. Browser activation cannot prove which key was pressed. A game with a grant can request
     purchases up to that grant. Use individual payments for full review.
--   This flow never authorizes gifts, peer transfers, NFT mints or other
-    game items. Those experiments have separate settings and permissions.
+-   The drink signer can only pay for lemonade. Birds require the
+    separate priced action described above. Other NFT mints, peer
+    transfers and gifts cannot draw on this limit.
 
 ## Try social commerce on a configured preview
 

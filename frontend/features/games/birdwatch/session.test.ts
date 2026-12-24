@@ -19,7 +19,14 @@ import {
 } from "./privySwap";
 import { checkRelayReceipt } from "../commerce/mainnet/relaySettlement";
 import { screenTransfer } from "../commerce/mainnet/screen";
-import { LIFETIME, MAX_CAP, MAX_DRINK_FEE } from "../commerce/mainnet/terms";
+import { mainnetVisit, type State } from "../commerce/mainnet/visit";
+import {
+    LIFETIME,
+    MAX_CAP,
+    MAX_DRINK_FEE,
+    PRICE,
+    type TempoProvider,
+} from "../commerce/mainnet/terms";
 
 // Keep the real spending limit, both journals and the wallet lock. Only
 // wallet calls, price feed, RPC reads and remote policy checks are simulated.
@@ -41,7 +48,11 @@ jest.mock("./privySwap", () => ({
 jest.mock("../commerce/mainnet/relaySettlement", () => ({
     checkRelayReceipt: jest.fn(),
 }));
-jest.mock("../commerce/mainnet/screen", () => ({ screenTransfer: jest.fn() }));
+jest.mock("../commerce/mainnet/screen", () => ({
+    ...jest.requireActual("../commerce/mainnet/screen"),
+    screeningEnabled: false,
+    screenTransfer: jest.fn(),
+}));
 
 const owner = "0x" + "11".repeat(20);
 const other = "0x" + "22".repeat(20);
@@ -800,4 +811,300 @@ test("a pre-migration Relay deposit is reconciled read-only without a new Privy 
     expect((await session.check(signal)).record.status).toBe("delivered");
     expect(wallet.swap).not.toHaveBeenCalled();
     expect(session.limit()).toBeUndefined();
+});
+
+describe("Luna Luna's shared visit limit", () => {
+    const seven = 7_000_000n;
+    const drinkFee = 410n;
+    const drink = PRICE + drinkFee;
+    const originalCrypto = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "crypto"
+    );
+    let dispose: () => void;
+    beforeEach(() => {
+        sessionStorage.clear();
+        Object.defineProperty(globalThis, "crypto", {
+            configurable: true,
+            value: require("node:crypto").webcrypto,
+        });
+    });
+    afterEach(() => {
+        dispose();
+        sessionStorage.clear();
+        if (originalCrypto)
+            Object.defineProperty(globalThis, "crypto", originalCrypto);
+        else Reflect.deleteProperty(globalThis, "crypto");
+    });
+
+    // The park borrows the same wallet and session each time an observation
+    // opens. The visit limit survives while either sheet is closed.
+    function park(initialETH = fee + gas) {
+        const { wallet, eth, balance } = fixture(initialETH);
+        balance.mockResolvedValue(4_180_000n);
+        wallet.once.mockImplementation(
+            async (memo, _signal, before, allowed) => {
+                if (allowed && !allowed()) throw Error("inactive");
+                const payment = { address: owner, transaction: memo };
+                before(payment);
+                return payment;
+            }
+        );
+        const provider: TempoProvider = {
+            balance,
+            verify: async (_payment, _memo, _signal, onFee) => {
+                onFee(drinkFee);
+                return true;
+            },
+            authorize: jest.fn(),
+            once: jest.fn(),
+            spend: jest.fn(),
+            remaining: jest.fn(),
+            connect: jest.fn(),
+            fund: jest.fn(),
+            forget: jest.fn(),
+            revoke: jest.fn(),
+        };
+        let view: State = { open: false };
+        const visit = mainnetVisit(
+            async () => provider,
+            () => true,
+            (s) => {
+                view = s;
+            },
+            {
+                gameVisit: true,
+                birdwatch: true,
+                account: "player",
+                connectEmbedded: async () => wallet,
+            }
+        );
+        dispose = visit.dispose;
+        let request = 0;
+        function ask() {
+            const finish = jest.fn();
+            visit.suggest({
+                action: "buy",
+                product: "lemonade",
+                request: String(++request),
+                finish,
+            });
+            return finish;
+        }
+        const flush = async () => {
+            for (let i = 0; i < 12; i++) await Promise.resolve();
+        };
+        async function authorizeDrink(amount = seven) {
+            const finish = ask();
+            await flush();
+            await visit.chooseEmbedded();
+            await visit.checkAllowance(amount);
+            expect(view.allowanceCheck).toBe("review");
+            expect(wallet.once).not.toHaveBeenCalled();
+            await visit.confirm(true, amount);
+            expect(finish).toHaveBeenCalledWith({ ok: true });
+            expect(view.grant.remaining).toBe(amount - drink);
+        }
+        async function repeat() {
+            jest.advanceTimersByTime(6000);
+            const finish = ask();
+            expect(view.open).toBe(false);
+            await flush();
+            expect(finish).toHaveBeenCalledWith({ ok: true });
+            expect(view.purchase.automatic).toBe(true);
+        }
+        let review: ReturnType<typeof visit.openBirdReview>;
+        let session: ReturnType<typeof birdSession>;
+        async function open() {
+            review = visit.openBirdReview();
+            const connected = await review.connect(signal);
+            expect(connected.wallet).toBe(wallet);
+            session ??= birdSession(
+                connected.wallet,
+                connected.balance,
+                () => review.current(wallet),
+                "player",
+                review.funds
+            );
+            return { session, review };
+        }
+        function remaining(units: bigint) {
+            const limit = {
+                cap: seven,
+                expires: start + LIFETIME,
+                remaining: units,
+            };
+            expect(view.grant).toMatchObject(limit);
+            expect(session.limit()).toEqual(limit);
+        }
+        return {
+            visit,
+            view: () => view,
+            ask,
+            authorizeDrink,
+            repeat,
+            open,
+            wallet,
+            eth,
+            remaining,
+        };
+    }
+
+    test("a $7 lemonade limit covers a separately approved bird and a second drink without a new expiry", async () => {
+        const p = park();
+        await p.authorizeDrink();
+        jest.advanceTimersByTime(3000);
+        const { session, review } = await p.open();
+        expect(review.inline()).toBe(true);
+        p.remaining(seven - drink);
+        const q = await session.review(sighting, seven, signal);
+        expect(q.remaining).toBe(seven - drink);
+        expect(screenTransfer).not.toHaveBeenCalled();
+        activation.isActive = false;
+        await expect(session.sign(q, signal)).rejects.toThrow("inactive");
+        expect(p.wallet.observe).not.toHaveBeenCalled();
+        p.remaining(seven - drink);
+        activation.isActive = true;
+        await session.sign(q, signal);
+        expect(review.inline()).toBe(false);
+        await session.check(signal);
+        expect(q.total).toBe(2_200_000n);
+        p.remaining(seven - drink - q.total);
+        review.release();
+        await p.repeat();
+        p.remaining(seven - 2n * drink - q.total);
+        expect(p.wallet.once).toHaveBeenCalledTimes(2);
+        expect(p.wallet.observe).toHaveBeenCalledTimes(1);
+    });
+
+    test("a bird can start the same screened limit, and removing it stops lemonade auto-pay", async () => {
+        const p = park();
+        const { session, review } = await p.open();
+        expect(review.inline()).toBe(false);
+        const q = await session.review(sighting, seven, signal);
+        expect(screenTransfer).toHaveBeenCalledWith(
+            { action: "allowance", units: seven },
+            signal
+        );
+        expect(p.view().grant).toBeUndefined();
+        expect(p.wallet.once).not.toHaveBeenCalled();
+        await session.sign(q, signal);
+        await session.check(signal);
+        p.remaining(seven - q.total);
+        review.release();
+        await p.repeat();
+        p.remaining(seven - q.total - drink);
+        const again = await p.open();
+        again.session.clear();
+        again.review.release();
+        expect(p.view().grant).toBeUndefined();
+        jest.advanceTimersByTime(6000);
+        p.ask();
+        expect(p.view().open).toBe(true);
+        expect(p.wallet.once).toHaveBeenCalledTimes(1);
+    });
+
+    test("one approved conversion covers the whole observation without charging its ETH twice", async () => {
+        const p = park(0n);
+        const output = fee + gas + gas / 10n;
+        const units = 2_230_000n;
+        (getPrivyFunding as jest.Mock).mockResolvedValueOnce(
+            funding({ output, units })
+        );
+        status.mockResolvedValueOnce({ ...delivered, output });
+        await p.authorizeDrink();
+        const { session, review } = await p.open();
+        const q = await session.review(sighting, seven, signal);
+        expect(q.total).toBe(units + MAX_DRINK_FEE);
+        expect(p.wallet.swap).not.toHaveBeenCalled();
+        await session.sign(q, signal);
+        p.remaining(seven - drink - q.total);
+        activation.isActive = false;
+        jest.advanceTimersByTime(8000);
+        await session.check(signal);
+        const settled = seven - drink - units - delivered.gas;
+        p.remaining(settled);
+        expect((await session.finishPurchase(q, signal)).step).toBe(
+            "observation"
+        );
+        await session.check(signal);
+        p.remaining(settled);
+        expect(await session.finishPurchase(q, signal)).toBeUndefined();
+        review.release();
+        activation.isActive = true;
+        await p.repeat();
+        p.remaining(settled - drink);
+        expect(p.wallet.swap).toHaveBeenCalledTimes(1);
+        expect(p.wallet.observe).toHaveBeenCalledTimes(1);
+    });
+
+    test("a pending conversion blocks drinks and its verified ETH is counted only once on reopening", async () => {
+        const p = park(gas);
+        await p.authorizeDrink();
+        const first = await p.open();
+        const q = await first.session.review(sighting, seven, signal);
+        await first.session.sign(q, signal);
+        first.review.release();
+        jest.advanceTimersByTime(6000);
+        expect(p.ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+        expect(p.wallet.once).toHaveBeenCalledTimes(1);
+        p.remaining(seven - drink - 2_125_000n);
+        const { session, review } = await p.open();
+        const lookup = new AbortController().signal;
+        await session.check(lookup);
+        expect(await session.finishPurchase(q, lookup)).toBeUndefined();
+        expect(p.wallet.observe).not.toHaveBeenCalled();
+        const settled = seven - drink - 2_120_000n - delivered.gas;
+        p.remaining(settled);
+        p.eth.mockReturnValue(gas + topUp);
+        const fresh = await session.review(sighting, seven, lookup);
+        expect(fresh.funding).toBeUndefined();
+        expect(fresh.total).toBe(180_000n);
+        await session.sign(fresh, lookup);
+        await session.check(lookup);
+        review.release();
+        await p.repeat();
+        p.remaining(settled - fresh.total - drink);
+        expect(p.wallet.swap).toHaveBeenCalledTimes(1);
+        expect(p.wallet.observe).toHaveBeenCalledTimes(1);
+    });
+
+    test("a drink leaves too little for the observation and the bird cannot enlarge the limit", async () => {
+        const p = park();
+        await p.authorizeDrink(2_200_000n);
+        const { session } = await p.open();
+        await expect(
+            session.review(sighting, 2_200_000n, signal)
+        ).rejects.toThrow("limit");
+        await expect(session.review(sighting, seven, signal)).rejects.toThrow(
+            "scope"
+        );
+        expect(p.wallet.observe).not.toHaveBeenCalled();
+        expect(p.wallet.swap).not.toHaveBeenCalled();
+    });
+
+    test.each(["expiry", "revocation"])(
+        "a bird quote cannot revive an allowance after %s",
+        async (reason) => {
+            const p = park();
+            await p.authorizeDrink();
+            if (reason === "expiry")
+                jest.advanceTimersByTime((LIFETIME - 10) * 1000);
+            const { session, review } = await p.open();
+            const q = await session.review(sighting, seven, signal);
+            if (reason === "expiry") jest.advanceTimersByTime(10_000);
+            else {
+                review.release();
+                await p.visit.manage();
+                await p.visit.revoke();
+                p.visit.close();
+                await p.open();
+            }
+            await expect(session.sign(q, signal)).rejects.toThrow("expired");
+            expect(p.view().grant).toBeUndefined();
+            expect(session.limit()).toBeUndefined();
+            expect(p.wallet.observe).not.toHaveBeenCalled();
+            expect(p.wallet.swap).not.toHaveBeenCalled();
+        }
+    );
 });

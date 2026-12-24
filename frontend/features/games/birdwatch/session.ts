@@ -34,6 +34,7 @@ import { readTransfer, withTransferLock } from "../commerce/mainnet/journal";
 import { isValidCap, LIFETIME, MAX_CAP, same } from "../commerce/mainnet/terms";
 import type { BirdQuote, EmbeddedTempo } from "../commerce/mainnet/embedded";
 import { screenTransfer } from "../commerce/mainnet/screen";
+import type { ParkFunds, VisitFunds } from "../commerce/mainnet/visitFunds";
 
 const now = () => Math.floor(Date.now() / 1000);
 export type Receipt =
@@ -60,11 +61,17 @@ export function birdSession(
     wallet: EmbeddedTempo,
     balance: () => Promise<bigint>,
     active: () => boolean,
-    account: string
+    account: string,
+    park?: ParkFunds
 ) {
     const owner = wallet.address;
     type Budget = ReturnType<typeof birdBudget>;
-    let grant: { budget: Budget; cap: bigint; expires: number };
+    let grant: {
+        budget: Budget;
+        cap: bigint;
+        expires: number;
+        funds?: VisitFunds;
+    };
     let current: Review;
     // An approval lives only in the original open checkout. A stored receipt
     // can prove delivery but can never recreate the authority to observe.
@@ -79,15 +86,31 @@ export function birdSession(
     };
     let busy = false;
     let generation = 0;
-    function clear() {
+    function forget() {
         generation++;
         grant = undefined;
         current = undefined;
         paid = undefined;
         pending = undefined;
     }
+    function clear() {
+        if (park && grant?.funds) park.remove(grant.funds);
+        forget();
+    }
+    function join(funds: VisitFunds) {
+        const { cap, expires } = funds;
+        grant = {
+            funds,
+            cap,
+            expires,
+            budget: birdBudget(owner, cap, expires, funds),
+        };
+    }
     function limit() {
-        if (grant && grant.expires <= now()) clear();
+        const shared = park?.current();
+        if (grant && (grant.expires <= now() || grant.funds !== shared))
+            forget();
+        if (!grant && shared && same(shared.owner, owner)) join(shared);
         return (
             grant && {
                 cap: grant.cap,
@@ -274,6 +297,7 @@ export function birdSession(
                     focused() &&
                     !signal.aborted &&
                     current === review &&
+                    (!park || park.current() === grant?.funds) &&
                     expires > now() &&
                     (!review.funding || isPrivyFunding(review.funding));
                 if (!legal() || (!continuing && !gesture()))
@@ -293,7 +317,10 @@ export function birdSession(
                     )
                         throw Error("expired");
                 }
-                if (!grant) {
+                if (!grant && park) {
+                    join(park.start(cap));
+                    if (!legal()) throw Error("expired");
+                } else if (!grant) {
                     const until = now() + LIFETIME;
                     grant = {
                         budget: birdBudget(owner, cap, until),

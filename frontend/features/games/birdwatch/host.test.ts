@@ -5,6 +5,7 @@ import { watchBirds } from "./host";
 
 jest.mock("./birds", () => ({ readBirdSnapshot: jest.fn() }));
 const read = readBirdSnapshot as jest.MockedFunction<typeof readBirdSnapshot>;
+type Inline = Parameters<typeof watchBirds>[4];
 const origin = "https://oncyber-git-dev-commerce-oncyber.vercel.app";
 const pair = { bird: 5, sanctuary: 1, name: "Momo", place: "Meadow" };
 const sighting = { ...pair, block: 93, fee: 441_540_000_000_000n };
@@ -12,6 +13,7 @@ const snapshot = { block: 93, time: 1_900_000_000, rows: [sighting] };
 const pollAt = (1_606_824_023 + 12 * 10_000_000 + 4) * 1000;
 const request = { type: "oncyber:game:request-birds" };
 const observe = { type: "oncyber:game:observe-bird", bird: 5, sanctuary: 1 };
+const focus = { ...observe, type: "oncyber:game:bird-focus" };
 const list = { type: "oncyber:game:bird-list", pairs: [pair], paid: true };
 const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 const flush = async () => {
@@ -44,9 +46,19 @@ function events() {
         emit: (name: string, value?: unknown) => map.get(name)?.(value),
     };
 }
-const channel = () => ({ postMessage: jest.fn(), close: jest.fn() });
+const channel = () => ({
+    postMessage: jest.fn(),
+    close: jest.fn(),
+    onmessage: null as ((event: { data: unknown }) => void) | null,
+});
 
-function visit(paid = true, host = origin, nested = false, park = false) {
+function visit(
+    paid = true,
+    host = origin,
+    nested = false,
+    park = false,
+    inline?: Inline
+) {
     const win = {
         ...events(),
         location: { origin: host },
@@ -84,7 +96,8 @@ function visit(paid = true, host = origin, nested = false, park = false) {
         frame as unknown as HTMLIFrameElement,
         paid,
         present,
-        park
+        park,
+        inline
     );
     function send(data: unknown, options: object = {}) {
         win.emit("message", {
@@ -117,6 +130,209 @@ function closed(port: ReturnType<typeof channel>) {
     expect(port.postMessage.mock.calls).toEqual([["closed"]]);
     expect(port.close).toHaveBeenCalledTimes(1);
 }
+
+function focusedPark() {
+    jest.setSystemTime(pollAt);
+    const dismiss = jest.fn();
+    const inline = jest.fn<ReturnType<Inline>, Parameters<Inline>>(
+        () => dismiss
+    );
+    const park = visit(true, origin, false, true, inline);
+    park.activation.isActive = false;
+    return { ...park, inline, dismiss };
+}
+
+test("focus only displays a host invitation, never accepts approval from the private port", async () => {
+    const { activation, offer, present, inline, dismiss, source } =
+        focusedPark();
+    await flush();
+    closed(offer()); // A regular observation still needs a gesture.
+    const port = offer(focus);
+    expect(inline).toHaveBeenCalledWith(sighting, expect.any(Function));
+    activation.isActive = true;
+    closed(offer(focus));
+    closed(offer());
+    for (const data of ["confirmed", "leave", true, { cancel: true }, observe])
+        port.onmessage({ data });
+    expect(port.postMessage.mock.calls).toEqual([["inline"]]);
+    expect(inline).toHaveBeenCalledTimes(1);
+    expect(present).not.toHaveBeenCalled();
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(source.postMessage).toHaveBeenCalledTimes(1);
+    port.onmessage({ data: "cancel" });
+    inline.mock.calls[0][1]("confirmed");
+    expect(port.postMessage.mock.calls).toEqual([["inline"], ["closed"]]);
+    expect(port.close).toHaveBeenCalledTimes(1);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    const regular = offer();
+    closed(offer(focus));
+    present.mock.calls[0][1](false);
+    closed(regular);
+});
+
+test("only paid pinned visits with a host invitation handler can display a focus offer", async () => {
+    const inline = jest.fn();
+    for (const [paid, park, handler] of [
+        [false, true, inline],
+        [true, false, inline],
+        [true, true, undefined],
+    ] as const) {
+        const { offer } = visit(paid, origin, false, park, handler);
+        await flush();
+        closed(offer(focus));
+        dispose();
+    }
+    expect(inline).not.toHaveBeenCalled();
+});
+
+test("no grant, unavailable host or immediate cancellation leaves normal checkout usable", async () => {
+    const { activation, inline, offer, present, dismiss } = focusedPark();
+    await flush();
+    inline.mockReturnValueOnce(undefined);
+    closed(offer(focus));
+    inline.mockImplementationOnce(() => {
+        throw Error("busy");
+    });
+    closed(offer(focus));
+    inline.mockImplementationOnce((_, finish) => {
+        finish("closed");
+        return dismiss;
+    });
+    closed(offer(focus));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(present).not.toHaveBeenCalled();
+    activation.isActive = true;
+    const regular = offer();
+    expect(present).toHaveBeenCalledWith(sighting, expect.any(Function));
+    present.mock.calls[0][1](true);
+    expect(regular.postMessage.mock.calls).toEqual([["confirmed"]]);
+});
+
+test("focus requires the original active game, exact pair and a fresh snapshot", async () => {
+    const { doc, frame, inline, offer, send } = focusedPark();
+    await flush();
+    for (const options of [{ source: {} }, { origin }, { isTrusted: false }])
+        expect(offer(focus, options).postMessage).not.toHaveBeenCalled();
+    const ports = [channel(), channel()];
+    send(focus, { ports });
+    send(focus);
+    ports.forEach((p) => expect(p.close).toHaveBeenCalledTimes(1));
+    closed(offer(Object.assign([], focus)));
+    closed(offer({ ...focus, fee: sighting.fee }));
+    closed(offer({ ...focus, bird: "5" }));
+    closed(offer({ ...focus, bird: 6 }));
+    closed(offer({ ...focus, sanctuary: 2 }));
+    closed(offer({ type: focus.type, bird: 5 }));
+    doc.activeElement = null;
+    closed(offer(focus));
+    doc.activeElement = frame;
+    doc.hasFocus = () => false;
+    closed(offer(focus));
+    doc.hasFocus = () => true;
+    frame.inert = true;
+    closed(offer(focus));
+    frame.inert = false;
+    const resume = holdGamePause();
+    try {
+        closed(offer(focus));
+    } finally {
+        resume();
+    }
+    jest.setSystemTime(pollAt + 22_000);
+    closed(offer(focus));
+    expect(inline).not.toHaveBeenCalled();
+});
+
+test("a suspended timer cannot keep an expired invitation valid", async () => {
+    const { offer, inline, dismiss } = focusedPark();
+    await flush();
+    const port = offer(focus);
+    jest.setSystemTime(pollAt + 22_000);
+    inline.mock.calls[0][1]("confirmed");
+    expect(port.postMessage.mock.calls).toEqual([["inline"], ["closed"]]);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+});
+
+test.each(["confirmed", "closed", "leave"] as const)(
+    "a trusted host can finish once with %s after taking focus",
+    async (outcome) => {
+        const { offer, doc, frame, inline, dismiss } = focusedPark();
+        await flush();
+        const port = offer(focus);
+        doc.activeElement = null;
+        frame.inert = true;
+        jest.advanceTimersByTime(12_000);
+        await flush();
+        expect(dismiss).not.toHaveBeenCalled();
+        const finish = inline.mock.calls[0][1];
+        finish(outcome);
+        finish("confirmed");
+        expect(port.postMessage.mock.calls).toEqual([["inline"], [outcome]]);
+        expect(port.close).toHaveBeenCalledTimes(1);
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        expect(read).toHaveBeenCalledTimes(outcome === "confirmed" ? 3 : 2);
+    }
+);
+
+test.each([
+    "load",
+    "pagehide",
+    "hidden",
+    "blur",
+    "pause",
+    "teardown",
+    "stalled",
+    "failed",
+    "moved",
+    "fee",
+])(
+    "a displayed invitation cannot survive %s or report a late confirmation",
+    async (reason) => {
+        const { offer, doc, frame, win, inline, dismiss } = focusedPark();
+        await flush();
+        const port = offer(focus);
+        if (reason === "load") frame.emit("load");
+        if (reason === "pagehide") win.emit("pagehide");
+        if (reason === "teardown") dispose();
+        if (reason === "hidden") {
+            doc.hidden = true;
+            doc.emit("visibilitychange");
+        }
+        if (reason === "blur") win.emit("blur");
+        if (reason === "pause") {
+            const resume = holdGamePause();
+            resume();
+        }
+        if (reason === "stalled") {
+            read.mockImplementationOnce(() => new Promise(() => {}));
+            jest.advanceTimersByTime(22_000);
+        }
+        if (["failed", "moved", "fee"].includes(reason)) {
+            if (reason === "failed") read.mockRejectedValueOnce(Error("rpc"));
+            else
+                read.mockResolvedValueOnce({
+                    ...snapshot,
+                    rows: [
+                        {
+                            ...sighting,
+                            ...(reason === "moved"
+                                ? { bird: 6 }
+                                : { fee: sighting.fee + 1n }),
+                        },
+                    ],
+                });
+            jest.advanceTimersByTime(12_000);
+            await flush();
+        }
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        inline.mock.calls[0][1]("confirmed");
+        expect(port.postMessage.mock.calls).toEqual([["inline"], ["closed"]]);
+        expect(port.close).toHaveBeenCalledTimes(1);
+    }
+);
 
 test("opaque game sees only public fields, and requests cannot drive RPC", async () => {
     const { send, source } = visit();

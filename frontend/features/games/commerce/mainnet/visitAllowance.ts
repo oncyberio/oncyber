@@ -1,3 +1,5 @@
+import { visitFunds } from "./visitFunds";
+
 // One in-memory spending decision. The host supplies canonical identifiers
 // and amounts in the asset's smallest unit. No wallet, network or storage.
 type Purchase = {
@@ -13,23 +15,24 @@ export function visitAllowance(
     terms: Purchase,
     cap: bigint,
     maxFee: bigint,
-    expires: number
+    expires: number,
+    funds = visitFunds(terms.payer, cap, expires)
 ) {
     const approved = { ...terms };
     if (
         approved.units <= 0n ||
         maxFee < 0n ||
         cap < approved.units + maxFee ||
-        !Number.isSafeInteger(expires)
+        !Number.isSafeInteger(expires) ||
+        funds.owner !== terms.payer ||
+        funds.cap !== cap ||
+        funds.expires !== expires
     )
         throw Error("limit");
 
     const reserve = approved.units + maxFee;
-    let remaining = cap;
-    let pending = false;
     const matches = (request: Purchase, now: number) =>
-        Number.isSafeInteger(now) &&
-        now < expires &&
+        funds.active(now) &&
         request.chain === approved.chain &&
         request.asset === approved.asset &&
         request.payer === approved.payer &&
@@ -39,10 +42,9 @@ export function visitAllowance(
 
     return {
         reserve(request: Purchase, now: number) {
-            if (pending || remaining < reserve || !matches(request, now))
-                return;
-            remaining -= reserve;
-            pending = true;
+            if (!matches(request, now)) return;
+            const settle = funds.reserve(reserve, now);
+            if (!settle) return;
             let settled = false;
             return {
                 allows: (current: Purchase, time: number) =>
@@ -54,9 +56,7 @@ export function visitAllowance(
                     settled = true;
                     if (typeof fee !== "bigint" || fee < 0n || fee > maxFee)
                         return;
-                    pending = false;
-                    remaining += maxFee - fee;
-                    return remaining;
+                    if (settle(approved.units + fee)) return funds.remaining();
                 },
             };
         },

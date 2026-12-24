@@ -1,7 +1,7 @@
 import type { GameFrame } from "./publish/gameRelease";
 import { PARK } from "./townsfolk/npcCast";
 
-export const LUNA_BIRDS_RELEASE = "f01519a61b09fe4a";
+export const LUNA_BIRDS_RELEASE = "6a3fcd8e66192205";
 export const LUNA_BIRDS_SAVES = PARK + "--dev-commerce";
 export const LUNA_BIRDS_ROOM = LUNA_BIRDS_SAVES + "-" + LUNA_BIRDS_RELEASE;
 

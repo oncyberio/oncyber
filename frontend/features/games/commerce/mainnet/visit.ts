@@ -5,6 +5,7 @@ import { consentStore } from "./consent";
 import { purchaseFeedback } from "./purchaseFeedback";
 import { recordPurchase } from "./history";
 import { visitAllowance } from "./visitAllowance";
+import { visitFunds, type ParkFunds, type VisitFunds } from "./visitFunds";
 import type { EmbeddedTempo } from "./embedded";
 import { personalWallet, type PersonalState } from "./personal";
 import {
@@ -51,6 +52,7 @@ export interface State {
     notice?: string;
     purchase?: { fee?: bigint; automatic?: boolean };
     visitAllowanceAvailable?: boolean;
+    parkBudget?: boolean;
     ready?: boolean;
     funding?: boolean;
     deposit?: "received" | "closed";
@@ -89,6 +91,8 @@ const uncertain =
 const insufficient =
     "Add OUSD on Tempo for the drink and network fee, then try again.";
 const blockedLimit = "Couldn’t approve this limit. You can still pay once.";
+const activationGuardMs = 5500;
+const autoDeadlineMs = 5000;
 
 export function hostedAccount(account?: string) {
     return (
@@ -129,6 +133,7 @@ export function mainnetVisit(
     }
     let embedded: EmbeddedTempo | undefined;
     let visitLimit: VisitLimit | undefined;
+    let funds: VisitFunds | undefined;
     // Slider checks are replaceable and do not lock the payment controls.
     let allowanceReview: AbortController | undefined;
     // Direct checkout can use local rules on confirmation. Once the slider
@@ -174,6 +179,7 @@ export function mainnetVisit(
     let usingLimit = false,
         charging = false,
         disposed = false,
+        lastGesture = -Infinity,
         last = -Infinity;
     let idle: ReturnType<typeof setTimeout>,
         expiry: ReturnType<typeof setTimeout>,
@@ -223,6 +229,8 @@ export function mainnetVisit(
         refresh,
     });
     function drop(preserve = false) {
+        funds?.revoke();
+        funds = undefined;
         cancelAllowanceReview();
         clearTimeout(expiry);
         const grant = state.grant;
@@ -257,6 +265,36 @@ export function mainnetVisit(
             () => drop(),
             Math.max(0, grant.expires * 1000 - Date.now())
         );
+    }
+    function startLimit(owner: string, cap: bigint) {
+        if (
+            state.grant ||
+            !isValidCap(cap) ||
+            !embedded ||
+            !same(embedded.address, owner) ||
+            !same(state.owner, owner) ||
+            !state.visitAllowanceAvailable
+        )
+            throw Error("scope");
+        const expires = now() + LIFETIME;
+        const balance = visitFunds(owner, cap, expires, (remaining) => {
+            // A lemonade order pins its grant until its own verified receipt.
+            // Bird reservations update the same header and wallet immediately.
+            if (funds === balance && state.grant && !usingLimit) {
+                if (balance.pending()) lastGesture = performance.now();
+                show({ grant: { ...state.grant, remaining } });
+            }
+        });
+        funds = balance;
+        visitLimit = visitAllowance(
+            drink(owner, "lemonade"),
+            cap,
+            MAX_DRINK_FEE,
+            expires,
+            balance
+        );
+        install({ address: owner, expires, cap, remaining: cap });
+        return balance;
     }
     function allowed(grant: Grant) {
         if (
@@ -726,20 +764,29 @@ export function mainnetVisit(
             return offer.finish({ ok: false, reason: "unavailable" });
         if (order || controller || state.open || personal.busy())
             return offer.finish({ ok: false, reason: "busy" });
+        if (funds?.pending())
+            return offer.finish({ ok: false, reason: "busy" });
+        const requested = performance.now();
+        const grant = state.grant;
+        const eligible =
+            !hostedOffer && !needsReview && grant && allowed(grant);
+        const parkRepeat =
+            eligible && gameVisit && options.birdwatch && !!embedded;
+        const elapsed = requested - last;
+        const auto =
+            eligible &&
+            (parkRepeat || elapsed > activationGuardMs) &&
+            navigator.userActivation?.isActive &&
+            focused();
+        // The pinned game serves a 2.6s sip. Suppress duplicate requests
+        // during it, allowing a frame of slack before the prompt returns.
+        if (parkRepeat && (elapsed < 2500 || !auto))
+            return offer.finish({ ok: false, reason: "busy" });
         if (hostedOffer) hostedStarted = true;
         // The order's init owns restoration now. A background restore must
         // never replace the budget while the player reviews a new limit.
         restoring?.abort();
         order = offer;
-        idle = setTimeout(close, 120000);
-        const auto =
-            !hostedOffer &&
-            !needsReview &&
-            state.grant &&
-            allowed(state.grant) &&
-            performance.now() - last > 5500 &&
-            navigator.userActivation?.isActive &&
-            focused();
         show({
             open: !auto,
             buying: true,
@@ -749,7 +796,33 @@ export function mainnetVisit(
             notice: undefined,
             purchase: undefined,
         });
-        if (auto) return void pay("allowance");
+        if (auto) {
+            // A quick second order must outlive the previous gesture, not
+            // the receipt's network latency. Keep the order lock while we
+            // wait, without reserving funds or extending this new gesture.
+            const readyAt = lastGesture + activationGuardMs;
+            if (parkRepeat && requested < readyAt) {
+                automaticOrder = offer;
+                show({ busy: "Paying 2¢…" });
+                idle = setTimeout(() => {
+                    if (order !== offer || disposed) return;
+                    const time = performance.now();
+                    if (
+                        automaticOrder !== offer ||
+                        time < readyAt ||
+                        time >= requested + autoDeadlineMs ||
+                        !allowed(grant) ||
+                        !navigator.userActivation?.isActive ||
+                        !focused()
+                    )
+                        return end();
+                    void pay("allowance", grantCap(grant), requested);
+                }, Math.ceil(readyAt - requested));
+                return;
+            }
+            return void pay("allowance", grantCap(grant), requested);
+        }
+        idle = setTimeout(close, 120000);
         void init();
         if (pending) void settlePrevious();
         else if (embedded && state.owner && !needsReview) readBalance();
@@ -854,13 +927,17 @@ export function mainnetVisit(
             }) !== "block"
         );
     }
-    function pay(paymentMode: "once" | "authorize" | "allowance", cap = CAP) {
+    function pay(
+        paymentMode: "once" | "authorize" | "allowance",
+        cap = CAP,
+        gesture = performance.now()
+    ) {
         const intent = order,
             provider = api,
             wallet = embedded,
             approved = allowanceReview;
         const automatic = !state.open;
-        const deadline = performance.now() + 5000;
+        const deadline = gesture + autoDeadlineMs;
         if (
             !intent ||
             !provider ||
@@ -888,19 +965,7 @@ export function mainnetVisit(
                 if (paymentMode === "once" && allowanceReview)
                     cancelAllowanceCheck();
                 if (paymentMode === "authorize" && wallet) {
-                    const expires = now() + LIFETIME;
-                    visitLimit = visitAllowance(
-                        drink(wallet.address, "lemonade"),
-                        cap,
-                        MAX_DRINK_FEE,
-                        expires
-                    );
-                    install({
-                        address: wallet.address,
-                        expires,
-                        cap,
-                        remaining: cap,
-                    });
+                    startLimit(wallet.address, cap);
                 } else if (paymentMode === "authorize") {
                     const remember = !!state.rememberAvailable;
                     const signed = await provider.authorize(
@@ -971,6 +1036,7 @@ export function mainnetVisit(
                     charging = true;
                     markPayment(true);
                 }
+                lastGesture = gesture;
                 last = performance.now();
                 const signer =
                     paymentMode === "once" ? state.owner : state.grant.address;
@@ -1160,6 +1226,8 @@ export function mainnetVisit(
             connectingEmbedded: false,
             embedded: true,
             visitAllowanceAvailable: gameVisit && hostedAccount(account),
+            parkBudget:
+                !!options.birdwatch && gameVisit && hostedAccount(account),
             rememberAvailable: false,
             embeddedFunding: !!session.addFunds,
             owner: session.address,
@@ -1189,8 +1257,35 @@ export function mainnetVisit(
                 show({ funding: true, deposit: undefined });
         });
     }
-    // Both sheets borrow the same verified connection. The drink grant
-    // remains scoped to lemonade. It never authorizes a swap or a bird.
+    // Only the pinned park shares the cap. An observation still requires
+    // a fresh, priced action on the host, even when a limit already exists.
+    const parkFunds: ParkFunds = {
+        current: () =>
+            state.parkBudget &&
+            embedded &&
+            funds?.active(now()) &&
+            same(embedded.address, funds.owner) &&
+            same(state.owner, funds.owner)
+                ? funds
+                : undefined,
+        start(cap) {
+            if (
+                !observing ||
+                !state.parkBudget ||
+                !embedded ||
+                disposed ||
+                !foreground() ||
+                needsReview ||
+                pending ||
+                !hostedAccount(account)
+            )
+                throw Error("inactive");
+            return startLimit(embedded.address, cap);
+        },
+        remove(limit) {
+            if (limit && limit === funds) drop();
+        },
+    };
     function openBirdReview() {
         if (
             !options.birdwatch ||
@@ -1212,6 +1307,13 @@ export function mainnetVisit(
         const current = () => !disposed && observing === token;
         let connecting = false;
         return {
+            funds: parkFunds,
+            inline: () =>
+                current() &&
+                !state.paused &&
+                !!parkFunds.current() &&
+                !funds.pending() &&
+                state.grant?.expires > now() + 3,
             current: (wallet: EmbeddedTempo) =>
                 current() &&
                 !!wallet &&
@@ -1357,7 +1459,16 @@ export function mainnetVisit(
             close();
         },
         confirm: (allow: boolean, cap = CAP) => {
-            if (allow && state.grant) return;
+            if (!state.open || (allow && state.grant)) return;
+            // A bird can leave less than one drink's fee reserve, even
+            // when prepaid ETH is still usable. Only an explicit one-off
+            // purchase in the open sheet may pay outside that limit.
+            if (
+                state.parkBudget &&
+                state.grant &&
+                state.grant.remaining < PRICE + MAX_DRINK_FEE
+            )
+                return pay("once");
             return pay(
                 state.grant && !state.paused
                     ? "allowance"
@@ -1465,6 +1576,7 @@ export function mainnetVisit(
             });
         },
         stop() {
+            if (!controller && order && order === automaticOrder) return end();
             if (!controller) return;
             controller.abort();
         },

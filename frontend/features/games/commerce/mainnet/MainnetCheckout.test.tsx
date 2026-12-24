@@ -1084,6 +1084,21 @@ test("the receipt stays in place and only interrupted transfers show a recovery 
     expect(host.textContent).not.toContain("may still settle");
 });
 
+test("the wallet rounds the running dollar remainder but keeps the chosen cap exact", () => {
+    checkout({
+        grant: {
+            remaining: 6_979_978n,
+            cap: 7_005_000n,
+            expires: 1900000000,
+            address: spending,
+        },
+    });
+    const budget = host.querySelector("#budget-left");
+    expect(budget.textContent).toContain("$6.98 of $7.005 left");
+    expect(budget.textContent).not.toContain("drink");
+    expect(checkbox().getAttribute("aria-describedby")).toBe("budget-left");
+});
+
 test.each([
     [79600n, "7.96¢ of 10¢ left · 3 drinks with fees"],
     [49000n, "4.9¢ of 10¢ left · 1 drink with fees"],
