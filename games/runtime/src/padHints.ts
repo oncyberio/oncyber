@@ -1,5 +1,6 @@
 import { currentFamily, lastDevice, onDeviceChange } from "./pad.ts";
 import { padGlyph } from "./padGlyphs.ts";
+import { holdGlyph } from "./padHold.ts";
 
 /**
  * The buttons that work now, on screen while the player holds a
@@ -12,6 +13,8 @@ export interface PadHint {
     /** A game.json button, or `left-stick`, `right-stick`, `dpad`; several share a label. */
     button: string | readonly string[];
     label: string;
+    /** An action with a `hold` in game.json: its progress runs round the button. */
+    hold?: string;
 }
 export interface PadHintsOptions {
     /** Added beside `oncyber-pad-hints`, for the game's own style. */
@@ -23,6 +26,7 @@ const same = (a: readonly PadHint[], b: readonly PadHint[]) =>
     a.every(
         (hint, i) =>
             hint.label === b[i].label &&
+            hint.hold === b[i].hold &&
             String(hint.button) === String(b[i].button)
     );
 
@@ -47,14 +51,18 @@ export function createPadHints(
         if (key === drawn) return;
         drawn = key;
         root.replaceChildren(
-            ...hints.map(({ button, label }) => {
+            ...hints.map(({ button, label, hold }) => {
                 const row = root.ownerDocument.createElement("span");
                 row.className = "oncyber-pad-hint";
                 const keys = root.ownerDocument.createElement("span");
                 keys.className = "oncyber-pad-keys";
                 // Our own drawing; the label goes in as text.
                 keys.innerHTML = (Array.isArray(button) ? button : [button])
-                    .map((name) => padGlyph(name, family))
+                    .map((name) =>
+                        hold
+                            ? holdGlyph(name, hold, family)
+                            : padGlyph(name, family)
+                    )
                     .join("");
                 const text = root.ownerDocument.createElement("span");
                 text.textContent = label;

@@ -27,6 +27,7 @@ taken.
 | Interact, pick up, talk | X / Square                   |        |
 | Run                     | RT / R2, or Press left stick |        |
 | Go back, let go         | B / Circle                   |        |
+| Leave a ride or a game  | B / Circle, held one second  |        |
 | Emote or special        | Y / Triangle                 |        |
 | Map or list             | View / Create                |        |
 

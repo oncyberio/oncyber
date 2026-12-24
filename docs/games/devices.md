@@ -43,7 +43,9 @@ press it.
 
 `haptic` names a rumble to play when a controller presses the action, such
 as `"haptic": "jump"`. Controller layouts, rumble and the `oncyber
-controller` command: [controllers.md](controllers.md). What players expect
+controller` command: [controllers.md](controllers.md). `hold` is how long a controller
+button must stay down first, in milliseconds: `"hold": 1000` on anything that
+leaves ([hold to leave](controllers.md#hold-to-leave)). What players expect
 in each kind of game: [controls-sheet.md](controls-sheet.md).
 
 ## Read

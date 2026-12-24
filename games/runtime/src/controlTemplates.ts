@@ -1,4 +1,10 @@
-import { gamepadBindings, parseGamepad, type DeviceInput } from "./devices.ts";
+import {
+    gamepadBindings,
+    leavesOnPress,
+    parseGamepad,
+    type DeviceInput,
+} from "./devices.ts";
+import { HOLD_MS } from "./padHold.ts";
 import type { HapticName } from "./rumble.ts";
 
 /**
@@ -542,6 +548,8 @@ export interface ControlSuggestion {
     /** Why this button: the role it matched, or null for a spare button. */
     does: string | null;
     haptic?: HapticName;
+    /** Milliseconds to stay down, for a button that leaves. */
+    hold?: number;
     /** False for a spare button: ask the developer. */
     sure: boolean;
 }
@@ -626,5 +634,10 @@ export function suggestControls(
             sure: false,
         });
     }
-    return open.map((action) => found.get(action)!);
+    return open.map((action) => ({
+        ...found.get(action)!,
+        ...(leavesOnPress(action) && found.get(action)!.gamepad.length
+            ? { hold: HOLD_MS }
+            : {}),
+    }));
 }

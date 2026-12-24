@@ -171,6 +171,38 @@ It draws the shapes of a PlayStation pad or the letters of an Xbox one in the
 text colour. `padGlyph("button-a")` from `/pad-glyphs` gives one picture, for
 a prompt in the game's own look.
 
+### Hold to leave
+
+A tap should never end what the player is in the middle of. A button that
+leaves a ride, a race or a match takes one second without letting go, and the
+progress runs round the button's own border. Say so beside the button:
+
+```json
+"leave": { "keyboard": ["KeyE"], "gamepad": "button-b", "hold": 1000 }
+```
+
+`context.pressed.leave` then comes at the end of the second, once, and a
+light rumble builds on the way. Letting go early does nothing. A key and a
+finger still act at once. `data-control="leave"` buttons draw the border by
+themselves; in the hints, name the action:
+
+```js
+hints.set([{ button: "button-b", label: "Hold to leave", hold: "leave" }]);
+```
+
+Closing a page, a list or a card is not leaving: there a tap is right. When
+one button does both, change it while the page is open:
+
+```js
+import { setHold } from "@oncyber/game-runtime/pad-hold";
+
+setHold("leave", 0); // a tap closes the page
+setHold("leave"); // game.json's second again
+```
+
+`holdGlyph(button, action)` from the same module gives the picture alone, and
+`createHold()` the timing alone.
+
 ### Buttons a control presses
 
 `E` to try again, ✕ to try again, or a tap: name the action on the button
@@ -237,6 +269,7 @@ a pulse up to the clap and lands softly on the other side.
 | `CONTROLLER_MISSING` | No controller support claimed. Run `npx oncyber controller` |
 | `CONTROLLER_PARTIAL` | Some keyboard actions have no button                        |
 | `CONTROLLER_START`   | The game takes Start from the page's menu                   |
+| `CONTROLLER_LEAVE`   | A tap leaves: the action has no `hold`                      |
 | `CONTROLLER_LOOK`    | The camera takes the right stick without `lookStick`        |
 | `UI_CONTROL_UNKNOWN` | A `data-control` names an action `game.json` doesn't have   |
 | `UI_KEY_FIXED`       | A key is written into the interface                         |
@@ -252,6 +285,7 @@ controller visit ([devices.md](devices.md)).
 | `games/runtime/src/rumble.ts`           | Presets, effects, patterns                   |
 | `games/runtime/src/padMenu.ts`          | Focus by controller                          |
 | `games/runtime/src/padGlyphs.ts`        | Pictures of the buttons                      |
+| `games/runtime/src/padHold.ts`          | Hold to leave, and the border that shows it  |
 | `games/runtime/src/padHints.ts`         | The buttons that work now, on screen         |
 | `games/runtime/src/uiControls.ts`       | Keys and buttons for things on screen        |
 | `games/runtime/src/padEffects.ts`       | Trigger feel and light                       |

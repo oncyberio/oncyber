@@ -23,8 +23,14 @@ export interface DeviceBinding {
     gamepad?: string | string[];
     /** Rumble when a controller presses this action: a name from rumble.ts, such as "jump" or "hit". */
     haptic?: string;
+    /** On a controller, milliseconds the button must stay down first (padHold.ts); `true` is one second. */
+    hold?: number | boolean;
 }
 export type DeviceInput = Record<string, DeviceBinding>;
+
+/** Actions a slip of the thumb shouldn't do: they end what you were in. */
+export const leavesOnPress = (action: string) =>
+    /^(leave|exit|quit|forfeit|resign|giveUp|surrender)(?![a-z])/.test(action);
 
 /**
  * A touch binding the runtime draws:
@@ -318,6 +324,21 @@ export function describeDevices(
             message: `${start.join(
                 ", "
             )}: Start opens Oncyber's menu in other games; use another button so it can here too`,
+        });
+    const tapped = Object.entries(input)
+        .filter(
+            ([action, binding]) =>
+                leavesOnPress(action) &&
+                gamepadBindings(binding).some(parseGamepad) &&
+                binding?.hold === undefined
+        )
+        .map(([action]) => action);
+    if (tapped.length)
+        findings.push({
+            code: "CONTROLLER_LEAVE",
+            message: `${tapped.join(
+                ", "
+            )}: one tap on a controller leaves. Add "hold": 1000 beside its button in game.json, so it takes a second and the button's border shows it`,
         });
     const touchable = new Set([
         ...layout.stick.map((s) => s.action),

@@ -30,6 +30,7 @@
         "./pad-effects": "./src/padEffects.ts",
         "./pad-glyphs": "./src/padGlyphs.ts",
         "./pad-hints": "./src/padHints.ts",
+        "./pad-hold": "./src/padHold.ts",
         "./ui-controls": "./src/uiControls.ts",
         "./pad-menu": "./src/padMenu.ts",
         "./control-templates": "./src/controlTemplates.ts",

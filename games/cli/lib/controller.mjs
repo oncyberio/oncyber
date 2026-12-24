@@ -31,11 +31,12 @@ export async function planController(manifest, kindFlag) {
     const input = manifest.runtime?.input ?? {};
     const suggestions = suggestControls(input, kind);
     const next = structuredClone(manifest);
-    for (const { action, gamepad, haptic } of suggestions) {
+    for (const { action, gamepad, haptic, hold } of suggestions) {
         if (!gamepad.length) continue;
         const binding = next.runtime.input[action];
         binding.gamepad = gamepad.length === 1 ? gamepad[0] : gamepad;
         if (haptic) binding.haptic ??= haptic;
+        if (hold) binding.hold ??= hold;
     }
     const devices = Array.isArray(next.devices) ? next.devices : ["desktop"];
     if (Object.keys(input).length && !devices.includes("gamepad"))
@@ -68,13 +69,20 @@ export async function controllerCommand(project, flags, log = console.log) {
             : "Kind of game: not clear from game.json, so this is the walking layout. Ask the developer and pass --kind."
     );
     const unsure = plan.suggestions.filter((one) => !one.sure);
-    for (const { action, gamepad, does, haptic, sure } of plan.suggestions)
+    for (const {
+        action,
+        gamepad,
+        does,
+        haptic,
+        hold,
+        sure,
+    } of plan.suggestions)
         log(
             `  ${action.padEnd(16)} ${(
                 gamepad.join(", ") || "no button left"
             ).padEnd(30)} ${sure ? does : "ASK"}${
                 haptic ? ` (rumble: ${haptic})` : ""
-            }`
+            }${hold ? " (hold for a second)" : ""}`
         );
     if (unsure.length)
         log(

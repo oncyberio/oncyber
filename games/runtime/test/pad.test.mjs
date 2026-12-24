@@ -23,6 +23,13 @@ import {
     shapeStick,
 } from "../src/pad.ts";
 import { padGlyph } from "../src/padGlyphs.ts";
+import {
+    createHold,
+    holdGlyph,
+    holdOf,
+    HOLD_MS,
+    setHold,
+} from "../src/padHold.ts";
 import { readPadEffects } from "../src/padEffects.ts";
 import { nextBox, padDirection, REPEAT_DELAY_MS } from "../src/padMenu.ts";
 import {
@@ -319,4 +326,63 @@ test("advice: keys written into the interface, unknown actions, a raw look stick
     );
     // A game with no controller support hears CONTROLLER_MISSING instead.
     assert.deepEqual(codes("<kbd>E</kbd>", { a: { keyboard: ["KeyE"] } }), []);
+});
+
+test("a hold takes its whole second, in one go, once", () => {
+    const hold = createHold();
+    assert.equal(hold.step(true, 0).progress, 0);
+    assert.equal(hold.step(true, 500).progress, 0.5);
+    // Let go early: nothing happens, and it starts from nothing.
+    assert.deepEqual(hold.step(false, 600), {
+        progress: 0,
+        done: false,
+        held: false,
+        short: true,
+    });
+    hold.step(true, 700);
+    assert.equal(hold.step(true, 1600).done, false);
+    assert.equal(hold.step(true, 1700).done, true);
+    const after = hold.step(true, 3000);
+    assert.ok(after.held && !after.done);
+    assert.equal(hold.step(false, 3100).short, false);
+    // A press that belonged to a menu never turns into a hold.
+    hold.step(true, 4000, 1000, true);
+    assert.equal(hold.step(true, 6000).done, false);
+    hold.step(false, 6100);
+    // With no length it is a plain press.
+    assert.equal(hold.step(true, 7000, 0).done, true);
+    // Carried on into a longer hold, it stays spent.
+    assert.equal(hold.step(true, 9000, 1000).done, false);
+});
+
+test("game.json's hold, and a game changing it for a while", () => {
+    assert.equal(holdOf("back", { hold: true }), HOLD_MS);
+    assert.equal(holdOf("back", { hold: 700 }), 700);
+    assert.equal(holdOf("back", {}), 0);
+    setHold("back", 0);
+    assert.equal(holdOf("back", { hold: true }), 0);
+    setHold("back");
+    assert.equal(holdOf("back", { hold: true }), HOLD_MS);
+    assert.match(
+        holdGlyph("button-b", "back", "playstation"),
+        /data-hold="back"/
+    );
+    assert.match(
+        holdGlyph("right-trigger", "back", "xbox"),
+        /<rect[^>]*oncyber-hold/
+    );
+    assert.ok(!holdGlyph("button-b", '"><b>', "xbox").includes("<b>"));
+});
+
+test("a button that leaves is suggested with a hold, and advised without one", () => {
+    const [leave] = suggestControls({ leave: { keyboard: ["KeyE"] } }, null);
+    assert.equal(leave.hold, HOLD_MS);
+    const codes = (input) =>
+        describeDevices({ devices: ["desktop", "gamepad"], runtime: { input } })
+            .findings.map((one) => one.code)
+            .filter((code) => code === "CONTROLLER_LEAVE");
+    const gamepad = "button-b";
+    assert.deepEqual(codes({ exitRide: { gamepad } }), ["CONTROLLER_LEAVE"]);
+    assert.deepEqual(codes({ leave: { gamepad, hold: 1000 } }), []);
+    assert.deepEqual(codes({ leaves: { gamepad }, back: { gamepad } }), []);
 });

@@ -6,6 +6,7 @@ import {
     type InputDevice,
 } from "./pad.ts";
 import { padGlyph } from "./padGlyphs.ts";
+import { holdGlyph, holdOf } from "./padHold.ts";
 import { padMenuActive } from "./padMenu.ts";
 import { rumble } from "./rumble.ts";
 
@@ -25,6 +26,7 @@ export interface UiBinding {
     keyboard?: readonly string[] | string;
     gamepad?: readonly string[] | string;
     haptic?: string;
+    hold?: number | boolean;
 }
 export type UiBindings = Record<string, UiBinding>;
 
@@ -109,7 +111,8 @@ export function drawControl(
     const device = lastDevice();
     const control = controlFor(input, action, device);
     const family = currentFamily();
-    const key = `${action}|${JSON.stringify(control)}|${
+    const hold = control?.kind === "pad" && holdOf(action, input[action]) > 0;
+    const key = `${action}|${JSON.stringify(control)}|${hold}|${
         device === "gamepad" ? family : ""
     }`;
     if (drawn.get(slot) === key) return !!control;
@@ -119,7 +122,9 @@ export function drawControl(
     slot.toggleAttribute("data-pad", control?.kind === "pad");
     // Our own drawing; a key's name goes in as text.
     if (control?.kind === "pad")
-        slot.innerHTML = padGlyph(control.button, family);
+        slot.innerHTML = hold
+            ? holdGlyph(control.button, action, family)
+            : padGlyph(control.button, family);
     else slot.textContent = control?.label ?? "";
     return !!control;
 }
