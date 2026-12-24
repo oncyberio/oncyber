@@ -15,11 +15,14 @@ export type ParkHeaders = Record<string, string | string[] | undefined>;
 // Both the asset API and the route require the deployment's own alias.
 export function parkDeployment(headers?: ParkHeaders) {
     const branch = process.env.VERCEL_GIT_COMMIT_REF;
-    if (branch !== "dev" && branch !== "dev-commerce") return null;
+    // TEMP, this branch's preview only: never merge this commit.
+    const pad = "claude/project-thread-vdtnzj";
+    if (branch !== "dev" && branch !== "dev-commerce" && branch !== pad)
+        return null;
     const commerce = branch === "dev-commerce";
     if (commerce && process.env.LUNA_SHARED_BUILD === "0") return null;
-    const release = commerce ? LUNA_BIRDS_RELEASE : "80db03e81496da92";
-    const host = "oncyber-git-" + branch + "-oncyber.vercel.app";
+    const release = commerce ? LUNA_BIRDS_RELEASE : "4ec7e54f1b6368c5";
+    const host = "oncyber-git-" + branch.replace("/", "-") + "-oncyber.vercel.app";
     const origin = "https://" + host;
     const deployment = process.env.VERCEL_DEPLOYMENT_ID;
     if (
@@ -71,12 +74,12 @@ export function previewPark(
     // and party rooms still use Arena's supported social and party grammar.
     const { release } = build;
     const commerce = release === LUNA_BIRDS_RELEASE;
-    const branchRoom = commerce ? LUNA_BIRDS_ROOM : PARK + "--dev-" + release;
+    const branchRoom = commerce ? LUNA_BIRDS_ROOM : PARK + "--pad-" + release;
     const selected: GameFrame = {
         source: "branch",
         src: build.root + "index.html",
         branchRoom,
-        savedNamespace: commerce ? LUNA_BIRDS_SAVES : PARK + "--dev",
+        savedNamespace: commerce ? LUNA_BIRDS_SAVES : PARK + "--pad",
         release,
     };
     // The pinned park only keeps the features declared by the live game.
