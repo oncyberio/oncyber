@@ -1523,7 +1523,7 @@ test("a visitor with no party leaves the hosted world to travel on its own", () 
     expect(hosted.documentElement.hasAttribute("data-lobby-party")).toBe(false);
 });
 
-test("on phones chat is a dock button and Flash and Users list sit under More", () => {
+test("on phones chat is a dock button and Flash and People sit under More", () => {
     (useMediaQuery as jest.Mock).mockImplementation(
         (query: string) => query === "(max-width: 680px)"
     );
@@ -1548,7 +1548,10 @@ test("on phones chat is a dock button and Flash and Users list sit under More", 
 
     click(button("More"));
     expect(container.querySelector("#lobby-more")).not.toBeNull();
-    click(button("Users list · 1"));
+    click(button("People · 1"));
+    click(button("Back to More"));
+    expect(document.activeElement).toBe(button("People · 1"));
+    click(button("People · 1"));
     expect(container.querySelector("#lobby-more")).toBeNull();
     expect(container.querySelector("#lobby-people")).not.toBeNull();
     click(button("Close people"));

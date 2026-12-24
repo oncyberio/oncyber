@@ -3,13 +3,12 @@ import { spawnSync } from "node:child_process";
 import { createPrivateKey, randomBytes, X509Certificate } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-const branch = "dev-commerce";
-const usage = `node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install [--production] [--global-config DIR]
-node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install-session-key [--production] [--global-config DIR]
+const usage = `node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install [--dev | --production] [--global-config DIR]
+node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install-session-key [--dev | --production] [--global-config DIR]
 
 Requires a signed-in Vercel CLI. Both commands target only oncyber/oncyber
-Preview → dev-commerce by default. Use --production to stage independent
-Production keys before cutover. Existing keys are never replaced.
+Preview → dev-commerce by default, or Preview → dev with --dev. Use
+--production to stage independent Production keys before cutover. Existing keys are never replaced.
 --install requires OpenSSL 3. Save the X.509 certificate for Privy's JWT integration.
 --install-session-key adds an independent secret for host-only login cookies.`;
 
@@ -102,7 +101,9 @@ export function setupGameJwt(args, spawn = spawnSync) {
         ? "PRIVY_GAME_SESSION_KEY"
         : "PRIVY_GAME_JWT_PRIVATE_KEY";
     const production = args[1] === "--production";
-    const config = args.slice(production ? 2 : 1);
+    const dev = args[1] === "--dev";
+    const branch = dev ? "dev" : "dev-commerce";
+    const config = args.slice(production || dev ? 2 : 1);
     if (
         (!session && args[0] !== "--install") ||
         (config.length &&
@@ -172,7 +173,7 @@ export function setupGameJwt(args, spawn = spawnSync) {
         "--yes",
     ];
     const { input, certificate } = newKey(session);
-    const scope = production ? "Production" : "Preview → dev-commerce";
+    const scope = production ? "Production" : `Preview → ${branch}`;
     try {
         if (!vercel(add, input))
             throw Error(
@@ -195,7 +196,7 @@ redeploy. Only the production origin should issue wallet sessions.`;
     return `${certificate}
 Save this certificate. In Privy, select Public verification certificate and enable client-side JWT authentication
 with ES256 and the sub claim. Confirm TEE execution under Wallets → Advanced.
-Keep wallet creation on login off. Redeploy dev-commerce after configuration.`;
+Keep wallet creation on login off. Redeploy ${branch} after configuration.`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

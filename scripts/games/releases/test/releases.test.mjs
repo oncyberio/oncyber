@@ -763,3 +763,29 @@ test(
         );
     }
 );
+
+test(
+    "hosted stage: a game may ask the site for the guest avatar, and for nothing else",
+    { skip },
+    async (t) => {
+        const root = scratch(t);
+        const run = (name, path) => {
+            const out = join(root, name);
+            mkdirSync(out, { recursive: true });
+            writeFileSync(
+                join(out, "index.html"),
+                `<!doctype html><script type="module" src="./assets/a.js"></script><!-- ${path} -->`
+            );
+            const files = build(out, {
+                "assets/a.js": `fetch(new URL("${path}", import.meta.url)).then((r) => r.ok ? "ready" : "error", () => "error").then((type) => parent.postMessage({ type: "tiny:" + type }, "*"));`,
+            });
+            return hostedReleaseStage({ id: "tiny", out, files, chromium });
+        };
+        const [guest, other] = await Promise.all([
+            run("guest", "/models/regulars/summer.vrm"),
+            run("other", "/models/regulars/other.vrm"),
+        ]);
+        assert.deepEqual(guest.findings, []);
+        assert.ok(other.findings.some((f) => f.code === "RELEASE_ESCAPES"));
+    }
+);

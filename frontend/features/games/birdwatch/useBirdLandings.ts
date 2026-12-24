@@ -4,7 +4,7 @@ import { GAME_MESSAGE_PREFIX } from "../contract/gameContract";
 import { isLunaBirdsFrame } from "../lunaBirdsRelease";
 import type { GameFrame } from "../publish/gameRelease";
 import type { GameRoom } from "../room/gameRoom";
-import origins from "../commerce/mainnet/origins.json";
+import { shopSite } from "../commerce/moments/previewSite";
 
 export function useBirdLandings(
     active: boolean,
@@ -21,7 +21,7 @@ export function useBirdLandings(
             !room ||
             !target ||
             window.top !== window ||
-            window.location.origin !== origins.preview
+            window.location.origin !== shopSite()
         )
             return;
         const src = el.src;

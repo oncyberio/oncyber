@@ -321,7 +321,7 @@ test("the no-moderator notice leaves when a moderator arrives or after a while",
 test("solo voice explains its availability without connecting or requesting a microphone", () => {
     panel.selectedMode = 1;
     render();
-    expect(button("Users list")).toBeNull();
+    expect(button("People")).toBeNull();
     const label = "Voice is available in Multiplayer mode";
     expect(button(label).disabled).toBe(true);
     click(label);
@@ -429,7 +429,7 @@ test.each([false, true])(
                     ".experience-dock-item:not([aria-hidden]) > button"
                 ),
             ].map((button) => button.getAttribute("aria-label"))
-        ).toEqual(["Enable microphone", "Users list", "Search worlds", "More"]);
+        ).toEqual(["Enable microphone", "People", "Search worlds", "More"]);
         click("More");
         expect(more().contains(button("Avatars"))).toBe(true);
         click("Avatars");
@@ -504,7 +504,7 @@ test.each([false, true])(
         click("More");
         expect(more().contains(button("Avatars"))).toBe(false);
         expect(more().contains(button("Emotes"))).toBe(false);
-        expect(more().contains(button("Users list"))).toBe(true);
+        expect(more().contains(button("People"))).toBe(true);
         expect(button("Show chat")).toBeNull();
     }
 );
@@ -545,7 +545,7 @@ test("Settings uses the shared utility panel and returns to More", () => {
         container.querySelector('[role="dialog"][aria-label="Settings"]')
     );
     expect(panel.currentTab).toBe("");
-    expect(document.activeElement).toBe(button("More"));
+    expect(document.activeElement).toBe(button("Settings"));
     act(() => panel.setCurrentTab("help"));
     expect(container.querySelector(".visitor-native-panel")).toBeNull();
 });
@@ -634,6 +634,31 @@ test("photo, chat, feedback and moderator requests preserve their native actions
     click("More");
     click("Send feedback");
     expect(panel.currentTab).toBe("feedback");
+});
+
+test("moderator tools follow the live role and return focus as the queue changes", () => {
+    social.room.isMod = true;
+    social.voice.voiceRequests = [{}, {}];
+    render();
+    click("More");
+    click("Requests to speak · 2");
+    expect(panel.currentTab).toBe("voiceRequests");
+    social.voice.voiceRequests = [];
+    click("Back to More");
+    expect(document.activeElement).toBe(button("Requests to speak"));
+    click("Moderate people");
+    expect(panel.currentTab).toBe("users");
+    click("Back to More");
+    expect(document.activeElement).toBe(button("Moderate people"));
+    click("Requests to speak");
+    social.room.isMod = false;
+    render();
+    expect(panel.currentTab).toBe("");
+    expect(container.querySelector("[data-native-utility-panel]")).toBeNull();
+    click("More");
+    expect(button("Moderate people")).toBeNull();
+    expect(button("Requests to speak")).toBeNull();
+    expect(more().querySelector('[data-tone="admin"]')).toBeNull();
 });
 
 test("screen sharing retains the host permission flow and refuses duplicate pending requests", () => {
@@ -821,19 +846,19 @@ test("opening any panel closes whichever was open, so only one is ever open", ()
     for (const [label, opened] of [
         ["Avatars", "avatars"],
         ["Emotes", "emotes"],
-        ["Users list", "people"],
+        ["People", "people"],
         ["More", "more"],
         ["Search worlds", "search"],
         ["Emotes", "emotes"],
         ["More", "more"],
         ["Avatars", "avatars"],
         ["Search worlds", "search"],
-        ["Users list", "people"],
+        ["People", "people"],
     ]) {
         click(label);
         expect(openPanels()).toEqual([opened]);
     }
-    click("Users list");
+    click("People");
     expect(openPanels()).toEqual([]);
     // Chat is not a panel: none of that hid it.
     expect(social.chat.setIsChatDisplayed).not.toHaveBeenCalled();

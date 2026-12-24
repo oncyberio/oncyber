@@ -27,6 +27,7 @@ import {
     DockMoreBody,
     DockMorePanel,
     DockMoreTop,
+    useMoreFocus,
 } from "@features/content-host/DockMorePanel";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
@@ -309,6 +310,7 @@ export default function Lobby({
     const phoneChatOpen = phoneControls && phoneChatChosen;
     // On every screen: it is where the controller is found.
     const [moreOpen, setMoreOpen] = useState(false);
+    const focusOnReturn = useMoreFocus(moreOpen, "lobby-more");
     const moreButton = useRef<HTMLButtonElement>(null);
     const [flashOpen, setFlashOpen] = useState(false);
     const [flash, setFlash] = useState<LobbyFlash | null>(null);
@@ -1448,8 +1450,8 @@ export default function Lobby({
                                             art: "people",
                                             label:
                                                 social.status === "connected"
-                                                    ? `Users list · ${population}`
-                                                    : "Users list",
+                                                    ? `People · ${population}`
+                                                    : "People",
                                             onClick: togglePeople,
                                         },
                                         {
@@ -1599,7 +1601,7 @@ export default function Lobby({
                                         </button>
                                     </div>
                                     <div className="dock-item">
-                                        <span>Users list</span>
+                                        <span>People</span>
                                         <button
                                             ref={peopleButton}
                                             className="dock-button"
@@ -1866,6 +1868,15 @@ export default function Lobby({
                         population={population}
                         status={social.status}
                         onClose={closePeople}
+                        onBack={
+                            phoneControls
+                                ? () => {
+                                      focusOnReturn("People");
+                                      setPeopleOpen(false);
+                                      setMoreOpen(true);
+                                  }
+                                : undefined
+                        }
                         returnFocusRef={
                             phoneControls ? moreButton : peopleButton
                         }
@@ -2686,7 +2697,7 @@ const LobbySurface = styled.div`
         }
     }
     /* Phones: the same dock as in spaces. Chat is a button that opens the
-       composer beside it, and Flash and Users list live under More. */
+       composer beside it, and Flash and People live under More. */
     @media ${nativePhoneControlsQuery} {
         .lobby-dock {
             --explore-bottom: 0px;

@@ -4,7 +4,6 @@ import { z } from "zod";
 import { hasGameLogin } from "@utils/auth/gameLogin";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { canonicalAccount } from "@features/games/commerce/social/tipKey";
-import origins from "@features/games/commerce/mainnet/origins.json";
 import {
     tempoOrigin,
     tempoPrivyApp,
@@ -14,6 +13,7 @@ import {
     MAX_DRINK_FEE,
     ORIGIN,
     OUSD,
+    previewSigner,
     PRICE,
     RECIPIENT,
 } from "@features/games/commerce/mainnet/terms";
@@ -49,7 +49,7 @@ export default async function handler(
     const key = env.PRIVY_GAME_SESSION_KEY;
     const h = req.headers;
     if (
-        ORIGIN !== origins.preview ||
+        !previewSigner() ||
         tempoOrigin(env) !== ORIGIN ||
         (env.VERCEL_TARGET_ENV && env.VERCEL_TARGET_ENV !== "preview") ||
         env.GAMES_PREVIEW === "0" ||

@@ -208,6 +208,34 @@ test("only the Oncyber dev-commerce preview inherits the deployed issuer and con
     ])
         expect(trialConfig({ ...hosted, ...override }, origin)).toBeUndefined();
 });
+test("dev mints postcards only while it is the selected payment site", () => {
+    const origin = "https://oncyber-git-dev-oncyber.vercel.app";
+    const hosted: NodeJS.ProcessEnv = {
+        NODE_ENV: "production",
+        VERCEL: "1",
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: "dev",
+        VERCEL_GIT_REPO_OWNER: "oncyberio",
+        VERCEL_GIT_REPO_SLUG: "oncyber",
+        PRIVY_APP_ID: "mock",
+        PRIVY_APP_SECRET: "mock",
+        NEXT_PUBLIC_ETH_MAINNET_RPC: "https://rpc.invalid",
+        PINATA_JWT_KEY: "mock",
+        PRIVY_GAME_SIGNING_ORIGIN: origin,
+        PRIVY_TEMPO_APP_ID: "cmxp5lanf003w0hjjo7n5fi7u",
+        PRIVY_TEMPO_APP_SECRET: "mock",
+        PRIVY_GAME_JWT_PRIVATE_KEY: "mock",
+        PRIVY_GAME_SESSION_KEY: "k".repeat(32),
+    };
+    expect(trialConfig(hosted, origin)?.contract).toBeDefined();
+    for (const override of [
+        { PRIVY_GAME_SIGNING_ORIGIN: "" },
+        { PRIVY_GAME_SESSION_KEY: "" },
+        { PRIVY_APP_SECRET: "" },
+        { VERCEL_GIT_COMMIT_REF: "dev-commerce" },
+    ])
+        expect(trialConfig({ ...hosted, ...override }, origin)).toBeUndefined();
+});
 test("validate, re-encode and pin exact public media and metadata only after consent", async () => {
     const create = async (size: number) =>
         (

@@ -1,4 +1,6 @@
 import React from "react";
+import { dockChoice, dockFocus } from "@features/content-host/dockPanelStyles";
+import { baseTokens as base } from "@styles/tokens";
 import Section from "./Section";
 import styled, { css } from "styled-components";
 import Spinner from "@components/Spinner";
@@ -229,12 +231,27 @@ const Container = styled.div`
     width: 100%;
     display: flex;
     flex-direction: column;
+    section {
+        margin-bottom: 0;
+    }
+    section + section,
+    section + div {
+        margin-top: 18px;
+        padding-top: 18px;
+        border-top: 1px solid ${base.color.line.soft};
+    }
+    section > h3 {
+        font-size: 16px;
+        color: ${base.color.ink};
+        font-weight: ${base.font.weight.regular};
+    }
 `;
 
 const FlagWrapper = styled.div`
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
 `;
 
 const Flag = styled.button<{ active: boolean }>`
@@ -259,29 +276,13 @@ const Flag = styled.button<{ active: boolean }>`
 `;
 
 const ChoiceGroup = styled.div`
-    display: flex;
-    padding: 4px;
-    gap: 4px;
-    border-radius: 12px;
-    background: var(--oc-canvas, #101010);
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
     button {
-        flex: 1;
-        min-width: 0;
-        min-height: 36px;
-        padding: 8px;
-        border: 0;
-        border-radius: 8px;
-        background: transparent;
-        color: var(--oc-muted, #93938e);
-        font-size: 12px;
-        cursor: pointer;
-    }
-    button[aria-pressed="true"] {
-        background: var(--oc-surface, #242424);
-        color: var(--oc-ink, #f3f3f1);
-    }
-    button:hover {
-        color: var(--oc-ink, #f3f3f1);
+        ${dockChoice}
+        overflow-wrap:anywhere;
     }
 `;
 
@@ -302,21 +303,27 @@ const QualityOptions = styled.div`
         text-align: left;
         cursor: pointer;
     }
-    button:hover,
+    button:hover {
+        background: ${base.color.line.faint};
+    }
     button[aria-pressed="true"] {
-        background: var(--oc-surface, #242424);
+        background: ${base.color.line.soft};
+        border-color: ${base.color.line.strong};
+    }
+    button {
+        ${dockFocus}
     }
     strong {
         display: block;
-        font-size: 13px;
+        font-size: 15px;
         line-height: 20px;
         font-weight: 500;
     }
     small {
         display: block;
         margin-top: 2px;
-        font-size: 11px;
-        line-height: 16px;
+        font-size: ${base.font.size.md}px;
+        line-height: 18px;
         color: var(--oc-muted, #93938e);
     }
     .quality-check {

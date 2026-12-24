@@ -10,8 +10,6 @@ import {
 } from "@components/_3DExhibit-v2/context/MultiplayerProvider";
 import { DEFAULT_SUMMON_RADIUS } from "@components/_3DExhibit-v2/three/factory/multiplayer/constants";
 
-import { useWorld } from "@components/_3DExhibit-v2/hooks/useWorld";
-
 import Avatar from "@ui/components/Avatar";
 
 import { useContext, useEffect, useRef, useState } from "react";
@@ -36,7 +34,7 @@ export default function SpaceControl({ setCurrentTab }) {
 
     const { room, chat, MultiplayerService } = useMultiplayer();
 
-    const { user, userData } = useContext(UserContext);
+    const { userData } = useContext(UserContext);
 
     const { clickRef, addTogglerRef } = useOnClickOutside({
         handler: () => {
@@ -86,21 +84,11 @@ export default function SpaceControl({ setCurrentTab }) {
             </LeftSection>
 
             <RightSection style={{ position: "relative" }}>
-                {/* <div style={{ width: 90, marginRight: 16 }}>
-                    <Slider
-                        size="small"
-                        onChange={() => {}}
-                        min={0}
-                        max={100}
-                        hideInput
-                        mode="dark"
-                    />
-                </div> */}
-
                 <button
                     type="button"
                     className="person-more"
                     aria-label={t`SPACE_GLOBAL`}
+                    aria-haspopup="menu"
                     aria-expanded={isDropdownShowing}
                     onClick={() => setDropdownShowing((state) => !state)}
                     ref={(el) => {
@@ -147,16 +135,16 @@ const Container = styled.div`
     justify-content: space-between;
     align-items: center;
     gap: 10px;
-    min-height: 44px;
+    min-height: 56px;
     margin-top: 8px;
     padding: 4px 2px;
     box-sizing: border-box;
 
     .ds-avatar {
-        width: 26px !important;
-        height: 26px !important;
-        min-width: 26px !important;
-        min-height: 26px !important;
+        width: 34px !important;
+        height: 34px !important;
+        min-width: 34px !important;
+        min-height: 34px !important;
         background: ${base.color.line.faint};
     }
 
@@ -174,7 +162,7 @@ const TitleWrapper = styled.div`
         text-overflow: ellipsis;
         white-space: nowrap;
         color: ${lobby.color.ink};
-        font-size: 13px;
+        font-size: 15px;
         font-weight: 500;
         line-height: 18px;
     }
@@ -182,7 +170,7 @@ const TitleWrapper = styled.div`
     .title-label {
         margin: 0;
         color: ${lobby.color.secondary};
-        font-size: 11px;
+        font-size: 13px;
         line-height: 16px;
     }
 `;

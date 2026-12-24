@@ -111,6 +111,33 @@ test("dev retains its separate park bundle without live checkout or the publishe
     expect(preview?.game.socialRoom).toContain("--dev-");
 });
 
+test("dev's own park sells while dev's address signs payments, in the same room", async () => {
+    mockRead.mockResolvedValue(published(live));
+    const plain = await loadGameRoute(id, deployment("dev"));
+    const ask = deployment("dev");
+    Object.assign(process.env, {
+        PRIVY_GAME_SIGNING_ORIGIN: "https://" + ask.parkHeaders.host,
+        PRIVY_TEMPO_APP_ID: "cmxp5lanf003w0hjjo7n5fi7u",
+        PRIVY_TEMPO_APP_SECRET: "secret",
+        PRIVY_GAME_JWT_PRIVATE_KEY: "signer",
+        PRIVY_GAME_SESSION_KEY: "k".repeat(32),
+    });
+    const shop = await loadGameRoute(id, ask);
+    expect(isLunaBirdsFrame(plain.frame)).toBe(false);
+    expect(isLunaBirdsFrame(shop.frame)).toBe(true);
+    expect(shop).toEqual({
+        ...plain,
+        frame: { ...plain.frame, hostFeatures: ["commerce", "moments"] },
+    });
+    expect(parkRequestHeaders({ privyTest: "1" }, ask.parkHeaders)).toBe(
+        ask.parkHeaders
+    );
+    // A live release without the shop leaves dev its park, free to play.
+    const { game, frame } = published(live);
+    mockRead.mockResolvedValue({ game, frame: { ...frame, hostFeatures: [] } });
+    expect(await loadGameRoute(id, ask)).toEqual(plain);
+});
+
 test("the page and API agree on the reviewed park and keep it isolated across live promotions", async () => {
     const { parkHeaders } = deployment("dev-commerce");
     expect(parkDeployment(parkHeaders)).toEqual({

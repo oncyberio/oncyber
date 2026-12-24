@@ -12,6 +12,7 @@ import { useBirdLandings } from "./useBirdLandings";
 
 jest.mock("../commerce/mainnet/origins.json", () => ({
     preview: "http://localhost",
+    dev: "https://dev.test",
 }));
 
 const game: GameFrame = {

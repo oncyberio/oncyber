@@ -193,6 +193,13 @@ test("a game's settings are the first row of More and open the page's own panel"
     const slider = panel.querySelector<HTMLInputElement>('input[type="range"]');
     expect(slider.getAttribute("aria-valuetext")).toBe("0.3 EV");
     expect(panel.querySelector("output").textContent).toBe("0.3 EV");
+    act(() =>
+        radios[0].dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
+        )
+    );
+    expect(document.activeElement).toBe(radios[1]);
+    expect(change).toHaveBeenLastCalledWith("graphics", "high");
     // Arrows walk the rows, and leave a slider's own arrows alone.
     edges.focus();
     act(() => {
@@ -223,6 +230,7 @@ test("a game's settings are the first row of More and open the page's own panel"
     );
     expect(dock.panel).toBe("more");
 
+    expect(document.activeElement).toBe(button("Settings"));
     // The game takes its settings back: the panel and the row go.
     act(() =>
         container
@@ -250,9 +258,9 @@ const menuItem = (text: string) =>
 
 // Its label goes on to say how many are here.
 const usersList = () =>
-    container.querySelector<HTMLButtonElement>('[aria-label^="Users list"]');
+    container.querySelector<HTMLButtonElement>('[aria-label^="People"]');
 
-test("Users list opens the People panel a space has, and follows the room", () => {
+test("People opens the People panel a space has, and follows the room", () => {
     function Room({ alone = false }) {
         dock = useGameDockPanels({
             users: {
@@ -283,6 +291,10 @@ test("Users list opens the People panel a space has, and follows the room", () =
     expect(container.querySelector(".people-list").textContent).toContain(
         "Rayan"
     );
+    act(() => button("Back to More").click());
+    expect(dock.panel).toBe("more");
+    expect(document.activeElement).toBe(button("People · 1"));
+    act(() => usersList().click());
     act(() => button("Close people").click());
     expect(dock.panel).toBeNull();
 });

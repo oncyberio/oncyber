@@ -8,6 +8,9 @@ import origins from "./origins.json";
 // Next publishes only the origin selected by the deployment policy.
 export const ORIGIN =
     process.env.NEXT_PUBLIC_GAME_TEMPO_ORIGIN || origins.preview;
+/** The site that signs is one of the two previews, not production. */
+export const previewSigner = () =>
+    ORIGIN === origins.preview || ORIGIN === origins.dev;
 export const CHAIN = 4217;
 export const OUSD = "0x20c0000000000000000000006a37DA5C996874BE";
 export const RECIPIENT = "0xCa24d739DE03Ac3035FD16a028A6E5b601B63040";
