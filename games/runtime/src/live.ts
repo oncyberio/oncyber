@@ -173,8 +173,9 @@ export class LiveSession {
         this.paused = { paused, reason };
         this.current.setInputPaused(paused, reason);
     }
-    action(action: string, value = 1) {
-        if (!this.running) this.current.action(action, value);
+    /** `player`: someone beside the visitor, as in RuntimeSession.action. */
+    action(action: string, value = 1, player = "") {
+        if (!this.running) this.current.action(action, value, player);
     }
     delta(action: string, value: number) {
         if (!this.running) this.current.delta(action, value);
