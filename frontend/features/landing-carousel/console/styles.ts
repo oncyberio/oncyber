@@ -65,7 +65,7 @@ export const Shell = styled.div`
         position: absolute;
         bottom: max(7dvh, env(safe-area-inset-bottom));
         left: 50%;
-        translate: -50% 0;
+        transform: translateX(-50%);
         z-index: 3;
         font-size: 14px;
         animation: ${appear} 260ms ease 450ms both;
@@ -291,6 +291,12 @@ export const Shell = styled.div`
         margin-top: auto;
         margin-bottom: calc(var(--foot) + var(--bottom));
     }
+    /* Keep the retry action above the footer's pointer target. */
+    .joining.plain {
+        bottom: calc(var(--foot) + var(--bottom));
+        min-height: 44px;
+    }
+    .joining.plain,
     .crumb,
     .more {
         pointer-events: auto;
