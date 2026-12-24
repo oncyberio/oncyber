@@ -15,6 +15,7 @@ import { PanelClose } from "@features/content-host/PanelClose";
 import type { ExperienceShellAction } from "@features/content-host/ExperienceShell";
 import {
     DockMoreAction,
+    DockMoreBody,
     DockMorePanel,
     DockMoreTop,
 } from "@features/content-host/DockMorePanel";
@@ -27,11 +28,11 @@ import {
 } from "@features/social/TravelChoice";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
 import type { GameRoomState } from "../room/gameRoom";
-import { moveMenuFocus } from "./gameControls";
 import type { GameMenuItem } from "../contract/gameMenu";
 import type { GameSetting, GameSettingValue } from "../contract/gameSettings";
 import GameSettingsList from "./GameSettingsList";
 import { isGamePhoto } from "./gamePhoto";
+import { menuIcon } from "./menuIcon";
 import { gamePickId } from "./staffPickCards";
 
 export type GameDockPanel = "search" | "more" | "people" | "settings" | null;
@@ -381,7 +382,7 @@ export function useGameDockPanels({
                             onClick={() => close("more")}
                         />
                     </div>
-                    <div className="more-panel-body" onKeyDown={moveMenuFocus}>
+                    <DockMoreBody>
                         <DockMoreTop
                             close={() => close("more")}
                             items={[
@@ -496,7 +497,7 @@ export function useGameDockPanels({
                                         icon={
                                             isGamePhoto({ id, label })
                                                 ? "camera"
-                                                : "chevron-right"
+                                                : menuIcon(label)
                                         }
                                         label={label}
                                         onClick={() => {
@@ -507,7 +508,7 @@ export function useGameDockPanels({
                                 ))}
                             </div>
                         )}
-                    </div>
+                    </DockMoreBody>
                 </GameMorePanel>
             )}
         </>

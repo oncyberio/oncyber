@@ -43,6 +43,7 @@ import {
 import EmotePanel from "@features/lobby/EmotePanel";
 import {
     DockMoreAction as MoreAction,
+    DockMoreBody as MoreBody,
     DockMorePanel as MorePanel,
     DockMoreTop as MoreTop,
 } from "./DockMorePanel";
@@ -777,7 +778,7 @@ export default function NativeExperienceChrome({
                                 onClick={closeMore}
                             />
                         </div>
-                        <div className="more-panel-body">
+                        <MoreBody>
                             <MoreTop
                                 close={closeMore}
                                 items={[
@@ -918,6 +919,13 @@ export default function NativeExperienceChrome({
                                         )}
                                 </div>
                             )}
+                            <div className="more-actions">
+                                <MoreAction
+                                    icon="info"
+                                    label="Send feedback"
+                                    onClick={() => toggleTab("feedback")}
+                                />
+                            </div>
                             {/* Everything only the space's admins can do
                                 lives here, so the Back of each panel it
                                 opens returns to where it was opened. */}
@@ -944,14 +952,7 @@ export default function NativeExperienceChrome({
                                     />
                                 </div>
                             )}
-                            <div className="more-actions">
-                                <MoreAction
-                                    icon="info"
-                                    label="Send feedback"
-                                    onClick={() => toggleTab("feedback")}
-                                />
-                            </div>
-                        </div>
+                        </MoreBody>
                     </MorePanel>
                 )}
             </ExperienceShell>

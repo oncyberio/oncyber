@@ -9,6 +9,8 @@ import {
 } from "@features/lobby/lobbyPanelStyles";
 import { nativeUtilitySurface } from "./NativeVisitorPanel";
 import { ExperienceIcon, ExperiencePanel } from "./ExperienceShell";
+import { moveMenuFocus } from "@features/games/interface/gameControls";
+import { moveFocus, type Direction } from "../../../games/runtime/src/padMenu";
 import { backToWorld } from "@features/controller/pagePad";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import { usePadConnected } from "@features/controller/usePadConnected";
@@ -19,17 +21,44 @@ export interface DockMoreItem {
     onClick(): void;
 }
 
+const ARROWS: Record<string, Direction> = {
+    ArrowUp: "up",
+    ArrowDown: "down",
+    ArrowLeft: "left",
+    ArrowRight: "right",
+};
+
+/** Holds a More menu's actions. The arrow keys go the way they point. */
+export function DockMoreBody({ children }: { children: React.ReactNode }) {
+    return (
+        <div
+            className="more-panel-body"
+            onKeyDown={(event) => {
+                const direction = ARROWS[event.key];
+                if (direction) {
+                    event.preventDefault();
+                    moveFocus(event.currentTarget, direction);
+                } else moveMenuFocus(event);
+            }}
+        >
+            {children}
+        </div>
+    );
+}
+
+/** As many as fit in one line, on a phone too. */
+const SQUARES = 3;
 /**
- * What a More menu opens with: its two most wanted places as squares, and
- * the rest as rows with the menu's own. The controller's settings come
- * first while one is plugged in.
+ * What a More menu opens with: its most wanted places as squares, and the
+ * rest beside each other in columns with the menu's own. The controller's
+ * settings come first while one is plugged in.
  */
 export function DockMoreTop({
     items,
     close,
     children,
 }: {
-    /** In order. The first two that fit are the squares. */
+    /** In order. The first ones are the squares. */
     items: DockMoreItem[];
     /** Closes the menu; the Controller panel takes its place. */
     close(): void;
@@ -56,7 +85,7 @@ export function DockMoreTop({
         <DockMoreAction key={item.label.split(" ·")[0]} {...item} />
     );
     // One square alone would look like a mistake.
-    const squares = all.length > 1 ? 2 : 0;
+    const squares = all.length > 1 ? Math.min(SQUARES, all.length) : 0;
     const rest = all.slice(squares);
     return (
         <>
@@ -76,7 +105,7 @@ export function DockMoreTop({
     );
 }
 
-/** One row of the dock's More menu. */
+/** One action of the dock's More menu. */
 export function DockMoreAction({
     icon,
     label,
@@ -106,16 +135,33 @@ export function DockMoreAction({
 }
 
 /**
- * The dock's More menu: what doesn't fit on the dock, in rows. Over the
- * dock on phones, placed by the host elsewhere.
+ * The dock's More menu: what doesn't fit on the dock, wide and short, so the
+ * world stays in view above it. Its groups share one set of columns; only a
+ * group with a name of its own starts a new line.
  */
 export const DockMorePanel = styled(ExperiencePanel).attrs({
     "data-pad-plain": "",
 } as object)`
     ${nativeUtilitySurface}
     position: absolute;
-    width: 296px;
+    width: 640px;
     padding: 12px;
+    /* Solid: many small words can't be read over a moving world. */
+    && {
+        background: ${lobbyTokens.glass.fallback};
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+    animation: more-panel-in ${base.motion.standard}ms ${base.motion.ease};
+    @keyframes more-panel-in {
+        from {
+            opacity: 0;
+            translate: 0 8px;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+    }
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -137,6 +183,114 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
     button:focus > .pad-glyph {
         color: inherit;
     }
+    &::before,
+    &::after {
+        display: none;
+    }
+    .experience-panel-heading {
+        flex-shrink: 0;
+        margin: 0 0 8px;
+        padding-left: 8px;
+    }
+    .experience-panel-heading h2 {
+        font-size: ${base.font.size.body}px;
+        color: ${lobbyTokens.color.ink};
+    }
+    .more-panel-body {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 2px 4px;
+    }
+    .more-actions {
+        display: contents;
+    }
+    .more-actions > h3 {
+        grid-column: 1 / -1;
+        margin: 8px 0 0;
+        padding-left: 8px;
+        font-size: ${base.font.size.sm}px;
+        font-weight: ${base.font.weight.medium};
+        color: ${lobbyTokens.color.meta};
+    }
+    .more-actions > button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        min-height: 36px;
+        padding: 4px 8px;
+        border: 0;
+        border-radius: ${base.radius.control}px;
+        background: transparent;
+        color: ${lobbyTokens.color.controlInk};
+        font: inherit;
+        font-size: ${base.font.size.md}px;
+        line-height: 1.25;
+        text-align: left;
+        cursor: pointer;
+        ${panelSelection}
+        &:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+    }
+    .more-squares {
+        display: flex;
+        grid-column: 1 / -1;
+        gap: 8px;
+        margin-bottom: 4px;
+    }
+    .more-squares > button {
+        flex: 1 1 0;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: space-between;
+        min-height: 76px;
+        padding: 12px;
+        border-radius: ${base.radius.card}px;
+        background: ${base.color.line.subtle};
+        font-size: ${base.font.size.body}px;
+        font-weight: ${base.font.weight.medium};
+        &:where(:hover:not(:disabled)) {
+            background: ${base.color.line.default};
+        }
+        img.experience-icon {
+            width: 24px;
+            height: 24px;
+        }
+        /* These are drawn with air around them. */
+        svg {
+            width: 32px;
+            height: 32px;
+            margin: -4px;
+        }
+    }
+    /* With squares on top the name says nothing more (it is the panel's own
+       label), so the way out sits beside them and the panel stays short. */
+    &:has(.more-squares) {
+        .experience-panel-heading {
+            position: absolute;
+            z-index: 2;
+            top: 12px;
+            right: 12px;
+            margin: 0;
+            padding: 0;
+        }
+        .experience-panel-heading h2 {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+        .more-squares {
+            margin-right: 40px;
+        }
+    }
+    .more-actions img.experience-icon {
+        filter: invert(1);
+        opacity: 0.9;
+    }
     @media (max-width: 680px) {
         ${mobileDockPanelLayout}
         ${mobileDockPanelMotion}
@@ -150,83 +304,19 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         .more-actions > button {
             min-height: 44px;
         }
-    }
-    .experience-panel-heading {
-        flex-shrink: 0;
-        margin: 0 0 6px;
-        padding-left: 10px;
-    }
-    .experience-panel-heading h2 {
-        font-size: ${base.font.size.body}px;
-        color: ${lobbyTokens.color.ink};
-    }
-    .more-actions {
-        display: grid;
-        gap: 2px;
-    }
-    .more-actions > h3 {
-        margin: 6px 0 4px;
-        padding-left: 10px;
-        font-size: 11px;
-        font-weight: 500;
-        color: ${lobbyTokens.color.meta};
-    }
-    .more-actions + .more-actions {
-        margin-top: 6px;
-        padding-top: 6px;
-        border-top: 1px solid ${base.color.line.subtle};
-    }
-    .more-actions > button {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        width: 100%;
-        min-height: 42px;
-        padding: 10px;
-        border: 0;
-        border-radius: ${base.radius.control}px;
-        background: transparent;
-        color: ${lobbyTokens.color.controlInk};
-        font: inherit;
-        font-size: ${base.font.size.md}px;
-        text-align: left;
-        cursor: pointer;
-        ${panelSelection}
-        &:disabled {
-            opacity: 0.4;
-            cursor: default;
+        .more-squares {
+            gap: 6px;
         }
-    }
-    .more-squares {
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-    }
-    .more-squares + .more-actions {
-        margin-top: 8px;
-        padding-top: 0;
-        border-top: 0;
-    }
-    .more-squares > button {
-        flex-direction: column;
-        align-items: flex-start;
-        justify-content: space-between;
-        min-height: 104px;
-        padding: 14px;
-        border-radius: ${base.radius.card}px;
-        background: ${base.color.line.subtle};
-        font-size: ${base.font.size.body}px;
-        font-weight: ${base.font.weight.medium};
-        &:where(:hover:not(:disabled)) {
-            background: ${base.color.line.default};
+        .more-squares > button {
+            min-height: 76px;
+            padding: 10px;
+            font-size: ${base.font.size.sm}px;
         }
-        .experience-icon,
-        svg {
-            width: 26px;
-            height: 26px;
+        &:has(.more-squares) .more-squares {
+            margin-right: 44px;
         }
-    }
-    .more-actions img.experience-icon {
-        filter: invert(1);
-        opacity: 0.9;
+        .more-panel-body {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
     }
 `;

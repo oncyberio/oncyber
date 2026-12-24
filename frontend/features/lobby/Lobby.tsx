@@ -23,6 +23,7 @@ import {
     phoneDockButtonSize,
 } from "@features/content-host/experienceChrome";
 import {
+    DockMoreBody,
     DockMorePanel,
     DockMoreTop,
 } from "@features/content-host/DockMorePanel";
@@ -1449,7 +1450,7 @@ export default function Lobby({
                                     onClick={closeMore}
                                 />
                             </div>
-                            <div className="more-panel-body">
+                            <DockMoreBody>
                                 <DockMoreTop
                                     close={closeMore}
                                     items={[
@@ -1470,7 +1471,7 @@ export default function Lobby({
                                         },
                                     ]}
                                 />
-                            </div>
+                            </DockMoreBody>
                         </LobbyMorePanel>
                     )}
                     <div
