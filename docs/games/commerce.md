@@ -141,10 +141,23 @@ Never put the secret in a public variable, a game, or shared previews.
    session. Checkout never asks for a separate Privy login. Only after
    verifying the account can checkout create a wallet. With a low
    balance, checkout opens **Add funds**.
-   **Add funds with Privy** shows available funding routes for OUSD on
-   Tempo. Check the source, fees and destination before approving.
-   You can also copy **Your Tempo address** and send OUSD on Tempo directly.
-   Only a balance increase confirms that funds have arrived.
+   The Tempo row shows your balance to two decimals. Tap **+** and
+   enter an amount from $0.05 to $15. **From** selects the funding
+   source. **To** shows your OUSD destination on Tempo. Tap the copy
+   icon for the address, or expand the row to verify it in full.
+
+   On the signed-in Luna Luna preview, a supported browser wallet such as
+   MetaMask can send OUSD directly. Choose **Connect** if prompted. Check
+   the sending account, amount and destination, then **Review in MetaMask**.
+   Your wallet may ask to switch to Tempo before the transfer. It must
+   support Tempo, hold enough OUSD and cover the network fee. Approve
+   the exact transfer in the wallet. Funding never approves future spending.
+   If the wallet closed mid-transfer, check wallet activity before retrying.
+   Only a balance increase confirms funds have arrived.
+
+   **More options with Privy** opens Privy’s separate funding flow. Choose
+   the amount and method there. Check the source, fees and destination
+   before approving.
 3. Guests and visitors with a restored direct allowance use direct Tempo.
    The preview also uses direct Tempo when the operator explicitly disables
    game wallets. Missing credentials block embedded checkout. There’s no
@@ -157,8 +170,8 @@ Never put the secret in a public variable, a game, or shared previews.
    90 seconds. You can also refresh manually. A deposit can arrive later.
    Check the balance before adding more. Funding never buys a drink.
 
-   **From another chain** in **Add funds** opens the Relay setup for
-   either wallet. Select Base, Solana, Arbitrum, Polygon, Ethereum,
+   For USDC, open **From** in **Add funds** or **From another chain**
+   on direct Tempo. Select Base, Solana, Arbitrum, Polygon, Ethereum,
    Optimism or Avalanche and enter the amount of native USDC to send.
    **Review on Relay** [opens Relay](https://docs.relay.link/references/api/api_guides/deep-linking)
    with the source chain, currency, input amount and your Tempo address.
@@ -166,7 +179,7 @@ Never put the secret in a public variable, a game, or shared previews.
    A small amount may fall below the route minimum. You may receive less
    OUSD than the amount of USDC you send. Return to the game to check
    your balance. Only on-chain OUSD counts toward your available funds.
-4. Choose **Back to checkout**. Expand **Pay to** to review the shop
+4. Choose **Back to checkout**. Expand **Price** to review the shop
    address. **Pay 2¢** pays for one drink. A game wallet signs only that
    purchase, with up to 0.5¢ in network fees. With a direct Tempo account
    and auto-pay off, Tempo confirms the payment and sponsors the network
@@ -175,7 +188,7 @@ Never put the secret in a public variable, a game, or shared previews.
    by default. The slider starts at 7.5¢ and runs from 5¢ to $15.
    Drag for small steps near the left end and larger steps near the
    right. Tap the amount to enter a dollar limit in $0.005 steps.
-   **Pay 2¢ & set $15 limit** pays for one drink and authorizes eligible
+   **Pay & Set Limit** pays for one drink and authorizes eligible
    purchases up to the selected total. Moving the slider or editing
    the amount grants no permission. Existing limits stay unchanged.
 
@@ -186,8 +199,8 @@ Never put the secret in a public variable, a game, or shared previews.
    The host checks the exact amount on each order.
    A repeat after the 2.6-second sip stays in the game. It may briefly
    wait for the previous browser activation to expire before signing.
-   When the selected limit exceeds your balance, **Add funds from another
-   chain** suggests the difference rounded down to whole USDC cents.
+   When the selected limit exceeds your balance, **Top up balance**
+   suggests the difference rounded down to whole cents.
    Check the quote and edit the amount as needed. Funding is separate
    from the game budget. After funding, turn auto-pay back on and review
    your selection. A new deposit never resets or raises an active limit.

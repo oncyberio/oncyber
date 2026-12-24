@@ -14,6 +14,7 @@ import { ObservationArt } from "./ObservationArt";
 import { ObservationAction } from "./ObservationAction";
 import { UNTIL_REMOVED } from "../commerce/mainnet/visitFunds";
 import { AutoPay } from "../commerce/mainnet/AutoPay";
+import { ChainMark } from "../commerce/mainnet/ChainMark";
 import { CheckoutProfile } from "../commerce/mainnet/CheckoutProfile";
 import items from "../commerce/checkoutItems.json";
 import { paidHold, Sheet } from "../commerce/mainnet/checkoutStyle";
@@ -800,7 +801,7 @@ export function ObservationPanel({
                                                         s
                                                     </bdi>
                                                 </p>
-                                                <p>Game wallet</p>
+                                                <p>Your wallet</p>
                                                 <code>{review.bird.owner}</code>
                                             </>
                                         )}
@@ -877,6 +878,7 @@ export function ObservationPanel({
                             </ActionButton>
                         </div>
                         <small className="support">
+                            {!record && <ChainMark name="ethereum" size={18} />}
                             {review && !expired
                                 ? (fund ? "OUSD → ETH" : "From wallet ETH") +
                                   " · Est. total includes fees"

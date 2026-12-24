@@ -1211,6 +1211,72 @@ test("Manage opens the game wallet once and refreshes an existing wallet without
         expect(action).not.toHaveBeenCalled();
 });
 
+test("a slow returning payer gets a retry and a late read cannot replace the newer balance", async () => {
+    const { api, visit, ask, signer, view } = await embeddedVisit();
+    visit.close();
+    let done: (balance: bigint) => void;
+    api.balance.mockImplementationOnce(
+        () => new Promise((resolve) => (done = resolve))
+    );
+    ask();
+    await flush();
+    expect(view().balanceStatus).toBe("loading");
+    expect(view().balance).toBeUndefined();
+    jest.advanceTimersByTime(10_000);
+    expect(view().balanceStatus).toBe("failed");
+    await visit.checkAllowance(CAP);
+    expect(view().allowanceCheck).toBeUndefined();
+    api.balance.mockResolvedValueOnce(0n);
+    await visit.refresh();
+    expect(view().balanceStatus).toBeUndefined();
+    expect(view().balance).toBe(0n);
+    done(CAP);
+    await flush();
+    expect(view().balance).toBe(0n);
+    expect(signer.once).not.toHaveBeenCalled();
+    expect(api.connect).not.toHaveBeenCalled();
+});
+
+test("a previously submitted drink never leaves its pre-payment balance in the next checkout", async () => {
+    const { api, visit, ask, signer, view } = await embeddedVisit();
+    api.verify.mockImplementationOnce(stalled);
+    const payment = visit.confirm(false);
+    await flush();
+    expect(view().balance).toBeUndefined();
+    visit.stop();
+    await payment;
+    visit.close();
+    api.balance.mockResolvedValueOnce(19_000n);
+    ask();
+    await flush();
+    expect(view()).toMatchObject({
+        open: true,
+        checking: false,
+        balance: 19_000n,
+    });
+    expect(signer.once).toHaveBeenCalledTimes(1);
+});
+
+test("a failed or malformed balance can be retried without changing the signer or granting a limit", async () => {
+    const { api, visit, ask, signer, view } = await embeddedVisit();
+    visit.close();
+    api.balance
+        .mockRejectedValueOnce(Error("offline"))
+        .mockResolvedValueOnce(-1n);
+    ask();
+    await flush();
+    expect(view().balanceStatus).toBe("failed");
+    expect(view().balance).toBeUndefined();
+    await visit.refresh();
+    expect(view().balanceStatus).toBe("failed");
+    expect(view().balance).toBeUndefined();
+    await visit.refresh();
+    expect(view()).toMatchObject({ owner, balance: CAP, embedded: true });
+    expect(view().balanceStatus).toBeUndefined();
+    expect(view().grant).toBeUndefined();
+    expect(signer.once).not.toHaveBeenCalled();
+});
+
 test("only explicit Manage or retry can start a wallet session, even if a game loaded the checkout", async () => {
     const connectEmbedded = jest.fn().mockRejectedValue(Error("account"));
     const { visit, ask, view } = checkout({ connectEmbedded });

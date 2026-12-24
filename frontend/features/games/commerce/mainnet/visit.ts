@@ -13,6 +13,7 @@ import {
 } from "./visitFunds";
 import type { LunaStorage } from "./lunaAllowance";
 import type { EmbeddedTempo } from "./embedded";
+import { relayRecipient, validRelayInput } from "./relayFunding";
 import { personalWallet, type PersonalState } from "./personal";
 import {
     localScreen,
@@ -56,6 +57,7 @@ export interface State {
     grant?: Grant;
     owner?: string;
     balance?: bigint;
+    balanceStatus?: "loading" | "failed";
     notice?: string;
     purchase?: { fee?: bigint; automatic?: boolean };
     visitAllowanceAvailable?: boolean;
@@ -67,6 +69,8 @@ export interface State {
     embedded?: boolean;
     embeddedAvailable?: boolean;
     embeddedFunding?: boolean;
+    walletFunding?: boolean;
+    fundingHash?: string;
     connectingEmbedded?: boolean;
     walletIssue?: "wallet-setup" | "wallet-link";
     automaticAvailable?: boolean;
@@ -412,6 +416,7 @@ export function mainnetVisit(
             ...unchecked,
             purchase: undefined,
             open: false,
+            balanceStatus: undefined,
             buying: false,
             checking: false,
             connectingEmbedded: false,
@@ -509,8 +514,19 @@ export function mainnetVisit(
                 inactive:
                     "Return to Oncyber to review your limit again. No drink was purchased.",
                 declined: "Transfer cancelled.",
-                funding:
-                    "Funding closed or unavailable. You can still send OUSD on Tempo to the address above.",
+                funding: "Funding unavailable. Choose another source.",
+                network:
+                    "Switch to Tempo in your wallet, or choose another network.",
+                cancelled: "Transfer cancelled.",
+                "source-funds":
+                    "Not enough OUSD. Choose another network under From.",
+                "source-balance":
+                    "Couldn’t check your wallet’s OUSD balance. Try again.",
+                "source-changed":
+                    "Wallet changed. Check your source and try again.",
+                "check-wallet": "Check your wallet activity before retrying.",
+                "wallet-review":
+                    "Review the transfer again to open your wallet.",
                 popup: "Allow wallet pop-ups and review the transfer again. Nothing was sent.",
                 removal:
                     "Auto cash-out stopped here. Revoke the key in Tempo or let it expire within 15 minutes.",
@@ -690,6 +706,7 @@ export function mainnetVisit(
             last = performance.now();
             void recordPurchase(account, receipt.payment);
             show({ checking: false, receipt: undefined });
+            if (state.open && state.owner && !controller) readBalance();
         } catch {
             // Leave the duplicate guard in place until the player reviews it.
         } finally {
@@ -839,18 +856,34 @@ export function mainnetVisit(
             });
             if (!loaded) return;
         }
-        if (!managing || order || !state.open) return;
-        if (state.owner && !pending) readBalance();
-        else if (!state.restoreProblem && needsGameWallet())
+        if (!state.open) return;
+        // Restoration can finish after suggest() first opens the sheet.
+        // Only read the verified payer. Never create a wallet for a prompt.
+        if (state.owner && !pending && (!order || !needsReview)) readBalance();
+        else if (
+            managing &&
+            !order &&
+            !state.restoreProblem &&
+            needsGameWallet()
+        )
             await chooseEmbedded();
     }
     function readBalance() {
         // Reading the balance must never delay a revoke click or its popup.
         reading?.abort();
         const read = (reading = new AbortController());
-        void refresh(read.signal).catch(() => {
-            if (!read.signal.aborted) show({ balance: undefined });
+        const timeout = setTimeout(() => read.abort(), 10_000);
+        read.signal.addEventListener("abort", () => clearTimeout(timeout), {
+            once: true,
         });
+        void refresh(read.signal)
+            .catch(() => {
+                /* The row offers a manual retry. */
+            })
+            .finally(() => {
+                clearTimeout(timeout);
+                if (reading === read) reading = undefined;
+            });
     }
     function manage() {
         if (
@@ -973,7 +1006,6 @@ export function mainnetVisit(
         idle = setTimeout(close, 120000);
         void init();
         if (pending) void settlePrevious();
-        else if (embedded && state.owner && !needsReview) readBalance();
     }
     async function verify(signal: AbortSignal) {
         const receipt = pending;
@@ -993,7 +1025,12 @@ export function mainnetVisit(
         if (!ok) throw Error("unconfirmed");
         const { transaction, address: owner } = receipt.payment;
         if (!order || receipt.offer !== order || receipt !== pending) return;
-        show({ receipt: transaction, owner, balance: undefined });
+        show({
+            receipt: transaction,
+            owner,
+            balance: undefined,
+            balanceStatus: undefined,
+        });
         if (receipt.reservation) {
             if (visitLimit && receipt.grant === state.grant) {
                 const remaining = receipt.reservation.settle(fee);
@@ -1234,6 +1271,7 @@ export function mainnetVisit(
                     markPayment(true);
                     show({
                         receipt: payment.transaction,
+                        balance: undefined,
                         busy: "Verifying payment…",
                     });
                 };
@@ -1292,14 +1330,37 @@ export function mainnetVisit(
             }
         );
     }
+    async function readUnits(owner: string) {
+        const balance = await api.balance(owner);
+        if (
+            typeof balance !== "bigint" ||
+            balance < 0n ||
+            balance >= 1n << 256n
+        )
+            throw Error("balance");
+        return balance;
+    }
     async function refresh(signal: AbortSignal) {
         const owner = state.owner;
-        if (!owner) return;
-        const balance = await api.balance(owner);
-        if (!signal.aborted && same(state.owner, owner)) {
-            show({ balance });
-            if (!order) await personal.restore(owner, signal);
+        if (!owner || signal.aborted) return;
+        const current = () => !disposed && same(state.owner, owner);
+        const failed = () => {
+            if (current()) show({ balanceStatus: "failed" });
+        };
+        show({ balanceStatus: "loading", balance: undefined });
+        signal.addEventListener("abort", failed, { once: true });
+        let balance: bigint;
+        try {
+            balance = await readUnits(owner);
+        } catch (error) {
+            if (!signal.aborted) failed();
+            throw error;
+        } finally {
+            signal.removeEventListener("abort", failed);
         }
+        if (signal.aborted || !current()) return;
+        show({ balance, balanceStatus: undefined });
+        if (!order) await personal.restore(owner, signal);
     }
     function peekBalance() {
         const owner = state.owner;
@@ -1316,15 +1377,14 @@ export function mainnetVisit(
             return;
         const read = (reading = new AbortController());
         const timeout = setTimeout(() => read.abort(), 10000);
-        void api
-            .balance(owner)
+        void readUnits(owner)
             .then((balance) => {
                 if (
                     !read.signal.aborted &&
                     state.funding &&
                     same(state.owner, owner)
                 )
-                    show({ balance });
+                    show({ balance, balanceStatus: undefined });
             })
             .catch(() => {
                 // Preserve the last known value. The manual refresh reports errors.
@@ -1344,11 +1404,14 @@ export function mainnetVisit(
         show({
             owner: undefined,
             balance: undefined,
+            balanceStatus: undefined,
             embedded: false,
             visitAllowanceAvailable: false,
             purchase: undefined,
             ...unchecked,
             embeddedFunding: false,
+            walletFunding: false,
+            fundingHash: undefined,
             connectingEmbedded: false,
             funding: false,
             receipt: undefined,
@@ -1398,6 +1461,7 @@ export function mainnetVisit(
                 !!options.birdwatch && gameVisit && hostedAccount(account),
             rememberAvailable: false,
             embeddedFunding: !!session.addFunds,
+            walletFunding: !!session.fundFromWallet && !!luna,
             owner: session.address,
         });
         return session;
@@ -1550,6 +1614,7 @@ export function mainnetVisit(
                     message: undefined,
                     funding: false,
                     deposit: undefined,
+                    fundingHash: undefined,
                 });
                 armIdle();
             }
@@ -1674,12 +1739,32 @@ export function mainnetVisit(
             markPayment(false);
             show({ receipt: undefined, checking: false, message: undefined });
             if (current) end(false, "failed");
-            else armIdle();
+            else {
+                if (state.owner) readBalance();
+                armIdle();
+            }
         },
-        addEmbeddedFunds() {
+        clearFundingMessage() {
+            if (state.open && state.funding && !controller && !needsReview)
+                show({ message: undefined });
+        },
+        addEmbeddedFunds(direct?: {
+            amount: string;
+            source: string;
+            owner: string;
+        }) {
             const wallet = embedded;
             if (
-                !wallet?.addFunds ||
+                !wallet ||
+                (direct
+                    ? !wallet.fundFromWallet ||
+                      !state.walletFunding ||
+                      !same(direct.owner, wallet.address) ||
+                      !relayRecipient(wallet.address) ||
+                      !validRelayInput(direct.amount) ||
+                      !address(direct.source) ||
+                      same(direct.source, wallet.address)
+                    : !wallet.addFunds) ||
                 !state.open ||
                 !state.funding ||
                 !same(wallet.address, state.owner) ||
@@ -1687,19 +1772,45 @@ export function mainnetVisit(
                 state.deposit === "received"
             )
                 return;
-            return run("Adding funds…", 90000, async (signal) => {
-                await wallet.addFunds(signal);
-                if (
-                    signal.aborted ||
-                    wallet !== embedded ||
-                    !same(wallet.address, state.owner)
-                )
-                    return;
-                // Privy can return while the route is still pending. Only an
-                // observed balance increase counts as a deposit.
-                show({ busy: "Checking balance…", deposit: "received" });
-                await refresh(signal);
-            });
+            return run(
+                direct ? "Confirm in wallet…" : "Adding funds…",
+                90000,
+                async (signal) => {
+                    let transaction: string;
+                    if (direct) {
+                        try {
+                            transaction = await wallet.fundFromWallet(
+                                signal,
+                                direct.amount,
+                                direct.source
+                            );
+                            if (!hash(transaction)) throw Error("pending");
+                        } catch (error) {
+                            if (error?.message === "account")
+                                throw Error("source-changed");
+                            if (error?.message === "pending")
+                                throw Error("check-wallet");
+                            if (error?.message === "unavailable")
+                                throw Error("wallet-review");
+                            throw error;
+                        }
+                    } else await wallet.addFunds(signal);
+                    if (
+                        signal.aborted ||
+                        wallet !== embedded ||
+                        !same(wallet.address, state.owner)
+                    )
+                        return;
+                    // Privy can return while the route is still pending. Only an
+                    // observed balance increase counts as a deposit.
+                    show({
+                        busy: "Checking balance…",
+                        deposit: "received",
+                        fundingHash: transaction,
+                    });
+                    await refresh(signal);
+                }
+            );
         },
         connect: (funding = true) =>
             needsGameWallet()

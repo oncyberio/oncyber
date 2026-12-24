@@ -1,0 +1,18 @@
+Network, currency and wallet marks identify their respective products.
+
+Tempo, Ethereum, Arbitrum One, Polygon, Optimism, Avalanche, USDC and
+MetaMask use the background SVGs from @web3icons/core 4.1.1 (MIT).
+https://github.com/0xa3k5/web3icons
+See Web3Icons-LICENSE.txt for the full license.
+
+Base uses the official Square at half the circular icon height.
+https://bds.base.org/docs/brand/logos
+https://bds.base.org/brand/logos/base-square-blue.svg
+
+Privy uses the icon from its brand guidelines.
+https://www.privy.io/brand-guidelines
+https://framerusercontent.com/images/oPqxoNxeHrQ9qgbjTUGuANdXdQ.png
+
+Relay uses the mark from its documentation logo on the favicon background.
+https://docs.relay.link/resources/brand-assets
+https://mintcdn.com/unevenlabs/Gbv82V37Oid9F6eG/logo/relay-white.svg

@@ -5,6 +5,10 @@ import { sendEmbedded } from "./embeddedPayment";
 import type { EmbeddedTempo } from "../../mainnet/embedded";
 import type { PrivyFunding, SwapReceipt } from "../../../birdwatch/privySwap";
 import { OUSD } from "../../mainnet/terms";
+import {
+    readFundingWallet,
+    walletFundingPending,
+} from "../../mainnet/walletFunding";
 
 const owner = "0x" + "12".repeat(20),
     account = "0x" + "34".repeat(20),
@@ -930,6 +934,95 @@ describe("Privy funding", () => {
         if (original)
             Object.defineProperty(navigator, "userActivation", original);
         else Reflect.deleteProperty(navigator, "userActivation");
+    });
+
+    describe("connected wallet funding", () => {
+        const request = jest.fn();
+        const ethereum = Object.getOwnPropertyDescriptor(window, "ethereum");
+        const locks = Object.getOwnPropertyDescriptor(navigator, "locks");
+        beforeEach(async () => {
+            localStorage.clear();
+            Object.defineProperty(window, "ethereum", {
+                configurable: true,
+                value: { isMetaMask: true, request },
+            });
+            Object.defineProperty(navigator, "locks", {
+                configurable: true,
+                value: { request: (_name, _opt, fn) => fn({}) },
+            });
+            request.mockImplementation(async ({ method }) => {
+                if (method === "eth_accounts") return [account];
+                if (method === "eth_chainId") return "0x1079";
+                if (method === "eth_call")
+                    return "0x" + 5230000n.toString(16).padStart(64, "0");
+                if (method === "eth_sendTransaction") return memo;
+                throw Error("Unexpected request");
+            });
+            await readFundingWallet();
+        });
+        afterEach(() => {
+            localStorage.clear();
+            if (ethereum) Object.defineProperty(window, "ethereum", ethereum);
+            else Reflect.deleteProperty(window, "ethereum");
+            if (locks) Object.defineProperty(navigator, "locks", locks);
+            else Reflect.deleteProperty(navigator, "locks");
+        });
+        test("uses the verified destination and leaves auto-pay and Privy signing untouched", async () => {
+            const payer = await start();
+            await expect(
+                payer.fundFromWallet(lifetime.signal, "5.23", account)
+            ).resolves.toBe(memo);
+            expect(request).toHaveBeenCalledWith({
+                method: "eth_sendTransaction",
+                params: [
+                    {
+                        chainId: "0x1079",
+                        from: account,
+                        to: OUSD,
+                        value: "0x0",
+                        data:
+                            "0xa9059cbb" +
+                            owner.slice(2).padStart(64, "0") +
+                            5230000n.toString(16).padStart(64, "0"),
+                    },
+                ],
+            });
+            expect(walletFundingPending(owner, account)).toBe(memo);
+            expect(mockFund).not.toHaveBeenCalled();
+            expect(mockSign).not.toHaveBeenCalled();
+            expect(sendEmbedded).not.toHaveBeenCalled();
+        });
+        test("a low connected balance never starts a transfer or Privy payment", async () => {
+            const payer = await start();
+            await expect(
+                payer.fundFromWallet(lifetime.signal, "5.24", account)
+            ).rejects.toThrow("source-funds");
+            expect(
+                request.mock.calls.some(
+                    ([{ method }]) => method === "eth_sendTransaction"
+                )
+            ).toBe(false);
+            expect(walletFundingPending(owner, account)).toBeUndefined();
+            expect(mockFund).not.toHaveBeenCalled();
+            expect(mockSign).not.toHaveBeenCalled();
+        });
+        test("a changed Privy identity blocks the external transfer", async () => {
+            const payer = await start();
+            mockPost.mockResolvedValueOnce(
+                response({ ...verified, walletId: "different" })
+            );
+            await act(async () => {
+                await expect(
+                    payer.fundFromWallet(lifetime.signal, "1", account)
+                ).rejects.toThrow("account");
+            });
+            expect(mockDisconnect).toHaveBeenCalledTimes(1);
+            expect(
+                request.mock.calls.some(
+                    ([{ method }]) => method === "eth_sendTransaction"
+                )
+            ).toBe(false);
+        });
     });
 
     test("only opens on request, targeting the verified Tempo OUSD wallet, without purchasing", async () => {

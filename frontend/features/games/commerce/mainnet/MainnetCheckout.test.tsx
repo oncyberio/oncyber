@@ -3,6 +3,8 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { CheckoutSheet, MainnetCheckout } from "./MainnetCheckout";
 import * as visits from "./visit";
+import * as fundingWallet from "./walletFunding";
+import * as accountWallet from "../accountWallet";
 import { mainnetVisit, type State } from "./visit";
 import { MAX_CAP, OUSD, RECIPIENT } from "./terms";
 
@@ -381,14 +383,16 @@ test("opting into the limit changes the review without approving it", () => {
     const initial = button(pay);
     expect(initial.getAttribute("aria-describedby")).toBe("drink-terms");
     act(() => checkbox().click());
-    expect(button("Pay 2¢ & set 7.5¢ limit")).toBe(initial);
+    expect(button("Pay & Set Limit")).toBe(initial);
     expect(initial.disabled).toBe(true);
+    expect(document.getElementById("drink-price").textContent).toBe("2¢");
+    expect(initial.textContent).toBe("Pay & Set Limit");
     expect(initial.getAttribute("aria-describedby")).toBe(
-        "lemonade-cap drink-terms"
+        "drink-price lemonade-cap drink-terms"
     );
     expect(host.textContent).toContain("Includes this drink and fees");
     expect(host.textContent).toContain("7 days on this browser");
-    expect(host.textContent).toContain("0.5¢ max fee");
+    expect(host.textContent).toContain("Fee up to 0.5¢");
     expect(visit.confirm).not.toHaveBeenCalled();
     selectLimit("1");
     expect(visit.checkAllowance).toHaveBeenLastCalledWith(55000n);
@@ -397,7 +401,7 @@ test("opting into the limit changes the review without approving it", () => {
         allowanceCheck: "standard",
         allowanceCap: 55000n,
     });
-    expect(button("Pay 2¢ & set 5.5¢ limit")).toBe(initial);
+    expect(button("Pay & Set Limit")).toBe(initial);
     act(() => initial.click());
     expect(visit.confirm).toHaveBeenCalledWith(true, 55000n);
 });
@@ -460,7 +464,7 @@ test.each([false, true])(
     "an unconnected player has one game wallet, including on a failed allowance restore (%s)",
     (restoreProblem) => {
         const { visit } = checkout({ embeddedAvailable: true, restoreProblem });
-        expect(host.textContent).toContain("Game wallet");
+        expect(host.textContent).toContain("Tempo");
         expect(host.textContent).not.toMatch(
             /Use Tempo Wallet|Use game wallet|Continue with Privy|Open Tempo Wallet/
         );
@@ -562,7 +566,7 @@ const eligible = {
 test("the wallet balance and plus open funding without starting a payment", () => {
     const { visit, render } = checkout(eligible);
     const add = button("Add funds");
-    expect(add.textContent).toBe("Game wallet$4.92");
+    expect(add.textContent).toBe("Tempo$4.92");
     expect(
         document.getElementById(add.getAttribute("aria-describedby"))
             .textContent
@@ -576,11 +580,14 @@ test("the wallet balance and plus open funding without starting a payment", () =
     expect(visit.confirm).not.toHaveBeenCalled();
     expect(visit.fund).not.toHaveBeenCalled();
     render({ ...eligible, balance: 0n });
-    expect(add.textContent).toBe("Game wallet$0.00");
+    expect(add.textContent).toBe("Tempo$0.00");
     expect(button(pay)).toBeUndefined();
     render({ ...eligible, balance: undefined });
-    expect(add.textContent).toBe("Game wallet");
-    expect(add.hasAttribute("aria-describedby")).toBe(false);
+    expect(add.textContent).toBe("TempoChecking…");
+    expect(add.getAttribute("aria-describedby")).toBe("checkout-balance");
+    render({ ...eligible, balance: undefined, balanceStatus: "failed" });
+    expect(add.textContent).toBe("TempoUnavailable");
+    expect(button("Retry balance")).toBeDefined();
 });
 
 test("Luna discloses a non-expiring limit before opt-in and after restoration", () => {
@@ -606,7 +613,7 @@ test("Luna discloses a non-expiring limit before opt-in and after restoration", 
 
 test("the visit limit is off by default and only applies after review and Pay", () => {
     const { visit, render } = checkout(eligible);
-    expect(host.textContent).toContain("Game wallet");
+    expect(host.textContent).toContain("Tempo");
     expect(host.textContent).not.toContain("4.92 OUSD");
     expect(checkbox().checked).toBe(false);
     expect(checkbox().getAttribute("role")).toBe("switch");
@@ -625,13 +632,13 @@ test("the visit limit is off by default and only applies after review and Pay", 
     expect(slider().getAttribute("aria-valuetext")).toContain("7.5¢");
     expect(visit.checkAllowance).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
-    const action = button("Pay 2¢ & set 7.5¢ limit");
+    const action = button("Pay & Set Limit");
     expect(action.disabled).toBe(true);
     render({ ...eligible, allowanceCheck: "standard", allowanceCap: 75000n });
     expect(action.disabled).toBe(false);
     selectLimit("10");
     expect(action.disabled).toBe(true);
-    expect(button("Pay 2¢ & set 10¢ limit")).toBe(action);
+    expect(button("Pay & Set Limit")).toBe(action);
     expect(slider().getAttribute("aria-valuetext")).toContain("4 drinks");
     expect(visit.checkAllowance).toHaveBeenLastCalledWith(100000n);
     act(() => action.click());
@@ -655,7 +662,7 @@ test("the $15 maximum is reviewed as one limit and never triggers a top-up", () 
         "$15 total, covers 600 drinks with fees"
     );
     expect(visit.checkAllowance).toHaveBeenLastCalledWith(MAX_CAP);
-    const action = button("Pay 2¢ & set $15 limit");
+    const action = button("Pay & Set Limit");
     render({ ...eligible, allowanceCap: 100000n, allowanceCheck: "standard" });
     expect(action.disabled).toBe(true);
     render({ ...eligible, allowanceCap: MAX_CAP, allowanceCheck: "standard" });
@@ -666,7 +673,7 @@ test("the $15 maximum is reviewed as one limit and never triggers a top-up", () 
     act(() => button("$15").click());
     expect(visit.checkAllowance).toHaveBeenCalledTimes(2);
     expect(visit.cancelAllowanceCheck).toHaveBeenCalledTimes(1);
-    expect(button("Add funds from another chain")).toBeDefined();
+    expect(button("Top up balance")).toBeDefined();
     act(() => action.click());
     expect(visit.confirm).toHaveBeenCalledWith(true, 15_000_000n);
     expect(visit.connect).not.toHaveBeenCalled();
@@ -701,9 +708,9 @@ test("custom dollar entry supports half cents and cannot approve a stale or inva
     act(() => button("Done").click());
     expect(visit.checkAllowance).toHaveBeenLastCalledWith(14995000n);
     expect(slider().getAttribute("aria-valuetext")).toContain("$14.995");
-    expect(button("Pay 2¢ & set $14.995 limit").disabled).toBe(true);
+    expect(button("Pay & Set Limit").disabled).toBe(true);
     render({ ...eligible, allowanceCap: 14995000n, allowanceCheck: "review" });
-    expect(button("Pay 2¢ & set $14.995 limit").disabled).toBe(false);
+    expect(button("Pay & Set Limit").disabled).toBe(false);
     act(() => button("Edit $14.995 limit").click());
     act(() => button("Cancel").click());
     expect(visit.checkAllowance).toHaveBeenCalledTimes(3);
@@ -716,7 +723,7 @@ test("Relay funding follows the verified payer, never grants access, and waits f
         const { visit, render } = checkout(eligible);
         act(() => checkbox().click());
         act(() => button("$15").click());
-        act(() => button("Add funds from another chain").click());
+        act(() => button("Top up balance").click());
         expect(visit.connect).toHaveBeenCalledTimes(1);
         const funding = { ...eligible, funding: true };
         render(funding);
@@ -724,10 +731,14 @@ test("Relay funding follows the verified payer, never grants access, and waits f
             '[aria-label="USDC to send"]'
         );
         expect(input.value).toBe("10.07");
-        const review = button("Review on Relay ↗");
-        expect(review.disabled).toBe(true);
+        expect(button("Review on Relay ↗")).toBeUndefined();
+        act(() => button("Choose funding source").click());
         act(() => button("Base").click());
-        enter(input, "15.01");
+        const review = button("Review on Relay ↗");
+        enter(
+            host.querySelector<HTMLInputElement>('[aria-label="USDC to send"]'),
+            "15.01"
+        );
         expect(review.disabled).toBe(true);
         act(() => button("$15").click());
         expect(popup).not.toHaveBeenCalled();
@@ -754,7 +765,7 @@ test("Relay funding follows the verified payer, never grants access, and waits f
         expect(checkbox().checked).toBe(false);
         expect(button(pay)).toBeDefined();
         act(() => checkbox().click());
-        expect(button("Pay 2¢ & set $15 limit").disabled).toBe(true);
+        expect(button("Pay & Set Limit").disabled).toBe(true);
         expect(visit.confirm).not.toHaveBeenCalled();
         expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
         expect(visit.fund).not.toHaveBeenCalled();
@@ -766,7 +777,7 @@ test("Relay funding follows the verified payer, never grants access, and waits f
 test("Relay is unavailable for the merchant and does not carry a reviewed route to another account", () => {
     const funding = { ...eligible, funding: true };
     const { render } = checkout(funding);
-    act(() => button("From another chain via Relay").click());
+    act(() => button("Choose funding source").click());
     act(() => button("Solana").click());
     expect(button("Review on Relay ↗").disabled).toBe(false);
     render({ ...funding, owner: "0x" + "41".repeat(20) });
@@ -786,12 +797,12 @@ test("a blocked limit can be edited or turned off without paying", () => {
         allowanceCap: 75000n,
         message: "Check limit",
     });
-    expect(button("Pay 2¢ & set 7.5¢ limit").disabled).toBe(true);
+    expect(button("Pay & Set Limit").disabled).toBe(true);
     selectLimit("0");
     expect(slider().getAttribute("aria-valuetext")).toContain("2 drinks");
     render({ ...eligible, allowanceCheck: "review", allowanceCap: 50000n });
     expect(host.textContent).toContain("Review the full 5¢ limit");
-    expect(button("Pay 2¢ & set 5¢ limit").disabled).toBe(false);
+    expect(button("Pay & Set Limit").disabled).toBe(false);
     act(() => checkbox().click());
     expect(visit.cancelAllowanceCheck).toHaveBeenCalledTimes(2);
     expect(slider().disabled).toBe(true);
@@ -824,7 +835,7 @@ test("a rejected first payment cannot restart the limit check or erase its error
     const { visit, render } = checkout(eligible);
     act(() => checkbox().click());
     render({ ...eligible, allowanceCap: 75000n, allowanceCheck: "standard" });
-    act(() => button("Pay 2¢ & set 7.5¢ limit").click());
+    act(() => button("Pay & Set Limit").click());
     render({
         ...eligible,
         busy: "Confirm payment…",
@@ -842,7 +853,7 @@ test("a rejected first payment cannot restart the limit check or erase its error
     expect(button(pay).disabled).toBe(false);
     act(() => checkbox().click());
     expect(visit.checkAllowance).toHaveBeenCalledTimes(2);
-    expect(button("Pay 2¢ & set 7.5¢ limit").disabled).toBe(true);
+    expect(button("Pay & Set Limit").disabled).toBe(true);
     act(() => window.dispatchEvent(new Event("pagehide")));
     expect(checkbox().checked).toBe(false);
 });
@@ -872,7 +883,7 @@ test("the pay button stays put and inert through approval, verification and succ
     const toggle = checkbox();
     act(() => toggle.click());
     render({ allowanceCheck: "standard", allowanceCap: 75000n });
-    expect(button("Pay 2¢ & set 7.5¢ limit")).toBe(action);
+    expect(button("Pay & Set Limit")).toBe(action);
     act(() => action.click());
     render({ busy: "Confirm in Tempo…" });
     expect(button("Confirm in Tempo…")).toBe(action);
@@ -999,7 +1010,7 @@ test("funding success replaces Deposit with Back to checkout and requires a sepa
     expect(button("Deposit OUSD")).toBeUndefined();
     expect(button("Check balance")).toBe(deposit);
     render({ ...initial, deposit: "received", balance: 300000n });
-    expect(host.textContent).toContain("+0.30 OUSD received");
+    expect(host.textContent).toContain("+$0.30 received");
     expect(button("Back to checkout")).toBe(deposit);
     act(() => deposit.click());
     expect(button(pay)).toBe(deposit);
@@ -1018,10 +1029,13 @@ test("embedded funding shows the on-chain address and does not initiate a Tempo 
         embedded: true,
         funding: true,
     });
-    expect(host.querySelector("details").open).toBe(true);
+    const details = host.querySelector("details");
+    expect(details.open).toBe(false);
+    act(() => details.querySelector("summary").click());
+    expect(details.open).toBe(true);
     expect(host.textContent).toContain(spending);
     expect(button("Deposit OUSD")).toBeUndefined();
-    expect(button("Copy address")).toBeDefined();
+    expect(button("Copy Tempo address")).toBeDefined();
     expect(visit.fund).not.toHaveBeenCalled();
 });
 
@@ -1194,7 +1208,7 @@ test("Manage shows the wallet while connecting and keeps the same screen for a v
     const { render } = checkout({ ...wallet, busy: "Loading wallet…" });
     const balance = host.querySelector("h2");
     expect(balance.textContent).toBe("— OUSD");
-    expect(host.textContent).toContain("Game wallet · Tempo mainnet");
+    expect(host.textContent).toContain("Tempo mainnet");
     expect(host.textContent).toContain("Verifying…");
     expect(host.textContent).not.toMatch(
         /Your wallet|Open wallet|Try again|Cash out|Add funds/
@@ -1259,4 +1273,104 @@ test("the spending wallet remains bound and a personal cash-out destination can 
     expect(button("Unlink personal wallet")).toBeDefined();
     render(view);
     expect(button("Disconnect")).toBeDefined();
+});
+
+test("the profile preview only supplies a display amount before wallet verification", () => {
+    const refresh = jest.fn();
+    const account = jest.spyOn(accountWallet, "useAccountWallet");
+    try {
+        account.mockReturnValue({ mainnet: true, amount: "$4.08" } as any);
+        const initial = { account: "player", embeddedAvailable: true };
+        const { visit, render } = checkout(initial);
+        expect(button("Add funds").textContent).toBe("Tempo$4.08");
+        expect(button("Continue")).toBeDefined();
+        expect(checkbox()).toBeNull();
+        expect(visit.confirm).not.toHaveBeenCalled();
+        account.mockReturnValue({
+            mainnet: true,
+            failed: true,
+            refresh,
+        } as any);
+        render(initial);
+        act(() => button("Retry balance").click());
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(visit.chooseEmbedded).not.toHaveBeenCalled();
+        render(eligible);
+        expect(button("Add funds").textContent).toBe("Tempo$4.92");
+    } finally {
+        account.mockRestore();
+    }
+});
+
+test("connected-wallet review uses the displayed account, amount and destination without starting checkout", async () => {
+    const name = jest
+        .spyOn(fundingWallet, "fundingWalletName")
+        .mockReturnValue("MetaMask");
+    const source = { address: receiving, chainId: 1, name: "MetaMask" };
+    const read = jest
+        .spyOn(fundingWallet, "readFundingWallet")
+        .mockResolvedValue(source);
+    try {
+        const { visit } = checkout({
+            ...eligible,
+            funding: true,
+            walletFunding: true,
+            embeddedFunding: true,
+        });
+        await act(async () => {});
+        expect(read).toHaveBeenCalledWith(false);
+        expect(host.textContent).toContain("Switches to Tempo");
+        expect(
+            host.querySelector(".receive details").hasAttribute("open")
+        ).toBe(false);
+        expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+        act(() => button("$10").click());
+        act(() => button("Review in MetaMask").click());
+        expect(visit.addEmbeddedFunds).toHaveBeenCalledWith({
+            source: receiving,
+            owner: eligible.owner,
+            amount: "10",
+        });
+        expect(visit.confirm).not.toHaveBeenCalled();
+        act(() => button("Choose funding source").click());
+        expect(host.querySelectorAll('[role="menuitemradio"]')).toHaveLength(8);
+        act(() => button("Ethereum").click());
+        expect(button("Review on Relay ↗")).toBeDefined();
+        expect(
+            host.querySelector<HTMLInputElement>('[aria-label="USDC to send"]')
+                .value
+        ).toBe("10");
+        expect(visit.addEmbeddedFunds).toHaveBeenCalledTimes(1);
+    } finally {
+        read.mockRestore();
+        name.mockRestore();
+    }
+});
+
+test("connecting is separate from reviewing a deposit even when focus returns from the extension", async () => {
+    const name = jest
+        .spyOn(fundingWallet, "fundingWalletName")
+        .mockReturnValue("MetaMask");
+    const read = jest
+        .spyOn(fundingWallet, "readFundingWallet")
+        .mockImplementation(async (connect) => {
+            if (!connect) return;
+            window.dispatchEvent(new Event("focus"));
+            return { address: receiving, chainId: 4217, name: "MetaMask" };
+        });
+    try {
+        const { visit } = checkout({
+            ...eligible,
+            funding: true,
+            walletFunding: true,
+        });
+        await act(async () => {});
+        await act(async () => button("Connect MetaMask").click());
+        expect(button("Review in MetaMask").disabled).toBe(false);
+        expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+        expect(visit.confirm).not.toHaveBeenCalled();
+    } finally {
+        read.mockRestore();
+        name.mockRestore();
+    }
 });

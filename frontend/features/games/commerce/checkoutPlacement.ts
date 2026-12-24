@@ -5,7 +5,7 @@ import { inWorld, worldCheckoutFrame, worldHeader } from "./worldCheckoutFrame";
 
 const purchase = '&[data-game-overlay="purchase"]';
 const cap = `${worldHeader} .account-actions::before`;
-const landscapeBird = `body:has(${purchase}[open][data-birdwatch] .bird-limit)`;
+const landscapePanel = `body:has(${purchase}[open][data-birdwatch] .bird-limit, ${purchase}[open][data-bridge])`;
 
 export const checkoutPlacement = css`
     ${worldCheckoutFrame(purchase, `${purchase} > aside`)}
@@ -20,18 +20,28 @@ export const checkoutPlacement = css`
         }
     }
     @media (min-width: 640px) and (max-height: 540px) {
-        ${landscapeBird} {
-            --checkout-width: 624px;
+        ${landscapePanel} {
+            --checkout-width: min(100vw, 624px);
         }
         @media (max-width: 1440px) {
-            ${landscapeBird} ${worldHeader} > .brand {
+            ${landscapePanel} ${worldHeader} > .brand {
                 visibility: hidden;
             }
         }
         @media (max-width: 800px) {
-            ${landscapeBird} [data-experience-chrome] > .experience-place {
+            ${landscapePanel} [data-experience-chrome] > .experience-place {
                 visibility: hidden;
             }
+        }
+    }
+    @media (min-width: 540px) and (max-width: 639px) and (max-height: 540px) {
+        body:has(${purchase}[open][data-bridge]) {
+            --checkout-width: min(100vw, 624px);
+        }
+        body:has(${purchase}[open][data-bridge])
+            [data-experience-chrome]
+            > .experience-place {
+            visibility: hidden;
         }
     }
     @media (prefers-reduced-motion: no-preference) {

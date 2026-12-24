@@ -49,10 +49,7 @@ export function walletView({
         run: () => void,
         disabled = false
     ) => ({ title, sub, body, action: { label, run, disabled }, stage });
-    const network =
-        embedded || (!owner && view.embeddedAvailable)
-            ? "Game wallet · Tempo mainnet"
-            : "Tempo mainnet";
+    const network = "Tempo mainnet";
     const recipient = (to: string) => (
         <div className="destination">
             <p>
@@ -63,7 +60,7 @@ export function walletView({
     );
     if (!owner && view.embeddedAvailable)
         return main(
-            "Game wallet",
+            "Wallet",
             network,
             <div className="group">
                 <div className="line">

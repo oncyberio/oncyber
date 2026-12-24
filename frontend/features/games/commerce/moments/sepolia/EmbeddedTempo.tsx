@@ -23,6 +23,7 @@ import {
     address,
     type Payment,
 } from "../../mainnet/terms";
+import { requestWalletFunding } from "../../mainnet/walletFunding";
 import type { CashoutQuote } from "../../mainnet/cashout";
 import {
     isPrivyFunding,
@@ -483,6 +484,26 @@ export async function connectEmbedded(
                 connected = true;
                 resolve({
                     address: owner,
+                    async fundFromWallet(abort, amount, source) {
+                        live(abort);
+                        if (busy || !navigator.userActivation?.isActive)
+                            throw Error("unavailable");
+                        resetBird();
+                        busy = true;
+                        try {
+                            const submitted = await requestWalletFunding(
+                                owner,
+                                source,
+                                amount,
+                                () => live(abort),
+                                () => recheck(abort)
+                            );
+                            live(abort);
+                            return submitted;
+                        } finally {
+                            busy = false;
+                        }
+                    },
                     async addFunds(abort) {
                         live(abort);
                         if (busy || !navigator.userActivation?.isActive)

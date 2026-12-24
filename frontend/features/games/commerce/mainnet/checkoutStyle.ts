@@ -340,7 +340,7 @@ export const Sheet = styled.dialog`
         min-height: 32px;
         text-align: center;
     }
-    .hero img {
+    .hero > img {
         width: clamp(84px, 15dvh, 136px);
         height: auto;
         margin-bottom: var(--pad);
@@ -413,6 +413,90 @@ export const Sheet = styled.dialog`
     }
     .line svg {
         flex-shrink: 0;
+    }
+    .pay-source {
+        display: flex;
+        align-items: center;
+    }
+    .pay-source .line {
+        min-width: 0;
+    }
+    .group .pay-source > .line {
+        border-radius: var(--oc-radius-control) var(--oc-radius-control) 0 0;
+    }
+    .pay-source .retry-balance {
+        min-width: 44px;
+        height: 44px;
+        justify-content: center;
+    }
+    .pay-source .line .add {
+        font-size: 16px;
+    }
+    &[data-funding] .hero:has(.funding-back) {
+        position: relative;
+        min-height: 44px;
+        align-items: center;
+        padding: 0 44px;
+    }
+    .hero .funding-back {
+        position: absolute;
+        left: 0;
+        top: 0;
+        height: 44px;
+        width: 44px;
+        justify-content: center;
+        border-radius: var(--oc-radius-control);
+        background: var(--oc-surface);
+    }
+    &[data-funding] .hero h2 {
+        font-size: 24px;
+    }
+    &[data-bridge] .content {
+        flex: none;
+        margin-block-start: max(0px, min(11svh, 42svh - 285px));
+    }
+    &[data-bridge] footer {
+        padding-bottom: max(
+            env(safe-area-inset-bottom),
+            clamp(8px, 16svh - 100px, 48px)
+        );
+    }
+    &[data-bridge] .support {
+        min-height: 40px;
+    }
+    @media (min-width: 540px) and (max-height: 540px) {
+        &[data-bridge] .content {
+            max-width: none;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: 20px;
+            margin-block: auto;
+        }
+        &[data-bridge] .content:has(.networks) .hero {
+            grid-column: 1/-1;
+        }
+        &[data-bridge] footer {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: 20px;
+            align-items: center;
+            padding-bottom: max(env(safe-area-inset-bottom), 8px);
+        }
+        &[data-bridge] footer > p {
+            grid-column: 1/-1;
+        }
+        &[data-bridge] footer .support {
+            grid-column: 1;
+            grid-row: 2;
+        }
+        &[data-bridge] footer .actions {
+            grid-column: 2;
+            grid-row: 2;
+        }
+        &[data-bridge] footer .actions button {
+            min-height: 44px;
+        }
+        &[data-bridge] > aside {
+            width: min(624px, 100%);
+        }
     }
     .line .add {
         margin-inline-start: auto;
@@ -728,7 +812,7 @@ export const Sheet = styled.dialog`
     @media (max-width: 350px), (max-height: 560px) {
         --gap: 16px;
         --pad: 12px;
-        .hero img {
+        .hero > img {
             display: none;
         }
         .actions > ${ActionButton} {
@@ -746,9 +830,6 @@ export const Sheet = styled.dialog`
     }
     &[data-bridge] {
         --gap: 16px;
-    }
-    &[data-bridge] header button.link {
-        width: auto;
     }
     @media (max-height: 900px) {
         &[data-drink] {

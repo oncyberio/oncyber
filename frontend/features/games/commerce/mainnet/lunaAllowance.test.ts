@@ -94,12 +94,19 @@ function open(address = owner, birdwatch = true) {
         address,
         transaction: "0x" + "ab".repeat(32),
     }));
+    const fundFromWallet = jest.fn(async () => "0x" + "bb".repeat(32));
     const connect = jest.fn(
         async (
             _signal: AbortSignal,
             _lost: () => void,
             _expected?: string
-        ) => ({ address, once, sendCashout: jest.fn(), dispose: jest.fn() })
+        ) => ({
+            address,
+            fundFromWallet,
+            once,
+            sendCashout: jest.fn(),
+            dispose: jest.fn(),
+        })
     );
     const api = {
         once: jest.fn(),
@@ -136,7 +143,15 @@ function open(address = owner, birdwatch = true) {
         });
         return finish;
     };
-    return { visit, connect, once, order, view: () => state };
+    return {
+        visit,
+        connect,
+        fundFromWallet,
+        once,
+        order,
+        view: () => state,
+        balance: api.balance,
+    };
 }
 
 test("a verified purchase saves only the remainder and refresh restores it even months later", async () => {
@@ -256,6 +271,36 @@ test("pausing survives refresh and removal is immediate", async () => {
     expect(view().grant).toBeUndefined();
 });
 
+test("the first checkout reads the owner restored while it was opening", async () => {
+    const store = await seed();
+    const grant = await store.restore();
+    await grant.checkpoint.replace({ ...saved, paused: true });
+    const { order, view, once, balance } = open();
+    const read = new Promise<void>((resolve) =>
+        balance.mockImplementationOnce(async () => {
+            resolve();
+            return cap;
+        })
+    );
+    activation.isActive = false;
+    try {
+        order();
+        await read;
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(balance).toHaveBeenCalledWith(owner);
+        expect(view()).toMatchObject({
+            owner,
+            open: true,
+            balance: cap,
+            paused: true,
+        });
+        expect(view().balanceStatus).toBeUndefined();
+        expect(once).not.toHaveBeenCalled();
+    } finally {
+        activation.isActive = true;
+    }
+});
+
 test("a failed pause cannot resume the old enabled state", async () => {
     const store = await seed();
     const grant = await store.restore();
@@ -367,4 +412,54 @@ test("a changed wallet can discard the old limit without inheriting or spending 
     expect(view().restoreProblem).toBe(false);
     expect(await store.restore()).toBeUndefined();
     expect(once).not.toHaveBeenCalled();
+});
+
+test("a direct deposit needs a reviewed source and does not spend or refill an existing limit", async () => {
+    const store = await seed();
+    const { visit, view, fundFromWallet, once } = open();
+    const source = "0x" + "ab".repeat(20);
+    const deposit = { amount: "5.13", source, owner };
+    await visit.resume();
+    await visit.manage();
+    await visit.addEmbeddedFunds(deposit);
+    expect(fundFromWallet).not.toHaveBeenCalled();
+    await visit.connect();
+    expect(view().walletFunding).toBe(true);
+    for (const change of [
+        { amount: "0" },
+        { amount: "15.01" },
+        { amount: "5.555" },
+        { source: owner },
+        { owner: source },
+    ]) {
+        await visit.addEmbeddedFunds({ ...deposit, ...change });
+    }
+    expect(fundFromWallet).not.toHaveBeenCalled();
+    await visit.addEmbeddedFunds(deposit);
+    await visit.addEmbeddedFunds(deposit);
+    expect(fundFromWallet).toHaveBeenCalledTimes(1);
+    expect(fundFromWallet).toHaveBeenCalledWith(
+        expect.any(AbortSignal),
+        "5.13",
+        source
+    );
+    expect(view().fundingHash).toBe("0x" + "bb".repeat(32));
+    expect(view().grant.remaining).toBe(saved.remaining);
+    expect((await store.restore()).remaining).toBe(saved.remaining);
+    expect(once).not.toHaveBeenCalled();
+    visit.back();
+    expect(view().fundingHash).toBeUndefined();
+});
+
+test("an unrelated game does not enable direct wallet transfers", async () => {
+    const { visit, view, fundFromWallet } = open(owner, false);
+    await visit.manage();
+    await visit.connect();
+    expect(view().walletFunding).toBeFalsy();
+    await visit.addEmbeddedFunds({
+        owner,
+        source: "0x" + "ab".repeat(20),
+        amount: "1",
+    });
+    expect(fundFromWallet).not.toHaveBeenCalled();
 });

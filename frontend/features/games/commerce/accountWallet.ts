@@ -85,9 +85,72 @@ async function mainnetBalance(account: string, signal: AbortSignal) {
     return { key: account, amount: "$" + balanceText(units) };
 }
 
+// The header and a checkout without a signer can share one display-only
+// read. No signing address, raw units or permission crosses this boundary.
+// The last subscriber to leave also forgets the value and cancels the read.
+type Listener = (value: Preview | undefined, checking: boolean) => void;
+const previews = new Map<string, ReturnType<typeof mainnetPreview>>();
+const staleAfter = 30_000;
+function mainnetPreview(key: string) {
+    const listeners = new Set<Listener>();
+    let value: Preview | undefined;
+    let reading: AbortController | undefined;
+    const notify = () => listeners.forEach((send) => send(value, !!reading));
+    function refresh() {
+        reading?.abort();
+        const task = (reading = new AbortController());
+        if (value?.failed) value = undefined;
+        notify();
+        const finish = (next: Preview) => {
+            if (reading !== task) return;
+            reading = undefined;
+            value = next;
+            notify();
+        };
+        const failed = () => finish({ key, failed: true });
+        const timeout = setTimeout(() => {
+            task.abort();
+            failed();
+        }, 12_000);
+        task.signal.addEventListener("abort", () => clearTimeout(timeout), {
+            once: true,
+        });
+        void mainnetBalance(key, task.signal)
+            .then((next) => finish({ ...next, checkedAt: Date.now() }))
+            .catch(failed)
+            .finally(() => clearTimeout(timeout));
+    }
+    const storage = (e: StorageEvent) => {
+        if (!e.key || e.key === signal) refresh();
+    };
+    window.addEventListener(signal, refresh);
+    window.addEventListener("storage", storage);
+    return {
+        refresh,
+        subscribe(send: Listener) {
+            listeners.add(send);
+            if (
+                !reading &&
+                (!value?.checkedAt || Date.now() - value.checkedAt > staleAfter)
+            )
+                refresh();
+            else send(value, !!reading);
+            return () => {
+                listeners.delete(send);
+                if (listeners.size) return;
+                reading?.abort();
+                reading = undefined;
+                window.removeEventListener(signal, refresh);
+                window.removeEventListener("storage", storage);
+                previews.delete(key);
+            };
+        },
+    };
+}
+
 export function useAccountWallet(account: string | undefined, open: boolean) {
     const [state, setState] = useState<Preview>();
-    const [revision, refresh] = useState(0);
+    const [revision, bump] = useState(0);
     const [checking, setChecking] = useState(false);
     const mainnet = !!nodeEnv.TEMPO_MAINNET;
     const enabled =
@@ -97,9 +160,13 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
         (!mainnet ||
             (typeof location !== "undefined" && location.origin === ORIGIN));
     const key = account;
+    const refresh = () => {
+        if (mainnet) previews.get(key)?.refresh();
+        else bump((n) => n + 1);
+    };
     useEffect(() => {
-        if (!enabled) return;
-        const invalidate = () => refresh((n) => n + 1);
+        if (!enabled || mainnet) return;
+        const invalidate = () => bump((n) => n + 1);
         const storage = (e: StorageEvent) => {
             if (e.key === signal || !e.key) invalidate();
         };
@@ -109,39 +176,36 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
             window.removeEventListener(signal, invalidate);
             window.removeEventListener("storage", storage);
         };
-    }, [enabled]);
+    }, [enabled, mainnet]);
     useEffect(() => {
         if (!enabled) {
             setState(undefined);
             setChecking(false);
             return;
         }
+        if (mainnet) {
+            const shared = previews.get(key) ?? mainnetPreview(key);
+            previews.set(key, shared);
+            return shared.subscribe((value, pending) => {
+                setState(value);
+                setChecking(pending);
+            });
+        }
         let live = true;
-        const controller = new AbortController();
-        const timeout = mainnet
-            ? setTimeout(() => controller.abort(), 12_000)
-            : undefined;
         setChecking(true);
-        const read: Promise<Preview> = mainnet
-            ? mainnetBalance(key, controller.signal)
-            : import("./tempo")
-                  .then((api) => api.readWalletPreview(key, stand.commerce))
-                  .then((payer) => ({ key, payer }));
-        void read
-            .then((value) => {
-                if (live) setState({ ...value, checkedAt: Date.now() });
+        void import("./tempo")
+            .then((api) => api.readWalletPreview(key, stand.commerce))
+            .then((payer) => {
+                if (live) setState({ key, payer });
             })
             .catch(() => {
                 if (live) setState({ key, failed: true });
             })
             .finally(() => {
-                clearTimeout(timeout);
                 if (live) setChecking(false);
             });
         return () => {
             live = false;
-            clearTimeout(timeout);
-            controller.abort();
         };
     }, [enabled, key, mainnet, revision]);
     // A returning visitor may have received more funds outside Oncyber.
@@ -153,9 +217,9 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
             (!mainnet ||
                 (state?.key === key &&
                     (!state.checkedAt ||
-                        Date.now() - state.checkedAt > 30_000)))
+                        Date.now() - state.checkedAt > staleAfter)))
         )
-            refresh((n) => n + 1);
+            refresh();
     }, [open]);
     if (!enabled) return null;
     const current = state?.key === key ? state : undefined;
@@ -179,7 +243,7 @@ export function useAccountWallet(account: string | undefined, open: boolean) {
         loading: !current,
         spendable: current?.spendable,
         failed: !!current?.failed || payer?.cents === null,
-        refresh: () => refresh((n) => n + 1),
+        refresh,
     };
 }
 export type AccountWallet = NonNullable<ReturnType<typeof useAccountWallet>>;

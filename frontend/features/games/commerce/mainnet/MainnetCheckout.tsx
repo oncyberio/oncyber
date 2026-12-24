@@ -10,7 +10,11 @@ import { createPortal } from "react-dom";
 import { baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
-import { balanceChanged, registerCounter } from "../accountWallet";
+import {
+    balanceChanged,
+    registerCounter,
+    useAccountWallet,
+} from "../accountWallet";
 import { connectFrame, foreground, type Offer } from "../social/bridge";
 import {
     balanceText,
@@ -23,8 +27,9 @@ import { walletView } from "./WalletView";
 import { useFundingBalance } from "./useFundingBalance";
 import { screeningEnabled } from "./screen";
 import { AutoPay, AutoPaySwitch } from "./AutoPay";
-import { RelayPanel, type FundingRoute } from "./RelayPanel";
-import { relayRecipient, relayUrl } from "./relayFunding";
+import { useFundingPanel, type FundingRoute } from "./RelayPanel";
+import { ChainMark } from "./ChainMark";
+import { relayRecipient } from "./relayFunding";
 import {
     FundingChoices,
     fundingAmount,
@@ -40,7 +45,6 @@ import { Sheet, paidHold } from "./checkoutStyle";
 import { walletActivity, type WalletActivity } from "./WalletActivity";
 import {
     address,
-    amount,
     CAP,
     MAX_DRINK_FEE,
     MIN_CAP,
@@ -77,11 +81,9 @@ function useDeadline(time?: number) {
 function Address({
     address,
     deposit = false,
-    expanded = false,
 }: {
     address: string;
     deposit?: boolean;
-    expanded?: boolean;
 }) {
     const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
     useEffect(() => {
@@ -89,19 +91,22 @@ function Address({
         const timer = setTimeout(() => setCopy("ready"), 2400);
         return () => clearTimeout(timer);
     }, [copy]);
-    const label = deposit ? "Your Tempo address" : "Pay to";
+    const label = deposit ? "Your Tempo address" : "Price";
     return (
-        <details open={expanded || undefined}>
+        <details>
             <summary className="line">
                 <span>{label}</span>
                 <span className="suffix">
-                    <bdi>
-                        {address.slice(0, 6)}…{address.slice(-4)}
+                    <bdi id={deposit ? undefined : "drink-price"}>
+                        {deposit
+                            ? address.slice(0, 6) + "…" + address.slice(-4)
+                            : cents(PRICE)}
                     </bdi>
                     <Icon name="chevron" size={16} />
                 </span>
             </summary>
             <div className="expanded">
+                {!deposit && <p>Pay to</p>}
                 <code dir="ltr">{address}</code>
                 {deposit && (
                     <>
@@ -273,18 +278,24 @@ export function CheckoutSheet({
     const increase = useFundingBalance(funding && !closing, view, visit);
     const canBridge =
         funding && !increase && !view.deposit && relayRecipient(owner);
-    const bridge = canBridge && route?.owner === owner ? route : undefined;
-    const link =
-        bridge &&
-        !bridge.opened &&
-        relayUrl(owner, bridge.sourceId, bridge.amount);
-    const openRelay = () => {
-        if (!link || locked) return;
-        // Only this explicit click shares the destination with Relay. The
-        // bridge never has an opener or a channel for reporting success.
-        window.open(link, "_blank", "noopener,noreferrer");
-        setRoute({ ...bridge, opened: true });
-    };
+    const bridge =
+        canBridge &&
+        (route?.owner === owner
+            ? route
+            : view.embedded
+            ? { owner, amount: "5" }
+            : undefined);
+    const panel = useFundingPanel(
+        bridge || undefined,
+        (next) => {
+            if (view.message && next.sourceId !== bridge?.sourceId)
+                visit.clearFundingMessage();
+            setRoute(next);
+        },
+        view,
+        visit,
+        locked
+    );
     const canDeposit =
         funding &&
         !increase &&
@@ -306,9 +317,31 @@ export function CheckoutSheet({
     const walletIssue = openGameWallet && !checking && view.walletIssue;
     const gameWallet = openGameWallet || view.embedded;
     const visitLimit = view.embedded && view.visitAllowanceAvailable;
-    const privyFunding = view.embedded && view.embeddedFunding;
+    // The navbar can read the verified profile before a user chooses to
+    // open a signer. That estimate never sets payment eligibility or a cap.
+    const preview = useAccountWallet(
+        openGameWallet && view.open ? view.account : undefined,
+        false
+    );
+    const accountPreview = preview?.mainnet ? preview : undefined;
     const walletBalance =
-        owner && balance != null ? "$" + balanceText(balance) : undefined;
+        owner && balance != null
+            ? "$" + balanceText(balance)
+            : openGameWallet
+            ? accountPreview?.amount
+            : undefined;
+    const failedBalance =
+        !walletBalance &&
+        (owner ? view.balanceStatus === "failed" : accountPreview?.failed);
+    const displayBalance =
+        walletBalance ||
+        (failedBalance
+            ? "Unavailable"
+            : openGameWallet && accountPreview?.spendable
+            ? "Setup needed"
+            : !gameWallet && !owner
+            ? "Connect"
+            : "Checking…");
     const lowBalance =
         view.embedded && balance !== undefined && balance <= PRICE;
     const [value, change] = useState("");
@@ -364,7 +397,11 @@ export function CheckoutSheet({
         approve(undefined);
     }, [review]);
     const back = () => {
-        if (bridge) {
+        if (bridge?.picking) {
+            setRoute({ ...bridge, picking: false });
+            return;
+        }
+        if (bridge && !view.embedded) {
             setRoute(undefined);
             return;
         }
@@ -376,8 +413,8 @@ export function CheckoutSheet({
     const title = funding
         ? increase
             ? "Balance updated"
-            : bridge
-            ? "Fund with Relay"
+            : panel?.menu
+            ? "Fund from"
             : "Add funds"
         : buyer
         ? catalog.lemonade.name
@@ -386,13 +423,9 @@ export function CheckoutSheet({
         ? "Luna Luna 1987"
         : funding
         ? increase
-            ? "+" + amount(increase) + " received"
-            : bridge
-            ? "USDC to your Tempo wallet"
-            : privyFunding
-            ? "Use Privy, Relay or your Tempo address."
-            : view.embedded
-            ? "Receive OUSD on Tempo mainnet."
+            ? "+$" + balanceText(increase) + " received"
+            : bridge || view.embedded
+            ? undefined
             : buying && canDeposit && fundingValue === "0.10"
             ? "10¢ covers " + drinks(CAP) + " with auto-pay fees."
             : "Choose a network and token in Tempo."
@@ -471,12 +504,8 @@ export function CheckoutSheet({
                   label: buying ? "Back to checkout" : "Back to wallet",
                   run: back,
               }
-            : bridge
-            ? bridge.opened
-                ? { label: "Check balance", run: visit.refresh }
-                : { label: "Review on Relay ↗", run: openRelay }
-            : privyFunding && view.deposit !== "received"
-            ? { label: "Add funds with Privy", run: visit.addEmbeddedFunds }
+            : panel
+            ? panel.action
             : view.embedded || view.deposit === "received"
             ? { label: "Check balance", run: visit.refresh }
             : {
@@ -496,11 +525,7 @@ export function CheckoutSheet({
               label: autoPay
                   ? editing
                       ? "Finish editing your limit"
-                      : "Pay " +
-                        cents(PRICE) +
-                        " & set " +
-                        budgetText(cap) +
-                        " limit"
+                      : "Pay & Set Limit"
                   : view.parkBudget &&
                     grant &&
                     grant.remaining < PRICE + MAX_DRINK_FEE
@@ -527,6 +552,7 @@ export function CheckoutSheet({
             data-game-overlay="purchase"
             data-drink={buyer || undefined}
             data-bridge={!!bridge || undefined}
+            data-funding={funding || undefined}
             data-closing={closing || undefined}
             data-paid={paid || undefined}
             aria-label={
@@ -535,7 +561,7 @@ export function CheckoutSheet({
                     : buying
                     ? "Luna Luna checkout"
                     : gameWallet
-                    ? "Game wallet"
+                    ? "Wallet"
                     : "Tempo wallet"
             }
             onCancel={(event) => {
@@ -549,19 +575,7 @@ export function CheckoutSheet({
         >
             <aside>
                 <header>
-                    {bridge ? (
-                        <button
-                            type="button"
-                            className="link"
-                            disabled={locked}
-                            onClick={back}
-                        >
-                            <Icon name="back" size={18} />
-                            Back
-                        </button>
-                    ) : (
-                        <CheckoutBrand busy={pending} />
-                    )}
+                    <CheckoutBrand busy={pending} />
                     {!providerOpen && !closing && !paid && (
                         <CheckoutProfile
                             account={view.account}
@@ -587,7 +601,7 @@ export function CheckoutSheet({
                     </button>
                 </header>
                 <div className="scroll">
-                    {((funding && !bridge) || wallet?.stage) && (
+                    {wallet?.stage && (
                         <button
                             className="back link"
                             type="button"
@@ -600,6 +614,17 @@ export function CheckoutSheet({
                     )}
                     <div className="content" key={screen}>
                         <div className="hero">
+                            {funding && !increase && (
+                                <button
+                                    type="button"
+                                    className="link funding-back"
+                                    aria-label="Back"
+                                    disabled={locked}
+                                    onClick={back}
+                                >
+                                    <Icon name="back" size={20} />
+                                </button>
+                            )}
                             {buyer && (
                                 <img
                                     src={"/" + items.products.lemonade.image}
@@ -655,16 +680,21 @@ export function CheckoutSheet({
                                     aria-label="Refresh balance"
                                     disabled={locked}
                                 >
+                                    <ChainMark name="tempo" size={20} />
                                     {sub} <Icon name="refresh" size={15} />
                                 </button>
                             ) : (
-                                <p
-                                    className={
-                                        walletHome ? "link network" : undefined
-                                    }
-                                >
-                                    {sub}
-                                </p>
+                                sub && (
+                                    <p
+                                        className={
+                                            walletHome
+                                                ? "link network"
+                                                : undefined
+                                        }
+                                    >
+                                        {sub}
+                                    </p>
+                                )
                             )}
                             {buyer && payer && (
                                 <small>
@@ -674,36 +704,50 @@ export function CheckoutSheet({
                         </div>
                         {buyer && !walletIssue && (
                             <div className="group">
-                                <button
-                                    type="button"
-                                    className="line"
-                                    aria-label="Add funds"
-                                    aria-describedby={
-                                        walletBalance && "checkout-balance"
-                                    }
-                                    title="Add funds"
-                                    disabled={locked || checking}
-                                    onClick={addFunds}
-                                >
-                                    <span>
-                                        <Icon name="wallet" size={20} />
-                                        {gameWallet
-                                            ? "Game wallet"
-                                            : "Tempo Wallet"}
-                                    </span>
-                                    <span className="add">
-                                        {walletBalance && (
-                                            <span id="checkout-balance">
-                                                {walletBalance}
+                                <div className="pay-source">
+                                    <button
+                                        type="button"
+                                        className="line"
+                                        aria-label="Add funds"
+                                        aria-describedby="checkout-balance"
+                                        title="Add funds"
+                                        disabled={locked || checking}
+                                        onClick={addFunds}
+                                    >
+                                        <span>
+                                            <ChainMark name="tempo" size={24} />
+                                            Tempo
+                                        </span>
+                                        <span className="add">
+                                            <span
+                                                id="checkout-balance"
+                                                aria-live="polite"
+                                            >
+                                                {displayBalance}
                                             </span>
-                                        )}
-                                        <Icon
-                                            name="plus"
-                                            size={28}
-                                            strokeWidth={2}
-                                        />
-                                    </span>
-                                </button>
+                                            <Icon
+                                                name="plus"
+                                                size={28}
+                                                strokeWidth={2}
+                                            />
+                                        </span>
+                                    </button>
+                                    {failedBalance && (
+                                        <button
+                                            type="button"
+                                            className="link retry-balance"
+                                            aria-label="Retry balance"
+                                            disabled={locked || checking}
+                                            onClick={() =>
+                                                owner
+                                                    ? visit.refresh()
+                                                    : accountPreview?.refresh()
+                                            }
+                                        >
+                                            <Icon name="refresh" size={16} />
+                                        </button>
+                                    )}
+                                </div>
                                 <Address address={RECIPIENT} />
                             </div>
                         )}
@@ -735,69 +779,55 @@ export function CheckoutSheet({
                                 disabled={locked}
                             />
                         )}
-                        {bridge ? (
-                            <RelayPanel
-                                route={bridge}
-                                change={setRoute}
-                                disabled={locked}
-                            />
-                        ) : (
-                            canBridge && (
-                                <div className="group">
-                                    <button
-                                        type="button"
-                                        className="line"
-                                        aria-label="From another chain via Relay"
-                                        disabled={locked}
-                                        onClick={() =>
-                                            setRoute({ owner, amount: "1" })
-                                        }
-                                    >
-                                        <span>
-                                            <Icon name="shuffle" size={19} />
-                                            From another chain
-                                        </span>
-                                        <span className="suffix">
-                                            Relay{" "}
-                                            <Icon name="forward" size={16} />
-                                        </span>
-                                    </button>
-                                </div>
-                            )
-                        )}
-                        {funding && owner && !bridge && (
+                        {panel?.body}
+                        {!panel && canBridge && (
                             <div className="group">
-                                <div className="line">
+                                <button
+                                    type="button"
+                                    className="line"
+                                    aria-label="From another chain via Relay"
+                                    disabled={locked}
+                                    onClick={() =>
+                                        setRoute({ owner, amount: "5" })
+                                    }
+                                >
                                     <span>
-                                        {balance === undefined
-                                            ? "OUSD balance"
-                                            : balanceText(balance) + " OUSD"}
+                                        <ChainMark name="relay" />
+                                        From another chain
                                     </span>
-                                    <button
-                                        type="button"
-                                        aria-label="Refresh balance"
-                                        className="link refresh"
-                                        disabled={locked}
-                                        onClick={visit.refresh}
-                                    >
-                                        <Icon name="refresh" size={18} />
-                                    </button>
-                                </div>
-                                <Address
-                                    key={owner}
-                                    address={owner}
-                                    deposit
-                                    expanded={view.embedded}
-                                />
+                                    <Icon name="forward" size={16} />
+                                </button>
+                            </div>
+                        )}
+                        {funding && owner && !bridge && !increase && (
+                            <div className="group">
+                                <Address key={owner} address={owner} deposit />
                             </div>
                         )}
                         {funding && !increase && view.deposit && (
                             <p className="deposit-status" role="status">
-                                {view.deposit === "received"
-                                    ? view.embedded
-                                        ? "Funding submitted. Your balance will update when it arrives."
-                                        : "Tempo reported a deposit. Check your balance before adding more."
-                                    : "Deposits can take a few minutes. Check your balance before adding more."}
+                                {view.deposit === "received" ? (
+                                    view.embedded ? (
+                                        view.fundingHash ? (
+                                            <a
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                href={
+                                                    "https://explore.tempo.xyz/tx/" +
+                                                    view.fundingHash
+                                                }
+                                            >
+                                                Transfer pending ↗
+                                            </a>
+                                        ) : (
+                                            "Waiting for your deposit…"
+                                        )
+                                    ) : (
+                                        "Tempo reported a deposit. Check your balance before adding more."
+                                    )
+                                ) : (
+                                    "Deposits can take a few minutes. Check your balance before adding more."
+                                )}
                             </p>
                         )}
                         {!checking &&
@@ -925,166 +955,164 @@ export function CheckoutSheet({
                             !gameWallet && <WalletLinks receipt={receipt} />}
                     </div>
                 </div>
-                <footer>
-                    {walletIssue ? (
-                        <p role="alert">
-                            {walletIssue === "wallet-link"
-                                ? "We couldn’t verify this game wallet for your Oncyber account. No funds moved."
-                                : "Oncyber hasn’t finished setting up game wallets for this preview."}
-                        </p>
-                    ) : (
-                        view.message && <p role="alert">{view.message}</p>
-                    )}
-                    <div className="actions">
-                        <ActionButton
-                            data-main-action
-                            aria-describedby={
-                                ready && buyer && !pending && !walletIssue
-                                    ? checking
-                                        ? "payment-status"
-                                        : autoPay
-                                        ? "lemonade-cap drink-terms"
-                                        : grant
-                                        ? "budget-left drink-terms"
-                                        : "drink-terms"
-                                    : undefined
-                            }
-                            data-pending={!!busy || paid || undefined}
-                            aria-live="polite"
-                            aria-atomic="true"
-                            $variant="white"
-                            disabled={
-                                !!busy ||
-                                closing ||
-                                paid ||
-                                (ready && buyer && checking) ||
-                                limitBlocked ||
-                                (!!bridge && !bridge.opened && !link) ||
-                                (canDeposit && !fundingAmount(fundingValue)) ||
-                                (!!review && approved !== review) ||
-                                (ready && wallet?.action.disabled)
-                            }
-                            onClick={(event) => {
-                                // The primary action stays anchored between steps.
-                                // A double click on Back or Review is only one action.
-                                if (event.detail < 2) void action.run();
-                            }}
-                        >
-                            <span
-                                className="action-label"
-                                key={
-                                    pending
-                                        ? "pending"
-                                        : autoPay
-                                        ? "limit"
-                                        : label
-                                }
-                            >
-                                {paid ? (
-                                    <Icon
-                                        className="tick"
-                                        name="check"
-                                        size={21}
-                                        strokeWidth={2.4}
-                                    />
-                                ) : busy ? (
-                                    <span
-                                        className="spinner"
-                                        aria-hidden="true"
-                                    />
-                                ) : ready &&
-                                  buyer &&
-                                  !checking &&
-                                  !walletIssue ? (
-                                    <img
-                                        src="/icons/lock.svg"
-                                        alt=""
-                                        width="17"
-                                        height="17"
-                                    />
-                                ) : null}
-                                {pending ? (
-                                    <span key={label}>{label}</span>
-                                ) : (
-                                    label
-                                )}
-                                {!busy && !paid && canDeposit && (
-                                    <Icon name="arrow" size={17} />
-                                )}
-                            </span>
-                        </ActionButton>
-                        {walletHome && owner && (
+                {!panel?.menu && (
+                    <footer>
+                        {walletIssue ? (
+                            <p role="alert">
+                                {walletIssue === "wallet-link"
+                                    ? "We couldn’t verify this game wallet for your Oncyber account. No funds moved."
+                                    : "Oncyber hasn’t finished setting up game wallets for this preview."}
+                            </p>
+                        ) : (
+                            view.message && <p role="alert">{view.message}</p>
+                        )}
+                        <div className="actions">
                             <ActionButton
-                                disabled={locked}
-                                onClick={() => {
-                                    change("");
-                                    visit.personal.start();
+                                data-main-action
+                                aria-describedby={
+                                    ready && buyer && !pending && !walletIssue
+                                        ? checking
+                                            ? "payment-status"
+                                            : autoPay
+                                            ? "drink-price lemonade-cap drink-terms"
+                                            : grant
+                                            ? "budget-left drink-terms"
+                                            : "drink-terms"
+                                        : undefined
+                                }
+                                data-pending={!!busy || paid || undefined}
+                                aria-live="polite"
+                                aria-atomic="true"
+                                $variant="white"
+                                disabled={
+                                    !!busy ||
+                                    closing ||
+                                    paid ||
+                                    (ready && buyer && checking) ||
+                                    limitBlocked ||
+                                    panel?.disabled ||
+                                    (canDeposit &&
+                                        !fundingAmount(fundingValue)) ||
+                                    (!!review && approved !== review) ||
+                                    (ready && wallet?.action.disabled)
+                                }
+                                onClick={(event) => {
+                                    // The primary action stays anchored between steps.
+                                    // A double click on Back or Review is only one action.
+                                    if (event.detail < 2) void action.run();
                                 }}
                             >
-                                Cash out
+                                <span
+                                    className="action-label"
+                                    key={
+                                        pending
+                                            ? "pending"
+                                            : autoPay
+                                            ? "limit"
+                                            : label
+                                    }
+                                >
+                                    {paid ? (
+                                        <Icon
+                                            className="tick"
+                                            name="check"
+                                            size={21}
+                                            strokeWidth={2.4}
+                                        />
+                                    ) : busy ? (
+                                        <span
+                                            className="spinner"
+                                            aria-hidden="true"
+                                        />
+                                    ) : ready &&
+                                      buyer &&
+                                      !checking &&
+                                      !walletIssue ? (
+                                        <img
+                                            src="/icons/lock.svg"
+                                            alt=""
+                                            width="17"
+                                            height="17"
+                                        />
+                                    ) : null}
+                                    {pending ? (
+                                        <span key={label}>{label}</span>
+                                    ) : (
+                                        label
+                                    )}
+                                    {!busy && !paid && canDeposit && (
+                                        <Icon name="arrow" size={17} />
+                                    )}
+                                </span>
                             </ActionButton>
-                        )}
-                    </div>
-                    <div className="support">
-                        {pending ? (
-                            <button
-                                className="link"
-                                type="button"
-                                disabled={closing}
-                                onClick={visit.stop}
-                            >
-                                Stop waiting
-                            </button>
-                        ) : walletIssue ? null : buyer ? (
-                            <small id="drink-terms">
-                                {amount(PRICE)}
-                                {autoPay ||
-                                visitLimit ||
-                                (grant && !view.paused)
-                                    ? " + " + cents(MAX_DRINK_FEE) + " max fee"
-                                    : view.embedded
-                                    ? " + fee"
-                                    : ""}{" "}
-                                · Tempo mainnet
-                            </small>
-                        ) : funding ? (
-                            bridge ? (
-                                <small>
-                                    {bridge.opened
-                                        ? "Only your OUSD balance confirms receipt"
-                                        : "Opens relay.link with your Tempo address"}
+                            {walletHome && owner && (
+                                <ActionButton
+                                    disabled={locked}
+                                    onClick={() => {
+                                        change("");
+                                        visit.personal.start();
+                                    }}
+                                >
+                                    Cash out
+                                </ActionButton>
+                            )}
+                        </div>
+                        <div className="support">
+                            {pending ? (
+                                <button
+                                    className="link"
+                                    type="button"
+                                    disabled={closing}
+                                    onClick={visit.stop}
+                                >
+                                    Stop waiting
+                                </button>
+                            ) : walletIssue ? null : buyer ? (
+                                <small id="drink-terms">
+                                    {autoPay ||
+                                    visitLimit ||
+                                    (grant && !view.paused)
+                                        ? "Fee up to " +
+                                          cents(MAX_DRINK_FEE) +
+                                          " · "
+                                        : view.embedded
+                                        ? "Network fees apply · "
+                                        : ""}
+                                    Tempo mainnet
                                 </small>
-                            ) : view.embedded ? (
-                                <small>OUSD on Tempo only</small>
-                            ) : (
-                                <WalletLinks />
-                            )
-                        ) : wallet?.stage === "review" ||
-                          wallet?.stage === "consent" ? (
-                            <small>
-                                {deadlinePassed ? (
-                                    "No funds sent"
-                                ) : (
-                                    <>
-                                        {view.personal.screened
-                                            ? "AI review · "
-                                            : ""}
-                                        Verified destination · Tempo
-                                    </>
-                                )}
-                            </small>
-                        ) : manage && !wallet?.stage ? (
-                            <button
-                                className="link"
-                                type="button"
-                                disabled={closing}
-                                onClick={dismiss}
-                            >
-                                Done
-                            </button>
-                        ) : null}
-                    </div>
-                </footer>
+                            ) : funding ? (
+                                panel ? (
+                                    <small>{panel.helper}</small>
+                                ) : !view.embedded && !increase ? (
+                                    <WalletLinks />
+                                ) : null
+                            ) : wallet?.stage === "review" ||
+                              wallet?.stage === "consent" ? (
+                                <small>
+                                    {deadlinePassed ? (
+                                        "No funds sent"
+                                    ) : (
+                                        <>
+                                            {view.personal.screened
+                                                ? "AI review · "
+                                                : ""}
+                                            Verified destination · Tempo
+                                        </>
+                                    )}
+                                </small>
+                            ) : manage && !wallet?.stage ? (
+                                <button
+                                    className="link"
+                                    type="button"
+                                    disabled={closing}
+                                    onClick={dismiss}
+                                >
+                                    Done
+                                </button>
+                            ) : null}
+                        </div>
+                    </footer>
+                )}
             </aside>
         </Sheet>,
         document.body

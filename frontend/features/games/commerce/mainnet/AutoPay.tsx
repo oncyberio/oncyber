@@ -327,8 +327,8 @@ export function AutoPay({
                             disabled={disabled || !enabled}
                             onClick={topUp}
                         >
-                            <Icon name="shuffle" size={15} />
-                            Add funds from another chain
+                            <Icon name="plus" size={15} />
+                            Top up balance
                         </button>
                     )}
                 </div>
