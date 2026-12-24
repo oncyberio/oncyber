@@ -96,6 +96,7 @@ function panel(signedIn = true) {
         clear: jest.fn(),
         unresolved: jest.fn(),
         review: jest.fn(),
+        finishPurchase: jest.fn(),
         sign: jest.fn(),
         check: jest.fn(),
     } satisfies BirdSession;
@@ -124,6 +125,10 @@ const click = async (el: HTMLElement) =>
     act(async () => {
         el.click();
     });
+const price = () =>
+    act(async () => {
+        jest.advanceTimersByTime(450);
+    });
 const advance = (ms: number) =>
     act(() => {
         jest.advanceTimersByTime(ms);
@@ -138,6 +143,7 @@ test("the park borrows the existing wallet only on review and releases the visit
         clear: jest.fn(),
         unresolved: jest.fn(),
         review: jest.fn(async () => quote(false)),
+        finishPurchase: jest.fn(),
         sign: jest.fn(),
         check: jest.fn(),
     };
@@ -184,7 +190,7 @@ test("the park borrows the existing wallet only on review and releases the visit
         expect(review.connect).not.toHaveBeenCalled();
         const panel = document.querySelector("[data-birdwatch]");
         await click(panel.querySelector("input[role=switch]"));
-        await click(panel.querySelector("footer button"));
+        await price();
         expect(review.connect).toHaveBeenCalledTimes(1);
         expect(factory).toHaveBeenCalledWith(
             wallet,
@@ -211,7 +217,8 @@ test("the park borrows the existing wallet only on review and releases the visit
 test("signed-out visitors see Oncyber sign-in without a wallet connection, limit or payment action", async () => {
     const { access, session, finish } = panel(false);
     expect(host.textContent).toContain("Sign in to Oncyber");
-    expect(host.textContent).toContain("Robin · Park");
+    expect(host.querySelector(".hero h2").textContent).toBe("Robin");
+    expect(host.querySelector(".hero p").textContent).toBe("Park");
     expect(dialog.show).toHaveBeenCalled();
     expect(toggle()).toBeNull();
     expect(button()).toBeNull();
@@ -282,53 +289,47 @@ test("the limit opens without extra copy and keeps guidance for custom amounts",
     );
 });
 
-test("the shared limit starts off and an explicit selection only requests a review", async () => {
+test("the slider opts into a visit limit and gets an all-in quote without signing", async () => {
     const { session, access } = panel();
     session.review.mockResolvedValue(quote(true, 5_000_000n));
-    expect(toggle().getAttribute("aria-label")).toBe("Spending limit");
     expect(toggle().checked).toBe(false);
-    expect(button().disabled).toBe(true);
-    await click(button());
     expect(access.connect).not.toHaveBeenCalled();
     await click(toggle());
-    expect(button().disabled).toBe(false);
-    expect(host.querySelector('[aria-label="Edit $3 limit"]')).not.toBeNull();
     const five = Array.from(host.querySelectorAll("button")).find(
         (el) => el.textContent === "$5"
     );
     await click(five);
     expect(session.review).not.toHaveBeenCalled();
-    await click(toggle());
     expect(button().disabled).toBe(true);
-    await click(toggle());
-    await click(button());
+    await price();
+    expect(session.review).toHaveBeenCalledTimes(1);
     expect(session.review).toHaveBeenCalledWith(
         sighting,
         5_000_000n,
         expect.any(AbortSignal)
     );
-    expect(host.textContent).toContain("Allow up to $5 for 15 minutes");
-    expect(host.textContent).not.toContain("across both chains");
-    expect(consent().checked).toBe(false);
-    expect(button().disabled).toBe(true);
+    expect(host.textContent).toContain("15 min");
+    expect(consent()).toBeNull();
+    expect(button().textContent).toBe("Pay & observe · $2.31");
+    expect(button().disabled).toBe(false);
+    expect(host.textContent).not.toContain("Tempo balance");
+    expect(host.textContent).not.toContain("Fund Ethereum");
+    const details = host.querySelector("details");
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain(owner);
+    expect(details.textContent).toContain("2.125 OUSD");
+    expect(details.textContent).toContain("Privy swap");
+    await click(toggle());
+    expect(host.textContent).not.toContain(owner);
     expect(session.sign).not.toHaveBeenCalled();
 });
 
-test("funding never records an observation without a second review, checkbox and click", async () => {
+test("one click approves the exact swap and sighting and never a second swap", async () => {
     const { session, finish } = panel();
-    const first = quote(true),
-        second = quote(false);
-    session.review.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
-    session.sign
-        .mockImplementationOnce(async () => {
-            session.limit.mockReturnValue({
-                cap,
-                remaining: second.remaining,
-                expires: start + 900,
-            });
-            return topUpReceipt;
-        })
-        .mockResolvedValueOnce(observationReceipt);
+    const first = quote(true);
+    session.review.mockResolvedValue(first);
+    session.sign.mockResolvedValue(topUpReceipt);
+    session.finishPurchase.mockResolvedValue(observationReceipt);
     session.check
         .mockResolvedValueOnce({
             step: "funding",
@@ -339,72 +340,83 @@ test("funding never records an observation without a second review, checkbox and
             record: { ...observationReceipt.record, status: "confirmed" },
         });
     await click(toggle());
-    await click(button());
-    expect(host.textContent).toContain(owner);
-    expect(host.textContent).toContain("Swap with Privy");
-    expect(host.textContent).not.toContain("Max Ethereum gas");
-    expect(host.textContent).toContain("2.125 OUSD");
-    expect(button().textContent).toContain("Fund with");
-    expect(consent().closest("footer")).toBe(button().closest("footer"));
-    expect(consent().checked).toBe(false);
-    expect(button().disabled).toBe(true);
-    await click(button());
-    expect(session.sign).not.toHaveBeenCalled();
-    await click(consent());
-    expect(button().disabled).toBe(false);
+    await price();
+    expect(host.textContent).toContain("you keep the ETH");
     expect(session.sign).not.toHaveBeenCalled();
     await click(button());
     expect(session.sign).toHaveBeenCalledTimes(1);
-    expect(session.sign.mock.calls[0][0]).toBe(first);
-    expect(session.review).toHaveBeenCalledTimes(1);
-    expect(host.textContent).toContain("Ethereum funded");
-    expect(button().textContent).toBe("Review observation");
-    expect(host.textContent).toContain("bird-swap");
-    expect(host.querySelector("a")).toBeNull();
-    expect(finish).not.toHaveBeenCalled();
-    await click(button());
-    expect(session.review).toHaveBeenCalledTimes(2);
-    expect(session.review).toHaveBeenLastCalledWith(
-        sighting,
-        cap,
-        expect.any(AbortSignal)
+    expect(session.finishPurchase).toHaveBeenCalledTimes(1);
+    expect(session.finishPurchase).toHaveBeenCalledWith(
+        first,
+        session.sign.mock.calls[0][1]
     );
-    expect(host.textContent).toContain("I checked the bird and cost");
-    expect(button().textContent).toBe("Pay & observe");
-    expect(consent().checked).toBe(false);
-    expect(button().disabled).toBe(true);
-    await click(button());
-    expect(session.sign).toHaveBeenCalledTimes(1);
-    await click(consent());
-    expect(session.sign).toHaveBeenCalledTimes(1);
-    await click(button());
-    expect(session.sign).toHaveBeenCalledTimes(2);
-    expect(session.sign.mock.calls[1][0]).toBe(second);
+    expect(session.review).toHaveBeenCalledTimes(1);
     expect(session.check).toHaveBeenCalledTimes(2);
     expect(balanceChanged).toHaveBeenCalledTimes(2);
-    expect(host.textContent).toContain("Observation recorded");
+    expect(host.textContent).toContain("Collected");
     expect(host.querySelector("a").href).toBe(
         "https://etherscan.io/tx/" + hash("dd")
     );
-    expect(button().textContent).toBe("Done");
     await click(button());
     expect(finish).toHaveBeenCalledWith(true);
 });
 
-test("an expired checked quote cannot carry consent to the next review", async () => {
+test("if the swap settles outside approval, show the ETH without resubmission", async () => {
+    const { session } = panel();
+    session.review.mockResolvedValue(quote(true));
+    session.sign.mockResolvedValue(topUpReceipt);
+    session.check.mockResolvedValue({
+        step: "funding",
+        record: { ...topUpReceipt.record, status: "delivered" },
+    });
+    await click(toggle());
+    await price();
+    await click(button());
+    expect(host.textContent).toContain("Observation paused");
+    expect(button().textContent).toBe("Review again");
+    expect(session.sign).toHaveBeenCalledTimes(1);
+    expect(session.review).toHaveBeenCalledTimes(1);
+});
+
+test("an active limit prices existing ETH even when its budget impact is zero", async () => {
+    const { session } = panel();
+    session.limit.mockReturnValue({
+        cap,
+        remaining: 900000n,
+        expires: start + 360,
+    });
+    session.review.mockResolvedValue({ ...quote(false), debit: 0n, total: 0n });
+    advance(1000);
+    await price();
+    expect(button().textContent).toBe("Pay & observe · $2.20");
+    expect(toggle()).toBeNull();
+    expect(host.querySelector("details").textContent).toContain("Remove limit");
+    expect(host.textContent).not.toContain("I checked");
+    expect(host.textContent).toContain("From wallet ETH");
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("a quote arriving after the limit changed cannot be used", async () => {
+    const { session } = panel();
+    let done: (q: Review) => void;
+    session.review.mockReturnValueOnce(new Promise((r) => (done = r)));
+    await click(toggle());
+    await price();
+    await click(toggle());
+    await act(async () => done(quote(true)));
+    expect(button().textContent).toBe("Set spending limit");
+    expect(session.sign).not.toHaveBeenCalled();
+});
+
+test("expired prices can only be refreshed, never paid", async () => {
     const { session } = panel();
     session.review.mockImplementation(async () => quote(true));
     await click(toggle());
-    await click(button());
-    await click(consent());
-    expect(button().disabled).toBe(false);
+    await price();
     advance(45_000);
-    expect(consent()).toBeNull();
-    expect(button().textContent).toBe("Refresh review");
+    expect(button().textContent).toBe("Refresh total");
     await click(button());
     expect(session.review).toHaveBeenCalledTimes(2);
-    expect(consent().checked).toBe(false);
-    expect(button().disabled).toBe(true);
     expect(session.sign).not.toHaveBeenCalled();
 });
 
@@ -418,7 +430,7 @@ test("a recovered observation shows its own portrait and name", async () => {
         },
     });
     await click(toggle());
-    await click(button());
+    await price();
     const portrait = host.querySelector(".bird-art img");
     expect(portrait.getAttribute("src")).toMatch(
         /\/sanctuaries\/2\/birds\/44\/idle-01\.webp$/
@@ -437,7 +449,7 @@ test("a saved pending transfer only permits checking its receipt", async () => {
     session.unresolved.mockReturnValue(topUpReceipt);
     session.check.mockResolvedValue(topUpReceipt);
     await click(toggle());
-    await click(button());
+    await price();
     expect(button().textContent).toBe("Check receipt");
     await click(button());
     expect(session.check).toHaveBeenCalledTimes(1);

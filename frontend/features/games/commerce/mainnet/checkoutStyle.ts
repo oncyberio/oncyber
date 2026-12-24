@@ -7,6 +7,7 @@ import {
     landingTokens as landing,
 } from "@styles/tokens";
 import { commerceTokens as commerce } from "@styles/tokens/commerce";
+import { checkoutPlacement } from "../checkoutPlacement";
 
 export const paidHold = commerce.paidHold;
 
@@ -25,6 +26,7 @@ const draw = keyframes`
 
 export const Sheet = styled.dialog`
     ${sidebarSurface("right")}
+    ${checkoutPlacement}
     /* Above ExperienceShell (10010) and visitor panels (10020) while
        Privy (999999) owns focus outside the browser's top layer. */
     z-index: 10030;
@@ -68,7 +70,10 @@ export const Sheet = styled.dialog`
     }
     > aside > header {
         padding-inline: var(--gap) var(--pad);
-        padding-top: max(var(--pad), env(safe-area-inset-top));
+        padding-top: max(
+            var(--pad),
+            var(--checkout-safe-top, env(safe-area-inset-top, 0px))
+        );
         padding-bottom: 0;
     }
     > aside > header > button {
@@ -91,7 +96,7 @@ export const Sheet = styled.dialog`
     }
     /* Grow the limit controls downwards without recentering the sighting. */
     &[data-birdwatch] .content {
-        --scene: clamp(106px, 55svh - 282px, 168px);
+        --scene: clamp(100px, 90svh - 594px, 168px);
         flex: none;
         margin-block-start: max(0px, 40svh - 236px - var(--scene));
     }
@@ -103,9 +108,13 @@ export const Sheet = styled.dialog`
         width: min(100%, var(--scene) * 16 / 9);
         margin-bottom: 10px;
         border-radius: var(--pad);
-        background: radial-gradient(circle at 45% 30%, var(--oc-line-strong), var(--oc-surface));
+        background: radial-gradient(
+            circle at 45% 30%,
+            var(--oc-line-strong),
+            var(--oc-surface)
+        );
     }
-    .hero .bird-art :is(img,video) {
+    .hero .bird-art :is(img, video) {
         position: absolute;
         inset: 0;
         display: block;
@@ -136,37 +145,74 @@ export const Sheet = styled.dialog`
             opacity: 0;
         }
     }
-    @media (min-height: 741px) and (max-height: 780px) {
-        &[data-birdwatch] {
-            --gap: 14px;
-        }
-    }
-    /* Keep consent and the amount together, even on a short screen. */
-    &[data-bird-review] {
+    &[data-birdwatch] {
         .content {
-            --scene: clamp(96px, 100svh - 706px, 168px);
             row-gap: 12px;
-            margin-top: 0;
-            padding-bottom: 4px;
+            padding-bottom: 8px;
         }
-        .breakdown,
-        .destination {
-            gap: 4px;
+        .hero h2,
+        .hero p {
+            overflow-wrap: anywhere;
         }
-        .destination {
-            padding-block: 10px;
+        .bird-details {
+            color: var(--oc-secondary);
+            font-size: ${base.font.size.md}px;
+            border-top: 1px solid var(--oc-line);
+        }
+        .bird-details summary {
+            padding-inline: 0;
+            min-height: 44px;
+            justify-content: space-between;
+        }
+        .bird-details .breakdown {
+            gap: 10px;
+            padding-bottom: 8px;
+        }
+        .bird-details bdi {
+            overflow-wrap: anywhere;
+        }
+        .swap-note {
+            padding: 8px 4px 12px;
+            line-height: 1.35;
+            text-wrap: balance;
         }
         footer {
             padding-bottom: max(env(safe-area-inset-bottom), 12px);
         }
         .support {
-            min-height: 34px;
+            min-height: 36px;
         }
-        .confirm-address {
-            margin-bottom: 4px;
+        @media (min-height: 761px) and (max-height: 860px) {
+            --gap: 14px;
+            .scroll {
+                padding-top: 10px;
+            }
+            .content {
+                row-gap: 10px;
+            }
+        }
+        @media (max-height: 640px) {
+            .content {
+                row-gap: 6px;
+            }
+            .swap-note {
+                padding: 4px 0 8px;
+            }
+            > aside > header {
+                padding-top: 4px;
+            }
+            .scroll {
+                padding-top: 4px;
+            }
+            .support {
+                min-height: 28px;
+            }
+            footer {
+                padding-bottom: max(4px, env(safe-area-inset-bottom));
+            }
         }
     }
-    @media (max-height: 740px) {
+    @media (max-height: 760px) {
         &[data-birdwatch] .hero {
             grid-template-columns: auto minmax(0, 1fr);
             justify-items: start;
@@ -189,8 +235,7 @@ export const Sheet = styled.dialog`
         }
     }
     @media (min-width: 640px) and (max-height: 540px) {
-        &[data-birdwatch]:has(.bird-limit),
-        &[data-bird-review] {
+        &[data-birdwatch]:has(.bird-limit) {
             --gap: 12px;
             padding: 8px;
             > aside {
@@ -205,29 +250,22 @@ export const Sheet = styled.dialog`
             .bird-limit {
                 grid-area: 1 / 2 / 4;
             }
-            .support {
-                min-height: 32px;
-            }
-        }
-        &[data-bird-review] {
-            .hero {
-                align-self: center;
-            }
-            .destination {
-                grid-column: 1;
-            }
-            .breakdown {
-                grid-area: 1 / 2;
-            }
-            .breakdown + p {
-                grid-area: 2 / 2;
-            }
-            footer:has(.confirm-address) {
+            footer {
                 grid-template-columns: 1fr 1fr;
                 column-gap: 24px;
-                .support {
-                    grid-column: 2;
-                }
+                align-items: center;
+                padding-bottom: max(10px, env(safe-area-inset-bottom));
+            }
+            .swap-note {
+                padding: 0;
+            }
+            .support {
+                grid-column: 1;
+                min-height: 20px;
+            }
+            .actions {
+                grid-column: 2;
+                grid-row: 1 / 3;
             }
         }
     }

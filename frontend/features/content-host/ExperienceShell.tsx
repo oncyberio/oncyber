@@ -576,10 +576,10 @@ const Shell = styled.div`
     z-index: 10010;
     pointer-events: none;
     color: #e8e9ec;
-    --landing-header-height: 88px;
+    --landing-header-height: ${lobbyTokens.header.experienceHeight}px;
     --accent: #d3ec42;
     > header {
-        margin: 0 24px;
+        margin: 0 ${lobbyTokens.header.experienceGutter}px;
         pointer-events: none;
     }
     /* While looking around, the top bar steps aside until Esc. */

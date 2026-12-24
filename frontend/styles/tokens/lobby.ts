@@ -46,6 +46,9 @@ export const lobbyTokens = {
     },
     /** The top bar over the lobby and spaces. */
     header: {
+        /** The immersive navbar and the checkout directly beneath it. */
+        experienceHeight: 88,
+        experienceGutter: 24,
         /** A phone's left and right gutter, slim so the row spreads wide
          * (Rayan, 2026-12-04); the notch's safe area still wins. */
         phoneGutter: 10,

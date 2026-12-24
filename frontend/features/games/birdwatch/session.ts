@@ -66,9 +66,16 @@ export function birdSession(
     type Budget = ReturnType<typeof birdBudget>;
     let grant: { budget: Budget; cap: bigint; expires: number };
     let current: Review;
+    // An approval lives only in the original open checkout. A stored receipt
+    // can prove delivery but can never recreate the authority to observe.
+    let paid: { review: Review; signal: AbortSignal; delivered: bigint };
     let pending: {
         hash: string;
-        release: (fee?: bigint, delivered?: bigint) => boolean;
+        release: (
+            fee?: bigint,
+            delivered?: bigint,
+            lookup?: AbortSignal
+        ) => boolean;
     };
     let busy = false;
     let generation = 0;
@@ -76,6 +83,7 @@ export function birdSession(
         generation++;
         grant = undefined;
         current = undefined;
+        paid = undefined;
         pending = undefined;
     }
     function limit() {
@@ -121,6 +129,7 @@ export function birdSession(
             throw Error("scope");
         valid(s);
         current = undefined;
+        paid = undefined;
         const rev = ++generation;
         const [bird, available, rate] = await Promise.all([
             wallet.birdQuote(s, signal),
@@ -137,8 +146,8 @@ export function birdSession(
         )
             throw Error("expired");
         const wei = bird.sighting.fee + bird.gas;
-        // Leave a small, disclosed ETH cushion for a gas price change between
-        // the fill block and the second review. It stays with the player.
+        // Unused ETH stays in the player's wallet. No change to the
+        // original transaction's fee ceiling is allowed after review.
         const need =
             wei > bird.balance ? wei - bird.balance + bird.gas / 10n : 0n;
         const cost = (v: bigint) =>
@@ -211,10 +220,40 @@ export function birdSession(
         });
         return current;
     }
-    async function sign(review: Review, signal: AbortSignal): Promise<Receipt> {
+    function sign(review: Review, signal: AbortSignal) {
+        return submit(review, signal);
+    }
+
+    async function finishPurchase(review: Review, signal: AbortSignal) {
+        const approval = paid;
+        paid = undefined;
+        if (
+            !approval ||
+            approval.review !== review ||
+            approval.signal !== signal ||
+            busy ||
+            current ||
+            signal.aborted ||
+            !active() ||
+            !same(owner, wallet.address) ||
+            !focused() ||
+            review.expires <= now() ||
+            !limit()
+        )
+            return;
+        current = review;
+        return submit(review, signal, approval.delivered);
+    }
+
+    async function submit(
+        review: Review,
+        signal: AbortSignal,
+        delivered?: bigint
+    ): Promise<Receipt> {
+        const continuing = delivered !== undefined;
         if (
             busy ||
-            !gesture() ||
+            !(continuing ? focused() : gesture()) ||
             !navigator.locks?.request ||
             !review ||
             review !== current ||
@@ -223,7 +262,8 @@ export function birdSession(
             throw Error("inactive");
         busy = true;
         const rev = generation;
-        const { bird, funding, cap, expires } = review;
+        const { bird, cap, expires } = review;
+        const funding = continuing ? undefined : review.funding;
         try {
             return await withTransferLock(owner, async () => {
                 valid(bird.sighting);
@@ -235,8 +275,24 @@ export function birdSession(
                     !signal.aborted &&
                     current === review &&
                     expires > now() &&
-                    (!funding || isPrivyFunding(funding));
-                if (!legal() || !gesture()) throw Error("expired");
+                    (!review.funding || isPrivyFunding(review.funding));
+                if (!legal() || (!continuing && !gesture()))
+                    throw Error("expired");
+                if (continuing) {
+                    const due = bird.sighting.fee + bird.gas;
+                    if (
+                        !grant ||
+                        grant.cap !== cap ||
+                        grant.expires <= now() ||
+                        !review.funding ||
+                        delivered < review.funding.output ||
+                        grant.budget.cost(due, review.rate) >
+                            review.total - review.debit ||
+                        !(await hasDeliveredEth(owner, due, signal)) ||
+                        !legal()
+                    )
+                        throw Error("expired");
+                }
                 if (!grant) {
                     const until = now() + LIFETIME;
                     grant = {
@@ -247,9 +303,17 @@ export function birdSession(
                 }
                 const budget = grant.budget;
                 const top = funding && budget.reserveTopUp(funding, now());
+                // Only the balance used for accounting changes. The signer
+                // must still hold the exact reviewed transaction and nonce.
+                const funded = continuing
+                    ? Object.freeze({
+                          ...bird,
+                          balance: bird.sighting.fee + bird.gas,
+                      })
+                    : bird;
                 const direct =
                     !funding &&
-                    budget.reserveObservation(bird, review.rate, now());
+                    budget.reserveObservation(funded, review.rate, now());
                 if (!top && !direct) throw Error("limit");
                 let result: Receipt;
                 try {
@@ -280,11 +344,31 @@ export function birdSession(
                                 };
                                 pending = {
                                     hash: funding.reference,
-                                    release: (fee, delivered) =>
-                                        top.settle(delivered, fee),
+                                    release: (fee, fill, lookup) => {
+                                        if (!top.settle(fill, fee))
+                                            return false;
+                                        if (
+                                            lookup === signal &&
+                                            !signal.aborted &&
+                                            rev === generation &&
+                                            focused() &&
+                                            result?.step === "funding" &&
+                                            result.record.receipt.actionId &&
+                                            fill >= funding.output &&
+                                            fee !== undefined &&
+                                            fee <= funding.fee
+                                        )
+                                            paid = {
+                                                review,
+                                                signal,
+                                                delivered: fill,
+                                            };
+                                        return true;
+                                    },
                                 };
                             },
-                            legal
+                            legal,
+                            bird
                         );
                         if (result?.step === "funding")
                             result.record = attachAction(
@@ -306,7 +390,8 @@ export function birdSession(
                                     release: () => direct.settle(),
                                 };
                             },
-                            legal
+                            legal,
+                            continuing ? review.funding : undefined
                         );
                     }
                 } catch (error) {
@@ -404,7 +489,7 @@ export function birdSession(
                 if (
                     pending.hash !== tx ||
                     !success ||
-                    !pending.release(gas, delivered)
+                    !pending.release(gas, delivered, signal)
                 )
                     clear();
                 pending = undefined;
@@ -412,6 +497,15 @@ export function birdSession(
             return item;
         });
     }
-    return { owner, limit, clear, review, sign, check, unresolved };
+    return {
+        owner,
+        limit,
+        clear,
+        review,
+        sign,
+        finishPurchase,
+        check,
+        unresolved,
+    };
 }
 export type BirdSession = ReturnType<typeof birdSession>;

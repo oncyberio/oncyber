@@ -204,6 +204,224 @@ describe("Privy bird funding", () => {
             Object.defineProperty(navigator, "userActivation", original);
         else Reflect.deleteProperty(navigator, "userActivation");
     });
+    describe("a single reviewed observation and swap", () => {
+        const sighting = Object.freeze({
+            bird: 44,
+            sanctuary: 2,
+            name: "Ziggy",
+            place: "The Last Light",
+            fee: 441_540_000_000_000n,
+            block: 35,
+        });
+        const payment = { address: owner, transaction: memo };
+        const gas = { gas_asset: "OUSD", base_amount: "5000" };
+        const delivered = (change: object = {}) =>
+            action({
+                status: "succeeded",
+                input_amount: String(units),
+                output_amount: String(output),
+                gas,
+                ...change,
+            });
+        const allow = () => true;
+        async function prepare() {
+            const wallet = await start();
+            const abort = new AbortController();
+            const { signal } = abort;
+            const funding = issued();
+            const before = jest.fn();
+            mockBirds.quote.mockImplementation(async () =>
+                Object.freeze({
+                    owner,
+                    sighting,
+                    balance: 440_000_000_000n,
+                    gas: 10_000_000_000_000n,
+                    expires: Math.floor(Date.now() / 1000) + 45,
+                })
+            );
+            mockBirds.observe.mockImplementation(
+                async (_quote, _signal, check, sign, record) => {
+                    check();
+                    await sign({ type: 2, chainId: 1, from: owner });
+                    check();
+                    record(payment);
+                    return payment;
+                }
+            );
+            const bird = await wallet.birdQuote(sighting, signal);
+            const submit = () =>
+                wallet.swap(funding, signal, jest.fn(), allow, bird);
+            const poll = (read = signal, changes = {}) =>
+                wallet.swapStatus(receipt({ actionId: id, ...changes }), read);
+            const observe = () =>
+                wallet.observe(bird, signal, before, allow, funding);
+            return {
+                wallet,
+                abort,
+                signal,
+                bird,
+                funding,
+                submit,
+                poll,
+                observe,
+                before,
+            };
+        }
+
+        test("a verified fill permits one original observation after activation ends", async () => {
+            const { submit, poll, observe, before, bird } = await prepare();
+            await expect(submit()).resolves.toBe(id);
+            activation.isActive = false;
+            mockGetAction
+                .mockResolvedValueOnce(action())
+                .mockResolvedValueOnce(delivered());
+            await expect(poll()).resolves.toEqual({ status: "pending" });
+            await expect(poll()).resolves.toMatchObject({
+                status: "delivered",
+            });
+            expect(mockSign).not.toHaveBeenCalled();
+            const active = observe();
+            await expect(observe()).rejects.toThrow();
+            await expect(active).resolves.toEqual(payment);
+            expect(mockBirds.observe.mock.calls[0][0]).toBe(bird);
+            expect(before).toHaveBeenCalledWith(payment);
+            mockGetAction.mockResolvedValueOnce(delivered());
+            await poll();
+            await expect(observe()).rejects.toThrow();
+            expect(mockSign).toHaveBeenCalledTimes(1);
+            expect(mockSwap).toHaveBeenCalledTimes(1);
+        });
+
+        test("only the most recent issued quote with enough minimum ETH can be paired", async () => {
+            const { wallet, signal, bird, funding, submit } = await prepare();
+            const swap = (q, b) => wallet.swap(q, signal, jest.fn(), allow, b);
+            await expect(
+                swap(funding, Object.freeze({ ...bird }))
+            ).rejects.toThrow();
+            await expect(
+                swap(issued({ output: output - 1n }), bird)
+            ).rejects.toThrow();
+            activation.isActive = false;
+            await expect(submit()).rejects.toThrow();
+            activation.isActive = true;
+            await wallet.birdQuote(sighting, signal);
+            await expect(submit()).rejects.toThrow();
+            expect(mockSwap).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            "not checked",
+            "pending",
+            "failed",
+            "rejected",
+            "short fill",
+            "fee increase",
+            "unknown fee",
+            "other action",
+            "other reference",
+            "different minimum",
+            "other signal",
+            "network interruption",
+            "re-quoted bird",
+            "expired swap",
+            "aborted",
+            "unpaired swap",
+        ])("no follow-up signature for %s", async (condition) => {
+            const { wallet, signal, funding, submit, poll, observe, abort } =
+                await prepare();
+            if (condition === "unpaired swap")
+                await wallet.swap(funding, signal, jest.fn(), allow);
+            else await submit();
+            activation.isActive = false;
+            const other = new AbortController().signal;
+            const changes: {
+                reference?: string;
+                actionId?: string;
+                output?: bigint;
+            } = {};
+            if (condition === "other reference")
+                changes.reference = "00000000-1111-4222-8333-000000000001";
+            if (condition === "other action") changes.actionId = "other";
+            if (condition === "different minimum") changes.output = output - 1n;
+            if (condition === "network interruption") {
+                mockGetAction.mockRejectedValueOnce(Error("interrupted"));
+                await expect(poll()).rejects.toThrow();
+            }
+            if (condition !== "not checked") {
+                const result = ["pending", "failed", "rejected"].includes(
+                    condition
+                )
+                    ? action({ status: condition })
+                    : delivered({
+                          reference_id: changes.reference ?? reference,
+                          id: changes.actionId ?? id,
+                          output_amount: String(
+                              condition === "short fill" ? output - 1n : output
+                          ),
+                          gas:
+                              condition === "unknown fee"
+                                  ? undefined
+                                  : condition === "fee increase"
+                                  ? { ...gas, base_amount: "5001" }
+                                  : gas,
+                      });
+                mockGetAction.mockResolvedValueOnce(result);
+                await poll(
+                    condition === "other signal" ? other : signal,
+                    changes
+                );
+            }
+            if (condition === "re-quoted bird")
+                await wallet.birdQuote(sighting, signal);
+            if (condition === "aborted") abort.abort();
+            const time = jest.spyOn(Date, "now");
+            try {
+                if (condition === "expired swap")
+                    time.mockReturnValue(funding.expires * 1000);
+                await expect(observe()).rejects.toThrow();
+            } finally {
+                time.mockRestore();
+            }
+            expect(mockSign).not.toHaveBeenCalled();
+        });
+        test.each(["bird", "funding", "signal", "permission"])(
+            "a different %s at signing invalidates the approval",
+            async (condition) => {
+                const {
+                    wallet,
+                    signal,
+                    funding,
+                    bird,
+                    submit,
+                    poll,
+                    observe,
+                    before,
+                } = await prepare();
+                await submit();
+                mockGetAction.mockResolvedValueOnce(delivered());
+                await poll();
+                // Even a fresh gesture must not make a mismatched combined
+                // approval fall back to the general direct purchase path.
+                await expect(
+                    wallet.observe(
+                        condition === "bird"
+                            ? Object.freeze({ ...bird })
+                            : bird,
+                        condition === "signal"
+                            ? new AbortController().signal
+                            : signal,
+                        before,
+                        () => condition !== "permission",
+                        condition === "funding" ? issued() : funding
+                    )
+                ).rejects.toThrow();
+                activation.isActive = false;
+                await expect(observe()).rejects.toThrow();
+                expect(mockSign).not.toHaveBeenCalled();
+            }
+        );
+    });
+
     test("journals before submitting exact-input OUSD once from the attested wallet", async () => {
         const payer = await start(),
             q = issued(),

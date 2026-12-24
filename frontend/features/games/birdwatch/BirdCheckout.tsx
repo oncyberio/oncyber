@@ -20,6 +20,7 @@ import type { EmbeddedTempo } from "../commerce/mainnet/embedded";
 import type { MainnetVisit } from "../commerce/mainnet/visit";
 import { balanceChanged } from "../commerce/accountWallet";
 import { watchBirds } from "./host";
+import { dollars } from "./budget";
 import { OBSERVATIONS, type Sighting } from "./birds";
 import {
     birdSession,
@@ -201,6 +202,17 @@ export function BirdCheckout({
     );
 }
 
+// The allowance ledger deducts previously converted ETH only once. A
+// purchase still has a price, even when all of it is already covered.
+function estimatedTotal(q: Review) {
+    const wei = q.bird.sighting.fee + q.bird.gas;
+    if (!q.funding) return dollars(wei, q.rate);
+    const existing = wei - q.funding.output;
+    return q.debit + (existing > 0n ? dollars(existing, q.rate) : 0n);
+}
+
+const checking = "Getting total…";
+
 export function ObservationPanel({
     request,
     access,
@@ -223,7 +235,7 @@ export function ObservationPanel({
     const [record, display] = useState<Receipt>();
     // A previous observation can still be settling when we meet a new bird.
     const shown = record?.step === "observation" ? record.record.sighting : s;
-    const [accepted, accept] = useState<Review>();
+    const selection = useRef(0);
     const [, tick] = useState(0);
     useEffect(() => {
         const timer = setInterval(() => tick((n) => n + 1), 1000);
@@ -253,9 +265,12 @@ export function ObservationPanel({
     };
     const expired = !!review && (review.expires <= now() || !session);
     const fund = review?.funding;
+    const selecting = !!limit || enabled;
+    const pricing = busy === checking;
+    const locked = !!busy && !pricing;
     const reset = () => {
         show(undefined);
-        accept(undefined);
+        selection.current++;
         message("");
         display(undefined);
         needsFunds(false);
@@ -264,11 +279,13 @@ export function ObservationPanel({
         if (job.current) return;
         const task = (job.current = new AbortController());
         const timer = setTimeout(() => task.abort(), 100000);
+        const version = selection.current;
         setBusy(label);
         message("");
         needsFunds(false);
         void work(task.signal)
             .catch((e) => {
+                if (version !== selection.current) return;
                 let previous: Receipt;
                 try {
                     previous = access.current()?.unresolved();
@@ -295,25 +312,50 @@ export function ObservationPanel({
     async function poll(
         client: BirdSession,
         signal: AbortSignal,
-        attempts: number
+        attempts: number,
+        purchase?: Review
     ) {
         for (let i = 0; i < attempts && !signal.aborted; i++) {
-            if (i) await new Promise<void>((r) => setTimeout(r, 5000));
+            if (i) await new Promise<void>((r) => setTimeout(r, 4000));
             if (signal.aborted) return;
             const receipt = await client.check(signal);
             if (signal.aborted) return;
-            display(receipt);
-            if (receipt.record.status !== "pending") {
-                balanceChanged();
-                return;
+            if (receipt.record.status === "pending") {
+                display(receipt);
+                continue;
             }
+            balanceChanged();
+            if (
+                purchase &&
+                receipt.step === "funding" &&
+                receipt.record.status === "delivered"
+            ) {
+                // Only this still-open, explicitly approved payment can
+                // finish. Reopening a saved receipt always just reads it.
+                setBusy("Recording observation…");
+                display(receipt);
+                const next = await client.finishPurchase(purchase, signal);
+                if (signal.aborted) return;
+                if (next) {
+                    display(next);
+                    setBusy("Confirming…");
+                    await poll(client, signal, 8);
+                    return;
+                }
+            }
+            display(receipt);
+            return;
         }
+        if (!signal.aborted)
+            message("Still pending. Check the receipt before retrying.");
     }
     function prepare() {
-        run("Checking costs…", async (signal) => {
-            reset();
+        if (job.current) return;
+        reset();
+        const version = selection.current;
+        run(checking, async (signal) => {
             const client = await access.connect();
-            if (signal.aborted) return;
+            if (signal.aborted || version !== selection.current) return;
             const existing = client.unresolved();
             if (existing) {
                 display(existing);
@@ -324,43 +366,58 @@ export function ObservationPanel({
                 client.limit()?.cap ?? cap,
                 signal
             );
-            if (!signal.aborted) show(q);
+            if (!signal.aborted && version === selection.current) show(q);
         });
     }
+
+    // A slider drag should request one new quote and never retain the old
+    // price. No wallet is connected just by looking at a bird.
+    const needsQuote =
+        signedIn &&
+        selecting &&
+        draft === undefined &&
+        !review &&
+        !record &&
+        !busy &&
+        !status;
+    useEffect(() => {
+        if (!needsQuote) return;
+        const timer = setTimeout(prepare, 400);
+        return () => clearTimeout(timer);
+    }, [needsQuote, cap, s, access]);
+
     function submit() {
-        if (accepted !== review || !session || !review || expired) return;
-        run(
-            fund ? "Funding Ethereum…" : "Recording sighting…",
-            async (signal) => {
-                const result = await session.sign(review, signal);
-                if (signal.aborted) return;
-                show(undefined);
-                accept(undefined);
-                display(result);
-                setBusy("Checking receipt…");
-                await poll(session, signal, 7);
-            }
-        );
+        if (
+            !session ||
+            !review ||
+            expired ||
+            !selecting ||
+            draft !== undefined ||
+            review.cap !== (limit?.cap ?? cap)
+        )
+            return;
+        run("Processing…", async (signal) => {
+            const result = await session.sign(review, signal);
+            if (signal.aborted) return;
+            show(undefined);
+            display(result);
+            setBusy("Confirming…");
+            await poll(session, signal, 8, review);
+        });
     }
     const title = record
-        ? pending
-            ? "Awaiting confirmation"
+        ? pending || (topped && busy)
+            ? "Observing…"
             : topped
-            ? "Ethereum funded"
+            ? "Observation paused"
             : record.record.status === "confirmed"
-            ? "Observation recorded"
+            ? "Collected"
             : record.record.status === "refund"
             ? "Refund reported"
             : record.step === "funding"
             ? "Swap unsuccessful"
             : "Transaction reverted"
-        : review
-        ? expired
-            ? "Review again"
-            : fund
-            ? "Fund Ethereum"
-            : "Record observation"
-        : "Observe onchain";
+        : shown.name;
     const tx =
         record?.step === "legacy"
             ? record.record.receipt.transaction
@@ -370,26 +427,41 @@ export function ObservationPanel({
     const action = pending
         ? "Check receipt"
         : topped
-        ? "Review observation"
+        ? "Review again"
         : record
         ? "Done"
         : expired
-        ? "Refresh review"
+        ? "Refresh total"
         : review
-        ? fund
-            ? "Fund with " + amount(fund.units)
-            : "Pay & observe"
+        ? "Pay & observe · $" + balanceText(estimatedTotal(review))
         : funds
         ? "Add funds"
-        : "Review costs";
+        : status
+        ? "Try again"
+        : !selecting
+        ? "Set spending limit"
+        : draft !== undefined
+        ? "Choose amount"
+        : checking;
     const runAction = () => {
         if (pending)
             return run("Checking receipt…", (signal) =>
                 poll(session, signal, 1)
             );
-        if (topped || expired) return prepare();
+        if (topped || expired) {
+            if (!selecting) {
+                reset();
+                toggle(true);
+                return;
+            }
+            return prepare();
+        }
         if (record) return close();
         if (review) return submit();
+        if (!selecting && !status) {
+            toggle(true);
+            return;
+        }
         if (funds)
             return run("Adding funds…", async (signal) => {
                 await access.addFunds(signal);
@@ -403,7 +475,6 @@ export function ObservationPanel({
             aria-label="Birdwatching checkout"
             data-game-overlay="purchase"
             data-birdwatch=""
-            data-bird-review={!!review || undefined}
             onCancel={(e) => {
                 e.preventDefault();
                 close();
@@ -428,7 +499,8 @@ export function ObservationPanel({
                             />
                             <h2>{title}</h2>
                             <p>
-                                {shown.name} · {shown.place}
+                                {record ? shown.name + " · " : ""}
+                                {shown.place}
                             </p>
                         </div>
                         {!signedIn ? (
@@ -443,16 +515,18 @@ export function ObservationPanel({
                             <>
                                 <p>
                                     {pending
-                                        ? "You can close this view. The next observation will check the saved transaction first."
+                                        ? "Waiting for confirmation."
                                         : topped
-                                        ? "The ETH is in your game wallet. Check that the same bird is still here before paying Birds."
+                                        ? busy
+                                            ? "Checking the bird…"
+                                            : "Your ETH is in your wallet. No observation was recorded."
                                         : record.record.status === "refund"
                                         ? "Relay reported a refund. Check activity to confirm the credit."
                                         : record.step === "funding"
                                         ? "Privy didn’t confirm delivery. Check your wallet before trying again."
                                         : record.record.status === "failed"
                                         ? "Ethereum reverted the transaction. Gas may still have been spent."
-                                        : "Verified the observation and ERC-1155 mint to your game wallet."}
+                                        : "Saved to your game wallet."}
                                 </p>
                                 {record.step === "funding" && (
                                     <div className="breakdown">
@@ -497,176 +571,175 @@ export function ObservationPanel({
                                     </div>
                                 )}
                             </>
-                        ) : review ? (
-                            <>
-                                <div className="destination">
-                                    <p>
-                                        <Icon name="wallet" size={16} /> Your
-                                        game wallet
-                                    </p>
-                                    <code dir="ltr">{review.bird.owner}</code>
-                                </div>
-                                <div className="breakdown">
-                                    <p>
-                                        Tempo balance{" "}
-                                        <bdi>
-                                            {balanceText(review.balance)} OUSD
-                                        </bdi>
-                                    </p>
-                                    {fund ? (
-                                        <>
-                                            <p>
-                                                Swap with Privy{" "}
-                                                <bdi>{amount(fund.units)}</bdi>
-                                            </p>
-                                            <p>
-                                                Expected on Ethereum{" "}
-                                                <bdi>{eth(fund.estimated)}</bdi>
-                                            </p>
-                                            <p>
-                                                Estimated total{" "}
-                                                <bdi>
-                                                    {amount(review.debit)}
-                                                </bdi>
-                                            </p>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <p>
-                                                Observation total{" "}
-                                                <bdi>
-                                                    Up to{" "}
-                                                    {eth(
-                                                        s.fee + review.bird.gas
-                                                    )}
-                                                </bdi>
-                                            </p>
-                                        </>
-                                    )}
-                                    {(!fund || review.total > review.debit) && (
-                                        <p>
-                                            {fund
-                                                ? "Including existing ETH"
-                                                : "Against your limit"}{" "}
-                                            <bdi>
-                                                {budgetText(review.total)}
-                                            </bdi>
-                                        </p>
-                                    )}
-                                </div>
-                                <p>
-                                    {fund
-                                        ? "Privy converts this amount of OUSD into ETH in your wallet. Fees and the ETH received can vary. You’ll review the observation separately. If the bird moves, the ETH stays yours."
-                                        : "This records one sighting and mints an ERC-1155 to your game wallet. A late change can still cost a network fee."}
-                                </p>
-                                {!fund && (
-                                    <details>
-                                        <summary>
-                                            Birds contract · Ethereum
-                                        </summary>
-                                        <code>{OBSERVATIONS}</code>
-                                    </details>
-                                )}
-                            </>
                         ) : (
                             <>
-                                <div className="breakdown">
-                                    <p>
-                                        Bird #{s.bird}
-                                        <bdi>Sanctuary {s.sanctuary}</bdi>
-                                    </p>
-                                    <p>
-                                        Observation <bdi>{eth(s.fee)}</bdi>
-                                    </p>
-                                </div>
                                 {!limit && (
                                     <AutoPay
                                         birdwatch
                                         enabled={enabled}
-                                        disabled={!!busy}
+                                        disabled={locked}
                                         cap={cap}
                                         remembered={false}
                                         onToggle={(on) => {
+                                            reset();
                                             toggle(on);
                                             edit(undefined);
                                         }}
                                         onCap={(v) => {
+                                            reset();
                                             edit(undefined);
                                             select(v);
                                         }}
                                         draft={draft}
-                                        onDraft={edit}
+                                        onDraft={(value) => {
+                                            reset();
+                                            edit(value);
+                                        }}
                                         review
                                     />
                                 )}
+                                <details className="bird-details">
+                                    <summary className="line">
+                                        Advanced
+                                        <span className="suffix">
+                                            <Icon name="chevron" size={16} />
+                                        </span>
+                                    </summary>
+                                    <div className="breakdown">
+                                        <p>
+                                            Bird #{s.bird}
+                                            <bdi>Sanctuary {s.sanctuary}</bdi>
+                                        </p>
+                                        <p>
+                                            Observation<bdi>{eth(s.fee)}</bdi>
+                                        </p>
+                                        {review && (
+                                            <>
+                                                <p>
+                                                    Max network fee
+                                                    <bdi>
+                                                        {eth(review.bird.gas)}
+                                                    </bdi>
+                                                </p>
+                                                {fund && (
+                                                    <>
+                                                        <p>
+                                                            Privy swap
+                                                            <bdi>
+                                                                {amount(
+                                                                    fund.units
+                                                                )}
+                                                            </bdi>
+                                                        </p>
+                                                        <p>
+                                                            Fee reserve
+                                                            <bdi>
+                                                                {amount(
+                                                                    fund.fee
+                                                                )}
+                                                            </bdi>
+                                                        </p>
+                                                        <p>
+                                                            Estimated debit
+                                                            <bdi>
+                                                                {amount(
+                                                                    review.debit
+                                                                )}
+                                                            </bdi>
+                                                        </p>
+                                                        <p>
+                                                            Expected ETH
+                                                            <bdi>
+                                                                {eth(
+                                                                    fund.estimated
+                                                                )}
+                                                            </bdi>
+                                                        </p>
+                                                    </>
+                                                )}
+                                                <p>
+                                                    Against limit
+                                                    <bdi>
+                                                        {budgetText(
+                                                            review.total
+                                                        )}
+                                                    </bdi>
+                                                </p>
+                                                <p>
+                                                    Quote expires
+                                                    <bdi>
+                                                        {Math.max(
+                                                            0,
+                                                            review.expires -
+                                                                now()
+                                                        )}
+                                                        s
+                                                    </bdi>
+                                                </p>
+                                                <p>Game wallet</p>
+                                                <code>{review.bird.owner}</code>
+                                            </>
+                                        )}
+                                        <p>Birds contract · Ethereum</p>
+                                        <code>{OBSERVATIONS}</code>
+                                        <p>
+                                            One ERC-1155 goes to your wallet.
+                                            Network fees can change and may
+                                            apply if the observation fails.
+                                        </p>
+                                        {limit && (
+                                            <div className="limit">
+                                                <p>
+                                                    $
+                                                    {balanceText(
+                                                        limit.remaining
+                                                    )}{" "}
+                                                    of {budgetText(limit.cap)}{" "}
+                                                    left ·{" "}
+                                                    {Math.max(
+                                                        1,
+                                                        Math.ceil(
+                                                            (limit.expires -
+                                                                now()) /
+                                                                60
+                                                        )
+                                                    )}{" "}
+                                                    min
+                                                </p>
+                                                <button
+                                                    type="button"
+                                                    className="link"
+                                                    disabled={locked}
+                                                    onClick={() => {
+                                                        session.clear();
+                                                        toggle(false);
+                                                        reset();
+                                                    }}
+                                                >
+                                                    Remove limit
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                </details>
                             </>
-                        )}
-                        {limit && (
-                            <div className="limit">
-                                <p>
-                                    {budgetText(limit.remaining)} of{" "}
-                                    {budgetText(limit.cap)} left ·{" "}
-                                    {Math.max(
-                                        1,
-                                        Math.ceil((limit.expires - now()) / 60)
-                                    )}{" "}
-                                    min
-                                </p>
-                                <button
-                                    type="button"
-                                    className="link"
-                                    disabled={!!busy || pending}
-                                    onClick={() => {
-                                        session.clear();
-                                        toggle(false);
-                                        reset();
-                                    }}
-                                >
-                                    Remove limit
-                                </button>
-                            </div>
                         )}
                         {status && <p role="alert">{status}</p>}
                     </div>
                 </div>
                 {signedIn && (
                     <footer>
-                        {!!review && !expired && (
-                            <label className="confirm-address">
-                                <input
-                                    type="checkbox"
-                                    checked={accepted === review}
-                                    disabled={!!busy}
-                                    onChange={(e) =>
-                                        accept(
-                                            e.currentTarget.checked
-                                                ? review
-                                                : undefined
-                                        )
-                                    }
-                                />
-                                <Icon name="check" size={14} />
-                                {limit
-                                    ? fund
-                                        ? "I checked the funding amount"
-                                        : "I checked the bird and cost"
-                                    : "Allow up to " +
-                                      budgetText(review.cap) +
-                                      " for 15 minutes"}
-                            </label>
+                        {fund && !expired && (
+                            <p className="swap-note">
+                                If the bird moves after the swap, you keep the
+                                ETH.
+                            </p>
                         )}
                         <div className="actions">
                             <ActionButton
                                 $variant="white"
                                 disabled={
-                                    !!busy ||
-                                    (!review &&
-                                        !record &&
-                                        !limit &&
-                                        (!enabled || draft !== undefined)) ||
-                                    (!!review &&
-                                        !expired &&
-                                        accepted !== review)
+                                    !!busy || needsQuote || draft !== undefined
                                 }
                                 onClick={(e) => {
                                     if (e.detail < 2) runAction();
@@ -677,10 +750,11 @@ export function ObservationPanel({
                         </div>
                         <small className="support">
                             {review && !expired
-                                ? "Review valid for " +
-                                  Math.max(0, review.expires - now()) +
-                                  "s"
-                                : "Ethereum mainnet · Real funds"}
+                                ? (fund ? "OUSD → ETH" : "From wallet ETH") +
+                                  " · Est. total includes fees"
+                                : record
+                                ? "Birds.app"
+                                : "Real funds · Ethereum"}
                         </small>
                     </footer>
                 )}

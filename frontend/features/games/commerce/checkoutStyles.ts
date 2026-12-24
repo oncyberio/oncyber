@@ -8,9 +8,11 @@ import {
 import { sidebarScroll, sidebarSurface } from "@styles/brand/sidebar";
 import { lobbyPanelIconButton } from "@features/lobby/lobbyPanelStyles";
 import { baseTokens as base, actionTokens as action } from "@styles/tokens";
+import { checkoutPlacement } from "./checkoutPlacement";
 
 export const Panel = styled.dialog`
     ${sidebarSurface("right")}
+    ${checkoutPlacement}
     ${darkDialogColors}
     --gutter: 24px;
     --oc-accent: var(--oc-ink);
@@ -760,7 +762,9 @@ export const Panel = styled.dialog`
     }
     @media (max-height: 680px) {
         > aside > header {
-            padding-top: calc(8px + env(safe-area-inset-top, 0px));
+            padding-top: calc(
+                8px + var(--checkout-safe-top, env(safe-area-inset-top, 0px))
+            );
             padding-bottom: 4px;
         }
         .body {

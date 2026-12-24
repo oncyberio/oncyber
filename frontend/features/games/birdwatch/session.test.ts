@@ -245,7 +245,8 @@ test("a top-up and a later observation share one cap, charging the prepaid ETH o
         second.bird,
         signal,
         expect.any(Function),
-        expect.any(Function)
+        expect.any(Function),
+        undefined
     );
     await expect(review()).rejects.toThrow("pending");
     (checkObservation as jest.Mock).mockResolvedValueOnce("pending");
@@ -265,6 +266,166 @@ test("a top-up and a later observation share one cap, charging the prepaid ETH o
     expect(wallet.sendCashout).not.toHaveBeenCalled();
     expect(wallet.observe).toHaveBeenCalledTimes(1);
 });
+
+test("one approval covers exactly the reviewed swap and observation", async () => {
+    const { session, review, wallet } = fixture();
+    const q = await review();
+    await session.sign(q, signal);
+    expect(wallet.swap).toHaveBeenCalledWith(
+        q.funding,
+        signal,
+        expect.any(Function),
+        expect.any(Function),
+        q.bird
+    );
+    activation.isActive = false;
+    jest.advanceTimersByTime(8_000);
+    expect(await session.check(signal)).toMatchObject({
+        step: "funding",
+        record: { status: "delivered" },
+    });
+    expect(wallet.observe).not.toHaveBeenCalled();
+    const pay = () => session.finishPurchase(q, signal);
+    const first = pay();
+    expect(await pay()).toBeUndefined();
+    expect(await first).toEqual({
+        step: "observation",
+        record: lastObservation(owner),
+    });
+    expect(wallet.observe).toHaveBeenCalledWith(
+        q.bird,
+        signal,
+        expect.any(Function),
+        expect.any(Function),
+        q.funding
+    );
+    expect(hasDeliveredEth).toHaveBeenLastCalledWith(owner, fee + gas, signal);
+    expect(session.limit().remaining).toBe(3_500n);
+    expect(await session.check(signal)).toMatchObject({
+        step: "observation",
+        record: { status: "confirmed" },
+    });
+    expect(await pay()).toBeUndefined();
+    expect(hasObservation(owner, sighting)).toBe(true);
+    expect(getPrivyFunding).toHaveBeenCalledTimes(1);
+    expect(wallet.birdQuote).toHaveBeenCalledTimes(1);
+    expect(wallet.swap).toHaveBeenCalledTimes(1);
+    expect(wallet.observe).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    "unverified balance",
+    "short fill",
+    "unknown gas",
+    "fee overrun",
+    "rejected",
+    "pending",
+])("a swap with %s cannot spend ETH automatically", async (reason) => {
+    const { session, review, wallet } = fixture();
+    // A generous cap cannot authorize exceeding this particular quote.
+    const q = await review(MAX_CAP);
+    await session.sign(q, signal);
+    if (reason === "unverified balance")
+        (hasDeliveredEth as jest.Mock).mockResolvedValue(false);
+    if (reason === "short fill")
+        status.mockResolvedValue({ ...delivered, output: topUp - 1n });
+    if (reason === "unknown gas")
+        status.mockResolvedValue({ ...delivered, gas: undefined });
+    if (reason === "fee overrun")
+        status.mockResolvedValue({ ...delivered, gas: MAX_DRINK_FEE + 1n });
+    if (reason === "rejected" || reason === "pending")
+        status.mockResolvedValue({ status: reason });
+    await session.check(signal);
+    expect(await session.finishPurchase(q, signal)).toBeUndefined();
+    expect(wallet.swap).toHaveBeenCalledTimes(1);
+    expect(wallet.observe).not.toHaveBeenCalled();
+    expect(lastObservation(owner)).toBeUndefined();
+});
+
+test.each([
+    "copied review",
+    "replaced signal",
+    "closed sheet",
+    "expired",
+    "revoked limit",
+    "disconnected",
+    "wallet changed",
+    "blurred",
+    "new review",
+])(
+    "an interrupted purchase stays settled only at the swap (%s)",
+    async (reason) => {
+        const { session, review, wallet, active, eth } = fixture();
+        const q = await review(MAX_CAP);
+        const controller = new AbortController();
+        await session.sign(q, controller.signal);
+        await session.check(controller.signal);
+        activation.isActive = false;
+        if (reason === "closed sheet") controller.abort();
+        if (reason === "expired") jest.advanceTimersByTime(45_000);
+        if (reason === "revoked limit") session.clear();
+        if (reason === "disconnected") active.mockReturnValue(false);
+        if (reason === "wallet changed") wallet.address = other;
+        if (reason === "blurred")
+            jest.spyOn(document, "hasFocus").mockReturnValue(false);
+        if (reason === "new review") {
+            eth.mockReturnValue(topUp + gas);
+            await review(MAX_CAP, another);
+        }
+        const purchase = await session.finishPurchase(
+            reason === "copied review" ? Object.freeze({ ...q }) : q,
+            reason === "replaced signal" ? signal : controller.signal
+        );
+        expect(purchase).toBeUndefined();
+        expect(swapRecord(owner).status).toBe("delivered");
+        expect(lastObservation(owner)).toBeUndefined();
+        expect(wallet.observe).not.toHaveBeenCalled();
+        expect(wallet.swap).toHaveBeenCalledTimes(1);
+    }
+);
+
+test("reconciling a swap after reload never restores purchase consent", async () => {
+    const { session, review, wallet } = fixture();
+    const q = await review();
+    await session.sign(q, signal);
+    session.clear();
+    const reload = fixture();
+    expect(await reload.session.check(signal)).toMatchObject({
+        step: "funding",
+        record: { status: "delivered" },
+    });
+    expect(await reload.session.finishPurchase(q, signal)).toBeUndefined();
+    expect(await session.finishPurchase(q, signal)).toBeUndefined();
+    expect(reload.wallet.swap).not.toHaveBeenCalled();
+    expect(reload.wallet.observe).not.toHaveBeenCalled();
+    expect(wallet.swap).toHaveBeenCalledTimes(1);
+    expect(wallet.observe).not.toHaveBeenCalled();
+});
+
+test.each(["lost response", "new lookup signal"])(
+    "a recovered transfer is receipt-only after a %s",
+    async (reason) => {
+        const { session, review, wallet } = fixture();
+        const q = await review();
+        if (reason === "lost response")
+            wallet.swap.mockImplementationOnce(async (_q, _signal, before) => {
+                before();
+                throw Error("network");
+            });
+        await session.sign(q, signal);
+        const lookup =
+            reason === "new lookup signal"
+                ? new AbortController().signal
+                : signal;
+        expect(await session.check(lookup)).toMatchObject({
+            step: "funding",
+            record: { status: "delivered" },
+        });
+        expect(await session.finishPurchase(q, signal)).toBeUndefined();
+        expect(wallet.swap).toHaveBeenCalledTimes(1);
+        expect(wallet.observe).not.toHaveBeenCalled();
+    }
+);
 
 test("an empty Ethereum wallet can use the full prepaid amount including the gas cushion after re-quoting", async () => {
     const { session, review, wallet, eth } = fixture(0n);

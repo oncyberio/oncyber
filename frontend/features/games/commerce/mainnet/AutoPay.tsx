@@ -224,7 +224,7 @@ export function AutoPay({
                                 <Icon name="edit" size={14} />
                             </button>
                             {birdwatch ? (
-                                <span>Per visit</span>
+                                <span>15 min</span>
                             ) : (
                                 <span>
                                     <svg

@@ -100,7 +100,7 @@ test("only a fresh original reviewed quote can be submitted by the preview", asy
         owner,
         recipient: owner,
         units: 1_020_000n,
-        fee: 751n,
+        fee: 5_000n,
         output: need,
         estimated: need + 10n,
     });
@@ -156,13 +156,15 @@ test.each([
     reply({}, status);
     await expect(ask()).rejects.toThrow(reason);
 });
-test("checks fee headroom before issuing a quote", async () => {
+test("includes the fee reserve inside the limit even for a small estimate", async () => {
     reply();
-    await expect(ask(1_020_750n)).rejects.toThrow("limit");
+    await expect(ask(1_020_751n)).rejects.toThrow("limit");
     reply({ gasAsset: "USD" });
-    await expect(ask(1_020_750n)).rejects.toThrow("limit");
+    await expect(ask(1_024_999n)).rejects.toThrow("limit");
     reply({ gasAsset: "USD" });
-    await expect(ask(1_020_751n)).resolves.toMatchObject({ fee: 751n });
+    await expect(ask(1_025_000n)).resolves.toMatchObject({ fee: 5_000n });
+    reply({ gas: "5600" });
+    await expect(ask(1_025_600n)).resolves.toMatchObject({ fee: 5_600n });
 });
 test("rejects frames, other origins, expired signals and invalid sizes before network access", async () => {
     await expect(ask(0n)).rejects.toThrow();

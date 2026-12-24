@@ -1,5 +1,6 @@
 import { baseTokens as base } from "../../../styles/tokens/base";
 import { landingTokens as landing } from "../../../styles/tokens/landing";
+import { lobbyTokens as lobby } from "../../../styles/tokens/lobby";
 
 // Match SpaceInfoSidebar, including the cover, close control and section
 // headings. The same rules run in styled-components and the DOM-only host.
@@ -47,6 +48,18 @@ export function commerceSidebar(s: string) {
         font-synthesis: none;
         font-variant-numeric: tabular-nums;
         -webkit-font-smoothing: antialiased;
+    }
+    /* The postcard uses a stand-alone dialog, without a wrapping aside. */
+    body:has([data-experience-chrome]) ${s} {
+        --top-gap: ${lobby.header.experienceHeight}px;
+        --right-gap: ${lobby.header.experienceGutter}px;
+        --sidebar-offset: 32px;
+        inset: var(--top-gap) var(--right-gap) auto auto;
+    }
+    @media (max-width: 680px) {
+        body:has([data-experience-chrome]) ${s} {
+            --right-gap: max(${lobby.header.phoneGutter}px, env(safe-area-inset-right, 0px));
+        }
     }
     ${s}[open] {
         display: grid;
@@ -180,7 +193,7 @@ export function commerceSidebar(s: string) {
     @media(prefers-reduced-motion: no-preference) {
         ${s}[open] { animation: oc-sidebar-enter ${base.motion.enter}ms ${base.motion.ease}; }
         @keyframes oc-sidebar-enter {
-            from { opacity: 0; transform: translateX(-32px); }
+            from { opacity: 0; transform: translateX(var(--sidebar-offset, -32px)); }
         }
     }
     @media(forced-colors: active) {

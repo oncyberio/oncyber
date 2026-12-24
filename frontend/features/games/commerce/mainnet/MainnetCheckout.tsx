@@ -646,10 +646,10 @@ export function CheckoutSheet({
                                 >
                                     <span>
                                         <Icon name="wallet" size={20} />
-                                        {balance !== undefined
-                                            ? balanceText(balance) + " OUSD"
-                                            : gameWallet
+                                        {gameWallet
                                             ? "Game wallet"
+                                            : balance !== undefined
+                                            ? balanceText(balance) + " OUSD"
                                             : "Tempo Wallet"}
                                     </span>
                                     <span className="add">

@@ -31,7 +31,8 @@ export interface EmbeddedTempo {
         quote: PrivyFunding,
         signal: AbortSignal,
         beforeSubmit: () => void,
-        allow: () => boolean
+        allow: () => boolean,
+        observation?: BirdQuote
     ): Promise<string>;
     swapStatus?(receipt: SwapReceipt, signal: AbortSignal): Promise<SwapStatus>;
     birdQuote?(sighting: Sighting, signal: AbortSignal): Promise<BirdQuote>;
@@ -39,7 +40,8 @@ export interface EmbeddedTempo {
         quote: BirdQuote,
         signal: AbortSignal,
         beforeBroadcast: (payment: Payment) => void,
-        allow: () => boolean
+        allow: () => boolean,
+        approvedSwap?: PrivyFunding
     ): Promise<Payment>;
     dispose(): void;
 }

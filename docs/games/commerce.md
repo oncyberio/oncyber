@@ -31,7 +31,7 @@ player's actual postcard preview.
 Stop near the entrance garden or along the paths. Press **E** or tap
 **Watch** when a bird comes in. At a bench use **Space** to watch without
 changing seats. Once the bird settles, **Space** or **Observe onchain**
-opens a separate review. Press **E** to leave the close-up.
+opens checkout. Press **E** to leave the close-up.
 
 The park receives `bird-landings` with anonymous half-metre cells for
 stationary visitors, including the local player, from the room's accepted
@@ -47,33 +47,31 @@ to add a bird to your field notes for free. The illustrations are original.
 The live names, locations and observation price come from [Birds](https://www.birds.app/).
 Practice mode works without a wallet or a live feed.
 
-1. Choose **Observe onchain** for a live bird. Sign in to Oncyber and
-   turn on the shared limit to review a paid observation. The slider goes
-   up to $15. This visit's limit lasts 15 minutes and ends on leaving,
-   reloading, changing account or removing it. It covers this game's
-   Tempo OUSD and Ethereum ETH together. Luna Luna has its own allowance.
-2. Check the wallet address and total. Existing ETH counts at the
-   reviewed Chainlink ETH/USD rate. The observation reserves the maximum
-   Ethereum cost, even if the final transaction costs less.
-3. If ETH is short, review a separate [Privy swap](https://docs.privy.io/wallets/actions/swap/overview)
-   from Tempo OUSD to native ETH at your own address. The OUSD sale
-   amount is fixed. The estimated total includes a network fee reserve.
-   Privy can update the rate at execution. Actual network fees may put
-   the final debit above the selected limit. The visit subtracts any
-   reported OUSD fee difference from the remaining budget. No sponsorship
-   is enabled by this flow. Funding can finish even if the bird moves.
-   Delivered ETH counts once within the same active limit and stays in
-   the wallet if unused.
-4. Review the current bird and price again. Only **Pay & observe** can
-   submit the observation. A late change may still cause a revert and
-   cost gas. The wallet calls [the Birds observation contract](https://etherscan.io/token/0xcf24e99e8706ff84f90e92e73ad644a1e17beb45)
-   directly because it mints to the caller. A confirmed observation needs
-   the matching event and ERC-1155 mint to this wallet. If a receipt is
-   pending, reopen checkout to check its status before trying again.
+1. Choose **Observe onchain** for a live bird. Sign in and set a spending
+   limit up to $15. It covers this game's OUSD and ETH together for 15
+   minutes. Leaving, reloading, changing account or removing it ends the
+   limit. A lemonade allowance is separate.
+2. Checkout gets an estimate automatically. Check the bird and total on
+   **Pay & observe**. Open **Advanced** for the wallet, contract, exact
+   amounts and remaining limit. Changing the limit refreshes the quote.
+   Existing ETH is valued at the reviewed Chainlink ETH/USD rate. Checkout
+   reserves the maximum Ethereum cost, even if the transaction costs less.
+3. **Pay & observe** approves one observation and, only if ETH is short,
+   the quoted [Privy swap](https://docs.privy.io/wallets/actions/swap/overview)
+   from Tempo OUSD to ETH at the same wallet. These are separate transactions.
+   The OUSD sale amount is fixed. The estimate includes a network fee
+   reserve. The rate can change at execution and actual fees may take the
+   debit over the limit. The visit reconciles reported fees and counts
+   delivered ETH once. If the bird moves or the observation stops, unused
+   ETH stays in the wallet.
+4. The wallet calls [the Birds observation contract](https://etherscan.io/token/0xcf24e99e8706ff84f90e92e73ad644a1e17beb45)
+   directly because it mints to the caller. A late change may still cost
+   gas. Confirmation requires the matching event and ERC-1155 mint to this
+   wallet. If a receipt is pending, check its status before trying again.
 
 On dev-commerce, embedded mainnet checkout accepts observation requests
 from published Birdwatching release `dc6f323b2ee27d7c` and the reviewed
-Luna Luna build `e2551fe8eaee8cf7` bundled with this preview. The park must
+Luna Luna build `f01519a61b09fe4a` bundled with this preview. The park must
 match the exact release, asset URL, features, room and save namespace in
 `lunaBirdsRelease.ts`. Opening a retained version does not enable observations.
 Lemonade and observations use one verified game wallet and take turns opening
@@ -91,10 +89,13 @@ or permission to spend.
 
 The host requests a quote only for the Oncyber account's existing verified
 Privy wallet. The server never submits swaps. The embedded user signer
-submits an exact-input request after review. Checkout saves the reference
-first, checks the wallet action and the Ethereum balance, and asks for a
-fresh review before the observation. Interrupted requests are looked up by
-reference without automatic retries. Keep the legacy Relay receipt reader
+submits an exact-input request after review. Checkout stores the reference
+first. Only the original, still-active purchase can continue with the
+reviewed observation after verifying the swap action, delivery, fee,
+balance, current bird and transaction. An expired quote, interrupted
+checkout or incomplete delivery requires fresh approval. Reopening checkout
+can look up a pending receipt but cannot submit another transaction.
+Keep the legacy Relay receipt reader
 for pending transfers from older releases. New Birdwatching swaps require
 no Relay credentials. The separate inbound USDC link in Luna Luna remains
 available.

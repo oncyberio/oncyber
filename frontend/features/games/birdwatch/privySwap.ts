@@ -123,8 +123,8 @@ async function quote(
     )
         throw Error("route");
 
-    // The host normalizes validated Tempo gas to microdollars. Keep a
-    // half-cent reserve if Privy omitted the estimate altogether.
+    // A swap's actual gas can be higher than a sub-cent estimate. Include
+    // at least half a cent in the reviewed total, then reconcile the receipt.
     let fee = MAX_DRINK_FEE;
     if (r.gas !== undefined || r.gasAsset !== undefined) {
         if (
@@ -134,8 +134,9 @@ async function quote(
             !/^(0|[1-9]\d{0,5})$/.test(r.gas)
         )
             throw Error("swap-gas");
-        fee = BigInt(r.gas);
-        if (fee > 50_000n) throw Error("fee");
+        const estimate = BigInt(r.gas);
+        if (estimate > 50_000n) throw Error("fee");
+        if (estimate > fee) fee = estimate;
     }
     return { output, estimated, units, fee, expires: r.expires as number };
 }

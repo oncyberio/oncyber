@@ -24,7 +24,12 @@ import {
     type Payment,
 } from "../../mainnet/terms";
 import type { CashoutQuote } from "../../mainnet/cashout";
-import { isPrivyFunding, swapTerms } from "../../../birdwatch/privySwap";
+import {
+    isPrivyFunding,
+    swapTerms,
+    type PrivyFunding,
+    type SwapStatus,
+} from "../../../birdwatch/privySwap";
 import { readSwap, swapResult } from "./walletSwap";
 import {
     isPreviewIssue,
@@ -32,6 +37,7 @@ import {
     type PreviewIssue,
 } from "../../mainnet/previewIssues";
 import type {
+    BirdQuote,
     EmbeddedTempo,
     EmbeddedApp,
     EmbeddedIdentity,
@@ -40,6 +46,40 @@ import { embeddedTerms, sendEmbedded } from "./embeddedPayment";
 import { birdPayments } from "./birdPayment";
 
 type SessionError = "account" | "wallet-setup" | "wallet-link" | PreviewIssue;
+
+// A receipt alone can never authorize a signature. Only the same live
+// checkout may complete one exact observation after the reviewed swap.
+type BirdApproval = {
+    bird: BirdQuote;
+    funding: PrivyFunding;
+    signal: AbortSignal;
+    actionId: string;
+    delivered: boolean;
+};
+
+function currentPair(bird: BirdQuote, funding: PrivyFunding) {
+    const now = Math.floor(Date.now() / 1000);
+    return (
+        isPrivyFunding(funding) &&
+        funding.expires > now &&
+        bird.expires > now &&
+        same(bird.owner, funding.owner) &&
+        Object.isFrozen(bird) &&
+        Object.isFrozen(bird.sighting) &&
+        bird.balance < bird.sighting.fee + bird.gas &&
+        bird.balance + funding.output >= bird.sighting.fee + bird.gas
+    );
+}
+
+function covered(funding: PrivyFunding, status: SwapStatus) {
+    return (
+        status.status === "pending" ||
+        (status.status === "delivered" &&
+            status.output >= funding.output &&
+            status.gas !== undefined &&
+            status.gas <= funding.fee)
+    );
+}
 
 function guard(signal: AbortSignal) {
     if (
@@ -360,6 +400,12 @@ export async function connectEmbedded(
                 live(signal);
                 if (!signer()) throw Error("account");
                 const birds = birdPayments(owner);
+                let issuedBird: BirdQuote;
+                let approval: BirdApproval;
+                function resetBird() {
+                    issuedBird = undefined;
+                    approval = undefined;
+                }
                 async function signVerified(
                     transaction: Parameters<
                         typeof current.current.signTransaction
@@ -398,6 +444,7 @@ export async function connectEmbedded(
                     permitted();
                     if (busy || navigator.userActivation?.isActive === false)
                         throw Error("unavailable");
+                    resetBird();
                     const transfer = embeddedTerms(owner, request);
                     const expires = transfer.expires;
                     const key = transfer.memo.toLowerCase();
@@ -436,6 +483,7 @@ export async function connectEmbedded(
                         live(abort);
                         if (busy || !navigator.userActivation?.isActive)
                             throw Error("unavailable");
+                        resetBird();
                         busy = true;
                         try {
                             await recheck(abort);
@@ -475,7 +523,7 @@ export async function connectEmbedded(
                         if (typeof memo !== "string") throw Error("invalid");
                         return send(memo, abort, beforeBroadcast, allow);
                     },
-                    async swap(quote, abort, beforeSubmit, allow) {
+                    async swap(quote, abort, beforeSubmit, allow, observation) {
                         if (
                             !isPrivyFunding(quote) ||
                             !same(quote.owner, owner) ||
@@ -486,15 +534,28 @@ export async function connectEmbedded(
                             throw Error("invalid");
                         if (busy || navigator.userActivation?.isActive !== true)
                             throw Error("unavailable");
+                        if (
+                            observation !== undefined &&
+                            (!observation ||
+                                observation !== issuedBird ||
+                                !currentPair(observation, quote))
+                        )
+                            throw Error("invalid");
                         const { units, output, reference } = quote;
                         const key = "swap:" + reference.toLowerCase();
                         if (spent.has(key)) throw Error("expired");
                         const permitted = () => {
-                            if (allow() !== true || !isPrivyFunding(quote))
+                            if (
+                                allow() !== true ||
+                                !isPrivyFunding(quote) ||
+                                (observation &&
+                                    !currentPair(observation, quote))
+                            )
                                 throw Error("expired");
                             live(abort);
                             if (!signer()) throw Error("account");
                         };
+                        resetBird();
                         busy = true;
                         try {
                             permitted();
@@ -526,19 +587,32 @@ export async function connectEmbedded(
                                 request
                             );
                             permitted();
-                            swapResult(action, walletId, {
+                            const status = swapResult(action, walletId, {
                                 owner,
                                 units,
                                 output,
                                 reference,
                                 started,
                             });
+                            if (observation && covered(quote, status))
+                                approval = {
+                                    bird: observation,
+                                    funding: quote,
+                                    signal: abort,
+                                    actionId: action.id,
+                                    delivered: false,
+                                };
                             return action.id;
                         } finally {
                             busy = false;
                         }
                     },
                     async swapStatus(receipt, abort) {
+                        if (busy) throw Error("unavailable");
+                        // Never restore an interrupted checkout from a
+                        // receipt, a reference search or another attempt.
+                        const attempt = approval;
+                        approval = undefined;
                         const row = { ...receipt };
                         if (!same(row.owner, owner)) throw Error("account");
                         const active = () => {
@@ -546,17 +620,32 @@ export async function connectEmbedded(
                             if (!signer()) throw Error("account");
                         };
                         active();
-                        if (busy) throw Error("unavailable");
                         busy = true;
                         try {
                             await recheck(abort);
-                            return await readSwap(
+                            const result = await readSwap(
                                 current.current.actions,
                                 walletId,
                                 owner,
                                 row,
                                 active
                             );
+                            active();
+                            if (
+                                attempt &&
+                                attempt.signal === abort &&
+                                attempt.actionId === row.actionId &&
+                                attempt.funding.reference === row.reference &&
+                                attempt.funding.units === row.units &&
+                                attempt.funding.output === row.output &&
+                                currentPair(attempt.bird, attempt.funding) &&
+                                covered(attempt.funding, result)
+                            )
+                                approval = {
+                                    ...attempt,
+                                    delivered: result.status === "delivered",
+                                };
+                            return result;
                         } finally {
                             busy = false;
                         }
@@ -564,30 +653,54 @@ export async function connectEmbedded(
                     async birdQuote(sighting, abort) {
                         live(abort);
                         if (busy || !signer()) throw Error("unavailable");
+                        resetBird();
                         busy = true;
                         try {
                             await recheck(abort);
                             const quote = await birds.quote(sighting, abort);
                             live(abort);
                             if (!signer()) throw Error("account");
+                            issuedBird = quote;
                             return quote;
                         } finally {
                             busy = false;
                         }
                     },
-                    async observe(quote, abort, beforeBroadcast, allow) {
+                    async observe(
+                        quote,
+                        abort,
+                        beforeBroadcast,
+                        allow,
+                        approvedSwap
+                    ) {
+                        if (busy) throw Error("unavailable");
+                        const attempt = approval;
+                        resetBird();
                         if (
                             !same(owner, quote?.owner) ||
                             typeof allow !== "function" ||
                             typeof beforeBroadcast !== "function"
                         )
                             throw Error("invalid");
-                        if (busy || navigator.userActivation?.isActive !== true)
+                        if (approvedSwap !== undefined) {
+                            if (
+                                !attempt?.delivered ||
+                                attempt.signal !== abort ||
+                                attempt.bird !== quote ||
+                                attempt.funding !== approvedSwap
+                            )
+                                throw Error("unavailable");
+                        } else if (navigator.userActivation?.isActive !== true)
                             throw Error("unavailable");
                         const check = () => {
                             live(abort);
                             if (!signer()) throw Error("account");
-                            if (allow() !== true) throw Error("expired");
+                            if (
+                                allow() !== true ||
+                                (approvedSwap &&
+                                    !currentPair(quote, approvedSwap))
+                            )
+                                throw Error("expired");
                         };
                         busy = true;
                         try {

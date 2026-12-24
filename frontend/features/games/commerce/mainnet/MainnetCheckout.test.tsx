@@ -536,7 +536,8 @@ const eligible = {
 
 test("the visit limit is off by default and only applies after review and Pay", () => {
     const { visit, render } = checkout(eligible);
-    expect(host.textContent).toContain("4.92 OUSD");
+    expect(host.textContent).toContain("Game wallet");
+    expect(host.textContent).not.toContain("4.92 OUSD");
     expect(checkbox().checked).toBe(false);
     expect(checkbox().getAttribute("role")).toBe("switch");
     expect(slider().disabled).toBe(true);
