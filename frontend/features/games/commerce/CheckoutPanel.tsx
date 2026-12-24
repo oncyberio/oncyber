@@ -438,7 +438,7 @@ export function CheckoutPanel({
                     {!item ? (
                         <h2>Wallet</h2>
                     ) : (
-                        <div className="brand">
+                        <div className="brand" data-checkout-brand>
                             <img
                                 src="/brand/oncyber-original.svg"
                                 width="24"

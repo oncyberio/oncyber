@@ -44,7 +44,7 @@ export function CheckoutBrand({ busy }: { busy: boolean }) {
     }, [busy]);
     const pose = scrollLogoPose(progress);
     return (
-        <Brand>
+        <Brand data-checkout-brand>
             <svg
                 width="28"
                 height="28"

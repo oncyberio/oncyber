@@ -7,11 +7,11 @@ import {
 import { brandFoundation } from "./index";
 
 const { sidebar } = landingTokens;
-const slide = keyframes`
+export const slide = keyframes`
     from { opacity: 0; transform: translateX(var(--sidebar-offset)); }
     to { opacity: 1; transform: translateX(0); }
 `;
-const slideOut = keyframes`
+export const slideOut = keyframes`
     to { opacity: 0; transform: translateX(var(--sidebar-offset)); }
 `;
 const shade = keyframes`

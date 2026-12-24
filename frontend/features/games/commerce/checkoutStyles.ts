@@ -12,7 +12,6 @@ import { checkoutPlacement } from "./checkoutPlacement";
 
 export const Panel = styled.dialog`
     ${sidebarSurface("right")}
-    ${checkoutPlacement}
     ${darkDialogColors}
     --gutter: 24px;
     --oc-accent: var(--oc-ink);
@@ -811,4 +810,5 @@ export const Panel = styled.dialog`
             border: 2px solid Highlight;
         }
     }
+    ${checkoutPlacement}
 `;

@@ -1,11 +1,12 @@
 import { baseTokens as base } from "../../../styles/tokens/base";
 import { landingTokens as landing } from "../../../styles/tokens/landing";
-import { lobbyTokens as lobby } from "../../../styles/tokens/lobby";
+import { inWorld, worldCheckoutFrame, worldHeader } from "./worldCheckoutFrame";
 
 // Match SpaceInfoSidebar, including the cover, close control and section
 // headings. The same rules run in styled-components and the DOM-only host.
 export function commerceSidebar(s: string) {
     const { color, radius } = landing;
+    const { enter, ease } = base.motion;
     return `
     ${s} {
         --edge: 16px;
@@ -48,18 +49,6 @@ export function commerceSidebar(s: string) {
         font-synthesis: none;
         font-variant-numeric: tabular-nums;
         -webkit-font-smoothing: antialiased;
-    }
-    /* The postcard uses a stand-alone dialog, without a wrapping aside. */
-    body:has([data-experience-chrome]) ${s} {
-        --top-gap: ${lobby.header.experienceHeight}px;
-        --right-gap: ${lobby.header.experienceGutter}px;
-        --sidebar-offset: 32px;
-        inset: var(--top-gap) var(--right-gap) auto auto;
-    }
-    @media (max-width: 680px) {
-        body:has([data-experience-chrome]) ${s} {
-            --right-gap: max(${lobby.header.phoneGutter}px, env(safe-area-inset-right, 0px));
-        }
     }
     ${s}[open] {
         display: grid;
@@ -191,11 +180,24 @@ export function commerceSidebar(s: string) {
         ${s} .body { overflow: visible; }
     }
     @media(prefers-reduced-motion: no-preference) {
-        ${s}[open] { animation: oc-sidebar-enter ${base.motion.enter}ms ${base.motion.ease}; }
+        body:has(${s}[open]) ${worldHeader} .account-actions::before,
+        ${s}[open] {
+            animation: oc-sidebar-enter ${enter}ms ${ease};
+        }
         @keyframes oc-sidebar-enter {
             from { opacity: 0; transform: translateX(var(--sidebar-offset, -32px)); }
         }
     }
+    ${worldCheckoutFrame(s, `${s}[open]`)}
+    ${inWorld} ${s} {
+        --top-gap: var(--checkout-edge);
+        --right-gap: var(--checkout-edge);
+        --left-gap: var(--checkout-edge);
+        --bottom-gap: var(--checkout-edge);
+        --sidebar-offset: 32px;
+        inset: var(--top-gap) var(--right-gap) auto auto;
+    }
+    ${inWorld} ${s}::backdrop { background: transparent; }
     @media(forced-colors: active) {
         ${s}, ${s} .icon, ${s} .choices span { border-color: CanvasText; }
         ${s} .choices input:checked + span { outline: 2px solid Highlight; outline-offset: -3px; }

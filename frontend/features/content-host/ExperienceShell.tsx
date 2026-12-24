@@ -119,7 +119,7 @@ export interface ExperienceShellProps {
     children?: React.ReactNode;
     showHeader?: boolean;
     walletActivity?: WalletActivity;
-    /** Keep the real account and balance above the game's payment sheet. */
+    /** Keep the real account and balance visible through the payment sheet. */
     checkoutOpen?: boolean;
     /**
      * M turns the place's sound off and on (features/sound). A page that

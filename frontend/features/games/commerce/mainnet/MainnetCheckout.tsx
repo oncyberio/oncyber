@@ -1228,13 +1228,13 @@ export function MainnetCheckout({
             frame?.current?.focus();
         };
     }, [visible, onBusyChange, frame]);
-    // The sheet covers the account until its exit finishes. Auto-pay can
-    // skip the sheet, but uses the same verified receipt and header slot.
+    // The account stays in the sheet's top row. Keep its remaining limit
+    // in place, but defer receipts and status rows until the sheet exits.
     useLayoutEffect(() => {
-        if (!onActivity || visible || view.account !== account) return;
+        if (!onActivity || view.account !== account) return;
         const activity = walletActivity(view, ref.current?.manage);
-        if (!activity) return;
-        onActivity(activity);
+        if (!activity || (visible && !activity.limit)) return;
+        onActivity(visible ? { limit: activity.limit } : activity);
         return () => onActivity(undefined);
     }, [account, onActivity, view, visible]);
     if (sheet && ref.current)

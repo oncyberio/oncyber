@@ -1,49 +1,48 @@
 import { css } from "styled-components";
-import {
-    nativePhoneControlsQuery,
-    phoneHeaderLeft,
-    phoneHeaderRight,
-} from "@features/content-host/experienceChrome";
-import {
-    baseTokens as base,
-    landingTokens as landing,
-    lobbyTokens as lobby,
-} from "@styles/tokens";
+import { slide, slideOut } from "@styles/brand/sidebar";
 import { commerceTokens as commerce } from "@styles/tokens/commerce";
+import { inWorld, worldCheckoutFrame, worldHeader } from "./worldCheckoutFrame";
 
-// Checkouts can be portaled to body. Keep the dialog over the whole game
-// while placing only its visible panel beneath the existing profile.
+const purchase = '&[data-game-overlay="purchase"]';
+const cap = `${worldHeader} .account-actions::before`;
+const landscapeBird = `body:has(${purchase}[open][data-birdwatch] .bird-limit)`;
+
 export const checkoutPlacement = css`
-    body:has([data-experience-chrome]) &[data-game-overlay="purchase"] {
-        --checkout-safe-top: 0px;
-        padding-top: ${lobby.header.experienceHeight}px;
-        padding-right: ${lobby.header.experienceGutter}px;
-        @media ${nativePhoneControlsQuery} {
-            padding-left: ${phoneHeaderLeft};
-            padding-right: ${phoneHeaderRight};
-            > aside {
-                height: 100%;
+    ${worldCheckoutFrame(purchase, `${purchase} > aside`)}
+    ${inWorld} ${purchase} {
+        padding: var(--checkout-edge);
+        > aside {
+            height: 100%;
+        }
+        /* Keep headings and the bridge's Back action below the account. */
+        > aside > header > [data-checkout-brand] {
+            display: none;
+        }
+    }
+    @media (min-width: 640px) and (max-height: 540px) {
+        ${landscapeBird} {
+            --checkout-width: 624px;
+        }
+        @media (max-width: 1440px) {
+            ${landscapeBird} ${worldHeader} > .brand {
+                visibility: hidden;
             }
         }
-        /* Even a narrow phone now has space around the sheet. */
-        @media (max-width: ${commerce.checkoutWidth +
-            2 * landing.sidebar.inset}px) {
-            padding-bottom: ${lobby.header.phoneGutter}px;
-            > aside {
-                border: 1px solid var(--oc-line-strong);
-                border-radius: ${base.radius.panel}px;
+        @media (max-width: 800px) {
+            ${landscapeBird} [data-experience-chrome] > .experience-place {
+                visibility: hidden;
             }
         }
-        /* Let the whole sheet scroll when fixed actions crowd out the body. */
-        @media (max-height: 440px) {
-            > aside {
-                display: block;
-                overflow-y: auto;
-                overscroll-behavior: contain;
-            }
-            > aside > :is(.body, .scroll) {
-                overflow: visible;
-            }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        body:has(${purchase}[open]) ${cap} {
+            animation: ${slide} var(--oc-enter) var(--oc-ease) both;
+        }
+        body:has(${purchase}[open][data-closing]) ${cap} {
+            animation: ${slideOut} var(--oc-standard) var(--oc-ease) both;
+        }
+        body:has(${purchase}[open][data-closing][data-paid]) ${cap} {
+            animation-delay: ${commerce.paidHold}ms;
         }
     }
 `;

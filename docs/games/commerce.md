@@ -101,8 +101,9 @@ The game can cancel the invitation but cannot select a quote or sign.
 Once an observation is submitted, a new occupant at the sanctuary no
 longer dismisses the receipt check. Ethereum block notifications prompt
 an earlier read while the regular four-second checks remain available.
-Only the verified receipt and mint events can show **Collected**. The
-profile and wallet balance stay visible above the sheet during checkout.
+Only the verified receipt and mint events can show **Collected**. In a
+world, checkout opens behind the existing profile, balance and remaining
+auto-pay amount. The close button sits across from them on the left.
 
 The host requests a quote only for the Oncyber account's existing verified
 Privy wallet. The server never submits swaps. The embedded user signer
@@ -192,7 +193,7 @@ Never put the secret in a public variable, a game, or shared previews.
 
    With a signed-in game wallet, only this tab gets permission. It expires
    after 15 minutes or when you leave or reload, whichever comes first.
-   Open the remaining amount below your profile or **Manage wallet**
+   Open the remaining amount beside your balance or **Manage wallet**
    to pause or remove permission. The separate hosted checkout window
    only supports single purchases.
 

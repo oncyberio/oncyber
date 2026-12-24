@@ -569,7 +569,7 @@ export function ObservationPanel({
         >
             <aside>
                 <header>
-                    <span>Birds.app</span>
+                    <span data-checkout-brand>Birds.app</span>
                     <button type="button" aria-label="Close" onClick={close}>
                         <Icon name="close" size={20} />
                     </button>

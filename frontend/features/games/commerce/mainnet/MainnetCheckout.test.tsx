@@ -308,6 +308,31 @@ test("only a verified purchase appears beneath the account after the sheet exits
         expect(onActivity).toHaveBeenLastCalledWith(
             expect.objectContaining({ paid: true, automatic: true })
         );
+        const grant = {
+            address: eligible.owner,
+            remaining: 6_979_978n,
+            expires: 1900000000,
+        };
+        show({
+            open: true,
+            ...eligible,
+            buying: true,
+            grant,
+            busy: "Checking…",
+        });
+        expect(onActivity).toHaveBeenLastCalledWith({
+            limit: expect.objectContaining({
+                props: expect.objectContaining({ "data-limit": "active" }),
+            }),
+        });
+        show({ open: false, grant, purchase: { fee: 1000n } });
+        expect(onActivity).toHaveBeenLastCalledWith({
+            limit: expect.anything(),
+        });
+        act(() => jest.advanceTimersByTime(1000));
+        expect(onActivity).toHaveBeenLastCalledWith(
+            expect.objectContaining({ limit: expect.anything(), paid: true })
+        );
     } finally {
         factory.mockRestore();
         jest.useRealTimers();

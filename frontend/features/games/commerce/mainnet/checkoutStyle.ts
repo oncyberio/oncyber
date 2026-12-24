@@ -26,7 +26,6 @@ const draw = keyframes`
 
 export const Sheet = styled.dialog`
     ${sidebarSurface("right")}
-    ${checkoutPlacement}
     /* Above ExperienceShell (10010) and visitor panels (10020) while
        Privy (999999) owns focus outside the browser's top layer. */
     z-index: 10030;
@@ -863,4 +862,5 @@ export const Sheet = styled.dialog`
             display: none;
         }
     }
+    ${checkoutPlacement}
 `;
