@@ -7,9 +7,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { GUEST_AVATAR_PATH } from "../../games/runtime/src/avatar.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MOTION = join(root, "games/kits/avatar/motion");
+const GUEST_AVATAR = join(root, "games/kits/avatar/models/summer.vrm");
 const SETS = ["locomotion", "emotes"];
 
 /** What the page adds to its `identity` message: it hands clips over. */
@@ -29,8 +31,27 @@ export const motionHarness = `function lobbyMotion(event, frame) {
     fetch("/__check/motion/" + set + ".json").then((r) => (r.ok ? r.json() : null)).then(answer, () => answer(null));
 }`;
 
-/** Serves `/__check/motion/<set>.json`; true when the request was this one's. */
+/**
+ * Oncyber's guest avatar, at the site's own address for it: what a game's
+ * runtime asks for when a visitor has no avatar (runtime/src/avatar.ts).
+ * True when the request was this one's.
+ */
+export function serveGuestAvatar(url, res) {
+    if (url.pathname !== GUEST_AVATAR_PATH) return false;
+    res.writeHead(200, {
+        "content-type": "model/gltf-binary",
+        "access-control-allow-origin": "*",
+    });
+    res.end(readFileSync(GUEST_AVATAR));
+    return true;
+}
+
+/**
+ * Serves what the site's page gives every game: `/__check/motion/<set>.json`
+ * and the guest avatar. True when the request was one of these.
+ */
 export function serveMotion(url, res) {
+    if (serveGuestAvatar(url, res)) return true;
     const match = /^\/__check\/motion\/([a-z]+)\.json$/.exec(url.pathname);
     if (!match) return false;
     const path = join(MOTION, `${match[1]}.json`);

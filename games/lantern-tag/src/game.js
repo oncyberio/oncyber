@@ -48,7 +48,7 @@ import {
 } from "./round.js";
 import { createSound } from "./sound.js";
 import { createUi } from "./ui.js";
-import { LAMP_HEIGHT, createBearer, createWorld } from "./world.js";
+import { LAMP_HEIGHT, createWorld } from "./world.js";
 
 /**
  * What the host and the game hand each other outside the lifecycle, as Ace
@@ -93,7 +93,6 @@ export default function createGame(context) {
     const size = { w: 0, h: 0 };
 
     let world = null,
-        bearer = null,
         kit = null,
         sound = null,
         ktx = null,
@@ -539,7 +538,6 @@ export default function createGame(context) {
         placeCamera();
         // One step of the body so it stands at rest, then it holds still.
         kit.update(0.3, camera);
-        bearer.crouch(0);
         leaving.active = true;
         leaving.t = 0;
         return new Promise((resolve) => {
@@ -653,8 +651,6 @@ export default function createGame(context) {
 
         placeCamera();
         kit.update(seconds, camera);
-        bearer.root.visible = kit.self.kind !== "vrm";
-        bearer.crouch(kit.arrival.crouch);
         const round = state.screen === "match" ? match.round : null;
         world.update(seconds, round?.lit ?? null, round?.elapsed ?? 0);
 
@@ -686,7 +682,6 @@ export default function createGame(context) {
         progress(0.1, "Laying the flagstones…");
         world = createWorld();
         scene.add(world.group);
-        bearer = createBearer(HEIGHT);
         kit = createAvatarKit({
             services,
             // The batched name tags use a WebGL-only shader.
@@ -694,7 +689,6 @@ export default function createGame(context) {
             // Preview the fitted body without moving the camera.
             onWear() {
                 if (!booted || leaving.active) return;
-                bearer.root.visible = false;
                 render();
             },
             // Avatars move with the lobby's own clips, which the page
@@ -714,11 +708,9 @@ export default function createGame(context) {
             height: HEIGHT,
             // This game's forward is -z; the kit's avatars face +z.
             heading: Math.PI,
-            // A visitor with no avatar is the cloaked bearer, not the kit's stand-in.
-            standIn: false,
             signal,
         });
-        player.add(kit.self.root, bearer.root);
+        player.add(kit.self.root);
         scene.add(player, kit.group);
         sound = createSound(context.audio);
         progress(0.4, "Lighting the lanterns…");
@@ -728,7 +720,7 @@ export default function createGame(context) {
         placeCamera();
         await renderer.compileAsync(scene, camera);
         progress(0.7, "Finding your avatar…");
-        // The visitor's own avatar; the bearer is the fallback.
+        // The visitor's own avatar, or Oncyber's guest avatar for who has none.
         await Promise.race([
             kit.loadSelf(),
             new Promise((r) => setTimeout(() => r(false), 15000)),
@@ -737,7 +729,6 @@ export default function createGame(context) {
         booted = true;
         // The first frame: the courtyard is on the canvas before the host
         // says `first-frame` and `ready`.
-        bearer.root.visible = kit.self.kind !== "vrm";
         world.update(0, null, 0);
         render();
     }
@@ -798,7 +789,7 @@ export default function createGame(context) {
 
     bridge.peers = (players) => kit?.setPeers(players);
     // The visitor chose another avatar in the page's picker: wear it in
-    // place (the cloaked bearer steps aside once an avatar is on).
+    // place.
     bridge.wear = (ref) => kit?.wear(ref);
     bridge.entered = () => kit?.arrival.enter();
     bridge.stageDeparture = stageDeparture;
@@ -855,9 +846,6 @@ export default function createGame(context) {
         const facts = kit ? kit.inspect() : {};
         const round = match.round;
         const feet = walker.state;
-        const middle = new THREE.Vector3(feet.x, HEIGHT * 0.5, feet.z).project(
-            camera
-        );
         return {
             booted,
             backend: renderer.backend.isWebGPUBackend ? "webgpu" : "webgl2",
@@ -898,15 +886,6 @@ export default function createGame(context) {
             best: best.caught,
             leaving: leaving.active,
             ...facts,
-            // The bearer stands in until (or unless) the avatar loads.
-            avatarSelf:
-                facts.avatarSelf === "none" ? "stand-in" : facts.avatarSelf,
-            avatarSelfInFrame:
-                facts.avatarSelf === "none"
-                    ? Math.abs(middle.x) <= 1 &&
-                      Math.abs(middle.y) <= 1 &&
-                      middle.z < 1
-                    : facts.avatarSelfInFrame,
         };
     }
 
@@ -915,7 +894,6 @@ export default function createGame(context) {
         ui.dispose();
         sound?.dispose();
         kit?.dispose();
-        bearer?.dispose();
         world?.dispose();
         ktx?.dispose();
         veil.geometry.dispose();

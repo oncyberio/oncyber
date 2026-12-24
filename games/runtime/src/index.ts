@@ -34,6 +34,7 @@ export interface GameManifest {
 // manifest and the key rules are re-exported here.
 export * from "./contract.ts";
 export * from "./manifest.ts";
+import { guestAvatar } from "./avatar.ts";
 import { pauseRumble, stopRumble } from "./rumble.ts";
 import {
     readArrivalView,
@@ -120,6 +121,8 @@ export interface HostServices {
     /**
      * Avatar model bytes (a VRM or GLB) for a ref the host vouches for: the
      * visitor's own avatar or one of the players it announced to this game.
+     * The empty ref is Oncyber's guest avatar, which the runtime answers
+     * itself, so nobody is without a real one.
      * Needs the "avatar" capability. Never an arbitrary URL fetch.
      */
     avatar?(ref: string, signal: AbortSignal): Promise<ArrayBuffer>;
@@ -301,7 +304,6 @@ export class RuntimeSession {
                 if (
                     !capabilities.has("avatar") ||
                     typeof ref !== "string" ||
-                    !ref ||
                     ref.length > 2048
                 )
                     return Promise.reject(new Error("CAPABILITY_NOT_GRANTED"));
@@ -314,7 +316,10 @@ export class RuntimeSession {
                 } catch (error) {
                     return Promise.reject(error);
                 }
-                return options.services.avatar(ref, signal).then((bytes) => {
+                const asked = ref
+                    ? options.services.avatar(ref, signal)
+                    : guestAvatar(signal);
+                return asked.then((bytes) => {
                     if (!(bytes instanceof ArrayBuffer))
                         throw new Error("AVATAR_INVALID");
                     if (bytes.byteLength > AVATAR_MAX_BYTES)
