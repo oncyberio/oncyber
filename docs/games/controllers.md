@@ -52,6 +52,11 @@ want. It shows the controller in their hands, PlayStation or Xbox, and is
 kept for that game. Two buttons always swap, so no action is ever left
 without one. Start, the d-pad's page button and the sticks stay put.
 
+The screen comes in and out softly, and Circle, B or **Done** at the top right
+goes straight back to the game: nothing it was opened from is left on screen.
+The lobby and the spaces have the same screen for their own buttons, one layout
+for all of them.
+
 **Keep using game.json's names.** `button-a` in the game is always the
 button you gave that action; the SDK reads it, and draws it, where the
 player has put it. That covers bound actions, `readPad()`, `padGlyph`,
@@ -266,7 +271,8 @@ progress runs round the button's own border. Say so beside the button:
 `context.pressed.leave` then comes at the end of the second, once, and a
 light rumble builds on the way. Letting go early does nothing. A key and a
 finger still act at once. `data-control="leave"` buttons draw the border by
-themselves; in the hints, name the action:
+themselves; in the hints, name the action, and keep it to "Hold to leave"
+(what is being left is on screen already, and the longer text doesn't fit):
 
 ```js
 hints.set([{ button: "button-b", label: "Hold to leave", hold: "leave" }]);
@@ -334,7 +340,8 @@ of their own (next item, emotes). A game with an action that has only d-pad
 down keeps the whole d-pad, and so does a menu open in the game.
 
 **Start** opens Oncyber's menu in every game (message `pad`,
-`{ button: "button-start" }`), so leave it free. A game that already binds
+`{ button: "button-start" }`): Controller and Settings are the two squares on
+top, the rest are rows. So leave it free. A game that already binds
 `button-start` keeps it, and the check suggests moving it
 (`CONTROLLER_START`). While a page menu is open the controller works in the
 menu and the game gets nothing.

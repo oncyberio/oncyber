@@ -10,6 +10,9 @@ taken.
 ## In every kind
 
 -   Left stick (and the d-pad when it is free) moves. Right stick looks.
+-   Where the player holds something that points (a hand, a cursor, a baton),
+    the left stick moves it and A picks. Next and previous (a song, a page, a
+    weapon) go on the bumpers, never on the stick.
 -   A confirms and B goes back in menus. Start is Oncyber's menu.
 -   Don't ask for a long hold or two buttons at once where one press works,
     and keep the most used actions on the face buttons and triggers.

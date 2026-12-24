@@ -1,4 +1,3 @@
-import { ControllerMoreRow } from "@features/controller/ControllerPanel";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import styled from "styled-components";
@@ -12,11 +11,12 @@ import {
     type TravelDestination,
 } from "@features/social/travelAll";
 import type { LobbyDestination } from "@features/lobby/sceneTypes";
-import { ExperienceIcon } from "@features/content-host/ExperienceShell";
+import { PanelClose } from "@features/content-host/PanelClose";
 import type { ExperienceShellAction } from "@features/content-host/ExperienceShell";
 import {
     DockMoreAction,
     DockMorePanel,
+    DockMoreTop,
 } from "@features/content-host/DockMorePanel";
 import NativeVisitorPanel from "@features/content-host/NativeVisitorPanel";
 import { goToExperience } from "@utils/experienceNavigation";
@@ -376,30 +376,36 @@ export function useGameDockPanels({
                 >
                     <div className="experience-panel-heading">
                         <h2>More</h2>
-                        <button
-                            aria-label="Close options"
+                        <PanelClose
+                            label="Close options"
                             onClick={() => close("more")}
-                        >
-                            <ExperienceIcon name="x" size={16} />
-                        </button>
+                        />
                     </div>
                     <div className="more-panel-body" onKeyDown={moveMenuFocus}>
-                        <div className="more-actions">
-                            <ControllerMoreRow />
-                            {hasSettings && (
-                                <DockMoreAction
-                                    icon="settings"
-                                    label="Settings"
-                                    onClick={() => setPanel("settings")}
-                                />
-                            )}
-                            {users && (
-                                <DockMoreAction
-                                    icon="users"
-                                    label="Users list"
-                                    onClick={() => setPanel("people")}
-                                />
-                            )}
+                        <DockMoreTop
+                            close={() => close("more")}
+                            items={[
+                                ...(hasSettings
+                                    ? [
+                                          {
+                                              icon: "settings",
+                                              label: "Settings",
+                                              onClick: () =>
+                                                  setPanel("settings"),
+                                          },
+                                      ]
+                                    : []),
+                                ...(users
+                                    ? [
+                                          {
+                                              icon: "users",
+                                              label: "Users list",
+                                              onClick: () => setPanel("people"),
+                                          },
+                                      ]
+                                    : []),
+                            ]}
+                        >
                             {canFullscreen && (
                                 <DockMoreAction
                                     icon={fullscreen ? "minimize" : "maximize"}
@@ -446,7 +452,7 @@ export function useGameDockPanels({
                                     }}
                                 />
                             )}
-                        </div>
+                        </DockMoreTop>
                         {staffPick.curator && (
                             <div className="more-actions">
                                 <DockMoreAction

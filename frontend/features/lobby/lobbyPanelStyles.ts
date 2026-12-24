@@ -55,6 +55,34 @@ export const lobbyPanelIconButton = css`
     }
 `;
 
+/**
+ * A row or square in a panel. The one in focus from a keyboard or a
+ * controller is filled white, as on the controller's own screen
+ * (games/runtime/src/padRemap.ts), so nothing is outlined and nothing is cut
+ * off by the panel. Its panel says `data-pad-plain`.
+ */
+export const panelSelection = css`
+    transition: background ${base.motion.fast}ms ease,
+        color ${base.motion.fast}ms ease;
+    &:where(:hover:not(:disabled)) {
+        background: ${base.color.line.subtle};
+    }
+    &:focus-visible,
+    html[data-input="gamepad"] &:focus {
+        outline: none;
+        background: ${base.color.paper};
+        color: ${base.color.paperInk};
+    }
+    &:focus-visible .experience-icon,
+    html[data-input="gamepad"] &:focus .experience-icon {
+        filter: brightness(0);
+        opacity: 1;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
+    }
+`;
+
 export const lobbyPanelSurface = css`
     ${promptGlass}
     --prompt-glass-blur: ${lobby.glass.panelBlur}px;

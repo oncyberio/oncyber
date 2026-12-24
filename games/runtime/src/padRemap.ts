@@ -50,6 +50,9 @@ export interface PadRemapOptions {
 
 // -------------------------------------------------------------- the screen
 
+/** How long it takes to go. */
+const LEAVE_MS = 200;
+
 const STYLE = `
 :host{position:fixed;inset:0;z-index:2147483600;display:block;color:var(--remap-ink,#fff);
   font:400 15px/20px var(--remap-font,system-ui,sans-serif);-webkit-tap-highlight-color:transparent}
@@ -63,7 +66,12 @@ h2{margin:0;font-size:28px;line-height:34px;font-weight:500;letter-spacing:-.01e
 header p{margin:2px 0 0;color:var(--remap-soft,rgba(255,255,255,.62))}
 header p:empty{display:none}
 button{appearance:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit;cursor:pointer}
-.done{height:40px;padding:0 20px;border-radius:999px;background:var(--remap-hover,rgba(255,255,255,.12));font-weight:500;transition:background 120ms}
+.done{flex:none;display:flex;align-items:center;gap:10px;height:44px;padding:0 20px 0 12px;border-radius:999px;background:var(--remap-hover,rgba(255,255,255,.12));font-weight:500;transition:background 120ms,transform 120ms}
+.done svg{width:24px;height:24px;font-size:24px;transition:opacity 120ms}
+.done .cross{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.done svg:not(.cross){border-radius:50%;background:var(--remap-chosen,#fff);color:var(--remap-chosen-ink,#0c0c0e)}
+.panel[data-picking] .done svg:not(.cross){opacity:.35}
+.done:active,:host([data-leaving]) .done{background:var(--remap-chosen,#fff);color:var(--remap-chosen-ink,#0c0c0e);transform:scale(.96)}
 .side{display:grid;grid-template-rows:auto auto minmax(0,1fr);min-height:0}
 .tabs{display:flex;gap:24px;padding:0 14px}
 .tabs:empty{display:none}
@@ -132,6 +140,21 @@ footer{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 24px;min-height:24px
 footer span{display:inline-flex;align-items:center;gap:8px}
 footer svg{font-size:22px;color:var(--remap-ink,#fff)}
 button:focus-visible{outline:2px solid var(--remap-chosen,#fff);outline-offset:2px}
+/* In: the dark first, then the rows, and the controller rises into the hands.
+   Out: the same way back, quicker. Only opacity and transform, so the world
+   behind keeps its frames. */
+:host([data-leaving]){pointer-events:none}
+.shade{animation:fade 240ms ease-out backwards}
+header,.side{animation:rise 340ms 60ms var(--remap-ease,cubic-bezier(.2,.8,.2,1)) backwards}
+.side{animation-delay:90ms}
+.drawing{animation:lift 460ms 60ms var(--remap-ease,cubic-bezier(.2,.8,.2,1)) backwards}
+.says,footer{animation:fade 260ms 220ms ease-out backwards}
+:host([data-leaving]) .shade{opacity:0;transition:opacity ${LEAVE_MS}ms ease-in}
+:host([data-leaving]) .panel{transform:translateY(8px);transition:transform ${LEAVE_MS}ms ease-in}
+:host([data-leaving]) .drawing{transform:translateY(20px) scale(.96);transition:transform ${LEAVE_MS}ms ease-in}
+@keyframes fade{from{opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+@keyframes lift{from{opacity:0;transform:translateY(40px) scale(.92)}}
 @keyframes moved{from{transform:scale(.55);opacity:0}}
 @media(max-width:900px){.panel{gap:16px 32px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @media(max-width:700px) and (orientation:portrait){
@@ -142,17 +165,20 @@ button:focus-visible{outline:2px solid var(--remap-chosen,#fff);outline-offset:2
 }
 @media(max-height:480px) and (orientation:landscape){
   .shade{padding:10px 16px}.panel{gap:6px 24px;height:100%}
-  h2{font-size:18px;line-height:32px}header p{display:none}.done{height:34px}.pad{gap:6px}.drawing svg{max-height:46vh}
+  h2{font-size:18px;line-height:32px}header p{display:none}.done{height:36px}.pad{gap:6px}.drawing svg{max-height:46vh}
   .tabs button{padding:4px 0 6px}.preset{min-height:40px}.says strong{font-size:15px;line-height:24px}.says{min-height:44px}
 }
-@media(prefers-reduced-motion:reduce){.row[data-moved] .key{animation:none}*{transition:none!important}}
+@media(prefers-reduced-motion:reduce){header,.side,.drawing,.row[data-moved] .key{animation:none}*{transform:none!important}:not(.shade){transition:none!important}}
 `;
+
+const CROSS =
+    '<svg class="cross" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
 
 export interface PadRemap {
     element: HTMLElement;
-    /** Closes it as the player would. */
+    /** Closes it as the player would. It fades out by itself. */
     close(): void;
-    /** Takes it away without telling `onClose`. */
+    /** The same without telling `onClose`. */
     dispose(): void;
 }
 
@@ -187,7 +213,7 @@ export function createPadRemap(
     host.setAttribute("data-pad-remap", "");
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `<style>${STYLE}</style><div class="shade"><div class="panel" role="dialog" aria-modal="true" aria-label="Controller buttons" tabindex="-1">
-<header><div><h2>Controller buttons</h2><p></p></div><button type="button" class="done">Done</button></header>
+<header><div><h2>Controller buttons</h2><p></p></div><button type="button" class="done"></button></header>
 <div class="side"><div class="tabs" role="tablist"></div><div class="preset"><span>Layout</span><button type="button" aria-label="Previous layout"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button><b aria-live="polite"></b><button type="button" aria-label="Next layout"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button></div><div class="list"></div></div>
 <div class="pad"><div class="drawing"></div><div class="says" role="status"><strong></strong><span></span></div></div>
 <footer></footer></div></div>`;
@@ -198,7 +224,8 @@ export function createPadRemap(
         preset = find(".preset"),
         list = find(".list"),
         drawing = find(".drawing"),
-        foot = find("footer");
+        foot = find("footer"),
+        done = find(".done");
     find("header p").textContent = options.name ?? "";
 
     const group = (): PadGroup => map.groups[page];
@@ -319,6 +346,12 @@ export function createPadRemap(
         title.append(row ? row.label || "Not used" : "Layout");
         find(".says span").textContent =
             says || (row ? "" : "Left and right to change it");
+
+        // The way out, with the button that does it.
+        panel.toggleAttribute("data-picking", picked > 0);
+        done.innerHTML = `${
+            activePad() ? padGlyph("button-b", family, { exact: true }) : CROSS
+        }<span>Done</span>`;
 
         const hint = (buttons: string[], label: string) =>
             `<span>${buttons
@@ -465,7 +498,7 @@ export function createPadRemap(
     const [before, after] = preset.querySelectorAll("button");
     before.onclick = () => step(-1);
     after.onclick = () => step(1);
-    find(".done").onclick = () => close();
+    done.onclick = () => close();
 
     // What is down as it opens belongs to the menu that opened it.
     let previous: PadReading | undefined = readPadState(activePad());
@@ -510,8 +543,11 @@ export function createPadRemap(
         stop();
         globalThis.removeEventListener?.("gamepadconnected", redraw);
         globalThis.removeEventListener?.("gamepaddisconnected", redraw);
-        host.remove();
+        // Until it is gone it still keeps the page from hearing the button
+        // that closed it (pagePad.ts, `ownsPad`).
+        host.setAttribute("data-leaving", "");
         if (focused?.isConnected) focused.focus({ preventScroll: true });
+        setTimeout(() => host.remove(), LEAVE_MS);
     }
     function close() {
         if (!alive) return;

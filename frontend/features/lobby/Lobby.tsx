@@ -1,4 +1,3 @@
-import { ControllerMoreRow } from "@features/controller/ControllerPanel";
 import { claimPad } from "@features/controller/pagePad";
 import { useProfilePhoto } from "./profilePhoto";
 import { rememberTravelAvatar } from "@utils/travelAvatar";
@@ -24,9 +23,10 @@ import {
     phoneDockButtonSize,
 } from "@features/content-host/experienceChrome";
 import {
-    DockMoreAction,
     DockMorePanel,
+    DockMoreTop,
 } from "@features/content-host/DockMorePanel";
+import { PanelClose } from "@features/content-host/PanelClose";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
     readFlashArtwork,
@@ -307,7 +307,10 @@ export default function Lobby({
     const [phoneChatChosen, setPhoneChatOpen] = useState(false);
     const phoneChatOpen = phoneControls && phoneChatChosen;
     const [moreChosen, setMoreOpen] = useState(false);
-    const moreOpen = phoneControls && moreChosen;
+    // On a desktop the dock holds it all; a controller's Start still opens
+    // the one menu it opens everywhere.
+    const [moreByPad, setMoreByPad] = useState(false);
+    const moreOpen = (phoneControls || moreByPad) && moreChosen;
     const moreButton = useRef<HTMLButtonElement>(null);
     const [flashOpen, setFlashOpen] = useState(false);
     const [flash, setFlash] = useState<LobbyFlash | null>(null);
@@ -1175,7 +1178,26 @@ export default function Lobby({
         cancelJourney();
         return true;
     };
-    useEffect(() => claimPad({ back: () => cancelTrip.current() }), []);
+    const padMenu = useRef<() => void>(() => {});
+    padMenu.current = () => {
+        if (moreOpen) return closeMore();
+        // What else is open goes first, as Escape would have it.
+        setAvatarOpen(false);
+        setEmotesOpen(false);
+        setExploreOpen(false);
+        setFlashOpen(false);
+        setPeopleOpen(false);
+        setMoreByPad(true);
+        setMoreOpen(true);
+    };
+    useEffect(
+        () =>
+            claimPad({
+                back: () => cancelTrip.current(),
+                menu: () => padMenu.current(),
+            }),
+        []
+    );
 
     const stage = social.stage;
     const onStage = !!stage?.speakers.some(
@@ -1422,31 +1444,32 @@ export default function Lobby({
                         >
                             <div className="experience-panel-heading">
                                 <h2>More</h2>
-                                <button
-                                    aria-label="Close options"
+                                <PanelClose
+                                    label="Close options"
                                     onClick={closeMore}
-                                >
-                                    <ExperienceIcon name="x" size={16} />
-                                </button>
+                                />
                             </div>
                             <div className="more-panel-body">
-                                <div className="more-actions">
-                                    <ControllerMoreRow />
-                                    <DockMoreAction
-                                        icon={<LobbyDockIcon name="flash" />}
-                                        label="Flash"
-                                        onClick={openFlash}
-                                    />
-                                    <DockMoreAction
-                                        icon="people"
-                                        label={
-                                            social.status === "connected"
-                                                ? `Users list · ${population}`
-                                                : "Users list"
-                                        }
-                                        onClick={togglePeople}
-                                    />
-                                </div>
+                                <DockMoreTop
+                                    close={closeMore}
+                                    items={[
+                                        {
+                                            icon: "people",
+                                            label:
+                                                social.status === "connected"
+                                                    ? `Users list · ${population}`
+                                                    : "Users list",
+                                            onClick: togglePeople,
+                                        },
+                                        {
+                                            icon: (
+                                                <LobbyDockIcon name="flash" />
+                                            ),
+                                            label: "Flash",
+                                            onClick: openFlash,
+                                        },
+                                    ]}
+                                />
                             </div>
                         </LobbyMorePanel>
                     )}
@@ -2764,7 +2787,7 @@ const LobbySurface = styled.div`
     }
 `;
 
-/** The dock's More menu on phones, the same one spaces open. */
+/** The dock's More menu on phones, and Start's on a controller. */
 const LobbyMorePanel = styled(DockMorePanel)`
     z-index: 7;
     pointer-events: auto;

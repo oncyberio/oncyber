@@ -71,6 +71,8 @@ interface World {
     back?: () => boolean;
     /** A game reads the pad itself: the page keeps only Start. */
     game?: boolean;
+    /** Start, where the dock has no More of its own. */
+    menu?: () => void;
 }
 const worlds: World[] = [];
 /** A 3D world on this page takes the sticks and buttons. */
@@ -113,6 +115,14 @@ function clickFirst(selectors: string[], doc: Document) {
 }
 
 let startedAt = -Infinity;
+let byStart = false;
+/**
+ * A menu opened with Start was opened from the world, so closing it goes back
+ * there: the bottom bar, which a menu hands the focus to, lets it go.
+ */
+export function backToWorld(doc: Document = document) {
+    if (byStart && focusedDock(doc)) (doc.activeElement as HTMLElement).blur();
+}
 /** Start, from the page's own reading or handed over by a game's frame. */
 export function pressStart(doc: Document = document, now = performance.now()) {
     // The page and the game's frame may both have seen the same press.
@@ -121,7 +131,10 @@ export function pressStart(doc: Document = document, now = performance.now()) {
     void rumble("select");
     if (controllerRemapOpen()) return setControllerRemapOpen(false);
     if (controllerPanelOpen()) return setControllerPanelOpen(false);
+    byStart = !focusedDock(doc);
     if (clickFirst(['[data-dock-action="more"]'], doc)) return;
+    const menu = padWorld()?.menu;
+    if (menu) return menu();
     setControllerPanelOpen(true);
 }
 export const pressDock = (id: string, doc: Document = document) =>
@@ -135,6 +148,7 @@ export function focusDock(doc: Document = document) {
             dock.querySelectorAll<HTMLButtonElement>("button:not([disabled])")
         ).find(shown);
         if (button) {
+            byStart = false;
             button.focus();
             return true;
         }

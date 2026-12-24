@@ -85,10 +85,74 @@ test("in a world: Start opens the panel, B closes it, and moves are felt", () =>
     render(<ControllerHost />);
     step();
     press(9);
-    expect(panel()?.textContent).toContain("Cross");
+    // The buttons of this page, drawn as on the controller in hand.
+    expect(panel()?.querySelector('[aria-label="Cross"]')).not.toBeNull();
     expect(playEffect).toHaveBeenCalled();
     press(1);
     expect(panel()).toBeNull();
+    leave();
+});
+
+test("Start opens the lobby's menu where the dock has no More", () => {
+    const menu = jest.fn();
+    const leave = claimPad({ menu });
+    render(<ControllerHost />);
+    step();
+    press(9);
+    expect(menu).toHaveBeenCalledTimes(1);
+    expect(panel()).toBeNull();
+    leave();
+});
+
+test("a menu opened with Start gives the world back when B closes it", () => {
+    const leave = claimPad();
+    function Dock() {
+        const [open, setOpen] = React.useState(false);
+        const more = React.useRef<HTMLButtonElement>(null);
+        return (
+            <>
+                <div className="experience-dock">
+                    <button
+                        ref={more}
+                        data-dock-action="more"
+                        onClick={() => setOpen(true)}
+                    />
+                </div>
+                {open && (
+                    <div
+                        className="experience-panel"
+                        role="dialog"
+                        onKeyDown={(event) => {
+                            if (event.key !== "Escape") return;
+                            setOpen(false);
+                            more.current.focus();
+                        }}
+                    >
+                        <button id="inside" />
+                    </div>
+                )}
+            </>
+        );
+    }
+    render(
+        <>
+            <Dock />
+            <ControllerHost />
+        </>
+    );
+    step();
+    press(9);
+    const inside = document.getElementById("inside");
+    expect(inside).not.toBeNull();
+    act(() => inside.focus());
+    press(1);
+    expect(document.getElementById("inside")).toBeNull();
+    // Not left on the bottom bar, where Cross would open the menu again.
+    expect(document.activeElement).toBe(document.body);
+    // From the bar itself, the bar keeps it.
+    press(13);
+    const more = document.activeElement as HTMLElement;
+    expect(more.dataset.dockAction).toBe("more");
     leave();
 });
 

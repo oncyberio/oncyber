@@ -4,6 +4,7 @@ import {
     readPadState,
     type PadReading,
 } from "../../../games/runtime/src/pad";
+import { worldButton } from "./controllerStore";
 import { padJumps, padWalks } from "./pagePad";
 
 /** Full tilt turns this fast, in radians a second; looking up is slower. */
@@ -22,6 +23,7 @@ export interface WorldPadInput {
     /** Went down this frame. */
     jump: boolean;
 }
+const RUN = ["right-trigger", "left-stick-press"];
 const STILL: WorldPadInput = Object.freeze({
     strafe: 0,
     forward: 0,
@@ -64,8 +66,8 @@ export function worldInput(
         forward: -pad.left.y || 0,
         turn: -(look.x * PAD_TURN_RATE + follow(pad.left) * trailing) * dt || 0,
         pitch: look.y * PAD_PITCH_RATE * dt || 0,
-        run: pad.rightTrigger > 0.3 || pad.buttons["left-stick-press"].pressed,
-        jump: jumps && pad.buttons["button-a"].down,
+        run: RUN.some((name) => pad.buttons[worldButton(name)].value > 0.3),
+        jump: jumps && pad.buttons[worldButton("button-a")].down,
     };
 }
 

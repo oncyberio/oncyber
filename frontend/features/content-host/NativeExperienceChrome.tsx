@@ -1,4 +1,3 @@
-import { ControllerMoreRow } from "@features/controller/ControllerPanel";
 import { claimPad } from "@features/controller/pagePad";
 import { passwordRefusalMessage } from "@components/_3DExhibit-v2/utils/gating";
 import { goToExperience } from "@utils/experienceNavigation";
@@ -45,7 +44,9 @@ import EmotePanel from "@features/lobby/EmotePanel";
 import {
     DockMoreAction as MoreAction,
     DockMorePanel as MorePanel,
+    DockMoreTop as MoreTop,
 } from "./DockMorePanel";
+import { PanelClose } from "./PanelClose";
 import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
 import {
     TRAVEL_ALL_COMMAND,
@@ -414,6 +415,10 @@ export default function NativeExperienceChrome({
             });
         dispatchSpacePanel({ type: "toggle", panel });
     };
+    const closeMore = () => {
+        setMoreOpen(false);
+        moreButton.current?.focus();
+    };
     useEffect(() => {
         if (!emotesOpen && !moreOpen) return;
         const close = (event: KeyboardEvent) => {
@@ -425,10 +430,7 @@ export default function NativeExperienceChrome({
                 return;
             event.preventDefault();
             if (emotesOpen) closeEmotes();
-            else {
-                setMoreOpen(false);
-                moreButton.current?.focus();
-            }
+            else closeMore();
         };
         const dismiss = (event: PointerEvent) => {
             const target = event.target as Node;
@@ -770,44 +772,38 @@ export default function NativeExperienceChrome({
                     >
                         <div className="experience-panel-heading">
                             <h2>More</h2>
-                            <button
-                                aria-label="Close options"
-                                onClick={() => {
-                                    setMoreOpen(false);
-                                    moreButton.current?.focus();
-                                }}
-                            >
-                                <ExperienceIcon name="x" size={16} />
-                            </button>
+                            <PanelClose
+                                label="Close options"
+                                onClick={closeMore}
+                            />
                         </div>
                         <div className="more-panel-body">
-                            {secondaryActions.length > 0 && (
-                                <div className="more-actions">
-                                    {secondaryActions.map((action) => (
-                                        <MoreAction
-                                            key={action.id}
-                                            icon={action.icon}
-                                            label={action.label}
-                                            onClick={action.onClick}
-                                        />
-                                    ))}
-                                </div>
-                            )}
-                            <div className="more-actions">
-                                <ControllerMoreRow />
-                                <MoreAction
-                                    icon="user"
-                                    label="Avatar settings"
-                                    onClick={() => {
-                                        setActiveProfileTab("profile");
-                                        toggleTab("profile");
-                                    }}
-                                />
-                                <MoreAction
-                                    icon="settings"
-                                    label="Settings"
-                                    onClick={() => toggleTab("settings")}
-                                />
+                            <MoreTop
+                                close={closeMore}
+                                items={[
+                                    {
+                                        icon: "settings",
+                                        label: "Settings",
+                                        onClick: () => toggleTab("settings"),
+                                    },
+                                    {
+                                        icon: "user",
+                                        label: "Avatar settings",
+                                        onClick() {
+                                            setActiveProfileTab("profile");
+                                            toggleTab("profile");
+                                        },
+                                    },
+                                ]}
+                            >
+                                {secondaryActions.map((action) => (
+                                    <MoreAction
+                                        key={action.id}
+                                        icon={action.icon}
+                                        label={action.label}
+                                        onClick={action.onClick}
+                                    />
+                                ))}
                                 {!mobile && (
                                     <MoreAction
                                         icon="sliders"
@@ -826,7 +822,7 @@ export default function NativeExperienceChrome({
                                         });
                                     }}
                                 />
-                            </div>
+                            </MoreTop>
                             {multiplayer && (
                                 <div className="more-actions">
                                     {!phoneControls && (

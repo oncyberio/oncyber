@@ -7,15 +7,18 @@ import {
     focusables,
 } from "../../../games/runtime/src/padMenu";
 import { rumble } from "../../../games/runtime/src/rumble";
-import ControllerPanel, { usePadConnected } from "./ControllerPanel";
+import ControllerPanel from "./ControllerPanel";
 import ControllerRemap from "./ControllerRemap";
 import {
     controllerPanelOpen,
     restoreControllerSettings,
     setControllerPanelOpen,
+    worldButton,
 } from "./controllerStore";
 import { padHardware } from "./padHardware";
+import { usePadConnected } from "./usePadConnected";
 import {
+    backToWorld,
     focusDock,
     focusedDock,
     landingGrid,
@@ -93,8 +96,9 @@ export function startPagePad() {
                 blur();
         },
         onBack() {
-            if (openOverlay()) pressKey("Escape");
-            else blur();
+            if (!openOverlay()) return blur();
+            pressKey("Escape");
+            backToWorld();
         },
         onDirection(direction) {
             if (!ownsPad()) return;
@@ -109,12 +113,19 @@ export function startPagePad() {
             const world = padWorld();
             if (openOverlay() || world?.game) return;
             if (world) {
-                if (name === "button-y" && pressDock("emotes"))
-                    void rumble("select");
-                else if (name === "button-select" && pressDock("search"))
-                    void rumble("select");
-                else if (name === "button-b" && world.back?.())
-                    void rumble("back");
+                if (name === "button-b") {
+                    if (world.back?.()) void rumble("back");
+                    return;
+                }
+                // Cross with the dock in focus is the dock's.
+                if (name === "button-a" && focusedDock()) return;
+                const opens =
+                    name === worldButton("button-y")
+                        ? "emotes"
+                        : name === worldButton("button-select")
+                        ? "search"
+                        : null;
+                if (opens && pressDock(opens)) void rumble("select");
                 return;
             }
             if (!landingGrid()) return;
@@ -169,11 +180,11 @@ export default function ControllerHost() {
 }
 
 /* Browsers hide the ring after a mouse click; a controller always needs it.
-   It is the colour of Oncyber's own selection. What marks its choice another
-   way (the landing's cards) says data-pad-plain. */
+   What marks its choice another way (the landing's cards, a panel whose rows
+   fill white) says data-pad-plain. */
 const PadFocus = createGlobalStyle`
-    html[data-input="gamepad"] :is(a, button, input, select, textarea, [role], [tabindex]):focus:not(canvas):not([data-grid-scroll]):not([data-pad-plain]):not([data-card-id]) {
-        outline: ${base.focus.width}px solid ${base.color.selectionStart} !important;
+    html[data-input="gamepad"] :is(a, button, input, select, textarea, [role], [tabindex]):focus:not(canvas):not([data-grid-scroll]):not([data-pad-plain]):not([data-pad-plain] *):not([data-card-id]) {
+        outline: ${base.focus.width}px solid ${base.color.ink} !important;
         outline-offset: ${base.focus.offsetLoose}px !important;
     }
 `;

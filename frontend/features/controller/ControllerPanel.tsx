@@ -10,7 +10,11 @@ import {
     baseTokens as base,
     lobbyTokens as lobby,
 } from "@styles/tokens";
-import { DockMoreAction } from "@features/content-host/DockMorePanel";
+import { PanelClose } from "@features/content-host/PanelClose";
+import {
+    lobbyPanelIconButton,
+    panelSelection,
+} from "@features/lobby/lobbyPanelStyles";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
     buttonLabel,
@@ -28,77 +32,43 @@ import {
     setControllerRemapOpen,
     setControllerVibration,
     subscribeControllerSettings,
+    worldButton,
 } from "./controllerStore";
+import { PadGlyph, type PadHint } from "./PadGlyph";
 import { landingGrid, padWorld } from "./pagePad";
 import { padHardware } from "./padHardware";
 
 const no = () => false;
 
-export function usePadConnected() {
-    const [connected, setConnected] = useState(false);
-    useEffect(() => {
-        const read = () => setConnected(connectedPads().length > 0);
-        read();
-        window.addEventListener("gamepadconnected", read);
-        window.addEventListener("gamepaddisconnected", read);
-        return () => {
-            window.removeEventListener("gamepadconnected", read);
-            window.removeEventListener("gamepaddisconnected", read);
-        };
-    }, []);
-    return connected;
-}
-
-/** The "Controller" row of a More menu, while a controller is plugged in. */
-export function ControllerMoreRow() {
-    if (!usePadConnected()) return null;
-    return (
-        <DockMoreAction
-            icon="gamepad"
-            label="Controller"
-            onClick={() => setControllerPanelOpen(true)}
-        />
-    );
-}
-
-type Row = [does: string, buttons: string];
-function legend(): Row[] {
-    const name = (button: string) => buttonLabel(button, currentFamily());
-    const menu: Row[] = [
-        ["Choose", "D-pad"],
-        ["Press", name("button-a")],
-        ["Back", name("button-b")],
+function legend(): PadHint[] {
+    const menu: PadHint[] = [
+        ["Choose", "dpad"],
+        ["Press", "menu-select"],
+        ["Back", "menu-back"],
     ];
     if (padWorld()?.game)
-        return [
-            ["Bottom bar", "D-pad down"],
-            ["Menu", name("button-start")],
-            ...menu,
-        ];
+        return [["Menu", "button-start"], ["Bottom bar", "dpad-down"], ...menu];
     if (padWorld())
         return [
-            ["Walk", "Left stick"],
-            ["Look", "Right stick"],
-            ["Run", name("right-trigger")],
-            ["Jump", name("button-a")],
-            ["Emotes", name("button-y")],
-            ["Search worlds", name("button-select")],
-            ["Bottom bar", "D-pad"],
-            ["Menu", name("button-start")],
+            ["Walk", "left-stick"],
+            ["Look", "right-stick"],
+            ["Run", worldButton("right-trigger")],
+            ["Jump", worldButton("button-a")],
+            ["Emotes", worldButton("button-y")],
+            ["Search worlds", worldButton("button-select")],
+            ["Bottom bar", "dpad"],
+            ["Menu", "button-start"],
         ];
     if (landingGrid())
         return [
-            ["Move", "Left stick or D-pad"],
-            ["Open", name("button-a")],
-            ["Back", name("button-b")],
-            ["Search", name("button-y")],
-            [
-                "Previous and next page",
-                `${name("left-bumper")}, ${name("right-bumper")}`,
-            ],
-            ["Menu", name("button-start")],
+            ["Move", "left-stick", "dpad"],
+            ["Open", "button-a"],
+            ["Back", "button-b"],
+            ["Search", "button-y"],
+            ["Previous and next page", "left-bumper", "right-bumper"],
+            ["Menu", "button-start"],
         ];
-    return [...menu, ["Scroll", "Right stick"]];
+    return [...menu, ["Scroll", "right-stick"]];
 }
 
 export default function ControllerPanel() {
@@ -131,6 +101,9 @@ function Panel() {
         controllerGameButtons,
         () => null
     );
+    // Read as it opens: a gallery only counts as a world while it walks.
+    const [world] = useState(padWorld);
+    const changes = buttons ? "game" : world && !world.game ? "world" : null;
     const [note, setNote] = useState("");
     const first = useRef<HTMLButtonElement>(null);
     useEffect(() => {
@@ -171,6 +144,7 @@ function Panel() {
                 aria-modal="true"
                 aria-label="Controller"
                 data-controller-panel=""
+                data-pad-plain=""
                 onKeyDown={(event) => {
                     if (event.key !== "Escape") return;
                     event.preventDefault();
@@ -180,36 +154,29 @@ function Panel() {
             >
                 <header>
                     <h2>Controller</h2>
-                    <button
-                        type="button"
-                        className="close"
-                        aria-label="Close controller settings"
+                    <PanelClose
+                        label="Close controller settings"
                         onClick={close}
-                    >
-                        <ExperienceIcon name="x" size={16} />
-                    </button>
+                    />
                 </header>
-                <dl>
-                    {legend().map(([does, buttons]) => (
-                        <div key={does}>
-                            <dt>{does}</dt>
-                            <dd>{buttons}</dd>
-                        </div>
-                    ))}
-                </dl>
-                {buttons && (
+                {changes && (
                     <button
                         ref={first}
                         type="button"
-                        className="row"
-                        onClick={() => setControllerRemapOpen(true)}
+                        className="row lead"
+                        onClick={() => setControllerRemapOpen(true, changes)}
                     >
-                        <span>Change this game’s buttons</span>
+                        <ExperienceIcon name="gamepad" size={24} />
+                        <span>
+                            {changes === "game"
+                                ? "Change this game’s buttons"
+                                : "Change your buttons"}
+                        </span>
                         <span aria-hidden="true">→</span>
                     </button>
                 )}
                 <button
-                    ref={buttons ? undefined : first}
+                    ref={changes ? undefined : first}
                     type="button"
                     role="switch"
                     aria-checked={vibration}
@@ -267,6 +234,22 @@ function Panel() {
                     <span aria-hidden="true">→</span>
                 </button>
                 {note && <p role="status">{note}</p>}
+                <dl>
+                    {legend().map(([does, ...names]) => (
+                        <div key={does}>
+                            <dt>{does}</dt>
+                            <dd>
+                                {names.map((name) => (
+                                    <PadGlyph
+                                        key={name}
+                                        name={name}
+                                        family={currentFamily()}
+                                    />
+                                ))}
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
             </Card>
         </Shade>
     );
@@ -287,24 +270,36 @@ const Card = styled.section`
     max-height: 100%;
     overflow-y: auto;
     display: grid;
-    gap: 8px;
-    padding: 16px;
-    border: 1px solid ${base.color.line.subtle};
-    border-radius: 24px;
+    gap: 2px;
+    padding: 12px;
+    border: 1px solid ${lobby.panel.border};
+    border-radius: ${base.radius.panel}px;
     background: ${lobby.glass.fallback};
     box-shadow: ${lobby.glass.shadow};
     color: ${lobby.color.ink};
     font-family: ${base.font.sans};
     font-size: ${base.font.size.md}px;
     line-height: 20px;
+    animation: controller-panel-in ${base.motion.enter}ms ${base.motion.ease};
+    @keyframes controller-panel-in {
+        from {
+            opacity: 0;
+            transform: translateY(8px) scale(0.98);
+        }
+    }
     header {
         display: flex;
         align-items: center;
         justify-content: space-between;
     }
+    header {
+        min-height: 36px;
+        margin-bottom: 6px;
+        padding-left: 10px;
+    }
     h2 {
         margin: 0;
-        font-size: ${base.font.size.md}px;
+        font-size: ${base.font.size.body}px;
         font-weight: ${base.font.weight.medium};
     }
     button {
@@ -312,34 +307,11 @@ const Card = styled.section`
         font: inherit;
         cursor: pointer;
     }
-    .close {
-        display: grid;
-        place-items: center;
-        width: 32px;
-        height: 32px;
-        border: 0;
-        border-radius: 50%;
-        background: ${base.color.line.faint};
-    }
-    dl {
-        margin: 0 0 8px;
-        display: grid;
-        gap: 6px;
-    }
-    dl > div {
-        display: flex;
-        justify-content: space-between;
-        gap: 12px;
-    }
-    dt {
-        color: ${lobby.color.secondary};
-    }
-    dd {
-        margin: 0;
-        text-align: right;
-    }
-    .experience-icon {
-        filter: invert(1);
+    .panel-close {
+        ${lobbyPanelIconButton}
+        ${panelSelection}
+        font-size: 22px;
+        color: ${lobby.color.ink};
     }
     .row {
         display: flex;
@@ -350,15 +322,26 @@ const Card = styled.section`
         min-height: 44px;
         box-sizing: border-box;
         margin: 0;
-        padding: 10px 12px;
-        border: 1px solid ${base.color.line.subtle};
+        padding: 10px;
+        border: 0;
         border-radius: ${base.radius.control}px;
         background: transparent;
         text-align: left;
-        transition: background ${base.motion.fast}ms ease;
+        ${panelSelection}
     }
-    button.row:hover:not(:disabled) {
-        background: ${base.color.line.faint};
+    .row > :last-child:not(:first-child) {
+        opacity: 0.64;
+    }
+    .lead {
+        min-height: 64px;
+        margin-bottom: 4px;
+        padding: 10px 16px;
+        border-radius: ${base.radius.card}px;
+        background: ${base.color.line.subtle};
+        font-weight: ${base.font.weight.medium};
+    }
+    .lead > :nth-child(2) {
+        flex: 1;
     }
     .row:disabled {
         opacity: 0.4;
@@ -369,15 +352,39 @@ const Card = styled.section`
     }
     [role="status"] {
         margin: 0;
+        padding: 0 10px;
         color: ${lobby.color.secondary};
         font-size: ${base.font.size.sm}px;
     }
-    button:focus-visible {
-        outline: ${actionTokens.state.focusWidth}px solid
-            ${actionTokens.state.focusRing};
-        outline-offset: ${actionTokens.state.focusOffset}px;
+    dl {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px 20px;
+        margin: 8px 0 0;
+        padding: 16px 10px 4px;
+        border-top: 1px solid ${base.color.line.subtle};
+        font-size: ${base.font.size.sm}px;
+    }
+    dl > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    dt {
+        color: ${lobby.color.secondary};
+    }
+    dd {
+        display: flex;
+        gap: 4px;
+        margin: 0;
+        font-size: 20px;
+    }
+    .pad-glyph {
+        display: inline-flex;
     }
     @media (prefers-reduced-motion: reduce) {
+        animation: none;
         .row {
             transition: none;
         }

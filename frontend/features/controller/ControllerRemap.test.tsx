@@ -2,7 +2,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react-dom/test-utils";
-import { resetPadState } from "../../../games/runtime/src/pad";
+import { readPadState, resetPadState } from "../../../games/runtime/src/pad";
 import { padMap } from "../../../games/runtime/src/padLayout";
 import ControllerRemap from "./ControllerRemap";
 import {
@@ -11,8 +11,10 @@ import {
     controllerRemapOpen,
     offerGameButtons,
     setControllerRemapOpen,
+    worldButton,
 } from "./controllerStore";
 import { ownsPad, pressStart } from "./pagePad";
+import { worldInput } from "./worldPad";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -67,6 +69,7 @@ const open = (id = "Wireless Controller (Vendor: 054c)") => {
 };
 
 beforeEach(() => {
+    jest.useFakeTimers();
     localStorage.clear();
     frames = new Map();
     jest.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => {
@@ -81,9 +84,11 @@ beforeEach(() => {
     act(() => root.render(<ControllerRemap />));
 });
 afterEach(() => {
+    act(() => setControllerRemapOpen(false));
     act(() => clearGameButtons());
     act(() => root.unmount());
     document.body.innerHTML = "";
+    jest.useRealTimers();
     jest.restoreAllMocks();
     delete (navigator as any).getGamepads;
     resetPadState();
@@ -120,7 +125,50 @@ test("or press the button wanted; Circle first cancels, then closes", () => {
     expect(on("Shoot")).toBe("R1");
     press(CIRCLE);
     expect(controllerRemapOpen()).toBe(false);
+    // It fades, and the page doesn't hear Circle until it is gone.
+    expect(document.querySelector("[data-leaving]")).not.toBeNull();
+    expect(ownsPad()).toBe(false);
+    act(() => void jest.runOnlyPendingTimers());
     expect(shadow()).toBeUndefined();
+    expect(ownsPad()).toBe(true);
+});
+
+test("Done is top right with the button that does it, or a cross", () => {
+    open("Xbox Wireless Controller");
+    const done = () => shadow()!.querySelector<HTMLElement>("header .done")!;
+    expect(done().textContent).toContain("Done");
+    expect(done().querySelector("svg")!.getAttribute("aria-label")).toBe("B");
+    // While a row is picked, B lets go of it first.
+    press(CROSS);
+    expect(shadow()!.querySelector("[data-picking]")).not.toBeNull();
+    act(() => done().click());
+    expect(controllerRemapOpen()).toBe(false);
+});
+
+test("the lobby and spaces have buttons to change with no game about", () => {
+    pad.id = "Xbox Wireless Controller";
+    act(() => setControllerRemapOpen(true, "world"));
+    expect(on("Jump")).toBe("A");
+    press(CROSS, R1);
+    expect(on("Jump")).toBe("RB");
+    expect([worldButton("button-a"), worldButton("right-bumper")]).toEqual([
+        "right-bumper",
+        "button-a",
+    ]);
+    const still = readPadState(pad as any);
+    buttons[R1] = { pressed: true, value: 1 };
+    expect(worldInput(readPadState(pad as any, still), 0.016).jump).toBe(true);
+    buttons[R1] = { pressed: false, value: 0 };
+    buttons[CROSS] = { pressed: true, value: 1 };
+    expect(worldInput(readPadState(pad as any, still), 0.016).jump).toBe(false);
+    buttons[CROSS] = { pressed: false, value: 0 };
+    // Kept apart from any game's, and Back stays where every menu has it.
+    expect(localStorage.getItem("oncyber:pad-layout:oncyber-world")).toContain(
+        "right-bumper"
+    );
+    expect(row("Back").hasAttribute("data-fixed")).toBe(true);
+    act(() => clearGameButtons());
+    expect(controllerRemapOpen()).toBe(true);
 });
 
 test("layouts: the game's own, the ones it offers, and the player's", () => {
