@@ -1445,6 +1445,7 @@ export default function Lobby({
                                     close={closeMore}
                                     items={[
                                         {
+                                            art: "people",
                                             label:
                                                 social.status === "connected"
                                                     ? `Users list · ${population}`
@@ -1452,6 +1453,7 @@ export default function Lobby({
                                             onClick: togglePeople,
                                         },
                                         {
+                                            art: "flash",
                                             label: "Flash",
                                             onClick: openFlash,
                                         },

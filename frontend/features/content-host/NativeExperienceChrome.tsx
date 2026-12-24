@@ -778,10 +778,12 @@ export default function NativeExperienceChrome({
                                 close={closeMore}
                                 items={[
                                     {
+                                        art: "gear",
                                         label: "Settings",
                                         onClick: () => toggleTab("settings"),
                                     },
                                     {
+                                        art: "avatar",
                                         label: "Avatar settings",
                                         onClick() {
                                             setActiveProfileTab("profile");
@@ -906,6 +908,7 @@ export default function NativeExperienceChrome({
                             <MoreGroup tone="quiet">
                                 {multiplayer && !phoneControls && (
                                     <MoreAction
+                                        icon="message-circle"
                                         label={
                                             chat.isChatDisplayed
                                                 ? "Hide chat"
@@ -920,6 +923,7 @@ export default function NativeExperienceChrome({
                                     />
                                 )}
                                 <MoreAction
+                                    icon="send"
                                     label="Send feedback"
                                     onClick={() => toggleTab("feedback")}
                                 />
