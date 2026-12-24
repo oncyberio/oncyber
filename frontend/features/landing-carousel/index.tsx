@@ -19,6 +19,7 @@ import type { LandingCard } from "./types";
 import { creationToggleStep, creationStep } from "./creationSteps";
 import { homeQuery } from "./console/catalog";
 import ConsoleHome from "./console/Home";
+import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import { useJump } from "./console/useJump";
 import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
 import { initialOutfit } from "./console/AvatarLooks";
@@ -1139,26 +1140,28 @@ function LandingContent(props: LandingPageProps) {
     );
 
     return (
-        <LobbyPage
-            data-console-home={home || undefined}
-            data-entering={jump.phase}
-            data-in-lobby={(inLobby && !lobbyClosing) || undefined}
-            data-lobby-closing={lobbyClosing || undefined}
-            data-lobby-ready={(lobbyReady && !lobbyClosing) || undefined}
-        >
-            {consoleView}
-            {discoveryView}
-            {(inLobby || (joined && home)) && (
-                <SocialSession
-                    onJoined={setJoined}
-                    mode={socialMode}
-                    open={openSocial}
-                    close={closeSocial}
-                    lobby={inLobby ? renderLobby : undefined}
-                    onUnread={setUnread}
-                />
-            )}
-        </LobbyPage>
+        <LocalPlayersProvider enabled={home || inLobby || !!jump.phase}>
+            <LobbyPage
+                data-console-home={home || undefined}
+                data-entering={jump.phase}
+                data-in-lobby={(inLobby && !lobbyClosing) || undefined}
+                data-lobby-closing={lobbyClosing || undefined}
+                data-lobby-ready={(lobbyReady && !lobbyClosing) || undefined}
+            >
+                {consoleView}
+                {discoveryView}
+                {(inLobby || (joined && home)) && (
+                    <SocialSession
+                        onJoined={setJoined}
+                        mode={socialMode}
+                        open={openSocial}
+                        close={closeSocial}
+                        lobby={inLobby ? renderLobby : undefined}
+                        onUnread={setUnread}
+                    />
+                )}
+            </LobbyPage>
+        </LocalPlayersProvider>
     );
 }
 

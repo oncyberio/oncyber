@@ -133,6 +133,17 @@ export const Shell = styled.div`
             gap: 0.4em;
             color: ${ui.secondary};
         }
+        .local-count {
+            display: inline-grid;
+            place-items: center;
+            font-size: 0.68em;
+            font-weight: 500;
+            border-radius: 50%;
+            width: 1.45em;
+            height: 1.45em;
+            color: ${base.color.frame};
+            background: ${white};
+        }
         nav svg {
             width: 1.1em;
             height: 1.1em;
@@ -522,9 +533,31 @@ export const Shell = styled.div`
         .controls i:first-child {
             background: ${white};
         }
-        .controls [data-connected="true"] i:first-child {
+        .controls i[data-connected="true"] {
             background: ${ui.active};
             box-shadow: 0 0 10px ${ui.active};
+        }
+        .plain.join-local {
+            color: ${white};
+            font-size: 0.9em;
+            b {
+                display: none;
+            }
+            @media (max-width: 1100px) {
+                kbd,
+                span {
+                    display: none;
+                }
+                b {
+                    display: block;
+                    font-weight: 500;
+                }
+            }
+        }
+        @media (max-width: 520px) {
+            &[data-can-join] {
+                --tools: clamp(6px, 2.4vw, 12px);
+            }
         }
     }
     .interface kbd {

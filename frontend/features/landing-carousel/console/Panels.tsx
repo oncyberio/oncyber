@@ -12,6 +12,8 @@ import type { Shelf } from "./navigation";
 import { Meta } from "./Shelf";
 import { Grid, Modal } from "./PanelStyles";
 
+import PlayersButton from "@features/local-players/PlayersButton";
+
 export type Panel = "search" | "details" | "controls";
 interface PanelProps {
     panel: Panel;
@@ -378,6 +380,7 @@ function Controls({
     return (
         <>
             <h2>{t("Controls")}</h2>
+            <PlayersButton />
             <div className="panel-actions">
                 {["Keyboard", "Controller"].map((name, i) => (
                     <ActionButton

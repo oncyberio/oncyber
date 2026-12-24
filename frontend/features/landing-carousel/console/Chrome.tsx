@@ -4,6 +4,7 @@ import { useCyberTranslation } from "@components/context/I18nContext";
 import Icon from "../components/Icon";
 import type { LandingCard } from "../types";
 import type { Navigation } from "./navigation";
+import { useLocalPlayers } from "@features/local-players/LocalPlayers";
 
 type Tab = Navigation["previous"] | "create" | "party";
 export function Tabs({
@@ -18,6 +19,7 @@ export function Tabs({
     select: (value: Tab) => void;
 }) {
     const { t } = useCyberTranslation();
+    const guests = useLocalPlayers()?.session.players.length ?? 0;
     return (
         <nav aria-label={t("Main")}>
             {hints && <kbd aria-hidden="true">LB</kbd>}
@@ -49,6 +51,16 @@ export function Tabs({
             >
                 <Icon name="people" />
                 {t("Party")}
+                {guests > 0 && (
+                    <span
+                        className="local-count"
+                        aria-label={t("{count} local players", {
+                            count: guests + 1,
+                        })}
+                    >
+                        {guests + 1}
+                    </span>
+                )}
             </button>
             {hints && <kbd aria-hidden="true">RB</kbd>}
         </nav>
@@ -206,6 +218,24 @@ export function Footer({
 }: Props) {
     const { t } = useCyberTranslation();
     const sound = t(muted ? "Enable sound" : "Mute sound");
+    const local = useLocalPlayers();
+    const available = local?.devices.find(
+        (i) =>
+            i !== local.host &&
+            !local.session.players.some((p) => p.controller === i)
+    );
+    const joinLabel =
+        available == null
+            ? ""
+            : t("Join as P{number}", {
+                  number: local.session.players.length + 2,
+              });
+    const seats = [
+        connected,
+        ...(local?.session.players ?? []).map((player) =>
+            local.devices.includes(player.controller)
+        ),
+    ];
     const key = (button: string, keyboard: string) => (
         <kbd className={hints ? "face" : ""} aria-hidden="true">
             {hints ? button : keyboard}
@@ -218,7 +248,7 @@ export function Footer({
         </>
     );
     return (
-        <footer>
+        <footer data-can-join={available != null || undefined}>
             <div className="utility">
                 <button
                     className="plain controls"
@@ -227,13 +257,26 @@ export function Footer({
                     onClick={controls}
                 >
                     <Gamepad />
-                    <span data-connected={connected}>
-                        <i />
-                        <i />
-                        <i />
-                        <i />
+                    <span aria-hidden="true">
+                        {[0, 1, 2, 3].map((i) => (
+                            <i key={i} data-connected={seats[i] || undefined} />
+                        ))}
                     </span>
                 </button>
+                {available != null && (
+                    <button
+                        type="button"
+                        className="plain join-local"
+                        aria-label={joinLabel}
+                        onClick={() => local.open(available)}
+                    >
+                        <kbd className="face">A</kbd>
+                        <span>{joinLabel}</span>
+                        <b aria-hidden="true">
+                            + P{local.session.players.length + 2}
+                        </b>
+                    </button>
+                )}
                 <i aria-hidden="true" />
                 <button
                     className="plain"

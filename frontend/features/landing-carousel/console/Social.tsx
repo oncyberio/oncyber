@@ -14,6 +14,7 @@ import type {
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
 import { SocialDialog } from "./SocialStyles";
+import PlayersButton from "@features/local-players/PlayersButton";
 
 type Party = Connection["groups"][number];
 interface Props {
@@ -274,7 +275,10 @@ export default function Social({ mode, social, close, open }: Props) {
         return () => el.close();
     }, [mode]);
     useIsoLayoutEffect(() => {
-        dialog.current?.querySelector<HTMLInputElement>("form input")?.focus();
+        if (document.querySelector("[data-player-setup][open]")) return;
+        dialog.current
+            ?.querySelector<HTMLElement>("[data-local-launch], form input")
+            ?.focus();
     }, [mode, social.status]);
 
     if (!mode) return null;
@@ -589,6 +593,7 @@ export default function Social({ mode, social, close, open }: Props) {
                             ` · ${invitations.length}`}
                     </button>
                 </div>
+                {!chat && <PlayersButton />}
                 {connectionStatus() ?? (
                     <>
                         {!chat && invitations.map(invitation)}

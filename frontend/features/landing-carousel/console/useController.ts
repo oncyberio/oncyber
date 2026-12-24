@@ -1,5 +1,9 @@
 import { RefObject, useEffect, useRef, useState } from "react";
 import { PadState, samplePad } from "./navigation";
+import {
+    controllers,
+    useLocalPlayers,
+} from "@features/local-players/LocalPlayers";
 
 const controls = "a[href],button:enabled,input:enabled,textarea:enabled";
 const account = ".account-profile,.sign-in";
@@ -193,13 +197,18 @@ export default function useController(
 ) {
     const latest = useRef(options);
     latest.current = options;
+    const local = useRef<ReturnType<typeof useLocalPlayers>>(null);
+    local.current = useLocalPlayers();
     const [connected, setConnected] = useState(false);
     const [hints, setHints] = useState(true);
     useEffect(() => {
         let frame: number;
         let previous: PadState;
+        let primary: number;
+        const held = new Set<number>();
         const keyboard = (event: KeyboardEvent) => {
             if (
+                local.current?.active ||
                 event.defaultPrevented ||
                 event.isComposing ||
                 event.altKey ||
@@ -221,14 +230,38 @@ export default function useController(
         function poll(now: number) {
             frame = requestAnimationFrame(poll);
             if (document.hidden || !root.current) return;
-            let pad: Gamepad;
-            try {
-                pad = Array.from(navigator.getGamepads()).find(
-                    (g) => g?.mapping === "standard"
-                );
-            } catch {
-                cancelAnimationFrame(frame);
-                return;
+            const state = local.current;
+            const pads = controllers();
+            const pad = state
+                ? pads.find((p) => p.index === state.host)
+                : pads[0];
+            if (held.size) {
+                for (const index of held)
+                    if (!pads.some((p) => p.index === index))
+                        held.delete(index);
+            }
+            // A second pad can ask to join. It never operates the host's
+            // menus, signs them in, or launches the selected game.
+            for (const other of pads) {
+                if (other === pad || !other.buttons[0]?.pressed) {
+                    held.delete(other.index);
+                    continue;
+                }
+                if (held.has(other.index)) continue;
+                held.add(other.index);
+                if (
+                    state &&
+                    !state.active &&
+                    !latest.current.booting &&
+                    !latest.current.editing &&
+                    !state.session.players.some(
+                        (p) => p.controller === other.index
+                    ) &&
+                    !document.querySelector('dialog[open], [aria-modal="true"]')
+                ) {
+                    state.open(other.index);
+                    break;
+                }
             }
             if (Boolean(previous) !== Boolean(pad)) {
                 setConnected(!!pad);
@@ -238,9 +271,14 @@ export default function useController(
                 previous = undefined;
                 return;
             }
-            const sample = samplePad(pad, now, previous);
+            const sample = samplePad(
+                pad,
+                now,
+                pad.index === primary ? previous : undefined
+            );
+            primary = pad.index;
             previous = sample;
-            if (sample.key) {
+            if (!state?.active && sample.key) {
                 setHints(true);
                 press(root.current, latest.current, sample.key, true);
             }

@@ -11,6 +11,9 @@ export const SocialDialog = styled(Modal)`
     font: 400 15px/1.35 var(--oc-font);
     letter-spacing: -0.018em;
     width: min(540px, 94vw);
+    @media (max-width: ${ui.phone}px) {
+        width: 100%;
+    }
     .plain:not(.dismiss) {
         color: ${ui.secondary};
         min-height: 36px;
