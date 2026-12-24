@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { SoundHintState } from "@features/sound/soundHint";
 import { worldDocument } from "./worldDocument";
 import { CONNECTION_ACTION, dockMessage, type DockAction } from "./worldDock";
 
@@ -17,12 +18,16 @@ interface ShellConnection {
  */
 export function useWorldDock(
     actions: (DockAction & { onClick(): void })[] | null,
-    connection?: ShellConnection | null
+    connection?: ShellConnection | null,
+    sound?: SoundHintState
 ) {
     const latest = useRef({ actions, connection });
     latest.current = { actions, connection };
     const said = actions
-        ? JSON.stringify(dockMessage(actions, connection))
+        ? JSON.stringify({
+              ...dockMessage(actions, connection),
+              sound: sound ?? undefined,
+          })
         : "";
 
     useEffect(() => {

@@ -63,17 +63,8 @@ export function AutoPaySwitch({
             <OrbitBolt />
             <span>
                 {title}
-                {!managing && park ? (
-                    <small id="refill-hint">
-                        Lemonade &amp; bird observations
-                    </small>
-                ) : (
-                    !managing &&
-                    !birdwatch && (
-                        <small id="refill-hint">
-                            Skip confirmation on refills
-                        </small>
-                    )
+                {!managing && !park && !birdwatch && (
+                    <small id="refill-hint">Skip confirmation on refills</small>
                 )}
             </span>
             <input
@@ -83,7 +74,7 @@ export function AutoPaySwitch({
                 aria-describedby={
                     managing
                         ? "budget-left"
-                        : birdwatch && !park
+                        : birdwatch || park
                         ? undefined
                         : "refill-hint"
                 }
@@ -107,7 +98,6 @@ export function AutoPay({
     draft,
     onDraft,
     review,
-    topUp,
     birdwatch = false,
     park = false,
 }: {
@@ -121,7 +111,6 @@ export function AutoPay({
     draft?: string;
     onDraft: (draft?: string) => void;
     review: boolean;
-    topUp?: () => void;
     birdwatch?: boolean;
     park?: boolean;
 }) {
@@ -136,7 +125,11 @@ export function AutoPay({
     const last = scale.length - 1;
     const fill = position / last;
     return (
-        <div className={birdwatch ? "bird-limit" : undefined}>
+        <div
+            className={
+                birdwatch ? "checkout-limit bird-limit" : "checkout-limit"
+            }
+        >
             <AutoPaySwitch
                 park={park}
                 birdwatch={birdwatch}
@@ -149,6 +142,7 @@ export function AutoPay({
                 aria-hidden={!enabled}
                 onTransitionEnd={(event) => {
                     if (
+                        !park &&
                         !birdwatch &&
                         enabled &&
                         event.propertyName === "grid-template-rows"
@@ -302,9 +296,7 @@ export function AutoPay({
                         </small>
                     ) : park ? (
                         <small id="limit-terms">
-                            {persistent
-                                ? "On this browser until spent or removed. Includes fees."
-                                : "Includes fees. If a bird moves after a swap, you keep the ETH."}
+                            will be used in this game without confirmation
                         </small>
                     ) : (
                         !birdwatch && (
@@ -319,17 +311,6 @@ export function AutoPay({
                                     : "Ends in 15 minutes or on exit."}
                             </small>
                         )
-                    )}
-                    {!editing && topUp && (
-                        <button
-                            className="link top-up"
-                            type="button"
-                            disabled={disabled || !enabled}
-                            onClick={topUp}
-                        >
-                            <Icon name="plus" size={15} />
-                            Top up balance
-                        </button>
                     )}
                 </div>
             </Reveal>
@@ -384,6 +365,9 @@ const Switch = styled.label`
     }
     &[data-locked] {
         cursor: default;
+    }
+    @media (max-height: 540px) {
+        min-height: 36px;
     }
     &:hover input:enabled:not(:checked) {
         background: ${base.color.line.hover};
@@ -456,13 +440,8 @@ const Reveal = styled.div`
         color: var(--oc-secondary);
     }
     .cap-readout .link:hover,
-    .cap-editor .link:last-child,
-    .top-up {
+    .cap-editor .link:last-child {
         color: ${base.color.selectionEnd};
-    }
-    .top-up {
-        min-height: 38px;
-        font-size: ${base.font.size.md}px;
     }
     .cap-editor input {
         flex: 1;
@@ -493,15 +472,15 @@ const Reveal = styled.div`
         .cap-readout,
         .cap-editor {
             padding: 0;
-            min-height: 38px;
+            min-height: 36px;
         }
         .cap-readout .link,
-        .cap-editor .link,
-        .top-up {
+        .cap-editor .link {
             min-height: 36px;
         }
         && small {
             margin-top: 0;
+            line-height: 1.2;
         }
     }
     @media (prefers-reduced-motion: no-preference) {

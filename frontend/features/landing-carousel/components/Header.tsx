@@ -350,7 +350,7 @@ export default function Header({
                             : accountDetail
                     }
                     wallet={preview}
-                    pending={checkout?.item}
+                    checkout={checkout}
                     guestLabel={guestLabel ? accountName : undefined}
                     onWallet={() => {
                         if (!manageAtCounter(String(user.id)))

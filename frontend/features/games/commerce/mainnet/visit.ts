@@ -41,6 +41,18 @@ import {
     type Grant,
 } from "./terms";
 
+type DirectDeposit = { amount: string; source: string; owner: string };
+
+export interface BirdFundingAccess {
+    walletFunding: boolean;
+    embeddedFunding: boolean;
+    readBalance(): Promise<bigint>;
+    addEmbeddedFunds(
+        signal: AbortSignal,
+        direct?: DirectDeposit
+    ): Promise<string | undefined>;
+}
+
 export interface State {
     open: boolean;
     account?: string;
@@ -97,11 +109,10 @@ const memo = () =>
     Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) =>
         x.toString(16).padStart(2, "0")
     ).join("");
-const timedOut = "That took too long. Check Tempo before trying again.";
+const timedOut = "That took too long. Check your wallet before trying again.";
 const uncertain =
-    "Payment unconfirmed. Check Tempo activity before buying again.";
-const insufficient =
-    "Add OUSD on Tempo for the drink and network fee, then try again.";
+    "Payment unconfirmed. Check your activity before buying again.";
+const insufficient = "Add funds to cover the drink and fee, then try again.";
 const blockedLimit = "Couldn’t approve this limit. You can still pay once.";
 const activationGuardMs = 5500;
 const autoDeadlineMs = 5000;
@@ -135,7 +146,8 @@ export function mainnetVisit(
 ) {
     // Only the pinned park can offer both checkouts. Claim the visit
     // synchronously, before either sheet takes focus or React repaints.
-    let observing: symbol | undefined;
+    type Observation = { reviewed?: VisitFunds; transfer?: AbortController };
+    let observing: Observation | undefined;
     const active = () => !observing && foreground();
     let api: TempoProvider | undefined, order: Offer | undefined;
     // An automatic order must stay in its original foreground interaction
@@ -254,6 +266,7 @@ export function mainnetVisit(
         refresh,
     });
     function drop(preserve = false) {
+        observing?.transfer?.abort();
         funds?.revoke(preserve);
         funds = undefined;
         cancelAllowanceReview();
@@ -332,6 +345,7 @@ export function mainnetVisit(
             }
         );
         funds = balance;
+        if (observing) observing.reviewed ??= balance;
         visitLimit = visitAllowance(
             drink(owner, "lemonade"),
             cap,
@@ -381,8 +395,11 @@ export function mainnetVisit(
         }
     }
     function pause(paused: boolean) {
+        if (state.open) savePause(paused);
+    }
+    function savePause(paused: boolean) {
         const grant = state.grant;
-        if (!grant || !state.open || controller || funds?.pending()) return;
+        if (!grant || controller || funds?.pending()) return;
         try {
             if (grant.remembered) store.pause(grant, paused);
             else funds?.pause(paused);
@@ -516,12 +533,12 @@ export function mainnetVisit(
                 declined: "Transfer cancelled.",
                 funding: "Funding unavailable. Choose another source.",
                 network:
-                    "Switch to Tempo in your wallet, or choose another network.",
+                    "Confirm the network switch in your wallet or choose another network in Advanced.",
                 cancelled: "Transfer cancelled.",
                 "source-funds":
-                    "Not enough OUSD. Choose another network under From.",
+                    "Not enough funds in this wallet. Try another payment method.",
                 "source-balance":
-                    "Couldn’t check your wallet’s OUSD balance. Try again.",
+                    "Couldn’t check your wallet balance. Try again.",
                 "source-changed":
                     "Wallet changed. Check your source and try again.",
                 "check-wallet": "Check your wallet activity before retrying.",
@@ -1395,6 +1412,7 @@ export function mainnetVisit(
             });
     }
     function disconnect() {
+        observing?.transfer?.abort();
         reading?.abort();
         cancelAllowanceReview();
         if (visitLimit) drop(true);
@@ -1489,6 +1507,44 @@ export function mainnetVisit(
                 show({ funding: true, deposit: undefined });
         });
     }
+    function canFund(wallet: EmbeddedTempo, direct?: DirectDeposit) {
+        return (
+            !!wallet &&
+            (direct
+                ? !!wallet.fundFromWallet &&
+                  !!state.walletFunding &&
+                  same(direct.owner, wallet.address) &&
+                  relayRecipient(wallet.address) &&
+                  validRelayInput(direct.amount) &&
+                  address(direct.source) &&
+                  !same(direct.source, wallet.address)
+                : !!wallet.addFunds)
+        );
+    }
+    async function fundEmbedded(
+        wallet: EmbeddedTempo,
+        signal: AbortSignal,
+        direct?: DirectDeposit
+    ): Promise<string | undefined> {
+        if (!direct) {
+            await wallet.addFunds(signal);
+            return;
+        }
+        try {
+            const transaction = await wallet.fundFromWallet(
+                signal,
+                direct.amount,
+                direct.source
+            );
+            if (!hash(transaction)) throw Error("pending");
+            return transaction;
+        } catch (error) {
+            if (error?.message === "account") throw Error("source-changed");
+            if (error?.message === "pending") throw Error("check-wallet");
+            if (error?.message === "unavailable") throw Error("wallet-review");
+            throw error;
+        }
+    }
     // Only the pinned park shares the cap. An observation still requires
     // a fresh, priced action on the host, even when a limit already exists.
     const parkFunds: ParkFunds = {
@@ -1503,6 +1559,7 @@ export function mainnetVisit(
         start(cap) {
             if (
                 !observing ||
+                observing.transfer ||
                 !state.parkBudget ||
                 !embedded ||
                 disposed ||
@@ -1537,8 +1594,16 @@ export function mainnetVisit(
             return;
         restoring?.abort();
         reading?.abort();
-        const token = (observing = Symbol());
+        // Pin the first existing, restored or newly approved grant. Its
+        // replacement may share both wallet and cap, but not this authority.
+        const token: Observation = (observing = {
+            reviewed: parkFunds.current(),
+        });
         const current = () => !disposed && observing === token;
+        const sameLimit = () =>
+            current() &&
+            !!token.reviewed &&
+            parkFunds.current() === token.reviewed;
         const restore =
             !state.grant && luna?.exists()
                 ? async (signal: AbortSignal) => {
@@ -1549,12 +1614,130 @@ export function mainnetVisit(
                   }
                 : undefined;
         let connecting = false;
+        let savingPause = false;
+        let picker: BirdFundingAccess;
+        // This picker borrows only the verified destination. Opening it
+        // neither starts a second checkout nor authorizes any purchase.
+        function funding(wallet: EmbeddedTempo): BirdFundingAccess | undefined {
+            const owner = state.owner;
+            const grant = state.grant;
+            const valid = () =>
+                current() &&
+                foreground() &&
+                !!wallet &&
+                embedded === wallet &&
+                state.parkBudget &&
+                state.account === account &&
+                hostedAccount(account) &&
+                same(wallet.address, owner) &&
+                same(state.owner, owner) &&
+                !connecting &&
+                !savingPause &&
+                !controller &&
+                !order &&
+                !state.open &&
+                !pending &&
+                !needsReview &&
+                !personal.busy() &&
+                !funds?.pending() &&
+                state.grant === grant &&
+                (!grant || sameLimit());
+            if (!valid() || token.transfer) return;
+            let submitted = false;
+            const check = () => {
+                if (picker !== access || !valid()) throw Error("inactive");
+            };
+            const access: BirdFundingAccess = {
+                walletFunding: !!state.walletFunding,
+                embeddedFunding: !!state.embeddedFunding,
+                async readBalance() {
+                    check();
+                    const units = await readUnits(owner);
+                    check();
+                    return units;
+                },
+                async addEmbeddedFunds(signal, direct) {
+                    check();
+                    if (signal.aborted) throw Error("inactive");
+                    if (token.transfer) throw Error("busy");
+                    if (submitted) throw Error("check-wallet");
+                    if (!canFund(wallet, direct))
+                        throw Error(direct ? "invalid" : "funding-unavailable");
+                    const task = (token.transfer = new AbortController());
+                    const abort = () => task.abort();
+                    signal.addEventListener("abort", abort, { once: true });
+                    try {
+                        const tx = await fundEmbedded(
+                            wallet,
+                            task.signal,
+                            direct
+                        );
+                        submitted = true;
+                        if (task.signal.aborted) throw Error("inactive");
+                        // A wallet popup can still have focus when a valid
+                        // hash comes back. Never offer a retry after a send.
+                        if (picker !== access || !valid())
+                            throw Error("check-wallet");
+                        return tx;
+                    } catch (error) {
+                        if (
+                            error?.message === "check-wallet" ||
+                            error?.message === "pending"
+                        )
+                            submitted = true;
+                        throw error;
+                    } finally {
+                        signal.removeEventListener("abort", abort);
+                        token.transfer = undefined;
+                    }
+                },
+            };
+            return (picker = access);
+        }
+        const fundingAccess: { funding?: typeof funding } = { funding };
         return {
+            ...fundingAccess,
             funds: parkFunds,
             restore,
             persistent: !!luna,
+            // Pausing suppresses inline purchases. Keep explicit observations
+            // on the same ledger so prepaid ETH is only credited once.
+            paused: () => sameLimit() && !!state.paused,
+            async pause(paused: boolean) {
+                const reviewed = token.reviewed;
+                if (
+                    !sameLimit() ||
+                    token.transfer ||
+                    !foreground() ||
+                    connecting ||
+                    (savingPause && !paused) ||
+                    order ||
+                    state.open ||
+                    controller ||
+                    pending ||
+                    needsReview ||
+                    personal.busy() ||
+                    reviewed.pending() ||
+                    !state.grant ||
+                    state.grant.expires <= now() + 3 ||
+                    !same(state.grant.address, reviewed.owner) ||
+                    paused === !!state.paused
+                )
+                    return;
+                picker = undefined;
+                savePause(paused);
+                if (reviewed.persistent) {
+                    savingPause = true;
+                    try {
+                        await reviewed.flush();
+                    } finally {
+                        savingPause = false;
+                    }
+                }
+            },
             inline: () =>
                 current() &&
+                !token.transfer &&
                 !state.paused &&
                 !!parkFunds.current() &&
                 !funds.pending() &&
@@ -1569,6 +1752,7 @@ export function mainnetVisit(
                     current() && !signal.aborted && foreground();
                 if (
                     !valid() ||
+                    token.transfer ||
                     connecting ||
                     !hostedAccount(account) ||
                     !options.connectEmbedded
@@ -1596,6 +1780,7 @@ export function mainnetVisit(
             },
             release() {
                 if (!current()) return;
+                observing?.transfer?.abort();
                 observing = undefined;
                 if (luna && !state.grant && luna.exists()) void resume();
             },
@@ -1696,6 +1881,7 @@ export function mainnetVisit(
         init,
         invalidateAuto,
         leavePage() {
+            observing?.transfer?.abort();
             invalidateAuto();
             // A back/forward cache restore can resume this exact JS heap.
             // Detach the signer. Restoring must revalidate the saved amount.
@@ -1748,23 +1934,10 @@ export function mainnetVisit(
             if (state.open && state.funding && !controller && !needsReview)
                 show({ message: undefined });
         },
-        addEmbeddedFunds(direct?: {
-            amount: string;
-            source: string;
-            owner: string;
-        }) {
+        addEmbeddedFunds(direct?: DirectDeposit) {
             const wallet = embedded;
             if (
-                !wallet ||
-                (direct
-                    ? !wallet.fundFromWallet ||
-                      !state.walletFunding ||
-                      !same(direct.owner, wallet.address) ||
-                      !relayRecipient(wallet.address) ||
-                      !validRelayInput(direct.amount) ||
-                      !address(direct.source) ||
-                      same(direct.source, wallet.address)
-                    : !wallet.addFunds) ||
+                !canFund(wallet, direct) ||
                 !state.open ||
                 !state.funding ||
                 !same(wallet.address, state.owner) ||
@@ -1776,25 +1949,11 @@ export function mainnetVisit(
                 direct ? "Confirm in wallet…" : "Adding funds…",
                 90000,
                 async (signal) => {
-                    let transaction: string;
-                    if (direct) {
-                        try {
-                            transaction = await wallet.fundFromWallet(
-                                signal,
-                                direct.amount,
-                                direct.source
-                            );
-                            if (!hash(transaction)) throw Error("pending");
-                        } catch (error) {
-                            if (error?.message === "account")
-                                throw Error("source-changed");
-                            if (error?.message === "pending")
-                                throw Error("check-wallet");
-                            if (error?.message === "unavailable")
-                                throw Error("wallet-review");
-                            throw error;
-                        }
-                    } else await wallet.addFunds(signal);
+                    const transaction = await fundEmbedded(
+                        wallet,
+                        signal,
+                        direct
+                    );
                     if (
                         signal.aborted ||
                         wallet !== embedded ||
@@ -1900,6 +2059,7 @@ export function mainnetVisit(
             controller.abort();
         },
         reset() {
+            observing?.transfer?.abort();
             observing = undefined;
             clearTimeout(toast);
             controller?.abort();

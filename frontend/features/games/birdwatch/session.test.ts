@@ -279,6 +279,67 @@ test("a top-up and a later observation share one cap, charging the prepaid ETH o
     expect(wallet.observe).toHaveBeenCalledTimes(1);
 });
 
+test.each([false, true])(
+    "a one-time observation never starts or exposes a saved limit (swap %s)",
+    async (swap) => {
+        const { wallet, balance, active } = fixture(swap ? gas : fee + gas);
+        const park = {
+            current: jest.fn(),
+            start: jest.fn(),
+            remove: jest.fn(),
+        };
+        const client = birdSession(wallet, balance, active, "account", park);
+        const q = await client.review(sighting, "once", signal);
+        expect(q.once).toBe(true);
+        expect(q.cap).toBe(swap ? cap : 2_200_000n);
+        expect(screenTransfer).toHaveBeenCalledWith(
+            { action: "allowance", units: q.cap },
+            signal
+        );
+        expect(client.limit()).toBeUndefined();
+        expect(wallet.swap).not.toHaveBeenCalled();
+        expect(wallet.observe).not.toHaveBeenCalled();
+        await client.sign(q, signal);
+        expect(client.limit()).toBeUndefined();
+        if (swap) {
+            activation.isActive = false;
+            expect((await client.check(signal)).record.status).toBe(
+                "delivered"
+            );
+            expect(client.limit()).toBeUndefined();
+            expect(await client.finishPurchase(q, signal)).toMatchObject({
+                step: "observation",
+            });
+            expect(await client.finishPurchase(q, signal)).toBeUndefined();
+        }
+        expect((await client.check(signal)).record.status).toBe("confirmed");
+        expect(client.limit()).toBeUndefined();
+        expect(wallet.observe).toHaveBeenCalledTimes(1);
+        expect(park.start).not.toHaveBeenCalled();
+        expect(park.remove).not.toHaveBeenCalled();
+        activation.isActive = true;
+        await expect(client.sign(q, signal)).rejects.toThrow("inactive");
+    }
+);
+
+test("a single payment can't replace a live limit or continue after a limit appears", async () => {
+    const { wallet, balance, active } = fixture();
+    const current = jest.fn();
+    const park = { current, start: jest.fn(), remove: jest.fn() };
+    const client = birdSession(wallet, balance, active, "account", park);
+    const q = await client.review(sighting, "once", signal);
+    await client.sign(q, signal);
+    await client.check(signal);
+    current.mockReturnValue(visitFunds(owner, cap, seconds() + LIFETIME));
+    expect(await client.finishPurchase(q, signal)).toBeUndefined();
+    await expect(client.review(sighting, "once", signal)).rejects.toThrow(
+        "scope"
+    );
+    expect(wallet.observe).not.toHaveBeenCalled();
+    expect(park.remove).not.toHaveBeenCalled();
+    expect(park.start).not.toHaveBeenCalled();
+});
+
 test("one approval covers exactly the reviewed swap and observation", async () => {
     const { session, review, wallet } = fixture();
     const q = await review();
@@ -616,7 +677,12 @@ test("the full observation, embedded fees and outstanding transfers must all fit
     await expect(review(2_195_000n)).rejects.toThrow("limit");
     await expect(review(2_300_000n)).rejects.toThrow("limit");
     balance.mockResolvedValueOnce(2_124_999n);
-    await expect(review()).rejects.toThrow("funds");
+    await expect(review()).rejects.toMatchObject({
+        message: "funds",
+        balance: 2_124_999n,
+        estimate: cap,
+        expires: start + 45,
+    });
     const q = await review();
     beginTransfer(
         {

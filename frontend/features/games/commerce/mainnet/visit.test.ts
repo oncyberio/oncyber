@@ -227,6 +227,203 @@ test("only the pinned park can borrow a connected drink wallet, with one checkou
     expect(view().open).toBe(true);
 });
 
+async function birdDeposit(persistent = true) {
+    const wallet = {
+        address: owner,
+        addFunds: jest.fn(async (_signal: AbortSignal) => {}),
+        fundFromWallet: jest.fn(async (_signal: AbortSignal) => transaction),
+        once: jest.fn(),
+        sendCashout: jest.fn(),
+        dispose: jest.fn(),
+    };
+    const visit = checkout({
+        account: "player",
+        gameVisit: true,
+        birdwatch: true,
+        connectEmbedded: async () => wallet,
+        luna: persistent
+            ? {
+                  exists: () => false,
+                  changed: jest.fn(),
+                  fresh: jest.fn(),
+                  restore: jest.fn(),
+              }
+            : undefined,
+    });
+    const review = visit.visit.openBirdReview();
+    expect(review.funding(wallet)).toBeUndefined();
+    const signal = new AbortController().signal;
+    await review.connect(signal);
+    const access = review.funding(wallet);
+    const direct = { owner, amount: "5.13", source: "0x" + "ab".repeat(20) };
+    return { ...visit, review, access, wallet, direct, signal };
+}
+
+test("the bird picker allows only a reviewed inbound transfer to this verified wallet", async () => {
+    const { review, access, wallet, direct, signal, view } =
+        await birdDeposit();
+    expect(access).toMatchObject({
+        walletFunding: true,
+        embeddedFunding: true,
+    });
+    expect(await access.readBalance()).toBe(CAP);
+    expect(review.funding({ ...wallet })).toBeUndefined();
+    for (const change of [
+        { amount: "0" },
+        { amount: "15.01" },
+        { amount: "5.555" },
+        { source: owner },
+        { source: "bad" },
+        { owner: direct.source },
+    ]) {
+        await expect(
+            access.addEmbeddedFunds(signal, { ...direct, ...change })
+        ).rejects.toThrow("invalid");
+    }
+    expect(wallet.fundFromWallet).not.toHaveBeenCalled();
+    expect(await access.addEmbeddedFunds(signal, direct)).toBe(transaction);
+    await expect(access.addEmbeddedFunds(signal, direct)).rejects.toThrow(
+        "check-wallet"
+    );
+    expect(wallet.fundFromWallet).toHaveBeenCalledTimes(1);
+    expect(wallet.fundFromWallet).toHaveBeenCalledWith(
+        expect.any(AbortSignal),
+        direct.amount,
+        direct.source
+    );
+    expect(wallet.once).not.toHaveBeenCalled();
+    expect(view().grant).toBeUndefined();
+    expect(view().open).toBe(false);
+});
+
+test("bird funding without Luna storage supports provider funding only", async () => {
+    const { access, wallet, direct, signal } = await birdDeposit(false);
+    expect(access.walletFunding).toBe(false);
+    await expect(access.addEmbeddedFunds(signal, direct)).rejects.toThrow(
+        "invalid"
+    );
+    expect(wallet.fundFromWallet).not.toHaveBeenCalled();
+    expect(await access.addEmbeddedFunds(signal)).toBeUndefined();
+    expect(wallet.addFunds).toHaveBeenCalledTimes(1);
+});
+
+test("a bird transfer blocks competing actions and is aborted on release", async () => {
+    const { review, access, wallet, direct, signal } = await birdDeposit();
+    let finish: (value: string) => void;
+    wallet.fundFromWallet.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                finish = resolve;
+            })
+    );
+    const payment = access.addEmbeddedFunds(signal, direct);
+    const issued = wallet.fundFromWallet.mock.calls[0][0];
+    expect(issued.aborted).toBe(false);
+    expect(review.funding(wallet)).toBeUndefined();
+    expect(() => review.funds.start(CAP)).toThrow("inactive");
+    await expect(access.addEmbeddedFunds(signal)).rejects.toThrow("busy");
+    review.release();
+    expect(issued.aborted).toBe(true);
+    finish(transaction);
+    await expect(payment).rejects.toThrow("inactive");
+    await expect(access.readBalance()).rejects.toThrow("inactive");
+    expect(wallet.addFunds).not.toHaveBeenCalled();
+});
+
+test("stale, background and aborted bird pickers cannot send or apply stale balance reads", async () => {
+    const { review, access, wallet, direct, signal, active, api } =
+        await birdDeposit(false);
+    const read = access.readBalance();
+    const next = review.funding(wallet);
+    await expect(read).rejects.toThrow("inactive");
+    await expect(access.addEmbeddedFunds(signal, direct)).rejects.toThrow(
+        "inactive"
+    );
+    active.mockReturnValueOnce(false);
+    await expect(next.addEmbeddedFunds(signal)).rejects.toThrow("inactive");
+    const stopped = new AbortController();
+    stopped.abort();
+    await expect(next.addEmbeddedFunds(stopped.signal)).rejects.toThrow(
+        "inactive"
+    );
+    api.balance.mockResolvedValueOnce(-1n);
+    await expect(next.readBalance()).rejects.toThrow("balance");
+    const grant = review.funds.start(CAP);
+    await expect(next.addEmbeddedFunds(signal)).rejects.toThrow("inactive");
+    const settle = grant.reserve(1n, clock());
+    expect(review.funding(wallet)).toBeUndefined();
+    expect(settle(0n)).toBe(true);
+    const prior = review.funding(wallet);
+    await review.pause(true);
+    await expect(prior.addEmbeddedFunds(signal)).rejects.toThrow("inactive");
+    expect(wallet.fundFromWallet).not.toHaveBeenCalled();
+    expect(wallet.addFunds).not.toHaveBeenCalled();
+});
+
+test("an invalid transfer hash leaves the external wallet transfer unconfirmed", async () => {
+    const { access, wallet, direct, signal } = await birdDeposit();
+    wallet.fundFromWallet.mockResolvedValueOnce("invalid");
+    await expect(access.addEmbeddedFunds(signal, direct)).rejects.toThrow(
+        "check-wallet"
+    );
+    await expect(access.addEmbeddedFunds(signal, direct)).rejects.toThrow(
+        "check-wallet"
+    );
+    expect(wallet.fundFromWallet).toHaveBeenCalledTimes(1);
+    expect(wallet.once).not.toHaveBeenCalled();
+});
+
+test("only the active, idle bird review can pause or resume the shared grant", async () => {
+    const { visit, active, signer, view } = await embeddedVisit(
+        "player",
+        true,
+        true
+    );
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    const grant = view().grant;
+    const review = visit.openBirdReview();
+    const funds = review.funds.current();
+    active.mockReturnValueOnce(false);
+    await review.pause(true);
+    expect(review.paused()).toBe(false);
+    const settle = funds.reserve(1n, clock());
+    await review.pause(true);
+    expect(review.paused()).toBe(false);
+    expect(settle(0n)).toBe(true);
+    await review.pause(true);
+    expect(view().paused).toBe(true);
+    expect(review.paused()).toBe(true);
+    expect(review.inline()).toBe(false);
+    expect(review.funds.current()).toBe(funds);
+    review.release();
+    expect(visit.openBirdReview(true)).toBeUndefined();
+    const next = visit.openBirdReview();
+    await review.pause(false);
+    expect(next.paused()).toBe(true);
+    await next.pause(false);
+    expect(next.inline()).toBe(true);
+    expect(view().grant).toEqual(grant);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+    next.release();
+});
+
+test("a bird review can pause a newly created grant but never a replacement", async () => {
+    const { visit, view } = await embeddedVisit("player", true, true);
+    visit.close();
+    const review = visit.openBirdReview();
+    await review.connect(new AbortController().signal);
+    const fresh = review.funds.start(CAP);
+    await review.pause(true);
+    expect(review.paused()).toBe(true);
+    review.funds.remove(fresh);
+    const replacement = review.funds.start(CAP);
+    await review.pause(true);
+    expect(view().paused).toBe(false);
+    review.funds.remove(replacement);
+    review.release();
+});
+
 test("bird-first review shares the same signer with lemonade and never auto-approves a drink", async () => {
     const signer = {
         address: owner,

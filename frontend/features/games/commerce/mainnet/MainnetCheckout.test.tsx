@@ -4,6 +4,11 @@ import { createRoot } from "react-dom/client";
 import { CheckoutSheet, MainnetCheckout } from "./MainnetCheckout";
 import * as visits from "./visit";
 import * as fundingWallet from "./walletFunding";
+import * as fundingProviders from "./fundingProviders";
+import * as fundingBalances from "./fundingBalances";
+import * as fundingOptions from "./fundingOptions";
+import { solanaId } from "./fundingAssets";
+import { CHAIN } from "./terms";
 import * as accountWallet from "../accountWallet";
 import { mainnetVisit, type State } from "./visit";
 import { MAX_CAP, OUSD, RECIPIENT } from "./terms";
@@ -43,6 +48,7 @@ function checkout(initial: Partial<State> = {}) {
         ...mainnetVisit(jest.fn(), () => true, jest.fn()),
         init: jest.fn(),
         close: jest.fn(),
+        back: jest.fn(),
         confirm: jest.fn(),
         checkAllowance: jest.fn(),
         cancelAllowanceCheck: jest.fn(),
@@ -423,7 +429,8 @@ test("funding is a separate step and returning never charges the player", () => 
     act(() => button("Deposit OUSD").click());
     expect(visit.fund).toHaveBeenCalledTimes(1);
     act(() => button("Back").click());
-    expect(button(pay)).toBe(action);
+    expect(button(pay)).not.toBe(action);
+    expect(action.isConnected).toBe(false);
     expect(button(pay).disabled).toBe(false);
     expect(host.textContent).toContain(RECIPIENT);
     expect(host.textContent).not.toContain(owner);
@@ -451,10 +458,12 @@ test("an unresolved payment only guards the ordinary checkout", () => {
     });
     expect(host.querySelector("h2").textContent).toBe("Cold lemonade");
     expect(button("Check payment")).toBeUndefined();
-    expect(button(pay).disabled).toBe(true);
-    expect(button("Add funds").disabled).toBe(true);
+    expect(button(pay)).toBeUndefined();
+    expect(button("Add funds")).toBeUndefined();
     expect(checkbox()).toBeNull();
-    act(() => button(pay).click());
+    expect(host.querySelector("[data-main-action]")).toBe(
+        button("I reviewed my activity")
+    );
     act(() => button("I reviewed my activity").click());
     expect(visit.dismissUnconfirmed).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
@@ -464,7 +473,7 @@ test.each([false, true])(
     "an unconnected player has one game wallet, including on a failed allowance restore (%s)",
     (restoreProblem) => {
         const { visit } = checkout({ embeddedAvailable: true, restoreProblem });
-        expect(host.textContent).toContain("Tempo");
+        expect(host.textContent).toContain("Balance");
         expect(host.textContent).not.toMatch(
             /Use Tempo Wallet|Use game wallet|Continue with Privy|Open Tempo Wallet/
         );
@@ -503,7 +512,10 @@ test.each([true, false])(
         expect(host.textContent).not.toMatch(
             /Link existing|sign.in|Privy|migrat/i
         );
-        act(() => button(buying ? "Back to game" : "Done").click());
+        expect(button("Back to game")).toBeUndefined();
+        expect(button("Done")).toBeUndefined();
+        expect(host.querySelector("[data-main-action]")).toBeNull();
+        act(() => button("Close").click());
         expect(visit.close).toHaveBeenCalledTimes(1);
         expect(visit.chooseEmbedded).not.toHaveBeenCalled();
         expect(visit.confirm).not.toHaveBeenCalled();
@@ -537,15 +549,30 @@ test("funding the embedded account has an address fallback and stays separate fr
         balance: 0n,
     };
     const { visit, render } = checkout({ ...view, funding: true });
-    expect(host.textContent).toContain(view.owner);
+    expect(host.querySelector(".funding-source").textContent).toBe(
+        "FromCard or wallet"
+    );
+    expect(host.querySelectorAll(".route-row")).toHaveLength(1);
+    expect(host.querySelector(".funding-details").textContent).toContain(
+        "Destination"
+    );
+    expect(host.querySelector(".funding-details bdi").textContent).toBe(
+        "0x1212…1212"
+    );
+    expect(host.querySelector(".funding-details").hasAttribute("open")).toBe(
+        false
+    );
+    expect(host.querySelector(".money input")).toBeNull();
     expect(host.textContent).not.toContain("Open Tempo Wallet");
-    act(() => button("Add funds with Privy").click());
+    act(() => button("Choose payment method").click());
     expect(visit.addEmbeddedFunds).toHaveBeenCalledTimes(1);
     render({ ...view, funding: true, deposit: "received" });
-    expect(button("Add funds with Privy")).toBeUndefined();
+    expect(button("Choose payment method")).toBeUndefined();
     expect(button("Check balance")).toBeDefined();
     render({ ...view, funding: true, balance: 100000n });
-    expect(button("Back to checkout")).toBeDefined();
+    expect(button("Back to checkout")).toBeUndefined();
+    expect(visit.back).toHaveBeenCalledTimes(1);
+    expect(button(pay)).toBeDefined();
     expect(visit.confirm).not.toHaveBeenCalled();
     render({ ...view, balance: 100000n });
     expect(checkbox()).toBeNull();
@@ -566,7 +593,8 @@ const eligible = {
 test("the wallet balance and plus open funding without starting a payment", () => {
     const { visit, render } = checkout(eligible);
     const add = button("Add funds");
-    expect(add.textContent).toBe("Tempo$4.92");
+    expect(add.textContent).toBe("Balance$4.92");
+    expect(add.querySelector("[data-cyberloop-form]")).not.toBeNull();
     expect(
         document.getElementById(add.getAttribute("aria-describedby"))
             .textContent
@@ -580,13 +608,19 @@ test("the wallet balance and plus open funding without starting a payment", () =
     expect(visit.confirm).not.toHaveBeenCalled();
     expect(visit.fund).not.toHaveBeenCalled();
     render({ ...eligible, balance: 0n });
-    expect(add.textContent).toBe("Tempo$0.00");
+    expect(host.querySelector(".pay-source .line").textContent).toBe(
+        "Balance$0.00"
+    );
+    expect(host.querySelector(".pay-source button")).toBeNull();
+    expect(host.querySelector("[data-main-action]")).toBe(button("Add funds"));
     expect(button(pay)).toBeUndefined();
     render({ ...eligible, balance: undefined });
-    expect(add.textContent).toBe("TempoChecking…");
-    expect(add.getAttribute("aria-describedby")).toBe("checkout-balance");
+    expect(button("Add funds").textContent).toBe("BalanceChecking…");
+    expect(button("Add funds").getAttribute("aria-describedby")).toBe(
+        "checkout-balance"
+    );
     render({ ...eligible, balance: undefined, balanceStatus: "failed" });
-    expect(add.textContent).toBe("TempoUnavailable");
+    expect(button("Add funds").textContent).toBe("BalanceUnavailable");
     expect(button("Retry balance")).toBeDefined();
 });
 
@@ -594,9 +628,15 @@ test("Luna discloses a non-expiring limit before opt-in and after restoration", 
     const options = { ...eligible, parkBudget: true, persistentPark: true };
     const { render } = checkout(options);
     expect(checkbox().checked).toBe(false);
+    expect(host.textContent).not.toContain("Lemonade & bird observation");
+    expect(host.querySelector("#refill-hint")).toBeNull();
     act(() => checkbox().click());
     expect(host.textContent).toContain("No expiry");
-    expect(host.textContent).toContain("until spent or removed");
+    expect(host.textContent).not.toContain("On this browser");
+    expect(slider().getAttribute("aria-describedby")).toBe("limit-terms");
+    expect(host.querySelector("#limit-terms").textContent).toBe(
+        "will be used in this game without confirmation"
+    );
     render({
         ...options,
         grant: {
@@ -613,7 +653,7 @@ test("Luna discloses a non-expiring limit before opt-in and after restoration", 
 
 test("the visit limit is off by default and only applies after review and Pay", () => {
     const { visit, render } = checkout(eligible);
-    expect(host.textContent).toContain("Tempo");
+    expect(host.textContent).toContain("Balance");
     expect(host.textContent).not.toContain("4.92 OUSD");
     expect(checkbox().checked).toBe(false);
     expect(checkbox().getAttribute("role")).toBe("switch");
@@ -673,7 +713,8 @@ test("the $15 maximum is reviewed as one limit and never triggers a top-up", () 
     act(() => button("$15").click());
     expect(visit.checkAllowance).toHaveBeenCalledTimes(2);
     expect(visit.cancelAllowanceCheck).toHaveBeenCalledTimes(1);
-    expect(button("Top up balance")).toBeDefined();
+    expect(button("Top up balance")).toBeUndefined();
+    expect(button("Add funds")).toBeDefined();
     act(() => action.click());
     expect(visit.confirm).toHaveBeenCalledWith(true, 15_000_000n);
     expect(visit.connect).not.toHaveBeenCalled();
@@ -689,7 +730,7 @@ test("custom dollar entry supports half cents and cannot approve a stale or inva
         '[aria-label="Custom auto-pay limit in dollars"]'
     );
     expect(input.value).toBe("0.075");
-    expect(button("Finish editing your limit").disabled).toBe(true);
+    expect(button("Pay & Set Limit").disabled).toBe(true);
     for (const invalid of [
         "",
         "0.04",
@@ -717,26 +758,130 @@ test("custom dollar entry supports half cents and cannot approve a stale or inva
     expect(visit.confirm).not.toHaveBeenCalled();
 });
 
+describe("Luna auto-pay draft while choosing a funding source", () => {
+    const luna = { ...eligible, parkBudget: true, persistentPark: true };
+    const funding = { ...luna, funding: true };
+    function openFunding() {
+        const checkoutState = checkout(luna);
+        act(() => checkbox().click());
+        act(() => button("$15").click());
+        checkoutState.render({
+            ...luna,
+            allowanceCap: MAX_CAP,
+            allowanceCheck: "review",
+        });
+        act(() => button("Add funds").click());
+        checkoutState.visit.checkAllowance.mockClear();
+        checkoutState.render(funding);
+        return checkoutState;
+    }
+    test("Back rechecks the same cap and waits for a new payment click", () => {
+        const { visit, render } = openFunding();
+        act(() => button("Choose network").click());
+        act(() => button("Back").click());
+        expect(visit.back).not.toHaveBeenCalled();
+        expect(visit.checkAllowance).not.toHaveBeenCalled();
+        act(() => button("Back").click());
+        render(luna);
+        expect(checkbox().checked).toBe(true);
+        expect(slider().getAttribute("aria-valuetext")).toMatch(/^\$15 /);
+        expect(visit.checkAllowance).toHaveBeenCalledTimes(1);
+        expect(visit.checkAllowance).toHaveBeenCalledWith(MAX_CAP);
+        expect(button("Pay & Set Limit").disabled).toBe(true);
+        expect(visit.confirm).not.toHaveBeenCalled();
+        expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+        render({ ...luna, allowanceCap: MAX_CAP, allowanceCheck: "review" });
+        act(() => button("Pay & Set Limit").click());
+        expect(visit.confirm).toHaveBeenCalledWith(true, MAX_CAP);
+        render({ ...luna, message: "Payment cancelled" });
+        expect(checkbox().checked).toBe(false);
+        expect(visit.checkAllowance).toHaveBeenCalledTimes(1);
+    });
+    test("Back preserves unfinished custom input without checking or applying it", () => {
+        const { visit, render } = checkout(luna);
+        const entry = () =>
+            host.querySelector<HTMLInputElement>(".cap-editor input");
+        act(() => checkbox().click());
+        act(() => button("Edit 7.5¢ limit").click());
+        enter(entry(), "7.25");
+        act(() => button("Add funds").click());
+        visit.checkAllowance.mockClear();
+        render(funding);
+        act(() => button("Back").click());
+        render(luna);
+        expect(checkbox().checked).toBe(true);
+        expect(entry().value).toBe("7.25");
+        expect(button("Pay & Set Limit").disabled).toBe(true);
+        expect(visit.checkAllowance).not.toHaveBeenCalled();
+        expect(visit.confirm).not.toHaveBeenCalled();
+    });
+    test.each([
+        ["account", { account: "another-player" }],
+        ["wallet", { owner: "0x" + "41".repeat(20) }],
+        ["pending deposit", { deposit: "received" as const }],
+    ] as const)("changing %s invalidates the draft", (_, change) => {
+        const { visit, render } = openFunding();
+        render({ ...funding, ...change });
+        act(() => button("Back").click());
+        expect(checkbox().checked).toBe(false);
+        if ("owner" in change || "account" in change)
+            expect(slider().getAttribute("aria-valuetext")).toContain("7.5¢");
+        expect(visit.checkAllowance).not.toHaveBeenCalled();
+        expect(visit.confirm).not.toHaveBeenCalled();
+    });
+    test("pagehide drops the draft and a confirmed deposit cannot restore it", () => {
+        const { visit, render } = openFunding();
+        act(() => window.dispatchEvent(new Event("pagehide")));
+        act(() => button("Back").click());
+        expect(checkbox().checked).toBe(false);
+        render(luna);
+        act(() => checkbox().click());
+        act(() => button("Add funds").click());
+        visit.checkAllowance.mockClear();
+        render(funding);
+        render({ ...funding, balance: 14_891_234n });
+        expect(checkbox().checked).toBe(false);
+        expect(visit.checkAllowance).not.toHaveBeenCalled();
+        expect(visit.confirm).not.toHaveBeenCalled();
+    });
+});
+
 test("Relay funding follows the verified payer, never grants access, and waits for balance", () => {
     const popup = jest.spyOn(window, "open").mockReturnValue(null);
     try {
         const { visit, render } = checkout(eligible);
         act(() => checkbox().click());
         act(() => button("$15").click());
-        act(() => button("Top up balance").click());
+        act(() => button("Add funds").click());
         expect(visit.connect).toHaveBeenCalledTimes(1);
         const funding = { ...eligible, funding: true };
         render(funding);
         const input = host.querySelector<HTMLInputElement>(
-            '[aria-label="USDC to send"]'
+            '[aria-label="Amount in dollars"]'
         );
         expect(input.value).toBe("10.07");
-        expect(button("Review on Relay ↗")).toBeUndefined();
-        act(() => button("Choose funding source").click());
+        expect(button("Review transfer ↗")).toBeUndefined();
+        expect(button("Choose funding source")).toBeUndefined();
+        act(() => button("Choose network").click());
         act(() => button("Base").click());
-        const review = button("Review on Relay ↗");
+        const review = button("Review transfer ↗");
+        expect(host.querySelector(".funding-source").textContent).toBe(
+            "FromBase"
+        );
+        expect(host.querySelectorAll(".route-row")).toHaveLength(1);
+        expect(
+            host.querySelector(".funding-details").hasAttribute("open")
+        ).toBe(false);
+        expect(host.querySelector("footer").textContent).toContain(
+            "in a new tab"
+        );
+        expect(host.querySelector(".funding-details").textContent).toContain(
+            "USDC on Base"
+        );
         enter(
-            host.querySelector<HTMLInputElement>('[aria-label="USDC to send"]'),
+            host.querySelector<HTMLInputElement>(
+                '[aria-label="Amount in dollars"]'
+            ),
             "15.01"
         );
         expect(review.disabled).toBe(true);
@@ -756,15 +901,18 @@ test("Relay funding follows the verified payer, never grants access, and waits f
         );
         expect(target.searchParams.get("fromChainId")).toBe("8453");
         expect(target.searchParams.get("amount")).toBe("15");
+        expect(host.textContent).not.toMatch(/relay/i);
         expect(target.searchParams.get("toAddress")).toBe(eligible.owner);
         expect(target.searchParams.get("toCurrency")).toBe(OUSD.toLowerCase());
         expect(button("Check balance")).toBeDefined();
         expect(button("Back to checkout")).toBeUndefined();
         render({ ...funding, balance: 14_891_234n });
-        act(() => button("Back to checkout").click());
+        expect(visit.back).toHaveBeenCalledTimes(1);
+        expect(button("Back to checkout")).toBeUndefined();
         expect(checkbox().checked).toBe(false);
         expect(button(pay)).toBeDefined();
         act(() => checkbox().click());
+        expect(slider().getAttribute("aria-valuetext")).toMatch(/^\$15 /);
         expect(button("Pay & Set Limit").disabled).toBe(true);
         expect(visit.confirm).not.toHaveBeenCalled();
         expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
@@ -774,18 +922,51 @@ test("Relay funding follows the verified payer, never grants access, and waits f
     }
 });
 
+test("a network transfer opens the picker directly and preserves the amount on back", () => {
+    const { visit } = checkout({ owner: eligible.owner, funding: true });
+    act(() => button("$5").click());
+    act(() => button("From another network").click());
+    expect(button("Choose network")).toBeUndefined();
+    expect(button("Deposit OUSD")).toBeUndefined();
+    act(() => button("Back").click());
+    expect(button("$5").getAttribute("aria-pressed")).toBe("true");
+    act(() => button("From another network").click());
+    act(() => button("Base").click());
+    expect(host.querySelector<HTMLInputElement>(".money input").value).toBe(
+        "5"
+    );
+    act(() => button("$10").click());
+    act(() => button("Back").click());
+    expect(button("$10").getAttribute("aria-pressed")).toBe("true");
+    expect(visit.back).not.toHaveBeenCalled();
+    expect(visit.confirm).not.toHaveBeenCalled();
+    expect(visit.fund).not.toHaveBeenCalled();
+});
+
+test("the network picker works with an unfinished amount, but transfer review stays disabled", () => {
+    checkout({ ...eligible, funding: true });
+    enter(host.querySelector<HTMLInputElement>(".money input"), "");
+    expect(button("Choose funding source")).toBeUndefined();
+    act(() => button("Choose network").click());
+    act(() => button("Base").click());
+    expect(button("Review transfer ↗").disabled).toBe(true);
+    act(() => button("$5").click());
+    expect(button("Review transfer ↗").disabled).toBe(false);
+});
+
 test("Relay is unavailable for the merchant and does not carry a reviewed route to another account", () => {
     const funding = { ...eligible, funding: true };
     const { render } = checkout(funding);
-    act(() => button("Choose funding source").click());
+    expect(button("Choose funding source")).toBeUndefined();
+    act(() => button("Choose network").click());
     act(() => button("Solana").click());
-    expect(button("Review on Relay ↗").disabled).toBe(false);
+    expect(button("Review transfer ↗").disabled).toBe(false);
     render({ ...funding, owner: "0x" + "41".repeat(20) });
-    expect(button("Review on Relay ↗")).toBeUndefined();
+    expect(button("Review transfer ↗")).toBeUndefined();
     render(funding);
-    expect(button("Review on Relay ↗")).toBeUndefined();
+    expect(button("Review transfer ↗")).toBeUndefined();
     render({ ...funding, owner: RECIPIENT });
-    expect(button("From another chain via Relay")).toBeUndefined();
+    expect(button("From another network")).toBeUndefined();
 });
 
 test("a blocked limit can be edited or turned off without paying", () => {
@@ -811,7 +992,7 @@ test("a blocked limit can be edited or turned off without paying", () => {
     expect(visit.confirm).toHaveBeenCalledWith(false);
 });
 
-test("a saved lower limit displays its own total and cannot be raised in place", () => {
+test("a saved lower limit displays its own total and cannot be raised in place", async () => {
     checkout({
         ...eligible,
         buying: false,
@@ -822,6 +1003,7 @@ test("a saved lower limit displays its own total and cannot be raised in place",
             remaining: 25000n,
         },
     });
+    await act(async () => {});
     expect(host.querySelector("#budget-left").textContent).toContain(
         "2.5¢ of 5¢ left"
     );
@@ -858,7 +1040,7 @@ test("a rejected first payment cannot restart the limit check or erase its error
     expect(checkbox().checked).toBe(false);
 });
 
-test("the embedded wallet can pause and stop its current limit", () => {
+test("the embedded wallet can pause and stop its current limit", async () => {
     const { visit } = checkout({
         ...eligible,
         buying: false,
@@ -868,7 +1050,8 @@ test("the embedded wallet can pause and stop its current limit", () => {
             remaining: 79000n,
         },
     });
-    expect(host.querySelector("h2").textContent).toBe("4.92 OUSD");
+    await act(async () => {});
+    expect(host.querySelector("h2").textContent).toBe("$4.92");
     expect(checkbox().checked).toBe(true);
     act(() => checkbox().click());
     expect(visit.pause).toHaveBeenCalledWith(true);
@@ -1002,25 +1185,62 @@ test("moving from sign-in to funding leaves Privy's prompt focused until it retu
     }
 });
 
-test("funding success replaces Deposit with Back to checkout and requires a separate purchase click", () => {
+test("funding returns automatically once idle and requires a separate purchase click", () => {
     const initial = { funding: true, owner: spending, balance: 0n };
     const { visit, render } = checkout(initial);
     const deposit = button("Deposit OUSD");
     render({ ...initial, deposit: "received" });
     expect(button("Deposit OUSD")).toBeUndefined();
     expect(button("Check balance")).toBe(deposit);
-    render({ ...initial, deposit: "received", balance: 300000n });
+    const credited = {
+        ...initial,
+        deposit: "received" as const,
+        balance: 300000n,
+    };
+    render({ ...credited, busy: "Checking balance…" });
+    expect(visit.back).not.toHaveBeenCalled();
+    render(credited);
     expect(host.textContent).toContain("+$0.30 received");
-    expect(button("Back to checkout")).toBe(deposit);
+    expect(visit.back).toHaveBeenCalledTimes(1);
+    expect(button("Back to checkout")).toBeUndefined();
+    expect(deposit.isConnected).toBe(false);
     act(() => deposit.click());
-    expect(button(pay)).toBe(deposit);
     act(() => {
-        deposit.dispatchEvent(
+        button(pay).dispatchEvent(
             new MouseEvent("click", { bubbles: true, detail: 2 })
         );
     });
     expect(visit.confirm).not.toHaveBeenCalled();
     expect(visit.fund).not.toHaveBeenCalled();
+    act(() => button(pay).click());
+    expect(visit.confirm).toHaveBeenCalledTimes(1);
+    expect(visit.confirm).toHaveBeenCalledWith(false);
+});
+
+test("funding from the wallet goes straight back to the updated wallet, with temporary feedback", async () => {
+    jest.useFakeTimers();
+    try {
+        const wallet = {
+            ...eligible,
+            buying: false,
+            balance: 0n,
+            funding: true,
+        };
+        const { visit, render } = checkout(wallet);
+        render({ ...wallet, balance: 300000n });
+        await act(async () => {});
+        expect(visit.back).toHaveBeenCalledTimes(1);
+        expect(host.querySelector("h2").textContent).toBe("$0.30");
+        expect(host.textContent).toContain("+$0.30 received");
+        expect(button("Back to wallet")).toBeUndefined();
+        expect(button("Cash out")).toBeDefined();
+        act(() => jest.advanceTimersByTime(3600));
+        expect(host.textContent).not.toContain("received");
+        expect(host.textContent).toContain("Balance");
+        expect(visit.confirm).not.toHaveBeenCalled();
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 test("embedded funding shows the on-chain address and does not initiate a Tempo popup", () => {
@@ -1033,9 +1253,9 @@ test("embedded funding shows the on-chain address and does not initiate a Tempo 
     expect(details.open).toBe(false);
     act(() => details.querySelector("summary").click());
     expect(details.open).toBe(true);
-    expect(host.textContent).toContain(spending);
+    expect(details.textContent).toContain("OUSD on Tempo");
     expect(button("Deposit OUSD")).toBeUndefined();
-    expect(button("Copy Tempo address")).toBeDefined();
+    expect(button("Receive by address")).toBeDefined();
     expect(visit.fund).not.toHaveBeenCalled();
 });
 
@@ -1152,6 +1372,16 @@ test("the receipt stays in place and only interrupted transfers show a recovery 
         },
     });
     expect(button("Verifying transfer…")).toBeDefined();
+    render({
+        ...wallet,
+        personal: {
+            ...wallet.personal,
+            record: { ...record, status: "pending" },
+        },
+    });
+    expect(button("Check transfer")).toBeDefined();
+    expect(button("Back")).toBeDefined();
+    expect(button("Back to wallet")).toBeUndefined();
     render(wallet);
     expect(host.querySelector("h2")).toBe(hero);
     expect(host.textContent).toContain("may still settle");
@@ -1166,6 +1396,15 @@ test("the receipt stays in place and only interrupted transfers show a recovery 
     expect(host.querySelector("h2")).toBe(hero);
     expect(hero.textContent).toBe("Sent to your wallet");
     expect(host.textContent).not.toContain("may still settle");
+    expect(button("Back")).toBeUndefined();
+    expect(button("Back to wallet")).toBeDefined();
+    render({ ...wallet, personal: { record } });
+    expect(
+        Array.from(host.querySelectorAll("button")).filter((b) =>
+            b.textContent.startsWith("Check transfer")
+        )
+    ).toHaveLength(1);
+    expect(button("Cash out")).toBeUndefined();
 });
 
 test("the wallet rounds the running dollar remainder but keeps the chosen cap exact", () => {
@@ -1207,17 +1446,19 @@ test("Manage shows the wallet while connecting and keeps the same screen for a v
     const wallet = { buying: false, embeddedAvailable: true };
     const { render } = checkout({ ...wallet, busy: "Loading wallet…" });
     const balance = host.querySelector("h2");
-    expect(balance.textContent).toBe("— OUSD");
-    expect(host.textContent).toContain("Tempo mainnet");
+    expect(balance.textContent).toBe("—");
+    expect(host.textContent).toContain("Balance");
     expect(host.textContent).toContain("Verifying…");
     expect(host.textContent).not.toMatch(
         /Your wallet|Open wallet|Try again|Cash out|Add funds/
     );
     render({ ...wallet, owner: spending, embedded: true, balance: 0n });
     expect(host.querySelector("h2")).toBe(balance);
-    expect(balance.textContent).toBe("0.00 OUSD");
+    expect(balance.textContent).toBe("$0.00");
     expect(button("Add funds")).toBeDefined();
-    expect(button("Cash out")).toBeDefined();
+    expect(button("Cash out")).toBeUndefined();
+    expect(button("Done")).toBeUndefined();
+    expect(button("Close")).toBeDefined();
     expect(button("Refresh balance")).toBeDefined();
 });
 
@@ -1282,7 +1523,7 @@ test("the profile preview only supplies a display amount before wallet verificat
         account.mockReturnValue({ mainnet: true, amount: "$4.08" } as any);
         const initial = { account: "player", embeddedAvailable: true };
         const { visit, render } = checkout(initial);
-        expect(button("Add funds").textContent).toBe("Tempo$4.08");
+        expect(button("Add funds").textContent).toBe("Balance$4.08");
         expect(button("Continue")).toBeDefined();
         expect(checkbox()).toBeNull();
         expect(visit.confirm).not.toHaveBeenCalled();
@@ -1296,81 +1537,454 @@ test("the profile preview only supplies a display amount before wallet verificat
         expect(refresh).toHaveBeenCalledTimes(1);
         expect(visit.chooseEmbedded).not.toHaveBeenCalled();
         render(eligible);
-        expect(button("Add funds").textContent).toBe("Tempo$4.92");
+        expect(button("Add funds").textContent).toBe("Balance$4.92");
     } finally {
         account.mockRestore();
     }
 });
 
-test("connected-wallet review uses the displayed account, amount and destination without starting checkout", async () => {
-    const name = jest
-        .spyOn(fundingWallet, "fundingWalletName")
-        .mockReturnValue("MetaMask");
-    const source = { address: receiving, chainId: 1, name: "MetaMask" };
-    const read = jest
-        .spyOn(fundingWallet, "readFundingWallet")
-        .mockResolvedValue(source);
-    try {
-        const { visit } = checkout({
-            ...eligible,
-            funding: true,
-            walletFunding: true,
-            embeddedFunding: true,
-        });
+test("Receive preserves the funding route and never submits a payment", async () => {
+    const { visit } = checkout({
+        ...eligible,
+        funding: true,
+        embeddedFunding: true,
+    });
+    act(() =>
+        host.querySelector<HTMLElement>(".funding-details summary").click()
+    );
+    act(() => button("Choose funding source").click());
+    act(() => button("Base").click());
+    act(() => button("$10").click());
+    act(() =>
+        host.querySelector<HTMLElement>(".funding-details summary").click()
+    );
+    await act(async () => button("Receive by address").click());
+    expect(host.querySelector("figure code").textContent).toBe(eligible.owner);
+    expect(button("Review transfer ↗")).toBeUndefined();
+    expect(button("Choose payment method")).toBeUndefined();
+    act(() => button("Back").click());
+    expect(document.activeElement).toBe(button("Receive by address"));
+    expect(button("Review transfer ↗")).toBeDefined();
+    expect(host.querySelector(".funding-source").textContent).toContain("Base");
+    expect(host.querySelector<HTMLInputElement>(".money input").value).toBe(
+        "10"
+    );
+    expect(visit.confirm).not.toHaveBeenCalled();
+    expect(visit.fund).not.toHaveBeenCalled();
+    expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+});
+
+test("Change opens the payment method picker once without sending the network draft", () => {
+    const { visit } = checkout({
+        ...eligible,
+        funding: true,
+        embeddedFunding: true,
+    });
+    expect(button("Change payment method")).toBeUndefined();
+    expect(button("Choose payment method")).toBeDefined();
+    act(() =>
+        host.querySelector<HTMLElement>(".funding-details summary").click()
+    );
+    act(() => button("Choose funding source").click());
+    act(() => button("Base").click());
+    expect(button("Choose payment method")).toBeUndefined();
+    expect(button("Other payment methods")).toBeUndefined();
+    act(() => button("Change payment method").click());
+    expect(visit.addEmbeddedFunds).toHaveBeenCalledTimes(1);
+    expect(visit.addEmbeddedFunds).toHaveBeenCalledWith();
+    expect(visit.confirm).not.toHaveBeenCalled();
+    expect(visit.fund).not.toHaveBeenCalled();
+});
+
+describe("wallet funding suggestions", () => {
+    const sender = {
+        address: receiving,
+        chainId: 1,
+        name: "Phantom",
+        providerId: "phantom",
+    };
+    const walletView = {
+        ...eligible,
+        account: receiving,
+        funding: true,
+        walletFunding: true,
+        embeddedFunding: true,
+    };
+    const ready = async () => {
         await act(async () => {});
-        expect(read).toHaveBeenCalledWith(false);
-        expect(host.textContent).toContain("Switches to Tempo");
+        await act(async () => {
+            jest.advanceTimersByTime(320);
+        });
+    };
+    const prices = () =>
+        jest
+            .spyOn(fundingOptions, "compareFunding")
+            .mockImplementation(async (accounts, balances, _owner, amount) => {
+                const units = fundingOptions.fundingUnits(amount);
+                const quotes = fundingOptions
+                    .fundingCandidates(accounts, balances, amount)
+                    .filter((r) => r.kind === "stable")
+                    .map((r) => ({
+                        ...r,
+                        input: units.toString(),
+                        inputUsd: units.toString(),
+                        gas: "100",
+                        gasUsd: r.id === 1 ? "120000" : "10",
+                        output: (units - 1000n).toString(),
+                        expires: fundingOptions.nowSeconds() + 25,
+                    }));
+                return fundingOptions.fundingOptions(
+                    accounts,
+                    balances,
+                    amount,
+                    quotes,
+                    500n
+                );
+            });
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+    afterEach(() => {
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+
+    test("review uses the displayed account, amount and destination without starting checkout", async () => {
+        const read = jest
+            .spyOn(fundingWallet, "readFundingWallets")
+            .mockResolvedValue([sender]);
+        const balances = jest
+            .spyOn(fundingBalances, "readFundingBalances")
+            .mockResolvedValue({ [CHAIN]: { stable: 18_220_000n } });
+        prices();
+        const { visit } = checkout(walletView);
+        await ready();
+        expect(read).toHaveBeenCalledWith(
+            expect.objectContaining({
+                account: receiving,
+                destination: eligible.owner,
+            }),
+            true
+        );
+        expect(balances).toHaveBeenCalledWith(
+            { evm: receiving },
+            expect.any(AbortSignal)
+        );
+        expect(host.textContent).toContain("ask to switch networks");
+        expect(button("Change payment method")).toBeDefined();
+        expect(button("Other payment methods")).toBeUndefined();
+        expect(host.querySelector(".funding-source").textContent).toBe(
+            "FromPhantom$18.22 availableChange"
+        );
+        expect(host.querySelectorAll(".route-row")).toHaveLength(1);
+        expect(host.querySelector(".funding-details").textContent).toContain(
+            "Destination 0x1212…1212"
+        );
         expect(
-            host.querySelector(".receive details").hasAttribute("open")
+            host.querySelector(".funding-details").hasAttribute("open")
         ).toBe(false);
+        expect(host.querySelector(".funding-details").textContent).toContain(
+            "OUSD on Tempo"
+        );
         expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
         act(() => button("$10").click());
-        act(() => button("Review in MetaMask").click());
+        expect(button("Checking options…").disabled).toBe(true);
+        await ready();
+        act(() => button("Review in Phantom").click());
         expect(visit.addEmbeddedFunds).toHaveBeenCalledWith({
             source: receiving,
             owner: eligible.owner,
             amount: "10",
         });
         expect(visit.confirm).not.toHaveBeenCalled();
-        act(() => button("Choose funding source").click());
+        act(() => button("Change payment method").click());
         expect(host.querySelectorAll('[role="menuitemradio"]')).toHaveLength(8);
         act(() => button("Ethereum").click());
-        expect(button("Review on Relay ↗")).toBeDefined();
-        expect(
-            host.querySelector<HTMLInputElement>('[aria-label="USDC to send"]')
-                .value
-        ).toBe("10");
+        expect(button("Review transfer ↗")).toBeDefined();
+        expect(host.querySelector<HTMLInputElement>(".money input").value).toBe(
+            "10"
+        );
         expect(visit.addEmbeddedFunds).toHaveBeenCalledTimes(1);
-    } finally {
-        read.mockRestore();
-        name.mockRestore();
-    }
-});
+    });
 
-test("connecting is separate from reviewing a deposit even when focus returns from the extension", async () => {
-    const name = jest
-        .spyOn(fundingWallet, "fundingWalletName")
-        .mockReturnValue("MetaMask");
-    const read = jest
-        .spyOn(fundingWallet, "readFundingWallet")
-        .mockImplementation(async (connect) => {
-            if (!connect) return;
-            window.dispatchEvent(new Event("focus"));
-            return { address: receiving, chainId: 4217, name: "MetaMask" };
-        });
-    try {
-        const { visit } = checkout({
-            ...eligible,
-            funding: true,
-            walletFunding: true,
-        });
-        await act(async () => {});
-        await act(async () => button("Connect MetaMask").click());
-        expect(button("Review in MetaMask").disabled).toBe(false);
+    test("uses the matching wallet and least expensive funded route, keeps a manual choice across amount changes", async () => {
+        const other = {
+            name: "MetaMask",
+            chainId: 1,
+            address: "0x" + "55".repeat(20),
+            providerId: "mm",
+        };
+        jest.spyOn(fundingWallet, "readFundingWallets").mockResolvedValue([
+            other,
+            sender,
+        ]);
+        const balances = jest
+            .spyOn(fundingBalances, "readFundingBalances")
+            .mockResolvedValue({
+                [CHAIN]: { stable: 0n },
+                1: { stable: 49_000_000n, native: 900n },
+                8453: { stable: 7_000_000n, native: 120n },
+            });
+        const quotes = prices();
+        const popup = jest.spyOn(window, "open").mockReturnValue(null);
+        const { visit } = checkout(walletView);
+        await ready();
+        const from = () => host.querySelector(".funding-source").textContent;
+        expect(from()).toContain("Phantom · USDCBase · $7.00 available");
+        expect(balances).toHaveBeenCalledTimes(1);
+        expect(balances).toHaveBeenCalledWith(
+            { evm: receiving },
+            expect.any(AbortSignal)
+        );
+        act(() => button("$15").click());
+        act(() => button("$10").click());
+        await ready();
+        expect(quotes).toHaveBeenCalledTimes(2);
+        expect(from()).toContain("Ethereum");
+        act(() => button("Change payment method").click());
+        act(() => button("Ethereum").click());
+        act(() => button("$1").click());
+        await ready();
+        expect(from()).toContain("Ethereum");
+        expect(popup).not.toHaveBeenCalled();
+        act(() => button("Review transfer ↗").click());
+        const url = new URL(String(popup.mock.calls[0][0]));
+        expect(url.searchParams.get("fromChainId")).toBe("1");
+        expect(url.searchParams.get("amount")).toBe("1");
+        expect(url.searchParams.get("toAddress")).toBe(eligible.owner);
         expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
         expect(visit.confirm).not.toHaveBeenCalled();
-    } finally {
-        read.mockRestore();
-        name.mockRestore();
-    }
+    });
+
+    test("a connected Phantom Solana source preselects SOL and sends the exact token amount only to review", async () => {
+        const solana = {
+            name: "Phantom",
+            address: "9xQeWvG816bUx9EPfEZP1U8hVhnktZRewRiQCcLsPkZ4",
+        };
+        jest.spyOn(fundingWallet, "readFundingWallets").mockResolvedValue([
+            sender,
+        ]);
+        jest.spyOn(fundingProviders, "solanaFundingWallets").mockReturnValue([
+            solana,
+        ]);
+        const balances = jest
+            .spyOn(fundingBalances, "readFundingBalances")
+            .mockResolvedValue({
+                [solanaId]: { stable: 0n, native: 200_000_000n },
+            });
+        jest.spyOn(fundingOptions, "compareFunding").mockImplementation(
+            async (accounts, balances, _owner, amount) =>
+                fundingOptions.fundingOptions(accounts, balances, amount, [
+                    {
+                        id: solanaId,
+                        kind: "native",
+                        source: solana.address,
+                        input: "50000000",
+                        inputUsd: "5000000",
+                        output: "4992000",
+                        gas: "5000",
+                        gasUsd: "500",
+                        expires: fundingOptions.nowSeconds() + 25,
+                    },
+                ])
+        );
+        const popup = jest.spyOn(window, "open").mockReturnValue(null);
+        const { visit } = checkout(walletView);
+        await ready();
+        act(() => button("Change payment method").click());
+        act(() =>
+            Array.from(host.querySelectorAll("button"))
+                .find((b) => b.textContent.includes("Phantom · Solana"))
+                .click()
+        );
+        await ready();
+        expect(balances).toHaveBeenLastCalledWith(
+            { solana: solana.address },
+            expect.any(AbortSignal)
+        );
+        expect(host.querySelector(".funding-source").textContent).toContain(
+            "Phantom · SOLSolana · $20.00"
+        );
+        expect(popup).not.toHaveBeenCalled();
+        act(() => button("Change payment method").click());
+        expect(
+            host
+                .querySelector('[role="menuitemradio"]')
+                .getAttribute("aria-label")
+        ).toBe("Solana · SOL");
+        act(() => button("Solana · SOL").click());
+        act(() => button("Review transfer ↗").click());
+        const url = new URL(String(popup.mock.calls[0][0]));
+        expect(url.searchParams.get("fromChainId")).toBe(String(solanaId));
+        expect(url.searchParams.get("amount")).toBe("0.05");
+        expect(url.searchParams.get("toAddress")).toBe(eligible.owner);
+        expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+    });
+
+    test("an ambiguous login requires a wallet choice before any balance lookup and never silently switches", async () => {
+        const other = {
+            name: "MetaMask",
+            chainId: 1,
+            address: "0x" + "55".repeat(20),
+            providerId: "mm",
+        };
+        const read = jest
+            .spyOn(fundingWallet, "readFundingWallets")
+            .mockResolvedValue([other, sender]);
+        const balances = jest
+            .spyOn(fundingBalances, "readFundingBalances")
+            .mockResolvedValue({ [CHAIN]: { stable: 8_000_000n } });
+        prices();
+        const { visit } = checkout({ ...walletView, account: "player" });
+        await ready();
+        expect(balances).not.toHaveBeenCalled();
+        act(() => button("Choose source").click());
+        const phantom = Array.from(host.querySelectorAll("button")).find((b) =>
+            b.textContent.includes("Phantom")
+        );
+        act(() => phantom.click());
+        await ready();
+        expect(button("Review in Phantom")).toBeDefined();
+        expect(read).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                providerId: "phantom",
+                sourceAddress: receiving,
+            }),
+            true
+        );
+        read.mockResolvedValue([other]);
+        act(() => {
+            window.dispatchEvent(new Event("focus"));
+        });
+        await ready();
+        expect(button("Choose source")).toBeDefined();
+        expect(button("Review in MetaMask")).toBeUndefined();
+        expect(balances).toHaveBeenCalledTimes(1);
+        expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+    });
+
+    test("does not offer a transfer that would use the fee reserve or leave the sender short of gas", async () => {
+        jest.spyOn(fundingWallet, "readFundingWallets").mockResolvedValue([
+            sender,
+        ]);
+        jest.spyOn(fundingBalances, "readFundingBalances").mockResolvedValue({
+            [CHAIN]: { stable: 5_000_000n },
+            8453: { stable: 8_000_000n, native: 99n },
+        });
+        prices();
+        const popup = jest.spyOn(window, "open").mockReturnValue(null);
+        const { visit } = checkout(walletView);
+        await ready();
+        expect(button("Review in Phantom")).toBeUndefined();
+        expect(host.textContent).toContain("network fee");
+        act(() => button("Choose source").click());
+        expect(host.querySelectorAll("[data-covered]")).toHaveLength(0);
+        act(() => button("Base").click());
+        expect(button("Review transfer ↗").disabled).toBe(true);
+        act(() => button("Review transfer ↗").click());
+        expect(popup).not.toHaveBeenCalled();
+        expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+        act(() => button("Change payment method").click());
+        act(() => button("Card or another wallet").click());
+        expect(visit.addEmbeddedFunds).toHaveBeenCalledTimes(1);
+        expect(host.querySelector('[role="menu"]')).toBeNull();
+        expect(host.querySelector("footer")).not.toBeNull();
+    });
+
+    test("a network can still be manually reviewed without an unambiguous connected sender", async () => {
+        const other = {
+            name: "MetaMask",
+            chainId: 1,
+            address: "0x" + "55".repeat(20),
+            providerId: "mm",
+        };
+        jest.spyOn(fundingWallet, "readFundingWallets").mockResolvedValue([
+            other,
+            sender,
+        ]);
+        const balances = jest.spyOn(fundingBalances, "readFundingBalances");
+        const { visit } = checkout({ ...walletView, account: "player" });
+        await ready();
+        act(() => button("Choose source").click());
+        act(() => button("Base").click());
+        expect(button("Choose source")).toBeUndefined();
+        expect(button("Review transfer ↗").disabled).toBe(false);
+        expect(balances).not.toHaveBeenCalled();
+        expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+    });
+
+    test("a slower previous estimate cannot overwrite the current amount or wallet", async () => {
+        jest.spyOn(fundingWallet, "readFundingWallets").mockResolvedValue([
+            sender,
+        ]);
+        jest.spyOn(fundingBalances, "readFundingBalances").mockResolvedValue({
+            8453: { stable: 6_000_000n, native: 1000n },
+            1: { stable: 20_000_000n, native: 1000n },
+        });
+        let finish: () => void;
+        const quote = prices().mockImplementationOnce(
+            async (accounts, balances, _owner, amount) =>
+                new Promise((resolve) => {
+                    finish = () =>
+                        resolve(
+                            fundingOptions.fundingOptions(
+                                accounts,
+                                balances,
+                                amount,
+                                [
+                                    {
+                                        id: 8453,
+                                        source: receiving,
+                                        kind: "stable",
+                                        input: "5000000",
+                                        inputUsd: "5000000",
+                                        output: "4998000",
+                                        gas: "100",
+                                        gasUsd: "10",
+                                        expires:
+                                            fundingOptions.nowSeconds() + 25,
+                                    },
+                                ]
+                            )
+                        );
+                })
+        );
+        checkout(walletView);
+        await ready();
+        act(() => button("$10").click());
+        await ready();
+        expect(quote.mock.calls[0][4].aborted).toBe(true);
+        await act(async () => finish());
+        expect(host.querySelector(".funding-source").textContent).toContain(
+            "Ethereum"
+        );
+    });
+
+    test("connecting stays separate from reviewing even when focus returns", async () => {
+        jest.spyOn(fundingWallet, "fundingWalletName").mockReturnValue(
+            "Phantom"
+        );
+        const read = jest
+            .spyOn(fundingWallet, "readFundingWallets")
+            .mockResolvedValue([]);
+        jest.spyOn(fundingWallet, "readFundingWallet").mockImplementation(
+            async (connect) => {
+                expect(connect).toBe(true);
+                window.dispatchEvent(new Event("focus"));
+                read.mockResolvedValue([sender]);
+                return sender;
+            }
+        );
+        jest.spyOn(fundingBalances, "readFundingBalances").mockResolvedValue(
+            {}
+        );
+        prices();
+        const { visit } = checkout(walletView);
+        await ready();
+        await act(async () => button("Connect Phantom").click());
+        await ready();
+        expect(button("Review in Phantom").disabled).toBe(false);
+        expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
+        expect(visit.confirm).not.toHaveBeenCalled();
+    });
 });

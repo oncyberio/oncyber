@@ -236,6 +236,9 @@ importers:
       posthog-node:
         specifier: ^4.0.1
         version: 4.18.0
+      qrcode:
+        specifier: 1.5.4
+        version: 1.5.4
       quad-indices:
         specifier: ^2.0.1
         version: 2.0.1

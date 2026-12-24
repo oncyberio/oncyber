@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import Icon from "@features/landing-carousel/components/Icon";
 import { balanceText } from "./display";
 import { Activity } from "./Activity";
@@ -7,6 +8,43 @@ import { MAX_FEE, SWEEP_CAP } from "./sweep";
 import type { MainnetVisit, State } from "./visit";
 
 const short = (value: string) => value.slice(0, 6) + "…" + value.slice(-4);
+
+export function DepositAddress({ address }: { address: string }) {
+    const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
+    useEffect(() => {
+        if (copy !== "copied") return;
+        const timer = setTimeout(() => setCopy("ready"), 2400);
+        return () => clearTimeout(timer);
+    }, [copy]);
+    return (
+        <>
+            <code dir="ltr">{address}</code>
+            <p>Only send OUSD on Tempo to this address.</p>
+            <button
+                className="link"
+                type="button"
+                onClick={async () => {
+                    try {
+                        await navigator.clipboard.writeText(address);
+                        setCopy("copied");
+                    } catch {
+                        setCopy("manual");
+                    }
+                }}
+            >
+                <Icon name={copy === "copied" ? "check" : "copy"} size={16} />
+                <span aria-live="polite">
+                    {copy === "copied" ? "Address copied" : "Copy address"}
+                </span>
+            </button>
+            {copy === "manual" && (
+                <p role="status">
+                    Select the address above to copy it manually.
+                </p>
+            )}
+        </>
+    );
+}
 
 type Input = {
     view: State;
@@ -61,10 +99,10 @@ export function walletView({
     if (!owner && view.embeddedAvailable)
         return main(
             "Wallet",
-            network,
+            "Balance",
             <div className="group">
                 <div className="line">
-                    <span>Spending wallet</span>
+                    <span>Wallet</span>
                     <span className="suffix">
                         {view.busy ? "Verifying…" : "Unavailable"}
                     </span>
@@ -329,19 +367,18 @@ export function walletView({
         balance === undefined
             ? "Wallet balance"
             : balanceText(balance) + " OUSD",
-        network,
+        embedded ? "Balance" : "Wallet balance",
         <>
             <div className="group">
                 <details>
                     <summary className="line">
-                        <span>Spending wallet</span>
+                        <span>Advanced</span>
                         <span className="suffix">
-                            <bdi>{short(owner)}</bdi>
                             <Icon name="chevron" size={16} />
                         </span>
                     </summary>
                     <div className="expanded">
-                        <code dir="ltr">{owner}</code>
+                        <DepositAddress key={owner} address={owner} />
                         {!embedded &&
                             !view.embeddedAvailable &&
                             !grant &&

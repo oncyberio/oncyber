@@ -1,9 +1,16 @@
 /** @jest-environment jsdom */
 import {
     acknowledgeWalletFunding,
+    fundingLoginAddress,
     fundingWalletName,
     inspectWalletFunding,
+    preferredFundingWallet,
     readFundingWallet,
+    readFundingWallets,
+    solanaFundingWallet,
+    solanaFundingWallets,
+    watchFundingWallets,
+    type FundingPreference,
     requestWalletFunding,
     walletFundingPending,
 } from "./walletFunding";
@@ -35,6 +42,7 @@ const original = [
     ["locks", navigator],
     ["userActivation", navigator],
     ["ethereum", window],
+    ["phantom", window],
 ] as const;
 const previous = original.map(([name, obj]) =>
     Object.getOwnPropertyDescriptor(obj, name)
@@ -369,4 +377,294 @@ test("a network change during balance lookup blocks submission", async () => {
     });
     await expect(deposit()).rejects.toThrow("network");
     expect(send).not.toHaveBeenCalled();
+});
+
+function extension(account: string) {
+    return {
+        isMetaMask: true,
+        request: jest.fn(async ({ method }) => {
+            if (method === "eth_accounts") return [account];
+            if (method === "eth_chainId") return chainId;
+            throw Error("unexpected prompt");
+        }),
+    };
+}
+const login = (eth: unknown, walletId = source) =>
+    ({
+        type: "ethereum",
+        walletId,
+        eth,
+        provider: "metamask",
+    } as FundingPreference["connection"]);
+
+test("the actual sign-in connector wins when two wallets expose the same account", async () => {
+    const metamask = extension(source);
+    const phantom = { isMetaMask: true, isPhantom: true, request };
+    setProvider({ providers: [metamask, phantom] });
+    const pref = { account: source, connection: login(phantom) };
+    expect(fundingWalletName(pref)).toBe("Phantom");
+    const choices = await readFundingWallets(pref, true);
+    expect(choices.map((w) => w.name)).toEqual(["Phantom", "MetaMask"]);
+    expect(choices[0].providerId).not.toBe(choices[1].providerId);
+    expect(methods()).toEqual(["eth_accounts", "eth_chainId"]);
+    expect(await deposit()).toBe(tx);
+    expect(methodsOf(metamask)).toEqual(["eth_accounts", "eth_chainId"]);
+});
+
+test("a restored address shared by two extensions requires a choice without the original connector", async () => {
+    const metamask = extension(source);
+    const phantom = { isPhantom: true, request };
+    setProvider({ providers: [metamask, phantom] });
+    const pref = { account: source, destination: owner };
+    const list = await readFundingWallets(pref, true);
+    expect(preferredFundingWallet(list, pref)).toBeUndefined();
+    await expect(deposit()).rejects.toThrow("wallet");
+    expect(send).not.toHaveBeenCalled();
+    expect(
+        fundingLoginAddress({
+            account: "google-user",
+            linkedWallets: [source, other],
+        })
+    ).toBeUndefined();
+    expect(
+        fundingLoginAddress({ account: "google-user", linkedWallets: [source] })
+    ).toBe(source);
+});
+
+test("a restored login matches an exposed address without opening either wallet", async () => {
+    const metamask = extension(other);
+    const phantom = { isPhantom: true, request };
+    setProvider({ providers: [metamask, phantom] });
+    const pref = { account: "google-user", defaultWallet: source };
+    const list = await readFundingWallets(pref, true);
+    expect(preferredFundingWallet(list, pref)).toMatchObject({
+        name: "Phantom",
+        address: source,
+    });
+    expect(list).toHaveLength(2);
+    expect(methods()).toEqual(["eth_accounts", "eth_chainId"]);
+    expect(fundingWalletName(pref)).toBe("Phantom");
+    expect(send).not.toHaveBeenCalled();
+});
+
+test("an unmatched wallet stays unselected until explicitly chosen; losing that provider never falls through", async () => {
+    const mm = extension(other);
+    const ph = { isPhantom: true, request };
+    const identity = { account: owner };
+    setProvider({ providers: [mm, ph] });
+    const list = await readFundingWallets(identity, true);
+    expect(list).toHaveLength(2);
+    expect(preferredFundingWallet(list, identity)).toBeUndefined();
+    expect(await readFundingWallet(false, identity)).toBeUndefined();
+    await expect(deposit()).rejects.toThrow("wallet");
+    const pref = {
+        ...identity,
+        providerId: list[1].providerId,
+        sourceAddress: source,
+    };
+    expect(await readFundingWallet(false, pref)).toMatchObject({
+        name: "Phantom",
+        address: source,
+    });
+    const menu = await readFundingWallets({ account: other });
+    expect(menu[0].name).toBe("MetaMask");
+    expect(fundingWalletName(pref)).toBe("Phantom");
+    setProvider({ providers: [mm] });
+    expect(fundingWalletName(pref)).toBeUndefined();
+    await expect(deposit()).rejects.toThrow("account");
+    expect(await readFundingWallet(false, pref)).toBeUndefined();
+    await expect(readFundingWallet(true, pref)).rejects.toThrow("wallet");
+    expect(send).not.toHaveBeenCalled();
+    expect(methodsOf(mm)).not.toContain("eth_requestAccounts");
+});
+
+function methodsOf(p: ReturnType<typeof extension>) {
+    return p.request.mock.calls.map(([r]) => r.method);
+}
+
+test("a pinned sender cannot change accounts without a new selection", async () => {
+    const [wallet] = await readFundingWallets();
+    const pref = { providerId: wallet.providerId, sourceAddress: source };
+    await readFundingWallet(false, pref);
+    accounts = [other];
+    const list = await readFundingWallets(pref, true);
+    expect(list[0].address).toBe(other);
+    expect(preferredFundingWallet(list, pref)).toBeUndefined();
+    await expect(deposit()).rejects.toThrow("wallet");
+    expect(send).not.toHaveBeenCalled();
+});
+
+test("a login-only connector can be used until its provider is replaced", async () => {
+    const eth = { request };
+    const connection = login(eth);
+    const pref = { connection, account: source };
+    setProvider(extension(other));
+    const match = await readFundingWallet(false, pref);
+    expect(match.address).toBe(source);
+    if (connection.type === "ethereum") connection.eth = extension(source);
+    await expect(deposit()).rejects.toThrow("account");
+    expect(send).not.toHaveBeenCalled();
+});
+
+test("a slow provider cannot switch the active sender or block discovery indefinitely", async () => {
+    jest.useFakeTimers();
+    try {
+        const stalled = { request: () => new Promise(() => {}) };
+        const active = { request, isPhantom: true };
+        setProvider({ providers: [stalled, active] });
+        const discover = readFundingWallets({ account: source }, true);
+        await new Promise<void>((resolve) =>
+            jest.requireActual("timers").setImmediate(resolve)
+        );
+        jest.advanceTimersByTime(2001);
+        expect(await discover).toEqual([
+            expect.objectContaining({ name: "Phantom", address: source }),
+        ]);
+        expect(send).not.toHaveBeenCalled();
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("wallet events request a fresh passive lookup and are detached on close", () => {
+    const callbacks = new Map<string, (...args: unknown[]) => void>();
+    const eth = {
+        request,
+        on: (name, callback) => callbacks.set(name, callback),
+        removeListener: (name, callback) => {
+            if (callbacks.get(name) === callback) callbacks.delete(name);
+        },
+    };
+    setProvider(eth);
+    const refresh = jest.fn();
+    const stop = watchFundingWallets(refresh);
+    callbacks.get("accountsChanged")([other]);
+    callbacks.get("chainChanged")("0x1");
+    callbacks.get("disconnect")();
+    expect(refresh.mock.calls).toEqual([[], [], []]);
+    expect(request).not.toHaveBeenCalled();
+    stop();
+    expect(callbacks.size).toBe(0);
+});
+
+test("a connected Solana key is matched exactly and never treated as an EVM sender", async () => {
+    const address = "So11111111111111111111111111111111111111112";
+    const solana = {
+        isConnected: true,
+        isPhantom: true,
+        publicKey: { toString: () => address },
+        connect: jest.fn(),
+    };
+    Object.defineProperty(window, "phantom", {
+        configurable: true,
+        value: { solana },
+    });
+    expect(solanaFundingWallet({ account: address })).toEqual({
+        address,
+        name: "Phantom",
+    });
+    expect(
+        solanaFundingWallet({ account: address.toLowerCase() })
+    ).toBeUndefined();
+    const connection = {
+        type: "solana",
+        walletId: address,
+        wallet: solana,
+    } as unknown as FundingPreference["connection"];
+    const pref = { account: address.toLowerCase(), connection };
+    expect(fundingLoginAddress(pref)).toBe(address);
+    expect(solanaFundingWallet(pref)?.address).toBe(address);
+    expect(await readFundingWallet(false, pref)).toBeUndefined();
+    solana.isConnected = false;
+    expect(solanaFundingWallet(pref)).toBeUndefined();
+    expect(solana.connect).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+});
+
+test("unrelated Solana accounts are manual choices only and duplicate public keys appear once", () => {
+    const key = "So11111111111111111111111111111111111111112";
+    const wallet = {
+        connected: true,
+        name: "Phantom",
+        publicKey: { toString: () => key },
+        connect: jest.fn(),
+    };
+    const pref = {
+        account: source,
+        connection: {
+            type: "solana",
+            walletId: key,
+            wallet,
+        } as unknown as FundingPreference["connection"],
+    };
+    Object.defineProperty(window, "phantom", {
+        configurable: true,
+        value: { solana: wallet },
+    });
+    expect(solanaFundingWallet(pref)).toBeUndefined();
+    expect(solanaFundingWallets(pref)).toEqual([
+        { name: "Phantom", address: key },
+    ]);
+    wallet.publicKey = { toString: () => "1".repeat(32) };
+    expect(solanaFundingWallets(pref)).toEqual([]);
+    expect(wallet.connect).not.toHaveBeenCalled();
+});
+
+test("an exposed destination is never proposed as the sender or offered again for reconnection", async () => {
+    const pref = { destination: source };
+    expect(await readFundingWallets(pref, true)).toEqual([]);
+    expect(fundingWalletName(pref)).toBeUndefined();
+    await expect(readFundingWallet(true, pref)).rejects.toThrow("wallet");
+    expect(methods()).not.toContain("eth_requestAccounts");
+    expect(send).not.toHaveBeenCalled();
+});
+test("eligibility is applied before binding the one usable source", async () => {
+    const self = extension(owner);
+    const ph = { isPhantom: true, request };
+    setProvider({ providers: [self, ph] });
+    const list = await readFundingWallets({ destination: owner }, true);
+    expect(list.map((w) => w.name)).toEqual(["Phantom"]);
+    expect(await deposit()).toBe(tx);
+    expect(methodsOf(self)).not.toContain("eth_sendTransaction");
+});
+
+test("a stale sign-in reference cannot resurrect a removed extension", async () => {
+    const ph = { isPhantom: true, request };
+    setProvider(ph);
+    const pref = { account: source, connection: login(ph) };
+    const [wallet] = await readFundingWallets(pref, true);
+    const pin = {
+        ...pref,
+        providerId: wallet.providerId,
+        sourceAddress: wallet.address,
+    };
+    const replacement = extension(source);
+    setProvider(replacement);
+    const refresh = await readFundingWallets(pin, true);
+    expect(refresh).toHaveLength(1);
+    expect(preferredFundingWallet(refresh, pin)).toBeUndefined();
+    await expect(deposit()).rejects.toThrow("wallet");
+    expect(methodsOf(replacement)).not.toContain("eth_sendTransaction");
+});
+
+test("multiple wallets with no login match need a choice before funding", async () => {
+    setProvider({
+        providers: [{ isPhantom: true, request }, extension(other)],
+    });
+    const pref = { account: "google-user", destination: owner };
+    const list = await readFundingWallets(pref, true);
+    expect(list).toHaveLength(2);
+    expect(preferredFundingWallet(list, pref)).toBeUndefined();
+    await expect(deposit()).rejects.toThrow("wallet");
+    const manual = {
+        ...pref,
+        providerId: list[0].providerId,
+        sourceAddress: list[0].address,
+    };
+    expect(await readFundingWallet(false, manual)).toMatchObject({
+        address: source,
+        name: "Phantom",
+    });
+    expect(await deposit()).toBe(tx);
+    expect(methods()).not.toContain("eth_requestAccounts");
 });

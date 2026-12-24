@@ -5,6 +5,7 @@ import { useCyberTranslation } from "@components/context/I18nContext";
 import type { AccountWallet } from "@features/games/commerce/accountWallet";
 import type { PendingCheckout } from "@features/games/commerce/mainnet/CheckoutProfile";
 import { baseTokens as base } from "@styles/tokens";
+import { OncyberMark } from "@features/games/commerce/mainnet/CheckoutBrand";
 import Icon from "./Icon";
 
 export function WalletCard({
@@ -14,13 +15,15 @@ export function WalletCard({
     returnToCheckout,
 }: {
     view: AccountWallet;
-    manage: () => void;
+    manage?: () => void;
     pending?: PendingCheckout;
     returnToCheckout: () => void;
 }) {
     const { t } = useCyberTranslation();
     const { address, payer, failed, checking, amount, loading, spendable } =
         view;
+    const label = view.mainnet ? t("Balance") : t("Wallet");
+    const canRefresh = failed || !!spendable || (!view.mainnet && !!payer);
     const [copied, setCopied] = useState<"ok" | "manual">();
     useEffect(() => {
         if (!copied) return;
@@ -37,15 +40,17 @@ export function WalletCard({
         }
     };
     return (
-        <Card className="account-wallet" aria-label={t("Wallet")}>
+        <Card className="account-wallet" aria-label={label}>
             <div className="wallet-top">
                 <strong>
-                    <Icon name="wallet" size={19} />
-                    {t("Wallet")}
+                    {view.mainnet ? (
+                        <OncyberMark size={22} />
+                    ) : (
+                        <Icon name="wallet" size={19} />
+                    )}
+                    {label}
                 </strong>
-                <span>
-                    {view.mainnet ? "OUSD · Tempo mainnet" : t("Tempo testnet")}
-                </span>
+                {!view.mainnet && <span>{t("Tempo testnet")}</span>}
             </div>
             <div className="wallet-info">
                 <span className="wallet-value" role="status">
@@ -63,7 +68,7 @@ export function WalletCard({
                         t("No wallet connected")
                     )}
                 </span>
-                {payer && (
+                {!view.mainnet && payer && (
                     <button
                         type="button"
                         className="wallet-copy"
@@ -115,7 +120,7 @@ export function WalletCard({
                     <span className="wallet-feedback">
                         {t("Payments are paused on this preview.")}
                     </span>
-                ) : (
+                ) : manage ? (
                     <ActionButton
                         data-account-item
                         $shape="pill"
@@ -126,8 +131,8 @@ export function WalletCard({
                             : t("Set up wallet")}
                         <Icon name="forward" size={16} />
                     </ActionButton>
-                )}
-                {(view.mainnet || payer || failed) && (
+                ) : null}
+                {canRefresh && (
                     <button
                         className="refresh-wallet"
                         type="button"
@@ -207,6 +212,9 @@ const Card = styled.section`
     }
     .wallet-actions button {
         font-size: 14px;
+    }
+    .wallet-actions:empty {
+        display: none;
     }
     .pending-checkout {
         flex: 1;

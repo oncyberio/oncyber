@@ -30,6 +30,7 @@ import type { RoomIdentity } from "./roomRelay";
 import {
     readDock,
     readDockConnection,
+    readDockSound,
     VOICE_ACTION,
     type DockAction,
     type DockConnection,
@@ -125,7 +126,11 @@ export default function WorldFrameView({
     /** An account call the world asks the page to make. */
     account(name: unknown, data: unknown): Promise<unknown>;
     /** The buttons the world has for the dock. */
-    onDock(actions: DockAction[], connection: DockConnection | null): void;
+    onDock(
+        actions: DockAction[],
+        connection: DockConnection | null,
+        sound: ReturnType<typeof readDockSound>
+    ): void;
     /** The page's voice in the world's room; null while it is in none. */
     onVoice(voice: WorldVoiceView | null): void;
     /** The world made a file and asks for it to be saved. */
@@ -367,7 +372,8 @@ export default function WorldFrameView({
             if (kind === "dock")
                 return handlers.current.onDock(
                     readDock(event.data),
-                    readDockConnection(event.data)
+                    readDockConnection(event.data),
+                    readDockSound(event.data)
                 );
             if (kind === "location")
                 return handlers.current.onLocation(

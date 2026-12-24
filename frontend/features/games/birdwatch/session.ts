@@ -31,7 +31,14 @@ import {
 } from "../commerce/mainnet/relayJournal";
 import { checkRelayReceipt } from "../commerce/mainnet/relaySettlement";
 import { readTransfer, withTransferLock } from "../commerce/mainnet/journal";
-import { isValidCap, LIFETIME, MAX_CAP, same } from "../commerce/mainnet/terms";
+import {
+    CAP_STEP,
+    isValidCap,
+    LIFETIME,
+    MAX_CAP,
+    MIN_CAP,
+    same,
+} from "../commerce/mainnet/terms";
 import type { BirdQuote, EmbeddedTempo } from "../commerce/mainnet/embedded";
 import { screenTransfer } from "../commerce/mainnet/screen";
 import type { ParkFunds, VisitFunds } from "../commerce/mainnet/visitFunds";
@@ -42,6 +49,7 @@ export type Receipt =
     | { step: "legacy"; record: RelayRecord }
     | { step: "funding"; record: SwapRecord };
 export type Review = Readonly<{
+    once?: true;
     bird: BirdQuote;
     funding?: PrivyFunding;
     balance: bigint;
@@ -54,6 +62,32 @@ export type Review = Readonly<{
 }>;
 export const samePair = (a: Sighting, b: Sighting) =>
     a.bird === b.bird && a.sanctuary === b.sanctuary;
+
+// The displayed cost includes ETH already in the wallet, even if a prior
+// conversion has covered it on the shared allowance ledger.
+export function estimatedTotal({
+    bird,
+    funding,
+    debit,
+    rate,
+}: Pick<Review, "bird" | "funding" | "debit" | "rate">) {
+    const wei = bird.sighting.fee + bird.gas;
+    if (!funding) return dollars(wei, rate);
+    const existing = wei - funding.output;
+    return debit + (existing > 0n ? dollars(existing, rate) : 0n);
+}
+
+// A shortfall can display a price without issuing a signable review.
+export class InsufficientBalance extends Error {
+    constructor(
+        readonly balance: bigint,
+        readonly estimate: bigint,
+        readonly expires: number
+    ) {
+        super("funds");
+    }
+}
+
 const focused = () => !document.hidden && document.hasFocus();
 const gesture = () => focused() && navigator.userActivation?.isActive === true;
 
@@ -75,7 +109,13 @@ export function birdSession(
     let current: Review;
     // An approval lives only in the original open checkout. A stored receipt
     // can prove delivery but can never recreate the authority to observe.
-    let paid: { review: Review; signal: AbortSignal; delivered: bigint };
+    type Delivery = {
+        review: Review;
+        signal: AbortSignal;
+        delivered: bigint;
+        budget: Budget;
+    };
+    let paid: Delivery;
     let pending: {
         hash: string;
         release: (
@@ -140,12 +180,20 @@ export function birdSession(
         if (unresolved() || (local && local.status !== "verified") || pending)
             throw Error("pending");
     }
-    async function review(s: Sighting, cap: bigint, signal: AbortSignal) {
+    async function review(
+        s: Sighting,
+        choice: bigint | "once",
+        signal: AbortSignal
+    ) {
         const live = limit();
+        const once = choice === "once";
+        // The product ceiling bounds price discovery. A single purchase
+        // only reserves its quoted total and cannot start a park allowance.
+        const cap = once ? MAX_CAP : choice;
         if (
             busy ||
             !isValidCap(cap) ||
-            (live && cap !== live.cap) ||
+            (live && (once || cap !== live.cap)) ||
             !wallet.birdQuote ||
             !wallet.observe
         )
@@ -213,20 +261,31 @@ export function birdSession(
             ? debit + cost(funding.output < wei ? wei - funding.output : 0n)
             : debit;
         if (total > remaining) throw Error("limit");
-        if (funding && available < debit) throw Error("funds");
-        if (
-            !live &&
-            (await screenTransfer(
-                { action: "allowance", units: cap },
-                signal
-            )) === "block"
-        )
-            throw Error("screen");
         const expires = Math.min(
             bird.expires,
             funding?.expires ?? Infinity,
             live?.expires ?? Infinity
         );
+        if (rev !== generation || signal.aborted || expires <= now() + 3)
+            throw Error("expired");
+        if (funding && available < debit)
+            throw new InsufficientBalance(
+                available,
+                estimatedTotal({ bird, funding, debit, rate }),
+                expires
+            );
+        // The budget and screening interfaces use half-cent increments.
+        // The signer remains bound to the exact, unrounded quote.
+        const rounded = ((total + CAP_STEP - 1n) / CAP_STEP) * CAP_STEP;
+        const bound = once ? (rounded < MIN_CAP ? MIN_CAP : rounded) : cap;
+        if (
+            !live &&
+            (await screenTransfer(
+                { action: "allowance", units: bound },
+                signal
+            )) === "block"
+        )
+            throw Error("screen");
         if (rev !== generation || signal.aborted || expires <= now() + 3)
             throw Error("expired");
         valid(s);
@@ -236,8 +295,9 @@ export function birdSession(
             rate,
             balance: available,
             expires,
-            cap,
-            remaining,
+            ...(once && { once: true as const }),
+            cap: bound,
+            remaining: once ? bound : remaining,
             debit,
             total,
         });
@@ -261,19 +321,19 @@ export function birdSession(
             !same(owner, wallet.address) ||
             !focused() ||
             review.expires <= now() ||
-            !limit()
+            (review.once ? !!limit() : !limit())
         )
             return;
         current = review;
-        return submit(review, signal, approval.delivered);
+        return submit(review, signal, approval);
     }
 
     async function submit(
         review: Review,
         signal: AbortSignal,
-        delivered?: bigint
+        delivery?: Delivery
     ): Promise<Receipt> {
-        const continuing = delivered !== undefined;
+        const continuing = delivery !== undefined;
         if (
             busy ||
             !(continuing ? focused() : gesture()) ||
@@ -297,38 +357,53 @@ export function birdSession(
                     focused() &&
                     !signal.aborted &&
                     current === review &&
+                    (!review.once || !grant) &&
                     (!park || park.current() === grant?.funds) &&
                     expires > now() &&
                     (!review.funding || isPrivyFunding(review.funding));
                 if (!legal() || (!continuing && !gesture()))
                     throw Error("expired");
-                if (continuing) {
+                if (!continuing && !grant && !review.once) {
+                    if (park) {
+                        join(park.start(cap));
+                        if (!legal()) throw Error("expired");
+                    } else {
+                        const until = now() + LIFETIME;
+                        grant = {
+                            budget: birdBudget(owner, cap, until),
+                            cap,
+                            expires: until,
+                        };
+                    }
+                }
+                // A one-off reservation lives only in the current payment
+                // and, for a swap, its verified delivery. Never expose it
+                // via limit() or persist it for another purchase.
+                const budget = review.once
+                    ? delivery?.budget ??
+                      birdBudget(
+                          owner,
+                          cap,
+                          Math.min(expires, now() + LIFETIME)
+                      )
+                    : grant?.budget;
+                const funds = grant?.funds;
+                if (!budget) throw Error("expired");
+                if (delivery) {
                     const due = bird.sighting.fee + bird.gas;
                     if (
-                        !grant ||
-                        grant.cap !== cap ||
-                        grant.expires <= now() ||
+                        delivery.budget !== budget ||
+                        (!review.once &&
+                            (grant.cap !== cap || grant.expires <= now())) ||
                         !review.funding ||
-                        delivered < review.funding.output ||
-                        grant.budget.cost(due, review.rate) >
+                        delivery.delivered < review.funding.output ||
+                        budget.cost(due, review.rate) >
                             review.total - review.debit ||
                         !(await hasDeliveredEth(owner, due, signal)) ||
                         !legal()
                     )
                         throw Error("expired");
                 }
-                if (!grant && park) {
-                    join(park.start(cap));
-                    if (!legal()) throw Error("expired");
-                } else if (!grant) {
-                    const until = now() + LIFETIME;
-                    grant = {
-                        budget: birdBudget(owner, cap, until),
-                        cap,
-                        expires: until,
-                    };
-                }
-                const { budget, funds } = grant;
                 const top = funding && budget.reserveTopUp(funding, now());
                 // Only the balance used for accounting changes. The signer
                 // must still hold the exact reviewed transaction and nonce.
@@ -396,6 +471,7 @@ export function birdSession(
                                             paid = {
                                                 review,
                                                 signal,
+                                                budget,
                                                 delivered: fill,
                                             };
                                         return true;

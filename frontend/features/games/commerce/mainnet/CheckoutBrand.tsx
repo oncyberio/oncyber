@@ -42,27 +42,33 @@ export function CheckoutBrand({ busy }: { busy: boolean }) {
         frame = requestAnimationFrame(step);
         return () => cancelAnimationFrame(frame);
     }, [busy]);
-    const pose = scrollLogoPose(progress);
     return (
         <Brand data-checkout-brand>
-            <svg
-                width="28"
-                height="28"
-                viewBox="-180 -180 360 360"
-                aria-hidden="true"
-                data-cyberloop-form={pose.form}
-            >
-                <g transform={`rotate(${pose.angle})`}>
-                    {pose.paths.map((path, index) => (
-                        <path key={index} d={path} fill="currentColor" />
-                    ))}
-                </g>
-            </svg>
+            <OncyberMark progress={progress} />
             <img
                 src="/brand/oncyber-wordmark-white.png"
                 width="90"
                 alt="Oncyber"
             />
         </Brand>
+    );
+}
+
+export function OncyberMark({ size = 28, progress = 0 }) {
+    const pose = scrollLogoPose(progress);
+    return (
+        <svg
+            width={size}
+            height={size}
+            viewBox="-180 -180 360 360"
+            aria-hidden="true"
+            data-cyberloop-form={pose.form}
+        >
+            <g transform={`rotate(${pose.angle})`}>
+                {pose.paths.map((path, index) => (
+                    <path key={index} d={path} fill="currentColor" />
+                ))}
+            </g>
+        </svg>
     );
 }

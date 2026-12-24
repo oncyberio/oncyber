@@ -52,18 +52,19 @@ to add a bird to your field notes for free. The illustrations are original.
 The live names, locations and observation price come from [Birds](https://www.birds.app/).
 Practice mode works without a wallet or a live feed.
 
-1. Choose **Observe onchain** for a live bird. Sign in and set a spending
-   limit up to $15. In Luna Luna, the same game-wallet limit covers
+1. Choose **Observe onchain** for a live bird and sign in. You can pay
+   once with auto-pay off or enable it and set a limit up to $15.
+   In Luna Luna, the same game-wallet limit covers
    lemonade, observations and swaps. The signed-in preview can remember
    the unspent amount on this browser until you spend or remove it.
    Standalone Birdwatching has its own 15-minute limit. Leaving, reloading,
    changing account or removing the standalone limit ends it.
-2. Checkout gets an estimate automatically. Check the bird and total on
-   **Pay & observe**. Open **Advanced** for the wallet, contract, exact
-   amounts and remaining limit. Changing the limit refreshes the quote.
+2. Checkout gets an estimate automatically. The **+** next to **Balance**
+   opens funding. Expand **Price** for the wallet, contract and exact
+   amounts. Changing the limit refreshes the quote.
    Existing ETH is valued at the reviewed Chainlink ETH/USD rate. Checkout
    reserves the maximum Ethereum cost, even if the transaction costs less.
-3. **Pay & observe** or the priced **Observe onchain** action approves one
+3. **Pay & Set Limit** or the priced **Observe onchain** action approves one
    observation and, only if ETH is short,
    the quoted [Privy swap](https://docs.privy.io/wallets/actions/swap/overview)
    from Tempo OUSD to ETH at the same wallet. These are separate transactions.
@@ -116,8 +117,13 @@ checkout or incomplete delivery requires fresh approval. Reopening checkout
 can look up a pending receipt but cannot submit another transaction.
 Keep the legacy Relay receipt reader
 for pending transfers from older releases. New Birdwatching swaps require
-no Relay credentials. The separate inbound USDC link in Luna Luna remains
-available.
+no Relay credentials. Luna Luna uses Relay separately for inbound funding.
+
+For inbound estimates, configure `RELAY_API_KEY` on the server. The signed-in
+`/api/commerce/funding-quotes` route requests indicative prices only. Without
+a key, it uses the [legacy price endpoint](https://docs.relay.link/references/api/api_guides/migrating-to-quote-v3)
+until February 23, 2027. If pricing is unavailable, direct transfers and
+manual USDC reviews remain available. Native assets need a fresh price.
 
 Keep `PRIVY_TEMPO_APP_SECRET` read-only for login and wallet checks.
 Privy's [read-only access list](https://docs.privy.io/basics/get-started/dashboard/app-secrets)
@@ -141,10 +147,19 @@ Never put the secret in a public variable, a game, or shared previews.
    session. Checkout never asks for a separate Privy login. Only after
    verifying the account can checkout create a wallet. With a low
    balance, checkout opens **Add funds**.
-   The Tempo row shows your balance to two decimals. Tap **+** and
-   enter an amount from $0.05 to $15. **From** selects the funding
-   source. **To** shows your OUSD destination on Tempo. Tap the copy
-   icon for the address, or expand the row to verify it in full.
+   Tap **+** by the balance and enter an amount from $0.05 to $15.
+   **From** shows the suggested wallet and currency. **Advanced** shows
+   the destination, transfer details and **Receive by address**.
+
+   The sheet prefers the connected account used to sign in. If the match
+   is unclear, choose a wallet first. The browser checks the selected
+   account's balances through public network endpoints. For cross-chain
+   estimates, the quote service receives the sending and receiving addresses,
+   currency, networks and amount. The balances stay in the browser.
+   Suggestions compare the estimated fees and amount received for routes
+   that can cover the transfer. Use **Change** to pick a different source.
+   A manual choice stays selected as the amount changes. **Choose
+   automatically** restores suggestions.
 
    On the signed-in Luna Luna preview, a supported browser wallet such as
    MetaMask can send OUSD directly. Choose **Connect** if prompted. Check
@@ -155,7 +170,7 @@ Never put the secret in a public variable, a game, or shared previews.
    If the wallet closed mid-transfer, check wallet activity before retrying.
    Only a balance increase confirms funds have arrived.
 
-   **More options with Privy** opens Privy’s separate funding flow. Choose
+   **Card or another wallet** opens Privy’s separate funding flow. Choose
    the amount and method there. Check the source, fees and destination
    before approving.
 3. Guests and visitors with a restored direct allowance use direct Tempo.
@@ -170,12 +185,13 @@ Never put the secret in a public variable, a game, or shared previews.
    90 seconds. You can also refresh manually. A deposit can arrive later.
    Check the balance before adding more. Funding never buys a drink.
 
-   For USDC, open **From** in **Add funds** or **From another chain**
-   on direct Tempo. Select Base, Solana, Arbitrum, Polygon, Ethereum,
-   Optimism or Avalanche and enter the amount of native USDC to send.
-   **Review on Relay** [opens Relay](https://docs.relay.link/references/api/api_guides/deep-linking)
+   Cross-chain funding supports USDC from Base, Solana, Arbitrum, Polygon,
+   Ethereum, Optimism and Avalanche. A connected wallet can also use ETH,
+   SOL, POL or AVAX where a suitable estimate is available. **Review transfer**
+   [opens Relay](https://docs.relay.link/references/api/api_guides/deep-linking)
    with the source chain, currency, input amount and your Tempo address.
-   Check the recipient, OUSD output, source gas and fees before approving.
+   The new tab may have a different wallet connected. Check the sender,
+   recipient, OUSD output and fees before approving.
    A small amount may fall below the route minimum. You may receive less
    OUSD than the amount of USDC you send. Return to the game to check
    your balance. Only on-chain OUSD counts toward your available funds.

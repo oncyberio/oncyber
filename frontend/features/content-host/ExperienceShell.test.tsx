@@ -10,6 +10,13 @@ import ExperienceShell, {
 import { trackExperienceNavigation } from "@utils/experienceNavigation";
 import { setFramedWorldLock } from "@features/worlds/worldPointer";
 import {
+    heardSound,
+    resetSoundHint,
+    SOUND_STATE_MS,
+    SOUND_HINT_STORAGE_KEY,
+} from "@features/sound/soundHint";
+import { soundStore } from "@features/games/contract/gameAudio";
+import {
     finishLobbyReturn,
     pendingLobbyReturn,
 } from "@utils/lobbyReturnTransition";
@@ -389,6 +396,74 @@ test("utility glyphs retain their established SVG source and explicit sizing", (
         container.querySelector<HTMLElement>(".experience-control-icon").style
             .width
     ).toBe("22px");
+});
+
+test("first sound and M share one tooltip directly over the speaker, pausing other hints", () => {
+    jest.useFakeTimers();
+    const place = "/games/guest-game";
+    const actions = [
+        { id: "voice", label: "Microphone", onClick: jest.fn() },
+        { id: "sound", label: "Turn sound off", onClick: jest.fn() },
+    ];
+    const hint = () => container.querySelector("[data-sound-hint]");
+    const pointer = () =>
+        container.querySelector('[data-game-overlay="pointer-hint"]');
+    try {
+        resetSoundHint();
+        soundStore().set({ muted: false });
+        setFramedWorldLock(true);
+        render({ actions });
+        expect(pointer()).not.toBeNull();
+        act(() => heardSound(place));
+        const speaker = button("Turn sound off").parentElement;
+        expect(hint()?.parentElement).toBe(speaker);
+        expect(hint()?.classList.contains("experience-tooltip")).toBe(true);
+        expect(hint()?.firstElementChild?.tagName).toBe("KBD");
+        expect(hint()?.firstElementChild?.textContent).toBe("M");
+        expect(hint()?.lastElementChild?.textContent).toBe("Mute Sound");
+        expect(pointer()).toBeNull();
+        expect(speaker.querySelectorAll(".experience-tooltip")).toHaveLength(1);
+        render({ actions, checkoutOpen: true });
+        expect(hint()).toBeNull();
+        render({ actions });
+        act(() => {
+            window.dispatchEvent(
+                new KeyboardEvent("keydown", { code: "KeyM" })
+            );
+        });
+        expect(hint()?.lastElementChild?.textContent).toBe("Sound off");
+        expect(hint()?.querySelector("kbd")?.getAttribute("aria-hidden")).toBe(
+            "true"
+        );
+        expect(hint()?.parentElement).toBe(speaker);
+        act(() => jest.advanceTimersByTime(SOUND_STATE_MS));
+        expect(hint()).toBeNull();
+        expect(speaker.querySelector(".experience-tooltip").textContent).toBe(
+            "Turn sound off"
+        );
+        expect(pointer()).not.toBeNull();
+        act(() => heardSound(place));
+        expect(hint()).toBeNull();
+    } finally {
+        act(() => setFramedWorldLock(false));
+        resetSoundHint();
+        soundStore().set({ muted: false });
+        localStorage.removeItem(SOUND_HINT_STORAGE_KEY);
+        jest.useRealTimers();
+    }
+});
+
+test("a framed gallery without a speaker puts its shortcut on the dock only while it is visible", () => {
+    const actions = [{ id: "more", label: "More", onClick: jest.fn() }];
+    const framedSound = { kind: "hint" };
+    render({ actions, framedSound });
+    expect(
+        container.querySelector(".experience-dock > [data-sound-hint]")
+    ).not.toBeNull();
+    render({ actions, framedSound, dockAway: true });
+    expect(container.querySelector("[data-sound-hint]")).toBeNull();
+    render({ framedSound });
+    expect(container.querySelector("[data-sound-hint]")).toBeNull();
 });
 
 test("checkout keeps the navbar in view until the sheet closes even if the frame still holds the pointer", async () => {

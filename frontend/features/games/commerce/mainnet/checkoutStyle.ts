@@ -93,12 +93,6 @@ export const Sheet = styled.dialog`
         gap: var(--gap);
         padding-bottom: var(--gap);
     }
-    /* Grow the limit controls downwards without recentering the sighting. */
-    &[data-birdwatch] .content {
-        --scene: clamp(100px, 90svh - 594px, 168px);
-        flex: none;
-        margin-block-start: max(0px, 40svh - 236px - var(--scene));
-    }
     .hero .bird-art {
         display: block;
         position: relative;
@@ -144,129 +138,15 @@ export const Sheet = styled.dialog`
             opacity: 0;
         }
     }
-    &[data-birdwatch] {
-        .content {
-            row-gap: 12px;
-            padding-bottom: 8px;
-        }
-        .hero h2,
-        .hero p {
-            overflow-wrap: anywhere;
-        }
-        .bird-details {
-            color: var(--oc-secondary);
-            font-size: ${base.font.size.md}px;
-            border-top: 1px solid var(--oc-line);
-        }
-        .bird-details summary {
-            padding-inline: 0;
-            min-height: 44px;
-            justify-content: space-between;
-        }
-        .bird-details .breakdown {
-            gap: 10px;
-            padding-bottom: 8px;
-        }
-        .bird-details bdi {
-            overflow-wrap: anywhere;
-        }
-        .swap-note {
-            padding: 8px 4px 12px;
-            line-height: 1.35;
-            text-wrap: balance;
-        }
-        footer {
-            padding-bottom: max(env(safe-area-inset-bottom), 12px);
-        }
-        .support {
-            min-height: 36px;
-        }
-        @media (min-height: 761px) and (max-height: 860px) {
-            --gap: 14px;
-            .scroll {
-                padding-top: 10px;
-            }
-            .content {
-                row-gap: 10px;
-            }
-        }
-        @media (max-height: 640px) {
-            .content {
-                row-gap: 6px;
-            }
-            .swap-note {
-                padding: 4px 0 8px;
-            }
-            > aside > header {
-                padding-top: 4px;
-            }
-            .scroll {
-                padding-top: 4px;
-            }
-            .support {
-                min-height: 28px;
-            }
-            footer {
-                padding-bottom: max(4px, env(safe-area-inset-bottom));
-            }
-        }
+    .bird-details .breakdown {
+        gap: 10px;
+        padding: 0 var(--pad) 12px;
     }
-    @media (max-height: 760px) {
-        &[data-birdwatch] .hero {
-            grid-template-columns: auto minmax(0, 1fr);
-            justify-items: start;
-            text-align: start;
-            gap: 3px 12px;
-            padding-bottom: 0;
-        }
-        &[data-birdwatch] .hero .bird-art {
-            grid-row: span 2;
-            width: 96px;
-            margin: 0;
-            align-self: center;
-            border-radius: 9px;
-        }
-        &[data-birdwatch] .hero h2 {
-            font-size: clamp(20px, 6vw, 22px);
-        }
-        &[data-birdwatch] .hero p {
-            font-size: 14px;
-        }
+    .bird-details bdi {
+        overflow-wrap: anywhere;
     }
-    @media (min-width: 640px) and (max-height: 540px) {
-        &[data-birdwatch]:has(.bird-limit) {
-            --gap: 12px;
-            padding: 8px;
-            > aside {
-                width: 624px;
-            }
-            .content {
-                max-width: none;
-                grid-template-columns: 1fr 1fr;
-                grid-template-rows: auto auto 1fr;
-                column-gap: 24px;
-            }
-            .bird-limit {
-                grid-area: 1 / 2 / 4;
-            }
-            footer {
-                grid-template-columns: 1fr 1fr;
-                column-gap: 24px;
-                align-items: center;
-                padding-bottom: max(10px, env(safe-area-inset-bottom));
-            }
-            .swap-note {
-                padding: 0;
-            }
-            .support {
-                grid-column: 1;
-                min-height: 20px;
-            }
-            .actions {
-                grid-column: 2;
-                grid-row: 1 / 3;
-            }
-        }
+    .bird-details .breakdown p {
+        width: 100%;
     }
     h2,
     p,
@@ -451,51 +331,9 @@ export const Sheet = styled.dialog`
     &[data-funding] .hero h2 {
         font-size: 24px;
     }
-    &[data-bridge] .content {
-        flex: none;
-        margin-block-start: max(0px, min(11svh, 42svh - 285px));
-    }
-    &[data-bridge] footer {
-        padding-bottom: max(
-            env(safe-area-inset-bottom),
-            clamp(8px, 16svh - 100px, 48px)
-        );
-    }
-    &[data-bridge] .support {
-        min-height: 40px;
-    }
     @media (min-width: 540px) and (max-height: 540px) {
-        &[data-bridge] .content {
-            max-width: none;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            column-gap: 20px;
-            margin-block: auto;
-        }
-        &[data-bridge] .content:has(.networks) .hero {
+        &[data-bridge] .content:has(.networks, figure) .hero {
             grid-column: 1/-1;
-        }
-        &[data-bridge] footer {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            column-gap: 20px;
-            align-items: center;
-            padding-bottom: max(env(safe-area-inset-bottom), 8px);
-        }
-        &[data-bridge] footer > p {
-            grid-column: 1/-1;
-        }
-        &[data-bridge] footer .support {
-            grid-column: 1;
-            grid-row: 2;
-        }
-        &[data-bridge] footer .actions {
-            grid-column: 2;
-            grid-row: 2;
-        }
-        &[data-bridge] footer .actions button {
-            min-height: 44px;
-        }
-        &[data-bridge] > aside {
-            width: min(624px, 100%);
         }
     }
     .line .add {
@@ -819,81 +657,172 @@ export const Sheet = styled.dialog`
             font-size: ${base.font.size.body}px;
         }
     }
-    /* Keep the action stationary as the limit opens. Spend the bottom
-       whitespace first, then move the bottle beside the title. */
-    &[data-drink] footer,
-    &[data-bridge] footer {
-        padding-bottom: max(
-            env(safe-area-inset-bottom),
-            clamp(12px, 40svh - 336px, 96px)
-        );
-    }
-    &[data-bridge] {
+    /* Reserve consistent space above the title and below the main action.
+       An expanding limit or a new quote only changes the space in between. */
+    &[data-product],
+    &[data-funding] {
         --gap: 16px;
-    }
-    @media (max-height: 900px) {
-        &[data-drink] {
-            --gap: 16px;
+        .content {
+            flex: none;
+            margin-block-start: max(0px, 40svh - 327px);
         }
-        &[data-drink] .hero img {
-            width: clamp(56px, 80svh - 580px, 120px);
-            margin-bottom: 6px;
+        footer {
+            padding-bottom: max(
+                env(safe-area-inset-bottom),
+                clamp(12px, 40svh - 336px, 96px)
+            );
+        }
+        .support {
+            min-height: 48px;
+            line-height: 1.3;
+        }
+    }
+    &[data-product] {
+        --scene: clamp(86px, 75svh - 487px, 168px);
+        .hero > img,
+        .hero .bird-art {
+            display: block;
+            height: var(--scene);
+            width: min(100%, var(--scene) * 16 / 9);
+            object-fit: contain;
+            margin: 0 0 6px;
+        }
+        .hero h2,
+        .hero p {
+            overflow-wrap: anywhere;
         }
     }
     @media (max-height: 785px) {
-        &[data-drink] .hero {
-            grid-template-columns: auto 1fr;
-            justify-items: start;
-            text-align: start;
-            gap: 2px 10px;
-            padding-bottom: 0;
-        }
-        &[data-drink] .hero img {
-            display: block;
-            grid-row: span 2;
-            width: 54px;
-            margin: 0;
-        }
-        &[data-drink] h2 {
-            font-size: 22px;
-        }
-        &[data-drink] .hero p {
-            font-size: ${base.font.size.body}px;
-        }
-        &[data-drink] .content {
-            row-gap: 12px;
-            padding-bottom: 12px;
-        }
-        &[data-drink] .scroll {
-            padding-top: 8px;
-        }
-        &[data-drink] .line {
-            min-height: 48px;
-        }
-        &[data-drink] .support {
-            min-height: 36px;
-        }
-        &[data-bridge] {
+        &[data-product],
+        &[data-funding] {
             --gap: 12px;
+            .content {
+                padding-bottom: 12px;
+            }
+            .scroll {
+                padding-top: 8px;
+            }
+            .line {
+                min-height: 48px;
+            }
+            .support {
+                min-height: 40px;
+            }
+            .support button,
+            .support a {
+                min-height: 40px;
+            }
         }
-        &[data-bridge] .support {
-            min-height: 36px;
+    }
+    @media (max-height: 744px) {
+        &[data-product] {
+            --scene: 54px;
+            .hero {
+                grid-template-columns: auto minmax(0, 1fr);
+                justify-items: start;
+                text-align: start;
+                gap: 2px 12px;
+                padding-bottom: 0;
+            }
+            .hero > img,
+            .hero .bird-art {
+                grid-row: span 2;
+                margin: 0;
+                align-self: center;
+                border-radius: 9px;
+            }
+            .hero h2 {
+                font-size: 22px;
+            }
+            .hero p {
+                font-size: ${base.font.size.body}px;
+            }
         }
     }
     @media (max-height: 620px) {
-        &[data-drink] .line {
-            min-height: 44px;
-        }
-        &[data-drink] .content,
-        &[data-bridge] .content {
-            row-gap: 8px;
-            padding-bottom: 6px;
+        &[data-product],
+        &[data-funding] {
+            .scroll {
+                padding-top: 3px;
+            }
+            .line {
+                min-height: 44px;
+            }
+            .content {
+                row-gap: 8px;
+                padding-bottom: 6px;
+            }
+            .support {
+                min-height: 36px;
+            }
+            .support button,
+            .support a {
+                min-height: 36px;
+            }
         }
         &[data-bridge] .hero p {
             display: none;
         }
-        &[data-bridge] .scroll {
-            padding-top: 2px;
+    }
+    @media (min-width: 540px) and (max-height: 540px) {
+        &[data-product],
+        &[data-funding] {
+            > aside {
+                width: min(624px, 100%);
+            }
+            .content {
+                max-width: none;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                column-gap: 20px;
+                margin-block: 0 auto;
+            }
+            footer {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                column-gap: 20px;
+                align-items: center;
+                padding-bottom: max(env(safe-area-inset-bottom), 8px);
+            }
+            footer > p {
+                grid-column: 1/-1;
+            }
+            footer .support {
+                grid-area: 2 / 1;
+            }
+            footer .actions {
+                grid-area: 2 / 2;
+            }
+            footer .actions button {
+                min-height: 44px;
+            }
+        }
+        &[data-product] {
+            .content {
+                align-items: start;
+                grid-template-rows: max-content 1fr;
+                padding-bottom: 0;
+            }
+            .content > .hero,
+            .content > .group {
+                grid-column: 1;
+            }
+            .content > .checkout-limit,
+            .content > .limit {
+                grid-area: 1 / 2 / 3;
+            }
+            .hero > img,
+            .hero .bird-art {
+                width: 80px;
+                height: 45px;
+            }
+            .hero h2 {
+                font-size: 19px;
+            }
+            .hero p {
+                font-size: 13px;
+            }
+            .line {
+                padding-block: 6px;
+            }
         }
     }
     @media (prefers-reduced-motion: no-preference) {

@@ -126,6 +126,7 @@ import {
 } from "./contract/gamePause";
 import { useGameAudio } from "./interface/GameSound";
 import { soundStore } from "./contract/gameAudio";
+import { toggleSound } from "@features/sound/soundKey";
 import { MOTION_OFFER, useGameMotion } from "./motion/useGameMotion";
 import { attachSavedData, signedInAccount } from "./saved/savedDataBridge";
 import { createRemoteSavedStore } from "./saved/savedDataRemote";
@@ -225,8 +226,15 @@ export default function GamePage({
         isAnonymous,
         isSignedIn,
         walletConnection,
+        defaultWallet,
+        linkedWallets,
         token,
     } = useContext(UserContext);
+    const fundingProfile = {
+        connection: walletConnection,
+        defaultWallet,
+        linkedWallets,
+    };
     const profile = useRef({
         userData,
         user,
@@ -1301,7 +1309,7 @@ export default function GamePage({
             icon: muted ? "volume-x" : "volume-2",
             active: !muted,
             onClick: () => {
-                soundStore().set({ muted: !muted });
+                toggleSound();
                 backToGame();
             },
         },
@@ -1538,6 +1546,7 @@ export default function GamePage({
                 <BirdCheckout
                     key={JSON.stringify(["birds", GAME, accountId, frameSrc])}
                     birdVisit={birdPark ? birdVisit : undefined}
+                    fundingProfile={fundingProfile}
                     account={isSignedIn ? accountId : undefined}
                     frame={frame}
                     onBusyChange={setCheckoutBusy}
@@ -1576,6 +1585,7 @@ export default function GamePage({
                 <MainnetCheckout
                     key={JSON.stringify([GAME, accountId, frameSrc])}
                     birdVisit={birdPark ? birdVisit : undefined}
+                    fundingProfile={fundingProfile}
                     account={isSignedIn ? accountId : undefined}
                     frame={frame}
                     onActivity={setWalletActivity}

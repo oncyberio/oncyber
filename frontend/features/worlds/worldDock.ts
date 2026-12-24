@@ -6,6 +6,22 @@
  * so the page puts its own in that place and never asks the world.
  */
 
+import type { SoundHintState } from "@features/sound/soundHint";
+
+/** The host supplies all copy and placement for the sound tooltip. */
+export function readDockSound(message: unknown): SoundHintState {
+    if (!message || typeof message !== "object" || !("sound" in message))
+        return null;
+    const { sound } = message;
+    if (!sound || typeof sound !== "object" || !("kind" in sound)) return null;
+    if (sound.kind === "hint") return { kind: "hint" };
+    return sound.kind === "state" &&
+        "muted" in sound &&
+        typeof sound.muted === "boolean"
+        ? { kind: "state", muted: sound.muted }
+        : null;
+}
+
 /** A dock button as it crosses the frame: how it looks, not what it does. */
 export interface DockAction {
     id: string;

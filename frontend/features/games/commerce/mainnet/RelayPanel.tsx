@@ -1,176 +1,47 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ChainMark } from "./ChainMark";
-import { relaySources, relayUrl, validRelayInput } from "./relayFunding";
-import { CHAIN, hash, same } from "./terms";
+import { relaySources, validRelayInput } from "./relayFunding";
+import { CHAIN, hash } from "./terms";
 import type { MainnetVisit, State } from "./visit";
 import {
-    acknowledgeWalletFunding,
-    fundingWalletName,
-    readFundingWallet,
-    inspectWalletFunding,
-    type FundingWallet,
-} from "./walletFunding";
+    NATIVE,
+    STABLE,
+    fundingAsset,
+    solanaId,
+    type FundingKind,
+} from "./fundingAssets";
+import { fundingUnits, fundingLink, nativeAmount } from "./fundingOptions";
+import { balanceText } from "./display";
+import {
+    useFundingSource,
+    useFundingOptions,
+    type FundingProfile,
+    type WalletPick,
+} from "./useFundingSource";
 import { Panel } from "./fundingStyle";
+import { FundingSources, WalletIcon, availableText } from "./FundingSources";
+import { ReceiveCode } from "./ReceiveCode";
 
 // No order, game callback, or allowance crosses a funding boundary.
 export type FundingRoute = {
     owner: string;
     sourceId?: number;
+    kind?: FundingKind;
+    wallet?: WalletPick;
     amount: string;
     opened?: boolean;
     picking?: boolean;
+    receiving?: boolean;
 };
 
 const short = (value: string) => value.slice(0, 6) + "…" + value.slice(-4);
-const walletIcon = (name: string, size = 28) =>
-    name === "MetaMask" ? (
-        <ChainMark name="metamask" size={size} />
-    ) : (
-        <Icon name="wallet" size={size} />
-    );
-
-function DepositAddress({ owner }: { owner: string }) {
-    const [copied, setCopied] = useState(false);
-    const details = useRef<HTMLDetailsElement>(null);
-    useEffect(() => {
-        if (!copied) return;
-        const timer = setTimeout(() => setCopied(false), 2200);
-        return () => clearTimeout(timer);
-    }, [copied]);
-    return (
-        <div className="receive">
-            <details ref={details}>
-                <summary className="route-row">
-                    <span className="side">To</span>
-                    <ChainMark name="tempo" size={28} />
-                    <span className="route-text">
-                        OUSD on Tempo<small>{short(owner)}</small>
-                    </span>
-                    <Icon name="chevron" size={16} />
-                </summary>
-                <div className="address">
-                    <code dir="ltr">{owner}</code>
-                    <p>Only send OUSD on Tempo to this address.</p>
-                </div>
-            </details>
-            <button
-                type="button"
-                className="link copy"
-                aria-label={copied ? "Address copied" : "Copy Tempo address"}
-                title={copied ? "Copied" : "Copy Tempo address"}
-                onClick={async () => {
-                    try {
-                        await navigator.clipboard.writeText(owner);
-                        setCopied(true);
-                    } catch {
-                        if (details.current) details.current.open = true;
-                    }
-                }}
-            >
-                <Icon name={copied ? "check" : "copy"} size={17} />
-            </button>
-        </div>
-    );
-}
-
-function SourceMenu({
-    walletName,
-    sourceId,
-    select,
-    back,
-}: {
-    walletName?: string;
-    sourceId?: number;
-    select(id: number): void;
-    back(): void;
-}) {
-    const menu = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        const current = menu.current;
-        (
-            current?.querySelector<HTMLButtonElement>(
-                '[aria-checked="true"]'
-            ) || current?.querySelector("button")
-        )?.focus({ preventScroll: true });
-    }, []);
-    return (
-        <div
-            className="networks"
-            ref={menu}
-            role="menu"
-            aria-label="Funding source"
-            onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    back();
-                    return;
-                }
-                const rows = Array.from(
-                    menu.current.querySelectorAll("button")
-                );
-                const i = rows.findIndex(
-                    (item) => item === document.activeElement
-                );
-                const target = {
-                    ArrowDown: i + 1,
-                    ArrowUp: i - 1,
-                    Home: 0,
-                    End: rows.length - 1,
-                }[e.key];
-                if (target == null) return;
-                e.preventDefault();
-                rows[(target + rows.length) % rows.length].focus();
-            }}
-        >
-            {walletName && (
-                <button
-                    className="route-row link"
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={sourceId === CHAIN}
-                    onClick={() => select(CHAIN)}
-                >
-                    {walletIcon(walletName)}{" "}
-                    <span className="route-text">
-                        {walletName}
-                        <small>OUSD on Tempo</small>
-                    </span>
-                    {sourceId === CHAIN && <Icon name="check" size={18} />}
-                </button>
-            )}
-            <p className="section">
-                <ChainMark name="usdc" size={18} />
-                USDC via Relay
-            </p>
-            {relaySources.map(({ name, id }) => (
-                <button
-                    key={id}
-                    className="route-row link"
-                    type="button"
-                    role="menuitemradio"
-                    aria-label={name}
-                    aria-checked={sourceId === id}
-                    onClick={() => select(id)}
-                >
-                    <ChainMark name={name} size={26} />
-                    <span className="route-text">{name}</span>
-                    {sourceId === id && <Icon name="check" size={18} />}
-                </button>
-            ))}
-        </div>
-    );
-}
-
 function FundingAmount({
     amount,
-    unit,
     change,
     disabled,
 }: {
     amount: string;
-    unit: string;
     change(value: string): void;
     disabled: boolean;
 }) {
@@ -180,7 +51,7 @@ function FundingAmount({
             <label className="value">
                 <span>$</span>
                 <input
-                    aria-label={unit + " to send"}
+                    aria-label="Amount in dollars"
                     autoComplete="off"
                     inputMode="decimal"
                     disabled={disabled}
@@ -201,11 +72,7 @@ function FundingAmount({
                     }
                 />
             </label>
-            <div
-                className="choices"
-                role="group"
-                aria-label={unit + " amounts"}
-            >
+            <div className="choices" role="group" aria-label="Preset amounts">
                 {["1", "5", "10", "15"].map((v) => (
                     <button
                         type="button"
@@ -232,197 +99,302 @@ function FundingAmount({
 // submitting an exact transfer are separate foreground actions.
 export function useFundingPanel(
     draft: FundingRoute | undefined,
-    change: (route: FundingRoute) => void,
-    view: State,
-    visit: MainnetVisit,
-    disabled: boolean
+    change: (route?: FundingRoute) => void,
+    view: Pick<
+        State,
+        "account" | "embedded" | "walletFunding" | "embeddedFunding"
+    >,
+    visit: Pick<MainnetVisit, "refresh" | "peekBalance" | "addEmbeddedFunds">,
+    disabled: boolean,
+    profile?: FundingProfile
 ) {
     const owner = draft?.owner;
-    const [name, setName] = useState<string>();
+    const { current, discovering, connect, check, prompting } =
+        useFundingSource(
+            draft,
+            view.account,
+            profile,
+            !!view.walletFunding,
+            disabled
+        );
+    const { options, checking, balances, retry } = useFundingOptions(
+        current,
+        draft
+    );
+    const advanced = useRef<HTMLDetailsElement>(null);
+    const receive = useRef<HTMLButtonElement>(null);
+    const previousMenu = useRef<"pick" | "receive">();
+    const menu = !!(draft?.picking || draft?.receiving);
+    const changeButton = useRef<HTMLButtonElement>(null);
     useEffect(() => {
-        setName(owner && view.walletFunding ? fundingWalletName() : undefined);
-    }, [owner, view.walletFunding]);
-    const [source, setSource] = useState<{
-        owner: string;
-        wallet?: FundingWallet;
-        error?: string;
-        pending?: string;
-    }>();
-    const [connecting, setConnecting] = useState(false);
-    const reading = useRef(0);
-    const prompting = useRef(false);
-    const trigger = useRef<HTMLButtonElement>(null);
-    const previousMenu = useRef(false);
-    const sourceId = draft?.sourceId ?? (name ? CHAIN : undefined);
-    const direct = sourceId === CHAIN;
-    const menu = !!draft?.picking;
-    const current = source?.owner === owner ? source : undefined;
-    const connected = current?.wallet;
-    const pending = direct && current?.pending;
-    const sourceChain = relaySources.find((row) => row.id === sourceId);
-    const read = async (connect: boolean) => {
-        const id = ++reading.current;
-        if (connect) {
-            prompting.current = true;
-            setConnecting(true);
-        }
-        try {
-            const wallet = await readFundingWallet(connect);
-            if (id !== reading.current) return;
-            if (wallet && same(wallet.address, owner)) {
-                setSource({
-                    owner,
-                    error: "Choose a different sending account.",
-                });
-                return;
-            }
-            const pending =
-                wallet && (await inspectWalletFunding(owner, wallet.address));
-            if (id !== reading.current) return;
-            if (wallet && wallet.name !== name) setName(wallet.name);
-            setSource({ owner, wallet, pending });
-        } catch (error) {
-            if (id === reading.current)
-                setSource({
-                    owner,
-                    error:
-                        error?.message === "storage"
-                            ? "Storage unavailable. Choose another network."
-                            : connect
-                            ? "Couldn’t connect. Open your wallet and try again."
-                            : undefined,
-                });
-        } finally {
-            if (id === reading.current) {
-                prompting.current = false;
-                setConnecting(false);
+        if (previousMenu.current && !menu) {
+            const details = advanced.current;
+            if (previousMenu.current === "receive" && details) {
+                details.open = true;
+                receive.current?.focus();
+            } else if (changeButton.current) {
+                changeButton.current.focus({ preventScroll: true });
+            } else {
+                details
+                    ?.querySelector("summary")
+                    ?.focus({ preventScroll: true });
             }
         }
-    };
-    useEffect(() => {
-        if (!name || !direct || !owner) setSource(undefined);
-        prompting.current = false;
-        setConnecting(false);
-        if (!name || !direct || !owner) return;
-        const refresh = () => {
-            if (!disabled && !prompting.current) void read(false);
-        };
-        refresh();
-        window.addEventListener("focus", refresh);
-        return () => {
-            reading.current++;
-            window.removeEventListener("focus", refresh);
-        };
-    }, [owner, name, direct, disabled]);
-    useEffect(() => {
-        if (previousMenu.current && !menu)
-            trigger.current?.focus({ preventScroll: true });
-        previousMenu.current = menu;
-    }, [menu]);
+        previousMenu.current = draft?.receiving
+            ? "receive"
+            : draft?.picking
+            ? "pick"
+            : undefined;
+    }, [draft?.receiving, draft?.picking, menu]);
     if (!draft) return;
     const { amount, opened } = draft;
-    const locked = disabled || connecting;
-    const select = (id?: number) =>
-        change({ ...draft, sourceId: id, picking: false });
+    const locked = disabled || prompting;
+    const connected = current?.wallet;
+    const sender = connected ?? current?.solana;
+    const pending = current?.pending;
+    const name = connected?.name ?? current?.name;
+    const automatic = draft.sourceId == null;
+    const selected = automatic
+        ? options.find((o) => !o.blocked)
+        : options.find(
+              (o) =>
+                  o.id === draft.sourceId && o.kind === (draft.kind ?? STABLE)
+          );
+    // A missing price never turns a native token selection into a stablecoin.
+    const sourceId = pending
+        ? CHAIN
+        : draft.sourceId ??
+          selected?.id ??
+          (name ? CHAIN : current?.solana ? solanaId : undefined);
+    const direct = sourceId === CHAIN;
+    const kind = draft.kind ?? selected?.kind ?? STABLE;
+    const asset = fundingAsset(sourceId, kind);
+    const quote = selected?.quote;
+    const blocked = options.some(
+        (o) => o.id === sourceId && o.kind === kind && o.blocked
+    );
+    const sourceChain = relaySources.find((row) => row.id === sourceId);
+    const matching = sourceId === solanaId ? current?.solana : connected;
+    const units = fundingUnits(amount);
+    const stable = balances?.[sourceId]?.stable;
+    const available =
+        selected?.available ?? (kind === STABLE ? stable : undefined);
+    const low =
+        blocked ||
+        (units && available != null && available < units && !selected);
+    const noSuggestion = automatic && !selected && !!current?.solana && !!units;
+    const loading = !opened && (discovering || checking);
+    const smart = !!(sender || current?.ambiguous);
+    const chooseSource =
+        !loading &&
+        !pending &&
+        !opened &&
+        ((automatic && (current?.ambiguous || !!low || noSuggestion)) ||
+            (direct && !name));
+    const assisted =
+        !direct &&
+        !sourceChain &&
+        view.embeddedFunding &&
+        !smart &&
+        !discovering;
+    const selectNetwork = !direct && !sourceChain && !assisted;
+    const methods = () => {
+        if (draft.picking) change({ ...draft, picking: false });
+        return visit.addEmbeddedFunds();
+    };
+    const select = (id?: number, kind?: FundingKind) =>
+        change({ ...draft, sourceId: id, kind, picking: false });
     const choose = () => change({ ...draft, picking: true });
-    const href = relayUrl(owner, sourceId, amount);
-    const notice =
-        direct && pending
-            ? "Check the previous transfer in your wallet."
-            : direct && current?.error;
+    const editWallet = (wallet: WalletPick) =>
+        change({
+            ...draft,
+            wallet,
+            sourceId: undefined,
+            kind: undefined,
+            picking: false,
+        });
+    const href = fundingLink(owner, sourceId, kind, amount, selected);
+    const needsPrice = kind === NATIVE && !href;
+    const notice = pending
+        ? current?.error || "Check the previous transfer in your wallet."
+        : current?.error ||
+          (!loading &&
+              !opened &&
+              (chooseSource && current?.ambiguous
+                  ? "Choose a connected wallet to continue."
+                  : blocked && available >= units
+                  ? "Leave enough for the network fee or change source."
+                  : low
+                  ? "Choose a smaller amount or another source."
+                  : noSuggestion
+                  ? "No estimate available. Choose a funding source."
+                  : needsPrice
+                  ? "Refresh the estimate or choose another source."
+                  : undefined));
+    const sourceName =
+        sender && (direct || matching)
+            ? sender.name
+            : direct
+            ? name
+            : sourceChain?.name;
+    const hasChange =
+        !opened &&
+        !pending &&
+        !chooseSource &&
+        !assisted &&
+        (smart || view.embeddedFunding);
+    const displayed =
+        balances &&
+        Object.fromEntries(
+            Object.entries(balances)
+                .filter(([, v]) => v.stable != null)
+                .map(([key, v]) => [key, v.stable])
+        );
     const action = opened
         ? { label: "Check balance", run: visit.refresh }
         : pending
         ? {
               label: hash(pending) ? "Check transfer" : "I checked my wallet",
               run: async () => {
-                  const id = ++reading.current;
-                  prompting.current = true;
-                  setConnecting(true);
-                  try {
-                      await acknowledgeWalletFunding(owner, connected.address);
-                      if (id !== reading.current) return;
-                      visit.peekBalance();
-                      await read(false);
-                  } catch (e) {
-                      if (id === reading.current)
-                          setSource({
-                              ...current,
-                              error:
-                                  e?.message === "network"
-                                      ? "Switch to Tempo to check this transfer."
-                                      : "Transfer still pending.",
-                          });
-                  } finally {
-                      if (id === reading.current) {
-                          prompting.current = false;
-                          setConnecting(false);
-                      }
-                  }
+                  await check();
+                  visit.peekBalance();
               },
           }
+        : loading
+        ? { label: "Checking options…", run: () => {} }
+        : chooseSource
+        ? { label: "Choose source", run: choose }
+        : needsPrice
+        ? { label: "Refresh estimate", run: retry }
         : direct && !connected
         ? {
-              label: connecting ? "Connecting…" : "Connect " + name,
-              run: () => read(true),
+              label: prompting ? "Connecting…" : "Connect " + name,
+              run: connect,
           }
         : direct
         ? {
               label: "Review in " + name,
-              run: () =>
-                  visit.addEmbeddedFunds({
+              run: () => {
+                  if (low || locked || !units) return;
+                  return visit.addEmbeddedFunds({
                       owner,
                       source: connected.address,
                       amount,
-                  }),
+                  });
+              },
           }
         : sourceChain
         ? {
-              label: "Review on Relay ↗",
+              label: "Review transfer ↗",
               run: () => {
-                  if (!href || locked) return;
-                  window.open(href, "_blank", "noopener,noreferrer");
-                  change({ ...draft, opened: true });
+                  if (locked || !href || low) return;
+                  const fresh = fundingLink(
+                      owner,
+                      sourceId,
+                      kind,
+                      amount,
+                      selected
+                  );
+                  if (!fresh || (quote && quote.expires * 1000 <= Date.now()))
+                      return retry();
+                  window.open(fresh, "_blank", "noopener,noreferrer");
+                  change({ ...draft, sourceId, kind, opened: true });
               },
           }
+        : assisted
+        ? { label: "Choose payment method", run: methods }
         : { label: "Choose network", run: choose };
     const helper = opened
-        ? "Waiting for OUSD on Tempo"
-        : pending
+        ? "Waiting for your balance to update"
+        : pending || assisted || loading || chooseSource || needsPrice
         ? undefined
         : direct
         ? connected && connected.chainId !== CHAIN
-            ? "Switches to Tempo · OUSD only"
-            : "OUSD on Tempo · Network fees apply"
+            ? "Your wallet will ask to switch networks"
+            : "Network fees may apply"
+        : quote
+        ? "Est. $" +
+          balanceText(selected.output) +
+          " received · Check sender in new tab"
         : sourceChain
-        ? "Review fees and minimums on relay.link"
-        : "Send USDC · Receive OUSD on Tempo";
+        ? "Review fees in a new tab"
+        : undefined;
     return {
         menu,
         action,
         helper,
+        actionKey: smart
+            ? [
+                  sourceId,
+                  kind,
+                  matching?.address,
+                  connected?.providerId,
+                  amount,
+                  quote?.input,
+                  action.label,
+              ].join("/")
+            : undefined,
         disabled:
             locked ||
+            loading ||
             (!opened &&
                 !pending &&
+                !chooseSource &&
+                !assisted &&
+                !selectNetwork &&
                 (!validRelayInput(amount) ||
-                    (direct ? !name : !!sourceChain && !href))),
+                    !!low ||
+                    (direct ? !name : !href && !needsPrice))),
         body: (
             <Panel key={owner}>
-                {menu ? (
-                    <SourceMenu
+                {draft.receiving ? (
+                    <ReceiveCode owner={owner} />
+                ) : menu ? (
+                    <FundingSources
+                        amount={amount}
                         walletName={name}
                         sourceId={sourceId}
+                        balances={displayed}
+                        kind={kind}
+                        options={options}
+                        wallets={current?.choices
+                            .filter(
+                                (w) =>
+                                    w.providerId !== connected?.providerId ||
+                                    w.address !== connected?.address
+                            )
+                            .filter(
+                                (w) => w.address !== current?.solana?.address
+                            )}
+                        onWallet={editWallet}
+                        onAuto={
+                            draft.wallet ||
+                            (!automatic && smart && !current.ambiguous)
+                                ? () =>
+                                      change({
+                                          ...draft,
+                                          wallet: undefined,
+                                          sourceId: undefined,
+                                          kind: undefined,
+                                          picking: false,
+                                      })
+                                : undefined
+                        }
+                        methods={
+                            smart && view.embeddedFunding ? methods : undefined
+                        }
                         select={select}
-                        back={() => select(draft.sourceId)}
+                        back={() =>
+                            !view.embedded && draft.sourceId == null
+                                ? change(undefined)
+                                : change({ ...draft, picking: false })
+                        }
                     />
                 ) : (
                     <>
                         {opened ? (
                             <div className="sent">
-                                <p role="status">
-                                    Complete the transfer in Relay.
-                                </p>
+                                <p role="status">Finish in the new tab.</p>
                                 <button
                                     type="button"
                                     className="link"
@@ -431,83 +403,176 @@ export function useFundingPanel(
                                         change({ ...draft, opened: false })
                                     }
                                 >
-                                    Review route again
+                                    Edit transfer
                                 </button>
                             </div>
                         ) : (
-                            !pending && (
+                            !pending &&
+                            !assisted && (
                                 <FundingAmount
                                     amount={amount}
                                     disabled={locked}
-                                    unit={direct ? "OUSD" : "USDC"}
                                     change={(value) =>
                                         change({ ...draft, amount: value })
                                     }
                                 />
                             )
                         )}
-                        <div className="pair">
-                            <button
-                                type="button"
-                                className="route-row link"
-                                aria-label="Choose funding source"
-                                aria-haspopup="menu"
-                                aria-expanded={false}
-                                ref={trigger}
-                                onClick={choose}
-                                disabled={locked || opened}
-                            >
-                                <span className="side">From</span>
-                                {direct ? (
-                                    walletIcon(name)
-                                ) : sourceChain ? (
-                                    <ChainMark
-                                        name={sourceChain.name}
-                                        size={28}
-                                    />
-                                ) : (
-                                    <span className="stack">
-                                        <ChainMark name="base" />
-                                        <ChainMark name="ethereum" />
-                                        <ChainMark name="solana" />
-                                    </span>
-                                )}
-                                <span className="route-text">
-                                    {direct
-                                        ? name
-                                        : sourceChain
-                                        ? sourceChain.name
-                                        : "Choose network"}
+                        <div className="route-row funding-source">
+                            <span className="side">From</span>
+                            {(matching || direct) && sourceName ? (
+                                <WalletIcon name={sourceName} />
+                            ) : sourceChain ? (
+                                <ChainMark name={sourceChain.name} size={28} />
+                            ) : (
+                                <Icon name="wallet" size={28} />
+                            )}
+                            <span className="route-text">
+                                {sourceName ??
+                                    (discovering
+                                        ? "Checking wallets…"
+                                        : assisted
+                                        ? "Card or wallet"
+                                        : current?.ambiguous
+                                        ? "Connected wallets"
+                                        : "Another network")}
+                                {asset && matching && " · " + asset.symbol}
+                                {asset && matching ? (
                                     <small>
-                                        {direct
-                                            ? "OUSD" +
-                                              (connected
-                                                  ? " · " +
-                                                    short(connected.address)
-                                                  : " on Tempo")
-                                            : "USDC via Relay"}
+                                        {asset.name}
+                                        {available != null && (
+                                            <>
+                                                {" · " +
+                                                    availableText(available)}
+                                                <span className="availability-label">
+                                                    {" available"}
+                                                </span>
+                                            </>
+                                        )}
                                     </small>
-                                </span>
-                                {!opened && <Icon name="chevron" size={16} />}
-                            </button>
-                            <DepositAddress owner={owner} />
+                                ) : (
+                                    available != null && (
+                                        <small>
+                                            {availableText(available)} available
+                                        </small>
+                                    )
+                                )}
+                            </span>
+                            {hasChange && (
+                                <button
+                                    ref={changeButton}
+                                    type="button"
+                                    className="link method"
+                                    aria-label="Change payment method"
+                                    aria-haspopup={smart ? "menu" : "dialog"}
+                                    disabled={locked || discovering}
+                                    onClick={smart ? choose : methods}
+                                >
+                                    Change
+                                </button>
+                            )}
                         </div>
                         {notice && (
                             <p role="status">{current?.error || notice}</p>
                         )}
-                        {view.embeddedFunding && !opened && !pending && (
-                            <button
-                                className="link other"
-                                type="button"
-                                aria-label="Add funds with Privy"
-                                disabled={locked}
-                                onClick={() => visit.addEmbeddedFunds()}
-                            >
-                                <ChainMark name="privy" size={20} />
-                                More options with Privy{" "}
-                                <Icon name="forward" size={14} />
-                            </button>
-                        )}
+                        <details
+                            className="funding-details"
+                            ref={advanced}
+                            onToggle={({ currentTarget }) => {
+                                if (currentTarget.open)
+                                    currentTarget.scrollIntoView?.({
+                                        block: "nearest",
+                                    });
+                            }}
+                        >
+                            <summary>
+                                Advanced <Icon name="chevron" size={16} />
+                            </summary>
+                            <div className="route-info">
+                                {sourceChain && (
+                                    <p>
+                                        Sending{" "}
+                                        <span>
+                                            {kind === NATIVE &&
+                                                quote &&
+                                                nativeAmount(
+                                                    quote.input,
+                                                    asset.decimals
+                                                ) + " "}
+                                            {asset.symbol} on {sourceChain.name}
+                                        </span>
+                                    </p>
+                                )}
+                                {matching && (
+                                    <p>
+                                        From{" "}
+                                        <bdi>{short(matching.address)}</bdi>
+                                    </p>
+                                )}
+                                {quote && (
+                                    <p>
+                                        Est. cost incl. fees{" "}
+                                        <span>
+                                            $
+                                            {balanceText(
+                                                BigInt(quote.inputUsd) +
+                                                    BigInt(quote.gasUsd)
+                                            )}
+                                        </span>
+                                    </p>
+                                )}
+                                <p>
+                                    Receiving <span>OUSD on Tempo</span>
+                                </p>
+                                <p>
+                                    Destination <bdi>{short(owner)}</bdi>
+                                </p>
+                                {!opened && !pending && (
+                                    <>
+                                        {!chooseSource &&
+                                            !selectNetwork &&
+                                            !smart && (
+                                                <button
+                                                    className="link"
+                                                    type="button"
+                                                    aria-label="Choose funding source"
+                                                    aria-haspopup="menu"
+                                                    disabled={locked}
+                                                    onClick={choose}
+                                                >
+                                                    <Icon
+                                                        name="globe"
+                                                        size={17}
+                                                    />
+                                                    {sourceChain
+                                                        ? "Change network"
+                                                        : "From another network"}
+                                                    <Icon
+                                                        name="forward"
+                                                        size={15}
+                                                    />
+                                                </button>
+                                            )}
+                                        <button
+                                            ref={receive}
+                                            type="button"
+                                            className="link"
+                                            disabled={locked}
+                                            onClick={() =>
+                                                change({
+                                                    ...draft,
+                                                    receiving: true,
+                                                })
+                                            }
+                                        >
+                                            <Icon name="scan" size={17} />
+                                            Receive by address
+                                            <Icon name="forward" size={15} />
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+                        </details>
                     </>
                 )}
             </Panel>

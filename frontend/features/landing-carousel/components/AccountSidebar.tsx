@@ -37,7 +37,7 @@ type Props = {
     name: string;
     detail: string;
     wallet?: AccountWallet;
-    pending?: PendingCheckout;
+    checkout?: { item?: PendingCheckout };
     guestLabel?: string;
     onWallet(): void;
     photo?: string;
@@ -66,7 +66,7 @@ export default function AccountSidebar({
     name,
     detail,
     wallet,
-    pending,
+    checkout,
     guestLabel,
     onWallet,
     photo,
@@ -145,7 +145,7 @@ export default function AccountSidebar({
             id={id}
             aria-modal="true"
             aria-labelledby={`${id}-title`}
-            data-checkout={!!pending || undefined}
+            data-checkout={!!checkout || undefined}
             data-closing={closing || undefined}
             onCancel={(event) => {
                 event.preventDefault();
@@ -255,8 +255,10 @@ export default function AccountSidebar({
                     {wallet && !editing && (
                         <WalletCard
                             view={wallet}
-                            manage={() => finish(onWallet)}
-                            pending={pending}
+                            manage={
+                                checkout ? undefined : () => finish(onWallet)
+                            }
+                            pending={checkout?.item}
                             returnToCheckout={() => finish()}
                         />
                     )}

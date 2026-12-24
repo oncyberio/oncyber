@@ -90,7 +90,7 @@ export function ObservationAction({
                     aria-disabled={disabled}
                     title={
                         swapping
-                            ? "Includes fees and an OUSD swap. Unused ETH stays in your wallet."
+                            ? "Includes fees. If the bird moves, any converted funds stay in your wallet."
                             : undefined
                     }
                     onClick={(event) => {

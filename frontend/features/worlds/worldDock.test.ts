@@ -1,4 +1,19 @@
-import { dockMessage, readDock } from "./worldDock";
+import { dockMessage, readDock, readDockSound } from "./worldDock";
+
+test("a frame can request only the host's sound hint or muted state", () => {
+    expect(readDockSound({ sound: { kind: "hint", label: "custom" } })).toEqual(
+        { kind: "hint" }
+    );
+    expect(readDockSound({ sound: { kind: "state", muted: false } })).toEqual({
+        kind: "state",
+        muted: false,
+    });
+    expect(
+        readDockSound({ sound: { kind: "state", muted: "yes" } })
+    ).toBeNull();
+    expect(readDockSound({ sound: { kind: "other" } })).toBeNull();
+    expect(readDockSound({})).toBeNull();
+});
 
 test("the world's buttons cross as how they look, never what they do", () => {
     const onClick = jest.fn();

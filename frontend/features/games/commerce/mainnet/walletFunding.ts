@@ -1,68 +1,72 @@
 import { withTransferLock } from "./journal";
 import { relayRecipient, validRelayInput } from "./relayFunding";
 import { address, CHAIN, hash, ORIGIN, OUSD, same } from "./terms";
+import {
+    activeChoice,
+    choices,
+    ethereumLogin,
+    fundingLoginAddress,
+    loginProviderId,
+    type Choice,
+    type FundingPreference,
+} from "./fundingProviders";
 
+export {
+    fundingLoginAddress,
+    solanaFundingWallet,
+    solanaFundingWallets,
+    watchFundingWallets,
+    type FundingPreference,
+} from "./fundingProviders";
 export type FundingWallet = {
     address: string;
     chainId: number;
     name: string;
+    providerId?: string;
 };
-type Provider = {
-    request(request: { method: string; params?: unknown[] }): Promise<unknown>;
-    isMetaMask?: boolean;
-    isPhantom?: boolean;
-    isCoinbaseWallet?: boolean;
-    isRabby?: boolean;
-    isBraveWallet?: boolean;
-    providers?: Provider[];
-};
-type Choice = { provider: Provider; name: string };
-let selected: Choice & { address: string };
+type Identified = FundingWallet & { providerId: string };
+type Bound = Choice & { address: string };
+let selected: Bound;
+let previous: Bound;
 let discovery = 0;
 const chainId = "0x" + CHAIN.toString(16);
 
-// Never render an extension-supplied name, icon or URI. Use EIP-6963 to
-// distinguish MetaMask from providers exposing the same legacy flag.
-function choices(): Choice[] {
-    if (typeof window === "undefined" || window !== window.top) return [];
-    const list = new Map<Provider, string>();
-    function add(p: Provider, id?: string) {
-        if (typeof p?.request !== "function" || list.has(p)) return;
-        const name =
-            id === "io.metamask" || id === "io.metamask.flask"
-                ? "MetaMask"
-                : p.isPhantom
-                ? "Phantom"
-                : p.isCoinbaseWallet
-                ? "Coinbase Wallet"
-                : p.isRabby
-                ? "Rabby"
-                : p.isBraveWallet
-                ? "Brave Wallet"
-                : !id && p.isMetaMask
-                ? "MetaMask"
-                : "Wallet";
-        list.set(p, name);
+// Distinguish a locked extension (connectable) from an exposed account
+// that cannot fund this destination. This hint never authorizes a send.
+const observed = new WeakMap<Choice["provider"], string>();
+function eligible(source: string, pref: FundingPreference) {
+    return relayRecipient(source) && !same(source, pref.destination);
+}
+function promptChoice(pref: FundingPreference) {
+    const all = choices(pref).filter((c) => {
+        const source = observed.get(c.provider);
+        return !source || eligible(source, pref);
+    });
+    if (pref.providerId)
+        return all.find((c) => c.providerId === pref.providerId);
+    const login = fundingLoginAddress(pref);
+    const connection = ethereumLogin(pref);
+    if (connection && same(connection.walletId, login)) {
+        return all.find((c) => c.provider === connection.eth);
     }
-    function announce(event: CustomEvent) {
-        add(event.detail?.provider, event.detail?.info?.rdns);
-    }
-    window.addEventListener("eip6963:announceProvider", announce);
-    window.dispatchEvent(new Event("eip6963:requestProvider"));
-    window.removeEventListener("eip6963:announceProvider", announce);
-    const legacy = (window as Window & { ethereum?: Provider }).ethereum;
-    if (Array.isArray(legacy?.providers))
-        legacy.providers.forEach((p) => add(p));
-    if (!list.size) add(legacy);
-    return Array.from(list, ([provider, name]) => ({ provider, name })).sort(
-        (a, b) => Number(b.name === "MetaMask") - Number(a.name === "MetaMask")
+    const recent = all.find(
+        (c) =>
+            c.provider === previous?.provider &&
+            (!login || same(previous.address, login))
     );
+    if (recent) return recent;
+    if (!login) return all[0];
+    // No account match is known yet. Avoid suggesting an unrelated
+    // extension for an authenticated wallet, especially on Solana.
+    if (address(login) && all.length === 1) return all[0];
 }
 
-export function fundingWalletName(): string | undefined {
-    const all = choices();
-    return (all.find((c) => c.provider === selected?.provider) ?? all[0])?.name;
+export function fundingWalletName(
+    pref: FundingPreference = {}
+): string | undefined {
+    return promptChoice(pref)?.name;
 }
+
 function gesture() {
     if (
         window !== window.top ||
@@ -95,37 +99,123 @@ async function snapshot({
     return { address: accounts[0], name, chainId: Number(chain) };
 }
 
-// A passive lookup only considers accounts the user has already exposed.
-// The actual provider stays private and must still match at submission.
-export async function readFundingWallet(
-    connect = false
-): Promise<FundingWallet | undefined> {
-    if (connect) gesture();
-    const id = ++discovery;
-    const all = choices();
-    if (connect && !all.length) throw Error("wallet");
-    // Connect only to the provider named by the current picker. Never
-    // cascade a declined or locked wallet into a different prompt.
-    const preferred =
-        all.find((c) => c.provider === selected?.provider) ?? all[0];
-    for (const choice of connect ? [preferred] : all) {
-        if (connect) {
-            try {
-                await choice.provider.request({
-                    method: "eth_requestAccounts",
-                });
-            } catch (e) {
-                throw Error(cancelled(e) ? "cancelled" : "wallet");
-            }
-        }
-        const wallet = await snapshot(choice).catch(() => undefined);
-        if (id !== discovery) return;
-        if (wallet) {
-            selected = { ...choice, address: wallet.address };
-            return wallet;
-        }
-        if (connect) throw Error("wallet");
+// Match the connected provider before sibling extensions exposing the same
+// address. A manual choice is an exact match, never a fallback suggestion.
+export function preferredFundingWallet<T extends FundingWallet>(
+    wallets: readonly T[],
+    pref: FundingPreference = {}
+): T | undefined {
+    if (pref.providerId)
+        return wallets.find(
+            (w) =>
+                w.providerId === pref.providerId &&
+                (!pref.sourceAddress || same(pref.sourceAddress, w.address))
+        );
+    const login = fundingLoginAddress(pref);
+    if (login) {
+        const matches = wallets.filter((w) => same(login, w.address));
+        if (matches.length <= 1) return matches[0];
+        // Restoring an address alone cannot distinguish two extensions
+        // exposing the same account. Require a choice without a connector.
+        const id = loginProviderId(pref);
+        return id ? matches.find((w) => w.providerId === id) : undefined;
     }
+    if (pref.destination && wallets.length > 1) return;
+    return wallets[0];
+}
+
+// A silent extension must not prevent another connected wallet appearing.
+async function available(choice: Choice): Promise<Identified | undefined> {
+    let timer: ReturnType<typeof setTimeout>;
+    try {
+        const wallet = await Promise.race([
+            snapshot(choice),
+            new Promise<undefined>((resolve) => {
+                timer = setTimeout(() => resolve(undefined), 2000);
+            }),
+        ]);
+        if (
+            !wallet ||
+            (choice.connection &&
+                !same(choice.connection.walletId, wallet.address))
+        )
+            return;
+        return { ...wallet, providerId: choice.providerId };
+    } catch {
+        return;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+// Read only accounts already exposed to this origin. A menu refresh alone
+// cannot change the provider used to submit an existing review.
+export async function readFundingWallets(
+    pref: FundingPreference = {},
+    bind = false
+): Promise<Identified[]> {
+    const id = bind ? ++discovery : undefined;
+    const all = choices(pref);
+    const pending = await Promise.all(all.map(available));
+    if (bind && id !== discovery) return [];
+    const wallets: Identified[] = [];
+    pending.forEach((wallet, index) => {
+        const provider = all[index].provider;
+        if (!wallet) return observed.delete(provider);
+        observed.set(provider, wallet.address);
+        if (eligible(wallet.address, pref)) wallets.push(wallet);
+    });
+    const first = preferredFundingWallet(wallets, pref);
+    if (bind) {
+        selected = undefined;
+        if (first) {
+            const choice = all.find((c) => c.providerId === first.providerId);
+            if (!activeChoice(choice, first.address)) return [];
+            selected = previous = { ...choice, address: first.address };
+        }
+    }
+    return first && first !== wallets[0]
+        ? [first, ...wallets.filter((w) => w !== first)]
+        : wallets;
+}
+
+export async function readFundingWallet(
+    connect = false,
+    preference?: FundingPreference
+): Promise<FundingWallet | undefined> {
+    if (!connect) {
+        const wallets = await readFundingWallets(preference, true);
+        const choice = preferredFundingWallet(wallets, preference);
+        if (!choice || preference) return choice;
+        const { address, chainId, name } = choice;
+        return { address, chainId, name };
+    }
+    gesture();
+    const id = ++discovery;
+    const pref = preference ?? {};
+    const choice = promptChoice(pref);
+    if (!choice) throw Error("wallet");
+    // Never cascade a declined or locked wallet into a different prompt.
+    try {
+        await choice.provider.request({ method: "eth_requestAccounts" });
+    } catch (e) {
+        throw Error(cancelled(e) ? "cancelled" : "wallet");
+    }
+    const wallet = await available(choice);
+    if (id !== discovery) return;
+    selected = undefined;
+    if (!wallet) throw Error("wallet");
+    observed.set(choice.provider, wallet.address);
+    if (
+        !eligible(wallet.address, pref) ||
+        !preferredFundingWallet([wallet], pref) ||
+        !activeChoice(choice, wallet.address)
+    )
+        throw Error("account");
+    selected = previous = { ...choice, address: wallet.address };
+    if (preference) return wallet;
+    const { address, chainId, name } = wallet;
+    return { address, chainId, name };
 }
 
 function key(owner: string, source: string) {
@@ -185,7 +275,7 @@ function bound(choice: Choice, source: string, wallet: FundingWallet) {
     if (
         selected?.provider !== choice.provider ||
         !same(selected.address, source) ||
-        !choices().some((c) => c.provider === choice.provider) ||
+        !activeChoice(choice, source) ||
         !same(wallet?.address, source)
     )
         throw Error("account");
@@ -283,7 +373,7 @@ export async function requestWalletFunding(
             !same(wallet?.address, source) ||
             selected?.provider !== choice.provider ||
             !same(selected.address, source) ||
-            !choices().some((c) => c.provider === choice.provider)
+            !activeChoice(choice, source)
         )
             throw Error("account");
         if (wallet.chainId !== CHAIN) {

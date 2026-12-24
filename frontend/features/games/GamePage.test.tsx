@@ -1216,12 +1216,16 @@ test("only the greeted sandbox can register settings, and it hears each change",
         settings[1],
     ]);
 
+    // Identity and enter can arrive in the same turn as the dock change.
+    const beforeChange = sent.length;
     await act(async () => mockDock.settings.change("edges", false));
-    expect(sent.at(-1)).toEqual({
-        type: "oncyber:game:setting-change",
-        id: "edges",
-        value: false,
-    });
+    expect(
+        sent
+            .slice(beforeChange)
+            .filter((message) => message.type === "oncyber:game:setting-change")
+    ).toEqual([
+        { type: "oncyber:game:setting-change", id: "edges", value: false },
+    ]);
     // Shown at once, before the game answers.
     expect(mockDock.settings.items[0].value).toBe(false);
     // The game's own list is the truth: here it refused the change.

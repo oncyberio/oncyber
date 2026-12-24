@@ -5,6 +5,7 @@ import { baseTokens } from "@styles/tokens";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import { relayedRoute, savedSettings } from "./accountRelay";
 import ExperienceShell from "@features/content-host/ExperienceShell";
+import type { SoundHintState } from "@features/sound/soundHint";
 import {
     publicPageHref,
     replaceExperienceLocation,
@@ -175,6 +176,7 @@ export default function FramedWorld({
     const visitor = usePageVisitor(gate);
     // The one dock: the world's buttons, drawn here, with the page's own
     // microphone in the voice button's place (./worldDock).
+    const [soundHint, setSoundHint] = useState<SoundHintState>(null);
     const [dock, setDock] = useState<DockAction[]>(() =>
         trip ? carried.dock : []
     );
@@ -436,10 +438,11 @@ export default function FramedWorld({
                 identify={(label) => authority.current.identify(label)}
                 moderates={(label) => authority.current.moderates(label)}
                 account={account}
-                onDock={(actions, line) => {
+                onDock={(actions, line, sound) => {
                     // Until the next world is in, the dock keeps the
                     // buttons it had: a world still loading has none.
                     if (actions.length || !arriving.current) setDock(actions);
+                    setSoundHint(sound);
                     setConnection(line);
                 }}
                 onVoice={setVoice}
@@ -490,6 +493,7 @@ export default function FramedWorld({
                     spaceId={elsewhere ? elsewhere.spaceId : spaceId}
                     onExit={() => void router.push("/")}
                     actions={docked}
+                    framedSound={soundHint}
                     connection={
                         connection && !elsewhere
                             ? {

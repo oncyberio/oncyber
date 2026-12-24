@@ -5,7 +5,7 @@ import { inWorld, worldCheckoutFrame, worldHeader } from "./worldCheckoutFrame";
 
 const purchase = '&[data-game-overlay="purchase"]';
 const cap = `${worldHeader} .account-actions::before`;
-const landscapePanel = `body:has(${purchase}[open][data-birdwatch] .bird-limit, ${purchase}[open][data-bridge])`;
+const landscapePanel = `body:has(${purchase}[open]:is([data-product], [data-funding]))`;
 
 export const checkoutPlacement = css`
     ${worldCheckoutFrame(purchase, `${purchase} > aside`)}
@@ -35,11 +35,11 @@ export const checkoutPlacement = css`
         }
     }
     @media (min-width: 540px) and (max-width: 639px) and (max-height: 540px) {
-        body:has(${purchase}[open][data-bridge]) {
+        ${landscapePanel} {
             --checkout-width: min(100vw, 624px);
         }
-        body:has(${purchase}[open][data-bridge])
-            [data-experience-chrome]
+        ${landscapePanel}
+        [data-experience-chrome]
             > .experience-place {
             visibility: hidden;
         }

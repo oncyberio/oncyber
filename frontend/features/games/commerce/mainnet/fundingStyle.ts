@@ -63,10 +63,6 @@ export const Panel = styled.div`
         background: var(--oc-ink);
         color: var(--oc-panel);
     }
-    .pair {
-        border-radius: var(--oc-radius-card, var(--pad));
-        background: var(--oc-surface);
-    }
     && .route-row {
         display: flex;
         align-items: center;
@@ -81,7 +77,6 @@ export const Panel = styled.div`
     }
     .side {
         color: var(--oc-secondary);
-        width: 36px;
         font-size: ${base.font.size.md}px;
     }
     .route-text {
@@ -95,57 +90,83 @@ export const Panel = styled.div`
     .route-text small {
         line-height: 1.25;
     }
-    .stack {
+    .route-row > svg {
+        flex-shrink: 0;
+    }
+    && .funding-source {
+        gap: 9px;
+        padding-inline: 12px;
+        border-radius: var(--oc-radius-card, var(--pad));
+        background: var(--oc-surface);
+    }
+    @media (max-width: 374px), (min-width: 540px) and (max-height: 540px) {
+        .funding-source .availability-label {
+            display: none;
+        }
+    }
+    @media (min-width: 540px) and (max-height: 540px) {
+        .funding-source .side {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+    }
+    .funding-details {
+        margin: -4px 4px;
+        scroll-margin-block: 12px;
+    }
+    /* Make the full height measurable when the options open. */
+    && .funding-details::details-content {
+        transition: none;
+    }
+    .funding-details summary,
+    .route-info p {
         display: flex;
-    }
-    .stack img {
-        outline: 2px solid var(--oc-panel);
-        margin-left: -9px;
-    }
-    .stack img:first-child {
-        margin-left: 0;
-    }
-    .route-row > svg:last-child {
-        color: var(--oc-secondary);
-    }
-    .receive {
-        position: relative;
-        border-top: 1px solid var(--oc-line);
-    }
-    .receive .route-row {
-        padding-right: 54px;
-    }
-    .receive .copy {
-        position: absolute;
-        top: 13px;
-        right: 4px;
-        min-width: 44px;
-        min-height: 44px;
-        justify-content: center;
-        border-radius: var(--oc-radius-control);
-    }
-    .address {
-        display: grid;
-        gap: 8px;
-        padding: 4px 16px 16px;
-    }
-    .address code {
-        font-family: ${base.font.mono};
-        font-size: ${base.font.size.md}px;
-        overflow-wrap: anywhere;
-        user-select: all;
-    }
-    .receive details[open] summary svg {
-        transform: rotate(180deg);
-    }
-    .other {
-        justify-self: center;
-        justify-content: center;
+        align-items: center;
+        justify-content: space-between;
         font-size: ${base.font.size.body}px;
         color: var(--oc-secondary);
+        gap: 8px;
+    }
+    .funding-details summary {
         min-height: 44px;
+        cursor: pointer;
+    }
+    .funding-details[open] summary svg {
+        transform: rotate(180deg);
+    }
+    .route-info {
+        display: grid;
+        gap: 4px;
+    }
+    .route-info p {
+        padding-block: 2px;
+    }
+    .route-info p > * {
+        color: var(--oc-ink);
+        text-align: right;
+    }
+    .route-info bdi {
+        font-family: ${base.font.mono};
+    }
+    && .route-info button {
+        padding-inline: 4px;
+        min-height: 44px;
+        font-size: ${base.font.size.body}px;
         border-radius: var(--oc-radius-control);
-        padding: 0 12px;
+    }
+    .route-info button svg:last-child {
+        margin-left: auto;
+    }
+    && .method {
+        min-height: 44px;
+        font-size: ${base.font.size.md}px;
+        color: var(--oc-secondary);
+        border-radius: var(--oc-radius-control);
+        padding-inline: 6px;
+        margin-right: -6px;
     }
     .sent {
         display: grid;
@@ -173,14 +194,16 @@ export const Panel = styled.div`
         color: ${base.color.selectionEnd};
     }
     @media (hover: hover) {
-        && .link:enabled:not([aria-pressed="true"]):hover,
-        summary.route-row:hover {
+        .funding-details summary:hover {
+            color: var(--oc-ink);
+        }
+        && .link:enabled:not([aria-pressed="true"]):hover {
             background: var(--oc-hover);
         }
     }
     @media (max-height: 690px) {
         .money {
-            gap: 12px;
+            gap: 8px;
             margin-bottom: 0;
         }
         .value {
@@ -190,31 +213,30 @@ export const Panel = styled.div`
             min-height: 60px;
             padding-block: 6px;
         }
-        .receive .copy {
-            top: 8px;
-        }
+        gap: 6px;
         && .networks .route-row {
             min-height: 44px;
         }
-        .choices button {
+        && .choices button {
             height: 38px;
         }
     }
     @media (min-width: 540px) and (max-height: 540px) {
         display: contents;
-        .pair {
+        .funding-source {
             grid-column: 2;
-            grid-row: 1/3;
+            grid-row: 1;
             align-self: center;
         }
         .money,
         .sent {
             grid-column: 1;
+            align-self: start;
         }
-        .other {
+        .funding-details {
             grid-column: 2;
-            grid-row: 3;
-            min-height: 36px;
+            grid-row: 2;
+            align-self: start;
         }
         .networks {
             grid-column: 1/-1;
@@ -235,20 +257,8 @@ export const Panel = styled.div`
         .route-text {
             font-size: ${base.font.size.body}px;
         }
-        .receive .route-row {
-            padding-right: 42px;
-        }
-        .receive .copy {
-            right: 0;
-        }
-        .side {
-            width: 30px;
-        }
         .route-text small {
             font-size: ${base.font.size.sm}px;
-        }
-        .stack img:not(:first-child) {
-            display: none;
         }
     }
     @media (max-width: 350px) {

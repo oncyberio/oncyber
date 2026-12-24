@@ -1,5 +1,11 @@
 import ImmersiveViewportStyle from "./ImmersiveViewportStyle";
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, {
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
 import LobbyChat from "@features/lobby/LobbyChat";
@@ -32,7 +38,12 @@ import {
     phoneHeaderRight,
 } from "./experienceChrome";
 import PointerLockHint, { usePointerLocked } from "./PointerLockHint";
-import SoundHint from "@features/sound/SoundHint";
+import {
+    subscribeSoundHint,
+    soundHintState,
+    type SoundHintState,
+} from "@features/sound/soundHint";
+import SoundTooltip from "@features/sound/SoundTooltip";
 import { watchMuteSoundKey } from "@features/sound/soundKey";
 // The site's header, with its account menu. It is drawn by the page: in a
 // framed world it is never rendered, and so never fetched.
@@ -126,6 +137,8 @@ export interface ExperienceShellProps {
      * takes M through its own key handling (a game) passes false.
      */
     soundKey?: boolean;
+    /** Only the page renders the framed world's dock. */
+    framedSound?: SoundHintState;
     /**
      * The space connection machine's own state (multiplayerConnection.ts),
      * shown as `data-state` for browser tests and agents to wait on.
@@ -194,6 +207,7 @@ export default function ExperienceShell({
     walletActivity,
     checkoutOpen = false,
     soundKey,
+    framedSound,
     connectionState,
     spaceId,
     onTitleClick,
@@ -260,7 +274,28 @@ export default function ExperienceShell({
     // Framed, the dock: its buttons are drawn by the page, in this place,
     // and a press comes back here. The world's own stays laid out, unseen,
     // so what opens from a button still opens beside it.
-    useWorldDock(framedWorld ? actions : null, connection);
+    const localSound = useSyncExternalStore(
+        subscribeSoundHint,
+        soundHintState,
+        () => null
+    );
+    useWorldDock(framedWorld ? actions : null, connection, localSound);
+    const soundButton = actions.find((action) => action.id === "sound");
+    const hiddenHints =
+        checkoutOpen ||
+        !!chat?.open ||
+        actions.some((action) => action.expanded) ||
+        dockAway ||
+        !!notice?.message;
+    const sound =
+        !hiddenHints &&
+        !framedWorld &&
+        !phone &&
+        actions.length &&
+        !soundButton?.concealed &&
+        !soundButton?.disabled
+            ? localSound ?? framedSound
+            : null;
     useEffect(
         () => (soundKey === false ? undefined : watchMuteSoundKey()),
         [soundKey]
@@ -406,20 +441,24 @@ export default function ExperienceShell({
                             data-experience-action={action.id}
                             aria-hidden={action.concealed || undefined}
                         >
-                            <span
-                                className="experience-tooltip"
-                                aria-hidden="true"
-                            >
-                                {action.label}
-                                {/* On a Mac the key shown is Control:
+                            {action === soundButton && sound ? (
+                                <SoundTooltip state={sound} />
+                            ) : (
+                                <span
+                                    className="experience-tooltip"
+                                    aria-hidden="true"
+                                >
+                                    {action.label}
+                                    {/* On a Mac the key shown is Control:
                                     with Command, some letters are the
                                     system's own (⌘M puts the window
                                     away) and never reach the page. */}
-                                {action.shortcut &&
-                                    ` · ${mac ? "⌃" : "Ctrl+"}${shortcutKey(
-                                        action.shortcut
-                                    )}`}
-                            </span>
+                                    {action.shortcut &&
+                                        ` · ${mac ? "⌃" : "Ctrl+"}${shortcutKey(
+                                            action.shortcut
+                                        )}`}
+                                </span>
+                            )}
                             <button
                                 type="button"
                                 ref={action.buttonRef}
@@ -476,18 +515,14 @@ export default function ExperienceShell({
                             )}
                         </div>
                     ))}
+                    {!soundButton && sound && <SoundTooltip state={sound} />}
                 </div>
             )}
             <PointerLockHint
                 locked={locked}
                 lookHint={lookHint}
-                paused={
-                    checkoutOpen ||
-                    !!chat?.open ||
-                    actions.some((action) => action.expanded)
-                }
+                paused={hiddenHints || !!sound}
             />
-            <SoundHint />
             {children}
         </Shell>
     );
@@ -748,7 +783,9 @@ const Shell = styled.div`
         ${experienceDockControl}
     }
     .experience-tooltip {
-        ${experienceDockLabel}
+        &:not([data-sound-hint]) {
+            ${experienceDockLabel}
+        }
         position: absolute;
         bottom: calc(100% + 12px);
         left: 50%;
@@ -756,10 +793,27 @@ const Shell = styled.div`
         opacity: 0;
         visibility: hidden;
     }
+    .experience-tooltip[data-sound-hint] {
+        opacity: 1;
+        visibility: visible;
+        @media (hover: none) and (pointer: coarse) {
+            display: none;
+        }
+    }
+    /* A neighbouring button's label takes precedence in this one row. */
+    .experience-dock:has(
+            .experience-dock-item:not([data-experience-action="sound"]):hover,
+            .experience-dock-item:not([data-experience-action="sound"])
+                :focus-visible
+        )
+        [data-sound-hint] {
+        visibility: hidden;
+    }
     /* Show on hover or keyboard focus only (a clicked button keeps focus, so
        :focus-within left labels stuck), and fade out after a few seconds. */
-    .experience-dock-item:hover .experience-tooltip,
-    .experience-dock-item:has(:focus-visible) .experience-tooltip {
+    .experience-dock-item:hover .experience-tooltip:not([data-sound-hint]),
+    .experience-dock-item:has(:focus-visible)
+        .experience-tooltip:not([data-sound-hint]) {
         animation: experience-tooltip-life 2.6s ease forwards;
     }
     @keyframes experience-tooltip-life {

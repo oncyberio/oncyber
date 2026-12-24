@@ -373,6 +373,29 @@ test("explicit bird review reconnects to an existing saved wallet during a cold 
     birds.release();
 });
 
+test("pausing and resuming from Birds survives reload and preserves both remaining funds and prepaid ETH", async () => {
+    const store = await seed();
+    const first = open();
+    const birds = first.visit.openBirdReview();
+    await birds.restore(new AbortController().signal);
+    await birds.pause(true);
+    expect(first.view().paused).toBe(true);
+    expect(birds.funds.current().credit()).toBe(saved.credit);
+    birds.release();
+    first.visit.dispose();
+    expect(await store.restore()).toMatchObject({ ...saved, paused: true });
+    const second = open();
+    await second.visit.resume();
+    expect(second.visit.openBirdReview(true)).toBeUndefined();
+    const next = second.visit.openBirdReview();
+    expect(next.paused()).toBe(true);
+    await next.pause(false);
+    expect(next.inline()).toBe(true);
+    expect(await store.restore()).toMatchObject(saved);
+    expect(second.once).not.toHaveBeenCalled();
+    next.release();
+});
+
 test("a settled last drink does not restore a spent allowance", async () => {
     const store = await seed();
     const prior = await store.restore();

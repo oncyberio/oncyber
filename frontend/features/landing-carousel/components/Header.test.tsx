@@ -441,11 +441,19 @@ describe("commerce account controls", () => {
                     signal: expect.any(AbortSignal),
                 });
                 const card = document.querySelector(".account-wallet");
-                expect(card.textContent).toContain("OUSD · Tempo mainnet");
+                expect(
+                    card.querySelector(".wallet-top strong").textContent
+                ).toBe("Balance");
+                expect(
+                    card.querySelector(".wallet-top [data-cyberloop-form]")
+                ).not.toBeNull();
+                expect(card.textContent).not.toMatch(/Tempo|OUSD/);
+                expect(card.querySelector(".wallet-copy")).toBeNull();
+                expect(card.querySelector(".refresh-wallet")).toBeNull();
+                expect(card.querySelectorAll("button")).toHaveLength(1);
                 expect(value()).toBe("$0.00");
                 request.mockResolvedValueOnce(response("1"));
-                refresh();
-                await settle();
+                await act(async () => balanceChanged());
                 expect(value()).toBe("$0.00");
                 request.mockResolvedValueOnce(response("1234567891"));
                 await act(async () => balanceChanged());
@@ -467,6 +475,46 @@ describe("commerce account controls", () => {
             } finally {
                 clear();
             }
+        });
+        it("does not offer another wallet over an existing wallet sheet", async () => {
+            request.mockResolvedValue(response("4182000"));
+            act(() =>
+                root.render(
+                    <UserContext.Provider value={visitor as any}>
+                        <div data-experience-chrome>
+                            <Header immersive menu={null} search={null} />
+                        </div>
+                        <dialog open data-game-overlay="purchase">
+                            <CheckoutProfile account={visitor.user.id} />
+                            <input defaultValue="5" />
+                        </dialog>
+                    </UserContext.Provider>
+                )
+            );
+            await settle();
+            const profile = container.querySelector<HTMLButtonElement>(
+                'dialog [aria-haspopup="dialog"]'
+            );
+            const draft = container.querySelector("input");
+            draft.value = "12";
+            act(() => {
+                profile.focus();
+                profile.click();
+            });
+            const card = document.querySelector(".account-wallet");
+            expect(card.textContent).toContain("Balance");
+            expect(value()).toBe("$4.18");
+            expect(card.querySelector("button")).toBeNull();
+            act(() =>
+                document
+                    .querySelector<HTMLButtonElement>(".close-account")
+                    .click()
+            );
+            expect(document.activeElement).toBe(profile);
+            expect(container.querySelector("input")).toBe(draft);
+            expect(draft.value).toBe("12");
+            expect(document.querySelectorAll("dialog")).toHaveLength(1);
+            expect(request).toHaveBeenCalledTimes(1);
         });
         it("returns from Pending to the same open checkout and forgets it on close", async () => {
             request.mockResolvedValue(response("4182000"));
@@ -513,6 +561,9 @@ describe("commerce account controls", () => {
                 });
             show();
             expect(pending().textContent).toContain("Cold lemonade");
+            expect(
+                document.querySelectorAll(".account-wallet button")
+            ).toHaveLength(1);
             expect(pending().textContent).toContain("Pending");
             expect(pending().querySelector("img").getAttribute("src")).toBe(
                 "/game-media/lemonade.webp"
@@ -651,6 +702,7 @@ describe("commerce account controls", () => {
             refresh();
             await settle();
             expect(value()).toBe("$0.45");
+            expect(document.querySelector(".refresh-wallet")).toBeNull();
             expect(trigger().textContent).toContain("$0.45");
             expect(
                 document.querySelector(".account-wallet [data-account-item]")
@@ -678,6 +730,7 @@ describe("commerce account controls", () => {
                 await settle();
             }
             expect(value()).toBe("$0.24");
+            expect(document.querySelector(".refresh-wallet")).toBeNull();
         });
         it("cancels a pending read when accounts change and ignores its result", async () => {
             let resolve;
@@ -743,6 +796,8 @@ describe("commerce account controls", () => {
             let card = document.querySelector(".account-wallet");
             expect(card.nextElementSibling.tagName).toBe("NAV");
             expect(card.textContent).toContain("Tempo testnet");
+            expect(card.querySelector(".wallet-copy")).not.toBeNull();
+            expect(card.querySelector(".refresh-wallet")).not.toBeNull();
             expect(card.textContent).toContain("$0.00");
             const edit = document.querySelector<HTMLButtonElement>(
                 '.identity-name [aria-label="Edit profile"]'

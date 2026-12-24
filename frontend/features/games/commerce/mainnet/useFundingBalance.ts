@@ -4,10 +4,11 @@ import type { MainnetVisit, State } from "./visit";
 
 const interval = 5000;
 const maxReads = 18;
+type BalanceReader = Pick<MainnetVisit, "peekBalance">;
 
 type Watch = {
     owner: string;
-    visit: MainnetVisit;
+    visit: BalanceReader;
     baseline?: bigint;
     busy: boolean;
     stop(): void;
@@ -16,8 +17,8 @@ type Watch = {
 /** A balance change is informational only. Funding never submits an order. */
 export function useFundingBalance(
     active: boolean,
-    view: State,
-    visit: MainnetVisit
+    view: Pick<State, "open" | "owner" | "balance" | "busy">,
+    visit: BalanceReader
 ): bigint | undefined {
     const owner =
         active && view.open && address(view.owner)
