@@ -3,6 +3,7 @@ import {
     previewForRoom,
 } from "@utils/destinationPreviews";
 import { coverSources } from "./coverSources";
+import { LUNA, LUNA_PHONE, LUNA_SCREEN, PHONE_COVER } from "./console/catalog";
 import type { DiscoveryFilters, LandingCard } from "./types";
 
 /** At this width and below the grid shows one card at a time. */
@@ -28,6 +29,19 @@ export interface CoverPreload {
 /** What the preloads read from a card; a card may leave the optional ones out. */
 type CoverCard = Pick<LandingCard, "id" | "imageUrls"> &
     Partial<Pick<LandingCard, "collage" | "room" | "buildStatus">>;
+
+/** Only the active wall is critical. The shelf tiles can load at normal priority. */
+export function consoleCovers(
+    card?: CoverCard & Pick<LandingCard, "href">
+): CoverPreload[] {
+    if (card?.href === LUNA)
+        return [
+            { href: LUNA_PHONE, media: PHONE_COVER },
+            { href: LUNA_SCREEN, media: `not all and ${PHONE_COVER}` },
+        ];
+    const href = card && firstCover(card);
+    return href ? [{ href }] : [];
+}
 
 export function firstScreenCovers(
     cards: CoverCard[] = [],

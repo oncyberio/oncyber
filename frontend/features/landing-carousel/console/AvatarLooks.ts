@@ -19,6 +19,12 @@ export const characters = [
 export type Character = (typeof characters)[number];
 export type Outfit = { character: Character; shirt: number };
 export const initialOutfit: Outfit = { character: characters[0], shirt: 0 };
+// Use the compact model only for the implicit home default. Outfits saved to
+// a profile or worn in the lobby keep the original, shareable VRM URL.
+export const stageDefault = {
+    ...initialOutfit.character,
+    urlCompressed: "/console-home/avatars/orange.glb",
+};
 
 // Match the curved wall as the character turns into the lobby.
 export const avatarTurnCurve = [0.58, 0, 0.23, 1] as const;

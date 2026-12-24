@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
 import { consoleStage as stage } from "@styles/tokens/consoleStage";
+import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
 import Icon from "../components/Icon";
 import { useCyberTranslation } from "@components/context/I18nContext";
 
@@ -95,11 +96,10 @@ export function shouldPlay(replay: boolean) {
         window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
     )
         return false;
-    if (
-        (navigator as Navigator & { connection?: { saveData?: boolean } })
-            .connection?.saveData
-    )
-        return false;
+    const { connection } = navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+    };
+    if (document.hidden || !connectionAllowsPrefetch(connection)) return false;
     try {
         return sessionStorage.getItem(playedKey) !== "1";
     } catch {
@@ -107,8 +107,7 @@ export function shouldPlay(replay: boolean) {
     }
 }
 
-/** A short first visit only. No network request for a returning visitor.
- * Keep all input inside the dialog until the scene is ready to receive it. */
+/** A short first visit only. Keep home interactive until playback starts. */
 export default function Power({
     muted,
     onDone,
@@ -136,13 +135,31 @@ export default function Power({
         let disposed = false,
             timer = 0,
             frame = 0;
-        function close() {
-            if (disposed) return;
+        // Never interrupt someone who has already started navigating.
+        window.addEventListener("pointerdown", close, true);
+        window.addEventListener("keydown", close, true);
+        window.addEventListener("click", close, true);
+        function stopListening() {
+            window.removeEventListener("pointerdown", close, true);
+            window.removeEventListener("keydown", close, true);
+            window.removeEventListener("click", close, true);
+        }
+        function release() {
             disposed = true;
+            stopListening();
             clearTimeout(timer);
             cancelAnimationFrame(frame);
             if (modal.open) modal.close();
-            if (clip.hasAttribute("src")) clip.pause();
+            if (clip.hasAttribute("src")) {
+                clip.pause();
+                // A pause alone can leave the rest of the movie downloading.
+                clip.removeAttribute("src");
+                clip.load();
+            }
+        }
+        function close() {
+            if (disposed) return;
+            release();
             setClosed(true);
             done.current();
         }
@@ -167,6 +184,29 @@ export default function Power({
             }
             frame = requestAnimationFrame(poll);
         };
+        async function start() {
+            // A deliberate replay may need longer on a limited connection.
+            timer = window.setTimeout(close, replay ? 3500 : 850);
+            clip.volume = 0.77;
+            clip.muted = muted;
+            clip.src = window.matchMedia?.("(max-width: 790px)")?.matches
+                ? "/console-home/startup-mobile.mp4"
+                : "/console-home/startup.mp4";
+            try {
+                await clip.play();
+            } catch {
+                if (disposed || clip.muted) return close();
+                clip.muted = true;
+                setSilent(true);
+                await clip.play();
+            }
+            if (disposed) return;
+            stopListening();
+            clearTimeout(timer);
+            modal.showModal();
+            timer = window.setTimeout(close, 5200);
+            poll();
+        }
         // Delay until React has committed the page, including under Strict Mode.
         frame = requestAnimationFrame(() => {
             if (!modal?.isConnected || !modal.showModal || !shouldPlay(replay))
@@ -175,27 +215,9 @@ export default function Power({
             try {
                 sessionStorage.setItem(playedKey, "1");
             } catch {}
-            modal.showModal();
-            clip.volume = 0.77;
-            clip.muted = muted;
-            timer = window.setTimeout(close, 5800);
-            clip.src = "/console-home/startup.mp4";
-            clip.play().catch(() => {
-                if (disposed) return;
-                if (clip.muted) return close();
-                clip.muted = true;
-                setSilent(true);
-                clip.play().catch(close);
-            });
-            poll();
+            void start().catch(close);
         });
-        return () => {
-            disposed = true;
-            clearTimeout(timer);
-            cancelAnimationFrame(frame);
-            if (modal?.open) modal.close();
-            if (clip?.hasAttribute("src")) clip.pause();
-        };
+        return release;
     }, [replay, muted]);
     if (closed) return null;
     return (

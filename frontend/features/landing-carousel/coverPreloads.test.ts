@@ -1,4 +1,8 @@
-import { firstScreenCovers, MOBILE_GRID_QUERY } from "./coverPreloads";
+import {
+    consoleCovers,
+    firstScreenCovers,
+    MOBILE_GRID_QUERY,
+} from "./coverPreloads";
 import { fallbackCover } from "./coverSources";
 
 jest.mock("@utils/destinationPreviews", () => ({
@@ -64,6 +68,22 @@ test("names none when a search or filter will replace the server's cards", () =>
     expect(
         firstScreenCovers(cards, { q: "", category: "latest", chain: "" })
     ).toHaveLength(2);
+});
+
+test("console prioritizes the active wall and selects one Luna size per device", () => {
+    expect(consoleCovers()).toEqual([]);
+    expect(consoleCovers({ ...card("a"), href: "/spaces/a" })).toEqual([
+        { href: "https://img.test/a" },
+    ]);
+    expect(
+        consoleCovers({ ...card("luna"), href: "/games/luna-luna-1987" })
+    ).toEqual([
+        { href: "/console-home/luna-mobile.webp", media: "(max-width: 790px)" },
+        {
+            href: "/console-home/luna.webp",
+            media: "not all and (max-width: 790px)",
+        },
+    ]);
 });
 
 test("a world with only its room's stock picture gets the room's shipped cover, or none", () => {

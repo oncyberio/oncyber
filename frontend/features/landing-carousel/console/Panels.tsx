@@ -65,7 +65,12 @@ export function CatalogGrid({
     return (
         <Grid aria-label={title}>
             <div className="grid-head">
-                <button type="button" className="plain" onClick={back}>
+                <button
+                    type="button"
+                    autoFocus
+                    className="plain"
+                    onClick={back}
+                >
                     <Icon name="back" />
                     {t("Back")}
                 </button>

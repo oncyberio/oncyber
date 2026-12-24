@@ -13,6 +13,7 @@ import { cubicBezier } from "framer-motion";
 import { orbitMs } from "./useJump";
 import { avatarTurnCurve, type Character } from "./AvatarLooks";
 import { makeIdle } from "./idle";
+import { phoneHome } from "./display";
 
 // Each Regular is a single unlit, skinned mesh. The ranges are the shirt
 // and collar vertices in the bundled VRMs. Gain accounts for the baked dye.
@@ -133,6 +134,7 @@ export function createAvatarRenderer(
 
     const loader = new GLTFLoader();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const phone = window.matchMedia(phoneHome);
     const dye = { value: new Color() };
     const tinted = { value: 0 };
     let avatar: {
@@ -148,7 +150,8 @@ export function createAvatarRenderer(
         from = 0,
         target = 0,
         progress = 0;
-    let shaderFailed = false;
+    let shaderFailed = false,
+        covered = false;
     if (renderer)
         renderer.debug.onShaderError = () => {
             shaderFailed = true;
@@ -169,17 +172,17 @@ export function createAvatarRenderer(
             software?.isContextLost?.()
         )
             return false;
-        const rate =
-            reduced.matches || snap ? 1 : 1 - Math.exp((last - now) / 100);
+        const still = reduced.matches || covered;
+        const rate = still || snap ? 1 : 1 - Math.exp((last - now) / 100);
         look += (Number(focus) - look) * rate;
         yaw = dragging ? angle : yaw + (angle - yaw) * rate;
         dragging = false;
         const model = scene.children[0];
-        const blend = reduced.matches ? 1 : turnProgress(now - started);
+        const blend = still ? 1 : turnProgress(now - started);
         progress = from + (target - from) * blend;
         model.rotation.y =
             (front + yaw + look * 0.14) * (1 - progress) + back * progress;
-        avatar.animate(reduced.matches ? 0 : now / 1000, look * (1 - progress));
+        avatar.animate(still ? 0 : now / 1000, look * (1 - progress));
         try {
             if (renderer) renderer.render(scene, camera);
             else {
@@ -204,9 +207,9 @@ export function createAvatarRenderer(
         const moving = turning || dragging || Math.abs(angle - yaw) > 0.001;
         const interval = software
             ? 1000 / (moving ? 24 : 12)
-            : turning
+            : turning || dragging
             ? 0
-            : 1000 / 32;
+            : 1000 / (phone.matches && !moving && !focus ? 24 : 32);
         const settled = turning && now - started >= orbitMs;
         if ((settled || now - last >= interval) && !draw(now)) return;
         frame = requestAnimationFrame(tick);
@@ -215,7 +218,7 @@ export function createAvatarRenderer(
         cancelAnimationFrame(frame);
         if (!draw(performance.now(), true)) return;
         visible(avatar.id);
-        if (!reduced.matches) frame = requestAnimationFrame(tick);
+        if (!reduced.matches && !covered) frame = requestAnimationFrame(tick);
     }
     function wake() {
         if (failed && !document.hidden) void change(failed, true);
@@ -230,8 +233,9 @@ export function createAvatarRenderer(
         // stable for the entire transition and cap its size on large screens.
         const height = Math.round(
             Math.min(
-                software ? 540 : 1380,
-                innerHeight * (innerWidth < 790 ? 0.92 : 1.18)
+                software ? 540 : phone.matches ? 768 : 1380,
+                innerHeight * (innerWidth < 790 ? 0.92 : 1.18),
+                phone.matches ? innerWidth * 1.5 : Infinity
             )
         );
         const width = Math.round(height * 0.58);
@@ -257,17 +261,22 @@ export function createAvatarRenderer(
 
     async function change(character: Character, retried = false) {
         const { id, url } = character;
+        const source = retried ? url : character.urlCompressed || url;
         clearTimeout(retry);
         failed = undefined;
         request?.abort();
         if (avatar?.id === id) return resume();
+        cancelAnimationFrame(frame);
         request = new AbortController();
         const { signal } = request;
         try {
             const [response, cpu] = await Promise.all([
-                fetch(url, {
+                fetch(source, {
                     signal,
-                    cache: retried ? "reload" : "default",
+                    cache:
+                        retried && character.urlCompressed === url
+                            ? "reload"
+                            : "default",
                 }),
                 software ? import("./AvatarSoftware") : null,
             ]);
@@ -304,6 +313,13 @@ export function createAvatarRenderer(
             resume();
         } catch {
             if (signal.aborted) return;
+            // A missing WebP texture or stale deployment can use the full VRM.
+            if (
+                source !== url &&
+                navigator.onLine !== false &&
+                !document.hidden
+            )
+                return change(character, true);
             // A visibility change must not bring back the previous look.
             clear();
             lost();
@@ -328,18 +344,27 @@ export function createAvatarRenderer(
 
     return {
         change,
+        software: !!software,
+        setCovered(value: boolean) {
+            if (covered === value) return;
+            covered = value;
+            // Prime a single pose on load for the reveal, then leave the
+            // GPU to the startup clip until its curtain comes down.
+            if (covered) cancelAnimationFrame(frame);
+            else resume();
+        },
         turnToLobby(turning: boolean, when = performance.now()) {
             if (target === Number(turning)) return;
             focus = false;
             from = progress;
             target = Number(turning);
             started = when;
-            if (reduced.matches) draw(performance.now());
+            if (reduced.matches || covered) draw(performance.now());
         },
         paint(color: string) {
             tinted.value = Number(!!color);
             if (color) dye.value.set(color);
-            if (reduced.matches || software) draw(performance.now());
+            if (reduced.matches || covered || software) draw(performance.now());
         },
         aim(active: boolean) {
             focus = active;
@@ -350,8 +375,7 @@ export function createAvatarRenderer(
             if (!value && !drag) yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
             angle = value;
             dragging = drag;
-            if (reduced.matches || (drag && !software))
-                draw(performance.now(), true);
+            if (reduced.matches || covered) draw(performance.now(), true);
         },
         dispose() {
             request?.abort();

@@ -1,36 +1,22 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import Power from "./Power";
+import Power, { shouldPlay } from "./Power";
 
 const view = document.createElement("div");
 const root = createRoot(view);
-const play = jest
-    .fn()
-    .mockRejectedValueOnce(Error("Autoplay blocked"))
-    .mockResolvedValue(undefined);
+const play = jest.fn().mockResolvedValue(undefined);
 const pause = jest.fn();
-let frames: Map<number, FrameRequestCallback>;
-let id = 0;
 const advance = async () => {
     await act(async () => {
-        const next = Array.from(frames.values());
-        frames.clear();
-        next.forEach((f) => f(0));
+        jest.advanceTimersByTime(17);
     });
 };
 
 beforeAll(() => {
+    jest.useFakeTimers();
     document.body.appendChild(view);
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-    frames = new Map();
-    window.requestAnimationFrame = (f) => {
-        frames.set(++id, f);
-        return id;
-    };
-    window.cancelAnimationFrame = (k) => {
-        frames.delete(k);
-    };
     HTMLDialogElement.prototype.showModal = function () {
         this.open = true;
     };
@@ -39,10 +25,28 @@ beforeAll(() => {
     };
     HTMLMediaElement.prototype.play = play;
     HTMLMediaElement.prototype.pause = pause;
+    HTMLMediaElement.prototype.load = jest.fn();
 });
 afterAll(() => {
     act(() => root.unmount());
     view.remove();
+    jest.useRealTimers();
+});
+test.each([
+    { saveData: true },
+    { effectiveType: "2g" },
+    { effectiveType: "3g" },
+])("skip automatic startup on %j but allow replay", (connection) => {
+    Object.defineProperty(navigator, "connection", {
+        configurable: true,
+        value: connection,
+    });
+    try {
+        expect(shouldPlay(false)).toBe(false);
+        expect(shouldPlay(true)).toBe(true);
+    } finally {
+        Reflect.deleteProperty(navigator, "connection");
+    }
 });
 test("reduced motion, autoplay fallback, skip, repeat visits and deliberate replay", async () => {
     const done = jest.fn();
@@ -62,9 +66,11 @@ test("reduced motion, autoplay fallback, skip, repeat visits and deliberate repl
     expect(play).not.toHaveBeenCalled();
     expect(done).toHaveBeenCalledTimes(1);
     reduced = false;
+    play.mockRejectedValueOnce(Error("Autoplay blocked"));
     await mount("first");
     expect(play).toHaveBeenCalledTimes(2);
     const clip = view.querySelector("video");
+    expect(clip.getAttribute("src")).toBe("/console-home/startup.mp4");
     expect(clip?.muted).toBe(true);
     const audio = view.querySelector<HTMLButtonElement>(
         '[aria-label="Enable sound"]'
@@ -87,6 +93,7 @@ test("reduced motion, autoplay fallback, skip, repeat visits and deliberate repl
     act(() => view.querySelector("button").click());
     await advance();
     expect(done).toHaveBeenCalledTimes(2);
+    expect(clip.hasAttribute("src")).toBe(false);
     expect(view.querySelector("dialog")).toBeNull();
     await mount("second");
     expect(play).toHaveBeenCalledTimes(2);
@@ -104,4 +111,51 @@ test("reduced motion, autoplay fallback, skip, repeat visits and deliberate repl
     expect(view.querySelector("button.audio")).toBeNull();
     act(() => view.querySelector("button").click());
     expect(done).toHaveBeenCalledTimes(5);
+});
+
+test.each(["input", "timeout", "failure"])(
+    "phone playback stays nonblocking and cancels on %s",
+    async (reason) => {
+        const done = jest.fn();
+        window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+            matches: query.includes("max-width"),
+        }));
+        let finish: () => void;
+        const buffering = new Promise<void>((resolve) => (finish = resolve));
+        play.mockReturnValueOnce(buffering);
+        act(() =>
+            root.render(<Power key={reason} muted replay onDone={done} />)
+        );
+        await advance();
+        const clip = view.querySelector("video");
+        expect(clip.getAttribute("src")).toBe(
+            "/console-home/startup-mobile.mp4"
+        );
+        expect(view.querySelector("dialog").open).toBe(false);
+        act(() => {
+            if (reason === "input")
+                window.dispatchEvent(new Event("pointerdown"));
+            else if (reason === "timeout") jest.advanceTimersByTime(4000);
+            else clip.dispatchEvent(new Event("error"));
+        });
+        expect(done).toHaveBeenCalledTimes(1);
+        expect(clip.hasAttribute("src")).toBe(false);
+        await act(async () => finish());
+        expect(view.querySelector("dialog")).toBeNull();
+        expect(done).toHaveBeenCalledTimes(1);
+    }
+);
+
+test("navigation before the first frame skips even fetching the movie", async () => {
+    const done = jest.fn();
+    play.mockClear();
+    act(() => root.render(<Power key="early" muted replay onDone={done} />));
+    const key = new KeyboardEvent("keydown", { key: "e", cancelable: true });
+    act(() => {
+        window.dispatchEvent(key);
+    });
+    await advance();
+    expect(key.defaultPrevented).toBe(false);
+    expect(play).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledTimes(1);
 });

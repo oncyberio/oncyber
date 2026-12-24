@@ -3,11 +3,14 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
 import { HOME_TITLE } from "@components/layouts/headers";
 import LandingCarouselPage from "@features/landing-carousel";
-import { firstScreenCovers } from "@features/landing-carousel/coverPreloads";
+import {
+    consoleCovers,
+    firstScreenCovers,
+} from "@features/landing-carousel/coverPreloads";
 import JsonLd from "@components/JsonLd";
 import ProfileSeo from "@components/seo/ProfileSeo";
 import { featuredSpacesStructuredData } from "@utils/structuredData";
-import { LUNA, LUNA_SCREEN } from "@features/landing-carousel/console/catalog";
+import { homeQuery } from "@features/landing-carousel/console/catalog";
 import { LandingPageProps } from "@features/landing-carousel/types";
 
 // Shown for a profile link to nobody (status 404).
@@ -28,12 +31,9 @@ export default function LandingCarousel(props: LandingPageProps) {
     const covers =
         query.lobby === "1" || query.create
             ? []
-            : firstScreenCovers(
-                  games?.length ? games : props.initialFeed?.cards,
-                  props.initialFilters
-              );
-    if (games?.[0]?.href === LUNA && covers.length)
-        covers.unshift({ href: LUNA_SCREEN });
+            : games && homeQuery(query)
+            ? consoleCovers(games[0] ?? props.initialFeed?.cards[0])
+            : firstScreenCovers(props.initialFeed?.cards, props.initialFilters);
     return (
         <>
             {visiting ? (

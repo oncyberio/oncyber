@@ -224,7 +224,11 @@ const MyApp = ({ Component, pageProps }: AppProps) => {
                                             this copy. */}
                                         <SignInSheetHost>
                                             <Iframe />
-                                            <EmailAuthHandler />
+                                            {router.query.mode === "signIn" &&
+                                                router.query.oobCode &&
+                                                router.query.apiKey && (
+                                                    <EmailAuthHandler />
+                                                )}
                                             {/* <ProgressBar /> */}
                                             <Component {...pageProps} />
                                         </SignInSheetHost>

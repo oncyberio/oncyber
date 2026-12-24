@@ -128,6 +128,7 @@ const STATIC_REVALIDATED_SOURCES = [
     "/fonts/:path*",
     "/lobby/:path*",
     "/models/:path*",
+    "/console-home/:path*",
     "/envmaps/:path*",
     "/textures/:path*",
 ];

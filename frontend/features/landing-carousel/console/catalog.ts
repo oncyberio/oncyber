@@ -2,6 +2,8 @@ import type { LandingCard } from "../types";
 
 export const LUNA = "/games/luna-luna-1987";
 export const LUNA_SCREEN = "/console-home/luna.webp";
+export const LUNA_PHONE = "/console-home/luna-mobile.webp";
+export const PHONE_COVER = "(max-width: 790px)";
 
 export function homeQuery(query: Record<string, unknown>) {
     return ![

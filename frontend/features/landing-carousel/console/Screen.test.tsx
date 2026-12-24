@@ -3,6 +3,44 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { drawScreen } from "./display";
 import Screen from "./Screen";
+import { LUNA_PHONE, LUNA_SCREEN, PHONE_COVER } from "./catalog";
+
+it("projects the same Luna image as the HTML, including after rotation", () => {
+    const media = Object.assign(new EventTarget(), { matches: true });
+    const match = window.matchMedia;
+    window.matchMedia = jest.fn(() => media as unknown as MediaQueryList);
+    const requests: HTMLImageElement[] = [];
+    jest.spyOn(window, "Image").mockImplementation(() => {
+        const img = document.createElement("img");
+        requests.push(img);
+        return img;
+    });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const environment = globalThis as any;
+    const wasAct = environment.IS_REACT_ACT_ENVIRONMENT;
+    environment.IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+        act(() => root.render(<Screen src={LUNA_SCREEN} luna />));
+        const source = host.querySelector("picture source");
+        expect(source?.getAttribute("media")).toBe(PHONE_COVER);
+        expect(source?.getAttribute("srcset")).toBe(LUNA_PHONE);
+        expect(requests.map((img) => img.getAttribute("src"))).toEqual([
+            LUNA_PHONE,
+        ]);
+        media.matches = false;
+        act(() => {
+            media.dispatchEvent(new Event("change"));
+        });
+        expect(requests[0].onload).toBeNull();
+        expect(requests[1].getAttribute("src")).toBe(LUNA_SCREEN);
+    } finally {
+        act(() => root.unmount());
+        environment.IS_REACT_ACT_ENVIRONMENT = wasAct;
+        window.matchMedia = match;
+        jest.restoreAllMocks();
+    }
+});
 
 jest.mock("./display", () => ({
     ...jest.requireActual("./display"),

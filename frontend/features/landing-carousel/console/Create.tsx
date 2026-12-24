@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
@@ -103,10 +103,16 @@ export default function Create({
     const [manualCopy, setManualCopy] = useState(false);
     const dialog = useRef<HTMLDialogElement>(null);
     const text = useRef<HTMLTextAreaElement>(null);
+    const section = useRef<HTMLElement>(null);
+    useEffect(() => {
+        section.current
+            ?.querySelector("button")
+            ?.focus({ preventScroll: true });
+    }, [game]);
 
     if (!game || !games) {
         return (
-            <CreatePanel aria-labelledby="create-title">
+            <CreatePanel ref={section} aria-labelledby="create-title">
                 <h2 id="create-title">{t("What will you make?")}</h2>
                 <div className="choices">
                     {games && (
@@ -191,7 +197,11 @@ export default function Create({
     );
 
     return (
-        <CreatePanel className="setup" aria-labelledby="create-title">
+        <CreatePanel
+            ref={section}
+            className="setup"
+            aria-labelledby="create-title"
+        >
             <button
                 type="button"
                 className="quiet"

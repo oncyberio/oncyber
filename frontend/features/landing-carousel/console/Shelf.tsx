@@ -93,6 +93,38 @@ export default function CardShelf({
     const [left, setLeft] = useState(false);
     const [right, setRight] = useState(false);
     const selected = useRef<HTMLButtonElement>(null);
+    // Native lazy loading can fetch a whole horizontal shelf on a phone.
+    // Put the first pair in the HTML and warm one tile beyond the scrollport.
+    const [loaded, setLoaded] = useState(() => new Set<string>());
+    useEffect(() => {
+        const el = track.current;
+        if (list.length < 3) return;
+        if (typeof IntersectionObserver === "undefined") {
+            setLoaded(new Set(list.map((card) => card.id)));
+            return;
+        }
+        const observer = new IntersectionObserver(
+            (entries) => {
+                const incoming = entries.filter(
+                    (entry) => entry.isIntersecting
+                );
+                if (!incoming.length) return;
+                for (const entry of incoming) observer.unobserve(entry.target);
+                setLoaded((old) => {
+                    const next = new Set(old);
+                    for (const entry of incoming) {
+                        next.add(entry.target.getAttribute("data-tile"));
+                    }
+                    return next;
+                });
+            },
+            { root: el, rootMargin: "0px 180px" }
+        );
+        el.querySelectorAll("[data-tile]").forEach((tile, index) => {
+            if (index > 1) observer.observe(tile);
+        });
+        return () => observer.disconnect();
+    }, [list]);
     function edges() {
         const el = track.current;
         if (!el) return;
@@ -163,12 +195,12 @@ export default function CardShelf({
             </div>
             <div className="shelf">
                 <div className="track" ref={track} onScroll={edges}>
-                    {list.map((card) => (
+                    {list.map((card, index) => (
                         <button
                             key={card.id}
                             ref={card === current ? selected : null}
                             className="tile plain"
-                            data-tile=""
+                            data-tile={card.id}
                             aria-pressed={card === current}
                             aria-label={card.title}
                             title={card.title}
@@ -205,7 +237,11 @@ export default function CardShelf({
                                 else launch();
                             }}
                         >
-                            <CoverImage card={card} />
+                            {(index < 2 ||
+                                card === current ||
+                                loaded.has(card.id)) && (
+                                <CoverImage card={card} />
+                            )}
                         </button>
                     ))}
                     {more && (

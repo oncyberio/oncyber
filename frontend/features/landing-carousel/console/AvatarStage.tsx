@@ -1,22 +1,27 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import { useCyberTranslation } from "@components/context/I18nContext";
+import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
 import {
     accountOutfit,
     avatarStill,
     characters,
+    initialOutfit,
     restoreOutfit,
     shirts,
+    stageDefault,
     wearOutfit,
     type Outfit,
 } from "./AvatarLooks";
 import type { createAvatarRenderer } from "./AvatarRenderer";
 import { Stage, Figure, Trigger, Editor } from "./AvatarStyles";
+import { phoneHome } from "./display";
 
 type Props = {
     editing: boolean;
+    booting?: boolean;
     turning?: boolean;
     onEditingChange(editing: boolean): void;
     onPortraitChange?(url: string): void;
@@ -26,8 +31,47 @@ type Props = {
 
 type Renderer = ReturnType<typeof createAvatarRenderer>;
 
+// The server already painted the matching full-body cutout. Leave it in
+// place for constrained connections and avoid a software animation on phones.
+function usePreviewMode() {
+    const [mode, setMode] = useState<"still" | "phone" | "desktop">("still");
+    useEffect(() => {
+        const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+        const phone = window.matchMedia?.(phoneHome);
+        const connection = (
+            navigator as Navigator & {
+                connection?: EventTarget & {
+                    saveData?: boolean;
+                    effectiveType?: string;
+                };
+            }
+        ).connection;
+        const update = () => {
+            if (
+                !connectionAllowsPrefetch(connection) ||
+                reduced?.matches ||
+                (phone?.matches &&
+                    typeof window.WebGL2RenderingContext === "undefined")
+            )
+                setMode("still");
+            else setMode(phone?.matches ? "phone" : "desktop");
+        };
+        update();
+        const sources = [reduced, phone, connection];
+        sources.forEach((source) =>
+            source?.addEventListener?.("change", update)
+        );
+        return () =>
+            sources.forEach((source) =>
+                source?.removeEventListener?.("change", update)
+            );
+    }, []);
+    return mode;
+}
+
 export default function AvatarStage({
     editing,
+    booting = false,
     turning = false,
     onEditingChange,
     onPortraitChange,
@@ -40,13 +84,21 @@ export default function AvatarStage({
     const canvas = useRef<HTMLCanvasElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const [renderer, setRenderer] = useState<Renderer>();
+    const [enabled, setEnabled] = useState(false);
     const [renderedId, setRenderedId] = useState<string>(null);
     const [saved, setSaved] = useState(() =>
         accountOutfit(userData?.settings?.vrm)
     );
     const [draft, setDraft] = useState<Outfit>();
     const outfit = editing && draft ? draft : saved;
-    const ready = renderedId === outfit.character.id;
+    const model = outfit === initialOutfit ? stageDefault : outfit.character;
+    const mode = usePreviewMode();
+    const still =
+        !editing &&
+        (mode === "still" || (mode === "phone" && !!renderer?.software));
+    // A saved shirt needs the actual material, even for a single still pose.
+    const showModel = !still || !!outfit.shirt;
+    const ready = showModel && renderedId === outfit.character.id;
 
     const owner = isSignedIn ? user.id : "guest";
     const previousOwner = useRef(owner);
@@ -57,6 +109,7 @@ export default function AvatarStage({
         if (
             previousOwner.current !== owner ||
             saved.character !== restored.character ||
+            (saved === initialOutfit && restored !== saved) ||
             restored.shirt
         )
             setSaved(restored);
@@ -68,6 +121,34 @@ export default function AvatarStage({
     }, [saved.character, onPortraitChange]);
 
     useEffect(() => {
+        if (enabled || !showModel) return;
+        if (editing || turning) {
+            setEnabled(true);
+            return;
+        }
+        let idle: number;
+        const start = () => setEnabled(true);
+        const schedule = () => {
+            if (window.requestIdleCallback)
+                idle = window.requestIdleCallback(start, { timeout: 1200 });
+            else start();
+        };
+        // An unrelated slow resource shouldn't strand the avatar on its still.
+        let fallback: number;
+        if (document.readyState === "complete") schedule();
+        else {
+            window.addEventListener("load", schedule, { once: true });
+            fallback = window.setTimeout(start, 2500);
+        }
+        return () => {
+            window.removeEventListener("load", schedule);
+            window.clearTimeout(fallback);
+            if (idle !== undefined) window.cancelIdleCallback?.(idle);
+        };
+    }, [enabled, showModel, editing, turning]);
+
+    useEffect(() => {
+        if (!enabled) return;
         let preview: Renderer;
         let cancelled = false;
         let loading = false;
@@ -103,11 +184,15 @@ export default function AvatarStage({
             window.removeEventListener("online", attach);
             preview?.dispose();
         };
-    }, []);
+    }, [enabled]);
 
     useEffect(() => {
-        void renderer?.change(outfit.character);
-    }, [renderer, outfit.character]);
+        renderer?.setCovered(booting || still);
+    }, [renderer, booting, still]);
+
+    useEffect(() => {
+        if (showModel) void renderer?.change(model);
+    }, [renderer, showModel, model]);
 
     useEffect(() => {
         renderer?.paint(shirts[outfit.shirt].paint);

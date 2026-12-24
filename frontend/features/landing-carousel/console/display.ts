@@ -2,6 +2,8 @@
 
 export const portraitStage =
     "(max-aspect-ratio: 9/10), (max-width: 790px) and (min-height: 511px)";
+export const phoneHome =
+    "(max-width: 790px), (max-height: 510px) and (pointer: coarse)";
 
 // Preserve the same section of a cover at any render resolution.
 export function displayGeometry(
@@ -132,14 +134,20 @@ export function drawScreen(
             h * 0.45
         );
     }
-    ctx.save();
-    ctx.filter = "blur(" + Math.round(h * 0.036) + "px) saturate(130%)";
-    ctx.globalAlpha = 0.44;
-    ctx.drawImage(bleed, 0, 0, w, h);
-    ctx.filter = "blur(" + Math.round(h * 0.006) + "px)";
-    ctx.globalAlpha = 0.27;
-    ctx.drawImage(bleed, 0, 0, w, h);
-    ctx.restore();
+    // Blur the small light map before scaling it up. Filtering the destination
+    // would run both kernels over the entire high-DPI screen on every switch.
+    const light = document.createElement("canvas");
+    light.width = bleed.width;
+    light.height = bleed.height;
+    const spread = light.getContext("2d");
+    if (!spread) return false;
+    spread.filter = `blur(${light.height * 0.036}px) saturate(130%)`;
+    spread.globalAlpha = 0.44;
+    spread.drawImage(bleed, 0, 0);
+    spread.filter = `blur(${light.height * 0.006}px)`;
+    spread.globalAlpha = 0.27;
+    spread.drawImage(bleed, 0, 0);
+    ctx.drawImage(light, 0, 0, w, h);
     ctx.save();
     ctx.clip(path);
     const sy = y0 * ph,

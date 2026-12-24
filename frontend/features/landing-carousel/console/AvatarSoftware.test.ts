@@ -3,7 +3,7 @@ import { Blob } from "buffer";
 import { readFileSync } from "fs";
 import { join } from "path";
 import sharp from "sharp";
-import { avatarStill, characters, shirts } from "./AvatarLooks";
+import { avatarStill, shirts, stageDefault } from "./AvatarLooks";
 import { createAvatarRenderer } from "./AvatarRenderer";
 
 // Jest 27's resolver cannot load sharp's conditional native export.
@@ -13,7 +13,7 @@ jest.mock("sharp", () =>
     )
 );
 
-const regular = characters[0];
+const regular = stageDefault;
 const asset = (url: string) => join(__dirname, "../../../public", url);
 const canvas = { width: 300, height: 150 };
 let image: ImageData;
@@ -61,7 +61,7 @@ beforeAll(() => {
             },
         },
         fetch: async (url: string) =>
-            url === regular.url
+            url === regular.urlCompressed
                 ? {
                       ok: true,
                       arrayBuffer: async () =>
@@ -116,7 +116,7 @@ async function matchesStill(back: boolean) {
     expect(error / (3 * shared)).toBeLessThan(12);
 }
 
-test("without WebGL the real VRM matches both poses, turns and recolors the shirt", async () => {
+test("without WebGL the compact GLB matches both poses, turns and recolors the shirt", async () => {
     const visible = jest.fn();
     const renderer = createAvatarRenderer(canvas as HTMLCanvasElement, visible);
     try {

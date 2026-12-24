@@ -7,7 +7,8 @@ import {
     Skeleton,
     Texture,
 } from "three";
-import { characters } from "./AvatarLooks";
+import { characters, stageDefault } from "./AvatarLooks";
+import { phoneHome } from "./display";
 import { createAvatarRenderer } from "./AvatarRenderer";
 import { orbitMs } from "./useJump";
 
@@ -72,6 +73,54 @@ afterEach(() => {
     global.fetch = originalFetch;
     window.matchMedia = originalMatch;
     jest.useRealTimers();
+});
+
+test("the home model falls back to the original VRM if its texture fails", async () => {
+    mockParse.mockRejectedValueOnce(new Error("Preview texture unsupported"));
+    await stage.change(stageDefault);
+    expect(load.mock.calls.map(([url]) => url)).toEqual([
+        stageDefault.urlCompressed,
+        stageDefault.url,
+    ]);
+    expect(visible).toHaveBeenLastCalledWith(characters[0].id);
+});
+
+test("the startup curtain primes a pose without drawing unseen idle frames", async () => {
+    stage.setCovered(true);
+    await stage.change(characters[0]);
+    expect(mockRender).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1000);
+    expect(mockRender).toHaveBeenCalledTimes(1);
+    stage.setCovered(false);
+    mockRender.mockClear();
+    jest.advanceTimersByTime(1000);
+    expect(mockRender.mock.calls.length).toBeGreaterThan(25);
+});
+
+test("phone idle draws at a lower rate, while drag updates coalesce and the lobby turn stays smooth", async () => {
+    // Jest 27 uses epoch values for rAF. Align those ticks with performance.now().
+    jest.setSystemTime(0);
+    stage.dispose();
+    const media = window.matchMedia("");
+    window.matchMedia = jest.fn((query) => ({
+        ...media,
+        matches: query === phoneHome,
+    }));
+    stage = createAvatarRenderer(canvas, visible);
+    await stage.change(stageDefault);
+    mockRender.mockClear();
+    jest.advanceTimersByTime(1000);
+    expect(mockRender.mock.calls.length).toBeGreaterThan(15);
+    expect(mockRender.mock.calls.length).toBeLessThanOrEqual(24);
+    mockRender.mockClear();
+    for (let i = 0; i <= 80; i++) stage.turn(i / 80, true);
+    expect(mockRender).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(16);
+    expect(model.rotation.y).toBeCloseTo(Math.PI - 0.39 + 1);
+    stage.turnToLobby(true);
+    jest.advanceTimersByTime(orbitMs + 16);
+    expect(mockRender.mock.calls.length).toBeGreaterThan(37);
+    expect(model.rotation.y).toBeCloseTo(2 * Math.PI);
 });
 
 test("network recovery, graphics restoration and a page restored from history redraw the model", async () => {

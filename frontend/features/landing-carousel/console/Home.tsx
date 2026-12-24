@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { withChunkReload } from "@utils/browser/chunkReload";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import Header from "../components/Header";
@@ -8,8 +10,7 @@ import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
 import Screen from "./Screen";
 import Power from "./Power";
-import Create from "./Create";
-import { CatalogGrid, HomePanel, Panel } from "./Panels";
+import type { Panel } from "./Panels";
 import { Footer, Tabs, Tools } from "./Chrome";
 import { gameShelf, isGame, LUNA, LUNA_SCREEN } from "./catalog";
 import { Destination, navigate, Navigation, Shelf, wrap } from "./navigation";
@@ -40,6 +41,47 @@ interface Props {
 }
 
 const savedKey = "oncyber:console-saved";
+
+function PendingView({
+    error,
+    retry,
+}: {
+    error?: Error | null;
+    retry?: () => void;
+}) {
+    const { t } = useCyberTranslation();
+    return error ? (
+        <button className="joining plain" type="button" onClick={retry}>
+            {t("Try again")}
+        </button>
+    ) : (
+        <div className="joining" role="status">
+            {t("Loading…")}
+        </div>
+    );
+}
+
+const Create = dynamic(
+    withChunkReload(() => import("./Create")),
+    {
+        ssr: false,
+        loading: PendingView,
+    }
+);
+const CatalogGrid = dynamic(
+    withChunkReload(() => import("./Panels").then((m) => m.CatalogGrid)),
+    {
+        ssr: false,
+        loading: PendingView,
+    }
+);
+const HomePanel = dynamic(
+    withChunkReload(() => import("./Panels").then((m) => m.HomePanel)),
+    {
+        ssr: false,
+        loading: PendingView,
+    }
+);
 
 export default function Home({
     games,
@@ -136,12 +178,6 @@ export default function Home({
                 setSaved(ids.filter((value) => typeof value === "string"));
         } catch {}
     }, []);
-    useEffect(() => {
-        if (browsing) return;
-        root.current
-            ?.querySelector<HTMLElement>("[data-content] button")
-            ?.focus({ preventScroll: true });
-    }, [view]);
     useEffect(() => {
         if (shelf !== "Galleries" || !browsing || error || !more) return;
         if (!current || list.indexOf(current) >= list.length - 3) more();
@@ -251,6 +287,7 @@ export default function Home({
                         luna={luna}
                     />
                     <AvatarStage
+                        booting={booting}
                         turning={jump === "turning" || jump === "arriving"}
                         editing={editing}
                         onEditingChange={setEditing}

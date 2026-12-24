@@ -7,9 +7,16 @@ import {
 } from "@components/context/UserContext";
 import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
 import { updateUser } from "@utils/saveToDb";
-import { avatarStill, characters, restoreOutfit, shirts } from "./AvatarLooks";
+import {
+    avatarStill,
+    characters,
+    restoreOutfit,
+    shirts,
+    stageDefault,
+} from "./AvatarLooks";
 import { createAvatarRenderer } from "./AvatarRenderer";
 import AvatarStage from "./AvatarStage";
+import { phoneHome } from "./display";
 
 jest.mock("@components/context/UserContext", () => ({
     UserContext: require("react").createContext({}),
@@ -19,6 +26,8 @@ jest.mock("@utils/saveToDb", () => ({ updateUser: jest.fn() }));
 jest.mock("./AvatarRenderer", () => ({ createAvatarRenderer: jest.fn() }));
 
 const preview = {
+    setCovered: jest.fn(),
+    software: false,
     aim: jest.fn(),
     turn: jest.fn(),
     turnToLobby: jest.fn(),
@@ -115,6 +124,89 @@ test("server markup already contains a full-body render before hydration", () =>
     expect(html).not.toContain('src="/models/regulars/orbit.webp"');
     expect(createAvatarRenderer).not.toHaveBeenCalled();
 });
+
+test("the default preview waits for idle, while customization starts it immediately", async () => {
+    const idle = window.requestIdleCallback;
+    const cancel = window.cancelIdleCallback;
+    window.requestIdleCallback = jest.fn(() => 71);
+    window.cancelIdleCallback = jest.fn();
+    try {
+        await mount();
+        expect(createAvatarRenderer).not.toHaveBeenCalled();
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(1);
+        await act(async () => button("Customize avatar").click());
+        expect(window.cancelIdleCallback).toHaveBeenCalledWith(71);
+        expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+        expect(preview.change).toHaveBeenCalledWith(stageDefault);
+        expect(button("Rose")).toBeTruthy();
+    } finally {
+        window.requestIdleCallback = idle;
+        window.cancelIdleCallback = cancel;
+    }
+});
+
+test("Save-Data keeps both poses lightweight, with a live editor on demand", async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, "connection");
+    Object.defineProperty(navigator, "connection", {
+        configurable: true,
+        value: { saveData: true },
+    });
+    try {
+        await mount();
+        expect(createAvatarRenderer).not.toHaveBeenCalled();
+        await mount(undefined, true);
+        expect(host.querySelector("img").getAttribute("src")).toBe(
+            avatarStill(characters[0], true)
+        );
+        expect(createAvatarRenderer).not.toHaveBeenCalled();
+        await mount();
+        await act(async () => button("Customize avatar").click());
+        expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+        click("Rose");
+        click("Save avatar");
+        expect(preview.setCovered).toHaveBeenLastCalledWith(true);
+        expect(host.querySelector("img")).toBeNull();
+    } finally {
+        if (previous) Object.defineProperty(navigator, "connection", previous);
+        else Reflect.deleteProperty(navigator, "connection");
+    }
+});
+
+test.each([true, false])(
+    "phones use 3D for browsing only when accelerated (GPU available: %s)",
+    async (gpu) => {
+        const previous = window.matchMedia;
+        const context = window.WebGL2RenderingContext;
+        window.matchMedia = jest.fn(
+            (q: string) => ({ matches: q === phoneHome } as MediaQueryList)
+        );
+        window.WebGL2RenderingContext = jest.fn() as any;
+        try {
+            jest.mocked(createAvatarRenderer).mockImplementationOnce(
+                (_, visible) => {
+                    preview.change.mockImplementation(({ id }) => visible(id));
+                    return { ...preview, software: !gpu };
+                }
+            );
+            await mount();
+            expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+            expect(preview.change).toHaveBeenCalledTimes(gpu ? 1 : 0);
+            if (!gpu) {
+                expect(host.querySelector("img").getAttribute("src")).toBe(
+                    avatarStill(characters[0])
+                );
+                click("Customize avatar");
+            }
+            expect(preview.change).toHaveBeenCalledTimes(1);
+            expect(
+                host.querySelector("[data-console-figure=live]")
+            ).toBeTruthy();
+        } finally {
+            window.matchMedia = previous;
+            window.WebGL2RenderingContext = context;
+        }
+    }
+);
 
 test("arrow and controller previews are temporary and Escape restores the account look", async () => {
     await mount(account);

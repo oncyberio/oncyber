@@ -1,5 +1,6 @@
 import type { GetServerSideProps } from "next";
 import { landingServerSideProps } from "@utils/serverside/landingServerSideProps";
+import { measureSsrStage, withSsrTiming } from "@utils/serverside/ssrTiming";
 import { readStaffPickIds } from "@utils/staffPicks";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import { publicGames } from "@features/games/publish/searchGames";
@@ -30,16 +31,18 @@ export const getServerSideProps: GetServerSideProps<LandingPageProps> = async (
     context
 ) => {
     if (!homeQuery(context.query)) return landingServerSideProps(context);
-    const [result, games] = await Promise.all([
-        landingServerSideProps(context),
-        readHomeGames().catch(() => []),
-    ]);
-    if (!("props" in result)) return result;
-    const props = await result.props;
-    return {
-        props: {
-            ...props,
-            consoleGames: gameShelf(props.initialFeed.cards, games),
-        },
-    };
+    return withSsrTiming(context.res, async () => {
+        const [result, games] = await Promise.all([
+            landingServerSideProps(context),
+            measureSsrStage("ssr_games", readHomeGames).catch(() => []),
+        ]);
+        if (!("props" in result)) return result;
+        const props = await result.props;
+        return {
+            props: {
+                ...props,
+                consoleGames: gameShelf(props.initialFeed.cards, games),
+            },
+        };
+    });
 };

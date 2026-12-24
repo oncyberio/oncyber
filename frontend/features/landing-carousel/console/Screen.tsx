@@ -3,6 +3,7 @@ import styled from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
 import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import { drawScreen, portraitStage } from "./display";
+import { LUNA_PHONE, PHONE_COVER } from "./catalog";
 
 type Props = {
     src?: string;
@@ -42,7 +43,7 @@ const Room = styled.div`
         object-position: 50% 35%;
         mask-image: linear-gradient(black 92%, transparent);
     }
-    .poster img + img {
+    .poster picture + picture img {
         top: 58%;
         transform: scaleY(-1);
         opacity: 0.42;
@@ -52,7 +53,7 @@ const Room = styled.div`
         .poster img {
             height: 50%;
         }
-        .poster img + img {
+        .poster picture + picture img {
             top: 48%;
         }
     }
@@ -117,9 +118,9 @@ export default function Screen({
         let observer: ResizeObserver;
         let active: HTMLCanvasElement;
         let pending: HTMLImageElement;
-        const sources = Array.from(
-            new Set([src, fallbackSrc, placeholder].filter(Boolean))
-        );
+        const phone = luna && window.matchMedia?.(PHONE_COVER);
+        let primary: string;
+        let sources: string[];
         function paint() {
             const w = wall.clientWidth,
                 h = wall.clientHeight;
@@ -141,7 +142,7 @@ export default function Screen({
                 drawn = drawScreen(
                     canvas,
                     pending,
-                    luna && pending.getAttribute("src") === src,
+                    luna && pending.getAttribute("src") === primary,
                     h
                 );
             } catch {
@@ -149,7 +150,8 @@ export default function Screen({
             }
             if (!drawn) {
                 // Preserve the selected cover when canvas allocation is denied.
-                if (pending.getAttribute("src") === src) wall.replaceChildren();
+                if (pending.getAttribute("src") === primary)
+                    wall.replaceChildren();
                 else wall.replaceChildren(pending);
                 return;
             }
@@ -189,18 +191,35 @@ export default function Screen({
             pending.referrerPolicy = "no-referrer";
             pending.onload = () => {
                 if (stopped) return;
-                if (typeof ResizeObserver !== "undefined") {
+                if (typeof ResizeObserver !== "undefined" && !observer) {
                     observer = new ResizeObserver(resize);
                     observer.observe(wall);
-                } else window.addEventListener("resize", resize);
+                } else if (!observer) window.addEventListener("resize", resize);
                 resize();
             };
             pending.onerror = load;
             pending.src = url;
         }
-        load();
+        function loadWall() {
+            if (pending) pending.onload = pending.onerror = null;
+            cancelAnimationFrame(frame);
+            observer?.disconnect();
+            observer = undefined;
+            window.removeEventListener("resize", resize);
+            active = undefined;
+            primary = phone && phone.matches ? LUNA_PHONE : src;
+            sources = [
+                ...new Set(
+                    [primary, src, fallbackSrc, placeholder].filter(Boolean)
+                ),
+            ];
+            load();
+        }
+        if (phone) phone.addEventListener?.("change", loadWall);
+        loadWall();
         return () => {
             stopped = true;
+            if (phone) phone.removeEventListener?.("change", loadWall);
             if (pending) pending.onload = pending.onerror = null;
             observer?.disconnect();
             window.removeEventListener("resize", resize);
@@ -216,20 +235,35 @@ export default function Screen({
             {poster && (
                 <div className="poster" key={poster}>
                     {[0, 1].map((layer) => (
-                        <img
-                            key={layer}
-                            src={poster}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            onError={({ currentTarget: img }) => {
-                                if (
-                                    placeholder &&
-                                    img.getAttribute("src") !== placeholder
-                                )
-                                    img.src = placeholder;
-                                else img.hidden = true;
-                            }}
-                        />
+                        <picture key={layer}>
+                            {luna && (
+                                <source
+                                    media={PHONE_COVER}
+                                    srcSet={LUNA_PHONE}
+                                />
+                            )}
+                            <img
+                                src={poster}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                onError={({ currentTarget: img }) => {
+                                    const source = img.previousElementSibling;
+                                    if (
+                                        source &&
+                                        img.currentSrc.endsWith(LUNA_PHONE)
+                                    ) {
+                                        source.remove();
+                                        return;
+                                    }
+                                    if (
+                                        placeholder &&
+                                        img.getAttribute("src") !== placeholder
+                                    )
+                                        img.src = placeholder;
+                                    else img.hidden = true;
+                                }}
+                            />
+                        </picture>
                     ))}
                 </div>
             )}
