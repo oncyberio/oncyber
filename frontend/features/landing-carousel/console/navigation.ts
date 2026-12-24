@@ -44,7 +44,7 @@ const bindings = [
     "",
     "s",
     "Menu",
-    "",
+    "t",
     "v",
 ];
 export interface PadState {

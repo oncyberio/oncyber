@@ -356,6 +356,7 @@ export class LobbyConnection {
     /** Peers we send to but never play (our stage listeners). */
     private speakOnly = new Set<string>();
     private stageSpeakers = new Set<string>();
+    private voiceGeneration = 0;
     private microphonePermissionRevision = 0;
     private adminRequests = new Map<
         string,
@@ -1617,6 +1618,9 @@ export class LobbyConnection {
         this.lobbyPresent = present;
         this.groupLocation = next;
         if (!present) {
+            // Chat can resume on the same socket before voice setup or a
+            // microphone prompt finishes. Retire both with this visit.
+            ++this.voiceGeneration;
             if (this.moveTimer) clearTimeout(this.moveTimer);
             this.moveTimer = null;
             this.microphone?.getTracks().forEach((track) => track.stop());
@@ -1939,6 +1943,7 @@ export class LobbyConnection {
             return;
         }
         const generation = this.generation;
+        const voiceGeneration = this.voiceGeneration;
         const permissionRevision = this.microphonePermissionRevision;
         const canPublish = () =>
             permissionRevision === this.microphonePermissionRevision &&
@@ -1947,6 +1952,7 @@ export class LobbyConnection {
             !this.closed &&
             this.lobbyPresent &&
             generation === this.generation &&
+            voiceGeneration === this.voiceGeneration &&
             !!this.room;
         this.update({ voiceState: "connecting", voiceError: "" });
         try {

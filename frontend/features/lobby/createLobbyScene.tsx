@@ -2,6 +2,7 @@ import {
     TRAVEL_DEPARTURE_MS,
     TRAVEL_DISSOLVE_AT_MS,
 } from "./worldTravelTiming";
+import { consoleArrival } from "./consoleArrival";
 import { getEmoteShortcutIndex } from "./emoteShortcuts";
 import {
     createTravelGlowTexture,
@@ -212,6 +213,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 const nativeProjection = new THREE.Matrix4();
                 const nativeSphere = new THREE.Sphere();
                 let entranceTime = 0;
+                // Capture the origin once. Direct links retain their normal approach.
+                const fromConsole = !!props.consoleEntrance;
                 let ready = false;
                 let compiling = 0;
                 let width = 1;
@@ -1173,6 +1176,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                     const arriving =
                                         !replacing &&
                                         !latest.current.travel &&
+                                        !latest.current.consoleEntrance &&
                                         !reducedMotion.matches;
                                     avatarRevealSeconds = arriving
                                         ? 0.47
@@ -2077,7 +2081,10 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         ? Math.min((time - lastTime) / 1000, 0.05)
                         : 1 / 60;
                     lastTime = time;
-                    entranceTime += delta;
+                    if (latest.current.consoleEntrance === "hold") {
+                        entranceTime = 0;
+                        clearInput();
+                    } else entranceTime += delta;
                     const travel = latest.current.travel;
                     const group = latest.current.groupFormation;
                     if (
@@ -2529,9 +2536,10 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         else displayPosition.copy(gather.origin);
                         self.group.scale.setScalar(teleport.scale);
                     }
-                    const entrance = reducedMotion.matches
-                        ? 0
-                        : Math.pow(1 - Math.min(entranceTime / 1.65, 1), 3);
+                    const entrance =
+                        reducedMotion.matches || fromConsole
+                            ? 0
+                            : Math.pow(1 - Math.min(entranceTime / 1.65, 1), 3);
                     if (
                         latest.current.flash &&
                         (!localFlashAllowed() ||
@@ -2582,13 +2590,48 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         (5 + entrance * 1.5 - flashMix * 1.6) *
                         (1 - 0.3 * portalCameraMix) *
                         cameraDistanceScale();
-                    const horizontalDistance = Math.cos(pitch) * distance;
+                    const opening =
+                        fromConsole &&
+                        !reducedMotion.matches &&
+                        entranceTime < 1.18 &&
+                        !travel &&
+                        !group &&
+                        !latest.current.avatarPreview
+                            ? consoleArrival(
+                                  entranceTime,
+                                  self.model?.height,
+                                  camera.fov,
+                                  width < height
+                              )
+                            : undefined;
+                    const followPitch = opening
+                        ? pitch * (1 - opening.blend)
+                        : pitch;
+                    const followYaw = opening
+                        ? yaw +
+                          opening.blend *
+                              Math.atan2(
+                                  Math.sin(self.group.rotation.y - yaw),
+                                  Math.cos(self.group.rotation.y - yaw)
+                              )
+                        : yaw;
+                    const radius = opening
+                        ? distance +
+                          (opening.distance - distance) * opening.blend
+                        : distance;
+                    const focusHeight = opening
+                        ? LOOK_HEIGHT +
+                          (opening.focus - LOOK_HEIGHT) * opening.blend
+                        : LOOK_HEIGHT;
+                    const horizontalDistance = Math.cos(followPitch) * radius;
                     camera.position.set(
-                        displayPosition.x + Math.sin(yaw) * horizontalDistance,
-                        LOOK_HEIGHT - Math.sin(pitch) * distance,
-                        displayPosition.z + Math.cos(yaw) * horizontalDistance
+                        displayPosition.x +
+                            Math.sin(followYaw) * horizontalDistance,
+                        focusHeight - Math.sin(followPitch) * radius,
+                        displayPosition.z +
+                            Math.cos(followYaw) * horizontalDistance
                     );
-                    camera.rotation.set(pitch, yaw, 0, "YXZ");
+                    camera.rotation.set(followPitch, followYaw, 0, "YXZ");
                     camera.updateMatrixWorld();
 
                     self.group.position.copy(displayPosition);
@@ -2702,6 +2745,10 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         Math.sin(yaw + Math.PI - self.group.rotation.y),
                         Math.cos(yaw + Math.PI - self.group.rotation.y)
                     );
+                    // During the orbit the home stage still draws this visitor.
+                    // Render the room behind it without a second body or shadow.
+                    presentation.visible = self.shadow.visible =
+                        latest.current.consoleEntrance !== "hold";
                     presentation.scale.setScalar(
                         returnView?.cameraMode === "first-person" &&
                             travel?.phase === "return"

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import Header from "../components/Header";
-import { coverSources } from "../coverSources";
+import { coverSources, fallbackCover } from "../coverSources";
 import type { LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
@@ -17,6 +17,8 @@ import useController from "./useController";
 import useFeedback from "./useFeedback";
 import CardShelf from "./Shelf";
 import { Shell } from "./styles";
+import type { SocialMode } from "./SocialSession";
+import type { JumpPhase } from "./useJump";
 
 interface Props {
     games: LandingCard[];
@@ -25,6 +27,11 @@ interface Props {
     prepareCreate: () => void;
     warmLobby: () => void;
     enterLobby: () => void;
+    jump?: JumpPhase;
+    social?: SocialMode;
+    openSocial: (mode: SocialMode) => void;
+    closeSocial: () => void;
+    unread: number;
     loading: boolean;
     error: boolean;
     retry: () => void;
@@ -41,6 +48,11 @@ export default function Home({
     prepareCreate,
     warmLobby,
     enterLobby,
+    jump,
+    social,
+    openSocial,
+    closeSocial,
+    unread,
     loading,
     error,
     retry,
@@ -96,7 +108,15 @@ export default function Home({
     const tabs: Navigation["previous"][] = gamesPreviewEnabled()
         ? ["Games", "Galleries"]
         : ["Galleries"];
-    const sections = [...tabs, "create"] as const;
+    const sections = [...tabs, "create", "party"] as const;
+    const active = social === "party" ? "party" : tab;
+    function switchTo(target: (typeof sections)[number]) {
+        if (target === "party") openSocial("party");
+        else {
+            if (social) closeSocial();
+            go(target === "create" && view === "create" ? "back" : target);
+        }
+    }
     const luna = current?.href === LUNA;
     const sources = current ? coverSources(current) : [];
     const ready =
@@ -189,17 +209,22 @@ export default function Home({
         go("back");
     }
     const { connected, hints, setHints } = useController(root, {
-        booting,
+        booting: booting || !!jump,
         editing,
         browsing,
         launch,
         search,
+        chat: () => openSocial("chat"),
         details,
         move,
         save,
         back,
         cycle: (delta) =>
-            go(sections[wrap(sections.indexOf(tab) + delta, sections.length)]),
+            switchTo(
+                sections[
+                    wrap(sections.indexOf(active) + delta, sections.length)
+                ]
+            ),
         sound: () => sound("move"),
     });
     return (
@@ -207,6 +232,7 @@ export default function Home({
             ref={root}
             data-machine="home-console"
             data-state={view}
+            data-jump={jump}
             data-editing={editing || undefined}
             data-pad={(connected && hints) || undefined}
         >
@@ -216,14 +242,16 @@ export default function Home({
                 muted={muted}
                 onDone={() => setBooting(false)}
             />
-            {browsing && (
+            {(browsing || !!jump) && (
                 <>
                     <Screen
                         src={luna ? LUNA_SCREEN : sources[0]}
                         fallbackSrc={luna ? sources[0] : sources[1]}
+                        placeholder={fallbackCover(current?.id || "oncyber")}
                         luna={luna}
                     />
                     <AvatarStage
+                        turning={jump === "turning" || jump === "arriving"}
                         editing={editing}
                         onEditingChange={setEditing}
                         onPortraitChange={setPortrait}
@@ -240,21 +268,19 @@ export default function Home({
                         <Tabs
                             hints={hints}
                             tabs={tabs}
-                            active={tab}
-                            select={(target) =>
-                                go(
-                                    target === "create" && view === "create"
-                                        ? "back"
-                                        : target
-                                )
-                            }
+                            active={active}
+                            select={switchTo}
                         />
                     }
                     search={
                         <Tools
                             search={search}
+                            chat={() => openSocial("chat")}
+                            unread={unread}
                             warm={warmLobby}
                             enter={() => {
+                                if (jump) return;
+                                if (!browsing) go(shelf);
                                 warmLobby();
                                 enterLobby();
                             }}
@@ -382,6 +408,11 @@ export default function Home({
                     }}
                     close={() => setPanel(undefined)}
                 />
+            )}
+            {jump === "loading" && (
+                <div className="joining" role="status">
+                    {t("Joining lobby…")}
+                </div>
             )}
             {message && (
                 <div role="status" className="notice">

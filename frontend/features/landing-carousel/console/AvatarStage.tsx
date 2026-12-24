@@ -4,8 +4,9 @@ import { useCyberTranslation } from "@components/context/I18nContext";
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
 import {
+    accountOutfit,
+    avatarStill,
     characters,
-    initialOutfit,
     restoreOutfit,
     shirts,
     wearOutfit,
@@ -16,6 +17,7 @@ import { Stage, Figure, Trigger, Editor } from "./AvatarStyles";
 
 type Props = {
     editing: boolean;
+    turning?: boolean;
     onEditingChange(editing: boolean): void;
     onPortraitChange?(url: string): void;
     onMessage?(message: string): void;
@@ -26,6 +28,7 @@ type Renderer = ReturnType<typeof createAvatarRenderer>;
 
 export default function AvatarStage({
     editing,
+    turning = false,
     onEditingChange,
     onPortraitChange,
     onSound,
@@ -37,10 +40,13 @@ export default function AvatarStage({
     const canvas = useRef<HTMLCanvasElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const [renderer, setRenderer] = useState<Renderer>();
-    const [ready, setReady] = useState(false);
-    const [saved, setSaved] = useState(initialOutfit);
+    const [renderedId, setRenderedId] = useState<string>(null);
+    const [saved, setSaved] = useState(() =>
+        accountOutfit(userData?.settings?.vrm)
+    );
     const [draft, setDraft] = useState<Outfit>();
     const outfit = editing && draft ? draft : saved;
+    const ready = renderedId === outfit.character.id;
 
     const owner = isSignedIn ? user.id : "guest";
     const previousOwner = useRef(owner);
@@ -64,17 +70,37 @@ export default function AvatarStage({
     useEffect(() => {
         let preview: Renderer;
         let cancelled = false;
-        void import("./AvatarRenderer")
-            .then(({ createAvatarRenderer }) => {
+        let loading = false;
+        let retry: number;
+        async function attach() {
+            if (loading || preview || document.hidden || cancelled) return;
+            loading = true;
+            try {
+                const { createAvatarRenderer } = await import(
+                    "./AvatarRenderer"
+                );
                 if (cancelled) return;
-                preview = createAvatarRenderer(canvas.current, setReady);
+                preview = createAvatarRenderer(canvas.current, setRenderedId);
                 setRenderer(preview);
-            })
-            .catch(() => {
-                // The catalogue portrait and picker also work without WebGL.
-            });
+            } catch {
+                // A transient chunk failure should not strand a visitor on
+                // the still for the rest of the session.
+                if (!cancelled && !retry)
+                    retry = window.setTimeout(attach, 1500);
+            } finally {
+                loading = false;
+            }
+        }
+        void attach();
+        document.addEventListener("visibilitychange", attach);
+        window.addEventListener("pageshow", attach);
+        window.addEventListener("online", attach);
         return () => {
             cancelled = true;
+            clearTimeout(retry);
+            document.removeEventListener("visibilitychange", attach);
+            window.removeEventListener("pageshow", attach);
+            window.removeEventListener("online", attach);
             preview?.dispose();
         };
     }, []);
@@ -86,6 +112,14 @@ export default function AvatarStage({
     useEffect(() => {
         renderer?.paint(shirts[outfit.shirt].paint);
     }, [renderer, outfit.shirt]);
+
+    const departure = useRef<number>();
+    useEffect(() => {
+        // If WebGL arrives mid-transition, start at the current phase.
+        if (turning) departure.current ??= performance.now();
+        else departure.current = undefined;
+        renderer?.turnToLobby(turning, departure.current);
+    }, [turning, renderer]);
 
     const wasEditing = useRef(false);
     useEffect(() => {
@@ -128,12 +162,22 @@ export default function AvatarStage({
     }
 
     return (
-        <Stage data-editing={editing}>
-            <Figure>
+        <Stage data-editing={editing} data-turning={turning || undefined}>
+            <Figure data-console-figure={ready ? "live" : "still"}>
                 <div className="shadow" />
-                <canvas aria-hidden="true" ref={canvas} hidden={!ready} />
-                {!ready && <img src={outfit.character.image} alt="" />}
-                {!editing && (
+                <canvas
+                    aria-hidden="true"
+                    ref={canvas}
+                    style={{ opacity: ready ? 1 : 0 }}
+                />
+                {!ready && (
+                    <img
+                        src={avatarStill(outfit.character, turning)}
+                        alt=""
+                        loading="eager"
+                    />
+                )}
+                {!editing && !turning && (
                     <Trigger
                         type="button"
                         data-console-avatar
@@ -160,7 +204,7 @@ export default function AvatarStage({
                 <Wardrobe
                     outfit={outfit}
                     setOutfit={setDraft}
-                    preview={ready ? renderer : null}
+                    preview={renderedId ? renderer : null}
                     save={save}
                     cancel={() => {
                         onSound?.("back");

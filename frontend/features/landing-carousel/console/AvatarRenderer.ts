@@ -9,7 +9,9 @@ import {
     WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import type { Character } from "./AvatarLooks";
+import { cubicBezier } from "framer-motion";
+import { orbitMs } from "./useJump";
+import { avatarTurnCurve, type Character } from "./AvatarLooks";
 import { makeIdle } from "./idle";
 
 // Each Regular is a single unlit, skinned mesh. The ranges are the shirt
@@ -25,7 +27,7 @@ export const shirtMasks: Record<string, [number, number, number]> = {
     "regulars-lime": [1053, 1522, 9.2],
 };
 
-type Body = SkinnedMesh<BufferGeometry, MeshBasicMaterial>;
+export type Body = SkinnedMesh<BufferGeometry, MeshBasicMaterial>;
 
 function shade(
     mesh: Body,
@@ -86,22 +88,44 @@ function release(mesh: Body) {
     mesh.material.dispose();
 }
 
+const front = Math.PI - 0.39;
+const back = 2 * Math.PI;
+const turnEase = cubicBezier(...avatarTurnCurve);
+
+// Use elapsed time rather than frame counts. On a slow connection a model
+// can arrive part way through the move, or after the lobby is already open.
+function turnProgress(elapsed: number) {
+    const t = Math.min(1, Math.max(0, elapsed / orbitMs));
+    return turnEase(t);
+}
+
 export function createAvatarRenderer(
     canvas: HTMLCanvasElement,
-    ready: (value: boolean) => void
+    visible: (id: string | null) => void
 ) {
-    const context = canvas.getContext("webgl2", {
-        alpha: true,
-        antialias: true,
-        powerPreference: "low-power",
-    });
-    if (!context) return null;
-    const renderer = new WebGLRenderer({
-        canvas,
-        context,
-        alpha: true,
-        antialias: true,
-    });
+    let context: WebGL2RenderingContext;
+    try {
+        context =
+            canvas.getContext("webgl2", {
+                alpha: true,
+                antialias: true,
+                powerPreference: "low-power",
+            }) ??
+            canvas.getContext("webgl2", { alpha: true, antialias: false });
+    } catch {
+        // Some browsers block WebGL entirely but still support 2D canvas.
+    }
+    const software = context ? null : canvas.getContext("2d");
+    if (!context && !software) return null;
+    const renderer = context
+        ? new WebGLRenderer({
+              canvas,
+              context,
+              alpha: true,
+              antialias: true,
+          })
+        : null;
+    canvas.dataset.avatarRenderer = renderer ? "webgl2" : "software";
     const scene = new Scene();
     const camera = new PerspectiveCamera(21, 0.58, 0.1, 30);
     camera.position.set(0, 1.19, 6.15);
@@ -115,52 +139,115 @@ export function createAvatarRenderer(
         id: string;
         mesh: Body;
         animate: ReturnType<typeof makeIdle>;
+        raster?: (dye: Color | null) => void;
     };
     let request: AbortController;
+    let failed: Character;
+    let retry: number;
+    let started = 0,
+        from = 0,
+        target = 0,
+        progress = 0;
+    let shaderFailed = false;
+    if (renderer)
+        renderer.debug.onShaderError = () => {
+            shaderFailed = true;
+        };
     let frame = 0,
         last = 0,
         yaw = 0,
         angle = 0,
+        dragging = false,
         look = 0,
         focus = false;
 
     function draw(now: number, snap = false) {
-        if (!avatar || document.hidden || context.isContextLost()) return;
+        if (
+            !avatar ||
+            document.hidden ||
+            context?.isContextLost() ||
+            software?.isContextLost?.()
+        )
+            return false;
         const rate =
             reduced.matches || snap ? 1 : 1 - Math.exp((last - now) / 100);
         look += (Number(focus) - look) * rate;
-        yaw += (angle - yaw) * rate;
+        yaw = dragging ? angle : yaw + (angle - yaw) * rate;
+        dragging = false;
         const model = scene.children[0];
-        model.rotation.y = Math.PI - 0.39 + yaw + look * 0.14;
-        avatar.animate(reduced.matches ? 0 : now / 1000, look);
-        renderer.render(scene, camera);
+        const blend = reduced.matches ? 1 : turnProgress(now - started);
+        progress = from + (target - from) * blend;
+        model.rotation.y =
+            (front + yaw + look * 0.14) * (1 - progress) + back * progress;
+        avatar.animate(reduced.matches ? 0 : now / 1000, look * (1 - progress));
+        try {
+            if (renderer) renderer.render(scene, camera);
+            else {
+                scene.updateMatrixWorld(true);
+                avatar.raster(tinted.value ? dye.value : null);
+            }
+        } catch {
+            lost();
+            return false;
+        }
+        if (shaderFailed) {
+            lost();
+            return false;
+        }
         last = now;
+        return true;
     }
 
     function tick(now: number) {
-        if (now - last >= 1000 / 32) draw(now);
+        const turning = progress !== target;
+        // Limit CPU work while idle and coalesce pointer moves into frames.
+        const moving = turning || dragging || Math.abs(angle - yaw) > 0.001;
+        const interval = software
+            ? 1000 / (moving ? 24 : 12)
+            : turning
+            ? 0
+            : 1000 / 32;
+        const settled = turning && now - started >= orbitMs;
+        if ((settled || now - last >= interval) && !draw(now)) return;
         frame = requestAnimationFrame(tick);
     }
     function resume() {
         cancelAnimationFrame(frame);
-        if (!avatar || document.hidden || context.isContextLost()) return;
-        draw(performance.now(), true);
-        ready(true);
+        if (!draw(performance.now(), true)) return;
+        visible(avatar.id);
         if (!reduced.matches) frame = requestAnimationFrame(tick);
+    }
+    function wake() {
+        if (failed && !document.hidden) void change(failed, true);
+        else resume();
+    }
+    function restored() {
+        shaderFailed = false;
+        wake();
     }
     function resize() {
         // The CSS turntable grows when opened. Keep the backing texture
         // stable for the entire transition and cap its size on large screens.
         const height = Math.round(
-            Math.min(1380, innerHeight * (innerWidth < 790 ? 0.92 : 1.18))
+            Math.min(
+                software ? 540 : 1380,
+                innerHeight * (innerWidth < 790 ? 0.92 : 1.18)
+            )
         );
-        if (canvas.height !== height)
-            renderer.setSize(Math.round(height * 0.58), height, false);
-        draw(performance.now(), true);
+        const width = Math.round(height * 0.58);
+        if (width > 0 && (canvas.height !== height || canvas.width !== width)) {
+            if (renderer) renderer.setSize(width, height, false);
+            else {
+                canvas.width = width;
+                canvas.height = height;
+            }
+            resume();
+        }
     }
-    function lost() {
+    function lost(event?: Event) {
+        event?.preventDefault();
         cancelAnimationFrame(frame);
-        ready(false);
+        visible(null);
     }
     function clear() {
         if (avatar) release(avatar.mesh);
@@ -168,48 +255,91 @@ export function createAvatarRenderer(
         scene.clear();
     }
 
+    async function change(character: Character, retried = false) {
+        const { id, url } = character;
+        clearTimeout(retry);
+        failed = undefined;
+        request?.abort();
+        if (avatar?.id === id) return resume();
+        request = new AbortController();
+        const { signal } = request;
+        try {
+            const [response, cpu] = await Promise.all([
+                fetch(url, {
+                    signal,
+                    cache: retried ? "reload" : "default",
+                }),
+                software ? import("./AvatarSoftware") : null,
+            ]);
+            if (!response.ok) throw new Error("Avatar unavailable");
+            const { scene: model } = await loader.parseAsync(
+                await response.arrayBuffer(),
+                ""
+            );
+            const mesh = model.getObjectByProperty(
+                "isSkinnedMesh",
+                true
+            ) as Body;
+            if (signal.aborted) return release(mesh);
+            if (!mesh.material.map) {
+                release(mesh);
+                throw new Error("Avatar texture unavailable");
+            }
+            try {
+                const animate = makeIdle(model);
+                if (renderer) shade(mesh, id, dye, tinted);
+                const raster = cpu?.createSoftwareAvatar(
+                    software,
+                    camera,
+                    mesh,
+                    shirtMasks[id]
+                );
+                clear();
+                avatar = { id, mesh, animate, raster };
+            } catch (error) {
+                release(mesh);
+                throw error;
+            }
+            scene.add(model);
+            resume();
+        } catch {
+            if (signal.aborted) return;
+            // A visibility change must not bring back the previous look.
+            clear();
+            lost();
+            failed = character;
+            if (!retried && !document.hidden && navigator.onLine !== false)
+                retry = window.setTimeout(
+                    () => void change(character, true),
+                    1500
+                );
+        }
+    }
     resize();
     window.addEventListener("resize", resize);
-    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", wake);
+    window.addEventListener("pageshow", wake);
+    document.addEventListener("visibilitychange", wake);
     reduced.addEventListener("change", resume);
-    canvas.addEventListener("webglcontextlost", lost);
-    canvas.addEventListener("webglcontextrestored", resume);
+    const lostEvent = software ? "contextlost" : "webglcontextlost";
+    const restoredEvent = software ? "contextrestored" : "webglcontextrestored";
+    canvas.addEventListener(lostEvent, lost);
+    canvas.addEventListener(restoredEvent, restored);
 
     return {
-        async change({ id, url }: Character) {
-            request?.abort();
-            if (avatar?.id === id) return resume();
-            request = new AbortController();
-            const { signal } = request;
-            try {
-                const response = await fetch(url, { signal });
-                if (!response.ok) throw new Error("Avatar unavailable");
-                const { scene: model } = await loader.parseAsync(
-                    await response.arrayBuffer(),
-                    ""
-                );
-                const mesh = model.getObjectByProperty(
-                    "isSkinnedMesh",
-                    true
-                ) as Body;
-                if (signal.aborted) return release(mesh);
-                shade(mesh, id, dye, tinted);
-                const animate = makeIdle(model);
-                clear();
-                avatar = { id, mesh, animate };
-                scene.add(model);
-                resume();
-            } catch {
-                if (signal.aborted) return;
-                // A visibility change must not bring back the previous look.
-                clear();
-                lost();
-            }
+        change,
+        turnToLobby(turning: boolean, when = performance.now()) {
+            if (target === Number(turning)) return;
+            focus = false;
+            from = progress;
+            target = Number(turning);
+            started = when;
+            if (reduced.matches) draw(performance.now());
         },
         paint(color: string) {
             tinted.value = Number(!!color);
             if (color) dye.value.set(color);
-            if (reduced.matches) draw(0);
+            if (reduced.matches || software) draw(performance.now());
         },
         aim(active: boolean) {
             focus = active;
@@ -219,19 +349,24 @@ export function createAvatarRenderer(
             // Take the short way home after multiple full turns.
             if (!value && !drag) yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
             angle = value;
-            if (reduced.matches || drag) draw(performance.now(), true);
+            dragging = drag;
+            if (reduced.matches || (drag && !software))
+                draw(performance.now(), true);
         },
         dispose() {
             request?.abort();
+            clearTimeout(retry);
             cancelAnimationFrame(frame);
             window.removeEventListener("resize", resize);
-            document.removeEventListener("visibilitychange", resume);
+            window.removeEventListener("online", wake);
+            window.removeEventListener("pageshow", wake);
+            document.removeEventListener("visibilitychange", wake);
             reduced.removeEventListener("change", resume);
-            canvas.removeEventListener("webglcontextlost", lost);
-            canvas.removeEventListener("webglcontextrestored", resume);
+            canvas.removeEventListener(lostEvent, lost);
+            canvas.removeEventListener(restoredEvent, restored);
             clear();
-            renderer.dispose();
-            renderer.forceContextLoss();
+            renderer?.dispose();
+            renderer?.forceContextLoss();
         },
     };
 }

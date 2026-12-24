@@ -358,6 +358,7 @@ const shortcuts = [
     ["Switch sections", "Q / E", "LB / RB"],
     ["Save", "S", "View"],
     ["Avatar", "V", "Right stick"],
+    ["Chat", "T", "Left stick click"],
 ];
 
 function Controls({

@@ -42,6 +42,7 @@ type Options = {
     move: (delta: number) => void;
     launch: () => void;
     search: () => void;
+    chat: () => void;
     details: () => void;
     save: () => void;
     back: () => void;
@@ -101,9 +102,18 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         opt.sound();
     };
     if (modal) {
+        const search = modal.dataset.consoleDialog === "search";
+        if (
+            pad &&
+            modal.dataset.consoleDialog === "party" &&
+            (key === "q" || key === "e")
+        ) {
+            opt.cycle(key === "e" ? 1 : -1);
+            return true;
+        }
         if (x || y) {
             focus(
-                input && y > 0 && ownDialog
+                input && y > 0 && search
                     ? modal.querySelector("[data-match]")
                     : spatial(modal, active, x, y)
             );
@@ -111,8 +121,10 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         }
         if (!pad) return;
         if (key === "Enter") {
-            if (input && ownDialog)
+            if (input && search)
                 modal.querySelector<HTMLElement>("[data-match]")?.click();
+            else if (input && ownDialog)
+                focus(modal.querySelector("form button:enabled"));
             else if (modal.contains(active) && active.matches("button,a"))
                 active.click();
             else focus(visible(modal)[0]);
@@ -163,6 +175,7 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         else focus(spatial(root, active, x, y));
     } else if (key === "Escape") opt.back();
     else if (key === "/") opt.search();
+    else if (key === "t") opt.chat();
     else if (key === "Menu") find(account)?.click();
     else if (key === "e" || key === "q") opt.cycle(key === "e" ? 1 : -1);
     else if (!opt.browsing) return;

@@ -36,6 +36,9 @@ it("ignores out-of-order covers and recovers from unavailable images and canvas"
         };
         act(() => root.render(<Screen src="/one" />));
         const first = requests[0];
+        expect(host.querySelector(".poster img")?.getAttribute("src")).toBe(
+            "/one"
+        );
         act(() => root.render(<Screen src="/two" fallbackSrc="/backup" />));
         requests[1].dispatchEvent(new Event("error"));
         expect(requests[2].getAttribute("src")).toBe("/backup");
@@ -52,7 +55,9 @@ it("ignores out-of-order covers and recovers from unavailable images and canvas"
         jest.mocked(drawScreen).mockReturnValueOnce(false);
         act(() => root.render(<Screen src="/three" />));
         finish(requests[3]);
-        expect(host.querySelector("img")).toBe(requests[3]);
+        expect(host.querySelector(".poster img")?.getAttribute("src")).toBe(
+            "/three"
+        );
         expect(host.querySelector("canvas")).toBeNull();
         act(() => root.render(<Screen />));
         expect(host.querySelector("img")).toBeNull();

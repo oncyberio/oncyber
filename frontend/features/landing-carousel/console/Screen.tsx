@@ -4,7 +4,12 @@ import { baseTokens as base } from "@styles/tokens";
 import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import { drawScreen, portraitStage } from "./display";
 
-type Props = { src?: string; fallbackSrc?: string; luna?: boolean };
+type Props = {
+    src?: string;
+    fallbackSrc?: string;
+    placeholder?: string;
+    luna?: boolean;
+};
 
 const Room = styled.div`
     position: absolute;
@@ -23,6 +28,33 @@ const Room = styled.div`
         width: 100%;
         height: 100%;
         object-fit: cover;
+    }
+    /* Keep real cover art in the initial HTML and below the projected wall.
+       Server markup and a 2D-only browser should still look like a stage. */
+    .poster {
+        position: absolute;
+        inset: 0;
+        isolation: isolate;
+        overflow: hidden;
+    }
+    .poster img {
+        height: 60%;
+        object-position: 50% 35%;
+        mask-image: linear-gradient(black 92%, transparent);
+    }
+    .poster img + img {
+        top: 58%;
+        transform: scaleY(-1);
+        opacity: 0.42;
+        filter: blur(8px);
+    }
+    @media ${portraitStage} {
+        .poster img {
+            height: 50%;
+        }
+        .poster img + img {
+            top: 48%;
+        }
     }
     &::before,
     &::after {
@@ -69,8 +101,14 @@ const Room = styled.div`
 
 /** Only the two sides of a crossfade are kept. Changing selection during
  * image decode cannot repaint the current selection with a late cover. */
-export default function Screen({ src, fallbackSrc, luna = false }: Props) {
+export default function Screen({
+    src,
+    fallbackSrc,
+    placeholder,
+    luna = false,
+}: Props) {
     const screen = useRef<HTMLDivElement>(null);
+    const poster = src || fallbackSrc || placeholder;
     useEffect(() => {
         const wall = screen.current;
         let stopped = false,
@@ -79,7 +117,9 @@ export default function Screen({ src, fallbackSrc, luna = false }: Props) {
         let observer: ResizeObserver;
         let active: HTMLCanvasElement;
         let pending: HTMLImageElement;
-        const sources = Array.from(new Set([src, fallbackSrc].filter(Boolean)));
+        const sources = Array.from(
+            new Set([src, fallbackSrc, placeholder].filter(Boolean))
+        );
         function paint() {
             const w = wall.clientWidth,
                 h = wall.clientHeight;
@@ -108,7 +148,9 @@ export default function Screen({ src, fallbackSrc, luna = false }: Props) {
                 // WebViews may lack Path2D or deny a drawing surface.
             }
             if (!drawn) {
-                wall.replaceChildren(pending);
+                // Preserve the selected cover when canvas allocation is denied.
+                if (pending.getAttribute("src") === src) wall.replaceChildren();
+                else wall.replaceChildren(pending);
                 return;
             }
             if (active) return;
@@ -168,10 +210,30 @@ export default function Screen({ src, fallbackSrc, luna = false }: Props) {
                 while (active.previousElementSibling)
                     active.previousElementSibling.remove();
         };
-    }, [src, fallbackSrc, luna]);
+    }, [src, fallbackSrc, placeholder, luna]);
     return (
-        <Room aria-hidden="true">
-            <div ref={screen} />
+        <Room data-console-wall="" aria-hidden="true">
+            {poster && (
+                <div className="poster" key={poster}>
+                    {[0, 1].map((layer) => (
+                        <img
+                            key={layer}
+                            src={poster}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            onError={({ currentTarget: img }) => {
+                                if (
+                                    placeholder &&
+                                    img.getAttribute("src") !== placeholder
+                                )
+                                    img.src = placeholder;
+                                else img.hidden = true;
+                            }}
+                        />
+                    ))}
+                </div>
+            )}
+            <div ref={screen} data-projection="" />
         </Room>
     );
 }

@@ -121,6 +121,9 @@ export default function Lobby({
     initialReturn,
     profile,
     onProfileClose,
+    sharedSocial,
+    consoleEntrance,
+    onSceneUnavailable,
 }: {
     cards: LandingCard[];
     onExit: () => void;
@@ -129,6 +132,9 @@ export default function Lobby({
     /** A profile link (/@name): open the lobby's sidebar on that person. */
     profile?: { id: string; name: string; avatar?: string } | null;
     onProfileClose?: () => void;
+    sharedSocial?: ReturnType<typeof useLobbySocial>;
+    consoleEntrance?: "hold" | "release";
+    onSceneUnavailable?: () => void;
 }) {
     const account = useContext(UserContext);
     const { user, userData, token, authenticated, isAnonymous } = account;
@@ -184,6 +190,9 @@ export default function Lobby({
         // A renderer failure must expose the existing retry/exit controls.
         if (sceneError && initialReturn && returning) journey.cancel();
     }, [sceneError, initialReturn, returning, journey.cancel]);
+    useEffect(() => {
+        if (sceneError) onSceneUnavailable?.();
+    }, [sceneError, onSceneUnavailable]);
     const [sceneAttempt, setSceneAttempt] = useState(0);
     const [avatar, setAvatar] = useState<{
         id: string;
@@ -394,8 +403,8 @@ export default function Lobby({
         travelling
     );
     const away = entered || travelling;
-    const social = useLobbySocial({
-        enabled: true,
+    const localSocial = useLobbySocial({
+        enabled: !sharedSocial,
         ...groupPresence,
         identity: {
             userId: authenticated && !isAnonymous ? user?.id : undefined,
@@ -407,6 +416,29 @@ export default function Lobby({
             scale: (loadedAvatar || avatar)?.scale,
         },
     });
+    const social = sharedSocial || localSocial;
+    const presence = sharedSocial?.setLobbyPresence;
+    const updateSharedAvatar = sharedSocial?.updateAvatar;
+    const currentAvatar = loadedAvatar || avatar;
+    useEffect(() => {
+        if (currentAvatar && updateSharedAvatar)
+            updateSharedAvatar({
+                vrmUrl: currentAvatar.url,
+                scale: currentAvatar.scale,
+            });
+    }, [currentAvatar, updateSharedAvatar]);
+    useEffect(() => {
+        presence?.(groupPresence.present, groupPresence.location);
+    }, [
+        presence,
+        groupPresence.present,
+        groupPresence.location.state,
+        groupPresence.location.destination?.id,
+        sharedSocial?.sessionId,
+    ]);
+    // Tear down the voice tracks when returning to the console, even if
+    // the chat session itself stays connected.
+    useEffect(() => () => presence?.(false), [presence]);
     // A game the visitor travels into continues this chat and voice.
     useLobbySocialHandoff(journey.frameRef, social);
     const stopFlash = useCallback(
@@ -1221,6 +1253,7 @@ export default function Lobby({
                 <div className="room" aria-label="Oncyber shared lobby">
                     <LobbyScene
                         key={sceneAttempt}
+                        consoleEntrance={consoleEntrance}
                         active={!entered && !revealing && !sceneError}
                         onTravelView={journey.setTravelView}
                         portal={travelling ? null : portal}

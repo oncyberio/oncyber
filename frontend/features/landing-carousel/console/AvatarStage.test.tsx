@@ -7,7 +7,7 @@ import {
 } from "@components/context/UserContext";
 import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
 import { updateUser } from "@utils/saveToDb";
-import { characters, restoreOutfit, shirts } from "./AvatarLooks";
+import { avatarStill, characters, restoreOutfit, shirts } from "./AvatarLooks";
 import { createAvatarRenderer } from "./AvatarRenderer";
 import AvatarStage from "./AvatarStage";
 
@@ -21,6 +21,7 @@ jest.mock("./AvatarRenderer", () => ({ createAvatarRenderer: jest.fn() }));
 const preview = {
     aim: jest.fn(),
     turn: jest.fn(),
+    turnToLobby: jest.fn(),
     change: jest.fn(),
     paint: jest.fn(),
     dispose: jest.fn(),
@@ -40,11 +41,12 @@ const account = {
 const portrait = jest.fn();
 const message = jest.fn();
 
-function Home() {
+function Home({ turning = false }: { turning?: boolean }) {
     const [editing, setEditing] = useState(false);
     return (
         <AvatarStage
             editing={editing}
+            turning={turning}
             onEditingChange={setEditing}
             onPortraitChange={portrait}
             onMessage={message}
@@ -53,12 +55,13 @@ function Home() {
 }
 
 async function mount(
-    visitor: Partial<UserContextState> = { dispatch: jest.fn() }
+    visitor: Partial<UserContextState> = { dispatch: jest.fn() },
+    turning = false
 ) {
     await act(async () => {
         root.render(
             <UserContext.Provider value={visitor as UserContextState}>
-                <Home />
+                <Home turning={turning} />
             </UserContext.Provider>
         );
     });
@@ -84,8 +87,8 @@ function press(key: string, shiftKey = false) {
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     jest.clearAllMocks();
-    jest.mocked(createAvatarRenderer).mockImplementation((_, ready) => {
-        ready(true);
+    jest.mocked(createAvatarRenderer).mockImplementation((_, visible) => {
+        preview.change.mockImplementation(({ id }) => visible(id));
         return preview;
     });
     jest.mocked(updateUser).mockResolvedValue({ success: true });
@@ -99,6 +102,18 @@ afterEach(() => {
     host.remove();
     localStorage.clear();
     sessionStorage.clear();
+});
+
+test("server markup already contains a full-body render before hydration", () => {
+    const { renderToStaticMarkup } = require("react-dom/server.node");
+    const html = renderToStaticMarkup(
+        <UserContext.Provider value={account as unknown as UserContextState}>
+            <Home />
+        </UserContext.Provider>
+    );
+    expect(html).toContain('src="/console-home/avatars/orbit.webp"');
+    expect(html).not.toContain('src="/models/regulars/orbit.webp"');
+    expect(createAvatarRenderer).not.toHaveBeenCalled();
 });
 
 test("arrow and controller previews are temporary and Escape restores the account look", async () => {
@@ -175,7 +190,7 @@ test("guest controls wrap and Enter advances from character through shirt to sav
     expect(readTravelAvatar(null)?.id).toBe(characters[1].id);
 });
 
-test("no WebGL still offers character portraits and respects a newer tab choice", async () => {
+test("no WebGL still offers full-body previews and respects a newer tab choice", async () => {
     jest.mocked(createAvatarRenderer).mockReturnValue(null);
     rememberTravelAvatar(account.userData, characters[6]);
     await mount(account);
@@ -185,12 +200,59 @@ test("no WebGL still offers character portraits and respects a newer tab choice"
     expect(button("Turn left")).toBeNull();
     click("Tide");
     expect(host.querySelector("img").getAttribute("src")).toBe(
-        characters[4].image
+        avatarStill(characters[4])
     );
     press("Escape");
     expect(host.querySelector("img").getAttribute("src")).toBe(
-        characters[6].image
+        avatarStill(characters[6])
     );
+});
+
+test("the still stays up until the matching model draws, including after context loss", async () => {
+    let show: (id: string | null) => void;
+    jest.mocked(createAvatarRenderer).mockImplementation((_, visible) => {
+        show = visible;
+        preview.change.mockImplementation(() => {});
+        return preview;
+    });
+    await mount(account);
+    const picture = () => host.querySelector("img")?.getAttribute("src");
+    expect(picture()).toBe("/console-home/avatars/orbit.webp");
+    act(() => show(characters[0].id));
+    expect(picture()).toBe("/console-home/avatars/orbit.webp");
+    act(() => show(characters[1].id));
+    expect(picture()).toBeUndefined();
+    act(() => show(null));
+    expect(picture()).toBe("/console-home/avatars/orbit.webp");
+    await mount(account, true);
+    expect(button("Customize avatar")).toBeNull();
+    expect(picture()).toBe("/console-home/avatars/orbit-back.webp");
+    expect(preview.turnToLobby).toHaveBeenLastCalledWith(
+        true,
+        expect.any(Number)
+    );
+    await mount(account, false);
+    expect(preview.turnToLobby).toHaveBeenLastCalledWith(false, undefined);
+    expect(button("Customize avatar")).toBeTruthy();
+});
+
+test("an initially hidden page delays context creation until visible", async () => {
+    const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+        await mount();
+        expect(createAvatarRenderer).not.toHaveBeenCalled();
+        expect(host.querySelector("img").getAttribute("src")).toBe(
+            "/console-home/avatars/orange.webp"
+        );
+        hidden.mockReturnValue(false);
+        await act(async () => {
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+        expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+        expect(host.querySelector("img")).toBeNull();
+    } finally {
+        hidden.mockRestore();
+    }
 });
 
 test("a refused profile write keeps the tab choice and tells the visitor", async () => {

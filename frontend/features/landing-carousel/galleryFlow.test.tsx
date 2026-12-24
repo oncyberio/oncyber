@@ -35,7 +35,26 @@ jest.mock(
     { virtual: true }
 );
 
-jest.mock("./console/Home", () => () => <div data-test-console="" />);
+jest.mock("./console/Home", () => ({ enterLobby, openSocial, jump }) => (
+    <div data-test-console="" data-jump={jump}>
+        <button data-test-party="" onClick={() => openSocial("party")}>
+            Party
+        </button>
+        <button data-test-jump="" onClick={enterLobby}>
+            Jump In
+        </button>
+    </div>
+));
+jest.mock("./console/SocialSession", () => ({ lobby, mode, close }) => (
+    <div data-test-session="">
+        {mode && (
+            <button data-test-social={mode} onClick={close}>
+                Close
+            </button>
+        )}
+        {lobby?.({ sessionId: "guest-from-home" })}
+    </div>
+));
 jest.mock("next/router", () => ({ useRouter: () => mockRouter }));
 // Create shows the worlds' loading grid until its catalog arrives; it
 // measures itself with a ResizeObserver, which jsdom lacks.
@@ -76,9 +95,16 @@ jest.mock("./hooks/useDestinationPreviews", () => ({
 }));
 jest.mock("../lobby/Lobby", () => ({
     __esModule: true,
-    default: ({ onExit }) => (
-        <section data-test-lobby>
+    default: ({ onExit, onReady, sharedSocial, consoleEntrance }) => (
+        <section
+            data-test-lobby
+            data-session={sharedSocial?.sessionId}
+            data-entrance={consoleEntrance}
+        >
             <button onClick={onExit}>Leave lobby</button>
+            <button data-first-frame="" onClick={onReady}>
+                Ready
+            </button>
         </section>
     ),
 }));
@@ -225,6 +251,57 @@ afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
     jest.restoreAllMocks();
+});
+
+it("keeps one console and party session until Jump In renders a lobby frame, then hands off", async () => {
+    const media = window.matchMedia;
+    window.matchMedia = jest.fn(() => ({ matches: false })) as any;
+    jest.useFakeTimers();
+    const visit = async (query) => {
+        mockRouter.query = query;
+        await act(async () =>
+            root.render(<LandingCarouselPage {...props} consoleGames={[]} />)
+        );
+    };
+    try {
+        await visit({});
+        const stage = container.querySelector("[data-test-console]");
+        expect(container.querySelector("[data-test-session]")).toBeNull();
+        await click("[data-test-party]");
+        const session = container.querySelector("[data-test-session]");
+        expect(session).not.toBeNull();
+        await click('[data-test-social="party"]');
+        await click("[data-test-jump]");
+        expect(mockRouter.push).toHaveBeenCalledWith(
+            { pathname: "/", query: { lobby: "1" } },
+            undefined,
+            { shallow: true, scroll: false }
+        );
+        await visit({ lobby: "1" });
+        const room = container.querySelector("[data-test-lobby]");
+        expect(room.getAttribute("data-session")).toBe("guest-from-home");
+        expect(room.getAttribute("data-entrance")).toBe("hold");
+        expect(container.querySelector("[data-test-console]")).toBe(stage);
+        expect(stage.closest("[inert]")).not.toBeNull();
+        await click("[data-first-frame]");
+        expect(stage.getAttribute("data-jump")).toBe("turning");
+        act(() => {
+            jest.advanceTimersByTime(760);
+        });
+        expect(room.getAttribute("data-entrance")).toBe("release");
+        act(() => {
+            jest.advanceTimersByTime(300);
+        });
+        expect(container.querySelector("[data-test-console]")).toBeNull();
+        expect(container.querySelector("[data-test-lobby]")).toBe(room);
+        expect(container.querySelector("[data-test-session]")).toBe(session);
+        await visit({});
+        expect(container.querySelector("[data-test-session]")).toBe(session);
+        expect(container.querySelector("[data-test-lobby]")).toBeNull();
+    } finally {
+        window.matchMedia = media;
+        jest.useRealTimers();
+    }
 });
 
 it("opens the gallery catalog in one click, activates its templates, and returns to browsing in one click", async () => {

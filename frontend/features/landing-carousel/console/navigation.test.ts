@@ -47,6 +47,7 @@ it.each([
     [5, "e"],
     [8, "s"],
     [9, "Menu"],
+    [10, "t"],
     [11, "v"],
 ] as const)("maps gamepad button %i to %s once per press", (i, key) => {
     const pressed = samplePad(pad(i), 100);

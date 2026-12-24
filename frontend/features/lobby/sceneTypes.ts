@@ -118,6 +118,8 @@ export interface LobbyGroupFormation {
 }
 
 export interface LobbySceneProps {
+    /** Hold the camera behind the console avatar until the shell has rotated. */
+    consoleEntrance?: "hold" | "release";
     /** A destination waiting behind a round portal in front of the avatar. */
     portal?: LobbyDestination | null;
     /** The avatar walked into (or the visitor clicked) the portal. */

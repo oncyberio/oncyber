@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "@components/InAppLink";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import Icon from "../components/Icon";
 import type { LandingCard } from "../types";
 import type { Navigation } from "./navigation";
 
-type Tab = Navigation["previous"] | "create";
+type Tab = Navigation["previous"] | "create" | "party";
 export function Tabs({
     tabs,
     hints,
@@ -39,6 +39,17 @@ export function Tabs({
                 <Icon name="plus" />
                 {t("Create")}
             </button>
+            <button
+                type="button"
+                className="plain"
+                data-console-party=""
+                aria-pressed={active === "party"}
+                aria-haspopup="dialog"
+                onClick={() => select("party")}
+            >
+                <Icon name="people" />
+                {t("Party")}
+            </button>
             {hints && <kbd aria-hidden="true">RB</kbd>}
         </nav>
     );
@@ -68,22 +79,63 @@ function Clock() {
 
 export function Tools({
     search,
+    chat,
+    unread = 0,
     warm,
     enter,
 }: {
     search: () => void;
+    chat: () => void;
+    unread?: number;
     warm: () => void;
     enter: () => void;
 }) {
     const { t } = useCyberTranslation();
+    const unreadId = useId();
     return (
         <>
             <button
-                className="plain find"
+                className="plain find tool-icon"
                 aria-label={t("Search")}
                 onClick={search}
             >
                 <Icon name="search" />
+            </button>
+            <button
+                type="button"
+                className="plain tool-icon"
+                data-console-chat=""
+                aria-label={t("Chat")}
+                aria-describedby={unread > 0 ? unreadId : undefined}
+                aria-haspopup="dialog"
+                title={t("Chat")}
+                onClick={chat}
+            >
+                <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                >
+                    <path d="M12 3.5c5.4 0 9 3.3 9 7.8s-3.6 7.8-9 7.8c-1 0-2-.1-3-.4L4 21l1.2-4.6A7 7 0 0 1 3 11.3c0-4.5 3.6-7.8 9-7.8Z" />
+                    <path
+                        d="M8 11.4h.1m3.9 0h.1m3.9 0h.1"
+                        strokeLinecap="round"
+                        strokeWidth="2"
+                    />
+                </svg>
+                {unread > 0 && (
+                    <>
+                        <span hidden id={unreadId}>
+                            {t("{count} unread", { count: unread })}
+                        </span>
+                        <span className="unread" aria-hidden="true">
+                            {unread > 99 ? "99+" : unread}
+                        </span>
+                    </>
+                )}
             </button>
             <button
                 className="portal plain"
@@ -91,10 +143,11 @@ export function Tools({
                 onPointerDown={warm}
                 onFocus={warm}
                 onClick={enter}
+                aria-label={t("Jump In")}
                 title={t("Join the shared lobby")}
             >
                 <span aria-hidden="true" />
-                {t("Jump In")}
+                <span className="portal-label">{t("Jump In")}</span>
             </button>
             <Clock />
         </>

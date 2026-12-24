@@ -1,8 +1,9 @@
-import styled, { keyframes } from "styled-components";
+import styled, { css, keyframes } from "styled-components";
 import { actionButton, whiteAction, pillAction } from "@styles/brand";
 import { baseTokens as base, landingTokens } from "@styles/tokens";
 import { GLASSES_ICON_URL } from "../glassesIcon";
 import { portraitStage } from "./display";
+import { orbitMs, revealMs } from "./useJump";
 
 const ui = landingTokens.console;
 const white = base.color.white;
@@ -10,6 +11,26 @@ const line = base.color.line;
 const appear = keyframes`
     from {opacity:0; translate:0 7px}
     to {opacity:1; translate:none}
+`;
+
+export const plainButtons = css`
+    .plain {
+        font: inherit;
+        letter-spacing: inherit;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        gap: 0.55em;
+        color: inherit;
+        background: none;
+        padding: 0;
+        border: 0;
+        white-space: nowrap;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: color var(--oc-standard),
+            background-color var(--oc-standard), opacity var(--oc-standard);
+    }
 `;
 
 export const Shell = styled.div`
@@ -31,23 +52,46 @@ export const Shell = styled.div`
     isolation: isolate;
     overflow: hidden;
     color-scheme: dark;
-    .plain {
-        font: inherit;
-        letter-spacing: inherit;
-        display: inline-flex;
-        justify-content: center;
-        align-items: center;
-        gap: 0.55em;
-        color: inherit;
-        background: none;
-        padding: 0;
-        border: 0;
-        white-space: nowrap;
-        cursor: pointer;
-        touch-action: manipulation;
-        transition: color var(--oc-standard),
-            background-color var(--oc-standard), opacity var(--oc-standard);
+    &[data-jump] {
+        pointer-events: none;
+        background: transparent;
     }
+    &[data-jump] .interface {
+        opacity: 0;
+        transform: translateY(2%) scale(0.97);
+        transition: opacity 190ms ease, transform 300ms ${base.motion.ease};
+    }
+    .joining {
+        position: absolute;
+        bottom: max(7dvh, env(safe-area-inset-bottom));
+        left: 50%;
+        translate: -50% 0;
+        z-index: 3;
+        font-size: 14px;
+        animation: ${appear} 260ms ease 450ms both;
+    }
+    &[data-jump="turning"] [data-console-wall],
+    &[data-jump="arriving"] [data-console-wall] {
+        transform: perspective(125vh) translateZ(-32vh) rotateX(-10deg)
+            translateY(-14%);
+        opacity: 0;
+        transition: transform ${orbitMs}ms cubic-bezier(0.58, 0, 0.23, 1),
+            opacity ${orbitMs * 0.6}ms ease ${orbitMs * 0.4}ms;
+    }
+    &[data-jump="arriving"] {
+        opacity: 0;
+        transition: opacity ${revealMs}ms ease;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        &[data-jump] .interface {
+            transform: none;
+            transition: none;
+        }
+        .joining {
+            animation: none;
+        }
+    }
+    ${plainButtons}
     && :is(.plain, .launch, header button, header a):focus-visible,
     &[data-pad] :is(button, a):focus {
         outline: ${base.focus.width}px solid ${white};
@@ -72,6 +116,9 @@ export const Shell = styled.div`
         }
         .wordmark {
             display: none;
+        }
+        .browse-menu {
+            flex: none;
         }
         nav {
             display: flex;
@@ -109,9 +156,13 @@ export const Shell = styled.div`
         }
         .account-actions {
             margin-left: auto;
+            min-width: 0;
             gap: var(--tools);
             --portrait: clamp(43px, 3.3vw, 64px);
             font-size: 1.06em;
+        }
+        .account-menu {
+            min-width: var(--portrait);
         }
         .account-copy:not([data-balance]) {
             display: none;
@@ -119,6 +170,7 @@ export const Shell = styled.div`
         .account-profile {
             border-radius: var(--portrait);
             position: relative;
+            max-width: 100%;
         }
         .account-profile::after {
             content: "";
@@ -148,17 +200,35 @@ export const Shell = styled.div`
             color: inherit;
             padding: 0;
         }
-        .account-actions > .find {
-            height: 42px;
-            width: 42px;
+        .account-actions > .tool-icon {
+            position: relative;
+            flex: none;
+            height: 44px;
+            width: 44px;
             border-radius: 50%;
         }
-        .find:hover {
+        .tool-icon:hover {
             background: ${line.soft};
         }
-        .find svg {
+        .tool-icon svg {
             width: 1.7em;
             height: 1.7em;
+        }
+        .tool-icon .unread {
+            position: absolute;
+            top: -1px;
+            right: -2px;
+            min-width: 18px;
+            padding: 0 4px;
+            border-radius: 99px;
+            background: ${ui.active};
+            color: ${base.color.frame};
+            box-shadow: 0 0 0 2px ${base.color.frame};
+            font-size: ${base.font.size.xs}px;
+            font-weight: ${base.font.weight.medium};
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0;
+            line-height: 18px;
         }
         .account-actions > .portal {
             height: 44px;
@@ -171,7 +241,7 @@ export const Shell = styled.div`
             border-radius: 100px;
             backdrop-filter: blur(25px);
         }
-        .portal span {
+        .portal [aria-hidden] {
             width: 27px;
             height: 12px;
             background: url("${GLASSES_ICON_URL}") center/contain no-repeat;
@@ -540,20 +610,26 @@ export const Shell = styled.div`
             font-size: 14px;
         }
     }
-    @media (max-width: 1040px) {
+    @media (max-width: 1240px) {
         .interface > header .clock {
             display: none;
         }
     }
-    @media (max-width: 900px) {
+    @media (max-width: 1040px) {
         .interface > header {
             nav kbd {
                 display: none;
             }
             .account-actions {
-                gap: 15px;
+                gap: 12px;
                 font-size: 15px;
             }
+        }
+    }
+    @media (min-width: 791px) and (max-width: 900px) {
+        .interface > header nav {
+            gap: 2vw;
+            font-size: 16px;
         }
     }
     @media ${portraitStage} {
@@ -607,24 +683,27 @@ export const Shell = styled.div`
     }
     @media (max-width: 790px) {
         --foot: 80px;
-        --head: 123px;
+        --header-inset: max(19px, env(safe-area-inset-top));
+        --head: calc(104px + var(--header-inset));
         .interface > header {
             align-items: flex-start;
-            padding-top: max(19px, env(safe-area-inset-top));
+            padding-top: var(--header-inset);
+            gap: 0;
             .brand img:first-child {
-                width: 39px;
+                width: clamp(34px, 10vw, 39px);
             }
             nav {
                 position: absolute;
-                top: 72px;
+                top: calc(53px + var(--header-inset));
                 left: 50%;
                 transform: translateX(-50%);
-                gap: min(8vw, 32px);
-                font-size: 17px;
+                width: max-content;
+                gap: min(5vw, 32px);
+                font-size: clamp(15px, 4.4vw, 17px);
             }
             .account-actions {
                 --portrait: 37px;
-                gap: 20px;
+                gap: clamp(5px, 18vw - 55px, 20px);
             }
             .account-actions > .portal {
                 height: 40px;
@@ -632,13 +711,13 @@ export const Shell = styled.div`
                 gap: 8px;
                 font-size: 14px;
             }
-            .portal span {
+            .portal [aria-hidden] {
                 width: 22.5px;
                 height: 10px;
             }
-            .find svg {
-                width: 22px;
-                height: 22px;
+            .tool-icon svg {
+                width: 24px;
+                height: 24px;
             }
             .account-copy[data-balance] {
                 display: none;
@@ -688,8 +767,8 @@ export const Shell = styled.div`
     }
     @media (max-width: 390px) {
         --tools: 3.4vw;
-        .interface > header .account-actions {
-            gap: 10px;
+        .interface > header .account-actions > .portal {
+            padding: 0 10px;
         }
         .interface > footer .launch {
             min-width: 4.6em;
@@ -706,14 +785,12 @@ export const Shell = styled.div`
         }
     }
     @media (max-height: 740px) and (max-width: 790px) and (min-height: 511px) {
-        --head: 99px;
+        --header-inset: max(12px, env(safe-area-inset-top));
+        --head: calc(87px + var(--header-inset));
         --foot: 66px;
         --tile: min(25vw, 12.4dvh);
-        .interface > header {
-            padding-top: 12px;
-            nav {
-                top: 55px;
-            }
+        .interface > header nav {
+            top: calc(43px + var(--header-inset));
         }
         .hero:not(.empty) {
             gap: 1dvh;
@@ -793,6 +870,11 @@ export const Shell = styled.div`
         }
         .interface > header .account-actions {
             gap: 5px;
+        }
+    }
+    @media (min-width: 540px) and (max-width: 690px) and (max-height: 510px) {
+        .interface > header .portal-label {
+            display: none;
         }
     }
     @media (hover: none) {

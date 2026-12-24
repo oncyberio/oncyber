@@ -2,9 +2,26 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { Object3D, Vector3 } from "three";
-import { characters } from "./AvatarLooks";
+import catalogue from "@3/three/factory/player/vrms.json";
+import { avatarStill, characters } from "./AvatarLooks";
 import { shirtMasks } from "./AvatarRenderer";
 import { makeIdle } from "./idle";
+
+test("every wearable Regular has transparent front and back renders", () => {
+    for (const character of Object.values(catalogue)) {
+        if (!character.url.startsWith("/models/regulars/")) continue;
+        for (const back of [false, true]) {
+            const path = avatarStill(character, back);
+            const file = readFileSync(join(__dirname, "../../../public", path));
+            expect(file.toString("ascii", 8, 16)).toBe("WEBPVP8X");
+            // The WebP extended header stores the alpha bit and 24-bit dimensions.
+            expect(file[20] & 0x10).toBe(0x10);
+            const width = file.readUIntLE(24, 3) + 1;
+            const height = file.readUIntLE(27, 3) + 1;
+            expect(width / height).toBeCloseTo(0.58);
+        }
+    }
+});
 
 // Check the masks and the motion against the distributed models so that
 // a re-export that changes vertex order or the rig can't pass unnoticed.

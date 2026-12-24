@@ -20,9 +20,26 @@ export type Character = (typeof characters)[number];
 export type Outfit = { character: Character; shirt: number };
 export const initialOutfit: Outfit = { character: characters[0], shirt: 0 };
 
+// Match the curved wall as the character turns into the lobby.
+export const avatarTurnCurve = [0.58, 0, 0.23, 1] as const;
+
 const regulars = Object.values(catalogue).filter((item) =>
     item.url.startsWith("/models/regulars/")
 );
+
+// Before hydration use the account's selected Regular when it is known.
+// The tab-local choice is read once the page has mounted.
+export function accountOutfit(id?: string): Outfit {
+    const character = regulars.find((item) => item.id === id);
+    return character ? { character, shirt: 0 } : initialOutfit;
+}
+
+// Transparent renders of the bundled VRMs, using the stage camera, the
+// retargeted idle at t=0 and the same edge lighting as the live preview.
+export function avatarStill(character: Character, back = false) {
+    const name = character.id.slice("regulars-".length);
+    return `/console-home/avatars/${name}${back ? "-back" : ""}.webp`;
+}
 
 // These colours are paints for the shirt mesh. The picker previews each paint.
 export const shirts = [

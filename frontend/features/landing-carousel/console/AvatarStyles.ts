@@ -6,6 +6,8 @@ import {
 } from "@styles/tokens";
 import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import { portraitStage } from "./display";
+import { avatarTurnCurve } from "./AvatarLooks";
+import { orbitMs } from "./useJump";
 
 const compactHeight =
     "(max-height:660px) and (min-width:791px), (max-height:510px) and (min-width:540px)";
@@ -20,6 +22,7 @@ export const Stage = styled.div`
     --feet: 80%;
     --body: min(73dvh, 48vw);
     --center: 83.75%;
+    --avatar-travel: ${stage.screenFade}ms ${base.motion.ease};
 
     &[data-editing="true"] {
         z-index: 6;
@@ -79,6 +82,15 @@ export const Stage = styled.div`
             --feet: 43%;
         }
     }
+    &[data-turning="true"] {
+        --feet: 82%;
+        --center: 50%;
+        --body: 72dvh;
+        --avatar-travel: ${orbitMs}ms cubic-bezier(${avatarTurnCurve.join(",")});
+        @media ${portraitStage} {
+            --body: 66dvh;
+        }
+    }
     @media (prefers-reduced-motion: reduce) {
         &,
         &::before,
@@ -97,29 +109,18 @@ export const Figure = styled.div`
     aspect-ratio: 0.58;
     translate: -50% -95.55%;
     pointer-events: none;
-    transition: top ${stage.screenFade}ms ${base.motion.ease},
-        left ${stage.screenFade}ms ${base.motion.ease},
-        height ${stage.screenFade}ms ${base.motion.ease};
-    canvas {
+    transition: top var(--avatar-travel), left var(--avatar-travel),
+        height var(--avatar-travel);
+    > canvas,
+    > img {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
+        pointer-events: none;
         -webkit-box-reflect: below -9% linear-gradient(transparent 82%, ${lobby
                         .control.dockPressedBorder}
                     97%);
-    }
-    canvas[hidden] {
-        display: none;
-    }
-    > img {
-        position: absolute;
-        top: 30%;
-        left: 19%;
-        width: 62%;
-        aspect-ratio: 1;
-        border-radius: 50%;
-        box-shadow: ${lobby.glass.shadow};
     }
     .shadow {
         position: absolute;
@@ -173,6 +174,10 @@ export const Trigger = styled.button`
     cursor: pointer;
     color: ${base.color.white};
     font: inherit;
+    [data-jump] & {
+        opacity: 0;
+        pointer-events: none;
+    }
     span {
         position: absolute;
         border: 1px solid ${base.color.line.hover};
@@ -204,7 +209,9 @@ export const Trigger = styled.button`
         pointer-events: none;
         transform: translateY(-5px);
     }
-    [data-pad] &:focus {
+    /* The button covers the whole character. Keep keyboard and gamepad
+       focus on the pencil, overriding both page and console button rings. */
+    &&[data-console-avatar]:focus {
         outline: none;
     }
     &:is(:hover, :focus-visible) span:first-child,
