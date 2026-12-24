@@ -545,6 +545,33 @@ use a short maintenance window.
     separate priced action described above. Other NFT mints, peer
     transfers and gifts cannot draw on this limit.
 
+## Polymarket markets in a world
+
+The Polymarket world (game id `polymarket`, made outside this repository)
+shows live Polymarket prediction markets on tables in a plaza. The page
+keeps everything that can move money; the world only draws public rows.
+
+-   `polymarket-request`: the world asks for the plaza's markets. The page
+    answers with `polymarket-markets`, and again every 30 seconds.
+-   `polymarket-markets`: public rows only (question, two outcomes and
+    their prices, volume, the last day's prices). Token ids, the order
+    book, wallets and orders stay on the page.
+-   `polymarket-trade`: the world names one market id, with one reply
+    port, during a key press or click. The page opens its own trade panel
+    (`features/games/polymarket/TradePanel.tsx`) and answers `traded` or
+    `closed`.
+
+`/api/polymarket/markets` reads Polymarket's public lists (Gamma, and the
+data API for the last day's prices), caches them for 30 seconds and says
+whether the visitor may place orders where they are, from Vercel's location
+headers (`features/games/polymarket/regions.ts`, from Polymarket's published
+list of blocked and close-only places). Polymarket's own check stays the
+final word, so orders must be sent from the visitor's browser, never from
+the server.
+
+Placing orders is off. It needs Oncyber's Polymarket builder code and
+relayer key, and the visitor's embedded wallet on Polygon with pUSD.
+
 ## Try social commerce on a configured preview
 
 Use a registered game with the social sandbox enabled. Luna Luna on

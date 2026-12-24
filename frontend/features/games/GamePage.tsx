@@ -142,9 +142,14 @@ import {
 } from "./interface/MovementHint";
 import { gameChrome } from "./interface/gameChrome";
 import { ActionButton, GameNotice } from "./interface/gameControls";
+import { POLYMARKET_GAME } from "./polymarket/host";
 
 const BirdCheckout = dynamic(
     () => import("./birdwatch/BirdCheckout").then((m) => m.BirdCheckout),
+    { ssr: false }
+);
+const PolymarketHost = dynamic(
+    () => import("./polymarket/PolymarketHost").then((m) => m.PolymarketHost),
     { ssr: false }
 );
 const PEER_INTERVAL = 100;
@@ -1542,6 +1547,13 @@ export default function GamePage({
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
             {collecting && !mintAccount && guestPrint}
+            {GAME === POLYMARKET_GAME && (
+                <PolymarketHost
+                    key={frameSrc}
+                    frame={frame}
+                    signedIn={!!isSignedIn}
+                />
+            )}
             {watchingBirds && (
                 <BirdCheckout
                     key={JSON.stringify(["birds", GAME, accountId, frameSrc])}

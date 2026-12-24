@@ -31,6 +31,27 @@
             "page": "birdwatch/host.ts",
             "doc": "docs/games/commerce.md"
         },
+        "polymarket-request": {
+            "from": "game",
+            "sdk": null,
+            "note": "The Polymarket world asks for the plaza's live markets.",
+            "page": "polymarket/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "polymarket-markets": {
+            "from": "page",
+            "sdk": null,
+            "note": "Public market rows only (question, outcomes, prices, volume, last day). Token ids, wallets and orders stay on the page.",
+            "page": "polymarket/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "polymarket-trade": {
+            "from": "game",
+            "sdk": null,
+            "note": "Names one market, with one reply port and a key press or click; the page opens its own trade panel and answers traded or closed.",
+            "page": "polymarket/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
         "moments-ready": {
             "from": "page",
             "sdk": "moments.ts",
