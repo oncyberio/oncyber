@@ -4,7 +4,6 @@ import {
     currentFamily,
     onDeviceChange,
     readPadState,
-    type PadFamily,
     type PadReading,
 } from "./pad.ts";
 import { padGlyph } from "./padGlyphs.ts";
@@ -21,6 +20,7 @@ import {
 } from "./padLayout.ts";
 import { padLink } from "./padLink.ts";
 import { padDirection, type Direction } from "./padMenu.ts";
+import { padPicture } from "./padPicture.ts";
 import { rumble } from "./rumble.ts";
 
 /**
@@ -48,150 +48,104 @@ export interface PadRemapOptions {
     className?: string;
 }
 
-const escapeText = (text: string) =>
-    text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-// ------------------------------------------------------------- the drawing
-
-/** A button's own picture, placed inside the drawing of the controller. */
-function placed(name: string, family: PadFamily, x: number, y: number) {
-    const svg = padGlyph(name, family, { exact: true });
-    const width = Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1] ?? 24);
-    const h = 28,
-        w = (width / 24) * h;
-    const at = `x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"`;
-    const back =
-        width === 24
-            ? `<circle class="back" cx="${x}" cy="${y}" r="13"/>`
-            : `<rect class="back" x="${x - w / 2 + 1.6}" y="${
-                  y - h / 2 + 2.8
-              }" width="${w - 3.2}" height="22.4" rx="8"/>`;
-    return `<g data-pad-button="${name}">${back}${svg.replace(
-        /width="[^"]*" height="1em" role="img" aria-label="[^"]*"/,
-        at
-    )}</g>`;
-}
-const ARMS: Record<string, string> = {
-    "dpad-up": "M-8-9V-24a3 3 0 0 1 3-3H5a3 3 0 0 1 3 3V-9L0-1z",
-    "dpad-down": "M-8 9V24a3 3 0 0 0 3 3H5a3 3 0 0 0 3-3V9L0 1z",
-    "dpad-left": "M-9-8H-24a3 3 0 0 0-3 3V5a3 3 0 0 0 3 3H-9L-1 0z",
-    "dpad-right": "M9-8H24a3 3 0 0 1 3 3V5a3 3 0 0 1-3 3H9L1 0z",
-};
-
-/** The controller in hand, from the front, its shoulder buttons above it. */
-export function padPicture(family: PadFamily): string {
-    const sony = family === "playstation";
-    const high = [122, 152],
-        low = [178, 196];
-    const [stickX, stickY] = sony ? low : high;
-    const [armsX, armsY] = sony ? high : low;
-    const stick = (name: string, x: number, y: number) =>
-        `<g data-pad-button="${name}"><circle class="back" cx="${x}" cy="${y}" r="22"/><circle cx="${x}" cy="${y}" r="22"/><circle cx="${x}" cy="${y}" r="15" stroke-opacity=".5"/><text x="${x}" y="${y}" dy=".36em">${escapeText(
-            sony ? buttonLabel(name, family, { exact: true }) : name[0]
-        ).toUpperCase()}</text></g>`;
-    const arms = Object.entries(ARMS)
-        .map(
-            ([name, d]) =>
-                `<g data-pad-button="${name}" transform="translate(${armsX} ${armsY})"><path class="back" d="${d}"/><path d="${d}"/></g>`
-        )
-        .join("");
-    const put = (name: string, x: number, y: number) =>
-        placed(name, family, x, y);
-    return `<svg viewBox="0 0 460 312" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
-<path class="body" d="M118 98C150 86 310 86 342 98c50 2 74 54 88 134 7 44-12 70-40 66-26-4-42-34-62-56-6-7-14-10-24-10H156c-10 0-18 3-24 10-20 22-36 52-62 56-28 4-47-22-40-66 14-80 38-132 88-134z"/>
-${
-    sony
-        ? '<rect class="body" x="194" y="106" width="72" height="44" rx="9"/>'
-        : '<circle class="body" cx="230" cy="118" r="11"/>'
-}
-${put("left-trigger", 116, 24)}${put("left-bumper", 116, 62)}
-${put("right-trigger", 344, 24)}${put("right-bumper", 344, 62)}
-${put("button-select", sony ? 174 : 196, sony ? 116 : 146)}
-${put("button-start", sony ? 286 : 264, sony ? 116 : 146)}
-${put("button-y", 338, 122)}${put("button-x", 308, 152)}
-${put("button-b", 368, 152)}${put("button-a", 338, 182)}
-${stick("left-stick-press", stickX, stickY)}${stick(
-        "right-stick-press",
-        282,
-        196
-    )}${arms}</svg>`;
-}
-
 // -------------------------------------------------------------- the screen
 
 const STYLE = `
 :host{position:fixed;inset:0;z-index:2147483600;display:block;color:var(--remap-ink,#fff);
   font:400 15px/20px var(--remap-font,system-ui,sans-serif);-webkit-tap-highlight-color:transparent}
 *{box-sizing:border-box}
-.shade{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:24px;
-  background:var(--remap-shade,rgba(16,16,15,.94))}
-.panel{width:min(980px,100%);height:min(640px,100%);display:grid;outline:0;
-  grid-template:auto minmax(0,1fr) auto/minmax(0,420px) minmax(0,1fr);gap:16px 56px}
-header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:16px}
-h2{margin:0;font-size:24px;line-height:30px;font-weight:500}
+.shade{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:24px 32px;
+  background:var(--remap-shade,rgba(16,16,15,.96))}
+.panel{width:min(1120px,100%);height:min(700px,100%);display:grid;outline:0;
+  grid-template:auto minmax(0,1fr) auto/minmax(0,400px) minmax(0,1fr);gap:20px 64px}
+header{grid-column:1/-1;display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+h2{margin:0;font-size:28px;line-height:34px;font-weight:500;letter-spacing:-.01em}
 header p{margin:2px 0 0;color:var(--remap-soft,rgba(255,255,255,.62))}
-button{appearance:none;border:0;margin:0;background:none;color:inherit;font:inherit;cursor:pointer}
-.done{height:40px;padding:0 20px;border-radius:999px;background:var(--remap-chosen,#fff);color:var(--remap-chosen-ink,#0c0c0e);font-weight:500}
-.side{display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:8px;min-height:0}
-.tabs{display:flex;gap:4px}
+header p:empty{display:none}
+button{appearance:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.done{height:40px;padding:0 20px;border-radius:999px;background:var(--remap-hover,rgba(255,255,255,.12));font-weight:500;transition:background 120ms}
+.side{display:grid;grid-template-rows:auto auto minmax(0,1fr);min-height:0}
+.tabs{display:flex;gap:24px;padding:0 14px}
 .tabs:empty{display:none}
-.tabs button{padding:8px 14px;border-radius:999px;color:var(--remap-soft,rgba(255,255,255,.62))}
-.tabs button[aria-selected=true]{background:var(--remap-hover,rgba(255,255,255,.12));color:inherit}
-.list{overflow:auto;min-height:0;margin:0 -6px;padding:0 6px 6px;overscroll-behavior:contain;scrollbar-width:thin;
-  scrollbar-color:var(--remap-line,rgba(255,255,255,.18)) transparent}
-.row{width:100%;min-height:46px;display:flex;align-items:center;gap:12px;padding:6px 14px 6px 10px;text-align:left;
+.tabs button{padding:8px 0 10px;color:var(--remap-soft,rgba(255,255,255,.62));font-weight:500;box-shadow:inset 0 -2px transparent;transition:color 120ms}
+.tabs button[aria-selected=true]{color:inherit;box-shadow:inset 0 -2px currentColor}
+.preset{display:flex;align-items:center;min-height:48px;padding:0 4px 0 14px;border-radius:var(--remap-radius,12px)}
+.preset span{flex:1;color:var(--remap-soft,rgba(255,255,255,.62))}
+.preset b{min-width:84px;text-align:center;font-weight:500}
+.preset button{width:36px;height:40px;display:grid;place-items:center;opacity:.7}
+.preset svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.list{overflow:auto;scroll-padding:9px 0 32px;min-height:0;padding:9px 0 20px;border-top:1px solid var(--remap-line,rgba(255,255,255,.18));overscroll-behavior:contain;
+  scrollbar-width:none;-webkit-mask:linear-gradient(#000 calc(100% - 28px),transparent);mask:linear-gradient(#000 calc(100% - 28px),transparent)}
+.list::-webkit-scrollbar{display:none}
+.row{width:100%;min-height:46px;display:flex;align-items:center;gap:14px;padding:5px 14px 5px 8px;text-align:left;
   border-radius:var(--remap-radius,12px)}
 .row+.row{margin-top:2px}
-.row .key{flex:0 0 58px;display:grid;place-items:center;font-size:27px;line-height:1}
-.row .what{flex:1;min-width:0;overflow-wrap:anywhere}
-.row small{flex:none;font-size:13px;opacity:.62}
-.row em{display:block;font-style:normal;font-size:13px;line-height:18px;opacity:.62}
+.row .key{flex:0 0 48px;display:grid;place-items:center;font-size:28px;line-height:1}
+.panel>:not(.pad) svg>:is(circle,rect):first-child,.says svg>:is(circle,rect):first-child{fill:currentColor;fill-opacity:.1;stroke-opacity:0}
+.row .what{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:500}
+.row small{flex:none;font-size:13px;opacity:.6}
+.row{position:relative}.row:has(em) small{position:absolute;right:14px;top:6px}
+.row em{display:block;font-style:normal;font-weight:400;font-size:13px;line-height:18px;opacity:.62}
 .row em svg{font-size:17px;vertical-align:-3.5px;margin:0 1px}
-.row[data-fixed] .what,.row[data-fixed] .key,.row.free .what,.row.free .key{opacity:.55}
-@media(hover:hover){.row:hover{background:var(--remap-hover,rgba(255,255,255,.12))}}
-.row[data-at]{background:var(--remap-chosen,#fff);color:var(--remap-chosen-ink,#0c0c0e)}
-.row[data-at].free .what,.row[data-at].free .key,.row[data-at][data-fixed] .what,.row[data-at][data-fixed] .key{opacity:.75}
+.row[data-fixed] .what,.row[data-fixed] .key,.row.free .what,.row.free .key{opacity:.5}
+@media(hover:hover){.row:hover,.preset button:hover{background:var(--remap-hover,rgba(255,255,255,.12))}
+  .preset button:hover{border-radius:10px;opacity:1}.done:hover{background:var(--remap-line,rgba(255,255,255,.24))}.tabs button:hover{color:inherit}}
+.row[data-at],.preset[data-at]{background:var(--remap-chosen,#fff);color:var(--remap-chosen-ink,#0c0c0e)}
+.preset[data-at] span{color:inherit}
+.row[data-at].free .what,.row[data-at].free .key,.row[data-at][data-fixed] .what,.row[data-at][data-fixed] .key{opacity:.7}
 .row[data-picked]{box-shadow:inset 0 0 0 2px var(--remap-chosen,#fff)}
 .row[data-picked]:not([data-at]){background:var(--remap-hover,rgba(255,255,255,.12))}
-.row[data-moved] .key{animation:moved 320ms ease-out}
-.kind{margin:14px 10px 6px;font-size:13px;color:var(--remap-soft,rgba(255,255,255,.62))}
-.preset{display:flex;align-items:center;border-radius:var(--remap-radius,12px);border:1px solid var(--remap-line,rgba(255,255,255,.18));height:46px}
-.preset span{flex:1;padding-left:16px}
-.preset b{min-width:92px;text-align:center;font-weight:500}
-.preset button{width:44px;height:44px;font-size:20px;line-height:1}
-.preset[data-at]{background:var(--remap-chosen,#fff);color:var(--remap-chosen-ink,#0c0c0e)}
-.pad{display:grid;grid-template-rows:minmax(0,auto) auto;align-content:center;justify-items:center;gap:20px;min-height:0;min-width:0}
+.row[data-moved] .key{animation:moved 320ms cubic-bezier(.2,.8,.2,1)}
+.kind{margin:18px 14px 6px;font-size:13px;color:var(--remap-soft,rgba(255,255,255,.62))}
+.pad{display:grid;grid-template-rows:minmax(0,auto) auto;align-content:center;justify-items:center;gap:28px;min-height:0;min-width:0}
 .drawing{width:100%;min-height:0;display:grid;justify-items:center}
-.pad svg{display:block;width:100%;max-height:100%;overflow:visible}
-.drawing>svg{max-width:500px;max-height:min(420px,54vh)}
-.drawing svg svg{width:auto;max-height:none}
-.pad .body{stroke:var(--remap-line,rgba(255,255,255,.28));fill:var(--remap-hover,rgba(255,255,255,.04));fill-opacity:.35}
-.pad .back{stroke:none;fill:transparent}
-.pad text{font:600 12px var(--remap-font,system-ui,sans-serif);text-anchor:middle;fill:currentColor;stroke:none}
-.pad [data-pad-button]{opacity:.42;transition:opacity 120ms}
-.pad [data-used]{opacity:1}
-.pad [data-down]{opacity:1}.pad [data-down] .back{fill:var(--remap-hover,rgba(255,255,255,.3))}
-.pad [data-on]{opacity:1;color:var(--remap-chosen-ink,#0c0c0e)}
-.pad [data-on] .back{fill:var(--remap-chosen,#fff)}
-.pad [data-picked]{opacity:1}.pad [data-picked] .back{stroke:var(--remap-chosen,#fff);stroke-width:3}
-.says{min-height:44px;text-align:center}
-.says strong{display:block;font-weight:500}
+.drawing svg{display:block;width:100%;max-width:580px;max-height:min(460px,56vh);overflow:visible;fill:none;stroke:none}
+.drawing :is(.skin,.plate){fill:url(#oncyber-pad-skin);stroke:currentColor;stroke-opacity:.2;stroke-width:.5}
+.drawing .fill{fill:url(#oncyber-pad-skin)}
+.drawing .edge{stroke:currentColor;stroke-opacity:.2;stroke-width:.5}
+.drawing .plate{fill-opacity:.8}
+.drawing .core{fill:#000;fill-opacity:.35;stroke:currentColor;stroke-opacity:.12;stroke-width:.5}
+.drawing .well{fill:#000;fill-opacity:.4;stroke:currentColor;stroke-opacity:.14;stroke-width:.5}
+.drawing .dot{fill:currentColor;fill-opacity:.1}
+.drawing [data-pad-button]{stroke:currentColor;stroke-width:.85;stroke-linecap:round;stroke-linejoin:round;color:var(--remap-ink,#fff)}
+.drawing [data-pad-button]>*{stroke-opacity:.35;transition:stroke-opacity 120ms,fill-opacity 120ms}
+.drawing .back{stroke:none;fill:currentColor;fill-opacity:.1}
+.drawing .rim{stroke-width:.5}
+.drawing .fine{stroke-width:.6}
+.drawing .mark{stroke:none;fill:currentColor;fill-opacity:.35}
+.drawing text{font-family:var(--remap-font,system-ui,sans-serif);font-weight:600;text-anchor:middle;fill:currentColor;fill-opacity:.35;stroke:none}
+.drawing [data-used]>*{stroke-opacity:1}
+.drawing [data-used] :is(text,.mark){fill-opacity:1}
+.drawing [data-used] .back{fill-opacity:.2}
+.drawing [data-used] .rim{stroke-opacity:.3}
+.drawing [data-down] .back{fill-opacity:.45}
+.drawing [data-on]{color:var(--remap-chosen-ink,#0c0c0e)}
+.drawing [data-on]>*{stroke-opacity:1}
+.drawing [data-on] :is(text,.mark){fill-opacity:1}
+.drawing [data-on] .back{fill:var(--remap-chosen,#fff);fill-opacity:1;stroke:var(--remap-chosen,#fff);stroke-opacity:.28;stroke-width:3}
+.drawing [data-picked]:not([data-on]) .back{stroke:var(--remap-chosen,#fff);stroke-width:1.1;stroke-opacity:1}
+.says{min-height:52px;text-align:center}
+.says strong{display:flex;align-items:center;justify-content:center;gap:10px;font-size:18px;line-height:28px;font-weight:500}
+.says strong svg{flex:none;font-size:26px}
 .says span{color:var(--remap-soft,rgba(255,255,255,.62))}
-footer{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 22px;min-height:24px;color:var(--remap-soft,rgba(255,255,255,.62))}
-footer span{display:inline-flex;align-items:center;gap:7px}
+footer{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 24px;min-height:24px;padding-left:14px;color:var(--remap-soft,rgba(255,255,255,.62))}
+footer span{display:inline-flex;align-items:center;gap:8px}
 footer svg{font-size:22px;color:var(--remap-ink,#fff)}
 button:focus-visible{outline:2px solid var(--remap-chosen,#fff);outline-offset:2px}
 @keyframes moved{from{transform:scale(.55);opacity:0}}
-@media(max-width:760px){
+@media(max-width:900px){.panel{gap:16px 32px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:700px) and (orientation:portrait){
   .shade{padding:16px}
   .panel{height:100%;grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr);gap:12px}
-  .pad{grid-row:2;gap:4px}.drawing>svg{height:min(26vh,220px)}.says{min-height:40px}
+  h2{font-size:24px;line-height:30px}
+  .pad{grid-row:2;gap:8px}.drawing svg{height:min(27vh,240px)}.says{min-height:48px}footer{padding:0}
 }
-@media(max-height:480px) and (min-width:761px),(max-height:480px) and (orientation:landscape){
-  .shade{padding:10px 16px}.panel{gap:8px 24px;grid-template:auto minmax(0,1fr) auto/minmax(0,1.1fr) minmax(0,1fr);height:100%}
-  h2{font-size:18px;line-height:22px}header p{display:none}.pad{grid-row:auto;gap:4px}.drawing>svg{height:auto;max-height:48vh}
+@media(max-height:480px) and (orientation:landscape){
+  .shade{padding:10px 16px}.panel{gap:6px 24px;height:100%}
+  h2{font-size:18px;line-height:32px}header p{display:none}.done{height:34px}.pad{gap:6px}.drawing svg{max-height:46vh}
+  .tabs button{padding:4px 0 6px}.preset{min-height:40px}.says strong{font-size:15px;line-height:24px}.says{min-height:44px}
 }
-@media(prefers-reduced-motion:reduce){.row[data-moved] .key{animation:none}.pad [data-pad-button]{transition:none}}
+@media(prefers-reduced-motion:reduce){.row[data-moved] .key{animation:none}*{transition:none!important}}
 `;
 
 export interface PadRemap {
@@ -234,7 +188,7 @@ export function createPadRemap(
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `<style>${STYLE}</style><div class="shade"><div class="panel" role="dialog" aria-modal="true" aria-label="Controller buttons" tabindex="-1">
 <header><div><h2>Controller buttons</h2><p></p></div><button type="button" class="done">Done</button></header>
-<div class="side"><div class="tabs" role="tablist"></div><div class="preset"><span>Layout</span><button type="button" aria-label="Previous layout">‹</button><b aria-live="polite"></b><button type="button" aria-label="Next layout">›</button></div><div class="list"></div></div>
+<div class="side"><div class="tabs" role="tablist"></div><div class="preset"><span>Layout</span><button type="button" aria-label="Previous layout"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button><b aria-live="polite"></b><button type="button" aria-label="Next layout"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button></div><div class="list"></div></div>
 <div class="pad"><div class="drawing"></div><div class="says" role="status"><strong></strong><span></span></div></div>
 <footer></footer></div></div>`;
     const find = <T extends Element = HTMLElement>(selector: string) =>
@@ -357,11 +311,14 @@ export function createPadRemap(
             );
         }
         const row = at > 0 ? all[at - 1] : null;
-        find(".says strong").textContent = row
-            ? row.label || "Not used"
-            : "Layout";
+        // Our own drawing; the name goes in as text.
+        const title = find(".says strong");
+        title.innerHTML = row
+            ? padGlyph(nowOf(at), family, { exact: true })
+            : "";
+        title.append(row ? row.label || "Not used" : "Layout");
         find(".says span").textContent =
-            says || (row ? nameOf(nowOf(at)) : "Left and right to change it");
+            says || (row ? "" : "Left and right to change it");
 
         const hint = (buttons: string[], label: string) =>
             `<span>${buttons

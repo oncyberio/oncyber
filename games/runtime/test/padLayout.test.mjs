@@ -27,7 +27,7 @@ import {
     swapButtons,
 } from "../src/padLayout.ts";
 import { linkPadLayout, padLink } from "../src/padLink.ts";
-import { padPicture } from "../src/padRemap.ts";
+import { padPicture } from "../src/padPicture.ts";
 
 const input = {
     walk: { gamepad: ["left-stick-up", "dpad-up"] },
