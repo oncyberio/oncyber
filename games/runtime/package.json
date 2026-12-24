@@ -34,6 +34,7 @@
         "./pad-hold": "./src/padHold.ts",
         "./pad-layout": "./src/padLayout.ts",
         "./pad-remap": "./src/padRemap.ts",
+        "./players": "./src/players.ts",
         "./ui-controls": "./src/uiControls.ts",
         "./pad-menu": "./src/padMenu.ts",
         "./control-templates": "./src/controlTemplates.ts",

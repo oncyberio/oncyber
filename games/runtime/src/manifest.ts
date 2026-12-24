@@ -8,6 +8,7 @@ import {
     type DeclaredStorefront,
     type StorefrontFiles,
 } from "./storefront.ts";
+import { LOCAL_MAX } from "./players.ts";
 import type { NpcDefinition } from "./townsfolk.ts";
 import type { GameManifest } from "./index.ts";
 
@@ -34,6 +35,11 @@ export interface PartyDeclaration {
     sizes: [number, number];
     /** Every size in `sizes` must have at least one format. */
     formats: PartyFormat[];
+    /**
+     * How many can play on one computer, a controller each: 2 to 4. Without
+     * it every controller drives the one visitor. See docs/games/controllers.md.
+     */
+    local?: number;
 }
 /** The whole of game.json. */
 export interface GameJson {
@@ -88,6 +94,18 @@ export function validateParty(value: unknown): string[] {
     if (!range)
         errors.push(
             `party.sizes must be [min, max] with 1 <= min <= max <= ${PARTY_MAX}`
+        );
+    if (
+        value.local !== undefined &&
+        !(
+            Number.isInteger(value.local) &&
+            value.local >= 2 &&
+            value.local <= LOCAL_MAX &&
+            (!range || value.local <= sizes[1])
+        )
+    )
+        errors.push(
+            `party.local must be how many can play on one computer, 2 to ${LOCAL_MAX}, and at most the largest party`
         );
     if (
         !Array.isArray(value.formats) ||

@@ -61,6 +61,8 @@ export type PageRosterMember = {
     seat: "player" | "spectator";
     state: "here" | "away";
     order: number;
+    /** Whose computer they play on (localParty.ts); the room never says it. */
+    with?: string;
 };
 export type PageRoster = {
     self: string;
