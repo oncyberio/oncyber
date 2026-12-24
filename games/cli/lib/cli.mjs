@@ -291,6 +291,10 @@ The game's package.json names the site these talk to ("oncyber": { "site":
             explicit: true,
         });
     },
+    async controller({ flags }, { cwd }) {
+        const { controllerCommand } = await import("./controller.mjs");
+        return controllerCommand(readProject(cwd), flags);
+    },
     // The check holds the code as it is now: it builds first, so an edit
     // since the last build is never passed on an old one.
     async check({ flags }, { cwd }) {

@@ -134,21 +134,33 @@ async function withFixture(query, run) {
                 JSON.stringify(query)
             ),
         ],
-        "/game-builds/fixture/keysBrowser.ts": [
-            "text/javascript",
-            stripTypeScriptTypes(
-                readFileSync(
-                    join(root, "games/runtime/src/keysBrowser.ts"),
-                    "utf8"
-                )
-            ),
-        ],
-        "/game-builds/fixture/keys.ts": [
-            "text/javascript",
-            stripTypeScriptTypes(
-                readFileSync(join(root, "games/runtime/src/keys.ts"), "utf8")
-            ),
-        ],
+        // The key binder and every runtime file it imports.
+        ...Object.fromEntries(
+            [
+                "keysBrowser",
+                "keys",
+                "pad",
+                "padMenu",
+                "rumble",
+                "devices",
+                "uiControls",
+                "padGlyphs",
+                "padHold",
+                "padLayout",
+                "padLink",
+            ].map((name) => [
+                `/game-builds/fixture/${name}.ts`,
+                [
+                    "text/javascript",
+                    stripTypeScriptTypes(
+                        readFileSync(
+                            join(root, `games/runtime/src/${name}.ts`),
+                            "utf8"
+                        )
+                    ),
+                ],
+            ])
+        ),
     };
     const server = createServer((req, res) => {
         const file = files[new URL(req.url, "http://x").pathname];

@@ -361,10 +361,10 @@ async function runProfile({
     }
     const pressed = new Set();
     async function pressPad(action, value) {
+        // The binding the game answers to: walking's stick, not its d-pad.
         const source = lib
-            .gamepadBindings(input[action])
-            .map(lib.parseGamepad)
-            .find(Boolean);
+            .gamepadMap(input, lib.dpadSpare(input))
+            .find((one) => one.action === action)?.sources[0];
         if (!source) return `NO_GAMEPAD_BINDING:${action}`;
         await gameFrame().evaluate(
             ({ source, value }) => {
@@ -648,7 +648,11 @@ export async function checkDevices({
         .filter((s) => s.type === "action")
         .map((s) => s.action);
     const described = lib.describeDevices(manifest, actions);
-    const notes = lib.scanDeviceCode(sourceFiles(source));
+    const sources = sourceFiles(source);
+    const notes = [
+        ...lib.scanDeviceCode(sources),
+        ...lib.scanControls(sources, manifest.runtime?.input ?? {}),
+    ];
     const origin = `http://127.0.0.1:${port}`;
     const profiles = {
         desktop: {

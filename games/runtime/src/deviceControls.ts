@@ -4,7 +4,14 @@ import {
     stickVector,
     touchFollowTurn,
 } from "../../../frontend/features/lobby/touchPad.ts";
+import { activePad } from "./pad.ts";
+import { createHold, drawHold, holdOf } from "./padHold.ts";
+import { onPadLayout, padButtonNow } from "./padLayout.ts";
+import { padMenuActive } from "./padMenu.ts";
+import { takeUiControl } from "./uiControls.ts";
+import { HAPTICS, rumble, type HapticName } from "./rumble.ts";
 import {
+    dpadSpare,
     gamepadMap,
     readGamepad,
     stickValues,
@@ -108,7 +115,15 @@ export function bindDeviceControls(
     options: { root?: HTMLElement; deadZone?: number } = {}
 ): DeviceControls {
     const layout = touchLayout(input);
-    const pads = gamepadMap(input);
+    // D-pad down opens the page's bottom panel unless an action needs it.
+    // The buttons are the player's own, and follow when they change them.
+    const spare = dpadSpare(input);
+    const mapped = () =>
+        gamepadMap(input, spare, (name, group) => padButtonNow(name, group));
+    let pads = mapped();
+    const stopLayout = onPadLayout(() => {
+        pads = mapped();
+    });
     const active = () =>
         (sink.phase === undefined || sink.phase === "entered") &&
         !sink.inputPaused;
@@ -132,13 +147,29 @@ export function bindDeviceControls(
                 sent[device][action] = 0;
                 continue;
             }
-            if ((sent[device][action] ?? 0) === value) continue;
+            const before = sent[device][action] ?? 0;
+            if (before === value) continue;
             sent[device][action] = value;
+            // A button on screen with this action takes a new press.
+            const taken =
+                device === "gamepad" &&
+                !(before > 0) &&
+                takeUiControl(action, value);
             try {
-                sink.action(action, value);
+                if (!taken) sink.action(action, value);
             } catch {
                 continue;
             }
+            // game.json's `haptic`, felt when the controller presses it.
+            const haptic = input[action]?.haptic;
+            if (
+                device === "gamepad" &&
+                value > 0 &&
+                !(before > 0) &&
+                haptic &&
+                Object.hasOwn(HAPTICS, haptic)
+            )
+                void rumble(haptic as HapticName);
             log[action] = {
                 device,
                 value,
@@ -315,6 +346,46 @@ export function bindDeviceControls(
     });
 
     // -------------------------------------------------------------- gamepad
+    // Actions that wait for the button to stay down (game.json's `hold`).
+    const holds: Record<
+        string,
+        ReturnType<typeof createHold> & { beat?: number; down?: boolean }
+    > = Object.create(null);
+    const held = (values: Record<string, number>, now: number) => {
+        for (const action of Object.keys(values)) {
+            const ms = holdOf(action, input[action]);
+            const down = values[action] > 0.5;
+            if (!ms && !holds[action] && !input[action]?.hold) continue;
+            const hold = (holds[action] ??= createHold());
+            // A press that closed a menu, or came from the page, isn't one.
+            const state = hold.step(
+                down,
+                now,
+                ms,
+                !active() || padMenuActive()
+            );
+            values[action] = state.held ? 1 : 0;
+            if (!ms) continue;
+            drawHold(action, state.held ? 0 : state.progress);
+            // Felt as it fills: light at first, firm at the end.
+            const beat = Math.floor(state.progress * 7);
+            if (down && !state.held && !(hold.down ?? false))
+                log[action] = {
+                    device: "gamepad",
+                    value: 0,
+                    count: (log[action]?.count ?? 0) + 1,
+                };
+            hold.down = down;
+            if (state.done) {
+                if (!input[action]?.haptic) void rumble("select");
+            } else if (!state.held && beat > (hold.beat ?? 0)) {
+                const p = state.progress;
+                void rumble({ weak: 0.1 + 0.25 * p, strong: 0.2 * p, ms: 40 });
+            }
+            hold.beat = state.held ? 0 : beat;
+        }
+        return values;
+    };
     let frame = 0,
         alive = true,
         padsAllowed =
@@ -332,6 +403,8 @@ export function bindDeviceControls(
             padsAllowed = false;
             return;
         }
+        // Notes which pad is in use, for rumble and button names.
+        activePad();
         const merged: Record<string, number> = {};
         for (const pad of list) {
             if (!pad || (pad as any).connected === false) continue;
@@ -345,8 +418,15 @@ export function bindDeviceControls(
                     merged[action] = value;
         }
         // No pad connected: let go of anything a pad was holding.
-        if (Object.keys(merged).length) send("gamepad", merged);
-        else release("gamepad");
+        if (Object.keys(merged).length)
+            send("gamepad", held(merged, performance.now()));
+        else {
+            held(
+                Object.fromEntries(Object.keys(holds).map((name) => [name, 0])),
+                0
+            );
+            release("gamepad");
+        }
     };
     if (padsAllowed) frame = requestAnimationFrame(poll);
 
@@ -376,6 +456,7 @@ export function bindDeviceControls(
             blur();
             alive = false;
             cancelAnimationFrame(frame);
+            stopLayout();
             window.removeEventListener("pointerdown", firstTouch, {
                 capture: true,
             });

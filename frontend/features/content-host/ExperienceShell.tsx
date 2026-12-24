@@ -463,6 +463,7 @@ export default function ExperienceShell({
                                 type="button"
                                 ref={action.buttonRef}
                                 aria-label={action.label}
+                                data-dock-action={action.id}
                                 aria-keyshortcuts={
                                     action.shortcut
                                         ? `Control+${shortcutKey(

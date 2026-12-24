@@ -14,27 +14,22 @@ import {
     setState,
     stagger,
 } from "@oncyber/game-ui/juice";
+import { onDeviceChange } from "@oncyber/game-runtime/pad";
+import { bindUiControls, drawControl } from "@oncyber/game-runtime/ui-controls";
 import css from "./ui.css?inline";
 import markup from "./ui.html?raw";
 
 // What sparks are made of: the palette's light (ui.css).
 const LIGHT = ["var(--glow-hi)", "var(--glow)", "var(--paper)"];
 
-/** How a key is written on a key cap: "KeyE" is E, "ShiftLeft" is Shift. */
-const keyName = (code) =>
-    String(code ?? "")
-        .replace(/^Key|^Digit/, "")
-        .replace(/^(Shift|Control|Alt|Meta)(Left|Right)$/, "$1")
-        .replace(/^Arrow(\w+)$/, "$1");
-
 /**
  * Make the interface. `name` is the game's, drawn as the title's logo.
  * `actions` is what its buttons do (the game's own functions, by name)
- * and `sound(name, step)`, called where its motion wants a sound. `keys`
- * is the first key bound to each action, as game.json declares them.
+ * and `sound(name, step)`, called where its motion wants a sound. `input`
+ * is game.json's: the keys and the controller buttons of each action.
  * `signal` ends its listeners with the game.
  */
-export function createUi({ signal, name = "", actions = {}, keys = {} }) {
+export function createUi({ signal, name = "", actions = {}, input = {} }) {
     const style = document.createElement("style");
     style.dataset.ui = "";
     style.textContent = css;
@@ -102,12 +97,25 @@ export function createUi({ signal, name = "", actions = {}, keys = {} }) {
         (event) => event.target.closest?.("button") && sound("press"),
         { signal }
     );
-    // A key cap names the key game.json binds; with none bound it goes.
-    for (const cap of root.querySelectorAll("kbd[data-key]")) {
-        const name = keyName(keys[cap.dataset.key]);
-        if (name) cap.textContent = name;
-        else cap.remove();
+    // `data-control` in ui.html: the key, or the button of the controller in
+    // hand, that presses a button, drawn on it (docs/games/controllers.md).
+    const controls = bindUiControls({ input, root, className: "key" });
+    // The caps in a line of hints. Walking is four keys, and one stick.
+    function drawCaps(part) {
+        const seen = new Set();
+        for (const cap of part.querySelectorAll("[data-key]")) {
+            drawControl(cap, input, cap.dataset.key);
+            if (seen.has(cap.innerHTML)) cap.hidden = true;
+            seen.add(cap.innerHTML);
+        }
     }
+    const stopDevice = onDeviceChange(() => {
+        for (const part of $("#hint").children) drawCaps(part);
+    });
+    signal?.addEventListener("abort", () => {
+        controls.dispose();
+        stopDevice();
+    });
 
     // ------------------------------------------------------------- screens
 
@@ -204,9 +212,10 @@ export function createUi({ signal, name = "", actions = {}, keys = {} }) {
                     for (const name of names) {
                         const cap = document.createElement("kbd");
                         cap.className = "key";
-                        cap.textContent = keyName(keys[name]);
+                        cap.dataset.key = name;
                         part.append(cap);
                     }
+                    drawCaps(part);
                     part.append(words);
                     return part;
                 })

@@ -33,6 +33,14 @@ import {
     SWITCH_GAP,
     type SwitchItem,
 } from "../sectionSwitch";
+import {
+    PadGlyph,
+    PadHintLine,
+    usePadInHand,
+} from "@features/controller/PadGlyph";
+import { openOverlay } from "@features/controller/pagePad";
+import { baseTokens } from "@styles/tokens";
+import { framePath, stepFrame, type CardBox } from "../grid/selection";
 import ExperienceCard from "./ExperienceCard";
 import { CARD_WARM_DWELL_MS, warmSpace } from "../warmSpace";
 import Icon from "./Icon";
@@ -262,6 +270,10 @@ export default function Scene({
         create: { column: 0, row: 0 },
     });
     const selectedId = useRef<string | null>(null);
+    // With a controller in hand, a frame glides to the chosen card.
+    const pad = usePadInHand();
+    const padRef = useRef(pad);
+    const frameRef = useRef<HTMLDivElement>(null);
     const featured = cards[range.first - 1] || cards[0];
 
     const previousLayout = useRef({
@@ -309,6 +321,61 @@ export default function Scene({
         let frame = 0;
         let stopped = false;
         let previousRange = "";
+        const chosen: { box: CardBox | null; at: number } = {
+            box: null,
+            at: 0,
+        };
+        // The grid has the pad: nothing is open over it, and neither the
+        // header nor the footer holds the choice.
+        const padOnGrid = () =>
+            !!padRef.current &&
+            !openOverlay() &&
+            !document.activeElement?.closest("header, [data-landing-footer]");
+        function placeFrame(progress: number, now: number) {
+            const overlay = frameRef.current;
+            const cell =
+                layout.cells[
+                    cards.findIndex((card) => card.id === selectedId.current)
+                ];
+            const on =
+                padOnGrid() &&
+                !!cell &&
+                transition.motion.current.phase === "idle";
+            const stage = stageRef.current;
+            if (stage) stage.toggleAttribute("data-pad", on);
+            if (!overlay) return;
+            overlay.toggleAttribute("data-on", on);
+            if (!on) {
+                chosen.box = null;
+                return;
+            }
+            const target = cellDimensions(cell, metrics, progress);
+            const still = matchMedia(
+                "(prefers-reduced-motion: reduce)"
+            ).matches;
+            const { box, moving } = stepFrame(
+                chosen.box,
+                target,
+                (now - chosen.at) / 1000,
+                still
+            );
+            chosen.box = box;
+            chosen.at = now;
+            const path = framePath(box, metrics, 4, metrics.cardRadius);
+            for (const line of Array.from(
+                overlay.querySelectorAll(":scope > svg path")
+            ))
+                line.setAttribute("d", path);
+            const chip = overlay.querySelector<HTMLElement>(".pad-open");
+            const corner = projectPoint(
+                box.x + box.width / 2 - 12,
+                box.y - box.height / 2 + metrics.captionHeight + 12,
+                metrics
+            );
+            if (chip)
+                chip.style.transform = `translate(${corner.x}px,${corner.y}px) translate(-100%,-100%)`;
+            if (moving) invalidate();
+        }
         let wheelEndTimer: ReturnType<typeof setTimeout>;
         let requestedColumn: number | null = null;
         let keyboardSelection: number | null = null;
@@ -462,6 +529,7 @@ export default function Scene({
                     .get(selectedId.current)
                     ?.focus({ preventScroll: true });
             }
+            placeFrame(progress, now);
             placeSectionSwitch(progress);
             if (transition.motion.current.phase !== "idle") invalidate();
             const shown = cellsInColumns(
@@ -978,6 +1046,9 @@ export default function Scene({
         window.addEventListener("pointercancel", onPointerUp);
         window.addEventListener("keydown", onKeyDown);
         document.addEventListener("visibilitychange", onVisibilityChange);
+        // The frame leaves with the choice, for the header or the footer.
+        document.addEventListener("focusin", invalidate);
+        document.addEventListener("focusout", onScroll);
         return () => {
             stopped = true;
             cancelAnimationFrame(frame);
@@ -997,6 +1068,8 @@ export default function Scene({
                 "visibilitychange",
                 onVisibilityChange
             );
+            document.removeEventListener("focusin", invalidate);
+            document.removeEventListener("focusout", onScroll);
             transition.invalidate.current = () => {};
             refreshScene.current = () => {};
         };
@@ -1018,6 +1091,11 @@ export default function Scene({
     useLayoutEffect(() => {
         refreshScene.current();
     }, [cards, layout, range.renderFrom, range.renderTo, i18n, labelText]);
+
+    useEffect(() => {
+        padRef.current = pad;
+        transition.invalidate.current();
+    }, [pad, transition.invalidate]);
 
     // Resting on a space's card starts its downloads before the click; a
     // press starts them at once (the click lands ~100ms later).
@@ -1060,6 +1138,7 @@ export default function Scene({
                 <Viewport
                     ref={viewportRef}
                     tabIndex={0}
+                    data-pad-plain=""
                     role="region"
                     aria-label={t(browseLabel)}
                 >
@@ -1195,6 +1274,39 @@ export default function Scene({
                                     />
                                 );
                             })}
+                            {pad && (
+                                <PadFrame ref={frameRef} aria-hidden="true">
+                                    <svg width="100%" height="100%">
+                                        <defs>
+                                            <linearGradient id="pad-frame">
+                                                <stop
+                                                    offset="0"
+                                                    stopColor={
+                                                        baseTokens.color
+                                                            .selectionStart
+                                                    }
+                                                />
+                                                <stop
+                                                    offset="1"
+                                                    stopColor={
+                                                        baseTokens.color
+                                                            .selectionEnd
+                                                    }
+                                                />
+                                            </linearGradient>
+                                        </defs>
+                                        <path className="halo" />
+                                        <path />
+                                    </svg>
+                                    <span className="pad-open">
+                                        <PadGlyph
+                                            name="button-a"
+                                            family={pad}
+                                        />
+                                        {t(creating ? "Choose" : "Open")}
+                                    </span>
+                                </PadFrame>
+                            )}
                         </Stage>
                     </ScrollContent>
                 </Viewport>
@@ -1382,7 +1494,7 @@ export default function Scene({
                     </div>
                 </FeaturedActions>
             )}
-            <GalleryFooter>
+            <GalleryFooter data-landing-footer="">
                 {footerStart ?? (
                     <button
                         id="open-create"
@@ -1455,6 +1567,19 @@ export default function Scene({
                     {viewControls}
                 </div>
             </GalleryFooter>
+            {pad && (
+                <LandingHints
+                    family={pad}
+                    hints={[
+                        [t("Move"), "left-stick"],
+                        [t(creating ? "Choose" : "Open"), "button-a"],
+                        [t("Page"), "left-bumper", "right-bumper"],
+                        [t("Search"), "button-y"],
+                        [t("Create"), "button-x"],
+                        [t("Menu"), "button-start"],
+                    ]}
+                />
+            )}
         </Gallery>
     );
 }
@@ -1508,6 +1633,68 @@ const Stage = styled.div`
     left: 0;
     overflow: hidden;
     user-select: none;
+    [data-card-id] {
+        transition: filter var(--oc-standard);
+    }
+    &[data-pad] [data-card-id]:not([data-selected="true"]) {
+        filter: brightness(0.6);
+    }
+`;
+/* The chosen card, with a controller in hand: a frame just outside it that
+   follows the wall's curve, and the button that opens it. */
+const PadFrame = styled.div`
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--oc-fast);
+    &[data-on] {
+        opacity: 1;
+    }
+    > svg {
+        position: absolute;
+        inset: 0;
+    }
+    > svg path {
+        fill: none;
+        stroke: url(#pad-frame);
+        stroke-width: 3;
+    }
+    > svg .halo {
+        stroke-width: 9;
+        stroke-opacity: 0.22;
+    }
+    .pad-open {
+        position: absolute;
+        left: 0;
+        top: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px 6px 8px;
+        border-radius: 999px;
+        background: var(--oc-paper);
+        color: var(--oc-paper-ink);
+        font-family: var(--oc-font);
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 20px;
+        white-space: nowrap;
+    }
+    .pad-glyph {
+        display: inline-flex;
+        font-size: 24px;
+    }
+`;
+const LandingHints = styled(PadHintLine)`
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    @media (max-width: 700px) {
+        display: none;
+    }
 `;
 /* Plain labels in the mono caption type, one per section of the grid. */
 const SectionSwitch = styled.div`

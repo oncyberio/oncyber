@@ -30,6 +30,7 @@ import {
 } from "@oncyber/kit-locomotion";
 import { describeArrival } from "@oncyber/game-runtime/arrival";
 import { kept } from "@oncyber/game-runtime/live";
+import { lookStick } from "@oncyber/game-runtime/pad";
 import { matchAuthority } from "@oncyber/game-runtime/roster";
 import manifest from "../game.json";
 import { createMatch } from "./match.js";
@@ -124,17 +125,12 @@ export default function createGame(context) {
     };
     const leaving = { active: false, t: 0, done: null, marked: false };
 
-    // The interface: what its buttons do, and the keys game.json binds, so
-    // a key cap never names a key of its own.
+    // The interface: what its buttons do, and the controls game.json binds,
+    // so a key cap never names a key of its own.
     const ui = createUi({
         signal,
         name: manifest.name,
-        keys: Object.fromEntries(
-            Object.entries(manifest.runtime.input).map(([action, binding]) => [
-                action,
-                [binding.keyboard ?? []].flat()[0] ?? "",
-            ])
-        ),
+        input: manifest.runtime.input,
         actions: {
             enter: () => goArrival(null),
             menu: () => state.screen === "arrival" && openMenu(),
@@ -608,11 +604,13 @@ export default function createGame(context) {
             );
             if (deltas.lookX || deltas.lookY)
                 dragLook(follow, deltas.lookX * 100, deltas.lookY * 100);
-            if (input.lookX || input.lookY)
+            // The right stick: up looks up, unless the visitor inverts it.
+            const look = lookStick({ x: input.lookX, y: input.lookY });
+            if (look.x || look.y)
                 turnLook(
                     follow,
-                    -input.lookX * GAMEPAD.lookYawRate * seconds,
-                    input.lookY * GAMEPAD.lookPitchRate * seconds
+                    -look.x * GAMEPAD.lookYawRate * seconds,
+                    look.y * GAMEPAD.lookPitchRate * seconds
                 );
             if (pressed.jump) jump.queue();
             strafe = input.right - input.left;

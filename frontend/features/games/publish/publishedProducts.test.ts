@@ -58,6 +58,10 @@ function publish(
             bytes: 100,
             backend: "local",
             check: "self-reported",
+            renderer: "webgpu",
+            gameplay: "passed",
+            uiSeparation: "passed",
+            gamepad: "unclaimed",
             publishedAt: now.toISOString(),
         },
     }).record;

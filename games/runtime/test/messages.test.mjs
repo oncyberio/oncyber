@@ -75,6 +75,8 @@ test("the runtime sends and hears no kind the list leaves out", () => {
         "self:results.ts",
         "toggle:gameSettings.ts",
         "choice:gameSettings.ts",
+        "string:controlTemplates.ts",
+        "effect:rumble.ts",
     ]);
     const used = new Map();
     for (const file of readdirSync(src).filter((f) => f.endsWith(".ts"))) {

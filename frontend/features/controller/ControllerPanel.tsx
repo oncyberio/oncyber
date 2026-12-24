@@ -1,0 +1,416 @@
+import React, {
+    useEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
+import styled from "styled-components";
+import {
+    baseTokens as base,
+    landingTokens as landing,
+    lobbyTokens as lobby,
+} from "@styles/tokens";
+import { PanelClose } from "@features/content-host/PanelClose";
+import {
+    lobbyPanelIconButton,
+    panelIconInk,
+    panelSelection,
+} from "@features/lobby/lobbyPanelStyles";
+import { ExperienceIcon } from "@features/content-host/ExperienceShell";
+import {
+    buttonLabel,
+    connectedPads,
+    currentFamily,
+} from "../../../games/runtime/src/pad";
+import { rumble, rumblePattern } from "../../../games/runtime/src/rumble";
+import {
+    controllerGameButtons,
+    controllerInvertLook,
+    controllerPanelOpen,
+    controllerVibration,
+    setControllerInvertLook,
+    setControllerPanelOpen,
+    setControllerRemapOpen,
+    setControllerVibration,
+    subscribeControllerSettings,
+    worldButton,
+} from "./controllerStore";
+import { PadGlyph, type PadHint } from "./PadGlyph";
+import { landingGrid, padWorld } from "./pagePad";
+import { padHardware } from "./padHardware";
+import { usePadConnected } from "./usePadConnected";
+
+const no = () => false;
+
+function legend(): PadHint[] {
+    const menu: PadHint[] = [
+        ["Choose", "dpad"],
+        ["Press", "menu-select"],
+        ["Back", "menu-back"],
+    ];
+    if (padWorld()?.game)
+        return [["Menu", "button-start"], ["Bottom bar", "dpad-down"], ...menu];
+    if (padWorld())
+        return [
+            ["Walk", "left-stick"],
+            ["Look", "right-stick"],
+            ["Run", worldButton("right-trigger")],
+            ["Jump", worldButton("button-a")],
+            ["Emotes", worldButton("button-y")],
+            ["Search worlds", worldButton("button-select")],
+            ["Bottom bar", "dpad"],
+            ["Menu", "button-start"],
+        ];
+    if (landingGrid())
+        return [
+            ["Move", "left-stick", "dpad"],
+            ["Open", "button-a"],
+            ["Back", "button-b"],
+            ["Search", "button-y"],
+            ["Previous and next page", "left-bumper", "right-bumper"],
+            ["Menu", "button-start"],
+        ];
+    return [...menu, ["Scroll", "right-stick"]];
+}
+
+export default function ControllerPanel() {
+    const open = useSyncExternalStore(
+        subscribeControllerSettings,
+        controllerPanelOpen,
+        no
+    );
+    return open ? <Panel /> : null;
+}
+
+function Panel() {
+    const vibration = useSyncExternalStore(
+        subscribeControllerSettings,
+        controllerVibration,
+        () => true
+    );
+    const inverted = useSyncExternalStore(
+        subscribeControllerSettings,
+        controllerInvertLook,
+        no
+    );
+    const linked = useSyncExternalStore(
+        padHardware.subscribe,
+        padHardware.connected,
+        no
+    );
+    const buttons = useSyncExternalStore(
+        subscribeControllerSettings,
+        controllerGameButtons,
+        () => null
+    );
+    // Read as it opens: a gallery only counts as a world while it walks.
+    const [world] = useState(padWorld);
+    const changes = buttons ? "game" : world && !world.game ? "world" : null;
+    const [note, setNote] = useState("");
+    const first = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        const before = document.activeElement as HTMLElement | null;
+        first.current?.focus();
+        return () => {
+            if (before?.isConnected) before.focus({ preventScroll: true });
+        };
+    }, []);
+    const connected = usePadConnected();
+    const playstation = currentFamily() === "playstation";
+    const close = () => setControllerPanelOpen(false);
+
+    const feel = () => {
+        rumblePattern([
+            { at: 0, weak: 0.15, ms: 90 },
+            { at: 140, weak: 0.3, strong: 0.1, ms: 90 },
+            { at: 280, weak: 0.5, strong: 0.3, ms: 90 },
+            { at: 420, weak: 0.8, strong: 1, ms: 180 },
+        ]);
+        void padHardware.play({
+            left: { kind: "shake", from: 0.1, strength: 0.5, hz: 28 },
+            right: { kind: "click", from: 0.3, to: 0.6, strength: 0.9 },
+            light: base.color.accent,
+        });
+        if (linked)
+            setNote("Pull both triggers. They go back to normal on close.");
+    };
+    useEffect(() => () => void padHardware.reset(), []);
+
+    return (
+        <Shade
+            onPointerDown={(event) => {
+                if (event.target === event.currentTarget) close();
+            }}
+        >
+            <Card
+                role="dialog"
+                aria-modal="true"
+                aria-label="Controller"
+                data-controller-panel=""
+                data-pad-plain=""
+                onKeyDown={(event) => {
+                    if (event.key !== "Escape") return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    close();
+                }}
+            >
+                <header>
+                    <h2>Controller</h2>
+                    <PanelClose
+                        label="Close controller settings"
+                        onClick={close}
+                    />
+                </header>
+                {!connected && (
+                    <p className="connect">
+                        <b>Connect a controller</b>
+                        PlayStation or Xbox, by cable or Bluetooth. Then press
+                        any button on it.
+                    </p>
+                )}
+                {changes && (
+                    <button
+                        ref={first}
+                        type="button"
+                        className="row lead"
+                        onClick={() => setControllerRemapOpen(true, changes)}
+                    >
+                        <ExperienceIcon name="gamepad" size={24} />
+                        <span>
+                            {changes === "game"
+                                ? "Change this game’s buttons"
+                                : "Change your buttons"}
+                        </span>
+                        <span aria-hidden="true">→</span>
+                    </button>
+                )}
+                <button
+                    ref={changes ? undefined : first}
+                    type="button"
+                    role="switch"
+                    aria-checked={vibration}
+                    className="row"
+                    onClick={() => {
+                        setControllerVibration(!vibration);
+                        if (!vibration) void rumble("hit");
+                    }}
+                >
+                    <span>Vibration</span>
+                    <span>{vibration ? "On" : "Off"}</span>
+                </button>
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={inverted}
+                    className="row"
+                    onClick={() => {
+                        setControllerInvertLook(!inverted);
+                        void rumble("select");
+                    }}
+                >
+                    <span>Invert look (stick up looks down)</span>
+                    <span>{inverted ? "On" : "Off"}</span>
+                </button>
+                {playstation && padHardware.supported() && !linked && (
+                    <button
+                        type="button"
+                        className="row"
+                        onClick={async () => {
+                            setNote("");
+                            if (!(await padHardware.connect()))
+                                setNote(
+                                    "Not connected. Choose your controller in the browser’s list; a click may be needed instead of a button press."
+                                );
+                        }}
+                    >
+                        <span>Connect PS5 triggers and light</span>
+                        <span aria-hidden="true">→</span>
+                    </button>
+                )}
+                {linked && (
+                    <p className="row still">
+                        <span>PS5 triggers and light</span>
+                        <span>Connected</span>
+                    </p>
+                )}
+                {connected && (
+                    <button
+                        type="button"
+                        className="row"
+                        disabled={!vibration}
+                        onClick={feel}
+                    >
+                        <span>Feel a test</span>
+                        <span aria-hidden="true">→</span>
+                    </button>
+                )}
+                {note && <p role="status">{note}</p>}
+                <dl>
+                    {legend().map(([does, ...names]) => (
+                        <div key={does}>
+                            <dt>{does}</dt>
+                            <dd>
+                                {names.map((name) => (
+                                    <PadGlyph
+                                        key={name}
+                                        name={name}
+                                        family={currentFamily()}
+                                    />
+                                ))}
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+            </Card>
+        </Shade>
+    );
+}
+
+const Shade = styled.div`
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+`;
+
+const Card = styled.section`
+    box-sizing: border-box;
+    width: min(360px, 100%);
+    max-height: 100%;
+    overflow-y: auto;
+    display: grid;
+    gap: 2px;
+    padding: 12px;
+    border: 1px solid ${landing.color.line};
+    border-radius: ${landing.radius.card}px;
+    background: ${landing.color.canvas};
+    box-shadow: ${landing.shadow.card};
+    color: ${lobby.color.ink};
+    font-family: ${base.font.sans};
+    font-size: ${base.font.size.md}px;
+    line-height: 20px;
+    animation: controller-panel-in ${base.motion.enter}ms ${base.motion.ease};
+    @keyframes controller-panel-in {
+        from {
+            opacity: 0;
+            transform: translateY(8px) scale(0.98);
+        }
+    }
+    header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+    header {
+        min-height: 36px;
+        margin-bottom: 6px;
+        padding-left: 10px;
+    }
+    h2 {
+        margin: 0;
+        font-size: ${base.font.size.body}px;
+        font-weight: ${base.font.weight.medium};
+    }
+    button {
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+    }
+    ${panelIconInk}
+    .panel-close {
+        ${lobbyPanelIconButton}
+        ${panelSelection}
+        font-size: 22px;
+        color: ${lobby.color.ink};
+    }
+    .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+        min-height: 44px;
+        box-sizing: border-box;
+        margin: 0;
+        padding: 10px;
+        border: 0;
+        border-radius: ${base.radius.control}px;
+        background: transparent;
+        text-align: left;
+        ${panelSelection}
+    }
+    .row > :last-child:not(:first-child) {
+        opacity: 0.64;
+    }
+    .lead {
+        min-height: 64px;
+        margin-bottom: 4px;
+        padding: 10px 16px;
+        border-radius: ${base.radius.card}px;
+        border: 1px solid ${landing.color.lineStrong};
+        font-weight: ${base.font.weight.medium};
+    }
+    .lead > :nth-child(2) {
+        flex: 1;
+    }
+    .row:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+    .connect {
+        display: grid;
+        gap: 2px;
+        margin: 0;
+        padding: 0 10px 14px;
+        color: ${lobby.color.secondary};
+    }
+    .connect b {
+        color: ${lobby.color.ink};
+        font-weight: ${base.font.weight.medium};
+    }
+    .still {
+        color: ${lobby.color.secondary};
+    }
+    [role="status"] {
+        margin: 0;
+        padding: 0 10px;
+        color: ${lobby.color.secondary};
+        font-size: ${base.font.size.sm}px;
+    }
+    dl {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px 20px;
+        margin: 8px 0 0;
+        padding: 16px 10px 4px;
+        border-top: 1px solid ${base.color.line.subtle};
+        font-size: ${base.font.size.sm}px;
+    }
+    dl > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    dt {
+        color: ${lobby.color.secondary};
+    }
+    dd {
+        display: flex;
+        gap: 4px;
+        margin: 0;
+        font-size: 20px;
+    }
+    .pad-glyph {
+        display: inline-flex;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+        .row {
+            transition: none;
+        }
+    }
+`;

@@ -41,6 +41,15 @@ Any other `touch` string names a control your own UI page provides through
 the UI bridge; the runtime draws nothing for it and the phone check cannot
 press it.
 
+`haptic` names a rumble to play when a controller presses the action, such
+as `"haptic": "jump"`. Controller layouts, rumble and the `oncyber
+controller` command: [controllers.md](controllers.md). `hold` is how long a controller
+button must stay down first, in milliseconds: `"hold": 1000` on anything that
+leaves ([hold to leave](controllers.md#hold-to-leave)). `label` names the
+action where players [change their buttons](controllers.md#players-choose-their-own-buttons),
+and `group` gives a part of the game its own page there. What players expect
+in each kind of game: [controls-sheet.md](controls-sheet.md).
+
 ## Read
 
 Game code reads actions, never devices:

@@ -404,7 +404,15 @@ Standalone and older pages leave it in place.
 import { connectGameMenu } from "@oncyber/game-runtime/game-menu";
 
 const menu = connectGameMenu({
-    items: [{ id: "map", label: "Park map" }],
+    items: [
+        {
+            id: "map",
+            label: "Park map",
+            image: "./assets/map-card.webp",
+            note: "18 places to visit",
+        },
+        { id: "camera", label: "Switch camera" },
+    ],
     onReady() {
         localMapButton.hidden = true;
     },
@@ -421,6 +429,17 @@ const menu = connectGameMenu({
     lowercase letters, digits or hyphens). Labels are plain text, trimmed
     to 1–32 characters. Markup, control characters and invalid lists are
     rejected. The host decides how the actions appear.
+-   An item may carry an `image`: a file of the game's own, or a canvas.
+    It is then drawn as a picture card with its label and an optional
+    `note` (up to 48 characters) under it; the others stay plain rows. Use
+    a landscape picture of what the item opens, about 640 by 340, made by
+    you, with no words in it. Pictures are never required. The helper lists
+    the items at once and sends the pixels when they have loaded, as an
+    `ImageBitmap` up to 2048 pixels a side, never an address. One that
+    can't be loaded leaves its item a row.
+-   Oncyber's own actions always stand first: the controller as the menu's one
+    big piece, then Settings and people in large type. A game can't move,
+    rename or cover them, so don't repeat them among its items.
 -   The page answers `menu-ready` with `{ ids }` in registration order.
     Selecting an item dismisses More and sends `menu-action` with `{ id }`.
     The helper accepts only the registered IDs from the expected parent

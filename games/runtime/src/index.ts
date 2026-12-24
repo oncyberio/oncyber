@@ -12,6 +12,8 @@ export interface InputBinding {
     touch?: string;
     /** Standard-mapping names such as `button-a` or `left-stick-x`; see devices.ts. */
     gamepad?: string | string[];
+    /** Rumble when a controller presses this action; see rumble.ts. */
+    haptic?: string;
 }
 /** The `runtime` block of a game's game.json. */
 export interface GameManifest {
@@ -32,6 +34,7 @@ export interface GameManifest {
 // manifest and the key rules are re-exported here.
 export * from "./contract.ts";
 export * from "./manifest.ts";
+import { pauseRumble, stopRumble } from "./rumble.ts";
 import {
     readArrivalView,
     readTrip,
@@ -276,6 +279,8 @@ export class RuntimeSession {
             return;
         this.inputPaused = paused;
         this.clearInput();
+        // A page menu over the game: no rumble behind it (rumble.ts).
+        pauseRumble(paused);
         this.game.inputPaused?.(paused, paused ? reason : "");
     }
     constructor(factory: GameFactory, options: RuntimeOptions) {
@@ -468,6 +473,7 @@ export class RuntimeSession {
             if (this.phase !== "entered") throw new Error("RUNTIME_PHASE");
             this.phase = "suspended";
             this.clearInput();
+            stopRumble();
             this.options.audio?.suspend();
             this.saved = compactJSON(
                 await this.bounded(() => this.game.suspend()),
@@ -565,6 +571,7 @@ export class RuntimeSession {
         if (this.stop) return this.stop;
         this.lifetime.abort();
         this.clearInput();
+        stopRumble();
         this.phase = "disposed";
         this.pendingUI = undefined;
         this.stop = this.pending.then(async () => {

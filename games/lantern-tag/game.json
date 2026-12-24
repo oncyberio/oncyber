@@ -117,7 +117,8 @@
             "jump": {
                 "keyboard": ["Space"],
                 "touch": "button:Jump",
-                "gamepad": "button-a"
+                "gamepad": "button-a",
+                "haptic": "jump"
             },
             "run": {
                 "keyboard": ["ShiftLeft", "ShiftRight"],

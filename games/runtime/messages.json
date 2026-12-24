@@ -74,6 +74,30 @@
             "page": "room/useParkTravel.ts",
             "doc": "docs/games/contract.md"
         },
+        "pad": {
+            "from": "game",
+            "sdk": "keysBrowser.ts",
+            "page": "contract/gameInput.ts",
+            "doc": "docs/games/controllers.md"
+        },
+        "haptics": {
+            "from": "page",
+            "sdk": "rumble.ts",
+            "page": "interface/GameInputLayer.tsx",
+            "doc": "docs/games/controllers.md"
+        },
+        "pad-layout": {
+            "from": "both",
+            "sdk": "padLink.ts",
+            "page": "interface/GameInputLayer.tsx",
+            "doc": "docs/games/controllers.md"
+        },
+        "pad-effects": {
+            "from": "game",
+            "sdk": "padEffects.ts",
+            "page": "interface/GameInputLayer.tsx",
+            "doc": "docs/games/controllers.md"
+        },
         "movement-hint": {
             "from": "game",
             "sdk": "page.ts",
