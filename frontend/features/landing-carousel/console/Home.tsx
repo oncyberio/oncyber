@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { withChunkReload } from "@utils/browser/chunkReload";
+import {
+    withChunkReload,
+    withLocalChunkRetry,
+} from "@utils/browser/chunkReload";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import Header from "../components/Header";
@@ -62,10 +65,13 @@ function PendingView({
 
 // Templates are optional in Search. Keep a failed chunk local to the
 // catalog instead of triggering the app's full-page chunk reload.
-const TemplateCatalog = dynamic(() => import("../components/TemplateCatalog"), {
-    ssr: false,
-    loading: (props) => (props.error ? <PendingView {...props} /> : null),
-});
+const TemplateCatalog = dynamic(
+    withLocalChunkRetry(() => import("../components/TemplateCatalog")),
+    {
+        ssr: false,
+        loading: (props) => (props.error ? <PendingView {...props} /> : null),
+    }
+);
 
 const Create = dynamic(
     withChunkReload(() => import("./Create")),
