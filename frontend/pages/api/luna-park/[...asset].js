@@ -69,7 +69,7 @@ function assetPack(release, key) {
         release !== birds.release.slice(0, 16) ||
         birds.base !== inventory.release ||
         birdsHash !== birds.release ||
-        birdsHash !== "6a3fcd8e66192205017dca52a2b7d9240fa842c9448feab0e728c73ffe1f5e86" ||
+        birdsHash !== "d4c04c9e0475c5ec999550d1792821db98113725926dec468833444e2e6a6c01" ||
         !Object.hasOwn(combined, key)
     )
         return null;

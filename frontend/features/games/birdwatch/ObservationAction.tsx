@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import styled from "styled-components";
 import { aboveDockBottom } from "@features/content-host/experienceChrome";
+import Icon from "@features/landing-carousel/components/Icon";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 
 // These controls look like the park, but run in Oncyber's document.
@@ -10,6 +11,7 @@ export function ObservationAction({
     name,
     place,
     price,
+    confirmed,
     swapping,
     label,
     disabled,
@@ -20,6 +22,7 @@ export function ObservationAction({
     name: string;
     place: string;
     price?: string;
+    confirmed: boolean;
     swapping: boolean;
     label: string;
     disabled: boolean;
@@ -83,6 +86,7 @@ export function ObservationAction({
                     ref={action}
                     type="button"
                     data-observe=""
+                    data-confirmed={confirmed || undefined}
                     aria-disabled={disabled}
                     title={
                         swapping
@@ -93,9 +97,17 @@ export function ObservationAction({
                         if (event.isTrusted && event.detail < 2) activate();
                     }}
                 >
-                    <kbd>Space</kbd>
+                    {confirmed ? (
+                        <Icon name="check" size={16} />
+                    ) : (
+                        !disabled && <kbd>Space</kbd>
+                    )}
                     <span aria-live="polite">
-                        {price ? "Observe onchain · $" + price : label}
+                        {confirmed
+                            ? "Collected"
+                            : price
+                            ? "Observe onchain · $" + price
+                            : label}
                     </span>
                 </button>
             </div>
@@ -172,6 +184,10 @@ const Actions = styled.dialog`
     }
     button[aria-disabled="true"] {
         cursor: wait;
+    }
+    button[data-confirmed] {
+        color: ${lobby.color.live};
+        cursor: default;
     }
     kbd {
         border-radius: 12px;

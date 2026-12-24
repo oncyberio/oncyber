@@ -11,7 +11,7 @@ const grant = {
     remaining: 6_979_978n,
 };
 
-test("one compact auto-pay amount opens Manage and yields to the verified receipt", () => {
+test("the inline dollar limit opens Manage independently of the verified receipt", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -23,36 +23,51 @@ test("one compact auto-pay amount opens Manage and yields to the verified receip
             { open: false, embedded: true, grant, ...changes },
             manage
         );
-        act(() => root.render(<>{activity?.row}</>));
-        return host.querySelector("button");
+        act(() =>
+            root.render(
+                <>
+                    {activity?.limit}
+                    {activity?.row}
+                </>
+            )
+        );
+        return host.querySelector<HTMLButtonElement>("[data-limit]");
     };
     try {
         const button = draw();
-        expect(button.textContent).toBe("$6.98 left");
+        expect(button.textContent).toBe("6.98$ left");
         expect(button.getAttribute("aria-label")).toBe(
-            "Auto-pay, $6.98 left. Manage wallet"
+            "Auto-pay, 6.98$ left. Manage wallet"
         );
         expect(getComputedStyle(button).whiteSpace).toBe("nowrap");
         expect(button.querySelectorAll("svg")).toHaveLength(1);
         expect(button.querySelector("svg mask")).not.toBeNull();
         act(() => button.click());
         expect(manage).toHaveBeenCalledTimes(1);
-        expect(draw({ paused: true }).textContent).toBe("Auto-pay paused");
-        expect(draw({ notice: "Updated" }).textContent).toBe("Updated");
-        expect(draw({ busy: "Verifying…" })).toBeNull();
-        expect(host.textContent).toBe("Verifying…");
-        const receipt = draw({ purchase: { automatic: true, fee: 1000n } });
+        expect(draw({ paused: true }).textContent).toBe("Paused");
+        draw({ notice: "Updated" });
+        expect(host.querySelector('[role="status"]').textContent).toBe(
+            "Updated"
+        );
+        draw({ busy: "Verifying…" });
+        expect(host.querySelector('[role="status"]').textContent).toBe(
+            "Verifying…"
+        );
+        expect(draw({ purchase: { automatic: true, fee: 1000n } })).toBe(
+            button
+        );
+        const receipt = host.querySelector("[data-receipt] button");
         expect(receipt.textContent).toContain("Paid 2¢");
         expect(receipt.textContent).not.toContain("left");
         expect(receipt.getAttribute("aria-label")).toContain("−0.1¢");
         expect(
             draw({ grant: { ...grant, remaining: 79_578n } }).textContent
-        ).toBe("7.96¢ left");
+        ).toBe("0.08$ left");
         expect(
             draw({ grant: { ...grant, remaining: 999_978n } }).textContent
-        ).toBe("$1.00 left");
-        expect(draw({ grant: { ...grant, remaining: 22n } }).textContent).toBe(
-            "<0.01¢ left"
+        ).toBe("1.00$ left");
+        expect(draw({ grant: { ...grant, remaining: 0n } }).textContent).toBe(
+            "0.00$ left"
         );
         expect(draw({ grant: undefined })).toBeNull();
     } finally {

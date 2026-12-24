@@ -74,15 +74,18 @@ jest.mock("@features/content-host/ExperienceShell", () => ({
     __esModule: true,
     default: ({
         dockAway,
+        checkoutOpen,
         chat,
         notice,
     }: {
         dockAway?: boolean;
+        checkoutOpen?: boolean;
         chat?: { notices?: React.ReactNode };
         notice?: { message: string; actionLabel?: string; onRetry?(): void };
     }) => (
         <div
             data-shell=""
+            data-checkout-open={checkoutOpen || undefined}
             data-chat={chat ? "open" : undefined}
             data-dock-away={dockAway ? "" : undefined}
         >
@@ -435,12 +438,15 @@ test("checkout holds only player controls and releases them on outside dismissal
             '[data-game-overlay="purchase"]'
         );
         expect(panel?.open).toBe(true);
+        const shell = host.querySelector("[data-shell]");
+        expect(shell.hasAttribute("data-checkout-open")).toBe(true);
         expect(last("oncyber:game:input")).toMatchObject({
             paused: true,
             reason: "menu",
         });
         expect(types()).not.toContain("oncyber:game:pause");
         await act(async () => panel.click());
+        expect(shell.hasAttribute("data-checkout-open")).toBe(false);
         expect(last("oncyber:game:input")).toMatchObject({ paused: false });
         expect(types()).not.toContain("oncyber:game:resume");
         expect(port.postMessage).toHaveBeenLastCalledWith(

@@ -119,21 +119,23 @@ export function openTempo() {
     async function confirmedReceipt(payment, signal) {
         guard(signal);
         const { address: owner, transaction } = payment;
-        if (
-            !address(owner) ||
-            !hash(transaction) ||
-            (await chain.getChainId()) !== CHAIN
-        )
-            return;
-        const r = await chain.waitForTransactionReceipt({
-            hash: transaction,
-            timeout: 14000,
-            pollingInterval: 700,
-            confirmations: 1,
-            checkReplacement: false,
-        });
+        if (!address(owner) || !hash(transaction)) return;
+        // Both operations are public reads. Start the receipt lookup on the
+        // same round trip and require the correct chain before accepting it.
+        const [chainId, r] = await Promise.all([
+            chain.getChainId(),
+            chain.waitForTransactionReceipt({
+                hash: transaction,
+                timeout: 14000,
+                pollingInterval: 250,
+                confirmations: 1,
+                checkReplacement: false,
+                signal,
+            }),
+        ]);
         guard(signal);
         if (
+            chainId !== CHAIN ||
             r.status !== "success" ||
             !hash(r.blockHash) ||
             !hash(r.transactionHash) ||

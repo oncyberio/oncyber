@@ -13,7 +13,7 @@ import CommerceSignIn from "../commerce/CommerceSignIn";
 import { ObservationArt } from "./ObservationArt";
 import { ObservationAction } from "./ObservationAction";
 import { AutoPay } from "../commerce/mainnet/AutoPay";
-import { Sheet } from "../commerce/mainnet/checkoutStyle";
+import { paidHold, Sheet } from "../commerce/mainnet/checkoutStyle";
 import { balanceText, budgetText } from "../commerce/mainnet/display";
 import { amount } from "../commerce/mainnet/terms";
 import { previewIssues } from "../commerce/mainnet/previewIssues";
@@ -21,6 +21,7 @@ import type { EmbeddedTempo } from "../commerce/mainnet/embedded";
 import type { MainnetVisit } from "../commerce/mainnet/visit";
 import { balanceChanged } from "../commerce/accountWallet";
 import { watchBirds } from "./host";
+import { readReceipt } from "./receipt";
 import { dollars } from "./budget";
 import { OBSERVATIONS, type Sighting } from "./birds";
 import {
@@ -35,6 +36,7 @@ type Request = {
     s: Sighting;
     finish: (confirmed: boolean) => void;
     leave?: () => void;
+    submitted?: () => void;
 };
 type Props = {
     frame: RefObject<HTMLIFrameElement>;
@@ -184,7 +186,7 @@ export function BirdCheckout({
                 return wallet.addFunds(signal);
             },
         };
-        const present = ({ s, finish, leave }: Request) => {
+        const present = ({ s, finish, leave, submitted }: Request) => {
             if (birdVisit) {
                 park = birdVisit.current?.openBirdReview();
                 if (!park) throw Error("busy");
@@ -198,7 +200,7 @@ export function BirdCheckout({
             source.inert = true;
             onBusyChange(true);
             document.exitPointerLock?.();
-            setRequest({ s, finish, leave });
+            setRequest({ s, finish, leave, submitted });
             return () => {
                 if (!session) reset();
                 park?.release();
@@ -216,9 +218,10 @@ export function BirdCheckout({
             (s, finish) => present({ s, finish }),
             !!birdVisit,
             birdVisit && account
-                ? (s, done) =>
+                ? (s, done, submitted) =>
                       present({
                           s,
+                          submitted,
                           finish: (ok) => done(ok ? "confirmed" : "closed"),
                           leave: () => done("leave"),
                       })
@@ -310,7 +313,11 @@ export function ObservationPanel({
         finish(confirmed);
     };
     useEffect(() => {
-        if (inline && confirmed) finish(true);
+        if (!inline || !confirmed) return;
+        // A recorded sighting can change the occupant before the park
+        // receives a reply. Always acknowledge success in the host too.
+        const timer = setTimeout(() => finish(true), paidHold);
+        return () => clearTimeout(timer);
     }, [inline, confirmed, finish]);
     const expired = !!review && (review.expires <= now() || !session);
     const fund = review?.funding;
@@ -364,15 +371,9 @@ export function ObservationPanel({
         attempts: number,
         purchase?: Review
     ) {
-        for (let i = 0; i < attempts && !signal.aborted; i++) {
-            if (i) await new Promise<void>((r) => setTimeout(r, 4000));
-            if (signal.aborted) return;
-            const receipt = await client.check(signal);
-            if (signal.aborted) return;
-            if (receipt.record.status === "pending") {
-                display(receipt);
-                continue;
-            }
+        const receipt = await readReceipt(client, signal, attempts);
+        if (signal.aborted || !receipt) return;
+        if (receipt.record.status !== "pending") {
             balanceChanged();
             if (
                 purchase &&
@@ -386,6 +387,7 @@ export function ObservationPanel({
                 const next = await client.finishPurchase(purchase, signal);
                 if (signal.aborted) return;
                 if (next) {
+                    if (next.step === "observation") request.submitted?.();
                     display(next);
                     setBusy("Confirming…");
                     await poll(client, signal, 8);
@@ -395,8 +397,8 @@ export function ObservationPanel({
             display(receipt);
             return;
         }
-        if (!signal.aborted)
-            message("Still pending. Check the receipt before retrying.");
+        display(receipt);
+        message("Still pending. Check the receipt before retrying.");
     }
     function prepare() {
         if (job.current) return;
@@ -449,6 +451,7 @@ export function ObservationPanel({
         run("Processing…", async (signal) => {
             const result = await session.sign(review, signal);
             if (signal.aborted) return;
+            if (result.step === "observation") request.submitted?.();
             show(undefined);
             display(result);
             setBusy("Confirming…");
@@ -528,6 +531,7 @@ export function ObservationPanel({
                 dialog={dialog}
                 name={s.name}
                 place={s.place}
+                confirmed={confirmed}
                 price={ready ? balanceText(estimatedTotal(review)) : undefined}
                 swapping={ready && !!fund}
                 label={
@@ -538,7 +542,7 @@ export function ObservationPanel({
                         ? "Refresh price"
                         : checking)
                 }
-                disabled={!!busy || (!ready && !issue && !expired)}
+                disabled={confirmed || !!busy || (!ready && !issue && !expired)}
                 choose={
                     ready ? submit : issue ? () => showDetails(true) : prepare
                 }

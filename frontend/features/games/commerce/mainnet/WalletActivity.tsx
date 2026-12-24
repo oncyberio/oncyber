@@ -9,14 +9,15 @@ import {
 import { CENTS, catalog } from "./terms";
 import items from "../checkoutItems.json";
 import { commerceTokens as commerce } from "@styles/tokens/commerce";
-import { feeText, remainingText } from "./display";
+import { balanceText, feeText } from "./display";
 import { OrbitBolt } from "./OrbitBolt";
 import type { State } from "./visit";
 
 // Presentation only. The account header never gets the payer, receipt
 // hash or a signing capability. Manage opens the host wallet sheet.
 export type WalletActivity = {
-    row: ReactNode;
+    limit?: ReactNode;
+    row?: ReactNode;
     paid?: boolean;
     automatic?: boolean;
     fee?: string;
@@ -29,8 +30,26 @@ export function walletActivity(
     const { purchase, grant, busy, notice, restoreProblem, personal, paused } =
         view;
     const fee = view.embedded && purchase && feeText(purchase.fee);
+    const left = grant && balanceText(grant.remaining) + "$ left";
+    const limit = grant && (
+        <Limit
+            type="button"
+            data-limit={paused ? "paused" : "active"}
+            onClick={manage}
+            title="Manage auto-pay"
+            aria-label={
+                (paused ? "Auto-pay paused" : "Auto-pay, " + left) +
+                ". Manage wallet"
+            }
+            aria-live="polite"
+        >
+            <OrbitBolt size={17} />
+            {paused ? "Paused" : left}
+        </Limit>
+    );
     if (purchase)
         return {
+            limit,
             paid: !!view.embedded,
             automatic: purchase.automatic,
             fee,
@@ -83,37 +102,6 @@ export function walletActivity(
                 </Activity>
             ),
         };
-    if (grant && !busy && !notice) {
-        const left = remainingText(grant.remaining);
-        const label = paused
-            ? "Auto-pay paused"
-            : "Auto-pay, " + left + " left";
-        return {
-            row: (
-                <Activity
-                    role="status"
-                    aria-atomic="true"
-                    data-limit={paused ? "paused" : "active"}
-                >
-                    <button
-                        type="button"
-                        onClick={manage}
-                        title="Manage wallet"
-                        aria-label={label + ". Manage wallet"}
-                    >
-                        <OrbitBolt size={19} />
-                        {paused ? (
-                            "Auto-pay paused"
-                        ) : (
-                            <span>
-                                {left} <span>left</span>
-                            </span>
-                        )}
-                    </button>
-                </Activity>
-            ),
-        };
-    }
     const label =
         busy ||
         notice ||
@@ -122,8 +110,9 @@ export function walletActivity(
             : personal?.sweep
             ? "Auto cash-out"
             : "");
-    if (!label) return;
+    if (!label) return limit ? { limit } : undefined;
     return {
+        limit,
         row: (
             <Activity role="status">
                 {busy ? (
@@ -147,6 +136,34 @@ export function walletActivity(
         ),
     };
 }
+
+const Limit = styled.button`
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: ${lobby.color.controlInk};
+    text-shadow: ${lobby.header.textShadow};
+    cursor: pointer;
+    white-space: nowrap;
+    font: ${base.font.size.sm}px / 1.35 var(--oc-mono);
+    font-variant-numeric: tabular-nums;
+    svg {
+        flex: none;
+        color: ${base.color.selectionEnd};
+        filter: drop-shadow(${lobby.glass.textShadow});
+    }
+    &[data-limit="paused"] svg {
+        color: ${lobby.color.tooltipInk};
+    }
+    &:hover,
+    &:focus-visible {
+        color: ${base.color.selectionEnd};
+    }
+`;
 
 const tuck = keyframes`
     to { opacity: 0; transform: translateY(-25%) scale(.97); }
@@ -208,36 +225,6 @@ const Activity = styled.div`
     button:focus-visible {
         box-shadow: inset 0 0 0 1px ${base.color.line.hover},
             ${lobby.glass.shadow};
-    }
-    &[data-limit] {
-        top: calc(100% + ${base.radius.inset}px);
-        width: max-content;
-        min-width: 0;
-        > button {
-            min-height: 30px;
-            padding: 0 12px 0 8px;
-            gap: 6px;
-            white-space: nowrap;
-            font-size: ${base.font.size.md}px;
-            font-weight: ${base.font.weight.medium};
-            font-variant-numeric: tabular-nums;
-            line-height: 1;
-        }
-        svg {
-            color: ${base.color.selectionEnd};
-        }
-        span span,
-        &[data-limit="paused"] svg {
-            color: ${lobby.color.tooltipInk};
-            font-weight: ${base.font.weight.regular};
-        }
-        @media (pointer: coarse) {
-            button::after {
-                content: "";
-                position: absolute;
-                inset: -7px 0;
-            }
-        }
     }
     .copy {
         display: grid;

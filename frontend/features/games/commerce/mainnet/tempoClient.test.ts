@@ -17,6 +17,7 @@ function plugin(name: string, exports: object) {
 
 const create = jest.fn((config) => config);
 const waitForTransactionReceipt = jest.fn();
+const getChainId = jest.fn(async () => CHAIN);
 const feeManager = "0xfeec000000000000000000000000000000000000";
 const viem = jest.requireActual(
     require.resolve("viem", { paths: [__dirname + "/sdk"] })
@@ -30,7 +31,7 @@ plugin("accounts/plugins/dialog", { dialog: () => ({}) });
 plugin("accounts/plugins/viem", { viem: () => ({}) });
 plugin("viem", {
     createPublicClient: () => ({
-        getChainId: async () => CHAIN,
+        getChainId,
         waitForTransactionReceipt,
     }),
     http: () => ({}),
@@ -160,6 +161,27 @@ describe("verified OUSD fees", () => {
         );
         expect(waitForTransactionReceipt).toHaveBeenCalledTimes(1);
         expect(onFee.mock.calls).toEqual([[1147n]]);
+    });
+    test("starts the cancellable receipt check immediately and still rejects a different chain", async () => {
+        let finish: (id: number) => void;
+        getChainId.mockImplementationOnce(
+            () =>
+                new Promise<number>((resolve) => {
+                    finish = resolve;
+                })
+        );
+        const result = openTempo().verify(payment, memo, signal, onFee);
+        expect(waitForTransactionReceipt).toHaveBeenCalledWith({
+            hash: transaction,
+            timeout: 14000,
+            pollingInterval: 250,
+            confirmations: 1,
+            checkReplacement: false,
+            signal,
+        });
+        finish(1);
+        expect(await result).toBe(false);
+        expect(onFee).not.toHaveBeenCalled();
     });
     test.each([
         ["sponsored", { feePayer: other }],

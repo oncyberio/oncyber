@@ -8,6 +8,7 @@ import ExperienceShell, {
 } from "./ExperienceShell";
 
 import { trackExperienceNavigation } from "@utils/experienceNavigation";
+import { setFramedWorldLock } from "@features/worlds/worldPointer";
 import {
     finishLobbyReturn,
     pendingLobbyReturn,
@@ -388,6 +389,29 @@ test("utility glyphs retain their established SVG source and explicit sizing", (
         container.querySelector<HTMLElement>(".experience-control-icon").style
             .width
     ).toBe("22px");
+});
+
+test("checkout keeps the navbar in view until the sheet closes even if the frame still holds the pointer", async () => {
+    try {
+        setFramedWorldLock(true);
+        // Wait for the lazy account header on a cold mount.
+        await act(async () => {
+            render();
+        });
+        const header = container.querySelector("header");
+        const hint = () =>
+            container.querySelector('[data-game-overlay="pointer-hint"]');
+        expect(getComputedStyle(header).visibility).toBe("hidden");
+        expect(hint()).not.toBeNull();
+        render({ checkoutOpen: true });
+        expect(container.querySelector("header")).toBe(header);
+        expect(getComputedStyle(header).visibility).toBe("visible");
+        expect(hint()).toBeNull();
+        render({ checkoutOpen: false });
+        expect(getComputedStyle(header).visibility).toBe("hidden");
+    } finally {
+        act(() => setFramedWorldLock(false));
+    }
 });
 
 test("the home control opens the 3D lobby instead of invoking the runtime's 2D exit", async () => {

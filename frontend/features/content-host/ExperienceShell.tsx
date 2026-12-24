@@ -119,6 +119,8 @@ export interface ExperienceShellProps {
     children?: React.ReactNode;
     showHeader?: boolean;
     walletActivity?: WalletActivity;
+    /** Keep the real account and balance above the game's payment sheet. */
+    checkoutOpen?: boolean;
     /**
      * M turns the place's sound off and on (features/sound). A page that
      * takes M through its own key handling (a game) passes false.
@@ -190,6 +192,7 @@ export default function ExperienceShell({
     children,
     showHeader = true,
     walletActivity,
+    checkoutOpen = false,
     soundKey,
     connectionState,
     spaceId,
@@ -267,7 +270,9 @@ export default function ExperienceShell({
             data-experience-chrome
             data-phone-chat-open={phoneChatOpen || undefined}
             aria-label="Oncyber world controls"
-            data-pointer-locked={locked || undefined}
+            // A camera lock can outlive the frame's input switch. The
+            // profile must stay visible while the host owns checkout.
+            data-pointer-locked={(locked && !checkoutOpen) || undefined}
             data-wallet-activity={!!walletActivity || undefined}
         >
             <ImmersiveViewportStyle />
@@ -477,7 +482,9 @@ export default function ExperienceShell({
                 locked={locked}
                 lookHint={lookHint}
                 paused={
-                    !!chat?.open || actions.some((action) => action.expanded)
+                    checkoutOpen ||
+                    !!chat?.open ||
+                    actions.some((action) => action.expanded)
                 }
             />
             <SoundHint />

@@ -148,11 +148,22 @@ test("focus only displays a host invitation, never accepts approval from the pri
     await flush();
     closed(offer()); // A regular observation still needs a gesture.
     const port = offer(focus);
-    expect(inline).toHaveBeenCalledWith(sighting, expect.any(Function));
+    expect(inline).toHaveBeenCalledWith(
+        sighting,
+        expect.any(Function),
+        expect.any(Function)
+    );
     activation.isActive = true;
     closed(offer(focus));
     closed(offer());
-    for (const data of ["confirmed", "leave", true, { cancel: true }, observe])
+    for (const data of [
+        "submitted",
+        "confirmed",
+        "leave",
+        true,
+        { cancel: true },
+        observe,
+    ])
         port.onmessage({ data });
     expect(port.postMessage.mock.calls).toEqual([["inline"]]);
     expect(inline).toHaveBeenCalledTimes(1);
@@ -171,6 +182,82 @@ test("focus only displays a host invitation, never accepts approval from the pri
     present.mock.calls[0][1](false);
     closed(regular);
 });
+
+test("a submitted observation can settle after its own mint moves the bird and cancels the game port", async () => {
+    const { offer, inline, dismiss, source } = focusedPark();
+    await flush();
+    const port = offer(focus);
+    const [, finish, submitted] = inline.mock.calls[0];
+    submitted();
+    read.mockResolvedValue({
+        ...snapshot,
+        block: 94,
+        rows: [{ ...sighting, block: 94, bird: 6 }],
+    });
+    jest.advanceTimersByTime(12_000);
+    await flush();
+    expect(source.postMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pairs: [{ ...pair, bird: 6 }] }),
+        "*"
+    );
+    port.onmessage({ data: "cancel" });
+    port.onmessage({ data: "confirmed" });
+    // The old price would expire before the next block confirms the mint.
+    jest.advanceTimersByTime(12_000);
+    await flush();
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(port.postMessage.mock.calls).toEqual([["inline"]]);
+    closed(offer({ ...focus, bird: 6 }));
+    expect(inline).toHaveBeenCalledTimes(1);
+    finish("confirmed");
+    finish("confirmed");
+    expect(port.postMessage.mock.calls).toEqual([["inline"], ["confirmed"]]);
+    expect(port.close).toHaveBeenCalledTimes(1);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(4);
+});
+
+test("a late submission signal cannot protect a different offer from cancellation", async () => {
+    const { offer, inline, dismiss } = focusedPark();
+    await flush();
+    const first = offer(focus);
+    first.onmessage({ data: "cancel" });
+    const next = offer(focus);
+    inline.mock.calls[0][2]();
+    next.onmessage({ data: "cancel" });
+    expect(next.postMessage.mock.calls).toEqual([["inline"], ["closed"]]);
+    expect(dismiss).toHaveBeenCalledTimes(2);
+});
+
+test.each(["leave", "hidden", "blur", "pause", "timeout", "navigation"])(
+    "receipt-only focus still respects %s",
+    async (reason) => {
+        const { offer, inline, dismiss, doc, win, frame } = focusedPark();
+        await flush();
+        const port = offer(focus);
+        const [, finish, submitted] = inline.mock.calls[0];
+        submitted();
+        if (reason === "leave") finish("leave");
+        if (reason === "hidden") {
+            doc.hidden = true;
+            doc.emit("visibilitychange");
+        }
+        if (reason === "blur") win.emit("blur");
+        if (reason === "pause") {
+            const resume = holdGamePause();
+            resume();
+        }
+        if (reason === "timeout") jest.advanceTimersByTime(300_000);
+        if (reason === "navigation") frame.emit("load");
+        finish("confirmed");
+        expect(port.postMessage.mock.calls).toEqual([
+            ["inline"],
+            [reason === "leave" ? "leave" : "closed"],
+        ]);
+        expect(port.close).toHaveBeenCalledTimes(1);
+        expect(dismiss).toHaveBeenCalledTimes(1);
+    }
+);
 
 test("only paid pinned visits with a host invitation handler can display a focus offer", async () => {
     const inline = jest.fn();

@@ -467,6 +467,60 @@ describe("commerce account controls", () => {
                 clear();
             }
         });
+        it("keeps the auto-pay limit and verified wallet balance independently actionable", async () => {
+            request.mockResolvedValueOnce(response("4160000"));
+            const manage = jest.fn();
+            const draw = (remaining: bigint, paid = false) =>
+                render(visitor, {
+                    immersive: true,
+                    walletActivity: walletActivity(
+                        {
+                            open: false,
+                            embedded: true,
+                            grant: {
+                                address: visitor.user.id,
+                                cap: 7000000n,
+                                expires: 1900000000,
+                                remaining,
+                            },
+                            purchase: paid
+                                ? { automatic: true, fee: 1000n }
+                                : undefined,
+                        },
+                        manage
+                    ),
+                });
+            draw(6979978n);
+            await settle();
+            const profile = trigger();
+            const menu = profile.parentElement;
+            const limit = menu.querySelector<HTMLButtonElement>("[data-limit]");
+            expect(profile.contains(limit)).toBe(false);
+            expect(limit.textContent).toBe("6.98$ left");
+            expect(limit.querySelector("svg")).not.toBeNull();
+            expect(profile.querySelector(".balance-amount svg")).not.toBeNull();
+            expect(profile.querySelector(".balance-amount").textContent).toBe(
+                "$4.16"
+            );
+            expect(document.querySelector('[role="status"]')).toBeNull();
+            act(() => limit.click());
+            expect(manage).toHaveBeenCalledTimes(1);
+            expect(profile.getAttribute("aria-expanded")).toBe("false");
+            draw(6958978n, true);
+            expect(limit.textContent).toBe("6.96$ left");
+            expect(profile.querySelector(".payment-fee").textContent).toBe(
+                "−0.1¢ fee"
+            );
+            expect(
+                document.querySelector("[data-receipt]").textContent
+            ).toContain("Paid 2¢");
+            expect(request).toHaveBeenCalledTimes(1);
+            open();
+            expect(profile.getAttribute("aria-expanded")).toBe("true");
+            expect(manage).toHaveBeenCalledTimes(1);
+            render(visitor, { immersive: true });
+            expect(menu.querySelector("[data-limit]")).toBeNull();
+        });
         it("pairs the fee and receipt with the account and never changes the balance locally", async () => {
             request.mockResolvedValueOnce(response("4923621"));
             const manage = jest.fn();

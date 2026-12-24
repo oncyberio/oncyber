@@ -1612,6 +1612,7 @@ export default function GamePage({
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>
                     <ExperienceShell
                         walletActivity={walletActivity}
+                        checkoutOpen={checkoutBusy}
                         // M comes through the game's input layer here.
                         soundKey={false}
                         // The avatar picker owns the bottom of the screen

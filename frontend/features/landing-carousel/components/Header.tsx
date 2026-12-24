@@ -20,6 +20,7 @@ import {
 } from "@features/content-host/experienceChrome";
 import { UserContext } from "@components/context/UserContext";
 import CyberloopMark from "./CyberloopMark";
+import Icon from "./Icon";
 import AccountSidebar from "./AccountSidebar";
 import {
     manageAtCounter,
@@ -202,7 +203,12 @@ export default function Header({
                 >
                     {!immersive && search}
                     {signedIn ? (
-                        <div className="account-menu">
+                        <div
+                            className="account-menu"
+                            data-with-limit={
+                                !!walletActivity?.limit || undefined
+                            }
+                        >
                             <button
                                 type="button"
                                 ref={accountButton}
@@ -263,6 +269,14 @@ export default function Header({
                                                 key={summary}
                                                 className="balance-amount"
                                             >
+                                                {immersive &&
+                                                    preview?.mainnet &&
+                                                    preview.amount && (
+                                                        <Icon
+                                                            name="wallet"
+                                                            size={15}
+                                                        />
+                                                    )}
                                                 {preview?.spendable ? (
                                                     <>
                                                         {preview.spendable}
@@ -289,6 +303,7 @@ export default function Header({
                                     src={userData?.avatar}
                                 />
                             </button>
+                            {walletActivity?.limit}
                         </div>
                     ) : (
                         <button
@@ -501,6 +516,10 @@ const Container = styled.header`
     .balance-amount {
         font-variant-numeric: tabular-nums;
     }
+    .balance-amount svg {
+        vertical-align: -3px;
+        margin-right: 4px;
+    }
     [data-paid] .account-detail {
         display: flex;
         align-items: center;
@@ -549,6 +568,66 @@ const Container = styled.header`
         flex-shrink: 0;
         border-radius: 50%;
     }
+    /* One line beneath the name, with independent wallet and profile targets. */
+    .account-menu[data-with-limit] {
+        display: grid;
+        grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) var(
+                --portrait
+            );
+        grid-template-rows: auto auto;
+        gap: 3px var(--profile-gap);
+        max-width: calc(50vw - 106px);
+        @media (max-width: 940px) {
+            --profile-gap: ${base.radius.inset}px;
+            .account-detail {
+                font-size: ${base.font.size.xs}px;
+            }
+        }
+        .account-profile {
+            grid-area: 1 / 1 / -1 / -1;
+            display: grid;
+            grid-template: subgrid / subgrid;
+            gap: inherit;
+        }
+        .account-copy {
+            display: contents;
+        }
+        .account-name {
+            grid-area: 1 / 1 / 2 / 3;
+            max-width: min(25vw, 222px);
+            justify-self: end;
+        }
+        .account-detail {
+            grid-area: 2 / 2;
+        }
+        .account-avatar {
+            grid-area: 1 / -2 / -1 / -1;
+        }
+        [data-limit] {
+            grid-area: 2 / 1;
+            place-self: center end;
+            z-index: 1;
+            position: relative;
+            font: ${base.font.size.sm}px / 1.35 var(--oc-mono);
+        }
+        [data-limit]::after {
+            content: "";
+            position: absolute;
+            inset: -4px;
+        }
+        .balance-amount {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    }
+    @media (max-width: 940px) {
+        [data-paid] .account-menu[data-with-limit] .account-detail {
+            flex-direction: column-reverse;
+            align-items: flex-end;
+            gap: 0;
+        }
+    }
     .account-actions > .sign-in {
         ${compactActionSizing}
         ${blueAction}
@@ -586,6 +665,19 @@ const Container = styled.header`
         .account-copy[data-mainnet] .account-name {
             display: none;
         }
+        .account-menu[data-with-limit] {
+            max-width: calc(50vw - 36px);
+            grid-template-rows: auto;
+            .account-name {
+                display: none;
+            }
+            .account-detail {
+                grid-row: 1;
+            }
+            [data-limit] {
+                grid-row: 1;
+            }
+        }
         &[data-immersive] .account-copy[data-mainnet] .account-detail {
             color: ${lobby.color.controlInk};
             text-shadow: ${lobby.header.textShadow};
@@ -598,6 +690,31 @@ const Container = styled.header`
         .account-actions > button,
         .account-actions > a {
             font-size: 12px;
+        }
+    }
+    @media (max-width: 580px) {
+        .account-menu[data-with-limit] {
+            grid-template-columns: minmax(0, max-content) var(--portrait);
+            grid-template-rows: auto auto;
+            .account-detail {
+                grid-column: 1;
+            }
+            [data-limit] {
+                grid-row: 2;
+                font-size: ${base.font.size.xs}px;
+            }
+        }
+    }
+    @media (max-width: 360px) {
+        .account-menu[data-with-limit] {
+            --profile-gap: 4px;
+            .account-detail,
+            [data-limit] {
+                font-size: ${base.font.size.micro}px;
+            }
+            svg {
+                width: 14px;
+            }
         }
     }
     @media (max-width: 420px) {

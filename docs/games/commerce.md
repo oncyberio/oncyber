@@ -78,7 +78,7 @@ Practice mode works without a wallet or a live feed.
 
 On dev-commerce, embedded mainnet checkout accepts observation requests
 from published Birdwatching release `dc6f323b2ee27d7c` and the reviewed
-Luna Luna build `6a3fcd8e66192205` bundled with this preview. The park must
+Luna Luna build `d4c04c9e0475c5ec` bundled with this preview. The park must
 match the exact release, asset URL, features, room and save namespace in
 `lunaBirdsRelease.ts`. Opening a retained version does not enable observations.
 Lemonade and observations take turns reserving funds against one verified
@@ -97,6 +97,12 @@ current positions and fee. The game never receives an address, signature
 or permission to spend. The park can also send a private `bird-focus`
 invitation to display a price. Only the host renders the priced button.
 The game can cancel the invitation but cannot select a quote or sign.
+
+Once an observation is submitted, a new occupant at the sanctuary no
+longer dismisses the receipt check. Ethereum block notifications prompt
+an earlier read while the regular four-second checks remain available.
+Only the verified receipt and mint events can show **Collected**. The
+profile and wallet balance stay visible above the sheet during checkout.
 
 The host requests a quote only for the Oncyber account's existing verified
 Privy wallet. The server never submits swaps. The embedded user signer
@@ -173,8 +179,9 @@ Never put the secret in a public variable, a game, or shared previews.
 
    The limit includes this drink, later lemonades and fees. In the
    signed-in Luna Luna game wallet it also includes paid observations
-   and any required swaps. The remaining amount below the profile is
-   rounded for display. The host checks the exact amount on each order.
+   and any required swaps. The bolt beside the wallet balance shows the
+   remaining limit in dollars to two decimals. Tap it to manage auto-pay.
+   The host checks the exact amount on each order.
    A repeat after the 2.6-second sip stays in the game. It may briefly
    wait for the previous browser activation to expire before signing.
    When the selected limit exceeds your balance, **Add funds from another

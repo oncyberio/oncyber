@@ -31,7 +31,8 @@ export function watchBirds(
     park = false,
     inline?: (
         s: Sighting,
-        finish: (result: Result) => void
+        finish: (result: Result) => void,
+        submitted: () => void
     ) => (() => void) | undefined
 ): () => void {
     const period = park ? 12_000 : 25_000;
@@ -165,12 +166,21 @@ export function watchBirds(
         let destroy: (() => void) | undefined;
         let unsubscribe: (() => void) | undefined;
         let stale: ReturnType<typeof setTimeout>;
+        let receiptOnly = false;
         const stop = () => finish("closed");
         const available = () =>
             visible() &&
             document.hasFocus() &&
             !gamePauseHeld() &&
-            match()?.fee === row.fee;
+            (receiptOnly || match()?.fee === row.fee);
+        // The mint itself can move the bird. Once the host has submitted
+        // that observation, the encounter no longer owns the receipt check.
+        // A quote or a funding swap must still track the live bird.
+        const submitted = () => {
+            if (cancel !== stop || !destroy || !available()) return;
+            receiptOnly = true;
+            clearTimeout(stale);
+        };
         const finish = (result: Result) => {
             if (cancel !== stop) return;
             cancel = undefined;
@@ -200,7 +210,7 @@ export function watchBirds(
         const expiry = setTimeout(stop, 300_000);
         try {
             const dispose = focusing
-                ? inline(row, finish)
+                ? inline(row, finish, submitted)
                 : present(row, (confirmed) =>
                       finish(confirmed === true ? "confirmed" : "closed")
                   );
@@ -209,7 +219,7 @@ export function watchBirds(
             destroy = dispose;
             if (focusing) {
                 port.onmessage = ({ data }) => {
-                    if (data === "cancel") stop();
+                    if (data === "cancel" && !receiptOnly) stop();
                 };
                 window.addEventListener("blur", stop);
                 unsubscribe = subscribeGamePause((held) => {
@@ -219,6 +229,7 @@ export function watchBirds(
                 // A stalled RPC must not leave an expired price on screen.
                 checkInline = () => {
                     if (!available()) return stop();
+                    if (receiptOnly) return;
                     clearTimeout(stale);
                     stale = setTimeout(stop, snapshot.at + maxAge - Date.now());
                 };
