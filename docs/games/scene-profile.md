@@ -6,10 +6,10 @@ It is part of `oncyber check` (`pnpm games:check <id>` here), so it also
 runs in `oncyber publish`, which repeats the warnings after the link.
 
 ```
-  scene: 1.0 MiB in 5 files before the first frame · about 1.9 s to a first frame at 9 Mbit/s (budget 5.0 s)
-  scene: a frame draws 1,892 triangles (1,976 when heavy) in 59 draw calls, the scene 1 time · 6 textures, about 0.4 MiB on the card, the largest 256 x 256 · webgl2
+  scene: 1.7 MiB in 3 files before the first frame · about 2.1 s to a first frame at 9 Mbit/s (budget 5.0 s)
+  scene: a frame draws 1,893 triangles (1,977 when heavy) in 60 draw calls, the scene 1 time · 7 textures, about 78 MiB on the card, the largest 1280 x 720 · webgpu
   scene: on the phone the canvas is 824 x 1678, 2 pixels per point
-  scene: within its budgets
+  scene: 15 draw(s) could not be sized (indirect or bundled), so the triangle counts are low
 ```
 
 That is Lantern Tag, the starter game. A number over its budget adds a

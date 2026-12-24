@@ -12,11 +12,30 @@ npx oncyber dev        # the game alone: add ?arrive, ?party=3 or ?round=20 to t
 npx oncyber look src/world.js createLantern   # one thing alone: six views and its numbers, in seconds
 npm test               # the rules and the party's match, without a browser
 npx oncyber check      # every check a published game is held to; done is this exiting 0
+npx oncyber check --portability  # scan imports and replay one rule without a browser
 npx oncyber check --only party   # one stage again after a fix, in seconds
 npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the game's link
 npx oncyber live --once --note "what changed"   # live drafts into your open ?live page (a development or preview site)
 ```
+
+Keep `createUi` in `src/game.js`. Call methods like `ui.screen(next)` as
+statements and handle button actions through callbacks. The game owns the
+screen and score. `src/ui.js` imports `./ui.html?raw` and `./ui.css?inline`
+so live drafts can replace both. Keep inline HTML out of JavaScript.
+Clone a template in `ui.html` for each new row.
+
+Publishing requires `uiSeparation` and `gameplay` to pass. Keep rule
+modules free of UI and renderer imports. Update `test/gameplay.mjs` with
+your rules. The check exercises one declared action without the browser
+and compares the next step after JSON restore.
+If you claim gamepad support, play the scenario through the controller.
+See `npx oncyber docs contract` and `npx oncyber docs devices`.
+
+Keep the WebGPU renderer in `src/renderer.js`. Write custom effects in TSL.
+When bringing in WebGL code, use `npx oncyber webgpu --dry-run` to review
+the conversion and `npx oncyber check --only renderer` to test the result.
+Publishing requires a full check with WebGPU drawing to the canvas.
 
 Live drafts work on a development server or a preview site (`--site local`,
 or the preview's URL), not on oncyber.io: there, change the code and run
@@ -44,7 +63,8 @@ join and a disconnect from two independent clients.
 | `BRIEF.md`      | What the game is. Rewrite it first; the check reads it.                  |
 | `game.json`     | The manifest: name, listing, devices, input, party, saved keys, credits. |
 | `src/world.js`  | The world: everything a visitor sees, one function for each thing.       |
-| `src/ui.css`    | The interface's look. It is the starter's: draw your game's own.         |
+| `src/ui.html`   | The title, menus, HUD and reusable templates for options and rows.       |
+| `src/ui.css`    | The colours, type and motion that give your game its own look.           |
 | `src/ui.js`     | The interface's parts and motion: title, menu, HUD, round over.          |
 | `src/round.js`  | The rules of a round. Pure, tested.                                      |
 | `src/match.js`  | Who runs a round in a party, joining, dropping, taking it over.          |

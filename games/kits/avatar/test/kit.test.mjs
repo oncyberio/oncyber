@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { MToonMaterial } from "@pixiv/three-vrm";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import * as THREE from "three";
 import {
     createAvatarKit,
@@ -51,6 +53,28 @@ test("the kit's motion files are the lobby's", () => {
         file("../scripts/sync-motion.mjs").pathname,
         "--check",
     ]);
+});
+
+test("VRM avatars use node materials on request and keep the legacy default", async () => {
+    // Switch the fixture's VRM 0 shader in its GLB JSON chunk. Pad the
+    // shorter JSON to keep the binary geometry at its original offset.
+    const buffer = Buffer.from(bytes());
+    const json = buffer.subarray(20, 20 + buffer.readUInt32LE(12));
+    const gltf = JSON.parse(json.toString());
+    for (const material of gltf.extensions.VRM.materialProperties)
+        material.shader = "VRM/MToon";
+    json.fill(32).set(Buffer.from(JSON.stringify(gltf)));
+    for (const mtoonMaterialType of [undefined, MToonNodeMaterial]) {
+        const vrm = await loadVRM(buffer.buffer, { mtoonMaterialType });
+        const materials = [];
+        vrm.scene.traverse((o) => {
+            if (o.isMesh) materials.push(...[].concat(o.material));
+        });
+        const expected = mtoonMaterialType ?? MToonMaterial;
+        assert.ok(materials.length);
+        assert.ok(materials.every((material) => material instanceof expected));
+        vrm.dispose();
+    }
 });
 
 test("an Oncyber avatar loads, is scaled to the game's height and plays lobby clips", async () => {

@@ -162,7 +162,15 @@ export async function createStandin({
             if (!seen.has("index.html")) fail("files: no index.html");
             if (bytes > 30 * 1024 * 1024) fail("a release is at most 30 MiB");
             const release = standinReleaseId(files);
-            if (check?.status !== "passed" || check.release !== release)
+            if (
+                check?.status !== "passed" ||
+                check.release !== release ||
+                check.renderer !== "webgpu" ||
+                check.gameplay !== "passed" ||
+                check.uiSeparation !== "passed" ||
+                check.gamepad !==
+                    (entry.devices.includes("gamepad") ? "passed" : "unclaimed")
+            )
                 fail("the check did not pass for these files");
             const uploadId = `upload-${next++}`;
             const key = `${id}/${release}`;

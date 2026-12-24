@@ -51,7 +51,7 @@ test("--only with a wrong name, or none, lists the names", () => {
     assert.match(wrong.error, /\(not: phone, walk\)/);
     assert.match(
         wrong.error,
-        /Stages: first \(boot, scenario, .*departure\), static, locomotion, /
+        /Stages: first \(boot, scenario, .*departure\), static, gameplay, locomotion, /
     );
     assert.match(onlyStages(undefined).error, /takes stage names/);
     assert.match(onlyStages("").error, /takes stage names/);

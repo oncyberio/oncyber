@@ -85,6 +85,61 @@ to change the same setting and leave. Watch for a camera jump on exit.
 
 ## Web performance on the same walk
 
+### Profile the widest view
+
+Start at the entrance, then go where the most scenery is visible. At
+the top of Luna Luna's Basquiat wheel you can see the painted cabins,
+the park and the distant chair swing at once. Revisit the same seat,
+angle, zoom, viewport and quality tier. Let uploads finish. Measure
+the camera and each shadow pass separately. Then repeat in Auto.
+
+-   Record a complete ride and a flight across the park. Track the
+    time between draws alongside GPU time, camera height and shadow
+    refreshes. A ride can deliberately slow down at the crest. A steady
+    frame rate can also hide a more expensive view.
+-   When flying, check which surfaces can receive the close shadow.
+    With sunlight from above, a low object cannot cast up onto the rider.
+    Keep a margin for filtering and for motion before the next cache
+    refresh. Keep tall scenery and moving wings in the close pass and
+    retain the park-wide shadows on the ground.
+-   Update world transforms once after animation and before drawing
+    the different views of the same scene. Each camera still needs its
+    own projection and visibility checks.
+-   For the camera, draw only the cabin shells in view. Leave the
+    passenger, paint and seat data indexed by cabin. An offscreen cabin
+    can still cast a visible shadow. Keep it available to the light.
+-   Bake fixed supports into the shadow map. Refresh nearby moving
+    shadows every frame. A distant ride's shadow can follow the slower
+    park sun update in a wide view. Refresh immediately on zoom, a
+    changed projection or a turn back into view.
+-   Count the pixels in each full-screen effect. Doubling pixel density
+    means four times the fragments before extra passes. Set one budget
+    in the host. Try this starting point for a dense desktop scene:
+
+```js
+import { pixelRatioFor } from "@oncyber/kit-look";
+
+const ratio = pixelRatioFor({
+    width,
+    height,
+    devicePixelRatio,
+    phone,
+    pixelBudget: auto && !phone ? 2560 * 1440 : undefined,
+});
+```
+
+Pass the result through `graphics.pixelRatio`. Avoid multiplying it by
+device density again. Keep manual High available and check small text,
+railings and shadow edges while the ride moves. Keep simulation, input
+and multiplayer updates independent of drawing.
+
+In an 80-frame first-person sample at the top, the camera saw one shell
+of 16. At the same High resolution, scene transform updates fell from
+three to one per frame and the camera submitted 35,610 fewer triangles
+per frame. Separately, on a 1440 × 900 desktop at 2× density, Auto cut
+the main buffer from 5.18 to 3.69 million pixels. These are workload
+counts. Measure frame times and sustained power on the target device.
+
 ### Instance the shape, keep the motion
 
 The five swing boats share a hull design. Batch matching parts by geometry

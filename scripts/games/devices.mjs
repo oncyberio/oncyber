@@ -1,8 +1,7 @@
 // The device stage of `pnpm games:check`: reruns the check in a phone-sized
 // touch viewport and with a stand-in gamepad, pressing the controls the
 // runtime builds from game.json's input bindings (games/runtime/src/
-// deviceControls.ts). Results are reported per device and only block a
-// release when game.json claims the phone and the phone run fails.
+// deviceControls.ts). A failed profile blocks a release if the game claims it.
 // Rules for game authors: docs/games/devices.md.
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
@@ -102,7 +101,9 @@ const readControls = () => {
                 const mark = getComputedStyle(el, "::before");
                 const icon =
                     mark.content !== "none" &&
-                    /^url\(/.test(mark.maskImage || mark.webkitMaskImage || "") &&
+                    /^url\(/.test(
+                        mark.maskImage || mark.webkitMaskImage || ""
+                    ) &&
                     parseFloat(mark.width) > 0 &&
                     parseFloat(mark.height) > 0;
                 const text =
@@ -219,6 +220,53 @@ function geometry(controls) {
     return findings;
 }
 
+// A scenario can pass by calling session.action directly. Require the
+// simulated pad to be driven and its input to reach the runtime controls.
+// A released button still has a log entry, even though its last value is 0.
+export function gamepadScenario(steps, pressed, log) {
+    const actions = new Set(
+        steps
+            .filter((s) => s.type === "action" && (s.value ?? 1) !== 0)
+            .map((s) => s.action)
+    );
+    if (!actions.size)
+        return [
+            {
+                code: "GAMEPAD_NO_ACTION",
+                message: "Exercise a nonzero gamepad action in scenario.json.",
+            },
+        ];
+    const missing = [...actions].filter((action) => {
+        const sent = log?.[action];
+        return (
+            !pressed.has(action) ||
+            sent?.device !== "gamepad" ||
+            !(sent.count > 0)
+        );
+    });
+    return missing.length
+        ? [
+              {
+                  code: "GAMEPAD_INPUT_MISSING",
+                  message: `No controller input reached the game for ${missing.join(
+                      ", "
+                  )}. Bind the controls and pass deviceAct(session) to runCheck.`,
+              },
+          ]
+        : [];
+}
+
+// Some headless Chrome builds divide a sandboxed frame's CSS dimensions
+// by the emulated pixel ratio twice. Only compensate for that exact case.
+export function phoneFrameScale(viewport, frame) {
+    const { width, height, dpr } = frame;
+    return dpr > 1 &&
+        width === Math.round(viewport.width / dpr) &&
+        height === Math.round(viewport.height / dpr)
+        ? dpr
+        : 1;
+}
+
 async function runProfile({
     browser,
     playwright,
@@ -229,6 +277,7 @@ async function runProfile({
     source,
     lifecycle,
     profile,
+    steps,
 }) {
     const phone = profile === "phone";
     const context = await browser.newContext(
@@ -310,6 +359,7 @@ async function runProfile({
         );
         return null;
     }
+    const pressed = new Set();
     async function pressPad(action, value) {
         const source = lib
             .gamepadBindings(input[action])
@@ -332,6 +382,7 @@ async function runProfile({
             },
             { source, value }
         );
+        if (Number.isFinite(value) && value !== 0) pressed.add(action);
         return null;
     }
     const press = phone ? pressTouch : pressPad;
@@ -348,6 +399,29 @@ async function runProfile({
     try {
         // The check page of games.mjs, staging the scenario's visit for ?check=<profile>.
         await page.goto(`${origin}/devices/${profile}`);
+        if (phone) {
+            const viewport = playwright.devices[PHONE].viewport;
+            const frame = gameFrame();
+            const scale = phoneFrameScale(
+                viewport,
+                await frame.evaluate(() => ({
+                    width: innerWidth,
+                    height: innerHeight,
+                    dpr: devicePixelRatio,
+                }))
+            );
+            if (scale !== 1) {
+                await page.locator("#game").evaluate((el, scale) => {
+                    el.style.width = el.style.height = scale * 100 + "%";
+                }, scale);
+                await frame.waitForFunction(
+                    ({ width, height }) =>
+                        innerWidth === width && innerHeight === height,
+                    viewport,
+                    { timeout: 3000 }
+                );
+            }
+        }
         // Software rendering (no GPU) can need longer: GAMES_CHECK_TIMEOUT_S.
         const deadline =
             Date.now() +
@@ -386,6 +460,8 @@ async function runProfile({
             findings.push(...(await probe()));
         }
         controls = await controlsNow();
+        if (!phone && lifecycle && report?.status === "passed")
+            findings.push(...gamepadScenario(steps, pressed, controls?.log));
         if (phone && controls?.built) findings.push(...geometry(controls));
         mkdirSync(join(source, ".check"), { recursive: true });
         await page.screenshot({
@@ -553,28 +629,26 @@ export async function checkDevices({
         const message = `device profiles skipped: this Node cannot load TypeScript (${String(
             error.code ?? error.message
         ).slice(0, 80)}); use Node 22.18 or later`;
-        return {
-            report: {
-                declared: [],
-                notes: [{ code: "DEVICES_SKIPPED", message }],
-                profiles: {},
+        return deviceResults(
+            {
+                declared: Array.isArray(manifest.devices)
+                    ? manifest.devices
+                    : [],
+                findings: [{ code: "DEVICES_SKIPPED", message }],
             },
-            blocking: [],
-            lines: [`  devices: ${message}`],
-        };
+            {}
+        );
     }
     const playwright = createRequire(import.meta.url)("playwright");
     const scenarioPath = join(source, "scenario.json");
-    const actions = existsSync(scenarioPath)
-        ? (JSON.parse(readFileSync(scenarioPath, "utf8")).steps ?? [])
-              .filter((s) => s.type === "action")
-              .map((s) => s.action)
+    const steps = existsSync(scenarioPath)
+        ? JSON.parse(readFileSync(scenarioPath, "utf8")).steps ?? []
         : [];
+    const actions = steps
+        .filter((s) => s.type === "action")
+        .map((s) => s.action);
     const described = lib.describeDevices(manifest, actions);
-    const notes = [
-        ...described.findings,
-        ...lib.scanDeviceCode(sourceFiles(source)),
-    ];
+    const notes = lib.scanDeviceCode(sourceFiles(source));
     const origin = `http://127.0.0.1:${port}`;
     const profiles = {
         desktop: {
@@ -595,6 +669,7 @@ export async function checkDevices({
             source,
             lifecycle,
             profile,
+            steps,
         }).catch((error) => ({
             status: "failed",
             input: profile === "phone" ? "touch" : "gamepad",
@@ -606,7 +681,7 @@ export async function checkDevices({
             ],
             run: null,
         }));
-    // Without a single gamepad binding there is nothing to rerun.
+    // Also check a claimed gamepad when no valid bindings were found.
     const pad =
         described.gamepad.length || described.declared.includes("gamepad");
     // The two visits are apart from each other: each in a browser of its
@@ -617,20 +692,52 @@ export async function checkDevices({
     ]);
     profiles.phone = phone;
     if (pad) profiles.gamepad = gamepad;
+    return deviceResults(described, profiles, notes);
+}
+
+/** Apply the device claims to the completed browser visits. */
+export function deviceResults(described, profiles, codeNotes = []) {
     for (const [name, profile] of Object.entries(profiles))
         profile.claimed = described.declared.includes(name);
 
+    // Even a successful visit can miss an input, e.g. a scenario that
+    // only checks the title screen or a host that drives actions directly.
+    const pad = profiles.gamepad;
+    const missing = described.findings.find(
+        (finding) =>
+            finding.code === "GAMEPAD_ACTIONS_UNREACHABLE" ||
+            (pad?.claimed &&
+                described.gamepad.length &&
+                finding.code === "GAMEPAD_BINDING_UNKNOWN")
+    );
+    if (pad?.claimed && (!described.gamepad.length || missing)) {
+        pad.status = "failed";
+        const problem = missing ?? {
+            code: "NO_GAMEPAD_BINDINGS",
+            message: "Add a standard gamepad binding in runtime.input.",
+        };
+        if (!pad.findings.some((f) => f.code === problem.code))
+            pad.findings.unshift(problem);
+    }
+    const notes = [
+        ...described.findings.filter((f) => f !== missing),
+        ...codeNotes,
+    ];
     const blocking = [];
-    if (profiles.phone.claimed && profiles.phone.status !== "passed")
+    for (const name of ["phone", "gamepad"]) {
+        const profile = profiles[name];
+        if (!described.declared.includes(name) || profile?.status === "passed")
+            continue;
         blocking.push({
-            code: "PHONE_FAILED",
-            message: `game.json claims the phone but the phone run failed: ${
-                profiles.phone.findings
+            code: name.toUpperCase() + "_FAILED",
+            message: `The game claims ${name} support. The ${name} check failed with ${
+                (profile?.findings ?? notes)
                     .map((f) => `${f.code} ${f.message}`)
-                    .join("; ")
+                    .join(" · ")
                     .slice(0, 300) || "no report"
             }`,
         });
+    }
     const lines = Object.entries(profiles).map(
         ([name, p]) =>
             `  ${name.padEnd(8)} ${p.status}${

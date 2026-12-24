@@ -6,6 +6,7 @@
 // presses is the interface (ui.js): the game tells it what is true and
 // never touches the page itself.
 import * as THREE from "three";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createKTX2Loader } from "@oncyber/kit-models";
 import {
     createAvatarKit,
@@ -33,6 +34,7 @@ import { matchAuthority } from "@oncyber/game-runtime/roster";
 import manifest from "../game.json";
 import { createMatch } from "./match.js";
 import { createMotion } from "./motion.js";
+import { createRenderer } from "./renderer.js";
 import {
     POSTS,
     ROUND_SECONDS,
@@ -82,11 +84,7 @@ export default function createGame(context) {
     const config = bridge.config;
     const link = bridge.link;
 
-    const renderer = new THREE.WebGLRenderer({
-        canvas: graphics.canvas,
-        antialias: graphics.pixelRatio >= 1,
-        powerPreference: "high-performance",
-    });
+    const renderer = createRenderer(graphics);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x070b18);
     scene.fog = new THREE.Fog(0x070b18, 26, 92);
@@ -209,7 +207,7 @@ export default function createGame(context) {
                 // Its light flies from the lantern to the count.
                 ui.caught(lanternOnScreen());
             } else if (event.type === "joined")
-                notice(`${nameOf(event.id)} joined the round`);
+                ui.notice(`${nameOf(event.id)} joined the round`);
             else if (event.type === "merged") {
                 // Two rounds started at once: this one follows the other.
                 void results("abandon");
@@ -272,8 +270,6 @@ export default function createGame(context) {
         ui.screen(next, { party: match.format !== manifest.party.solo });
     }
 
-    const notice = (text) => ui.notice(text);
-
     /**
      * Where the lantern the visitor stands at is on the screen, in CSS
      * pixels: the nearest post's lamp. Null when it is out of view.
@@ -294,8 +290,8 @@ export default function createGame(context) {
         ).project(camera);
         if (at.z > 1 || Math.abs(at.x) > 1 || Math.abs(at.y) > 1) return null;
         return {
-            x: (at.x * 0.5 + 0.5) * window.innerWidth,
-            y: (0.5 - at.y * 0.5) * window.innerHeight,
+            x: (at.x * 0.5 + 0.5) * graphics.width,
+            y: (0.5 - at.y * 0.5) * graphics.height,
         };
     }
 
@@ -532,7 +528,6 @@ export default function createGame(context) {
             void results("abandon");
         } else match.clear();
         setScreen("arrival");
-        document.body.classList.add("leaving");
         walker.place({ y: 0 });
         jump.clear();
         state.lift = 0;
@@ -685,6 +680,8 @@ export default function createGame(context) {
     // -------------------------------------------------------------- lifecycle
 
     async function prepare() {
+        // The backend must be ready before model decoders ask about texture formats.
+        await renderer.init();
         // The page shows it, in the game's words.
         const progress = (value, label) =>
             context.loading.progress(value, label);
@@ -694,6 +691,8 @@ export default function createGame(context) {
         bearer = createBearer(HEIGHT);
         kit = createAvatarKit({
             services,
+            // The batched name tags use a WebGL-only shader.
+            nameTagMode: "sprite",
             // Preview the fitted body without moving the camera.
             onWear() {
                 if (!booted || leaving.active) return;
@@ -709,7 +708,10 @@ export default function createGame(context) {
                 // The same loader reads your own models' KTX2 textures:
                 // createModelLoader(renderer) in @oncyber/kit-models.
                 ktx ??= createKTX2Loader(renderer);
-                return loadVRM(bytes, { ktx2: ktx });
+                return loadVRM(bytes, {
+                    ktx2: ktx,
+                    mtoonMaterialType: MToonNodeMaterial,
+                });
             },
             height: HEIGHT,
             // This game's forward is -z; the kit's avatars face +z.
@@ -726,7 +728,7 @@ export default function createGame(context) {
         resize();
         placePlayer(walker.state);
         placeCamera();
-        renderer.compile(scene, camera);
+        await renderer.compileAsync(scene, camera);
         progress(0.7, "Finding your avatar…");
         // The visitor's own avatar; the bearer is the fallback.
         await Promise.race([
@@ -793,7 +795,7 @@ export default function createGame(context) {
     });
     link?.on("arrived", ({ member, late }) => {
         if (late && match.versus)
-            notice(`${member.name} arrived: they can join this round`);
+            ui.notice(`${member.name} arrived: they can join this round`);
     });
 
     bridge.peers = (players) => kit?.setPeers(players);
@@ -860,6 +862,7 @@ export default function createGame(context) {
         );
         return {
             booted,
+            backend: renderer.backend.isWebGPUBackend ? "webgpu" : "webgl2",
             screen: state.screen,
             position: [round2(feet.x), round2(feet.z)],
             // While arriving: the handoff as it is drawn this frame.

@@ -61,8 +61,8 @@ the original and keep its character, controls and working multiplayer.
     - Imports from a CDN (an importmap, `unpkg`, `esm.sh`) don't load in
       the sandbox: import `three` and the rest from npm, as the starter
       does (`import * as THREE from "three"`).
-    - Their scene setup goes in `prepare()` (or `src/world.js`); make the
-      renderer on `graphics.canvas` (WebGLRenderer or WebGPURenderer) and
+    - Their scene setup goes in `prepare()` (or `src/world.js`). Keep the
+      [WebGPU renderer](contract.md#rendering-with-webgpu) on `graphics.canvas` and
       size it in `resize()` from `graphics.width`, `height`, `pixelRatio`.
     - The body of their animation loop goes in `update(seconds)`. Delete
       their `requestAnimationFrame`: the host owns the clock.

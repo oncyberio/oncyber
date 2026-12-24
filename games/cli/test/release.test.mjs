@@ -27,6 +27,34 @@ const manifest = JSON.parse(
 );
 const committed = JSON.parse(readFileSync(join(built, "release.json"), "utf8"));
 
+// Do not update v1 when adding a check. Later SDKs must still read reports
+// produced by 0.3.0, including games that never opted into controllers.
+const portable = JSON.parse(
+    readFileSync(join(built, "../portable-v1.json"), "utf8")
+);
+for (const [name, sample] of Object.entries(portable)) {
+    test(`portable v1 reports still publish with the current CLI (${name})`, (t) => {
+        const reports = mkdtempSync(join(tmpdir(), "portable-v1-"));
+        t.after(() => rmSync(reports, { recursive: true, force: true }));
+        const { release } = committed;
+        const { manifest, check, devices } = sample;
+        for (const extra of [{}, { futureHint: "warning" }]) {
+            writeFileSync(
+                join(reports, "check.json"),
+                JSON.stringify({
+                    ...check,
+                    devices,
+                    hosted: { release },
+                    ...extra,
+                })
+            );
+            const actual = readCheck({ reports, manifest }, release);
+            for (const [key, value] of Object.entries({ ...check, release }))
+                assert.equal(actual[key], value, key);
+        }
+    });
+}
+
 test("a build gives the files and the release id pnpm games:publish wrote", async () => {
     const release = await describeRelease({
         id: "lantern-tag",
@@ -158,13 +186,53 @@ test("the check's word is taken only for the build it checked", async () => {
             () => readCheck({ reports: dir }, committed.release),
             /changed after/
         );
-        write({
+        const report = {
             status: "passed",
             checkedAt: "2026-11-17T00:00:00.000Z",
             hosted: { release: committed.release },
-        });
+            run: { backend: "webgpu" },
+        };
+        for (const renderer of [undefined, "webgl", "mixed", null]) {
+            write({ ...report, renderer });
+            assert.throws(
+                () => readCheck({ reports: dir }, committed.release),
+                /WebGPU/
+            );
+        }
+        write({ ...report, renderer: "webgpu" });
+        assert.throws(
+            () => readCheck({ reports: dir }, committed.release),
+            /browser-free gameplay/
+        );
+        const checked = {
+            ...report,
+            renderer: "webgpu",
+            gameplay: "passed",
+            gamepad: "unclaimed",
+            ui: { screens: [], starter: null },
+        };
+        for (const uiSeparation of [undefined, null, "failed", "skipped"]) {
+            write({ ...checked, uiSeparation });
+            assert.throws(
+                () => readCheck({ reports: dir }, committed.release),
+                /UI separation/
+            );
+        }
+        write({ ...checked, uiSeparation: "passed" });
+        assert.throws(
+            () =>
+                readCheck(
+                    { reports: dir, manifest: { devices: ["gamepad"] } },
+                    committed.release
+                ),
+            /gamepad/
+        );
         assert.deepEqual(readCheck({ reports: dir }, committed.release), {
             status: "passed",
+            renderer: "webgpu",
+            gameplay: "passed",
+            uiSeparation: "passed",
+            gamepad: "unclaimed",
             checkedAt: "2026-11-17T00:00:00.000Z",
             release: committed.release,
         });

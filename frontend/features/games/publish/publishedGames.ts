@@ -453,6 +453,15 @@ export const publishEntrySchema = z
         };
     });
 
+export const WEBGPU_REQUIRED =
+    "Publishing requires a WebGPU check. Update the Oncyber SDK, run the game check with WebGPU and submit the checked build again.";
+const GAMEPLAY_REQUIRED =
+    "Publishing requires a passing browser-free gameplay check. Update the Oncyber SDK and check the game again.";
+const UI_SEPARATION_REQUIRED =
+    "Publishing requires a passing UI separation check. Update the Oncyber SDK and check the game again.";
+const GAMEPAD_REQUIRED =
+    "Publishing requires a gamepad check result. Games claiming gamepad support must pass the controller check.";
+
 export const publishBeginSchema = z.object({
     id: z.string().regex(PUBLISH_ID),
     // Keep only saves, shared play, SDK features and the revision's NPCs.
@@ -479,6 +488,10 @@ export const publishBeginSchema = z.object({
         .max(PUBLISH_MAX_FILES),
     check: z.object({
         status: z.literal("passed"),
+        renderer: z.literal("webgpu", { error: WEBGPU_REQUIRED }),
+        gameplay: z.literal("passed", { error: GAMEPLAY_REQUIRED }),
+        uiSeparation: z.literal("passed", { error: UI_SEPARATION_REQUIRED }),
+        gamepad: z.enum(["passed", "unclaimed"], { error: GAMEPAD_REQUIRED }),
         checkedAt: z
             .string()
             .max(40)
@@ -526,8 +539,33 @@ export interface PublishedRelease {
     bytes: number;
     /** The creator's own check: the site has not run it. */
     check: "self-reported";
+    /** Older builds can still be played and restored by rollback. */
+    renderer?: "webgpu";
+    gameplay?: "passed";
+    uiSeparation?: "passed";
+    gamepad?: "passed" | "unclaimed";
     /** A `thumbnail.jpg` is stored beside the release's files. */
     thumbnail?: boolean;
+}
+
+export function requirePublishCheck(
+    check: Pick<
+        PublishedRelease,
+        "renderer" | "gameplay" | "uiSeparation" | "gamepad"
+    >,
+    entry: PublishedEntry,
+    manifestGamepad = false
+) {
+    if (check.renderer !== "webgpu") refuse(WEBGPU_REQUIRED);
+    if (check.gameplay !== "passed") refuse(GAMEPLAY_REQUIRED);
+    if (check.uiSeparation !== "passed") refuse(UI_SEPARATION_REQUIRED);
+    if (
+        check.gamepad !== "passed" &&
+        (check.gamepad !== "unclaimed" ||
+            manifestGamepad ||
+            entry.devices?.includes("gamepad"))
+    )
+        refuse(GAMEPAD_REQUIRED);
 }
 
 export interface PublishedGame {
@@ -769,12 +807,17 @@ export function planPublish(options: {
         ...(record?.releases ?? []).filter(
             (stored) => stored.release !== release.release
         ),
-        // A release never changes: one already listed keeps its entry. Its
-        // card picture is not one of its files, so one that arrives with a
-        // later publish of the same release is taken.
+        // Identical files keep their storage entry. A newer check or card
+        // picture can arrive with a later publish of the same build.
         listed
             ? {
                   ...listed,
+                  ...(release.renderer ? { renderer: release.renderer } : {}),
+                  ...(release.gameplay ? { gameplay: release.gameplay } : {}),
+                  ...(release.uiSeparation
+                      ? { uiSeparation: release.uiSeparation }
+                      : {}),
+                  ...(release.gamepad ? { gamepad: release.gamepad } : {}),
                   ...(release.thumbnail ? { thumbnail: true } : {}),
               }
             : release,
@@ -856,13 +899,19 @@ export function planLink(
 // ---------------------------------------------------------------------------
 // What the site serves from a record
 
+export function hasCurrentBuild(record: PublishedGame): boolean {
+    return (
+        !publishIdProblem(record.id) &&
+        record.releases.some((stored) => stored.release === record.current)
+    );
+}
+
 /** A game with a page: published, and its current release still listed. */
 export function publishedGameLive(record: PublishedGame | null): boolean {
     return (
         !!record &&
         (record.status === "unlisted" || record.status === "listed") &&
-        !publishIdProblem(record.id) &&
-        record.releases.some((stored) => stored.release === record.current)
+        hasCurrentBuild(record)
     );
 }
 

@@ -64,6 +64,47 @@ test("a listed game on the lifecycle with a scenario passes", () => {
     assert.equal(result.lifecycle, true);
 });
 
+test("direct browser dependencies in gameplay fail the contract", () => {
+    const result = repoWith({
+        manifest: {
+            ...full,
+            runtime: { ...runtime, entries: { game: "src/host.js" } },
+        },
+        scenario,
+        source: [
+            "// window.innerWidth",
+            "const label = 'fetch(url)'; /* localStorage.getItem() */",
+            "house.window.material = sky;",
+            "const stage = document.querySelector('canvas');",
+            "document.title = label;",
+            "stage.getContext('webgl2');",
+            "new AudioContext();",
+            "new WebSocket(url);",
+            "requestAnimationFrame(frame);",
+            "localStorage.setItem(key, score);",
+        ].join("\n"),
+    });
+    assert.deepEqual(result.warnings, []);
+    assert.deepEqual(
+        result.findings
+            .map(({ code, message }) => {
+                assert.equal(code, "GAME_PORTABILITY");
+                return message.split(". ")[0];
+            })
+            .sort(),
+        [
+            "4 uses document",
+            "6 uses getContext",
+            "7 uses AudioContext",
+            "8 uses WebSocket",
+            "9 uses requestAnimationFrame",
+            "10 uses localStorage",
+        ]
+            .map((line) => "src/host.js:" + line)
+            .sort()
+    );
+});
+
 test("commerce images must ship as nonempty files at the exact path in the build", () => {
     const item = { name: "Ball", cents: 1, image: "images/ball.png" };
     const check = (files) =>

@@ -370,6 +370,8 @@ function inkIdOf(object: THREE.Object3D) {
 }
 
 export interface WebGPULookOptions {
+    /** Optional drawing-buffer budget, in pixels, for high-density displays. */
+    pixelBudget?: number;
     ink?: Partial<typeof INK> | false;
     bloom?: Partial<typeof BLOOM> | false;
     /** MSAA samples under the ink. Default 4. */
@@ -522,6 +524,7 @@ export function createLook(
     ) {
         const ratio = pixelRatioFor({
             devicePixelRatio: window.devicePixelRatio,
+            pixelBudget: options.pixelBudget,
             width: w,
             height: h,
             phone,

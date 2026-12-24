@@ -73,6 +73,151 @@ what it may ask for; the runtime refuses anything else with
 -   To add one: list the name, answer it in the host's `call`, pass plain
     JSON both ways.
 
+## Keeping gameplay portable
+
+Keep `portable-v1` and the web entry. A future host should be able to run
+the same rules with a different screen, controller and renderer.
+
+-   Put rules in plain functions. For example, pass a ride's current angle,
+    brake action and elapsed seconds into a step function. Test its return
+    value without creating a canvas. Save plain data in `suspend()`.
+-   In the game entry use `update(seconds)`, `context.input`, `pressed` and
+    `deltas`. Use `context.graphics.width` and `height` for the viewport.
+    Keep asset loading, saves and networking behind services or the party link.
+-   Let `host.js` talk to the page, `ui.js` draw the HUD and `sound.js`
+    use the game's audio output. The starters put renderer setup in
+    `renderer.js` and painted textures in `world.js`. A new host can replace
+    those pieces independently.
+
+Run `npx oncyber check --portability` while editing. It scans the source
+and replays one rule without building or opening a browser. Publishing
+requires both `uiSeparation` and `gameplay` to be `passed` in the full
+check. The quick command leaves the last full report unchanged.
+
+### Which imports the check follows
+
+The scan starts at `runtime.entries.game` (default `src/game.js`). It also
+checks the `round`, `match` and `rules` modules in `src/` and files in
+`src/logic/` and `src/rules/`, even if the entry doesn't import them yet.
+It follows local JavaScript and TypeScript imports, re-exports, literal
+dynamic imports and `require()` calls. Use literal paths such as
+`"./movement.js"`. The scan resolves relative paths, `@/` and `/src/`.
+A nested host can share its parent package's `../src/`. Type-only imports
+and installed packages stay outside the scan.
+
+-   **Game entry.** Connect the rules to the UI and to the adapters for
+    `renderer`, `platform`, `world` and `sound` here. Each adapter can be
+    a module or a directory under `src/`. The gameplay scan stops at
+    those adapters. The host imports the entry and supplies its context.
+    Importing `host.js` from the game fails.
+-   **Gameplay helpers.** Accept plain values and return the next state.
+    Helpers cannot import those adapters or the UI. Direct browser calls
+    such as `document.querySelector`, `fetch`, `localStorage` and
+    `requestAnimationFrame` in gameplay raise `GAME_PORTABILITY`.
+-   **Interface.** Import `createUi` directly from `./ui.js` in the entry.
+    Assign its result to a local variable. Call methods as statements,
+    such as `ui.showScore(score)`. Reading properties, using return
+    values, destructuring the handle or passing it to a helper fails.
+    Send user actions back through callbacks. Keep the game entry and
+    rule imports out of the UI and its helpers. The scan follows local
+    UI imports to check this boundary. Put static HTML and CSS
+    in [separate files](interface.md#separating-the-interface).
+    `UI_SEPARATION` blocks publication, including when a dependency
+    cannot be checked.
+
+### Moving an existing game
+
+1. Keep the host's page setup and services. Move the HUD markup and
+   styles into `src/ui.html` and `src/ui.css`. Connect controls in
+   `src/ui.js`. Let the game own values it used to read from the page.
+   In Luna Luna, opening and closing the photo preview sends a boolean.
+   Movement checks that flag each tick without inspecting a dialog.
+2. Connect renderer and platform code in the entry. Move one real
+   decision, such as switching the view from a ride seat, into a function
+   in `src/rules.js`. Use it for both button presses and controller input.
+3. Exercise the function in `test/gameplay.mjs`. Fix the files and lines
+   reported by `npx oncyber check --portability`, then run
+   `npx oncyber check` to record the results for the build.
+
+### Testing a rule
+
+Both starters include `test/gameplay.mjs`. The rooftop example starts
+the walker beside the sculpture.
+
+```js
+import { PLINTH, keepOnRoof } from "../src/rules.js";
+
+export const action = "up";
+export default function step(
+    state = { x: PLINTH * 0.6, z: PLINTH * 0.8 },
+    input,
+    seconds
+) {
+    state.z -= input.up * seconds;
+    return keepOnRoof(state);
+}
+```
+
+Use a relative ES module import of a real rule from `src/`. A nested host
+can also replay rules it imports from its parent package's `../src/`.
+The game entry must reach the rule directly or through other gameplay
+modules. For this replay use static, relative imports of
+JavaScript or type-strippable TypeScript (`.js`, `.mjs`, `.ts`).
+Only the test and the rules it imports run.
+They receive standard JavaScript without browser APIs or Node services.
+No test helper or extra update loop ships with the game.
+
+Choose an `action` declared in `runtime.input`. The first call receives
+`undefined` state, a map of input values and 1/60 second. Start where a
+single press changes something. Return a plain JSON object or array
+synchronously. Supply any random seed in that state. The check compares
+the pressed action with idle input, then holds it for a second step.
+That step must give the same result after restoring the JSON in a fresh
+environment. A missing test, loss of state or different result raises
+`GAMEPLAY_FAILED`.
+
+This exercises one gameplay path. The source scan can miss aliases and
+indirect calls. Test menus, pause and resume on each device you claim.
+For `gamepad`, exercise at least one nonzero action in `scenario.json` and
+route all scenario inputs through the [device layer](devices.md).
+
+WebGPU covers drawing. A future native host still needs to run the game
+code and supply equivalents for the browser pieces. Check which modules
+create HTML, paint text on a canvas, load images and play audio. Keep
+them separate from the rules so the host can replace them. Check memory,
+frame times and recovery after suspension on each target device.
+
+## Rendering with WebGPU
+
+New games and experiences start with `WebGPURenderer` from `three/webgpu`.
+Use the canvas from `context.graphics`, await `renderer.init()` in `prepare`
+before drawing and use `await renderer.compileAsync(scene, camera)` to warm
+up materials. Standard Three materials work. For custom effects, use node
+materials and `three/tsl`, or WGSL for direct WebGPU. For VRM avatars pass
+`mtoonMaterialType: MToonNodeMaterial` from `@pixiv/three-vrm/nodes` in the
+options to `loadVRM`. Use `nameTagMode: "sprite"` in `createAvatarKit`
+because the batched labels use a WebGL shader.
+
+For an existing WebGL game, in the game's folder:
+
+1. Run `npx oncyber webgpu --dry-run` to see the proposed files or blockers.
+2. Run `npx oncyber webgpu` for a supported Three renderer. The command
+   saves originals in `.oncyber/webgpu-*/`. A fresh `publish` or `push`
+   tries this conversion automatically before the build. A plain `check`
+   leaves the source alone.
+3. For a custom renderer, port GL calls, GLSL hooks and postprocessing by
+   hand or with a coding agent. Preserve the lighting, controls and camera.
+   Compare the same scene before and after, including avatars and shadows.
+4. Try `npx oncyber check --only renderer`, then run `npx oncyber check`.
+   If the browser loses the device or falls back on a GPU-capable machine,
+   try `PW_CHANNEL=chrome npx oncyber check` with Chrome installed.
+
+The full check must observe a WebGPU draw submitted to a visible canvas
+during the first visit. A game can fall back to WebGL on other devices.
+A WebGL or mixed run fails with `WEBGPU_REQUIRED`, even if the game reports
+WebGPU. The check observes render passes on the main thread. It cannot
+verify a worker-only renderer or a canvas updated solely by texture copies.
+
 ## Rules for a coding agent
 
 1. **Implement the lifecycle.** The game module's default export is a

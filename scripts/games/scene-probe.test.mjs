@@ -52,6 +52,7 @@ function fakeWindow() {
         }
     }
     class GPUCanvasContext {
+        configure() {}
         constructor(canvas) {
             this.canvas = canvas;
         }
@@ -65,11 +66,18 @@ function fakeWindow() {
         methods(["setPipeline", "draw", "drawIndexed", "drawIndirect"])
     );
     class GPUCommandEncoder {
+        finish() {
+            return {};
+        }
         beginRenderPass() {
             return new GPURenderPassEncoder();
         }
     }
+    class GPUQueue {
+        submit() {}
+    }
     const win = {
+        GPUQueue,
         WebGLRenderingContext,
         WebGL2RenderingContext,
         GPUTexture,
@@ -116,6 +124,7 @@ test("counts a frame's triangles and draw calls, by where they land", () => {
 
     const read = win.__oncyberScene.read();
     assert.deepEqual(read.apis, ["webgl2"]);
+    assert.equal(read.renderer, "webgl");
     assert.equal(read.frames, 1);
     assert.equal(read.triangles.usual, 1000 + 1000 + 2 + 0 + 50);
     assert.equal(read.calls.usual, 5);
@@ -274,6 +283,13 @@ test("WebGPU: passes, topology, the screen, textures and draws it cannot size", 
 
     let read = win.__oncyberScene.read();
     assert.deepEqual(read.apis, ["webgpu"]);
+    assert.equal(
+        read.renderer,
+        null,
+        "encoding alone does not present a frame"
+    );
+    new win.GPUQueue().submit([encoder.finish()]);
+    assert.equal(win.__oncyberScene.read().renderer, "webgpu");
     assert.deepEqual(read.passes, [
         { screen: false, triangles: 2000, calls: 1 },
         { screen: true, triangles: 2020, calls: 4 },
@@ -288,6 +304,47 @@ test("WebGPU: passes, topology, the screen, textures and draws it cannot size", 
     hdr.destroy();
     read = win.__oncyberScene.read();
     assert.equal(read.textures.count, 1);
+});
+
+test("WebGPU must submit draws to a visible canvas on a working device, including MSAA resolves", async () => {
+    const win = fakeWindow();
+    installSceneProbe(win);
+    const canvas = { clientWidth: 640, clientHeight: 480 };
+    const gpu = new win.GPUCanvasContext(canvas);
+    const view = gpu.getCurrentTexture().createView();
+    const queue = new win.GPUQueue();
+    const read = () => win.__oncyberScene.read().renderer;
+    const submit = (attachment, count) => {
+        const encoder = new win.GPUCommandEncoder();
+        const pass = encoder.beginRenderPass({
+            colorAttachments: [attachment],
+        });
+        pass.draw(count);
+        queue.submit([encoder.finish()]);
+    };
+    submit({ view: {} }, 3);
+    submit({ view }, 0);
+    assert.equal(read(), null);
+    submit({ view: {}, resolveTarget: view }, 3);
+    assert.equal(read(), "webgpu");
+    gpu.configure({ device: { lost: Promise.resolve() } });
+    await Promise.resolve();
+    assert.equal(read(), "device lost");
+    gpu.configure({ device: { lost: new Promise(() => {}) } });
+    submit({ view }, 3);
+    assert.equal(read(), "webgpu");
+    const gl = new win.WebGL2RenderingContext({
+        clientWidth: 640,
+        clientHeight: 480,
+    });
+    gl.bindFramebuffer(FRAMEBUFFER, {});
+    gl.drawArrays(TRIANGLES, 0, 3);
+    assert.equal(read(), "webgpu");
+    gl.bindFramebuffer(FRAMEBUFFER, null);
+    gl.drawArrays(TRIANGLES, 0, 3);
+    assert.equal(read(), "mixed");
+    canvas.isConnected = false;
+    assert.equal(read(), "webgl");
 });
 
 test("every call still reaches the graphics card, with what it returned", () => {
