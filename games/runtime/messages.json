@@ -86,6 +86,12 @@
             "page": "interface/GameInputLayer.tsx",
             "doc": "docs/games/controllers.md"
         },
+        "pad-layout": {
+            "from": "both",
+            "sdk": "padLink.ts",
+            "page": "interface/GameInputLayer.tsx",
+            "doc": "docs/games/controllers.md"
+        },
         "pad-effects": {
             "from": "game",
             "sdk": "padEffects.ts",

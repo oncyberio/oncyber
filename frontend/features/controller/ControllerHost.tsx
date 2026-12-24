@@ -8,6 +8,7 @@ import {
 } from "../../../games/runtime/src/padMenu";
 import { rumble } from "../../../games/runtime/src/rumble";
 import ControllerPanel, { usePadConnected } from "./ControllerPanel";
+import ControllerRemap from "./ControllerRemap";
 import {
     controllerPanelOpen,
     restoreControllerSettings,
@@ -162,6 +163,7 @@ export default function ControllerHost() {
         <>
             <PadFocus />
             <ControllerPanel />
+            <ControllerRemap />
         </>
     );
 }

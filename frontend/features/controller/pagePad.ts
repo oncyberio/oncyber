@@ -1,6 +1,11 @@
 import type { Direction } from "../../../games/runtime/src/padMenu";
 import { rumble } from "../../../games/runtime/src/rumble";
-import { controllerPanelOpen, setControllerPanelOpen } from "./controllerStore";
+import {
+    controllerPanelOpen,
+    controllerRemapOpen,
+    setControllerPanelOpen,
+    setControllerRemapOpen,
+} from "./controllerStore";
 
 /**
  * What a controller does on an Oncyber page. One rule everywhere:
@@ -55,7 +60,10 @@ export function ownsPad(win: Window = window): boolean {
     } catch {
         return false; // another site's frame: its page has the pad
     }
-    return !win.document.querySelector("[data-pad-frame='on']");
+    // The screen that changes a game's buttons reads every one itself.
+    return !win.document.querySelector(
+        "[data-pad-frame='on'],[data-pad-remap]"
+    );
 }
 
 interface World {
@@ -111,6 +119,7 @@ export function pressStart(doc: Document = document, now = performance.now()) {
     if (now - startedAt < 300) return;
     startedAt = now;
     void rumble("select");
+    if (controllerRemapOpen()) return setControllerRemapOpen(false);
     if (controllerPanelOpen()) return setControllerPanelOpen(false);
     if (clickFirst(['[data-dock-action="more"]'], doc)) return;
     setControllerPanelOpen(true);

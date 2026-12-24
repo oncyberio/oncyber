@@ -9,6 +9,8 @@ import {
 } from "./keys.ts";
 import { dpadSpare } from "./devices.ts";
 import { activePad, setLookInverted } from "./pad.ts";
+import { cleanLayout, type PadPresetInput } from "./padLayout.ts";
+import { linkPadLayout, PAD_LAYOUT_MESSAGE } from "./padLink.ts";
 import { padMenuActive } from "./padMenu.ts";
 import { takeUiControl } from "./uiControls.ts";
 import { pauseRumble, RUMBLE_MESSAGES, setHapticsEnabled } from "./rumble.ts";
@@ -56,6 +58,12 @@ export interface PageKeysOptions {
      * sound output (audio.ts), which hears the same setting as `audio`.
      */
     muted?(muted: boolean): void;
+    /**
+     * Controller layouts to offer beside the game's own, where the player
+     * changes the buttons (docs/games/controllers.md):
+     * `[{ label: "Classic", buttons: { shoot: "button-x" } }]`.
+     */
+    padPresets?: readonly PadPresetInput[];
     /** Facts for checks, e.g. `{ position: [x, y, z] }`. */
     probe?(): unknown;
     /** Where the page is. A nested UI frame passes its own relay (see `relayPageKeys`). */
@@ -225,7 +233,8 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         } else if (type === RUMBLE_MESSAGES.haptics) {
             setHapticsEnabled(data.enabled !== false, false);
             setLookInverted(data.invertLook === true);
-        } else if (type === KEY_MESSAGES.muted)
+        } else if (type === PAD_LAYOUT_MESSAGE) buttons.receive(data);
+        else if (type === KEY_MESSAGES.muted)
             options.muted?.(data.muted === true);
         else if (type === KEY_MESSAGES.probe) {
             let probe: unknown = null;
@@ -291,6 +300,16 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             answered();
         }
     };
+    // The player's own buttons: the page keeps them, and draws the screen.
+    const buttons = linkPadLayout({
+        game: options.game,
+        input: (options.input ?? {}) as any,
+        presets: options.padPresets,
+        post: (message) =>
+            post({ type: prefix + PAD_LAYOUT_MESSAGE, ...message }),
+        hold: () => gate.hold("controller"),
+        release: () => gate.release("controller"),
+    });
     // Start and d-pad down are the page's, as M is: hand them over.
     let startHeld = false,
         downHeld = false,
@@ -346,6 +365,7 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             if (disposed) return;
             disposed = true;
             letGo();
+            buttons.dispose();
             win.cancelAnimationFrame?.(padFrame);
             win.removeEventListener("keydown", key);
             win.removeEventListener("keyup", key);
@@ -416,9 +436,12 @@ export function relayPageKeys(
     prefix = `${game}:`
 ) {
     const down = new Set(
-        [KEY_MESSAGES.input, KEY_MESSAGES.muted, RUMBLE_MESSAGES.haptics].map(
-            (kind) => prefix + kind
-        )
+        [
+            KEY_MESSAGES.input,
+            KEY_MESSAGES.muted,
+            RUMBLE_MESSAGES.haptics,
+            PAD_LAYOUT_MESSAGE,
+        ].map((kind) => prefix + kind)
     );
     const relay = (event: MessageEvent) => {
         const type = event.data?.type;
@@ -459,6 +482,9 @@ export function relayPageKeys(
                               enabled: event.data.enabled !== false,
                               invertLook: event.data.invertLook === true,
                           }
+                        : {}),
+                    ...(type === prefix + PAD_LAYOUT_MESSAGE
+                        ? { layout: cleanLayout(event.data.layout) }
                         : {}),
                 },
                 "*"

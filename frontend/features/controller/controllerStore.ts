@@ -3,6 +3,13 @@ import {
     setHapticsEnabled,
 } from "../../../games/runtime/src/rumble";
 import { lookInverted, setLookInverted } from "../../../games/runtime/src/pad";
+import {
+    cleanLayout,
+    cleanMap,
+    type PadLayout,
+    type PadMap,
+} from "../../../games/runtime/src/padLayout";
+import { storedLayout, storeLayout } from "../../../games/runtime/src/padLink";
 import { padHardware } from "./padHardware";
 
 /** The Controller panel's state: whether it is open, and the visitor's choice. */
@@ -42,6 +49,45 @@ export function setControllerInvertLook(on: boolean) {
     } catch {
         // Kept for this visit.
     }
+    tell();
+}
+
+/** The game on this page whose buttons the visitor can change. */
+export interface GameButtons {
+    game: string;
+    map: PadMap;
+    layout: PadLayout;
+}
+let gameButtons: GameButtons | null = null;
+let remapping = false;
+export const controllerGameButtons = () => gameButtons;
+export const controllerRemapOpen = () => remapping;
+
+/** A game said which buttons it uses (docs/games/controllers.md). */
+export function offerGameButtons(game: string, value: unknown) {
+    const map = cleanMap(value);
+    if (!map) return;
+    gameButtons = { game, map, layout: storedLayout(game, map) };
+    tell();
+}
+/** Kept in this browser for this game. The input layer tells the game. */
+export function setGameButtons(layout: unknown) {
+    if (!gameButtons) return;
+    const next = cleanLayout(layout, gameButtons.map);
+    storeLayout(gameButtons.game, next);
+    gameButtons = { ...gameButtons, layout: next };
+    tell();
+}
+/** The game left the page. */
+export function clearGameButtons() {
+    if (!gameButtons && !remapping) return;
+    gameButtons = null;
+    remapping = false;
+    tell();
+}
+export function setControllerRemapOpen(next: boolean) {
+    if (remapping === next || (next && !gameButtons)) return;
+    remapping = next;
     tell();
 }
 export {

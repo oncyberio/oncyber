@@ -25,6 +25,14 @@ export interface DeviceBinding {
     haptic?: string;
     /** On a controller, milliseconds the button must stay down first (padHold.ts); `true` is one second. */
     hold?: number | boolean;
+    /** What the player reads where buttons are changed; the action's name in words without it. */
+    label?: string;
+    /** Its page there, for a part of the game with its own buttons: "attack", "defence". On every page without it. */
+    group?: string;
+    /** A line under it there. `{sprint}` is drawn as the button Sprint is on. */
+    note?: string;
+    /** Shown there, and can't be moved. */
+    fixed?: boolean;
 }
 export type DeviceInput = Record<string, DeviceBinding>;
 
@@ -65,6 +73,10 @@ export function parseTouch(binding: unknown, action = ""): TouchControl | null {
 }
 const labelFor = (action: string) =>
     action ? action[0].toUpperCase() + action.slice(1, 12) : "";
+
+/** True for an action whose name tells a player nothing: "b", "action2". */
+export const actionUnnamed = (action: string) =>
+    /\d$/.test(action) || action.replace(/[^a-z]/gi, "").length < 3;
 
 /** The standard gamepad mapping. Stick axes read up and right as positive. */
 export type GamepadSource =
@@ -190,13 +202,18 @@ export function dpadSpare(input: DeviceInput): boolean {
  * `spare`: the page has d-pad down (`dpadSpare`). Walking then answers to
  * its stick alone; an action with only the d-pad keeps its direction.
  */
-export function gamepadMap(input: DeviceInput, spare = false): GamepadMap {
+export function gamepadMap(
+    input: DeviceInput,
+    spare = false,
+    /** Where the player has put a button (padLayout.ts). */
+    now: (name: string, group?: string) => string = (name) => name
+): GamepadMap {
     const map: GamepadMap = [];
     for (const [action, binding] of Object.entries(input ?? {})) {
         const names = gamepadBindings(binding);
         const sources = names
             .filter((name) => !spare || !DPAD.test(name) || !onStick(names))
-            .map(parseGamepad)
+            .map((name) => parseGamepad(now(name, binding?.group)))
             .filter((s): s is GamepadSource => s !== null);
         if (sources.length) map.push({ action, sources });
     }
@@ -340,6 +357,23 @@ export function describeDevices(
                 ", "
             )}: one tap on a controller leaves. Add "hold": 1000 beside its button in game.json, so it takes a second and the button's border shows it`,
         });
+    const unnamed = Object.entries(input)
+        .filter(
+            ([action, binding]) =>
+                !binding?.label &&
+                actionUnnamed(action) &&
+                gamepadBindings(binding).some((name) =>
+                    PAD_BUTTONS.includes(name)
+                )
+        )
+        .map(([action]) => action);
+    if (declared.includes("gamepad") && unnamed.length)
+        findings.push({
+            code: "CONTROLLER_NAMES",
+            message: `${unnamed.join(
+                ", "
+            )}: players can move every button, and would read this name. Add "label" beside the button in game.json, in words: "Short pass"`,
+        });
     const touchable = new Set([
         ...layout.stick.map((s) => s.action),
         ...layout.buttons.map((b) => b.action),
@@ -437,10 +471,12 @@ export function scanControls(
     const fixed: string[] = [];
     let ties = false,
         stickLook = "",
-        shaped = false;
+        shaped = false,
+        raw = "";
     for (const { path, text } of files) {
         if (/\bbindUiControls\b/.test(text)) ties = true;
         if (/\blookStick\b/.test(text)) shaped = true;
+        if (/\bgetGamepads\b/.test(text)) raw ||= path;
         for (const [, names] of text.matchAll(
             /\bdata-control=(?:"|')([\w\s-]+)(?:"|')/g
         ))
@@ -473,6 +509,11 @@ export function scanControls(
         findings.push({
             code: "CONTROLLER_LOOK",
             message: `${stickLook} turns the camera with the stick as it comes. Pass it through lookStick: up looks up, and the visitor's Invert look setting applies`,
+        });
+    if (raw)
+        findings.push({
+            code: "CONTROLLER_RAW",
+            message: `${raw} reads the controller itself, so a player who moved a button presses the wrong one there. Read it with readPad() from @oncyber/game-runtime/pad`,
         });
     return findings;
 }

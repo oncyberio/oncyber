@@ -146,6 +146,8 @@ async function withFixture(query, run) {
                 "uiControls",
                 "padGlyphs",
                 "padHold",
+                "padLayout",
+                "padLink",
             ].map((name) => [
                 `/game-builds/fixture/${name}.ts`,
                 [

@@ -1,6 +1,7 @@
 import { currentFamily, lastDevice, onDeviceChange } from "./pad.ts";
 import { padGlyph } from "./padGlyphs.ts";
 import { holdGlyph } from "./padHold.ts";
+import { padLayoutVersion } from "./padLayout.ts";
 
 /**
  * The buttons that work now, on screen while the player holds a
@@ -15,6 +16,8 @@ export interface PadHint {
     label: string;
     /** An action with a `hold` in game.json: its progress runs round the button. */
     hold?: string;
+    /** The binding's `group`, in a game that has them. */
+    group?: string;
 }
 export interface PadHintsOptions {
     /** Added beside `oncyber-pad-hints`, for the game's own style. */
@@ -27,6 +30,7 @@ const same = (a: readonly PadHint[], b: readonly PadHint[]) =>
         (hint, i) =>
             hint.label === b[i].label &&
             hint.hold === b[i].hold &&
+            hint.group === b[i].group &&
             String(hint.button) === String(b[i].button)
     );
 
@@ -47,11 +51,11 @@ export function createPadHints(
         root.hidden = !show;
         if (!show) return;
         const family = currentFamily();
-        const key = family + JSON.stringify(hints);
+        const key = family + padLayoutVersion() + JSON.stringify(hints);
         if (key === drawn) return;
         drawn = key;
         root.replaceChildren(
-            ...hints.map(({ button, label, hold }) => {
+            ...hints.map(({ button, label, hold, group }) => {
                 const row = root.ownerDocument.createElement("span");
                 row.className = "oncyber-pad-hint";
                 const keys = root.ownerDocument.createElement("span");
@@ -60,8 +64,8 @@ export function createPadHints(
                 keys.innerHTML = (Array.isArray(button) ? button : [button])
                     .map((name) =>
                         hold
-                            ? holdGlyph(name, hold, family)
-                            : padGlyph(name, family)
+                            ? holdGlyph(name, hold, family, { group })
+                            : padGlyph(name, family, { group })
                     )
                     .join("");
                 const text = root.ownerDocument.createElement("span");

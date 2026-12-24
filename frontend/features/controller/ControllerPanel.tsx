@@ -19,11 +19,13 @@ import {
 } from "../../../games/runtime/src/pad";
 import { rumble, rumblePattern } from "../../../games/runtime/src/rumble";
 import {
+    controllerGameButtons,
     controllerInvertLook,
     controllerPanelOpen,
     controllerVibration,
     setControllerInvertLook,
     setControllerPanelOpen,
+    setControllerRemapOpen,
     setControllerVibration,
     subscribeControllerSettings,
 } from "./controllerStore";
@@ -124,6 +126,11 @@ function Panel() {
         padHardware.connected,
         no
     );
+    const buttons = useSyncExternalStore(
+        subscribeControllerSettings,
+        controllerGameButtons,
+        () => null
+    );
     const [note, setNote] = useState("");
     const first = useRef<HTMLButtonElement>(null);
     useEffect(() => {
@@ -190,8 +197,19 @@ function Panel() {
                         </div>
                     ))}
                 </dl>
+                {buttons && (
+                    <button
+                        ref={first}
+                        type="button"
+                        className="row"
+                        onClick={() => setControllerRemapOpen(true)}
+                    >
+                        <span>Change this game’s buttons</span>
+                        <span aria-hidden="true">→</span>
+                    </button>
+                )}
                 <button
-                    ref={first}
+                    ref={buttons ? undefined : first}
                     type="button"
                     role="switch"
                     aria-checked={vibration}

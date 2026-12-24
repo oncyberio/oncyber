@@ -1,4 +1,10 @@
-import { buttonLabel, currentFamily, type PadFamily } from "./pad.ts";
+import {
+    buttonLabel,
+    currentFamily,
+    type DrawnButton,
+    type PadFamily,
+} from "./pad.ts";
+import { drawnButton } from "./padLayout.ts";
 
 /**
  * Controller buttons as small round pictures: the shapes on a PlayStation
@@ -30,12 +36,16 @@ const wrap = (width: number, label: string, body: string) =>
 
 /**
  * One button as an SVG string, one em high (longer names are wider).
- * `name` is a game.json button, or `left-stick`, `right-stick`, `dpad`.
+ * `name` is a game.json button, or `left-stick`, `right-stick`, `dpad`. A
+ * player who moved the button sees the one they press now. For a menu's own
+ * press and back, `menu-select` and `menu-back`.
  */
 export function padGlyph(
     name: string,
-    family: PadFamily = currentFamily()
+    family: PadFamily = currentFamily(),
+    { group, exact }: DrawnButton = {}
 ): string {
+    if (!exact) name = drawnButton(name, group);
     const ring = '<circle cx="12" cy="12" r="10.6" stroke-opacity=".45"/>';
     const letter = (text: string, x = 12, size = 11) =>
         `<text x="${x}" y="12" dy=".36em" text-anchor="middle" font-family="inherit" font-weight="600" font-size="${size}" fill="currentColor" stroke="none">${escapeText(
@@ -54,7 +64,9 @@ export function padGlyph(
     if (name === "dpad" || ARMS[name])
         return wrap(
             24,
-            name === "dpad" ? "D-pad" : buttonLabel(name, family),
+            name === "dpad"
+                ? "D-pad"
+                : buttonLabel(name, family, { exact: true }),
             Object.entries(ARMS)
                 .map(
                     ([arm, d]) =>
@@ -68,7 +80,7 @@ export function padGlyph(
                 )
                 .join("")
         );
-    const label = buttonLabel(name, family);
+    const label = buttonLabel(name, family, { exact: true });
     if (family === "playstation" && SHAPES[name])
         return wrap(24, label, ring + SHAPES[name]);
     if (name === "button-start" || name === "button-select")

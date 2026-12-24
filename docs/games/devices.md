@@ -45,7 +45,9 @@ press it.
 as `"haptic": "jump"`. Controller layouts, rumble and the `oncyber
 controller` command: [controllers.md](controllers.md). `hold` is how long a controller
 button must stay down first, in milliseconds: `"hold": 1000` on anything that
-leaves ([hold to leave](controllers.md#hold-to-leave)). What players expect
+leaves ([hold to leave](controllers.md#hold-to-leave)). `label` names the
+action where players [change their buttons](controllers.md#players-choose-their-own-buttons),
+and `group` gives a part of the game its own page there. What players expect
 in each kind of game: [controls-sheet.md](controls-sheet.md).
 
 ## Read

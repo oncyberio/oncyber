@@ -7,6 +7,7 @@ import {
 } from "./pad.ts";
 import { padGlyph } from "./padGlyphs.ts";
 import { holdGlyph, holdOf } from "./padHold.ts";
+import { padButtonNow, padLayoutVersion } from "./padLayout.ts";
 import { padMenuActive } from "./padMenu.ts";
 import { rumble } from "./rumble.ts";
 
@@ -27,6 +28,7 @@ export interface UiBinding {
     gamepad?: readonly string[] | string;
     haptic?: string;
     hold?: number | boolean;
+    group?: string;
 }
 export type UiBindings = Record<string, UiBinding>;
 
@@ -63,7 +65,11 @@ export function keyLabel(code: string): string {
 const list = (value: readonly string[] | string | undefined) =>
     ([] as string[]).concat((value as any) ?? []).filter(Boolean);
 
-/** The button to draw for an action, by the name `padGlyph` takes. */
+/**
+ * The button to draw for an action, by the name `padGlyph` takes: as
+ * game.json has it. The picture is of the button the player moved it to;
+ * to compare with a press read `exact`, pass it through `padButtonNow`.
+ */
 export function padButtonFor(binding: UiBinding | undefined): string | null {
     const names = list(binding?.gamepad);
     const button = names.find(
@@ -83,14 +89,18 @@ export function controlFor(
     input: UiBindings,
     action: string,
     device: InputDevice = lastDevice()
-): { kind: "key"; label: string } | { kind: "pad"; button: string } | null {
+):
+    | { kind: "key"; label: string }
+    | { kind: "pad"; button: string; group?: string }
+    | null {
     const binding = Object.hasOwn(input ?? {}, action)
         ? input[action]
         : undefined;
     if (!binding || device === "touch") return null;
     if (device === "gamepad") {
         const button = padButtonFor(binding);
-        return button ? { kind: "pad", button } : null;
+        const group = binding.group ? { group: binding.group } : {};
+        return button ? { kind: "pad", button, ...group } : null;
     }
     const key = list(binding.keyboard)[0];
     return key ? { kind: "key", label: keyLabel(key) } : null;
@@ -113,7 +123,7 @@ export function drawControl(
     const family = currentFamily();
     const hold = control?.kind === "pad" && holdOf(action, input[action]) > 0;
     const key = `${action}|${JSON.stringify(control)}|${hold}|${
-        device === "gamepad" ? family : ""
+        device === "gamepad" ? family + padLayoutVersion() : ""
     }`;
     if (drawn.get(slot) === key) return !!control;
     drawn.set(slot, key);
@@ -123,8 +133,8 @@ export function drawControl(
     // Our own drawing; a key's name goes in as text.
     if (control?.kind === "pad")
         slot.innerHTML = hold
-            ? holdGlyph(control.button, action, family)
-            : padGlyph(control.button, family);
+            ? holdGlyph(control.button, action, family, control)
+            : padGlyph(control.button, family, control);
     else slot.textContent = control?.label ?? "";
     return !!control;
 }
@@ -278,7 +288,10 @@ export function bindUiControls(options: UiControlsOptions): UiControls {
         press(action) {
             if (disposed) return false;
             const pad = lastDevice() === "gamepad";
-            const button = padButtonFor(input[action]);
+            const button = padButtonNow(
+                padButtonFor(input[action]) ?? "",
+                input[action]?.group
+            );
             // A menu moved through by controller has A and B to itself.
             if (
                 pad &&

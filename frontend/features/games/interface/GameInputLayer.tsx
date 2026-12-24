@@ -22,7 +22,13 @@ import {
     pressStart,
 } from "@features/controller/pagePad";
 import {
+    clearGameButtons,
+    controllerGameButtons,
     controllerPanelOpen,
+    controllerRemapOpen,
+    offerGameButtons,
+    setControllerRemapOpen,
+    setGameButtons,
     subscribeControllerSettings,
 } from "@features/controller/controllerStore";
 import { padHardware } from "@features/controller/padHardware";
@@ -84,7 +90,7 @@ export default function GameInputLayer({
 
     const padPanel = useSyncExternalStore(
         subscribeControllerSettings,
-        controllerPanelOpen,
+        () => controllerPanelOpen() || controllerRemapOpen(),
         () => false
     );
     useEffect(() => {
@@ -144,6 +150,26 @@ export default function GameInputLayer({
             sendRef.current({ type: `${game}:haptics`, enabled, invertLook });
         };
         const stopHaptics = subscribeControllerSettings(tellHaptics);
+        // The buttons the visitor chose for this game, kept by the page.
+        let layoutTold = controllerGameButtons()?.layout;
+        const tellLayout = (ask = false) => {
+            const layout = controllerGameButtons()?.layout;
+            if (!ask && layout === layoutTold) return;
+            layoutTold = layout;
+            sendRef.current({
+                type: `${game}:pad-layout`,
+                layout: layout ?? {},
+                ...(ask ? { ask } : {}),
+            });
+        };
+        let remapping = controllerRemapOpen();
+        const stopLayout = subscribeControllerSettings(() => {
+            tellLayout();
+            const was = remapping;
+            remapping = controllerRemapOpen();
+            if (was && !remapping)
+                sendRef.current({ type: `${game}:pad-layout`, closed: true });
+        });
         const receive = (event: MessageEvent) => {
             if (!fromGame(event)) return;
             const data = event.data;
@@ -153,11 +179,19 @@ export default function GameInputLayer({
                 void padHardware.play(readPadEffects(data));
                 return;
             }
+            if (kind === "pad-layout") {
+                if (data.map) offerGameButtons(game, data.map);
+                if (data.layout) setGameButtons(data.layout);
+                if (data.open === true) setControllerRemapOpen(true);
+                return;
+            }
             // The game just loaded: tell it where things stand.
             if (kind === "ready") {
                 ready = true;
                 told = START;
                 tellHaptics();
+                // Its offer came before this page was listening.
+                if (!controllerGameButtons()) tellLayout(true);
                 host.sync();
             }
         };
@@ -174,6 +208,8 @@ export default function GameInputLayer({
             window.removeEventListener("message", receive);
             unsubscribe();
             stopHaptics();
+            stopLayout();
+            clearGameButtons();
             // A game's trigger feel and light never outlive the game.
             void padHardware.reset();
             stops.forEach((stop) => stop());

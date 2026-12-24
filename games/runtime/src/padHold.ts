@@ -1,4 +1,4 @@
-import { currentFamily, type PadFamily } from "./pad.ts";
+import { currentFamily, type DrawnButton, type PadFamily } from "./pad.ts";
 import { padGlyph } from "./padGlyphs.ts";
 
 /**
@@ -111,9 +111,10 @@ const escapeName = (name: string) =>
 export function holdGlyph(
     button: string,
     action: string,
-    family: PadFamily = currentFamily()
+    family: PadFamily = currentFamily(),
+    drawn?: DrawnButton
 ): string {
-    const svg = padGlyph(button, family);
+    const svg = padGlyph(button, family, drawn);
     const width = Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1] ?? 24);
     const shape =
         width === 24

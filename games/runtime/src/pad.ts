@@ -1,4 +1,11 @@
 import { PAD_BUTTONS } from "./devices.ts";
+import {
+    drawnButton,
+    onPadLayout,
+    padButtonNow,
+    padLayout,
+    setPadLayout,
+} from "./padLayout.ts";
 
 /**
  * Controllers: what a game (or the Oncyber page) reads from a gamepad each
@@ -129,14 +136,16 @@ export function padFamily(
 ): PadFamily {
     const text = id.toLowerCase();
     // Vendor ids: Sony 054c, Microsoft 045e, Nintendo 057e.
+    // Xbox first: over Bluetooth it says "Xbox Wireless Controller", and a
+    // PlayStation pad only "Wireless Controller".
+    if (/045e|xbox|xinput|microsoft/.test(text)) return "xbox";
+    if (/057e|nintendo|joy-con|pro controller/.test(text)) return "switch";
     if (
         /054c|dualsense|dualshock|playstation|sony|wireless controller/.test(
             text
         )
     )
         return "playstation";
-    if (/045e|xbox|xinput|microsoft/.test(text)) return "xbox";
-    if (/057e|nintendo|joy-con|pro controller/.test(text)) return "switch";
     return "generic";
 }
 
@@ -206,11 +215,22 @@ const DPAD: Record<string, string> = {
     "dpad-right": "D-pad right",
 };
 
-/** What the button is called on this kind of pad: "Cross", "A", "R2". */
+export interface DrawnButton {
+    /** The binding's `group`, in a game that has them. */
+    group?: string;
+    /** The button itself, not where the player has moved it. */
+    exact?: boolean;
+}
+/**
+ * What the button is called on this kind of pad: "Cross", "A", "R2". The
+ * name is game.json's; a player who moved it reads the one they press.
+ */
 export function buttonLabel(
     name: PadButtonName | string,
-    family: PadFamily = currentFamily()
+    family: PadFamily = currentFamily(),
+    { group, exact }: DrawnButton = {}
 ): string {
+    if (!exact) name = drawnButton(name, group);
     return LABELS[family][name as PadButtonName] ?? DPAD[name] ?? String(name);
 }
 
@@ -233,6 +253,11 @@ export const NO_PAD: Readonly<PadReading> = Object.freeze({
     rightTrigger: 0,
     buttons: emptyButtons(),
 }) as PadReading;
+
+const trigger = (value: number) =>
+    value > TRIGGER_DEAD_ZONE
+        ? round((value - TRIGGER_DEAD_ZONE) / (1 - TRIGGER_DEAD_ZONE))
+        : 0;
 
 /**
  * One pad's state. `previous` is the last reading of the same pad, for
@@ -264,10 +289,6 @@ export function readPadState(
             up: !pressed && was,
         };
     });
-    const trigger = (value: number) =>
-        value > TRIGGER_DEAD_ZONE
-            ? round((value - TRIGGER_DEAD_ZONE) / (1 - TRIGGER_DEAD_ZONE))
-            : 0;
     const a = pad.axes;
     return {
         connected: true,
@@ -279,6 +300,28 @@ export function readPadState(
         leftTrigger: trigger(buttons["left-trigger"].value),
         rightTrigger: trigger(buttons["right-trigger"].value),
         buttons,
+    };
+}
+
+/**
+ * A reading by the names the game declared, wherever the player has put
+ * them: `right-trigger` is what they shoot with, on whichever button that
+ * is now. `readPad` has done this already; use it on `readPad({ exact:
+ * true })` for a game whose groups have buttons of their own.
+ */
+export function remapReading(reading: PadReading, group = ""): PadReading {
+    if (!Object.hasOwn(padLayout(), group)) return reading;
+    const buttons = Object.fromEntries(
+        PAD_BUTTONS.map((name) => [
+            name,
+            reading.buttons[padButtonNow(name, group) as PadButtonName],
+        ])
+    ) as Record<PadButtonName, PadButton>;
+    return {
+        ...reading,
+        buttons,
+        leftTrigger: trigger(buttons["left-trigger"].value),
+        rightTrigger: trigger(buttons["right-trigger"].value),
     };
 }
 
@@ -328,16 +371,20 @@ export function activePad(): (RawPad & { index?: number }) | undefined {
 let previousReading: PadReading | undefined;
 /**
  * The visitor's pad now, read once a frame. `down` and `up` compare with
- * the previous call, so call it once per frame from one place.
+ * the previous call, so call it once per frame from one place. Buttons are
+ * the player's own (`remapReading`); `exact` gives them as they are on the
+ * controller, for a menu.
  */
-export function readPad(options: { deadZone?: number } = {}): PadReading {
+export function readPad(
+    options: { deadZone?: number; group?: string; exact?: boolean } = {}
+): PadReading {
     const reading = readPadState(
         activePad(),
         previousReading,
         options.deadZone
     );
     previousReading = reading;
-    return reading;
+    return options.exact ? reading : remapReading(reading, options.group);
 }
 
 /** The pad family in use, "generic" with none. */
@@ -362,9 +409,12 @@ function pollDevice() {
 function noteDevice(next: InputDevice) {
     if (next === device) return;
     device = next;
+    tellDevice();
+}
+function tellDevice() {
     for (const listener of [...listeners]) {
         try {
-            listener(next);
+            listener(device);
         } catch {
             // One listener's error must not stop the others.
         }
@@ -374,6 +424,8 @@ function noteDevice(next: InputDevice) {
 function watch() {
     if (watching || typeof window === "undefined") return;
     watching = true;
+    // Pictures of buttons are drawn again when the player moves one.
+    onPadLayout(tellDevice);
     // A phone starts with a finger, before anything is touched.
     if (
         device === "keyboard" &&
@@ -408,7 +460,10 @@ export function lastDevice(): InputDevice {
     return device;
 }
 
-/** Calls `listener` each time the visitor switches device. Returns an unsubscribe. */
+/**
+ * Calls `listener` each time the visitor switches device, or moves a button
+ * to another: draw prompts again. Returns an unsubscribe.
+ */
 export function onDeviceChange(
     listener: (device: InputDevice) => void
 ): () => void {
@@ -425,6 +480,7 @@ export function resetPadState() {
     lastPadIndex = -1;
     device = "keyboard";
     invertLook = false;
+    setPadLayout({});
 }
 
 export { bindPadMenu } from "./padMenu.ts";

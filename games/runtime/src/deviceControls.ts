@@ -6,6 +6,7 @@ import {
 } from "../../../frontend/features/lobby/touchPad.ts";
 import { activePad } from "./pad.ts";
 import { createHold, drawHold, holdOf } from "./padHold.ts";
+import { onPadLayout, padButtonNow } from "./padLayout.ts";
 import { padMenuActive } from "./padMenu.ts";
 import { takeUiControl } from "./uiControls.ts";
 import { HAPTICS, rumble, type HapticName } from "./rumble.ts";
@@ -115,7 +116,14 @@ export function bindDeviceControls(
 ): DeviceControls {
     const layout = touchLayout(input);
     // D-pad down opens the page's bottom panel unless an action needs it.
-    const pads = gamepadMap(input, dpadSpare(input));
+    // The buttons are the player's own, and follow when they change them.
+    const spare = dpadSpare(input);
+    const mapped = () =>
+        gamepadMap(input, spare, (name, group) => padButtonNow(name, group));
+    let pads = mapped();
+    const stopLayout = onPadLayout(() => {
+        pads = mapped();
+    });
     const active = () =>
         (sink.phase === undefined || sink.phase === "entered") &&
         !sink.inputPaused;
@@ -448,6 +456,7 @@ export function bindDeviceControls(
             blur();
             alive = false;
             cancelAnimationFrame(frame);
+            stopLayout();
             window.removeEventListener("pointerdown", firstTouch, {
                 capture: true,
             });

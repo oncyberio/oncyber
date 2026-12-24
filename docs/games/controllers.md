@@ -43,6 +43,88 @@ needs no code. One that does not adds that one line
 `CONTROLLER_PARTIAL` as advice until then, and `publish` repeats it. Advice
 never stops a publish.
 
+## Players choose their own buttons
+
+Every game gets this, with no code: with a controller connected, Oncyber's
+Controller panel has "Change this game's buttons". The player picks a row,
+picks another, and the two swap; or picks a row and presses the button they
+want. It shows the controller in their hands, PlayStation or Xbox, and is
+kept for that game. Two buttons always swap, so no action is ever left
+without one. Start, the d-pad's page button and the sticks stay put.
+
+**Keep using game.json's names.** `button-a` in the game is always the
+button you gave that action; the SDK reads it, and draws it, where the
+player has put it. That covers bound actions, `readPad()`, `padGlyph`,
+`buttonLabel`, `createPadHints`, `holdGlyph` and `data-control`. A menu's own
+press and back never move: draw those as `menu-select` and `menu-back`, and
+read them with `readPad({ exact: true })` or `bindPadMenu`.
+
+Say what each action does, in the player's words, and give a part of the
+game with buttons of its own a `group`. Each group is a page, and swaps in
+one leave the others alone. An action with no group is on every page, and
+moves on all of them at once.
+
+```json
+"shoot": { "gamepad": "button-b", "label": "Shoot", "group": "attack" },
+"tackle": { "gamepad": "button-b", "label": "Tackle", "group": "defence" },
+"finesse": { "gamepad": "right-bumper", "label": "Finesse", "group": "attack" },
+"sprint": { "gamepad": "right-trigger", "label": "Sprint" }
+```
+
+`"note": "Twice: low and hard. With {finesse}: curled"` puts a line under the
+row, with the button Finesse is on now in place of its name. `"fixed": true`
+shows a button and keeps it where it is, and a stick with a `label` is shown
+that way too.
+
+A modifier or a double tap is an action like any other: bind the button that
+is held or tapped, and read the timing yourself. A game that reads the
+controller by hand asks for each group:
+
+```js
+import { readPad, remapReading } from "@oncyber/game-runtime/pad";
+
+const exact = readPad({ exact: true }); // once a frame
+const attack = remapReading(exact, "attack");
+if (attack.buttons["button-b"].down) shoot(); // wherever Shoot is now
+hints.set([{ button: "button-b", label: "Shoot", group: "attack" }]);
+```
+
+To offer ready-made layouts, name the buttons that differ; the other half of
+each swap follows. One that moves nothing gives the game's own layout its
+name, "Default" without it. "Custom" appears once the player swaps a row:
+
+```js
+bindSessionKeys(session, {
+    // ...
+    padPresets: [
+        { label: "Classic" },
+        { label: "Swapped", buttons: { sprint: "right-bumper" } },
+    ],
+});
+```
+
+A game may open the screen from its own menu. On Oncyber the page shows it
+over the paused game; opened on its own, the game shows the same one:
+
+```js
+import { openPadRemap } from "@oncyber/game-runtime/pad-remap";
+
+controllerButton.addEventListener("click", () =>
+    openPadRemap({ onClose: () => menu.focus() })
+);
+```
+
+`padLayout()` from `/pad-layout` is the choice as plain data, and
+`onPadLayout(listener)` tells of a change. Neither needs saving: that is done.
+
+Outside Oncyber it takes the game's look from custom properties on
+`.oncyber-pad-remap` (`--remap-shade`, `--remap-ink`, `--remap-soft`,
+`--remap-line`, `--remap-hover`, `--remap-chosen`, `--remap-chosen-ink`,
+`--remap-font`, `--remap-radius`). The message is `pad-layout`, both ways:
+the game sends what can change (`map`), the page sends what the player chose
+(`layout`)
+and when they are done (`closed`).
+
 ## Rumble
 
 Name it on the binding when the press itself is the moment:
@@ -226,7 +308,7 @@ the last one wins. So one action can serve many buttons: `interact` opens a
 door while walking and tries again on the result card.
 
 Each button wears its key or the picture of its controller button, and
-changes when the player picks up the other device; with a finger it wears
+changes when the player picks up the other device or moves the button; with a finger it wears
 none. Put `<kbd data-control-key></kbd>` where it should stand (it goes first
 otherwise) and style it with `className`; `data-control-key="off"` on the
 button draws nothing. Never write a key into the interface: `<kbd>E</kbd>`
@@ -270,6 +352,8 @@ a pulse up to the clap and lands softly on the other side.
 | `CONTROLLER_PARTIAL` | Some keyboard actions have no button                        |
 | `CONTROLLER_START`   | The game takes Start from the page's menu                   |
 | `CONTROLLER_LEAVE`   | A tap leaves: the action has no `hold`                      |
+| `CONTROLLER_NAMES`   | An action's name would tell a player nothing: add `label`   |
+| `CONTROLLER_RAW`     | The game reads the controller past the player's own buttons |
 | `CONTROLLER_LOOK`    | The camera takes the right stick without `lookStick`        |
 | `UI_CONTROL_UNKNOWN` | A `data-control` names an action `game.json` doesn't have   |
 | `UI_KEY_FIXED`       | A key is written into the interface                         |
@@ -279,16 +363,19 @@ controller visit ([devices.md](devices.md)).
 
 ## Where it lives
 
-| Path                                    | What                                         |
-| --------------------------------------- | -------------------------------------------- |
-| `games/runtime/src/pad.ts`              | Sticks, buttons, labels, last device         |
-| `games/runtime/src/rumble.ts`           | Presets, effects, patterns                   |
-| `games/runtime/src/padMenu.ts`          | Focus by controller                          |
-| `games/runtime/src/padGlyphs.ts`        | Pictures of the buttons                      |
-| `games/runtime/src/padHold.ts`          | Hold to leave, and the border that shows it  |
-| `games/runtime/src/padHints.ts`         | The buttons that work now, on screen         |
-| `games/runtime/src/uiControls.ts`       | Keys and buttons for things on screen        |
-| `games/runtime/src/padEffects.ts`       | Trigger feel and light                       |
-| `games/runtime/src/controlTemplates.ts` | The sheet as data, and the suggestions       |
-| `games/cli/lib/controller.mjs`          | `oncyber controller`                         |
-| `frontend/features/controller/`         | The site's own controller support and WebHID |
+| Path                                    | What                                          |
+| --------------------------------------- | --------------------------------------------- |
+| `games/runtime/src/pad.ts`              | Sticks, buttons, labels, last device          |
+| `games/runtime/src/rumble.ts`           | Presets, effects, patterns                    |
+| `games/runtime/src/padMenu.ts`          | Focus by controller                           |
+| `games/runtime/src/padGlyphs.ts`        | Pictures of the buttons                       |
+| `games/runtime/src/padHold.ts`          | Hold to leave, and the border that shows it   |
+| `games/runtime/src/padLayout.ts`        | The player's own buttons: rows, swaps, checks |
+| `games/runtime/src/padRemap.ts`         | The screen that changes them                  |
+| `games/runtime/src/padLink.ts`          | Where they are kept, and the message          |
+| `games/runtime/src/padHints.ts`         | The buttons that work now, on screen          |
+| `games/runtime/src/uiControls.ts`       | Keys and buttons for things on screen         |
+| `games/runtime/src/padEffects.ts`       | Trigger feel and light                        |
+| `games/runtime/src/controlTemplates.ts` | The sheet as data, and the suggestions        |
+| `games/cli/lib/controller.mjs`          | `oncyber controller`                          |
+| `frontend/features/controller/`         | The site's own controller support and WebHID  |

@@ -120,7 +120,8 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    **Controller.** Every game plays on a controller as well as a keyboard.
    Run `npx oncyber controller`: it suggests the buttons players expect in
    this kind of game. Show the developer the layout, ask which button they
-   want for each action marked `ASK`, then run it with `--write`. Do the
+   want for each action marked `ASK`, then run it with `--write`. Add a
+   `label` in plain words beside each button: players can move them. Do the
    same before republishing an older game that has no controller. See
    `docs/games/controllers.md` and `docs/games/controls-sheet.md`.
 2. **Check.** `npx oncyber check` takes 1 to 3 minutes (more with no
@@ -325,6 +326,7 @@ before the page.
 | Buttons on screen       | The buttons that work now, drawn for the pad in hand, hidden for a keyboard; set them on entering each mini game | `@oncyber/game-runtime/pad-hints`, `@oncyber/game-runtime/pad-glyphs` | `docs/games/controllers.md` |
 | Controls on buttons     | `<button data-control="restart">`: the key and the controller button of that action press it, and it shows the one in hand | `@oncyber/game-runtime/ui-controls` | `docs/games/controllers.md` |
 | Hold to leave           | `"hold": 1000` beside a controller button in `game.json`: leaving takes a second without letting go, shown round the button's border; keys still act at once | `@oncyber/game-runtime/pad-hold` | `docs/games/controllers.md` |
+| Players change buttons  | Nothing: every game gets the screen, by controller, mouse or touch. Give each action a `label` in `game.json`, and a `group` where a part of the game has its own buttons (without one it is on every page); `padPresets` offers layouts; `openPadRemap()` opens it from your menu | `@oncyber/game-runtime/pad-remap` | `docs/games/controllers.md` |
 | Controller camera       | `lookStick`: stick up looks up, gentle near the middle, obeys the visitor's Invert look        | `@oncyber/game-runtime/pad` | `docs/games/controllers.md` |
 | Trigger feel and light  | PlayStation 5 triggers that push back, and the light bar, when the visitor allows it          | `@oncyber/game-runtime/pad-effects` | `docs/games/controllers.md`                     |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
