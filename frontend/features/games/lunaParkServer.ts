@@ -21,7 +21,7 @@ export function parkDeployment(headers?: ParkHeaders) {
         return null;
     const commerce = branch === "dev-commerce";
     if (commerce && process.env.LUNA_SHARED_BUILD === "0") return null;
-    const release = commerce ? LUNA_BIRDS_RELEASE : "1271c916a0b30bc7";
+    const release = commerce ? LUNA_BIRDS_RELEASE : "a53e635f89b1df40";
     const host = "oncyber-git-" + branch.replace("/", "-") + "-oncyber.vercel.app";
     const origin = "https://" + host;
     const deployment = process.env.VERCEL_DEPLOYMENT_ID;
@@ -115,6 +115,8 @@ export function previewPark(
                       saved: {
                           cans: best,
                           river: best,
+                          "river-best": best,
+                          tomatoes: best,
                           inflatable: best,
                           boards,
                           settings,
