@@ -392,6 +392,7 @@ export function useGameDockPanels({
                                     ? [
                                           {
                                               label: "Settings",
+                                              art: "gear" as const,
                                               onClick: () =>
                                                   setPanel("settings"),
                                           },
@@ -400,6 +401,7 @@ export function useGameDockPanels({
                                 ...(users
                                     ? [
                                           {
+                                              art: "people" as const,
                                               label:
                                                   users.status === "connected"
                                                       ? `Users list · ${
@@ -443,6 +445,7 @@ export function useGameDockPanels({
                         <DockMoreGroup tone="quiet">
                             {canFullscreen && (
                                 <DockMoreAction
+                                    icon={fullscreen ? "minimize" : "maximize"}
                                     label={
                                         fullscreen
                                             ? "Exit full screen"
@@ -461,6 +464,7 @@ export function useGameDockPanels({
                                 />
                             )}
                             <DockMoreAction
+                                icon={copied ? "check" : "link"}
                                 label={copied ? "Link copied" : "Copy link"}
                                 onClick={() => {
                                     void navigator.clipboard
@@ -477,6 +481,7 @@ export function useGameDockPanels({
                             />
                             {onCredits && (
                                 <DockMoreAction
+                                    icon="info"
                                     label="Credits"
                                     onClick={() => {
                                         setPanel(null);
@@ -486,6 +491,7 @@ export function useGameDockPanels({
                             )}
                             {staffPick.curator && (
                                 <DockMoreAction
+                                    icon="star"
                                     label={
                                         staffPick.busy
                                             ? "Saving…"
@@ -499,6 +505,7 @@ export function useGameDockPanels({
                             )}
                             {chat && (
                                 <DockMoreAction
+                                    icon="message-circle"
                                     label={
                                         chat.shown ? "Hide chat" : "Show chat"
                                     }
