@@ -6,13 +6,14 @@ import React, {
 } from "react";
 import styled from "styled-components";
 import {
-    actionTokens,
     baseTokens as base,
+    landingTokens as landing,
     lobbyTokens as lobby,
 } from "@styles/tokens";
 import { PanelClose } from "@features/content-host/PanelClose";
 import {
     lobbyPanelIconButton,
+    panelIconInk,
     panelSelection,
 } from "@features/lobby/lobbyPanelStyles";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
@@ -37,6 +38,7 @@ import {
 import { PadGlyph, type PadHint } from "./PadGlyph";
 import { landingGrid, padWorld } from "./pagePad";
 import { padHardware } from "./padHardware";
+import { usePadConnected } from "./usePadConnected";
 
 const no = () => false;
 
@@ -113,6 +115,7 @@ function Panel() {
             if (before?.isConnected) before.focus({ preventScroll: true });
         };
     }, []);
+    const connected = usePadConnected();
     const playstation = currentFamily() === "playstation";
     const close = () => setControllerPanelOpen(false);
 
@@ -159,6 +162,13 @@ function Panel() {
                         onClick={close}
                     />
                 </header>
+                {!connected && (
+                    <p className="connect">
+                        <b>Connect a controller</b>
+                        PlayStation or Xbox, by cable or Bluetooth. Then press
+                        any button on it.
+                    </p>
+                )}
                 {changes && (
                     <button
                         ref={first}
@@ -224,15 +234,17 @@ function Panel() {
                         <span>Connected</span>
                     </p>
                 )}
-                <button
-                    type="button"
-                    className="row"
-                    disabled={!vibration}
-                    onClick={feel}
-                >
-                    <span>Feel a test</span>
-                    <span aria-hidden="true">→</span>
-                </button>
+                {connected && (
+                    <button
+                        type="button"
+                        className="row"
+                        disabled={!vibration}
+                        onClick={feel}
+                    >
+                        <span>Feel a test</span>
+                        <span aria-hidden="true">→</span>
+                    </button>
+                )}
                 {note && <p role="status">{note}</p>}
                 <dl>
                     {legend().map(([does, ...names]) => (
@@ -272,10 +284,10 @@ const Card = styled.section`
     display: grid;
     gap: 2px;
     padding: 12px;
-    border: 1px solid ${lobby.panel.border};
-    border-radius: ${base.radius.panel}px;
-    background: ${lobby.glass.fallback};
-    box-shadow: ${lobby.glass.shadow};
+    border: 1px solid ${landing.color.line};
+    border-radius: ${landing.radius.card}px;
+    background: ${landing.color.canvas};
+    box-shadow: ${landing.shadow.card};
     color: ${lobby.color.ink};
     font-family: ${base.font.sans};
     font-size: ${base.font.size.md}px;
@@ -307,6 +319,7 @@ const Card = styled.section`
         font: inherit;
         cursor: pointer;
     }
+    ${panelIconInk}
     .panel-close {
         ${lobbyPanelIconButton}
         ${panelSelection}
@@ -337,7 +350,7 @@ const Card = styled.section`
         margin-bottom: 4px;
         padding: 10px 16px;
         border-radius: ${base.radius.card}px;
-        background: ${base.color.line.subtle};
+        border: 1px solid ${landing.color.lineStrong};
         font-weight: ${base.font.weight.medium};
     }
     .lead > :nth-child(2) {
@@ -346,6 +359,17 @@ const Card = styled.section`
     .row:disabled {
         opacity: 0.4;
         cursor: default;
+    }
+    .connect {
+        display: grid;
+        gap: 2px;
+        margin: 0;
+        padding: 0 10px 14px;
+        color: ${lobby.color.secondary};
+    }
+    .connect b {
+        color: ${lobby.color.ink};
+        font-weight: ${base.font.weight.medium};
     }
     .still {
         color: ${lobby.color.secondary};

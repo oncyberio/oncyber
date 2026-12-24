@@ -254,6 +254,9 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
 -   Offer up to five secondary actions in More with `connectGameMenu`
     from `@oncyber/game-runtime/game-menu`. Keep a local fallback until
     `onReady`. Leave the dock controls and credits to the page.
+    Give an item an `image` (a landscape file of the game's own) and a
+    short `note`, and it becomes a picture card. Oncyber's Controller and
+    Settings always come first: don't repeat them among the items.
     See `docs/games/contract.md` for a working example.
 -   Put what a visitor can set (graphics, sensitivity, effects) in the
     page's Settings, the first row of More, with `connectGameSettings`

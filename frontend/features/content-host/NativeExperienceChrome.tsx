@@ -43,7 +43,7 @@ import {
 import EmotePanel from "@features/lobby/EmotePanel";
 import {
     DockMoreAction as MoreAction,
-    DockMoreBar as MoreBar,
+    DockMoreClose as MoreClose,
     DockMoreBody as MoreBody,
     DockMoreGroup as MoreGroup,
     DockMorePanel as MorePanel,
@@ -772,18 +772,16 @@ export default function NativeExperienceChrome({
                         onPointerDown={(event) => event.stopPropagation()}
                         onMouseDown={(event) => event.stopPropagation()}
                     >
-                        <MoreBar onClose={closeMore} />
+                        <MoreClose onClose={closeMore} />
                         <MoreBody>
                             <MoreTop
                                 close={closeMore}
                                 items={[
                                     {
-                                        icon: "settings",
                                         label: "Settings",
                                         onClick: () => toggleTab("settings"),
                                     },
                                     {
-                                        icon: "user",
                                         label: "Avatar settings",
                                         onClick() {
                                             setActiveProfileTab("profile");
@@ -796,20 +794,17 @@ export default function NativeExperienceChrome({
                                 {secondaryActions.map((action) => (
                                     <MoreAction
                                         key={action.id}
-                                        icon={action.icon}
                                         label={action.label}
                                         onClick={action.onClick}
                                     />
                                 ))}
                                 {!mobile && (
                                     <MoreAction
-                                        icon="sliders"
                                         label="Space controls"
                                         onClick={() => toggleTab("dashboard")}
                                     />
                                 )}
                                 <MoreAction
-                                    icon="camera"
                                     label="Take a photo"
                                     onClick={() => {
                                         setMoreOpen(false);
@@ -825,7 +820,6 @@ export default function NativeExperienceChrome({
                                     typeof navigator.mediaDevices
                                         ?.getDisplayMedia === "function" && (
                                         <MoreAction
-                                            icon="share-2"
                                             label={
                                                 voice.voiceState.type ===
                                                     "enabled" &&
@@ -883,7 +877,6 @@ export default function NativeExperienceChrome({
                                     voice.voiceState.state.videoStreamState
                                         ?.hasVideo && (
                                         <MoreAction
-                                            icon="sliders"
                                             label="Choose screen display"
                                             onClick={() =>
                                                 toggleTab(
@@ -899,12 +892,10 @@ export default function NativeExperienceChrome({
                             {multiplayer && room.isMod && (
                                 <MoreGroup name="Admin controls">
                                     <MoreAction
-                                        icon="users"
                                         label="Moderate people"
                                         onClick={() => toggleTab("users")}
                                     />
                                     <MoreAction
-                                        icon="mic"
                                         label="Requests to speak"
                                         onClick={() =>
                                             toggleTab("voiceRequests")
@@ -915,7 +906,6 @@ export default function NativeExperienceChrome({
                             <MoreGroup tone="quiet">
                                 {multiplayer && !phoneControls && (
                                     <MoreAction
-                                        icon="message-circle"
                                         label={
                                             chat.isChatDisplayed
                                                 ? "Hide chat"
@@ -930,7 +920,6 @@ export default function NativeExperienceChrome({
                                     />
                                 )}
                                 <MoreAction
-                                    icon="info"
                                     label="Send feedback"
                                     onClick={() => toggleTab("feedback")}
                                 />

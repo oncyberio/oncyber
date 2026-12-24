@@ -24,6 +24,7 @@ import {
     landingGrid,
     moveOnGrid,
     openOverlay,
+    wrapFocus,
     ownsPad,
     padWorld,
     pressDock,
@@ -89,7 +90,11 @@ export function startPagePad() {
         // In a world the stick keeps walking while the dock has focus.
         stick: () => !padWorld() || !!openOverlay(),
         onEdge(direction) {
-            if (openOverlay()) return;
+            const overlay = openOverlay();
+            if (overlay) {
+                if (wrapFocus(overlay, direction)) void rumble("tap");
+                return;
+            }
             if (
                 focusedBar("header") ? direction === "down" : direction === "up"
             )

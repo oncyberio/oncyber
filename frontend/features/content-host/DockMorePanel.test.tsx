@@ -3,8 +3,9 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
     DockMoreAction,
-    DockMoreBar,
     DockMoreBody,
+    DockMoreCard,
+    DockMoreClose,
     DockMoreGroup,
     DockMoreTop,
 } from "./DockMorePanel";
@@ -21,24 +22,19 @@ const render = () =>
     act(() =>
         root.render(
             <>
-                <DockMoreBar onClose={close} />
+                <DockMoreClose onClose={close} />
                 <DockMoreBody>
                     <DockMoreTop
                         close={close}
                         items={[
                             {
-                                icon: "settings",
                                 label: "Settings",
                                 onClick: jest.fn(),
                             },
                         ]}
                     />
                     <DockMoreGroup name="In this game" tone="main">
-                        <DockMoreAction
-                            icon="map"
-                            label="Map"
-                            onClick={jest.fn()}
-                        />
+                        <DockMoreAction label="Map" onClick={jest.fn()} />
                     </DockMoreGroup>
                     <DockMoreGroup name="Nothing">{false}</DockMoreGroup>
                 </DockMoreBody>
@@ -63,9 +59,8 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
-test("the bar names the menu and closes it", () => {
+test("the cross closes the menu", () => {
     render();
-    expect(container.querySelector("h2").textContent).toBe("Menu");
     act(() =>
         container
             .querySelector<HTMLButtonElement>('[aria-label="Close options"]')
@@ -84,12 +79,45 @@ test("a compartment carries its name, and an empty one is not drawn", () => {
     ).toBe("In this game");
 });
 
-test("a controller that is plugged in comes first, drawn", () => {
+test("the controller and settings come before what a world adds", () => {
     render();
     expect(labels()).toEqual(["Settings", "Map"]);
-    expect(container.querySelector(".more-pad")).toBeNull();
     mockConnected = true;
     render();
     expect(labels()).toEqual(["Controller", "Settings", "Map"]);
-    expect(container.querySelector(".more-pad svg")).not.toBeNull();
+});
+
+test("a computer is offered the controller before one is plugged in", () => {
+    (navigator as any).getGamepads = () => [null];
+    window.matchMedia = jest.fn(() => ({ matches: true })) as any;
+    render();
+    expect(labels()).toEqual(["Controller", "Settings", "Map"]);
+    delete (navigator as any).getGamepads;
+    delete (window as any).matchMedia;
+});
+
+test("an item with a picture is a card that does the same", () => {
+    const drawImage = jest.fn();
+    jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+        drawImage,
+    } as any);
+    const image = { width: 64, height: 36 } as ImageBitmap;
+    const onClick = jest.fn();
+    act(() =>
+        root.render(
+            <DockMoreCard
+                label="Park map"
+                note="18 places"
+                image={image}
+                onClick={onClick}
+            />
+        )
+    );
+    const card = container.querySelector("button");
+    expect(card.getAttribute("aria-label")).toBe("Park map");
+    expect(card.textContent).toContain("18 places");
+    expect(card.querySelector("canvas").width).toBe(64);
+    expect(drawImage).toHaveBeenCalledWith(image, 0, 0);
+    act(() => card.click());
+    expect(onClick).toHaveBeenCalledTimes(1);
 });

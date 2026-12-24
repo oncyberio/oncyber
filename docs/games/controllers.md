@@ -340,9 +340,10 @@ of their own (next item, emotes). A game with an action that has only d-pad
 down keeps the whole d-pad, and so does a menu open in the game.
 
 **Start** opens Oncyber's menu in every game (message `pad`,
-`{ button: "button-start" }`): Controller and Settings are its biggest buttons,
-the game's own actions have a compartment beside them, and the small things
-sit in a strip below. So leave it free. A game that already binds
+`{ button: "button-start" }`): Controller and Settings come first, in a row that
+never scrolls, then the game's own actions as picture cards and rows
+([contract.md](contract.md#game-actions-in-more)), then the small things. So
+leave it free. A game that already binds
 `button-start` keeps it, and the check suggests moving it
 (`CONTROLLER_START`). While a page menu is open the controller works in the
 menu and the game gets nothing.

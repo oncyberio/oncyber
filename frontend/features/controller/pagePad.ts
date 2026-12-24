@@ -1,4 +1,4 @@
-import type { Direction } from "../../../games/runtime/src/padMenu";
+import { focusables, type Direction } from "../../../games/runtime/src/padMenu";
 import { rumble } from "../../../games/runtime/src/rumble";
 import {
     controllerPanelOpen,
@@ -30,6 +30,25 @@ export function shown(
         rect.height > 0 &&
         getComputedStyle(element).visibility !== "hidden"
     );
+}
+
+/**
+ * Past the end of a menu that says `data-pad-wrap`, on to its other end: up
+ * from the first word is the start of the last row, down from there the top.
+ */
+export function wrapFocus(panel: HTMLElement | null, direction: Direction) {
+    if (!panel?.matches("[data-pad-wrap]")) return false;
+    const items = focusables(panel);
+    const top = (one: HTMLElement) => one.getBoundingClientRect().top;
+    const last = Math.max(...items.map(top));
+    const to =
+        direction === "down"
+            ? items[0]
+            : direction === "up"
+            ? items.find((one) => last - top(one) < 8)
+            : null;
+    to?.focus();
+    return !!to;
 }
 
 /** The panel on top: the one holding focus, else the last one on the page. */

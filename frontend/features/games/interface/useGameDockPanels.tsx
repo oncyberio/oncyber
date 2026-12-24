@@ -14,8 +14,9 @@ import type { LobbyDestination } from "@features/lobby/sceneTypes";
 import type { ExperienceShellAction } from "@features/content-host/ExperienceShell";
 import {
     DockMoreAction,
-    DockMoreBar,
+    DockMoreClose,
     DockMoreBody,
+    DockMoreCard,
     DockMoreGroup,
     DockMorePanel,
     DockMoreTop,
@@ -32,8 +33,6 @@ import type { GameRoomState } from "../room/gameRoom";
 import type { GameMenuItem } from "../contract/gameMenu";
 import type { GameSetting, GameSettingValue } from "../contract/gameSettings";
 import GameSettingsList from "./GameSettingsList";
-import { isGamePhoto } from "./gamePhoto";
-import { menuIcon } from "./menuIcon";
 import { gamePickId } from "./staffPickCards";
 
 export type GameDockPanel = "search" | "more" | "people" | "settings" | null;
@@ -63,6 +62,12 @@ export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
  * (NativeExperienceChrome): the same search panel, and a More menu with
  * what fits a game. GameInputLayer holds controls while either is open.
  */
+// Cards stand together, before the rows, whatever order they came in.
+const picturesFirst = (items: GameMenuItem[]) => [
+    ...items.filter(({ image }) => image),
+    ...items.filter(({ image }) => !image),
+];
+
 export function useGameDockPanels({
     users,
     chat,
@@ -369,14 +374,14 @@ export function useGameDockPanels({
                 </div>
             )}
             {panel === "more" && (
-                <GameMorePanel
+                <DockMorePanel
                     id="game-more-options"
                     aria-label="More options"
                     ref={morePanel}
                     onWheel={(event) => event.stopPropagation()}
                     onTouchMove={(event) => event.stopPropagation()}
                 >
-                    <DockMoreBar onClose={() => close("more")} />
+                    <DockMoreClose onClose={() => close("more")} />
                     <DockMoreBody>
                         <DockMoreTop
                             close={() => close("more")}
@@ -384,7 +389,6 @@ export function useGameDockPanels({
                                 ...(hasSettings
                                     ? [
                                           {
-                                              icon: "settings",
                                               label: "Settings",
                                               onClick: () =>
                                                   setPanel("settings"),
@@ -394,7 +398,6 @@ export function useGameDockPanels({
                                 ...(users
                                     ? [
                                           {
-                                              icon: "users",
                                               label: "Users list",
                                               onClick: () => setPanel("people"),
                                           },
@@ -404,27 +407,34 @@ export function useGameDockPanels({
                         />
                         {!!menu?.items.length && (
                             <DockMoreGroup name="In this game" tone="main">
-                                {menu.items.map(({ id, label }) => (
-                                    <DockMoreAction
-                                        key={id}
-                                        icon={
-                                            isGamePhoto({ id, label })
-                                                ? "camera"
-                                                : menuIcon(label)
-                                        }
-                                        label={label}
-                                        onClick={() => {
+                                {picturesFirst(menu.items).map(
+                                    ({ id, label, note, image }) => {
+                                        const onClick = () => {
                                             selection.current = id;
                                             close("more");
-                                        }}
-                                    />
-                                ))}
+                                        };
+                                        return image ? (
+                                            <DockMoreCard
+                                                key={id}
+                                                label={label}
+                                                note={note}
+                                                image={image}
+                                                onClick={onClick}
+                                            />
+                                        ) : (
+                                            <DockMoreAction
+                                                key={id}
+                                                label={label}
+                                                onClick={onClick}
+                                            />
+                                        );
+                                    }
+                                )}
                             </DockMoreGroup>
                         )}
                         <DockMoreGroup tone="quiet">
                             {canFullscreen && (
                                 <DockMoreAction
-                                    icon={fullscreen ? "minimize" : "maximize"}
                                     label={
                                         fullscreen
                                             ? "Exit full screen"
@@ -443,7 +453,6 @@ export function useGameDockPanels({
                                 />
                             )}
                             <DockMoreAction
-                                icon="link"
                                 label={copied ? "Link copied" : "Copy link"}
                                 onClick={() => {
                                     void navigator.clipboard
@@ -460,7 +469,6 @@ export function useGameDockPanels({
                             />
                             {onCredits && (
                                 <DockMoreAction
-                                    icon="book-open"
                                     label="Credits"
                                     onClick={() => {
                                         setPanel(null);
@@ -470,7 +478,6 @@ export function useGameDockPanels({
                             )}
                             {staffPick.curator && (
                                 <DockMoreAction
-                                    icon="star"
                                     label={
                                         staffPick.busy
                                             ? "Saving…"
@@ -484,7 +491,6 @@ export function useGameDockPanels({
                             )}
                             {chat && (
                                 <DockMoreAction
-                                    icon="message-circle"
                                     label={
                                         chat.shown ? "Hide chat" : "Show chat"
                                     }
@@ -496,7 +502,7 @@ export function useGameDockPanels({
                             )}
                         </DockMoreGroup>
                     </DockMoreBody>
-                </GameMorePanel>
+                </DockMorePanel>
             )}
         </>
     );
@@ -567,15 +573,5 @@ const SearchPosition = styled.div`
     &:not([data-active]) {
         visibility: hidden;
         transition: visibility 0s 240ms;
-    }
-`;
-
-const GameMorePanel = styled(DockMorePanel)`
-    z-index: 7;
-    pointer-events: auto;
-    .more-actions > button > span {
-        min-width: 0;
-        overflow-wrap: anywhere;
-        unicode-bidi: isolate;
     }
 `;

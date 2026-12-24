@@ -61,6 +61,14 @@ export const lobbyPanelIconButton = css`
  * (games/runtime/src/padRemap.ts), so nothing is outlined and nothing is cut
  * off by the panel. Its panel says `data-pad-plain`.
  */
+/** Our icons are black drawings: white on a panel of its own. Only the page's
+ * shell does this for what is inside it. */
+export const panelIconInk = css`
+    img.experience-icon {
+        filter: brightness(0) invert(1);
+    }
+`;
+
 export const panelSelection = css`
     transition: background ${base.motion.fast}ms ease,
         color ${base.motion.fast}ms ease;

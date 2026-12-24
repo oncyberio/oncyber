@@ -23,7 +23,7 @@ import {
     phoneDockButtonSize,
 } from "@features/content-host/experienceChrome";
 import {
-    DockMoreBar,
+    DockMoreClose,
     DockMoreBody,
     DockMorePanel,
     DockMoreTop,
@@ -307,11 +307,8 @@ export default function Lobby({
     const phoneControls = useMediaQuery(nativePhoneControlsQuery);
     const [phoneChatChosen, setPhoneChatOpen] = useState(false);
     const phoneChatOpen = phoneControls && phoneChatChosen;
-    const [moreChosen, setMoreOpen] = useState(false);
-    // On a desktop the dock holds it all; a controller's Start still opens
-    // the one menu it opens everywhere.
-    const [moreByPad, setMoreByPad] = useState(false);
-    const moreOpen = (phoneControls || moreByPad) && moreChosen;
+    // On every screen: it is where the controller is found.
+    const [moreOpen, setMoreOpen] = useState(false);
     const moreButton = useRef<HTMLButtonElement>(null);
     const [flashOpen, setFlashOpen] = useState(false);
     const [flash, setFlash] = useState<LobbyFlash | null>(null);
@@ -1188,7 +1185,6 @@ export default function Lobby({
         setExploreOpen(false);
         setFlashOpen(false);
         setPeopleOpen(false);
-        setMoreByPad(true);
         setMoreOpen(true);
     };
     useEffect(
@@ -1437,19 +1433,18 @@ export default function Lobby({
                     }
                 >
                     {moreOpen && (
-                        <LobbyMorePanel
+                        <DockMorePanel
                             id="lobby-more"
                             aria-label="More options"
                             onWheel={(event) => event.stopPropagation()}
                             onTouchMove={(event) => event.stopPropagation()}
                         >
-                            <DockMoreBar onClose={closeMore} />
+                            <DockMoreClose onClose={closeMore} />
                             <DockMoreBody>
                                 <DockMoreTop
                                     close={closeMore}
                                     items={[
                                         {
-                                            icon: "people",
                                             label:
                                                 social.status === "connected"
                                                     ? `Users list · ${population}`
@@ -1457,16 +1452,13 @@ export default function Lobby({
                                             onClick: togglePeople,
                                         },
                                         {
-                                            icon: (
-                                                <LobbyDockIcon name="flash" />
-                                            ),
                                             label: "Flash",
                                             onClick: openFlash,
                                         },
                                     ]}
                                 />
                             </DockMoreBody>
-                        </LobbyMorePanel>
+                        </DockMorePanel>
                     )}
                     <div
                         className="lobby-dock"
@@ -1655,33 +1647,31 @@ export default function Lobby({
                                     <Icon name="search" size={22} />
                                 </button>
                             </div>
-                            {phoneControls && (
-                                <div
-                                    className="dock-item"
-                                    aria-hidden={phoneChatOpen || undefined}
+                            <div
+                                className="dock-item"
+                                aria-hidden={phoneChatOpen || undefined}
+                            >
+                                <span>More</span>
+                                <button
+                                    ref={moreButton}
+                                    data-dock-action="more"
+                                    className="dock-button"
+                                    aria-label={
+                                        moreOpen ? "Close More" : "More"
+                                    }
+                                    aria-expanded={moreOpen}
+                                    aria-controls="lobby-more"
+                                    onClick={() => {
+                                        setPhoneChatOpen(false);
+                                        setMoreOpen((value) => !value);
+                                    }}
                                 >
-                                    <span>More</span>
-                                    <button
-                                        ref={moreButton}
-                                        data-dock-action="more"
-                                        className="dock-button"
-                                        aria-label={
-                                            moreOpen ? "Close More" : "More"
-                                        }
-                                        aria-expanded={moreOpen}
-                                        aria-controls="lobby-more"
-                                        onClick={() => {
-                                            setPhoneChatOpen(false);
-                                            setMoreOpen((value) => !value);
-                                        }}
-                                    >
-                                        <ExperienceIcon
-                                            name={moreOpen ? "x" : "dashboard"}
-                                            size={22}
-                                        />
-                                    </button>
-                                </div>
-                            )}
+                                    <ExperienceIcon
+                                        name={moreOpen ? "x" : "dashboard"}
+                                        size={22}
+                                    />
+                                </button>
+                            </div>
                         </div>
                         {flashOpen && (
                             <FlashPicker
@@ -2779,17 +2769,6 @@ const LobbySurface = styled.div`
         .loader {
             animation-duration: 2s;
         }
-    }
-`;
-
-/** The dock's More menu on phones, and Start's on a controller. */
-const LobbyMorePanel = styled(DockMorePanel)`
-    z-index: 7;
-    pointer-events: auto;
-    .more-actions svg {
-        width: 20px;
-        height: 20px;
-        flex-shrink: 0;
     }
 `;
 

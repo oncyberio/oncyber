@@ -37,22 +37,6 @@ export const lobbyTokens = {
         shadow: "0 6px 18px #00000030",
         textShadow: "0 1px 2px #00000080",
     },
-    /** The dock's More menu: solid, its buttons lighter the more they matter. */
-    menu: {
-        panel: "#1d1b1a",
-        /** Under the pointer, on its light bar. */
-        barHover: "#20201e1a",
-        /** The dark sheet's shade on the light one it lies over. */
-        lift: "0 -3px 12px #00000047",
-        /** A compartment, sunk into the panel. */
-        well: "#121110",
-        strong: "#4b4743",
-        medium: "#35322f",
-        quiet: "#282624",
-        hover: "#5a5550",
-        /** Type size of its name. */
-        title: 16,
-    },
     /** Panels drawn into the scene itself for a headset (the VR menu):
      * near solid, since nothing behind them can be tinted or blurred. */
     vr: {
