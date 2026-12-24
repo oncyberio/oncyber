@@ -142,9 +142,14 @@ import {
 } from "./interface/MovementHint";
 import { gameChrome } from "./interface/gameChrome";
 import { ActionButton, GameNotice } from "./interface/gameControls";
+import { PLAZA } from "./polymarket/plaza";
 
 const BirdCheckout = dynamic(
     () => import("./birdwatch/BirdCheckout").then((m) => m.BirdCheckout),
+    { ssr: false }
+);
+const PolymarketTrade = dynamic(
+    () => import("./polymarket/PolymarketTrade").then((m) => m.PolymarketTrade),
     { ssr: false }
 );
 const PEER_INTERVAL = 100;
@@ -1552,6 +1557,18 @@ export default function GamePage({
                     onBusyChange={setCheckoutBusy}
                 />
             )}
+            {GAME === PLAZA &&
+                ready &&
+                !replaced &&
+                !liveStatus &&
+                !error &&
+                !departure.leaving && (
+                    <PolymarketTrade
+                        key={JSON.stringify([GAME, frameSrc])}
+                        frame={frame}
+                        onBusyChange={setCheckoutBusy}
+                    />
+                )}
             {gameWallet && (
                 <SocialCheckout
                     key={JSON.stringify([GAME, accountId, frameSrc])}

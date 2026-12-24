@@ -136,6 +136,27 @@ The server uses it only for quotes, after wallet verification. Without
 it the quote uses the usual app credentials and fails closed if denied.
 Never put the secret in a public variable, a game, or shared previews.
 
+## Trading in Polymarket Plaza
+
+The plaza (`polymarket-plaza`) is the one game whose page trades. It shows
+public prices it reads from Polymarket itself and asks the page for a trade:
+
+-   `market-trade`: `{ request, market, outcome }`, the market's id and which
+    of its two answers. A message with any other field is dropped.
+-   `market-trade-result`: `{ request, status, dollars }`, where `status` is
+    `open`, `placed` or `closed`. The page sends no balance or account.
+
+The page (`frontend/features/games/polymarket/`) reads the market, its order
+books and fee from Polymarket again, so nothing on the panel comes from the
+game. It opens one panel at a time, only while the game has the focus and no
+pause is held.
+
+Orders use **practice money**: a $1,000 balance kept in the browser, filled
+at the live order book's prices with Polymarket's fee. Nothing is sent to
+Polymarket and no wallet is asked for. The panel says so, and says when
+Polymarket takes no new orders from the visitor's country
+(`region.ts` asks Polymarket's own check from the visitor's browser).
+
 ## Visit the Luna Luna pilot
 
 1. Walk up to a lemonade stand. Press **E · Open a bottle · 2¢** or tap

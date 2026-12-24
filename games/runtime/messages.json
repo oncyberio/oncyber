@@ -31,6 +31,20 @@
             "page": "birdwatch/host.ts",
             "doc": "docs/games/commerce.md"
         },
+        "market-trade": {
+            "from": "game",
+            "sdk": null,
+            "note": "Polymarket Plaza names a market and an answer to open the page's own trade panel. No price, amount or account crosses.",
+            "page": "polymarket/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
+        "market-trade-result": {
+            "from": "page",
+            "sdk": null,
+            "note": "Polymarket Plaza hears that the panel opened, closed or placed something, and its size in whole dollars.",
+            "page": "polymarket/host.ts",
+            "doc": "docs/games/commerce.md"
+        },
         "moments-ready": {
             "from": "page",
             "sdk": "moments.ts",
