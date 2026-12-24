@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import {
+    lazy,
+    Suspense,
+    useEffect,
+    useMemo,
+    useReducer,
+    useRef,
+    useState,
+} from "react";
 import dynamic from "next/dynamic";
 import { withChunkReload } from "@utils/browser/chunkReload";
 import { useCyberTranslation } from "@components/context/I18nContext";
@@ -11,6 +19,7 @@ import AvatarStage from "./AvatarStage";
 import Screen from "./Screen";
 import Power from "./Power";
 import type { Panel } from "./Panels";
+import PanelBoundary from "./PanelBoundary";
 import { Footer, Tabs, Tools } from "./Chrome";
 import { gameShelf, isGame, LUNA, LUNA_SCREEN } from "./catalog";
 import { Destination, navigate, Navigation, Shelf, wrap } from "./navigation";
@@ -24,8 +33,6 @@ import type { JumpPhase } from "./useJump";
 interface Props {
     games: LandingCard[];
     cards: LandingCard[];
-    templates: TemplateGridData;
-    prepareCreate: () => void;
     warmLobby: () => void;
     enterLobby: () => void;
     jump?: JumpPhase;
@@ -41,6 +48,7 @@ interface Props {
 }
 
 const savedKey = "oncyber:console-saved";
+const TemplateCatalog = lazy(() => import("../components/TemplateCatalog"));
 
 function PendingView({
     error,
@@ -86,8 +94,6 @@ const HomePanel = dynamic(
 export default function Home({
     games,
     cards,
-    templates,
-    prepareCreate,
     warmLobby,
     enterLobby,
     jump,
@@ -109,6 +115,7 @@ export default function Home({
     const [editing, setEditing] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
     const [panel, setPanel] = useState<Panel>();
+    const [templates, setTemplates] = useState<TemplateGridData>();
     const [saved, setSaved] = useState<string[]>([]);
     const [selected, setSelected] = useState<Partial<Record<Shelf, string>>>(
         {}
@@ -145,6 +152,8 @@ export default function Home({
     const list = shelves[shelf];
     const current = list.find((card) => card.id === selected[shelf]) || list[0];
     const browsing = view === "home";
+    const showTemplates =
+        shelf === "Templates" || view === "saved" || panel === "search";
     const creating = view === "create" || view === "game";
     const tab = creating || shelf === "Templates" ? "create" : shelf;
     const tabs: Navigation["previous"][] = gamesPreviewEnabled()
@@ -185,7 +194,6 @@ export default function Home({
 
     function go(next: Destination) {
         setPanel(undefined);
-        if (next === "Templates" || next === "saved") prepareCreate();
         sound(next === "back" ? "back" : "select");
         dispatch(next);
     }
@@ -235,7 +243,6 @@ export default function Home({
             root.current?.querySelector<HTMLElement>("[data-launch]")?.click();
     }
     function search() {
-        prepareCreate();
         setPanel("search");
     }
     function details() {
@@ -272,6 +279,29 @@ export default function Home({
             data-editing={editing || undefined}
             data-pad={(connected && hints) || undefined}
         >
+            {/* Search can use template names without preloading Studio, polling
+                the catalog, or fetching the visitor's private spaces. */}
+            {(showTemplates || templates) && (
+                <PanelBoundary
+                    name="templates"
+                    onFailure={() => {
+                        setTemplates(undefined);
+                        if (shelf === "Templates") {
+                            go("create");
+                            notify(t("Couldn’t load templates. Try again."));
+                        }
+                    }}
+                >
+                    <Suspense fallback={null}>
+                        <TemplateCatalog
+                            onChange={setTemplates}
+                            query=""
+                            category="all"
+                            active={shelf === "Templates"}
+                        />
+                    </Suspense>
+                </PanelBoundary>
+            )}
             <Power
                 key={playId}
                 replay={playId > 0}
@@ -282,6 +312,7 @@ export default function Home({
                 <>
                     <Screen
                         src={luna ? LUNA_SCREEN : sources[0]}
+                        screenImageUrl={current?.screenImageUrl}
                         fallbackSrc={luna ? sources[0] : sources[1]}
                         placeholder={fallbackCover(current?.id || "oncyber")}
                         luna={luna}
@@ -423,28 +454,37 @@ export default function Home({
                 />
             </div>
             {panel && (
-                <HomePanel
-                    {...{
-                        panel,
-                        connected,
-                        hints,
-                        setHints,
-                        current,
-                        action,
-                        launch,
-                        save,
-                        select,
-                        catalogue,
-                    }}
-                    saved={saved.includes(current?.id)}
-                    showSaved={() => go("saved")}
-                    onReplay={() => {
+                <PanelBoundary
+                    key={panel}
+                    name={panel}
+                    onFailure={() => {
                         setPanel(undefined);
-                        setBooting(true);
-                        replay();
+                        notify(t("Couldn’t open this panel. Try again."));
                     }}
-                    close={() => setPanel(undefined)}
-                />
+                >
+                    <HomePanel
+                        {...{
+                            panel,
+                            connected,
+                            hints,
+                            setHints,
+                            current,
+                            action,
+                            launch,
+                            save,
+                            select,
+                            catalogue,
+                        }}
+                        saved={saved.includes(current?.id)}
+                        showSaved={() => go("saved")}
+                        onReplay={() => {
+                            setPanel(undefined);
+                            setBooting(true);
+                            replay();
+                        }}
+                        close={() => setPanel(undefined)}
+                    />
+                </PanelBoundary>
             )}
             {jump === "loading" && (
                 <div className="joining" role="status">

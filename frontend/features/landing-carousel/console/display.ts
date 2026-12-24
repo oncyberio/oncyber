@@ -5,6 +5,18 @@ export const portraitStage =
 export const phoneHome =
     "(max-width: 790px), (max-height: 510px) and (pointer: coarse)";
 
+// Match physical pixels, including odd sizes and fractional zoom. A second
+// wall can coexist during a fade, so cap each backing store at roughly 4K.
+export function screenSize(w: number, h: number, dpr: number) {
+    const ratio = Math.min(
+        dpr || 1,
+        3,
+        4096 / Math.max(w, h),
+        Math.sqrt((3840 * 2160) / (w * h))
+    );
+    return { width: Math.round(w * ratio), height: Math.round(h * ratio) };
+}
+
 // Preserve the same section of a cover at any render resolution.
 export function displayGeometry(
     w: number,
@@ -56,6 +68,37 @@ export function displayGeometry(
     return { mid, height, lens, span, x0, y0, texWidth, vSpan };
 }
 
+// A small unsharp mask for opaque game covers. Blend the original with its
+// inverted, half-size copy to isolate detail around neutral gray. Hard light
+// adds it back with less gain near black and white. Work only on the visible
+// source rows, never the whole device-resolution canvas or the avatar loop.
+function gameDetail(photo: HTMLImageElement, top: number, height: number) {
+    const w = photo.naturalWidth;
+    if (w > 4096 || w * height > 1_000_000) return;
+    const small = document.createElement("canvas");
+    small.width = Math.ceil(w / 2);
+    small.height = Math.ceil(height / 2);
+    const low = small.getContext("2d", { willReadFrequently: true });
+    if (!low) return;
+    low.drawImage(photo, 0, top, w, height, 0, 0, small.width, small.height);
+    low.globalCompositeOperation = "difference";
+    low.fillStyle = "white";
+    low.fillRect(0, 0, small.width, small.height);
+
+    const source = document.createElement("canvas");
+    source.width = w;
+    source.height = height;
+    const ctx = source.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.drawImage(small, 0, 0, w, height);
+    ctx.globalAlpha = 0.5;
+    ctx.drawImage(photo, 0, -top);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "hard-light";
+    ctx.drawImage(photo, 0, -top);
+    return source;
+}
+
 // Intersect the viewing rays with a cylindrical screen. Height scales with
 // perspective, and longitude determines the horizontal UV. Paint it just
 // when the selection or viewport changes, independent of the avatar loop.
@@ -87,13 +130,15 @@ export function drawScreen(
     const Y = (x) => height * 0.5 * Math.hypot(1, ((x * 2) / w - 1) * lens);
     const U = (x) => Math.atan(((x * 2) / w - 1) * lens) / (span * 2) + 0.5;
     const path = new Path2D();
-    for (let x = 0; x <= w; x += 2) {
+    for (let i = 0; i <= w + 1; i += 2) {
+        const x = Math.min(w, i);
         const dy = Y(x);
         topEdge.lineTo(x, mid * h - dy);
         base.lineTo(x, mid * h + dy);
         path.lineTo(x, mid * h - dy);
     }
-    for (let x = w; x >= 0; x -= 2) path.lineTo(x, mid * h + Y(x));
+    for (let x = w; x > 0; x -= 2) path.lineTo(x, mid * h + Y(x));
+    path.lineTo(0, mid * h + Y(0));
     path.closePath();
     ctx.fillStyle = "#06080f";
     ctx.fillRect(0, 0, w, h);
@@ -152,13 +197,18 @@ export function drawScreen(
     ctx.clip(path);
     const sy = y0 * ph,
         sh = vSpan * ph;
+    const top = Math.floor(sy);
+    const detail =
+        luna || photo.src.endsWith("/thumbnail.jpg")
+            ? gameDetail(photo, top, Math.ceil(sy + sh) - top)
+            : undefined;
     for (let x = 0; x < w; x++) {
         const u = U(x),
             dy = Y(x + 0.5);
         ctx.drawImage(
-            photo,
+            detail || photo,
             (x0 + u * texWidth) * width,
-            sy,
+            detail ? sy - top : sy,
             (U(x + 1) - u) * texWidth * width,
             sh,
             x,

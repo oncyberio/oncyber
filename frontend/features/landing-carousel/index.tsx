@@ -766,19 +766,9 @@ function LandingContent(props: LandingPageProps) {
             <a className="skip-link" href="#worlds">
                 {t("Skip to worlds")}
             </a>
-            {loadTemplates && (
-                <TemplateCatalog
-                    onChange={setTemplates}
-                    query=""
-                    category="all"
-                    active
-                />
-            )}
             <ConsoleHome
                 games={props.consoleGames}
                 cards={cards}
-                templates={templates}
-                prepareCreate={prepareCreate}
                 warmLobby={warmLobbyAvatar}
                 jump={jump.phase}
                 social={socialMode}

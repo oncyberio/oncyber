@@ -1,6 +1,20 @@
-import { displayGeometry } from "./display";
+import { displayGeometry, screenSize } from "./display";
 
 describe("cylindrical preview", () => {
+    it("matches device pixels without stretching the wall past the memory budget", () => {
+        expect(screenSize(1512, 982, 2)).toEqual({ width: 3024, height: 1964 });
+        expect(screenSize(393, 852, 3)).toEqual({ width: 1179, height: 2556 });
+        expect(screenSize(1366, 768, 1.25)).toEqual({
+            width: 1708,
+            height: 960,
+        });
+        expect(screenSize(3840, 2160, 2)).toEqual({
+            width: 3840,
+            height: 2160,
+        });
+        expect(screenSize(5120, 1440, 2).width).toBe(4096);
+    });
+
     it.each([
         [320, 568, true],
         [393, 852, true],

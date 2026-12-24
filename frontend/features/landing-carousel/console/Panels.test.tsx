@@ -1,12 +1,18 @@
 /** @jest-environment jsdom */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { staffPickGameCard } from "@features/games/interface/staffPickCards";
+import {
+    staffPickGameCard,
+    staffPickGameCards,
+} from "@features/games/interface/staffPickCards";
 import { toLandingCards } from "../data";
 import { CatalogGrid, HomePanel } from "./Panels";
+import PanelBoundary from "./PanelBoundary";
+import { reportError } from "@utils/analytics";
 
 const mockRouter = { asPath: "/", replace: jest.fn() };
 jest.mock("next/router", () => ({ useRouter: () => mockRouter }));
+jest.mock("@utils/analytics", () => ({ reportError: jest.fn() }));
 jest.mock("../components/ExperienceCard", () => ({ CoverImage: () => null }));
 
 const game = staffPickGameCard({
@@ -78,6 +84,38 @@ function click(label: string) {
     act(() => buttons.find((b) => b.textContent === label).click());
 }
 
+test("an optional catalog failure leaves Search open and usable", () => {
+    const failure = new Error("Incomplete catalog");
+    function BrokenCatalog(): never {
+        throw failure;
+    }
+    const dropCatalog = jest.fn();
+    const output = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+        act(() =>
+            root.render(
+                <>
+                    <PanelBoundary name="templates" onFailure={dropCatalog}>
+                        <BrokenCatalog />
+                    </PanelBoundary>
+                    <HomePanel {...props} panel="search" />
+                </>
+            )
+        );
+        expect(dropCatalog).toHaveBeenCalledTimes(1);
+        expect(reportError).toHaveBeenCalledWith(failure, {
+            consolePanel: "templates",
+        });
+        expect(document.activeElement).toBe(view.querySelector("input"));
+        act(() =>
+            view.querySelector<HTMLButtonElement>("[data-match]").click()
+        );
+        expect(props.select).toHaveBeenCalledWith(game);
+    } finally {
+        output.mockRestore();
+    }
+});
+
 test("search filters immediately, includes late templates and merges unique remote results in place", async () => {
     const render = (catalogue = props.catalogue) =>
         act(() =>
@@ -101,6 +139,18 @@ test("search filters immediately, includes late templates and merges unique remo
             view.querySelectorAll("[data-match] bdi"),
             (el) => el.textContent
         );
+    render([
+        ...props.catalogue,
+        ...Array.from({ length: 50 }, (_, i) => ({
+            ...gallery,
+            id: "g" + i,
+            href: "/gallery-" + i,
+        })),
+    ]);
+    const suggestions = results();
+    type("@");
+    expect(results()).toEqual(suggestions);
+    render();
     type("zoe");
     expect(results()).toEqual(["Sea"]);
     type("white");
@@ -128,6 +178,23 @@ test("search filters immediately, includes late templates and merges unique remo
         expect.objectContaining({ id: "other" })
     );
     expect(mockRouter.replace).not.toHaveBeenCalled();
+});
+
+test("opening a game with incomplete feed metadata still shows its details", () => {
+    const [current] = staffPickGameCards([
+        {
+            id: "sky",
+            title: "Sky",
+            tags: [null, { title: "legacy" }, "arcade"],
+        },
+    ]);
+    act(() =>
+        root.render(<HomePanel {...props} panel="details" current={current} />)
+    );
+    expect(view.textContent).toContain("Sky");
+    expect(view.textContent).toContain("arcade");
+    click("Play");
+    expect(props.launch).toHaveBeenCalled();
 });
 
 test("details copy the real URL and expose launch and save", async () => {

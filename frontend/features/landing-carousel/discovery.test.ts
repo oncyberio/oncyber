@@ -17,8 +17,6 @@ import {
     projectPoint,
 } from "./grid/layout";
 
-jest.mock("@utils/urlUtils", () => ({ resize: (url: string) => url }));
-
 const exhibits = [
     {
         id: "image",
@@ -58,10 +56,12 @@ describe("landing discovery data", () => {
         expect(cards[0]).toMatchObject({
             href: "/elan",
             imageUrls: ["https://example.com/landscape.jpg"],
+            screenImageUrl: "https://example.com/landscape.jpg",
         });
         expect(cards[1]).toMatchObject({
             href: "/spaces/panorama",
             imageUrls: ["https://example.com/cover.jpg"],
+            screenImageUrl: "https://example.com/cover.jpg",
         });
         expect(cards[2].portrait).toBe(true);
         expect(cards.every((card) => !("panoramaUrl" in card))).toBe(true);
@@ -70,6 +70,37 @@ describe("landing discovery data", () => {
                 { id: "only-360", cHeroImg360: "https://example.com/360.jpg" },
             ])[0].imageUrls
         ).toEqual([]);
+    });
+    it("keeps the wide capture at source resolution while tiles use small covers first", () => {
+        const [card] = toLandingCards([
+            {
+                id: "gallery",
+                info: {
+                    cHeroImg: "ipfs://cover",
+                    fHeroImg: "ipfs://wide",
+                    heroImg: "/original.jpg",
+                },
+            },
+        ]);
+        expect(card.screenImageUrl).toBe(
+            "https://cyber.mypinata.cloud/ipfs/wide"
+        );
+        expect(card.imageUrls).toEqual([
+            expect.stringContaining("/ipfs/cover?img-width=800"),
+            expect.stringContaining("/ipfs/wide?img-width=800"),
+            "/original.jpg",
+        ]);
+    });
+    it("skips unusable wide captures in search results", () => {
+        const [card] = toLandingCards([
+            {
+                objectID: "search",
+                fHeroImg: "javascript:alert(1)",
+                cHeroImg: "/cover.jpg",
+                heroImg: "/original.jpg",
+            },
+        ]);
+        expect(card.screenImageUrl).toBe("/cover.jpg");
     });
     it("retains experiences without a cover and ignores malformed or repeated records", () => {
         const cards = toLandingCards([
@@ -81,6 +112,7 @@ describe("landing discovery data", () => {
         ]);
         expect(cards.map((card) => card.id)).toEqual(["image", "unpictured"]);
         expect(cards[1].imageUrls).toEqual([]);
+        expect(cards[1]).not.toHaveProperty("screenImageUrl");
     });
     it("rejects non-image URL schemes and keeps custom routes internal", () => {
         const [card] = toLandingCards([
@@ -95,6 +127,7 @@ describe("landing discovery data", () => {
             },
         ]);
         expect(card.imageUrls).toEqual([]);
+        expect(card).not.toHaveProperty("screenImageUrl");
         expect(card).not.toHaveProperty("panoramaUrl");
         expect(card.href).toBe("/outside.example");
     });

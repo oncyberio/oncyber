@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
+import { normalizeSearch } from "@utils/searchText";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { ActionButton } from "@styles/brand";
 import { CoverImage } from "../components/ExperienceCard";
@@ -159,7 +160,9 @@ function Search({ catalogue, select, showSaved }: PanelProps) {
         },
         { syncUrl: false }
     );
-    const q = search.filters.q.trim();
+    // An initial @ while typing a username has no search terms yet. Keep
+    // the suggestions instead of mounting every thumbnail in the catalog.
+    const q = normalizeSearch(search.filters.q);
     const local = q
         ? filterBrowseCards(
               catalogue.map((card) => ({

@@ -28,6 +28,8 @@ export interface LandingCard {
     collections: string[];
     tags: string[];
     imageUrls: string[];
+    /** Unresized cover for the console screen, preferring Studio's wide capture. */
+    screenImageUrl?: string;
     /**
      * Several covers shown as one: a card that stands for many spaces draws
      * them as leaning strips. Falls back to `imageUrls` under two.
