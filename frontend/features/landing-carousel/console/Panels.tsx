@@ -14,7 +14,6 @@ import { Meta } from "./Shelf";
 import { Grid, Modal } from "./PanelStyles";
 
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
-import PlayersButton from "@features/local-players/PlayersButton";
 
 export type Panel = "search" | "details" | "controls";
 interface PanelProps {
@@ -29,6 +28,7 @@ interface PanelProps {
     save: () => void;
     select: (card: LandingCard) => void;
     catalogue: LandingCard[];
+    staffPicks?: LandingCard[];
     showSaved: () => void;
     onReplay: () => void;
     close: () => void;
@@ -51,17 +51,13 @@ export function CatalogGrid({
     saved,
     list,
     select,
-    search,
     back,
-    more,
 }: {
     shelf: Shelf;
     saved: boolean;
     list: LandingCard[];
     select: (card: LandingCard) => void;
-    search: () => void;
     back: () => void;
-    more?: () => void;
 }) {
     const { t } = useCyberTranslation();
     const templates = !saved && templateTitle(shelf);
@@ -79,10 +75,6 @@ export function CatalogGrid({
                     {t("Back")}
                 </button>
                 <h2>{title}</h2>
-                <ActionButton $shape="pill" onClick={search}>
-                    <Icon name="search" />
-                    {t("Search")}
-                </ActionButton>
             </div>
             <div className="collection">
                 {list.map((card) => (
@@ -114,24 +106,14 @@ export function CatalogGrid({
                     )}
                 </p>
             )}
-            <div className="grid-links">
-                {more && (
-                    <ActionButton $shape="pill" onClick={more}>
-                        {t("Load more")}
-                    </ActionButton>
-                )}
-                <a
-                    className="plain"
-                    href={templates ? "/?create=gallery" : "/landing-carousel"}
-                >
-                    {t(
-                        templates
-                            ? "Browse all templates"
-                            : "Browse with filters"
-                    )}
-                    <Icon name="arrow" />
-                </a>
-            </div>
+            {templates && (
+                <div className="grid-links">
+                    <a className="plain" href="/?create=gallery">
+                        {t("Browse all templates")}
+                        <Icon name="arrow" />
+                    </a>
+                </div>
+            )}
         </Grid>
     );
 }
@@ -148,8 +130,20 @@ function suggestions(cards: LandingCard[]) {
     ].filter(Boolean);
 }
 
-function Search({ catalogue, select, showSaved }: PanelProps) {
+const searchFilters = [
+    "All",
+    "Games",
+    "Galleries",
+    "Templates",
+    "Staff picks",
+] as const;
+type SearchFilter = (typeof searchFilters)[number];
+
+function Search({ catalogue, staffPicks, select, showSaved }: PanelProps) {
     const { t } = useCyberTranslation();
+    const [filter, setFilter] = useState<SearchFilter>("All");
+    const [query, setQuery] = useState("");
+    const list = useRef<HTMLDivElement>(null);
     const featured = suggestions(catalogue);
     // Keep the console route. Discovery handles debouncing, cancellation,
     // remote search and pagination. Templates can still arrive as we type.
@@ -161,22 +155,56 @@ function Search({ catalogue, select, showSaved }: PanelProps) {
         },
         { syncUrl: false }
     );
-    // An initial @ while typing a username has no search terms yet. Keep
-    // the suggestions instead of mounting every thumbnail in the catalog.
-    const q = normalizeSearch(search.filters.q);
-    const local = q
-        ? filterBrowseCards(
-              catalogue.map((card) => ({
-                  ...card,
-                  tags: [...card.tags, card.id, kind(card), byline(card)],
-              })),
-              search.filters
-          )
-        : featured;
-    const results = new Map(local.map((card) => [card.href, card]));
-    if (q) {
+    function update(text: string, scope: SearchFilter) {
+        setQuery(text);
+        setFilter(scope);
+        if (list.current) list.current.scrollTop = 0;
+        // Global search has no staff facet. Read the curated feed once and
+        // narrow it locally, without paginating into the Popular feed.
+        const remote = scope !== "Staff picks" && scope !== "Templates";
+        search.update({
+            category:
+                scope === "Staff picks" && !staffPicks
+                    ? "staff"
+                    : "most-visited",
+            q: remote && normalizeSearch(text).length >= 2 ? text : "",
+        });
+    }
+    const staff = filter === "Staff picks";
+    const remote = !!search.filters.q;
+    const fetching = remote || (staff && !staffPicks);
+    const loading = fetching && search.loading;
+    const failed =
+        fetching &&
+        (search.error || search.limitedSearch || search.loadMoreError);
+    const more = remote && filter !== "Games" && search.hasMore;
+    const accepts = (card: LandingCard) =>
+        filter === "All" ||
+        (staff ? card.section !== "popular" : kind(card) === filter);
+    // An initial @ while typing a username has no search terms yet.
+    const exploring = !normalizeSearch(query) && filter === "All";
+    const source = staff
+        ? staffPicks ?? search.cards
+        : exploring
+        ? featured
+        : catalogue;
+    const local = source.filter(accepts);
+    const results = new Map<string, LandingCard>();
+    for (const card of local) {
+        const tags = [...card.tags, card.id, kind(card), byline(card)];
+        if (
+            !query ||
+            filterBrowseCards([{ ...card, tags }], {
+                ...DEFAULT_FILTERS,
+                q: query,
+            }).length
+        )
+            results.set(card.href, card);
+    }
+    if (remote) {
         for (const card of search.cards) {
-            if (!results.has(card.href)) results.set(card.href, card);
+            if (accepts(card) && !results.has(card.href))
+                results.set(card.href, card);
         }
     }
     const first = results.values().next().value;
@@ -197,39 +225,53 @@ function Search({ catalogue, select, showSaved }: PanelProps) {
                     placeholder={t("Search Oncyber")}
                     autoComplete="off"
                     maxLength={300}
-                    value={search.filters.q}
-                    onChange={(event) =>
-                        search.update({ q: event.target.value })
-                    }
+                    value={query}
+                    onChange={(event) => update(event.target.value, filter)}
                 />
             </form>
-            <div className="results-list">
-                <div className="result-status">
-                    <span role="status">
-                        {!q
-                            ? t("Explore")
-                            : search.loading
-                            ? t("Searching…")
-                            : results.size
-                            ? t(
-                                  results.size === 1
-                                      ? "1 result"
-                                      : "{count} results",
-                                  { count: results.size }
-                              )
-                            : !search.error &&
-                              t(
-                                  "No results. Try a game, artist or space name."
-                              )}
-                    </span>
+            <div
+                className="search-filters"
+                role="group"
+                aria-label={t("Filter results")}
+            >
+                {searchFilters.map((scope) => (
                     <button
+                        key={scope}
+                        className="plain"
                         type="button"
-                        className="plain saved-link"
-                        onClick={showSaved}
+                        data-search-filter=""
+                        aria-pressed={filter === scope}
+                        onClick={() => update(query, scope)}
                     >
-                        {t("Saved")} <Icon name="forward" />
+                        {t(scope)}
                     </button>
-                </div>
+                ))}
+            </div>
+            <div className="result-status">
+                <span role="status">
+                    {exploring
+                        ? t("Explore")
+                        : loading
+                        ? t("Searching…")
+                        : results.size
+                        ? t(
+                              results.size === 1
+                                  ? "1 result"
+                                  : "{count} results",
+                              { count: results.size }
+                          )
+                        : !failed &&
+                          t("No results. Try a game, artist or space name.")}
+                </span>
+                <button
+                    type="button"
+                    className="plain saved-link"
+                    onClick={showSaved}
+                >
+                    {t("Saved")} <Icon name="forward" />
+                </button>
+            </div>
+            <div className="results-list" ref={list}>
                 {Array.from(results.values(), (card) => (
                     <button
                         type="button"
@@ -252,7 +294,7 @@ function Search({ catalogue, select, showSaved }: PanelProps) {
                         <Icon name="forward" />
                     </button>
                 ))}
-                {q && (search.limitedSearch || search.loadMoreError) && (
+                {failed && (
                     <p role="alert">
                         {t("Search is temporarily unavailable.")}{" "}
                         <button
@@ -268,7 +310,7 @@ function Search({ catalogue, select, showSaved }: PanelProps) {
                         </button>
                     </p>
                 )}
-                {q && search.hasMore && !search.loadMoreError && (
+                {more && !failed && (
                     <ActionButton
                         $shape="pill"
                         disabled={search.loadingMore}
@@ -375,14 +417,7 @@ const shortcuts = [
     ["Chat", "T", "Left stick click"],
 ];
 
-function Controls({
-    connected,
-    hints,
-    setHints,
-    showSaved,
-    onReplay,
-    close,
-}: PanelProps) {
+function Controls({ connected, hints, setHints, onReplay, close }: PanelProps) {
     const { t } = useCyberTranslation();
     const [pad, setPad] = useState(hints);
     const choose = (controller: boolean) => {
@@ -391,17 +426,7 @@ function Controls({
     };
     return (
         <>
-            <div className="controls-heading">
-                <h2>{t("Controls")}</h2>
-                <button
-                    type="button"
-                    className="plain saved-link"
-                    onClick={showSaved}
-                >
-                    <Icon name="folder" />
-                    {t("Saved")}
-                </button>
-            </div>
+            <h2 className="controls-heading">{t("Controls")}</h2>
             <div className="panel-actions">
                 {["Keyboard", "Controller"].map((name, i) => (
                     <ActionButton
@@ -447,7 +472,6 @@ function Controls({
                 ))}
             </dl>
             {!pad && <p>{t("Shortcuts work throughout the home screen.")}</p>}
-            <PlayersButton />
             <div className="panel-actions">
                 <button type="button" className="plain" onClick={onReplay}>
                     <Icon name="refresh" />

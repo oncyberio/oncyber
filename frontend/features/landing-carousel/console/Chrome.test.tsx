@@ -25,7 +25,6 @@ const footer = {
     hints: true,
     muted: true,
     toggle: jest.fn(),
-    search: jest.fn(),
     details: jest.fn(),
     action: "Play",
     launch: jest.fn(),
@@ -35,7 +34,7 @@ const footer = {
     unread: 0,
 };
 
-test("Party and chat share a single footer action between Controls and sound", () => {
+test("Party leads the controller group and the footer never duplicates Search or View all", () => {
     const party = jest.fn();
     act(() =>
         root.render(
@@ -70,8 +69,8 @@ test("Party and chat share a single footer action between Controls and sound", (
         "Jump In",
     ]);
     expect(labels("footer .utility button")).toEqual([
-        "Controls",
         "Party and chat",
+        "Controls",
         "Enable sound",
     ]);
     const trigger = view.querySelector<HTMLButtonElement>(
@@ -80,7 +79,12 @@ test("Party and chat share a single footer action between Controls and sound", (
     expect(view.querySelector(".clock")).toBeNull();
     expect(trigger).toBe(view.querySelector("[data-console-chat]"));
     expect(trigger.title).toBe("Party and chat");
-    expect(trigger.textContent).toBe("Party and chat");
+    expect(trigger.textContent).toBe("Party");
+    expect(trigger.nextElementSibling.getAttribute("aria-label")).toBe(
+        "Controls"
+    );
+    expect(view.querySelector('[aria-label="View all"]')).toBeNull();
+    expect(view.querySelectorAll('[aria-label="Search"]')).toHaveLength(1);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     trigger.click();
     expect(party).toHaveBeenCalledTimes(1);
@@ -115,4 +119,23 @@ test("hints only show the active device", () => {
     expect(render(false, false)).toBeUndefined();
     expect(render(false, true)).toBe("Esc");
     expect(render(true, false)).toBe("B");
+});
+
+test("Party counts online companions without adding another action for chat", () => {
+    act(() =>
+        root.render(
+            <Footer
+                {...footer}
+                online={2}
+                current={{ title: "Hotfoot", href: "/games/hotfoot" } as any}
+            />
+        )
+    );
+    expect(
+        view.querySelector("[data-console-party] .local-count").textContent
+    ).toBe("3");
+    expect(view.querySelector(".shortcuts .search")).toBeNull();
+    expect(view.querySelector("[data-launch]").getAttribute("href")).toBe(
+        "/games/hotfoot"
+    );
 });

@@ -107,14 +107,21 @@ interface SocialProps {
     chat: () => void;
     unread: number;
     partyOpen: boolean;
+    online?: number;
 }
 
-export function PartyButton({ chat, unread, partyOpen }: SocialProps) {
+export function PartyButton({
+    chat,
+    unread,
+    partyOpen,
+    online = 0,
+}: SocialProps) {
     const { t } = useCyberTranslation();
     const guests = useLocalPlayers()?.session.players.length ?? 0;
+    const companions = guests + online;
     const countId = useId();
     const unreadId = useId();
-    const descriptions = [guests > 0 && countId, unread > 0 && unreadId]
+    const descriptions = [companions > 0 && countId, unread > 0 && unreadId]
         .filter(Boolean)
         .join(" ");
     return (
@@ -141,16 +148,19 @@ export function PartyButton({ chat, unread, partyOpen }: SocialProps) {
                 <circle cx="8.5" cy="7" r="3.5" />
                 <path d="M2 20v-1a6.5 6.5 0 0 1 13 0v1M15.5 11.5h6m-3-3v6" />
             </svg>
-            <span className="social-label">{t("Party and chat")}</span>
-            {guests > 0 && (
+            <span className="social-label">{t("Party")}</span>
+            {companions > 0 && (
                 <span
                     id={countId}
                     className="local-count"
-                    aria-label={t("{count} local players", {
-                        count: guests + 1,
-                    })}
+                    aria-label={t(
+                        online ? "{count} in party" : "{count} local players",
+                        {
+                            count: companions + 1,
+                        }
+                    )}
                 >
-                    {guests + 1}
+                    {companions + 1}
                 </span>
             )}
             {unread > 0 && (
@@ -175,8 +185,7 @@ interface Props extends SocialProps {
     keyboardHints?: boolean;
     muted: boolean;
     toggle: () => void;
-    grid?: () => void;
-    search: () => void;
+    showBack?: boolean;
     details: () => void;
     action: string;
     launch: () => void;
@@ -195,8 +204,8 @@ export function Footer({
     keyboardHints,
     muted,
     toggle,
-    grid,
-    search,
+    showBack = true,
+    online,
     details,
     action,
     launch,
@@ -207,18 +216,6 @@ export function Footer({
     const { t } = useCyberTranslation();
     const sound = t(muted ? "Enable sound" : "Mute sound");
     const local = useLocalPlayers();
-    const available = local?.devices.find(
-        (i) =>
-            local.nextSlot &&
-            i !== local.host &&
-            !local.session.players.some((p) => p.controller === i)
-    );
-    const joinLabel =
-        available == null
-            ? ""
-            : t("Join as P{number}", {
-                  number: local.nextSlot,
-              });
     const seats = [
         connected,
         ...(local?.session.players ?? []).map((player) =>
@@ -238,39 +235,39 @@ export function Footer({
         </>
     );
     return (
-        <footer data-can-join={available != null || undefined}>
+        <footer>
             <div className="utility">
-                <button
-                    className="plain controls"
-                    aria-label={t("Controls")}
-                    title={t("Controls")}
-                    onClick={controls}
+                <div
+                    className="party-tools"
+                    role="group"
+                    aria-label={t("Play together")}
                 >
-                    <Gamepad />
-                    <span aria-hidden="true">
-                        {[0, 1, 2, 3].map((i) => (
-                            <i key={i} data-connected={seats[i] || undefined} />
-                        ))}
-                    </span>
-                </button>
-                {available != null && (
+                    <PartyButton
+                        chat={chat}
+                        unread={unread}
+                        partyOpen={partyOpen}
+                        online={online}
+                    />
                     <button
-                        type="button"
-                        className="plain join-local"
-                        aria-label={joinLabel}
-                        onClick={() => local.open(available)}
+                        className="plain controls"
+                        aria-label={t("Controls")}
+                        title={t("Controls")}
+                        aria-haspopup="dialog"
+                        onClick={controls}
                     >
-                        <kbd className="face">A</kbd>
-                        <span>{joinLabel}</span>
-                        <b aria-hidden="true">+ P{local.nextSlot}</b>
+                        <Gamepad />
+                        {seats.some(Boolean) && (
+                            <span aria-hidden="true">
+                                {[0, 1, 2, 3].map((i) => (
+                                    <i
+                                        key={i}
+                                        data-connected={seats[i] || undefined}
+                                    />
+                                ))}
+                            </span>
+                        )}
                     </button>
-                )}
-                <i aria-hidden="true" />
-                <PartyButton
-                    chat={chat}
-                    unread={unread}
-                    partyOpen={partyOpen}
-                />
+                </div>
                 <button
                     className="plain"
                     title={sound}
@@ -297,21 +294,11 @@ export function Footer({
                     </svg>
                     <span>{t("About")}</span>
                 </Link>
-                {grid && (
-                    <button
-                        className="plain"
-                        aria-label={t("View all")}
-                        onClick={grid}
-                    >
-                        <Icon name="grid" />
-                        <span>{t("View all")}</span>
-                    </button>
-                )}
             </div>
             <div className="shortcuts">
                 {current ? (
                     <>
-                        {inviteParty ? (
+                        {inviteParty && (
                             <button
                                 type="button"
                                 className="plain invite-party"
@@ -319,11 +306,6 @@ export function Footer({
                             >
                                 <Icon name="plus" />
                                 {t("Invite party")}
-                            </button>
-                        ) : (
-                            <button className="plain search" onClick={search}>
-                                {key("Y", "/")}
-                                {t("Search")}
                             </button>
                         )}
                         <button
@@ -364,7 +346,7 @@ export function Footer({
                         )}
                     </>
                 ) : (
-                    !grid && (
+                    showBack && (
                         <button className="plain" onClick={back}>
                             {key("B", "Esc")}
                             {t("Back")}

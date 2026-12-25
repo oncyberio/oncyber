@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { CoverImage } from "../components/ExperienceCard";
-import { creatorLabel } from "../data";
+import { creatorLabel, FEED_CATEGORIES } from "../data";
 import Icon from "../components/Icon";
-import type { LandingCard } from "../types";
+import type { FeedCategory, LandingCard } from "../types";
 import { type Shelf, templateTitle } from "./navigation";
 import { isGame } from "./catalog";
 
@@ -72,6 +72,12 @@ export function Meta({ card }: { card: LandingCard }) {
 interface Props {
     list: LandingCard[];
     shelf: Shelf;
+    category: FeedCategory;
+    changeCategory: (category: FeedCategory) => void;
+    expanded: boolean;
+    toggleGrid: () => void;
+    retry?: () => void;
+    loading: boolean;
     current: LandingCard;
     select: (card: LandingCard) => void;
     launch: () => void;
@@ -83,6 +89,12 @@ interface Props {
 export default function CardShelf({
     list,
     shelf,
+    category,
+    changeCategory,
+    expanded,
+    toggleGrid,
+    retry,
+    loading,
     current,
     select,
     launch,
@@ -122,7 +134,9 @@ export default function CardShelf({
             },
             {
                 root: el,
-                rootMargin: window.matchMedia?.("(max-width: 620px)")?.matches
+                rootMargin: expanded
+                    ? "100px 0px"
+                    : window.matchMedia?.("(max-width: 620px)")?.matches
                     ? "0px 48px"
                     : "0px 180px",
             }
@@ -131,7 +145,7 @@ export default function CardShelf({
             if (index > 1) observer.observe(tile);
         });
         return () => observer.disconnect();
-    }, [list]);
+    }, [list, expanded]);
     function edges() {
         const el = track.current;
         if (!el) return;
@@ -140,6 +154,7 @@ export default function CardShelf({
     }
     useEffect(() => {
         const el = track.current;
+        if (expanded) return;
         const wheel = (event: WheelEvent) => {
             if (
                 event.ctrlKey ||
@@ -151,12 +166,18 @@ export default function CardShelf({
         };
         el.addEventListener("wheel", wheel, { passive: false });
         return () => el.removeEventListener("wheel", wheel);
-    }, []);
+    }, [expanded]);
     useEffect(() => {
         const el = track.current;
         const tile = selected.current;
         const center = () => {
-            if (tile) {
+            if (tile && expanded) {
+                const start = tile.offsetTop - 10;
+                const end =
+                    tile.offsetTop + tile.offsetHeight + 10 - el.clientHeight;
+                if (el.scrollTop > start) el.scrollTop = start;
+                else if (el.scrollTop < end) el.scrollTop = end;
+            } else if (tile) {
                 const pad =
                     el.firstElementChild instanceof HTMLElement
                         ? el.firstElementChild.offsetLeft
@@ -181,27 +202,103 @@ export default function CardShelf({
         observer.observe(el);
         if (tile) observer.observe(tile);
         return () => observer.disconnect();
-    }, [current, list.length]);
+    }, [current, list.length, expanded]);
     return (
-        <section className="stage" aria-label={t(shelf)}>
+        <section
+            className="stage"
+            aria-label={t(shelf)}
+            data-shelf={shelf}
+            data-expanded={expanded || undefined}
+        >
             {templateTitle(shelf) && (
-                <button className="crumb plain" onClick={back}>
-                    <Icon name="back" />
-                    {t(templateTitle(shelf))}
-                </button>
+                <div className="crumb">
+                    <button className="plain" onClick={back}>
+                        <Icon name="back" />
+                        {t(templateTitle(shelf))}
+                    </button>
+                    <button
+                        className="plain"
+                        onClick={toggleGrid}
+                        aria-label={t("Browse templates")}
+                    >
+                        <Icon name="grid" />
+                    </button>
+                </div>
             )}
-            <div className="hero" key={current.id}>
-                <h1
-                    title={current.title}
-                    aria-live="polite"
-                    data-long={current.title.length > 15 || undefined}
+            {current && (
+                <div className="hero" key={current.id}>
+                    <h1
+                        title={current.title}
+                        aria-live="polite"
+                        data-long={current.title.length > 15 || undefined}
+                    >
+                        <bdi>{current.title}</bdi>
+                    </h1>
+                    <Meta card={current} />
+                </div>
+            )}
+            {shelf === "Galleries" && (
+                <div
+                    className="gallery-options"
+                    role="group"
+                    aria-label={t("Filter galleries")}
                 >
-                    <bdi>{current.title}</bdi>
-                </h1>
-                <Meta card={current} />
-            </div>
+                    <div className="gallery-categories">
+                        {FEED_CATEGORIES.map(({ value, label }) => (
+                            <button
+                                key={value}
+                                type="button"
+                                className="plain"
+                                aria-label={t(label)}
+                                aria-pressed={category === value}
+                                onClick={() => changeCategory(value)}
+                            >
+                                {value === "oncyberlabs" ? (
+                                    <>
+                                        <span className="labs-full">
+                                            {t(label)}
+                                        </span>
+                                        <span className="labs-short">
+                                            {t("Labs")}
+                                        </span>
+                                    </>
+                                ) : (
+                                    t(label)
+                                )}
+                            </button>
+                        ))}
+                    </div>
+                    {(expanded || list.length > 3 || more) && (
+                        <button
+                            type="button"
+                            className="plain layout-switch"
+                            aria-controls="gallery-tiles"
+                            aria-expanded={expanded}
+                            title={t(
+                                expanded ? "Show one row" : "Show more rows"
+                            )}
+                            aria-label={t(
+                                expanded ? "Show one row" : "Show more rows"
+                            )}
+                            onClick={toggleGrid}
+                        >
+                            <Icon name={expanded ? "chevron" : "grid"} />
+                        </button>
+                    )}
+                </div>
+            )}
             <div className="shelf">
-                <div className="track" ref={track} onScroll={edges}>
+                <div
+                    className="track"
+                    id={shelf === "Galleries" ? "gallery-tiles" : undefined}
+                    ref={track}
+                    onScroll={edges}
+                >
+                    {!list.length && !retry && (
+                        <span className="shelf-status" role="status">
+                            {t(loading ? "Loading…" : "No galleries found.")}
+                        </span>
+                    )}
                     {list.map((card, index) => (
                         <button
                             key={card.id}
@@ -249,13 +346,13 @@ export default function CardShelf({
                             )}
                         </button>
                     ))}
-                    {more && (
-                        <button className="plain more" onClick={more}>
-                            {t("Load more")}
+                    {(more || retry) && (
+                        <button className="plain more" onClick={retry || more}>
+                            {t(retry ? "Try again" : "Load more")}
                         </button>
                     )}
                 </div>
-                {left && (
+                {!expanded && left && (
                     <button
                         className="edge plain prev"
                         onClick={() => move(-1)}
@@ -264,7 +361,7 @@ export default function CardShelf({
                         <Icon name="chevron" />
                     </button>
                 )}
-                {right && (
+                {!expanded && right && (
                     <button
                         className="edge plain next"
                         onClick={() => move(1)}

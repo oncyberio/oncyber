@@ -133,7 +133,9 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         if (x || y) {
             focus(
                 input && y > 0 && search
-                    ? modal.querySelector("[data-match]")
+                    ? modal.querySelector(
+                          '[data-search-filter][aria-pressed="true"]'
+                      ) ?? modal.querySelector("[data-match]")
                     : spatial(modal, active, x, y)
             );
             return true;
@@ -170,12 +172,52 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         else if (pad) focus(find("[data-content] button"));
         else return;
     } else if (x || y) {
+        const category = find('.gallery-options [aria-pressed="true"]');
+        const currentTile = find(selectedTile) ?? find("[data-tile]");
         if (opt.browsing && tile) {
             if (x) opt.move(x);
-            else
+            else {
+                const track = currentTile?.closest("[data-expanded] .track");
+                if (track) {
+                    const tiles = Array.from(
+                        track.querySelectorAll<HTMLElement>("[data-tile]")
+                    );
+                    const columns =
+                        getComputedStyle(track).gridTemplateColumns.split(
+                            " "
+                        ).length;
+                    const at = tiles.indexOf(currentTile);
+                    const target = at + columns * y;
+                    if (
+                        tiles[target] ||
+                        (y > 0 &&
+                            Math.floor(at / columns) <
+                                Math.floor((tiles.length - 1) / columns))
+                    ) {
+                        opt.move(Math.min(target, tiles.length - 1) - at);
+                        return true;
+                    }
+                }
                 focus(
-                    find(y < 0 ? 'nav [aria-pressed="true"]' : "[data-launch]")
+                    y < 0
+                        ? category ?? find('nav [aria-pressed="true"]')
+                        : find(".track .more") ?? find("[data-launch]")
                 );
+            }
+        } else if (active.closest(".gallery-options")) {
+            if (x) {
+                const options = visible(active.closest(".gallery-options"));
+                focus(options[options.indexOf(active) + x]);
+            } else
+                focus(
+                    y < 0
+                        ? find('nav [aria-pressed="true"]')
+                        : currentTile ?? find(".track .more")
+                );
+        } else if (active.matches(".track .more")) {
+            focus(
+                y < 0 || x < 0 ? currentTile ?? category : find("[data-launch]")
+            );
         } else if (opt.browsing && active.matches("[data-console-avatar]")) {
             focus(
                 find(y < 0 ? account : y > 0 ? "[data-launch]" : selectedTile)
@@ -190,7 +232,7 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
             ((y > 0 && active.closest("header")) ||
                 (y < 0 && active.closest("footer")))
         )
-            focus(find(selectedTile));
+            focus(y > 0 && category ? category : currentTile ?? category);
         else focus(spatial(root, active, x, y));
     } else if (key === "Escape") opt.back();
     else if (key === "/") opt.search();

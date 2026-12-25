@@ -88,6 +88,7 @@ export const Grid = styled.section`
         font-size: ${ui.title};
     }
     .grid-head {
+        justify-content: flex-start;
         margin-bottom: clamp(25px, 5vh, 55px);
     }
     .grid-links {
@@ -183,7 +184,6 @@ export const Modal = styled.dialog`
         margin-block: 0 12px;
     }
     .panel-actions,
-    .controls-heading,
     .result-status,
     dl > div {
         display: flex;
@@ -197,7 +197,6 @@ export const Modal = styled.dialog`
         flex-wrap: wrap;
     }
     .controls-heading {
-        flex-wrap: wrap;
         margin-inline-end: ${lobbyTokens.control.size}px;
     }
     .plain.saved-link {
@@ -248,26 +247,6 @@ export const Modal = styled.dialog`
         .panel-actions {
             margin-top: ${space.medium}px;
         }
-        &:has([data-controller-guide]) {
-            width: min(396px, 94vw);
-            max-height: 94dvh;
-            .body {
-                padding: ${space.medium}px ${space.row}px 10px;
-            }
-            h2 {
-                font-size: 21px;
-                letter-spacing: -0.025em;
-            }
-            .controls-heading {
-                margin-bottom: 8px;
-            }
-            .plain.saved-link {
-                font-size: ${base.font.size.md}px;
-            }
-            .plain.bindings {
-                margin-top: 6px;
-            }
-        }
         .paired,
         .plain.bindings {
             display: flex;
@@ -282,11 +261,6 @@ export const Modal = styled.dialog`
             min-height: ${lobbyTokens.control.dockTouchSize}px;
             font-size: ${base.font.size.body}px;
         }
-        @media (min-width: 640px) and (max-height: 500px) {
-            &:has([data-controller-guide]) {
-                width: min(680px, 94vw);
-            }
-        }
         @media (max-width: ${ui.phone}px) {
             .body {
                 padding: ${space.medium}px;
@@ -298,6 +272,14 @@ export const Modal = styled.dialog`
         width: min(645px, 94vw);
         .body {
             padding: 0;
+            display: flex;
+            flex-direction: column;
+            max-height: inherit;
+        }
+        .search-field,
+        .search-filters,
+        .result-status {
+            flex: none;
         }
     }
     .search-field {
@@ -331,11 +313,41 @@ export const Modal = styled.dialog`
     .search-field input::placeholder {
         color: ${secondary};
     }
+    .search-filters {
+        display: flex;
+        align-items: center;
+        gap: ${space.small}px;
+        padding: ${space.medium}px ${space.large}px 6px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        scroll-padding-inline: ${space.medium}px;
+    }
+    .search-filters .plain {
+        flex: none;
+        border-radius: 999px;
+        min-height: 34px;
+        padding: 0 14px;
+        color: ${base.color.ink};
+        background: ${line.subtle};
+        font-size: ${base.font.size.body}px;
+        font-weight: ${base.font.weight.medium};
+    }
+    .search-filters .plain:hover {
+        background: ${line.default};
+    }
+    .search-filters .plain[aria-pressed="true"] {
+        color: ${base.color.paperInk};
+        background: ${base.color.paper};
+    }
     .results-list {
-        padding: 10px 14px ${space.medium}px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scroll-padding-block: ${space.small}px;
+        padding: 6px 14px max(${space.medium}px, env(safe-area-inset-bottom));
     }
     .result-status {
-        padding: 0 12px;
+        padding: 0 ${space.large}px;
         color: ${secondary};
         font-size: 0.93em;
     }
@@ -387,6 +399,21 @@ export const Modal = styled.dialog`
         .search-field {
             font-size: 16px;
             padding-left: ${space.medium}px;
+        }
+        .search-filters {
+            gap: 4px;
+            padding: 12px ${space.medium}px 6px;
+        }
+        .search-filters .plain {
+            min-height: 38px;
+            padding-inline: clamp(4px, calc(9vw - 25px), 12px);
+            font-size: ${base.font.size.md}px;
+        }
+        .result-status {
+            padding-inline: ${space.medium}px;
+        }
+        .results-list {
+            padding-inline: 6px;
         }
         .plain.result {
             font-size: 1em;

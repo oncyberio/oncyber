@@ -20,7 +20,7 @@ import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
 import Header from "../components/Header";
 import { coverSources, fallbackCover } from "../coverSources";
-import type { LandingCard } from "../types";
+import type { FeedCategory, LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
 import type { PartyMember } from "./PartyFigures";
@@ -48,6 +48,9 @@ import type { JumpPhase } from "./useJump";
 
 interface Props {
     games: LandingCard[];
+    galleryCategory: FeedCategory;
+    changeGalleryCategory: (category: FeedCategory) => void;
+    staffPicks?: LandingCard[];
     cards: LandingCard[];
     warmLobby: () => void;
     enterLobby: (card?: LandingCard, groupId?: string) => void;
@@ -126,6 +129,9 @@ const HomePanel = dynamic(
 export default function Home({
     games,
     cards,
+    galleryCategory,
+    changeGalleryCategory,
+    staffPicks,
     warmLobby,
     enterLobby,
     hosting,
@@ -163,23 +169,29 @@ export default function Home({
         {}
     );
     const [found, setFound] = useState<LandingCard[]>([]);
-    const shelves = useMemo(() => {
-        const all = [
-            ...cards,
-            ...found.filter(
-                (hit) => !cards.some((item) => item.href === hit.href)
+    const shelves = useMemo(
+        () => ({
+            Games: gameShelf(cards, games),
+            Galleries: cards.filter(
+                (card) =>
+                    !isGame(card) &&
+                    (galleryCategory !== "staff" || card.section !== "popular")
             ),
-        ];
-        return {
-            Games: gameShelf(all, games),
-            Galleries: all.filter((card) => !isGame(card)),
             ...templateShelves(templates?.cards ?? []),
-        };
-    }, [games, cards, found, templates]);
+        }),
+        [games, cards, galleryCategory, templates]
+    );
     const catalogue = [
         ...shelves.Games,
         ...shelves.Galleries,
         ...shelves.Templates,
+    ];
+    const savedCards = [
+        ...new Map(
+            [...found, ...catalogue]
+                .filter((card) => saved.includes(card.id))
+                .map((card) => [card.id, card])
+        ).values(),
     ];
     const initial: Navigation["previous"] =
         gamesPreviewEnabled() &&
@@ -192,14 +204,13 @@ export default function Home({
         previous: initial,
     });
     const list = shelves[shelf];
-    // An explicit search can preview and launch a different public game
-    // without adding it to the featured row.
+    // A search hit can preview without inserting it into a curated shelf.
     const current =
         list.find((card) => card.id === selected[shelf]) ??
-        ((shelf === "Games" &&
-            found.find((card) => isGame(card) && card.id === selected.Games)) ||
-            list[0]);
-    const browsing = view === "home";
+        found.find((card) => card.id === selected[shelf]) ??
+        list[0];
+    const expanded = view === "grid" && shelf === "Galleries";
+    const browsing = view === "home" || expanded;
     const local = useLocalPlayers();
     const localPlayers = local?.session.players ?? [];
     const companions = browsing ? localPlayers.length + partyMembers.length : 0;
@@ -228,7 +239,9 @@ export default function Home({
         }
     }
     const sources = current ? coverSources(current) : [];
-    const ready = inTemplates ? !!templates && !templates.loading : !loading;
+    const ready = inTemplates
+        ? !!templates && !templates.loading
+        : shelf === "Games" || !loading;
     const action = current?.opening
         ? t("Opening Studio…")
         : inTemplates
@@ -292,7 +305,10 @@ export default function Home({
             ? "Games"
             : "Galleries";
         if (!catalogue.some((item) => item.href === card.href))
-            setFound((old) => [...old, card]);
+            setFound((old) => [
+                ...old.filter((item) => item.href !== card.href),
+                card,
+            ]);
         setSelected((old) => ({ ...old, [next]: card.id }));
         if (!browsing || shelf !== next || panel) {
             go(next);
@@ -317,6 +333,8 @@ export default function Home({
     function save() {
         if (!current) return;
         const remove = saved.includes(current.id);
+        if (!remove && !found.some((item) => item.href === current.href))
+            setFound((old) => [...old, current]);
         const ids = remove
             ? saved.filter((id) => id !== current.id)
             : [...saved, current.id];
@@ -346,6 +364,7 @@ export default function Home({
         if (current) setPanel("details");
     }
     function back() {
+        if (expanded) focusSelection();
         go("back");
     }
     const settingsOpen = useSyncExternalStore(
@@ -385,7 +404,7 @@ export default function Home({
             ref={root}
             data-machine="home-console"
             data-console-input={!inputPaused || undefined}
-            data-state={view}
+            data-state={expanded ? "home" : view}
             data-social={social}
             data-companions={Math.min(companions, 4) || undefined}
             data-jump={departing ? "departing" : jump}
@@ -505,22 +524,32 @@ export default function Home({
                         <CatalogGrid
                             shelf={shelf}
                             saved={view === "saved"}
-                            list={
-                                view === "saved"
-                                    ? catalogue.filter((item) =>
-                                          saved.includes(item.id)
-                                      )
-                                    : list
-                            }
+                            list={view === "saved" ? savedCards : list}
                             select={select}
-                            search={search}
                             back={back}
-                            more={view === "grid" ? more : undefined}
                         />
-                    ) : current ? (
+                    ) : current || shelf === "Galleries" ? (
                         <CardShelf
                             key={shelf}
                             shelf={shelf}
+                            expanded={expanded}
+                            toggleGrid={() => go(expanded ? "back" : "grid")}
+                            category={galleryCategory}
+                            changeCategory={(category) => {
+                                if (category === galleryCategory) return;
+                                setSelected((prev) => ({
+                                    ...prev,
+                                    Galleries: undefined,
+                                }));
+                                changeGalleryCategory(category);
+                                sound("select");
+                            }}
+                            loading={loading}
+                            retry={
+                                shelf === "Galleries" && error
+                                    ? retry
+                                    : undefined
+                            }
                             list={list}
                             current={current}
                             select={select}
@@ -566,16 +595,13 @@ export default function Home({
                         <p role="alert">{templates.error}</p>
                     )}
                 </main>
-                {view === "home" && (
-                    <div ref={chatDock} className="message-dock" />
-                )}
+                {browsing && <div ref={chatDock} className="message-dock" />}
                 <Footer
                     {...{
                         muted,
                         toggle,
                         connected,
                         hints,
-                        search,
                         details,
                         launch,
                         back,
@@ -592,7 +618,8 @@ export default function Home({
                     }
                     keyboardHints={keyboardHints && !panel && !social}
                     current={browsing ? current : null}
-                    grid={browsing ? () => go("grid") : null}
+                    online={partyMembers.length}
+                    showBack={creating}
                     controls={() => setPanel("controls")}
                     chat={() => switchTo("party")}
                     partyOpen={!!social}
@@ -621,6 +648,7 @@ export default function Home({
                             select,
                             catalogue,
                         }}
+                        staffPicks={staffPicks}
                         saved={saved.includes(current?.id)}
                         showSaved={() => go("saved")}
                         onReplay={() => {

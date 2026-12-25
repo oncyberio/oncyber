@@ -393,6 +393,13 @@ export const Shell = styled.div`
         border-radius: 99px;
     }
     .crumb {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 12px;
+        .plain {
+            min-height: 40px;
+        }
         position: absolute;
         left: var(--pad);
         top: 20%;
@@ -574,6 +581,171 @@ export const Shell = styled.div`
     .next svg {
         transform: rotate(-90deg);
     }
+    .gallery-options {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        width: fit-content;
+        max-width: calc(100% - 2 * var(--pad));
+        margin: 0 var(--pad) 6px;
+        gap: 10px;
+        color: ${ui.detail};
+        font-size: clamp(14px, 1vw, 18px);
+        letter-spacing: -0.015em;
+        pointer-events: auto;
+        .plain {
+            border-radius: 40px;
+            height: 36px;
+            padding: 0 14px;
+            flex: none;
+            &:hover {
+                color: ${white};
+                background: ${line.soft};
+            }
+        }
+        .gallery-categories {
+            display: flex;
+            .labs-short {
+                display: none;
+            }
+            gap: 2px;
+            overflow-x: auto;
+            overscroll-behavior-x: contain;
+            scrollbar-width: none;
+            border-radius: 40px;
+            background: ${ui.glass};
+            backdrop-filter: blur(18px);
+            padding: 3px;
+            .plain[aria-pressed="true"] {
+                background: ${white};
+                color: ${base.color.frame};
+                font-weight: 500;
+            }
+        }
+        .plain.layout-switch {
+            background: ${ui.glass};
+            border: 1px solid ${line.strong};
+            width: 42px;
+            height: 42px;
+            padding: 0;
+            svg {
+                width: 19px;
+                height: 19px;
+            }
+            &:hover {
+                border-color: ${white};
+            }
+        }
+    }
+    && .gallery-categories .plain:focus-visible,
+    &[data-pad] .gallery-categories .plain:focus {
+        outline-offset: -4px;
+        &[aria-pressed="true"] {
+            outline-color: ${base.color.frame};
+        }
+    }
+    .shelf-status {
+        height: var(--tile);
+        display: flex;
+        align-items: center;
+    }
+    .stage[data-expanded] {
+        .hero:not(.empty) {
+            position: static;
+            width: auto;
+            transform: none;
+            margin: 0 var(--pad) 16px;
+            gap: 10px;
+        }
+        .hero h1,
+        .hero h1[data-long] {
+            font-size: clamp(24px, min(3.5vw, 5dvh), 62px);
+            letter-spacing: -0.04em;
+            -webkit-line-clamp: 1;
+        }
+        .track {
+            display: grid;
+            grid-template-columns: repeat(
+                auto-fill,
+                minmax(min(100%, clamp(144px, 14vw, 300px)), 1fr)
+            );
+            align-content: start;
+            gap: clamp(18px, 1.6vw, 38px);
+            padding: 12px var(--pad);
+            margin: 0;
+            scroll-padding-block: 12px;
+            height: min(38dvh, 30vw);
+            overflow: hidden auto;
+            overscroll-behavior: contain;
+            mask-image: none;
+            scrollbar-width: thin;
+        }
+        .tile {
+            width: 100%;
+            height: auto;
+            aspect-ratio: 16/10;
+            transition: filter var(--oc-standard);
+            overflow: visible;
+        }
+        .tile img {
+            position: absolute;
+            inset: 0;
+        }
+        .shelf-status {
+            grid-column: 1/-1;
+        }
+    }
+    @media ${portraitStage} {
+        .gallery-options {
+            font-size: 13px;
+            gap: 6px;
+            .plain {
+                padding: 0 10px;
+            }
+        }
+        .stage[data-expanded] {
+            .track {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                height: min(33dvh, 60vw);
+            }
+            .hero h1 {
+                max-width: 59vw;
+            }
+            .metadata {
+                display: none;
+            }
+        }
+    }
+    @media (max-width: 420px) {
+        .gallery-options .gallery-categories {
+            .plain {
+                padding-inline: clamp(6px, calc(10vw - 26px), 12px);
+            }
+            .labs-full {
+                display: none;
+            }
+            .labs-short {
+                display: inline;
+            }
+        }
+    }
+    @media (max-height: 510px) {
+        .stage[data-shelf="Galleries"] .hero {
+            top: 38%;
+            h1 {
+                font-size: 7dvh;
+                -webkit-line-clamp: 1;
+            }
+        }
+        .stage[data-expanded] .metadata {
+            display: none;
+        }
+        .stage[data-expanded] .track {
+            height: 33dvh;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
     .interface > footer {
         position: absolute;
         bottom: var(--bottom);
@@ -600,35 +772,45 @@ export const Shell = styled.div`
             height: 1.45em;
             width: 1.45em;
         }
-        .pad {
-            height: 2.23em;
-            width: 2.23em;
+        .party-tools {
+            display: flex;
+            align-items: center;
+            background: linear-gradient(${line.soft}, transparent), ${ui.glass};
+            border-radius: 99px;
+            box-shadow: inset 0 0 0 1px ${line.strong};
+            backdrop-filter: blur(18px);
+        }
+        .party-tools .plain {
+            position: relative;
+            border-radius: inherit;
+            &:hover {
+                background: ${line.soft};
+            }
+        }
+        [data-console-party] {
+            color: ${white};
+            padding: 0 16px;
+            gap: 8px;
+            font-weight: ${base.font.weight.medium};
+            letter-spacing: -0.02em;
+            background: ${line.soft};
+            box-shadow: inset 0 0 0 1px ${line.hover};
+            &[aria-expanded="true"],
+            &:hover {
+                background: ${line.hover};
+            }
         }
         [data-console-party] .local-count {
-            position: absolute;
-            bottom: 0;
-            right: -2px;
             display: inline-grid;
             place-items: center;
             font-size: ${base.font.size.xs}px;
-            font-weight: ${base.font.weight.medium};
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0;
             border-radius: 50%;
-            width: 16px;
-            height: 16px;
+            width: 18px;
+            height: 18px;
             color: ${base.color.frame};
             background: ${white};
-        }
-        [data-console-chat] {
-            min-width: 28px;
-            position: relative;
-        }
-        .social-label {
-            display: none;
-        }
-        @media (min-width: 1080px) {
-            &:not([data-can-join]) .social-label {
-                display: inline;
-            }
         }
         .unread {
             position: absolute;
@@ -646,31 +828,29 @@ export const Shell = styled.div`
             letter-spacing: 0;
             line-height: 18px;
         }
-        .utility > i {
-            height: 1.2em;
-            width: 1px;
-            background: ${line.strong};
-        }
         .controls {
             flex-direction: column;
+            width: 48px;
+            padding-right: 3px;
             gap: 1px;
+            color: ${ui.secondary};
+        }
+        .controls .pad {
+            width: 23px;
+            height: 23px;
         }
         .controls span {
             display: flex;
             gap: 2px;
         }
         .controls i {
-            width: 4px;
+            width: 3px;
             height: 3px;
             background: ${line.strong};
-            border-radius: 2px;
-        }
-        .controls i:first-child {
-            background: ${white};
+            border-radius: 50%;
         }
         .controls i[data-connected="true"] {
             background: ${ui.active};
-            box-shadow: 0 0 10px ${ui.active};
         }
         .plain.invite-party {
             white-space: nowrap;
@@ -687,27 +867,7 @@ export const Shell = styled.div`
                 min-height: 38px;
             }
         }
-        .plain.join-local {
-            color: ${white};
-            font-size: 0.9em;
-            b {
-                display: none;
-            }
-            @media (max-width: 1100px) {
-                kbd,
-                span {
-                    display: none;
-                }
-                b {
-                    display: block;
-                    font-weight: 500;
-                }
-            }
-        }
         @media (max-width: 520px) {
-            &[data-can-join] {
-                --tools: clamp(6px, 2.4vw, 12px);
-            }
             .launch[data-template] {
                 width: clamp(84px, 100vw - 300px, 142px);
                 min-width: 0;
@@ -719,10 +879,6 @@ export const Shell = styled.div`
         @media (max-width: 359px) {
             inset-inline: 4vw;
             --tools: 3vw;
-            &[data-can-join] {
-                inset-inline: 3vw;
-                --tools: 6px;
-            }
         }
     }
     .interface kbd {
@@ -917,8 +1073,6 @@ export const Shell = styled.div`
             }
         }
         .interface > footer {
-            .utility > i,
-            .search,
             kbd,
             .details span {
                 display: none;
@@ -945,23 +1099,31 @@ export const Shell = styled.div`
         --bottom: max(env(safe-area-inset-bottom), 4px);
         --tile-radius: 13px;
         .interface > footer {
-            // Grow the touch areas into the existing gaps without moving icons.
-            .utility .plain:not(.join-local),
+            > div {
+                gap: 0;
+            }
+            .utility > .plain,
             .details {
-                min-width: min(42px, calc(22px + var(--tools)));
-                margin-inline: calc(
-                    (22px - min(42px, 22px + var(--tools))) / 2
-                );
+                width: clamp(36px, 11vw, 44px);
             }
-            .utility .plain.controls {
-                margin-inline: 0;
-            }
-            .utility .plain:not(.controls, [data-console-chat]) > span {
+            .utility > a span {
                 display: none;
             }
-            .plain:not(.controls) svg {
-                width: 22px;
-                height: 22px;
+            .utility .plain > svg {
+                width: 21px;
+                height: 21px;
+            }
+            [data-console-party] {
+                padding: 0 12px;
+                gap: 6px;
+                font-size: 14px;
+            }
+            .controls {
+                width: 42px;
+            }
+            .launch {
+                min-width: 0;
+                padding: 0 clamp(14px, 5vw, 23px);
             }
         }
         .tile[aria-pressed="true"]::before {
@@ -975,9 +1137,28 @@ export const Shell = styled.div`
             padding: 0 10px;
         }
         .interface > footer .launch {
-            min-width: 4.6em;
+            min-width: 0;
             font-size: 14px;
             padding: 0 16px;
+        }
+    }
+    @media (max-width: 374px) {
+        .interface > footer {
+            [data-console-party] {
+                gap: 4px;
+                padding-inline: 9px;
+            }
+            [data-console-party]:has(.local-count) svg {
+                display: none;
+            }
+            .controls {
+                width: 38px;
+            }
+            .launch,
+            .launch[data-template] {
+                max-width: calc(100vw - 256px);
+                padding-inline: 10px;
+            }
         }
     }
     @media (max-height: 835px) and (max-width: 790px) and (min-height: 511px) {
@@ -993,6 +1174,9 @@ export const Shell = styled.div`
         --head: calc(87px + var(--header-inset));
         --foot: 66px;
         --tile: min(25vw, 12.4dvh);
+        .stage[data-shelf="Galleries"] .hero h1 {
+            max-width: 58vw;
+        }
         .interface:has(.last-message) .stage {
             /* Keep the title clear of the avatar on short phone screens. */
             margin-bottom: calc(var(--foot) + var(--bottom) + 24px);

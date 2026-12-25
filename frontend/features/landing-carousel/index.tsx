@@ -153,7 +153,12 @@ function outsideLobby(query: ReturnType<typeof useRouter>["query"]) {
 }
 
 function LandingContent(props: LandingPageProps) {
-    const discovery = useDiscovery(props);
+    const router = useRouter();
+    const consoleRoute =
+        !!props.consoleGames &&
+        (homeQuery(router.query) || router.query.lobby === "1");
+    // Console filters belong to the shelf. Query strings still deep-link to Discovery.
+    const discovery = useDiscovery(props, { syncUrl: !consoleRoute });
     const { userData, user, isSignedIn } = useContext(UserContext);
     const owner = isSignedIn ? user?.id : "guest";
     const [outfit, setOutfit] = useState<Outfit>();
@@ -199,7 +204,6 @@ function LandingContent(props: LandingPageProps) {
     } = discovery;
     const { t } = useCyberTranslation();
     const grid = useMobileLayout() ? MOBILE_GRID : GRID;
-    const router = useRouter();
     // A profile link to nobody carries ?lobby=1 too (see next.config.js);
     // its page is the not-found search, not the lobby.
     const inLobby = router.query.lobby === "1" && !props.notFound;
@@ -417,6 +421,8 @@ function LandingContent(props: LandingPageProps) {
     );
     // Only the matches page; more would land after the sections.
     const pagedHasMore = notFoundMode ? false : hasMore;
+    // The staff feed's second page is Popular. It has its own console tab.
+    const consoleStaff = consoleRoute && filters.category === "staff";
     // The lobby's avatar and its animations are only fetched once a visitor
     // reaches for Jump In (pointer, focus or press): most visitors of the
     // grid never open the lobby, and the files competed with the covers.
@@ -430,6 +436,7 @@ function LandingContent(props: LandingPageProps) {
             !loading &&
             !loadingMore &&
             hasMore &&
+            !consoleStaff &&
             (!notFoundMode || searching) &&
             !error &&
             !loadMoreError &&
@@ -444,6 +451,7 @@ function LandingContent(props: LandingPageProps) {
         error,
         loadMoreError,
         cards.length,
+        consoleStaff,
         notFoundMode,
         searching,
         discoveryCards.length,
@@ -834,6 +842,16 @@ function LandingContent(props: LandingPageProps) {
             <ConsoleHome
                 games={props.consoleGames}
                 cards={cards}
+                galleryCategory={filters.category}
+                changeGalleryCategory={(category) => update({ category })}
+                staffPicks={
+                    consoleStaff && !loading && !error
+                        ? cards
+                        : props.initialFilters.category === "staff" &&
+                          !props.initialError
+                        ? props.initialFeed.cards
+                        : undefined
+                }
                 warmLobby={warmLobbyAvatar}
                 jump={jump.phase}
                 paused={parked}
@@ -851,7 +869,7 @@ function LandingContent(props: LandingPageProps) {
                 loading={loading || loadingMore}
                 error={error || loadMoreError}
                 retry={loadMoreError ? loadMore : discovery.retry}
-                hasMore={hasMore}
+                hasMore={hasMore && !consoleStaff}
                 loadMore={loadMore}
             />
             {fallback}

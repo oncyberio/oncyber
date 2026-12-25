@@ -85,6 +85,24 @@ function click(label: string) {
     act(() => buttons.find((b) => b.textContent === label).click());
 }
 
+function type(query: string) {
+    const input = view.querySelector("input");
+    act(() => {
+        Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value"
+        ).set.call(input, query);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+}
+
+function results() {
+    return Array.from(
+        view.querySelectorAll("[data-match] bdi"),
+        (el) => el.textContent
+    );
+}
+
 test("an optional catalog failure leaves Search open and usable", () => {
     const failure = new Error("Incomplete catalog");
     function BrokenCatalog(): never {
@@ -127,19 +145,6 @@ test("search filters immediately, includes late templates and merges unique remo
     render();
     const input = view.querySelector("input");
     expect(document.activeElement).toBe(input);
-    const type = (query: string) =>
-        act(() => {
-            Object.getOwnPropertyDescriptor(
-                HTMLInputElement.prototype,
-                "value"
-            ).set.call(input, query);
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-        });
-    const results = () =>
-        Array.from(
-            view.querySelectorAll("[data-match] bdi"),
-            (el) => el.textContent
-        );
     render([
         ...props.catalogue,
         ...Array.from({ length: 50 }, (_, i) => ({
@@ -178,6 +183,123 @@ test("search filters immediately, includes late templates and merges unique remo
     expect(props.select).toHaveBeenCalledWith(
         expect.objectContaining({ id: "other" })
     );
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+});
+
+test("filters narrow mixed results in place without rerunning a query or paging games", async () => {
+    act(() => root.render(<HomePanel {...props} panel="search" />));
+    const filters = Array.from(view.querySelectorAll("[data-search-filter]"));
+    expect(filters.map((button) => button.textContent)).toEqual([
+        "All",
+        "Games",
+        "Galleries",
+        "Templates",
+        "Staff picks",
+    ]);
+    expect(filters[0].getAttribute("aria-pressed")).toBe("true");
+    request.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+            success: true,
+            games: [{ id: "sky", title: "Sky Lanterns", tags: [] }],
+            exhibits: [{ id: "paper", headline: "Paper Lanterns" }],
+            hasMore: true,
+            cursor: "next",
+        }),
+    });
+    type("lantern");
+    click("Games");
+    expect(results()).toEqual(["Lantern Tag"]);
+    await act(async () => {
+        jest.advanceTimersByTime(350);
+    });
+    expect(results()).toEqual(["Lantern Tag", "Sky Lanterns"]);
+    expect(view.textContent).not.toContain("Load more");
+    click("Galleries");
+    expect(filters[2].getAttribute("aria-pressed")).toBe("true");
+    expect(results()).toEqual(["Paper Lanterns"]);
+    expect(view.textContent).toContain("Load more");
+    click("All");
+    expect(results()).toEqual([
+        "Lantern Tag",
+        "Sky Lanterns",
+        "Paper Lanterns",
+    ]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+});
+
+test("templates and supplied picks search locally, excluding the popular continuation", async () => {
+    act(() =>
+        root.render(
+            <HomePanel
+                {...props}
+                panel="search"
+                catalogue={[...props.catalogue, template]}
+                staffPicks={[game, { ...gallery, section: "popular" }]}
+            />
+        )
+    );
+    click("Templates");
+    expect(results()).toEqual(["White Cube"]);
+    type("lantern");
+    expect(results()).toEqual([]);
+    click("Staff picks");
+    expect(results()).toEqual(["Lantern Tag"]);
+    type("");
+    expect(results()).toEqual(["Lantern Tag"]);
+    type("zoe");
+    await act(async () => {
+        jest.advanceTimersByTime(350);
+    });
+    expect(results()).toEqual([]);
+    expect(request).not.toHaveBeenCalled();
+    type("lantern");
+    act(() => {
+        view.querySelector("form").dispatchEvent(
+            new Event("submit", { bubbles: true, cancelable: true })
+        );
+    });
+    expect(props.select).toHaveBeenCalledWith(game);
+});
+
+test("staff picks fetch on demand, retry, and retain only the curated page across queries", async () => {
+    act(() => root.render(<HomePanel {...props} panel="search" />));
+    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+            success: true,
+            exhibits: [{ id: "night", headline: "Night garden" }],
+            games: [{ id: "star", title: "Starlight", tags: [] }],
+        }),
+    });
+    type("night");
+    click("Staff picks");
+    await act(async () => {
+        jest.advanceTimersByTime(350);
+    });
+    expect(view.querySelector('[role="alert"]')).not.toBeNull();
+    click("Try again");
+    await act(async () => {
+        jest.advanceTimersByTime(350);
+    });
+    expect(results()).toEqual(["Night garden"]);
+    type("starlight");
+    expect(results()).toEqual(["Starlight"]);
+    type("");
+    expect(results()).toEqual(["Starlight", "Night garden"]);
+    expect(view.textContent).not.toContain("Load more");
+    click("All");
+    click("Staff picks");
+    await act(async () => {
+        jest.advanceTimersByTime(350);
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    for (const [url] of request.mock.calls)
+        expect(url).toContain(
+            "/api/exhibit?type=FETCH_ALL_EXHIBITS&isActive=staff"
+        );
     expect(mockRouter.replace).not.toHaveBeenCalled();
 });
 
@@ -266,11 +388,10 @@ test.each([false, true])(
     }
 );
 
-test("controls switch bindings and route to saved or replay", () => {
+test("controls keep settings and replay without duplicating Saved or Add player", () => {
     act(() => root.render(<HomePanel {...props} panel="controls" />));
-    expect(view.textContent.indexOf("Saved")).toBeLessThan(
-        view.textContent.indexOf("Browse")
-    );
+    expect(view.textContent).not.toContain("Saved");
+    expect(view.textContent).not.toContain("Add player");
     expect(view.querySelector("dl").textContent).not.toContain("Save");
     expect(view.textContent).toContain("Enter");
     click("Controller");
@@ -280,9 +401,7 @@ test("controls switch bindings and route to saved or replay", () => {
     expect(view.querySelector("[data-controller-guide]")).toBeNull();
     expect(view.textContent).toContain("Controller connected.");
     expect(view.textContent).toContain("Left stick");
-    click("Saved");
     click("Replay startup");
-    expect(props.showSaved).toHaveBeenCalled();
     expect(props.onReplay).toHaveBeenCalled();
 });
 
@@ -300,7 +419,6 @@ test.each([
                     list={[template]}
                     select={props.select}
                     back={jest.fn()}
-                    search={jest.fn()}
                 />
             )
         );
