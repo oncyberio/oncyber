@@ -48,7 +48,6 @@ const props = {
     save: jest.fn(),
     select: jest.fn(),
     showSaved: jest.fn(),
-    onReplay: jest.fn(),
     close: jest.fn(),
 };
 
@@ -388,7 +387,7 @@ test.each([false, true])(
     }
 );
 
-test("controls keep settings and replay without duplicating Saved or Add player", () => {
+test("controls keep settings without duplicating Saved or Add player or replaying startup", () => {
     act(() => root.render(<HomePanel {...props} panel="controls" />));
     expect(view.textContent).not.toContain("Saved");
     expect(view.textContent).not.toContain("Add player");
@@ -401,8 +400,7 @@ test("controls keep settings and replay without duplicating Saved or Add player"
     expect(view.querySelector("[data-controller-guide]")).toBeNull();
     expect(view.textContent).toContain("Controller connected.");
     expect(view.textContent).toContain("Left stick");
-    click("Replay startup");
-    expect(props.onReplay).toHaveBeenCalled();
+    expect(view.textContent).not.toContain("Replay startup");
 });
 
 test("controls names match the PlayStation pad", () => {

@@ -32,7 +32,6 @@ interface PanelProps {
     catalogue: LandingCard[];
     staffPicks?: LandingCard[];
     showSaved: () => void;
-    onReplay: () => void;
     close: () => void;
 }
 
@@ -424,7 +423,6 @@ function Controls({
     family = "generic",
     hints,
     setHints,
-    onReplay,
     close,
 }: PanelProps) {
     const { t } = useCyberTranslation();
@@ -493,12 +491,6 @@ function Controls({
                 ))}
             </dl>
             {!pad && <p>{t("Shortcuts work throughout the home screen.")}</p>}
-            <div className="panel-actions">
-                <button type="button" className="plain" onClick={onReplay}>
-                    <Icon name="refresh" />
-                    {t("Replay startup")}
-                </button>
-            </div>
         </>
     );
 }
