@@ -330,4 +330,29 @@ it("takes the game's question about the room's time to the room and back", () =>
     jest.advanceTimersByTime(300);
     match.askTime({ id: 4 });
     expect(asked()).toEqual([-1, -3]);
+
+    // A page without direct links asks too, once the room says it can answer.
+    const plain = fakeRoom();
+    const hear = jest.fn();
+    const bridge = new MatchBridge(hear);
+    bridge.attach(plain);
+    bridge.askTime({ id: 1 });
+    expect(plain.send).not.toHaveBeenCalled();
+    plain.emit("game-roster", {
+        self: "a",
+        host: "a",
+        members: [self, other],
+        rtc: 1,
+    });
+    bridge.askTime({ id: 1 });
+    expect(plain.send).toHaveBeenCalledWith("game-match-rtc", {
+        kind: "ping",
+        id: -1,
+    });
+    plain.emit("game-match-rtc", { pong: -1, at: 5, clock: "ab" });
+    expect(hear).toHaveBeenLastCalledWith("room-time", {
+        id: 1,
+        at: 5,
+        clock: "ab",
+    });
 });

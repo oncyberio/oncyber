@@ -49,6 +49,7 @@ const options = {
     level: [0.5, 0.5],
 };
 const times: number[] = [];
+const clocks: [number, number, number][] = [];
 let step = 0,
     origin = 0,
     onset = -1,
@@ -62,6 +63,9 @@ addEventListener("message", (e) => {
         shirt = game.me.p;
         origin = game.view.players[shirt].z;
     }
+    const room = link.time();
+    // One computer runs the room and every frame, so the truth is known.
+    if (room) clocks.push([step, room.time - performance.timeOrigin - performance.now(), room.error]);
     const begin = performance.now();
     game.update(1 / 60, () => ({
         ...idle(),
@@ -86,6 +90,7 @@ addEventListener("message", (e) => {
                 corrections,
                 snapshotAgeAtPress,
                 replays,
+                clocks,
                 appliedGaps: own === undefined ? [] : Array.from(credited, ([id, t]) => (id === link.roster.self ? null : t - own)).filter((gap) => gap !== null),
                 dropped: link.channel.stats.dropped,
                 ms: [0.5, 0.95, 0.99].map((q) => times[Math.ceil(times.length * q) - 1]),

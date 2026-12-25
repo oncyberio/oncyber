@@ -56,11 +56,12 @@ async function trial(server, browser, n, mode, mobile) {
         rolling: mode !== "relay" && process.env.LAB_ROLLING === "1",
         phaseClock: mode !== "relay" && process.env.LAB_PHASE === "1",
         stall: mode === "direct" && process.env.LAB_STALL === "1",
+        uneven: Number(process.env.LAB_UNEVEN || 0),
         id: room.roomId,
         turn: process.env.LAB_TURN ? JSON.parse(process.env.LAB_TURN) : null,
         endpoint: url.replace("http", "ws"),
     };
-    const exercise = async ({ n, mode, table, label, id, turn, endpoint, game, phaseClock, wan, rolling, stall }) => {
+    const exercise = async ({ n, mode, table, label, id, turn, endpoint, game, phaseClock, wan, rolling, stall, uneven }) => {
         const frames = [],
             done = [];
         let compactPackets = 0;
@@ -115,7 +116,10 @@ async function trial(server, browser, n, mode, mobile) {
             room.send = (kind, msg) => {
                 if (kind === "game-match" || kind === "game-table-data") sent++;
                 if (kind.endsWith("-rtc")) signals++;
-                send(kind, msg);
+                // LAB_UNEVEN: the odd ones reach the room slowly (ms), and hear
+                // it at once. The room's time must still keep its limit.
+                if (uneven && i % 2 && msg.kind === "ping") setTimeout(send, uneven, kind, msg);
+                else send(kind, msg);
             };
             const ice =
                 mode === "relay" || mode === "prediction" || (mode === "mixed" && i === 0)
@@ -227,6 +231,7 @@ async function trial(server, browser, n, mode, mobile) {
                     if (e.data.data?.[2]?.[0] === "u") compactPackets++;
                     if (!ports[i].send(e.data)) errors++;
                 }
+                if (e.data.type === prefix + "room-time") ports[i].askTime(e.data);
                 if (e.data.type === "lab-done") done.push(e.data);
             });
             await Promise.all(
@@ -397,6 +402,18 @@ async function trial(server, browser, n, mode, mobile) {
         result = await page.evaluate(exercise, options);
         await page.close();
     }
+    // Judge the frames against each other: they share one browser's origin,
+    // while Node's differs from it by a few tenths of a millisecond.
+    const steps = new Map();
+    for (const p of result.done ?? []) {
+        for (const [step, off, error] of p.clocks) steps.set(step, [...(steps.get(step) ?? []), [off, error]]);
+        const { timeOrigin } = require("node:perf_hooks").performance;
+        const past = p.clocks.map(([, off, error]) => Math.abs(off + timeOrigin) - error);
+        p.clock = { readings: past.length, error: p.clocks.at(-1)?.[2], past: Math.max(...past) };
+        delete p.clocks;
+    }
+    // Every true offset is inside its range, so every two ranges meet.
+    result.clockPast = Math.max(...[...steps.values()].map((all) => Math.max(...all.map(([off, e]) => off - e)) - Math.min(...all.map(([off, e]) => off + e))));
     console.log(JSON.stringify(result));
 
     assert.equal(result.errors, 0);
@@ -412,6 +429,7 @@ async function trial(server, browser, n, mode, mobile) {
         for (const p of result.done) {
             assert.equal(p.seats, n);
             assert.equal(p.dropped, 0);
+            if (options.phaseClock) assert.ok(p.clock.readings > 300 && p.clock.past < 1 && result.clockPast <= 0);
             assert.ok(p.onset >= 0);
             if (mode !== "relay") assert.ok(p.onset <= 1);
         }
@@ -450,7 +468,7 @@ async function main() {
     try {
         if (fixture) {
             assert.ok(!native);
-            const modes = process.env.LAB_STALL === "1" ? ["direct"] : ["relay", "prediction", "direct"];
+            const modes = process.env.LAB_MODES ? process.env.LAB_MODES.split(",") : process.env.LAB_STALL === "1" ? ["direct"] : ["relay", "prediction", "direct"];
             for (const n of [2, 6]) for (const mode of modes) await trial(lab, browser, n, mode, false);
             return;
         }

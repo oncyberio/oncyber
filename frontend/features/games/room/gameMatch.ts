@@ -192,15 +192,7 @@ export class MatchBridge {
                 true,
                 ice,
                 (from, data) => post("match", { from, data }),
-                () => this.attach(null),
-                (answer) => {
-                    if (!Number.isFinite(answer.at)) return;
-                    post("room-time", {
-                        id: -answer.pong,
-                        at: answer.at,
-                        clock: text(answer.clock, 16),
-                    });
-                }
+                () => this.attach(null)
             );
     }
 
@@ -229,8 +221,20 @@ export class MatchBridge {
         this.expiry = undefined;
         this.room = room;
         this.directEnabled = false;
-        if (room) this.mesh?.attach(room);
-        else if (reconnecting && this.mesh?.canContinue()) {
+        if (room) {
+            // With or without direct links, the room can be asked its time.
+            const told = (answer: any) => {
+                if (this.room !== room || !(answer?.pong < 0)) return;
+                if (!Number.isFinite(answer.at)) return;
+                this.post("room-time", {
+                    id: -answer.pong,
+                    at: answer.at,
+                    clock: text(answer.clock, 16),
+                });
+            };
+            if (this.mesh) this.mesh.attach(room, told);
+            else room.onMessage("game-match-rtc", told);
+        } else if (reconnecting && this.mesh?.canContinue()) {
             this.mesh.offline();
             // The room holds a seat for 20 s. Never extend this grace just
             // because another reconnect attempt failed.
@@ -329,9 +333,15 @@ export class MatchBridge {
         const now = this.now();
         const id = message?.id;
         // The room's allowance is shared with the direct links' set-up.
+        if (!this.room || !this.directEnabled) return;
         if (now < this.nextTime || !Number.isSafeInteger(id) || id < 1) return;
         this.nextTime = now + 250;
-        this.mesh?.askTime(id);
+        try {
+            // Negative: the mesh asks with positive ids for its own use.
+            this.room.send("game-match-rtc", { kind: "ping", id: -id });
+        } catch {
+            // The socket is closing. The game asks again.
+        }
     }
 
     /** A `physics` message from the game's frame. True when it was sent on. */
