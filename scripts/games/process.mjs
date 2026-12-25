@@ -37,6 +37,7 @@ import { createRequire } from "node:module";
 import { GAME_MESSAGE_PREFIX } from "../../games/runtime/src/contract.ts";
 import { savedFreshVisitor } from "./saved-data.mjs";
 import { MOTION_OFFER, motionHarness, serveMotion } from "./motion-page.mjs";
+import { bodyFindings } from "../../games/kits/avatar/src/bodies.ts";
 import { gameOut, gameSource, shown } from "./layout.mjs";
 import { launchBrowser } from "./stages.mjs";
 
@@ -307,6 +308,7 @@ async function play({
     const mark = (name) =>
         (chapters[name] = Math.round((Date.now() - started) / 100) / 10);
     let video = null;
+    let bodies = null;
     try {
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         const bootBy = Date.now() + 120_000;
@@ -540,8 +542,13 @@ async function play({
             }
         }
         await sleep(1000);
+        // How everybody moved all the while (games/kits/avatar/src/bodies.ts).
+        bodies = await frame
+            .evaluate(() => globalThis.__oncyberBodies?.report() ?? null)
+            .catch(() => null);
         mark("end");
         log.push({ at: chapters.end, event: "facts", facts: await facts() });
+        if (bodies) log.push({ at: chapters.end, event: "bodies", bodies });
     } finally {
         const recording = record ? page.video() : null;
         await context.close();
@@ -567,7 +574,7 @@ async function play({
     }
     if (record && (!video || video.bytes < 10_000))
         add("VIDEO_MISSING", "no recording of the bot's run was written");
-    return { findings, log, chapters, video, seen: [...seen] };
+    return { findings, log, chapters, video, seen: [...seen], bodies };
 }
 
 /**
@@ -609,7 +616,8 @@ export function briefInspectMessage(missing, seen) {
 
 /**
  * Run the stage for one built game. Returns
- * `{ status, checks: [{ id, rule, status, findings }], findings, video, log }`.
+ * `{ status, checks: [{ id, rule, status, findings }], findings, warnings,
+ * bodies, video, log }`.
  * `video: true` (`--video`, or GAMES_CHECK_VIDEO=1) records the bot's run;
  * without it the `video` check is skipped and does not count against the game.
  */
@@ -680,7 +688,8 @@ export async function processStage({
             : "failed",
         checks,
         findings,
-        warnings: briefWarnings(files.brief),
+        warnings: [...briefWarnings(files.brief), ...bodyFindings(run?.bodies)],
+        bodies: run?.bodies ?? null,
         video: run?.video ?? null,
         log: run?.log ?? [],
     };
@@ -692,6 +701,27 @@ export const describeProcess = (stage) =>
     stage.checks
         .map((c) => `${c.id} ${c.status === "passed" ? "ok" : c.status}`)
         .join(", ");
+
+/**
+ * What was looked at of everybody's movement (docs/games/bodies.md), for the
+ * console. No warning means nothing on a machine that draws too slowly to
+ * tell a leap from a quick move, so that is said.
+ */
+export function describeBodies(report) {
+    if (!report?.bodies) return [];
+    const sum = (list, key) => list.reduce((all, one) => all + one[key], 0);
+    const drawn = `bodies: ${report.bodies} drawn`;
+    return [
+        report.seconds < 5
+            ? `${drawn}, not judged: under 48 pictures a second here`
+            : `${drawn}, judged over ${report.seconds} s · leaps ${sum(
+                  report.leaps,
+                  "times"
+              )} · on the move ${report.moving} s, ${
+                  Math.round(sum(report.glides, "seconds") * 10) / 10
+              } s of it with no foot that stood`,
+    ];
+}
 
 // Run directly: this stage alone on the current build.
 //   node scripts/games/process.mjs <id> [--video] [--headed]
@@ -717,6 +747,7 @@ if (
             flags.includes("--video") || process.env.GAMES_CHECK_VIDEO === "1",
     });
     console.log(`${id}: ${describeProcess(stage)}`);
+    for (const line of describeBodies(stage.bodies)) console.log(`  ${line}`);
     for (const finding of stage.findings)
         console.log(`  ${finding.code}: ${finding.message}`);
     for (const entry of stage.log) console.log(`  ${JSON.stringify(entry)}`);

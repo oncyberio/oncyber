@@ -30,6 +30,8 @@ export * from "./facts.js";
 export * from "./motion.ts";
 export * from "./peers.ts";
 export { drawProbe } from "./probe.js";
+export { bodyWatch } from "./bodies.ts";
+export { createCarry, type Carry } from "./carry.ts";
 export {
     createAvatar,
     createJumpTurn,

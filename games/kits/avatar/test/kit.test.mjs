@@ -432,9 +432,12 @@ test("picker previews a posed replacement while no frames or movement advance", 
                 vrm: avatar.vrm,
                 clip: avatar.playing,
                 hips: hipsY(avatar),
+                // (Two clips mixed leave it a little longer than one, and
+                // then an angle even to itself is more than zero.)
                 arm: avatar.vrm.humanoid
                     .getNormalizedBoneNode("leftUpperArm")
-                    .quaternion.clone(),
+                    .quaternion.clone()
+                    .normalize(),
                 changes: kit.inspect().avatarSelfChanges,
             });
         },
@@ -446,7 +449,8 @@ test("picker previews a posed replacement while no frames or movement advance", 
     for (let i = 0; i < 20; i++) frame();
     const arm = avatar.vrm.humanoid
         .getNormalizedBoneNode("leftUpperArm")
-        .quaternion.clone();
+        .quaternion.clone()
+        .normalize();
     const hips = hipsY(avatar);
     const previous = avatar.vrm;
     assert.equal(previews.length, 0, "initial loading is not a picker change");
