@@ -8,7 +8,6 @@ export const consoleStage = {
     coverWait: 350,
     /** The shade over the ends of the screen, as console/display.ts paints it. */
     ends: "linear-gradient(90deg,#02060f9c,#02060f3b 19%,transparent 52% 65%,#02060f2e 83%,#02060fab)",
-    bootFade: 760,
     dark: "#06080d",
     vignette: `linear-gradient(180deg,#05060bd1,#0809128a 8%,transparent 19%,transparent 55%,#08090c48 71%,#06070af0 99%),
         linear-gradient(95deg,#0609169c,transparent 51%),

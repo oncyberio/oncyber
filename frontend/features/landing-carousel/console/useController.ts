@@ -43,7 +43,8 @@ type Options = {
     paused?: boolean;
     joinPad?: number;
     requestJoin?: (index: number) => void;
-    booting: boolean;
+    /** On the way to the lobby: nothing here answers. */
+    jumping: boolean;
     editing: boolean;
     browsing: boolean;
     cycle: (delta: number) => void;
@@ -59,13 +60,7 @@ type Options = {
 function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
     const active = document.activeElement as HTMLElement;
     if (!active || document.hidden) return;
-    if (opt.booting) {
-        if (pad)
-            root.querySelector<HTMLElement>(
-                "[data-console-boot] button"
-            )?.click();
-        return;
-    }
+    if (opt.jumping) return;
     const sendKey = () =>
         active.dispatchEvent(
             new KeyboardEvent("keydown", {
@@ -297,7 +292,7 @@ export default function useController(
             if (event.repeat && !key.startsWith("Arrow")) return;
             if (
                 key === "Tab" &&
-                !latest.current.booting &&
+                !latest.current.jumping &&
                 !latest.current.editing &&
                 (document.activeElement === document.body ||
                     root.current.contains(document.activeElement)) &&
@@ -379,7 +374,7 @@ export default function useController(
                 // text entry, another setup, or a dialog such as Search.
                 if (
                     joining != null ||
-                    opt.booting ||
+                    opt.jumping ||
                     opt.editing ||
                     !opt.browsing ||
                     state.session.players.some((p) => p.controller < 0) ||

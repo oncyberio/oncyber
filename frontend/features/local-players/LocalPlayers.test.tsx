@@ -97,7 +97,7 @@ test("a second pad opens setup without launching, and a held A never confirms", 
     function Home() {
         const ref = useRef<HTMLDivElement>(null);
         useController(ref, {
-            booting: false,
+            jumping: false,
             editing: false,
             browsing: true,
             launch,
@@ -309,7 +309,7 @@ test("keys show hints only for navigation, never capture chat typing or history 
     function Home() {
         const ref = useRef<HTMLDivElement>(null);
         const { keyboardHints } = useController(ref, {
-            booting: false,
+            jumping: false,
             editing: false,
             browsing: true,
             search: noop,

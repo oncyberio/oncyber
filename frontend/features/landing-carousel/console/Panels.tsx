@@ -31,7 +31,6 @@ interface PanelProps {
     catalogue: LandingCard[];
     staffPicks?: LandingCard[];
     showSaved: () => void;
-    onReplay: () => void;
     close: () => void;
 }
 
@@ -459,7 +458,7 @@ const shortcuts = [
     ["Chat", "T", "Left stick click"],
 ];
 
-function Controls({ connected, hints, setHints, onReplay, close }: PanelProps) {
+function Controls({ connected, hints, setHints, close }: PanelProps) {
     const { t } = useCyberTranslation();
     const [pad, setPad] = useState(hints);
     const choose = (controller: boolean) => {
@@ -514,12 +513,6 @@ function Controls({ connected, hints, setHints, onReplay, close }: PanelProps) {
                 ))}
             </dl>
             {!pad && <p>{t("Shortcuts work throughout the home screen.")}</p>}
-            <div className="panel-actions">
-                <button type="button" className="plain" onClick={onReplay}>
-                    <Icon name="refresh" />
-                    {t("Replay startup")}
-                </button>
-            </div>
         </>
     );
 }

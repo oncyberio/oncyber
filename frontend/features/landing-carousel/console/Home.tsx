@@ -26,7 +26,6 @@ import AvatarStage from "./AvatarStage";
 import type { PartyMember } from "./PartyFigures";
 import type { Outfit } from "./AvatarLooks";
 import Screen from "./Screen";
-import Power from "./Power";
 import type { Panel } from "./Panels";
 import PanelBoundary from "./PanelBoundary";
 import { Footer, Tabs, Tools } from "./Chrome";
@@ -163,8 +162,6 @@ export default function Home({
     const root = useRef<HTMLDivElement>(null);
     const { t } = useCyberTranslation();
     const { muted, toggle, sound, message, notify } = useFeedback();
-    const [booting, setBooting] = useState(true);
-    const [playId, replay] = useReducer((n) => n + 1, 0);
     const [editing, setEditing] = useState(false);
     const [departing, setDeparting] = useState(false);
     const [gameFocus, setGameFocus] = useState(false);
@@ -288,7 +285,6 @@ export default function Home({
         !departing &&
         !editing &&
         !panel &&
-        !booting &&
         current &&
         (games.includes(current) || cards.includes(current)) &&
         !current.spaceId &&
@@ -416,7 +412,7 @@ export default function Home({
         requestJoin,
         joinPad,
         paused: inputPaused,
-        booting: booting || !!jump,
+        jumping: !!jump,
         editing,
         browsing,
         launch,
@@ -466,12 +462,6 @@ export default function Home({
                     />
                 </PanelBoundary>
             )}
-            <Power
-                key={playId}
-                replay={playId > 0}
-                muted={muted}
-                onDone={() => setBooting(false)}
-            />
             {(browsing || choosing || !!jump) && (
                 <>
                     <Screen
@@ -498,7 +488,6 @@ export default function Home({
                             !editing &&
                             !paused
                         }
-                        booting={booting}
                         turning={
                             departing ||
                             jump === "turning" ||
@@ -681,11 +670,6 @@ export default function Home({
                         staffPicks={staffPicks}
                         saved={saved.includes(current?.id)}
                         showSaved={() => go("saved")}
-                        onReplay={() => {
-                            setPanel(undefined);
-                            setBooting(true);
-                            replay();
-                        }}
                         close={() => setPanel(undefined)}
                     />
                 </PanelBoundary>
