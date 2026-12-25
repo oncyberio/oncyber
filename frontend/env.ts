@@ -120,6 +120,7 @@ export const nodeEnv = {
     // builds, saved data and releases (features/games/gamesPreview.ts).
     GAMES_PREVIEW: process.env.GAMES_PREVIEW,
     MOMENT_TRIAL: process.env.NEXT_PUBLIC_MOMENT_TRIAL === "sepolia",
+    LOBBY_MESH: process.env.NEXT_PUBLIC_LOBBY_MESH,
     GAME_DIRECT: process.env.NEXT_PUBLIC_GAME_DIRECT,
     GAME_POSTCARD: process.env.NEXT_PUBLIC_GAME_POSTCARD === "1",
     SOCIAL_COMMERCE: process.env.NEXT_PUBLIC_SOCIAL_COMMERCE === "sandbox",
