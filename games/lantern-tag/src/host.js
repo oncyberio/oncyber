@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import * as GPU from "three/webgpu";
 import * as VRM from "@pixiv/three-vrm";
+import { phoneView } from "@oncyber/kit-locomotion";
 import { GAME_MESSAGE_PREFIX } from "@oncyber/game-runtime";
 import { connectGameAudio } from "@oncyber/game-runtime/audio-browser";
 import { exposeInspect } from "@oncyber/game-runtime/bot";
@@ -26,6 +27,7 @@ import { reportHealth } from "@oncyber/game-runtime/health";
 import { bindSessionKeys } from "@oncyber/game-runtime/keys-browser";
 import { createLoading, redrawOnResize } from "@oncyber/game-runtime/loading";
 import { connectPage } from "@oncyber/game-runtime/page";
+import { createPace } from "@oncyber/game-runtime/pace";
 import { createPartyLink } from "@oncyber/game-runtime/partyLink";
 import {
     PAUSE_REASONS,
@@ -281,6 +283,12 @@ async function start() {
         // A shorter round, for a check or a bot: ?round=20.
         round: seconds >= 5 && seconds <= 600 ? seconds : 0,
     };
+    // When to draw, and how sharp (docs/games/performance.md): each time the
+    // screen asks while the machine keeps up, an even half of that when it
+    // can't. A check looks at every frame there is.
+    const pace = params.has("check")
+        ? null
+        : createPace({ top: phoneView() ? 60 : Infinity });
     const graphics = {
         canvas,
         width: window.innerWidth,
@@ -288,11 +296,13 @@ async function start() {
         // These visits of the check are about rules, not pixels: draw
         // small (the machine that runs them may have no GPU). The bot's
         // run is small too unless it is being recorded.
-        pixelRatio:
-            ["party", "results", "locomotion"].includes(check) ||
-            (check === "process" && !params.has("video"))
+        get pixelRatio() {
+            return ["party", "results", "locomotion"].includes(check) ||
+                (check === "process" && !params.has("video"))
                 ? 0.3
-                : Math.min(window.devicePixelRatio || 1, 2),
+                : Math.min(window.devicePixelRatio || 1, 2) *
+                      (pace?.sharp ?? 1);
+        },
     };
     // Live drafts: the page hands one over, the session swaps it in and
     // says how that went (docs/games/live.md). With no page, none come.
@@ -393,7 +403,9 @@ async function start() {
         requestAnimationFrame(tick);
         graphics.width = window.innerWidth;
         graphics.height = window.innerHeight;
-        if (!checking && !hidden)
+        if (checking || hidden) pace?.rest();
+        else if (pace && !pace.beat(now)) return; // not this time
+        else
             try {
                 session.tick(Math.max(0, now - last) / 1000);
             } catch (error) {

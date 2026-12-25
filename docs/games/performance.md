@@ -79,6 +79,8 @@ const tick = (now) => {
 };
 ```
 
+A game made with `npx oncyber new` has this in `src/host.js` already.
+
 -   Count time, not pictures: `update(seconds)` gets a longer step at half
     the pace, and nothing in the game may move slower for it.
 -   `pace.sharp` is a side of the picture, 1 for all of it. Multiply the
