@@ -84,7 +84,7 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
     const room = await new Colyseus.Client(base.replace("http", "ws")).joinById(q.get("room"), { label, currentSpace: label, userId: key.slice(-12), username: name, position: { x: 0, y: 0, z: 0 }, rotationY: 0, matchKey: key, avatar: "", VRM: "", token: "" });
     for (const kind of ["rtc-join", "rtc-leave"]) room.onMessage(kind, () => {});
     const frame = document.createElement("iframe");
-    let roster = null, ready = false, said = "", limit = null, asked = new Map(), gaps = [], heard = 0, wasDirect = false, falls = 0;
+    let roster = null, ready = false, said = "", limit = null, asked = new Map(), gaps = [], heard = 0, wasDirect = false, falls = 0, broke;
     const tell = (kind, data = {}) => frame.contentWindow?.postMessage({ type: P + kind, ...data }, "*");
     const trip = () => roster && { id: "table", room: q.get("room"), size: roster.members.length, self: roster.self, late: true, members: roster.members.filter((m) => m.id !== roster.self), arrived: roster.members.filter((m) => m.id !== roster.self), roster };
     const bridge = new MatchBridge((kind, data) => {
@@ -97,6 +97,11 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
     addEventListener("message", (e) => {
         if (e.source !== frame.contentWindow || !String(e.data?.type).startsWith(P)) return;
         const kind = e.data.type.slice(P.length);
+        // What stopped the game, and on what, since a phone has no console here.
+        if (kind === "error" || (kind === "health" && e.data.message)) {
+            broke ??= String(e.data.message).slice(0, 120);
+            fetch("report", { method: "POST", body: JSON.stringify({ name, broke: { ...e.data, type: kind, stack: String(e.data.stack ?? "").slice(0, 700) }, agent: navigator.userAgent, webgpu: !!navigator.gpu }) }).catch(() => {});
+        }
         if (kind === "hello") tell("identity", { name, pfp: "", avatarUrl: "", motion: false });
         else if (kind === "ready" && !ready) { ready = true; tell("self", { id: roster?.self ?? "" }); tell("enter", { arrival: { from: "direct", view: null }, trip: trip() }); }
         else if (kind === "arrival-ready") tell("entered");
@@ -104,7 +109,7 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
         else if (kind === "room-time") { asked.set(e.data.id, performance.now()); later(up, () => bridge.askTime(e.data)); }
     });
     frame.sandbox = "allow-scripts allow-pointer-lock"; frame.allow = "autoplay; gamepad";
-    frame.src = "game/index.html" + (q.get("net") === "old" ? "" : "?prediction=1");
+    frame.src = "game/index.html" + (["old", "today"].includes(q.get("net")) ? "?" : "?prediction=1") + (q.has("webgl") || (device && !q.has("webgpu") && /iPhone|iPad/.test(navigator.userAgent)) ? "&webgl" : "");
     document.body.append(frame);
     addEventListener("focus", () => frame.focus());
     // Pictures from the player running the match: how evenly they arrive.
@@ -113,7 +118,7 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
     function watch(link) {
         if (wasDirect && !link?.direct) falls++;
         wasDirect = !!link?.direct;
-        strip.textContent = [name, roster?.online === false ? "room lost" : (roster?.members.filter((m) => m.state === "here").length ?? 0) + " here", !link ? "waiting for the other device" : link.direct ? "direct, " + Math.round(link.rtt) + " ms" : "through the server"].join(" · ");
+        strip.textContent = [name, ...(broke ? ["stopped: " + broke] : []), roster?.online === false ? "room lost" : (roster?.members.filter((m) => m.state === "here").length ?? 0) + " here", !link ? "waiting for the other device" : link.direct ? "direct, " + Math.round(link.rtt) + " ms" : "through the server"].join(" · ");
         const now = performance.now();
         if (now - since < 5000) return;
         const sorted = gaps.splice(0).sort((a, b) => a - b), at = (p) => sorted.length ? Math.round(sorted[Math.ceil(p * sorted.length) - 1]) : null;
