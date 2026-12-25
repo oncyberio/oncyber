@@ -43,23 +43,39 @@ const expired = { state: "expired" };
 
 // Only the two devices have the random id. Keep even an abandoned approval
 // opaque at rest. No account ID, session, or wallet is part of the result.
+// Use byte views at the crypto boundary: the workspace's Node Buffer
+// declarations and the compiler's typed-array declarations differ.
+const byteView = (value: Buffer) =>
+    new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+
 function seal(id: string, name: string) {
-    const nonce = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", Buffer.from(id, "hex"), nonce);
-    const text = Buffer.concat([cipher.update(name, "utf8"), cipher.final()]);
-    return Buffer.concat([nonce, cipher.getAuthTag(), text]).toString("base64");
+    const nonce = byteView(randomBytes(12));
+    const cipher = createCipheriv(
+        "aes-256-gcm",
+        byteView(Buffer.from(id, "hex")),
+        nonce
+    );
+    const text = Buffer.concat([
+        byteView(cipher.update(name, "utf8")),
+        byteView(cipher.final()),
+    ]);
+    return Buffer.concat([
+        nonce,
+        byteView(cipher.getAuthTag()),
+        byteView(text),
+    ]).toString("base64");
 }
 function unseal(id: string, data: string) {
-    const bytes = Buffer.from(data, "base64");
+    const bytes = byteView(Buffer.from(data, "base64"));
     const decipher = createDecipheriv(
         "aes-256-gcm",
-        Buffer.from(id, "hex"),
+        byteView(Buffer.from(id, "hex")),
         bytes.subarray(0, 12)
     );
     decipher.setAuthTag(bytes.subarray(12, 28));
     return Buffer.concat([
-        decipher.update(bytes.subarray(28)),
-        decipher.final(),
+        byteView(decipher.update(bytes.subarray(28))),
+        byteView(decipher.final()),
     ]).toString("utf8");
 }
 

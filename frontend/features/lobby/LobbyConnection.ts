@@ -26,6 +26,9 @@ import { LOBBY_GUEST_PORTRAIT } from "./lobbyIdentity";
 import { Client, Room } from "colyseus.js";
 import { ARENA_HTTP_URL, ARENA_WS_URL } from "@utils/arena/constants";
 import { selectLobbyEndpoint, invalidateLobbyEndpoint } from "./lobbyEndpoints";
+import { nodeEnv } from "@env";
+import { LobbyMesh } from "./LobbyMesh";
+import { lobbyMeshPolicy } from "./lobbyMeshPolicy";
 import { LobbyMotionStore } from "./LobbyMotionStore";
 import { PatchClock } from "./patchClock";
 import { WorldLobbyTransport, WorldLobbyTicket } from "./WorldLobbyTransport";
@@ -351,6 +354,7 @@ export class LobbyConnection {
     private networkAoiLimit = 128;
     private players = new Map<string, LobbyPlayer>();
     private motion = new LobbyMotionStore();
+    private mesh?: LobbyMesh;
     private prediction = new LobbyPrediction();
     private legacyTick = 0;
     /** Legacy schema patches carry no time; snap their arrivals to the room's tick grid. */
@@ -758,6 +762,54 @@ export class LobbyConnection {
                                 Number.isSafeInteger(message.epoch)
                             )
                                 this.worldEpoch = message.epoch;
+                            if (
+                                this.world &&
+                                this.inputMode &&
+                                message.mesh === "motion-v1"
+                            ) {
+                                const policy = lobbyMeshPolicy(
+                                    nodeEnv.LOBBY_MESH,
+                                    endpoint.httpUrl
+                                );
+                                if (policy) {
+                                    const mesh = (this.mesh = new LobbyMesh(
+                                        this.world,
+                                        {
+                                            ice: policy.ice,
+                                            limit: () =>
+                                                this.lobbyPresent &&
+                                                !this.snapshot.groupPosition
+                                                    ?.held &&
+                                                !this.groupRepositionPending
+                                                    ? policy.limit()
+                                                    : 0,
+                                            visible: (id) =>
+                                                this.players.has(id),
+                                            serverRtt: () =>
+                                                this.motion.diagnostics().rttMs,
+                                        }
+                                    ));
+                                    this.motion.preview = mesh.read;
+                                    document.addEventListener(
+                                        "visibilitychange",
+                                        mesh.renew
+                                    );
+                                    window.addEventListener(
+                                        "storage",
+                                        mesh.renew
+                                    );
+                                    this.unbinds.push(() => {
+                                        document.removeEventListener(
+                                            "visibilitychange",
+                                            mesh.renew
+                                        );
+                                        window.removeEventListener(
+                                            "storage",
+                                            mesh.renew
+                                        );
+                                    });
+                                }
+                            }
                             this.receiveNetworkConfig(message);
                             this.population = Math.max(1, this.population);
                             if (typeof message.roomId === "string")
@@ -1002,6 +1054,7 @@ export class LobbyConnection {
             if (!present.has(id)) {
                 this.players.delete(id);
                 this.motion.remove(id);
+                this.mesh?.remove(id);
                 changed = true;
             }
         this.population = this.players.size;
@@ -1062,6 +1115,7 @@ export class LobbyConnection {
                 this.players.delete(id)
             ) {
                 this.motion.remove(id);
+                this.mesh?.remove(id);
                 changed = true;
             }
         for (const data of message.enter.slice(0, 256)) {
@@ -1195,6 +1249,7 @@ export class LobbyConnection {
             )
         );
         for (const [id, pose] of accepted) {
+            this.mesh?.confirm(id, pose);
             const player = this.players.get(id);
             if (player) Object.assign(player, pose);
         }
@@ -1442,6 +1497,7 @@ export class LobbyConnection {
             this.protocol !== "legacy" ? this.networkAoiLimit : undefined,
         transport: this.world?.transport || "websocket",
         ...this.world?.diagnostics(),
+        mesh: this.mesh?.diagnostics(),
         status: this.snapshot.status,
         visiblePlayers: this.players.size,
         population: this.population,
@@ -1569,6 +1625,7 @@ export class LobbyConnection {
         if (this.moveTimer) clearTimeout(this.moveTimer);
         this.moveTimer = null;
         this.update({ groupPosition: next });
+        this.mesh?.renew();
     };
     groupAction = (
         command: Omit<LobbyGroupAction, "requestId">
@@ -1679,6 +1736,7 @@ export class LobbyConnection {
             return;
         if (!present || next.state !== "lobby") this.setFlash(null);
         this.lobbyPresent = present;
+        this.mesh?.renew();
         this.groupLocation = next;
         if (!present) {
             // Chat can resume on the same socket before voice setup or a
@@ -1828,6 +1886,7 @@ export class LobbyConnection {
             animation: state.animation,
             floor: state.floor,
         };
+        this.mesh?.publish(state, display.movementInput.yaw);
         this.updatePosition(this.prediction.pose);
         return display;
     };
@@ -2173,6 +2232,9 @@ export class LobbyConnection {
         this.update({ flashSupported: false });
         this.inputMode = false;
         this.worldEpoch = null;
+        this.motion.preview = undefined;
+        this.mesh?.close();
+        this.mesh = undefined;
         this.unbinds.forEach((unbind) => {
             try {
                 unbind?.();

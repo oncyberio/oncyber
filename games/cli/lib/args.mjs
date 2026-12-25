@@ -43,6 +43,36 @@ export const COMMANDS = {
         max: 0,
         flags: {},
     },
+    netbench: {
+        usage: "netbench <football|basketball|./experiment.mjs> [--sessions <n>] [--generations <n>] [--holdout <n>] [--seed <n>] [--hz <60|120>] [--full-window] [--regressions <file>] [--verify <report.json>] [--json]",
+        about: "Tune input delivery locally. Built-in fixtures work offline. Only run trusted experiment modules, which execute with your user permissions.",
+        min: 1,
+        max: 1,
+        flags: {
+            sessions: true,
+            generations: true,
+            holdout: true,
+            seed: true,
+            hz: true,
+            "full-window": false,
+            verify: true,
+            regressions: true,
+            json: false,
+        },
+        help: {
+            regressions:
+                "include failures from prior verification reports in training",
+            verify: "retest a fixed recommendation on fresh seeds (default 512), fail on regression",
+            "full-window": "try 250 ms history (all peers must opt in)",
+            sessions: "shared training seeds per candidate (default 64)",
+            generations: "generations of seven candidates (default 3)",
+            holdout: "fresh seeds for the two-peer replay gate (default 12)",
+            seed: "positive starting seed (default 173)",
+            hz: "simulation frequency of the built-in fixture (default 60)",
+            json: "print the complete report including rejected candidates",
+        },
+        more: "netbench",
+    },
     webgpu: {
         usage: "webgpu [--dry-run]",
         about: "Convert supported Three.js WebGL code to WebGPU with a local backup. Reports custom work that needs a port. Run the browser check afterwards.",
@@ -314,7 +344,7 @@ export const COMMANDS = {
 };
 
 /** Commands that reach no site: `--site` on them is taken and ignored. */
-const NO_SITE = ["dev", "build", "check", "look", "docs"];
+const NO_SITE = ["dev", "build", "check", "look", "docs", "netbench"];
 
 /**
  * A mistake in the command line. `command` is the command it was made on,
@@ -500,6 +530,7 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber dev --commerce --players 4  try the multiplayer checkout locally
   oncyber build                      build the game to ./dist
   oncyber webgpu [--dry-run]         convert supported WebGL code before publishing
+  oncyber netbench <experiment>      tune input delivery with local matches
   oncyber controller [--write]       a controller layout that fits the game
   oncyber check [--video]            build, then the checks a published game is
                                      held to (--no-build checks ./dist as it is).

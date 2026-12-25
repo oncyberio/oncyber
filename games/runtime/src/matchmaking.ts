@@ -25,7 +25,7 @@
  *
  * Messages (`oncyber:game:<kind>`): game to page `table` ({ op, ... }) and
  * `table-data` ({ data, to? }); page to game `table` ({ state }),
- * `table-data` ({ from, data }) and `table-limit` ({ dropped }).
+ * `table-data` ({ from, data, table?, activity? }) and `table-limit` ({ dropped }).
  */
 import { GAME_MESSAGE_PREFIX } from "./contract.ts";
 import { pageOrigin } from "./pageOrigin.ts";
@@ -130,7 +130,10 @@ type Handlers = {
 };
 /** How a matchmaker reaches a room: the page, or a local one. */
 export interface TableTransport {
-    send(kind: "table" | "table-data", data: Record<string, unknown>): void;
+    send(
+        kind: "table" | "table-data" | "voice-group",
+        data: Record<string, unknown>
+    ): void;
     listen(
         handler: (kind: string, data: Record<string, unknown>) => void
     ): () => void;
@@ -271,12 +274,17 @@ export function createLocalTables(now: () => number = () => Date.now()) {
                         return post(
                             tables.request(session, data, ends.keys(), now())
                         );
+                    if (kind !== "table-data" || !Array.isArray(data.data))
+                        return;
                     const route = tables.recipients(session, text(data.to, 64));
-                    if (!route || !Array.isArray(data.data)) return;
+                    const table = tables.tableOf(session);
+                    if (!route || !table) return;
                     for (const to of route.sessions)
                         for (const handler of [...(ends.get(to) ?? [])])
                             handler("table-data", {
                                 from: route.from,
+                                table: table.id,
+                                activity: table.activity,
                                 data: data.data,
                             });
                 },
@@ -359,6 +367,11 @@ export function createMatchmaker(
 
     function set(next: MatchmakerState) {
         const previous = state;
+        if (
+            previous.phase !== "idle" &&
+            (previous.table !== next.table || previous.self !== next.self)
+        )
+            channel.reset();
         state = next;
         if (JSON.stringify(previous) !== JSON.stringify(next))
             fire("change", next);
@@ -380,10 +393,21 @@ export function createMatchmaker(
 
     function receive(kind: string, data: Record<string, any>) {
         if (kind === "table-data") {
-            if (state.phase === "idle") return;
+            // Older pages omit the scope. Check it when present and verify
+            // the sender before advancing the channel's per-player sequence.
+            if (
+                state.phase === "idle" ||
+                (data.table !== undefined && data.table !== state.table) ||
+                (data.activity !== undefined &&
+                    data.activity !== asked.activity) ||
+                data.from === state.self ||
+                !state.members.some(
+                    (m) => m.id === data.from && m.state === "here"
+                )
+            )
+                return;
             const packet = channel.receive(data.from, data.data);
-            if (packet && state.members.some((m) => m.id === packet.from))
-                fire("data", packet);
+            if (packet) fire("data", packet);
             return;
         }
         if (kind === "table-limit") return channel.limited(data.dropped);
@@ -424,7 +448,11 @@ export function createMatchmaker(
             // A returning player's packets start again from a low sequence.
             for (const member of members) {
                 const old = before.find((m) => m.id === member.id);
-                if (!old || (old.state === "away" && member.state === "here"))
+                if (
+                    !old ||
+                    old.session !== member.session ||
+                    (old.state === "away" && member.state === "here")
+                )
                     channel.forget(member.id);
             }
             const playing = message.phase === "playing";

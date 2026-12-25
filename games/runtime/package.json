@@ -20,6 +20,8 @@
         "./party": "./src/party.ts",
         "./roster": "./src/roster.ts",
         "./match": "./src/match.ts",
+        "./room-clock": "./src/roomClock.ts",
+        "./rollback": "./src/rollback.ts",
         "./partyLink": "./src/partyLink.ts",
         "./matchmaking": "./src/matchmaking.ts",
         "./tables": "./src/tables.ts",

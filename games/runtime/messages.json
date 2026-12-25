@@ -244,6 +244,12 @@
             "page": "room/gameMatch.ts",
             "doc": "docs/games/physics.md"
         },
+        "room-time": {
+            "from": "both",
+            "sdk": "partyLink.ts",
+            "page": "room/gameMatch.ts",
+            "doc": "docs/games/contract.md"
+        },
         "match-limit": {
             "from": "page",
             "sdk": "partyLink.ts",

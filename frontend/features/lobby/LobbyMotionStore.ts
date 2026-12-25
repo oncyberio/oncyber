@@ -11,7 +11,8 @@ export type LobbyMotionDiagnostics = {
     bufferedPlayers: number;
     presentationErrorMeters: number;
 };
-type Point = LobbyPose & { time: number };
+export type MotionPoint = LobbyPose & { time: number };
+type Point = MotionPoint;
 type Track = {
     player: LobbyPlayer;
     sampled: LobbyPlayer;
@@ -46,6 +47,12 @@ const now = () => performance.now();
 
 /** A bounded, imperative snapshot buffer. No frame or motion updates go through React. */
 export class LobbyMotionStore {
+    // Preview points have their own clock and never enter the authoritative
+    // queue. Keep sampling the normal timeline, even on a live peer route.
+    preview?: (
+        id: string,
+        at: number
+    ) => { points: MotionPoint[]; target: number } | undefined;
     private tracks = new Map<string, Track>();
     private sampled: LobbyPlayer[] = [];
     private dirty = true;
@@ -373,13 +380,13 @@ export class LobbyMotionStore {
         this.presentationError = 0;
         for (const track of this.tracks.values()) {
             if (track.player.isLocal || !track.points.length) continue;
-            const points = track.points;
+            let points = track.points;
             // Sparse crowd actors receive updates at 2–5Hz. A fixed 150ms
             // horizon expires between their packets (especially after one loss).
             // Cover one ordinary update interval, bounded to half a second.
             // Estimated velocities describe the past interval, not the next
             // one: carry them only briefly when a patch is late.
-            const extrapolationMs = track.derived
+            let extrapolationMs = track.derived
                 ? 120
                 : this.hasVelocity
                 ? clamp(track.cadenceMs ?? 50, 150, 500)
@@ -428,6 +435,12 @@ export class LobbyMotionStore {
             }
             track.timeline =
                 points.length === 1 ? Math.min(target, points[0].time) : target;
+            const peer = this.preview?.(track.player.id, at);
+            if (peer) {
+                points = peer.points;
+                target = peer.target;
+                extrapolationMs = 90;
+            }
             let a = points[0],
                 b = a;
             for (let i = 1; i < points.length; i++) {
@@ -586,7 +599,7 @@ export class LobbyMotionStore {
                             Number.isFinite
                         );
                         const alive = target - b.time <= extrapolationMs;
-                        const rate = track.playbackRate ?? 1;
+                        const rate = peer ? 1 : track.playbackRate ?? 1;
                         const vx =
                             alive && knownVelocity
                                 ? (a.vx + (b.vx - a.vx) * fraction) * rate

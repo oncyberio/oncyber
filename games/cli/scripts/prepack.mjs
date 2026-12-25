@@ -77,7 +77,11 @@ function write(path, text) {
 const isTest = (path) =>
     /\.test\.m?[jt]s$/.test(path) || /(^|\/)test(\/|$)/.test(path);
 
-copy("games/runtime", { skip: isTest });
+copy("games/runtime", {
+    // The optional native research suite has its own compiler toolchains.
+    skip: (path) =>
+        isTest(path) || path.startsWith("games/runtime/bench/kernels"),
+});
 copy("games/kits", {
     skip: (path) =>
         // The avatar check loads one fixture; the other tests stay behind.
