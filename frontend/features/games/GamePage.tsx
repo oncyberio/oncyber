@@ -119,6 +119,8 @@ import { readLocalPacket } from "./room/localParty";
 import { useBirdLandings } from "./birdwatch/useBirdLandings";
 import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
+import { matchConfig } from "./room/matchConfig";
+import { edgeClock } from "./room/edgeClock";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { TablesBridge, tableActivity } from "./room/gameTables";
 import { useGameResults } from "./results/useGameResults";
@@ -976,22 +978,31 @@ export default function GamePage({
             );
         // A party's room also carries its roster and the match channel. The
         // roster is part of the trip: the game hears it through `party`.
+        const ice = matchConfig(nodeEnv.GAME_DIRECT);
         const match = party
-            ? new MatchBridge((kind, data) => {
-                  if (kind !== "roster") return postGame.current(kind, data);
-                  roomFacts.current.roster = (data as any).roster ?? null;
-                  announceTrip.current();
-              })
+            ? new MatchBridge(
+                  (kind, data) => {
+                      if (kind !== "roster")
+                          return postGame.current(kind, data);
+                      roomFacts.current.roster = (data as any).roster ?? null;
+                      announceTrip.current();
+                  },
+                  undefined,
+                  ice,
+                  edgeClock(nodeEnv.GAME_CLOCK)
+              )
             : null;
         // Matchmaking works in any game room, public or a party's.
-        const tables = new TablesBridge((kind, data) =>
-            postGame.current(kind, data)
+        const tables = new TablesBridge(
+            (kind, data) => postGame.current(kind, data),
+            undefined,
+            ice
         );
         tables.watch(askedTables.current);
-        gameRoom.onRoom = (joined) => {
+        gameRoom.onRoom = (joined, reconnecting) => {
             if (nodeEnv.SOCIAL_COMMERCE) paymentsRoom.attach(joined);
-            match?.attach(joined);
-            tables.attach(joined);
+            match?.attach(joined, reconnecting);
+            tables.attach(joined, reconnecting);
         };
         // The room passes on a moderator's commands only.
         gameRoom.onCommand = (from, command) => {
@@ -1018,6 +1029,10 @@ export default function GamePage({
             const kind = kindOf(event);
             if (match && kind === "match") {
                 match.send(event.data);
+                return;
+            }
+            if (match && kind === "room-time") {
+                match.askTime(event.data);
                 return;
             }
             if (match && kind === "physics") {
@@ -1074,6 +1089,8 @@ export default function GamePage({
             if (roomNow.current === gameRoom) roomNow.current = null;
             setRoom(null);
             setRoomState(null);
+            match?.dispose();
+            tables.dispose();
             void gameRoom.close();
         };
     }, [

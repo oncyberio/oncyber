@@ -193,6 +193,21 @@ stops, a late join and a disconnect with two independent clients. Report
 simulated party checks separately from real network tests. Check installed
 exports first, since earlier SDK builds may lack these helpers.
 
+The page automatically routes match packets when permitted and falls back
+to the room channel (`docs/games/direct.md`). For small deterministic
+matches use `createTableRollback` or `createRollback` to predict local
+input and replay corrections. Tune a game’s input delivery locally with
+`npx oncyber netbench football` (`docs/games/netbench.md`).
+A player host settles disagreements. For
+server-authoritative physics keep using the party room. For a late join,
+restore the original ordered seat IDs for that table and seed in
+`rules.players`. Send controls to just the referee with
+`link.channel.state(controls, refereeId)`. One pending state is shared
+across all recipients. A newer state replaces it before the next pump.
+For measured limits, see `docs/games/direct-results.md` for game and
+network trials, `docs/games/direct-cost.md` for room and relay traffic,
+and `docs/games/tumble-bench.md` for the 60 and 120 Hz replay comparison.
+
 A version preview opens an isolated session. Anyone with the link can play
 while the game is published and the build is retained. Only the game owner
 can retrieve the source or manage versions. See `docs/games/versions.md`.
@@ -348,6 +363,8 @@ before the page.
 | Joy-Cons                | Two Joy-Cons are one controller, with no code. Their motion (`turn`, `tilt`, `swing`), for pointing and swinging, when the visitor allows it | `@oncyber/game-runtime/pad-motion` | `docs/games/controllers.md` |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
 | Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
+| Input delivery experiments | Local trials, independent replay and optional input schedules | `npx oncyber netbench` | `docs/games/netbench.md` |
+| Deterministic matches | Fixed steps, local prediction, late inputs and host checkpoints | `@oncyber/game-runtime/rollback` | `docs/games/rollback.md` |
 | Matchmaking             | Gather whoever is in the room for the game or one part of it, count down, start together      | `@oncyber/game-runtime/matchmaking` | `docs/games/matchmaking.md`                     |
 | Physics                 | Things that fall, roll and stack, the same in every browser; never an engine of your own      | `@oncyber/kit-physics`            | `docs/games/physics.md`                           |
 | Talking to a character  | Declare a cast in game.json, offer nearby characters and animate the acting cues       | `@oncyber/game-runtime/townsfolk` | `docs/games/voice-chat.md`                        |

@@ -15,13 +15,14 @@
  *     link.channel.state(snapshot); link.channel.pump(); // each frame
  *
  * Messages (`oncyber:game:<kind>`): page to game `enter`, `party`, `match`,
- * `match-limit`, `party-probe`; game to page `match`, `party-report`. Pass
- * a game id only for a build from before the contract, which says
+ * `match-limit`, `room-time`, `party-probe`; game to page `match`,
+ * `room-time`, `party-report`. Pass a game id only for a build from before the contract, which says
  * `<id>:<kind>`; the link answers in the form the page spoke.
  */
 import { GAME_MESSAGE_PREFIX } from "./contract.ts";
 import { pageOrigin } from "./pageOrigin.ts";
 import { createMatchChannel, type MatchPacket } from "./match.ts";
+import { createRoomClock } from "./roomClock.ts";
 import {
     EMPTY_ROSTER,
     readRoster,
@@ -109,12 +110,22 @@ export function createPartyLink(game = "", scope: Window = window) {
         post: (packet, to) =>
             post("match", to ? { data: packet, to } : { data: packet }),
     });
+    const clock = createRoomClock((id) => post("room-time", { id }));
     let reporter: (() => PartyReport) | null = null;
     const link = {
         embedded,
         party: null as LinkParty | null,
         roster: EMPTY_ROSTER,
         channel,
+        /**
+         * The room's time and how wrong it can be at most, `{ time, error }`
+         * in ms, or null while the room has not said. The first call starts
+         * asking, so a game that never calls it sends nothing.
+         */
+        time() {
+            const others = link.roster.members.length > 1;
+            return embedded && others ? clock.time() : null;
+        },
         on<K extends keyof Handlers>(type: K, handler: Handlers[K]) {
             (listeners[type] ??= [] as never).push(handler);
             return () => {
@@ -172,6 +183,8 @@ export function createPartyLink(game = "", scope: Window = window) {
             if (packet) fire("match", packet);
         } else if (kind === "match-limit") {
             channel.limited(data.dropped);
+        } else if (kind === "room-time") {
+            clock.receive(data.id, data.at, data.clock, data.within);
         } else if (kind === "party-probe") {
             // Only a check may drive the game's choices from outside.
             if (
