@@ -112,7 +112,7 @@ export const SocialDialog = styled(Modal)`
             position: relative;
             gap: 5px;
             font-weight: ${weight.medium};
-            padding: 0 8px;
+            padding: 0 4px;
             border-radius: var(--oc-radius-control);
             &[aria-pressed="true"] {
                 color: ${white};
@@ -121,7 +121,7 @@ export const SocialDialog = styled(Modal)`
         }
         .new-count {
             position: absolute;
-            top: -6px;
+            top: -9px;
             right: -4px;
             font-size: ${size.xs}px;
             line-height: 1.25;
@@ -599,9 +599,6 @@ export const SocialDialog = styled(Modal)`
     @media (max-width: 390px) {
         .people-list .person {
             gap: 7px;
-        }
-        .social-heading .people-toggle {
-            padding-inline: 4px;
         }
         .quick-actions .plain {
             padding: 11px;
