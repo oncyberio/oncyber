@@ -182,11 +182,53 @@ export function failedLines(ended, { pageOf, again }) {
 }
 
 /**
+ * Runs before anything else in every page of the check's browsers: the
+ * machine's real controllers are hidden, so a check never reads a stick
+ * someone is holding and never vibrates their pad (a browser closed in the
+ * middle of an effect leaves the motors on). The gamepad stage's stand-in
+ * pad replaces this with its own (devices.mjs).
+ */
+export const HIDE_REAL_PADS = `(() => {
+    try {
+        Object.defineProperty(Navigator.prototype, "getGamepads", { configurable: true, writable: true, value: () => [null, null, null, null] });
+        const drop = (event) => { if (event.isTrusted) event.stopImmediatePropagation(); };
+        window.addEventListener("gamepadconnected", drop, true);
+        window.addEventListener("gamepaddisconnected", drop, true);
+    } catch {}
+})();`;
+
+/** Every context of `browser`, and every page it opens, hides real pads. */
+export function hideRealPads(browser) {
+    if (!browser || browser.__padsHidden) return browser;
+    browser.__padsHidden = true;
+    const hidden = new WeakSet();
+    const hide = async (context) => {
+        if (hidden.has(context)) return context;
+        hidden.add(context);
+        await context.addInitScript(HIDE_REAL_PADS);
+        return context;
+    };
+    const plainContext = browser.newContext.bind(browser);
+    browser.newContext = async (...args) => hide(await plainContext(...args));
+    const plainPage = browser.newPage.bind(browser);
+    browser.newPage = async (...args) => {
+        const page = await plainPage(...args);
+        await hide(page.context());
+        return page;
+    };
+    return browser;
+}
+
+/**
  * Starts the check's browser. With no PW_CHANNEL and no downloaded Chromium,
  * it tries an installed Chrome before giving up, so a machine that has Chrome
  * needs no `playwright install`. The first error is the one kept.
  */
 export async function launchBrowser(chromium, options = {}) {
+    return hideRealPads(await launchAnyBrowser(chromium, options));
+}
+
+async function launchAnyBrowser(chromium, options = {}) {
     const channel = process.env.PW_CHANNEL || "";
     // Chrome's own updater reaches out at start; a check talks to nobody.
     options = {

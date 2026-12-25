@@ -142,6 +142,7 @@ async function withFixture(query, run) {
                 "pad",
                 "padMenu",
                 "rumble",
+                "motorState",
                 "devices",
                 "uiControls",
                 "padGlyphs",

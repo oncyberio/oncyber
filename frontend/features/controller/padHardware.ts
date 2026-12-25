@@ -1,4 +1,8 @@
-import type { PadEffects } from "../../../games/runtime/src/padEffects";
+import {
+    leaseTriggers,
+    type PadEffects,
+    type ShakeLease,
+} from "../../../games/runtime/src/padEffects";
 import { hapticsEnabled } from "../../../games/runtime/src/rumble";
 import { DUALSENSE_FILTERS, dualsenseReport } from "./dualsense";
 
@@ -28,6 +32,25 @@ const isDualsense = (device: HidDevice) =>
     );
 
 let device: HidDevice | undefined;
+/** Trigger shakes end by themselves (leaseTriggers): their timers. */
+let lease: ShakeLease = {};
+const shakeTimers: Partial<
+    Record<"left" | "right", ReturnType<typeof setTimeout>>
+> = {};
+function watchShakes() {
+    for (const side of ["left", "right"] as const) {
+        if (shakeTimers[side]) clearTimeout(shakeTimers[side]);
+        shakeTimers[side] = undefined;
+        const held = lease[side];
+        if (!held) continue;
+        const endsAt = held.endsAt;
+        shakeTimers[side] = setTimeout(() => {
+            shakeTimers[side] = undefined;
+            if (lease[side]?.endsAt === endsAt)
+                void send({ [side]: { kind: "off" } });
+        }, Math.max(0, endsAt - Date.now()));
+    }
+}
 let sending: Promise<void> = Promise.resolve();
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((listener) => listener());
@@ -89,22 +112,46 @@ export const padHardware = {
         }
     },
     play(effects: PadEffects) {
-        const pad = device;
-        if (!pad || !Object.keys(effects).length) return Promise.resolve();
-        // Vibration off means still triggers too; the light may stay.
-        const allowed = hapticsEnabled()
-            ? effects
-            : { ...OFF, ...(effects.light ? { light: effects.light } : {}) };
-        const bluetooth = !pad.collections.some((collection) =>
-            collection.outputReports?.some((report) => report.reportId === 0x02)
-        );
-        const { id, data } = dualsenseReport(allowed, bluetooth);
-        sending = sending
-            .then(() => pad.sendReport(id, data))
-            .catch(() => undefined);
-        return sending;
+        if (!device || !Object.keys(effects).length) return Promise.resolve();
+        const leased = leaseTriggers(lease, effects, Date.now());
+        lease = leased.lease;
+        watchShakes();
+        return send(leased.effects);
     },
     reset() {
         return padHardware.play(OFF);
     },
 };
+
+function send(effects: PadEffects) {
+    const pad = device;
+    if (!pad) return Promise.resolve();
+    // Vibration off means still triggers too; the light may stay.
+    const allowed = hapticsEnabled()
+        ? effects
+        : { ...OFF, ...(effects.light ? { light: effects.light } : {}) };
+    const bluetooth = !pad.collections.some((collection) =>
+        collection.outputReports?.some((report) => report.reportId === 0x02)
+    );
+    const { id, data } = dualsenseReport(allowed, bluetooth);
+    sending = sending
+        .then(() => pad.sendReport(id, data))
+        .catch(() => undefined);
+    return sending;
+}
+
+/** Ends what trembles; a steady trigger feel stays as the game set it. */
+function stopShakes() {
+    const still: PadEffects = {};
+    for (const side of ["left", "right"] as const)
+        if (lease[side]) still[side] = { kind: "off" };
+    void padHardware.play(still);
+}
+
+// Leaving the page lets go of the triggers, hiding it ends their shakes.
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+    window.addEventListener("pagehide", () => void padHardware.reset());
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") stopShakes();
+    });
+}
