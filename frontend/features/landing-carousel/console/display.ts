@@ -276,10 +276,12 @@ export function drawScreen(
     ])
         rail.addColorStop(k, "rgba(229,239,255," + v + ")");
     stroke(base, rail, 0.003, 0.006, 0.005);
+    // Build the rail's soft reflection with nested strokes. A canvas blur
+    // here filters a full-resolution surface on every selection change.
     ctx.save();
-    ctx.globalAlpha = 0.4;
-    ctx.filter = "blur(" + Math.round(h * 0.005) + "px)";
-    stroke(base, rail, 0.006, 0.006, 0.017);
+    ctx.globalAlpha = 0.04;
+    for (const width of [0.004, 0.008, 0.012, 0.017, 0.022])
+        stroke(base, rail, width, 0, 0.017);
     ctx.restore();
     return true;
 }
