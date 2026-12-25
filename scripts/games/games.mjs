@@ -551,8 +551,8 @@ async function check() {
         social,
         safeArea,
         party: { status: party.status, ms: party.ms, ...party.detail },
-        // Advice that never blocks: an interface that is the starter's or the kit's plain one (interface-check.mjs), and what the scene costs.
-        warnings: [...ui.warnings, ...scene.warnings],
+        // Advice that never blocks: an interface that is the starter's or the kit's plain one (interface-check.mjs), what the scene costs, and a hiss under the game (sound-check.mjs).
+        warnings: [...ui.warnings, ...scene.warnings, ...(report?.warnings ?? [])],
         scene: { ...scene, warnings: undefined },
         ui: { screens: ui.screens, starter: ui.starter ?? null },
         // Console errors are reported, not blocking: games load avatars and
