@@ -221,6 +221,13 @@ test("search opens Saved without selecting a result", () => {
 
 test("controls switch bindings and route to saved or replay", () => {
     act(() => root.render(<HomePanel {...props} panel="controls" />));
+    expect(view.textContent).toContain("Create + PS");
+    click("Xbox");
+    click("OK");
+    expect(view.textContent).toContain("Xbox Wireless Controller");
+    click("I’ve paired it");
+    expect(view.textContent).toContain("Waiting for controller");
+    click("Keyboard");
     expect(view.textContent.indexOf("Saved")).toBeLessThan(
         view.textContent.indexOf("Browse")
     );
@@ -228,6 +235,11 @@ test("controls switch bindings and route to saved or replay", () => {
     expect(view.textContent).toContain("Enter");
     click("Controller");
     expect(props.setHints).toHaveBeenCalledWith(true);
+    click("Show button layout");
+    expect(view.textContent).toContain("Left stick");
+    act(() => root.render(<HomePanel {...props} panel="controls" connected />));
+    expect(view.querySelector("[data-controller-guide]")).toBeNull();
+    expect(view.textContent).toContain("Controller connected.");
     expect(view.textContent).toContain("Left stick");
     click("Saved");
     click("Replay startup");

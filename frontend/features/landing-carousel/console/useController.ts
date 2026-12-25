@@ -274,8 +274,13 @@ export default function useController(
                 now,
                 pad.index === primary ? previous : undefined
             );
+            // A button used to expose a new Bluetooth pad must not also
+            // activate a focused control or dismiss the pairing guide.
+            const waking =
+                !previous && document.querySelector("[data-controller-guide]");
             primary = pad.index;
             previous = sample;
+            if (waking) return;
             if (!state?.active && sample.key) {
                 setHints(true);
                 press(root.current, latest.current, sample.key, true);

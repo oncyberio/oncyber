@@ -13,6 +13,7 @@ import { type Shelf, templateTitle } from "./navigation";
 import { Meta } from "./Shelf";
 import { Grid, Modal } from "./PanelStyles";
 
+import ControllerGuide from "@features/controller/ControllerGuide";
 import PlayersButton from "@features/local-players/PlayersButton";
 
 export type Panel = "search" | "details" | "controls";
@@ -382,7 +383,44 @@ function Controls({
     onReplay,
 }: PanelProps) {
     const { t } = useCyberTranslation();
-    const [pad, setPad] = useState(hints);
+    // The gamepad in the footer goes directly to setup when no pad is visible.
+    const [pad, setPad] = useState(!connected || hints);
+    const [layout, setLayout] = useState(false);
+    const setup = pad && !connected && !layout;
+    const primary = useRef<HTMLButtonElement>(null);
+    const choose = (controller: boolean) => {
+        setPad(controller);
+        setLayout(false);
+        setHints(controller);
+    };
+    useIsoLayoutEffect(() => {
+        if (!setup) primary.current?.focus();
+    }, [setup]);
+
+    if (setup)
+        return (
+            <>
+                <div className="controls-heading">
+                    <h2>{t("Controller")}</h2>
+                    <button
+                        type="button"
+                        className="plain saved-link"
+                        onClick={() => choose(false)}
+                    >
+                        {t("Keyboard")}
+                    </button>
+                </div>
+                <ControllerGuide />
+                <button
+                    type="button"
+                    className="plain bindings"
+                    onClick={() => setLayout(true)}
+                >
+                    {t("Show button layout")}
+                    <Icon name="forward" size={16} />
+                </button>
+            </>
+        );
     return (
         <>
             <div className="controls-heading">
@@ -396,7 +434,6 @@ function Controls({
                     {t("Saved")}
                 </button>
             </div>
-            <PlayersButton />
             <div className="panel-actions">
                 {["Keyboard", "Controller"].map((name, i) => (
                     <ActionButton
@@ -404,15 +441,29 @@ function Controls({
                         $shape="pill"
                         aria-pressed={pad === !!i}
                         data-primary={pad === !!i || undefined}
-                        onClick={() => {
-                            setPad(!!i);
-                            setHints(!!i);
-                        }}
+                        ref={pad === !!i ? primary : undefined}
+                        onClick={() => choose(!!i)}
                     >
                         {t(name)}
                     </ActionButton>
                 ))}
             </div>
+            {pad &&
+                (connected ? (
+                    <p className="paired" role="status">
+                        <Icon name="check" size={16} />
+                        {t("Controller connected.")}
+                    </p>
+                ) : (
+                    <button
+                        type="button"
+                        className="plain bindings"
+                        onClick={() => setLayout(false)}
+                    >
+                        {t("Connect a controller")}
+                        <Icon name="forward" size={16} />
+                    </button>
+                ))}
             <dl>
                 {shortcuts.map(([label, key, button]) => (
                     <div key={label}>
@@ -423,15 +474,8 @@ function Controls({
                     </div>
                 ))}
             </dl>
-            <p>
-                {t(
-                    pad
-                        ? connected
-                            ? "Controller connected."
-                            : "Press a button on a connected controller to use it."
-                        : "Shortcuts work throughout the home screen."
-                )}
-            </p>
+            {!pad && <p>{t("Shortcuts work throughout the home screen.")}</p>}
+            <PlayersButton />
             <div className="panel-actions">
                 <button type="button" className="plain" onClick={onReplay}>
                     <Icon name="refresh" />

@@ -244,6 +244,55 @@ export const Modal = styled.dialog`
         font-size: 0.86em;
         padding: 0.26em 0.55em;
     }
+    &[data-console-dialog="controls"] {
+        .panel-actions {
+            margin-top: ${space.medium}px;
+        }
+        &:has([data-controller-guide]) {
+            width: min(396px, 94vw);
+            max-height: 94dvh;
+            .body {
+                padding: ${space.medium}px ${space.row}px 10px;
+            }
+            h2 {
+                font-size: 21px;
+                letter-spacing: -0.025em;
+            }
+            .controls-heading {
+                margin-bottom: 8px;
+            }
+            .plain.saved-link {
+                font-size: ${base.font.size.md}px;
+            }
+            .plain.bindings {
+                margin-top: 6px;
+            }
+        }
+        .paired,
+        .plain.bindings {
+            display: flex;
+            align-items: center;
+            gap: ${space.small}px;
+            margin-top: ${space.medium}px;
+            color: ${base.color.paper};
+        }
+        .plain.bindings {
+            width: 100%;
+            justify-content: space-between;
+            min-height: ${lobbyTokens.control.dockTouchSize}px;
+            font-size: ${base.font.size.body}px;
+        }
+        @media (min-width: 640px) and (max-height: 500px) {
+            &:has([data-controller-guide]) {
+                width: min(680px, 94vw);
+            }
+        }
+        @media (max-width: ${ui.phone}px) {
+            .body {
+                padding: ${space.medium}px;
+            }
+        }
+    }
     &[data-console-dialog="search"] {
         margin: 12dvh auto auto;
         width: min(645px, 94vw);

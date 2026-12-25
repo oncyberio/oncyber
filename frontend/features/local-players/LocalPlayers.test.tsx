@@ -166,7 +166,9 @@ test("a detected second controller is an offer until the player chooses a guest"
     render();
     await launch();
     expect(setup().textContent).toContain("Waiting");
+    expect(setup().querySelector("[data-controller-guide]")).toBeTruthy();
     devices(2, 3);
+    expect(setup().querySelector("[data-controller-guide]")).toBeNull();
     expect(
         container.querySelector("[data-console-party] .local-count")
     ).toBeNull();

@@ -10,6 +10,7 @@ import {
     avatarStill,
 } from "@features/landing-carousel/console/AvatarLooks";
 import { useLocalPlayers } from "./LocalPlayers";
+import ControllerGuide from "@features/controller/ControllerGuide";
 import Pairing from "./Pairing";
 import { usePlayerInput } from "./usePlayerInput";
 import { Sheet } from "./PlayerStyles";
@@ -215,6 +216,7 @@ export default function PlayerSetup({
                                 </div>
                             )}
                         </div>
+                        {waiting && !devices.length && <ControllerGuide />}
                         <div className="actions">
                             {error && (
                                 <p role="alert">
@@ -265,24 +267,28 @@ export default function PlayerSetup({
                                 </>
                             ) : (
                                 <>
-                                    <p role="status">
-                                        {missing
-                                            ? t(
-                                                  "Reconnect a controller or select the player to remove them."
-                                              )
-                                            : waiting
-                                            ? free.length
-                                                ? t("Controller connected")
-                                                : t(
-                                                      devices.length
-                                                          ? "Press A on another controller to join."
-                                                          : "Connect a controller and press A."
+                                    {(!waiting || devices.length > 0) && (
+                                        <p role="status">
+                                            {missing
+                                                ? t(
+                                                      "Reconnect a controller or select the player to remove them."
                                                   )
-                                            : t(
-                                                  "{count} players on this screen",
-                                                  { count: players.length + 1 }
-                                              )}
-                                    </p>
+                                                : waiting
+                                                ? free.length
+                                                    ? t("Controller connected")
+                                                    : t(
+                                                          "Press A on another controller to join."
+                                                      )
+                                                : t(
+                                                      "{count} players on this screen",
+                                                      {
+                                                          count:
+                                                              players.length +
+                                                              1,
+                                                      }
+                                                  )}
+                                        </p>
+                                    )}
                                     {free.length > 0 && (
                                         <ActionButton
                                             $shape="pill"
