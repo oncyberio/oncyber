@@ -1,0 +1,99 @@
+import { PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
+import { cubicBezier } from "framer-motion";
+import {
+    createAvatar,
+    type LobbyAvatar,
+} from "@features/lobby/webgpu/avatarAdapter";
+import { avatarTurnCurve } from "./AvatarLooks";
+import { orbitMs } from "./useJump";
+
+const ease = cubicBezier(...avatarTurnCurve);
+
+// Account VRMs may use several skinned meshes, profile textures and VRM 1
+// rigs. Load the native player path only for those visitors.
+export function createProfilePreview(
+    canvas: HTMLCanvasElement,
+    onReady: () => void
+) {
+    const renderer = new WebGPURenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+        forceWebGL: true,
+    });
+    const scene = new Scene();
+    const camera = new PerspectiveCamera(21, 0.58, 0.1, 30);
+    camera.position.set(0, 1.05, 5.35);
+    camera.lookAt(0, 0.91, 0);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let model: LobbyAvatar;
+    let frame = 0,
+        last = 0,
+        departure = 0;
+    let covered = true,
+        turning = false,
+        disposed = false,
+        ready = false;
+    function draw(now: number) {
+        if (disposed || !model || covered || document.hidden) return;
+        const still = reduced.matches;
+        const t = turning
+            ? still
+                ? 1
+                : ease(Math.min(1, Math.max(0, now - departure) / orbitMs))
+            : 0;
+        model.root.rotation.y = Math.PI - 0.39 + (Math.PI + 0.39) * t;
+        model.update(Math.min((now - last) / 1000, 0.06), "IDLE");
+        renderer.render(scene, camera);
+        if (!ready) {
+            ready = true;
+            onReady();
+        }
+        last = now;
+        if (!still) frame = requestAnimationFrame(draw);
+    }
+    function resume() {
+        cancelAnimationFrame(frame);
+        draw(performance.now());
+    }
+    function resize() {
+        const h = Math.round(
+            Math.min(1280, innerHeight * 1.2, innerWidth * 1.6)
+        );
+        renderer.setSize(Math.round(h * 0.58), h, false);
+        resume();
+    }
+    return {
+        async load(url: string, profilePhoto: string, signal: AbortSignal) {
+            await renderer.init();
+            if (signal.aborted) return;
+            model = await createAvatar(url, {
+                signal,
+                profilePhoto,
+                onProfileReady: resume,
+            });
+            if (signal.aborted) return model.dispose();
+            scene.add(model.root);
+            window.addEventListener("resize", resize);
+            document.addEventListener("visibilitychange", resume);
+            reduced.addEventListener("change", resume);
+            resize();
+        },
+        present(next: { covered: boolean; turning: boolean }) {
+            covered = next.covered;
+            if (!turning && next.turning) departure = performance.now();
+            turning = next.turning;
+            resume();
+        },
+        dispose() {
+            if (disposed) return;
+            disposed = true;
+            cancelAnimationFrame(frame);
+            window.removeEventListener("resize", resize);
+            document.removeEventListener("visibilitychange", resume);
+            reduced.removeEventListener("change", resume);
+            model?.dispose();
+            renderer.dispose();
+        },
+    };
+}

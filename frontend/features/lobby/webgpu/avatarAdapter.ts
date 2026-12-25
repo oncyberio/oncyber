@@ -45,6 +45,7 @@ import { defaultAvatarId, pfpAvatarId } from "@utils/defaultAvatar";
 import catalogue from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
 import {
     applyNativeAvatarMaterials,
+    applyRegularShirt,
     supportsNativeAvatarMaterial,
 } from "./avatarMaterials";
 
@@ -132,6 +133,9 @@ export interface AvatarOptions {
     signal?: AbortSignal;
     scale?: number;
     profilePhoto?: string;
+    /** Static previews redraw once when the asynchronous display texture arrives. */
+    onProfileReady?: () => void;
+    shirt?: string;
 }
 
 // The installed VRM/addon declarations import bare `three`, which remains
@@ -1331,8 +1335,14 @@ export async function createAvatar(
         avatar.root.userData.lobbyDisposed = true;
         dispose();
     };
+    if (options.shirt)
+        applyRegularShirt(avatar.root, avatar.sourceUrl, options.shirt);
     if (options.profilePhoto) {
-        void applyProfilePhoto(avatar, options.profilePhoto).catch(
+        void applyProfilePhoto(avatar, options.profilePhoto).then(
+            () => {
+                if (!avatar.root.userData.lobbyDisposed)
+                    options.onProfileReady?.();
+            },
             () => undefined
         );
     }

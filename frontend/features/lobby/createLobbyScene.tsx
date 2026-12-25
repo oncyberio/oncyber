@@ -608,6 +608,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     url?: string;
                     scale?: number;
                     photo?: string;
+                    shirt?: string;
                     shadow?: THREE.Mesh;
                     request?: AbortController;
                     motion: LobbyMotionInput;
@@ -1150,9 +1151,13 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     cinematic = false,
                     flashing = false
                 ) {
+                    const shirt = local
+                        ? latest.current.avatarShirt
+                        : undefined;
                     if (
                         !url ||
                         (visitor.url === url &&
+                            visitor.shirt === shirt &&
                             visitor.scale === scale &&
                             visitor.photo === photo &&
                             visitor.cinematic === cinematic &&
@@ -1165,6 +1170,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     visitor.url = url;
                     visitor.scale = scale;
                     visitor.photo = photo;
+                    visitor.shirt = shirt;
                     visitor.cinematic = cinematic;
                     visitor.flashing = flashing;
                     if (local && visitor.model) avatarRevealTarget = 0;
@@ -1193,6 +1199,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             signal: request.signal,
                             scale,
                             profilePhoto: photo,
+                            shirt,
                         })
                             .then(async (model) => {
                                 try {

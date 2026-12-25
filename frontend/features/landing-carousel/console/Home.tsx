@@ -11,6 +11,7 @@ import { coverSources, fallbackCover } from "../coverSources";
 import type { LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
+import type { Outfit } from "./AvatarLooks";
 import Screen from "./Screen";
 import Power from "./Power";
 import type { Panel } from "./Panels";
@@ -38,6 +39,9 @@ interface Props {
     warmLobby: () => void;
     enterLobby: (card?: LandingCard) => void;
     jump?: JumpPhase;
+    paused?: boolean;
+    returning?: boolean;
+    onOutfitChange?: (outfit: Outfit | undefined) => void;
     social?: SocialMode;
     openSocial: (mode: SocialMode) => void;
     closeSocial: () => void;
@@ -108,6 +112,9 @@ export default function Home({
     warmLobby,
     enterLobby,
     jump,
+    paused,
+    returning,
+    onOutfitChange,
     social,
     openSocial,
     closeSocial,
@@ -206,9 +213,10 @@ export default function Home({
         } catch {}
     }, []);
     useEffect(() => {
-        if (shelf !== "Galleries" || !browsing || error || !more) return;
+        if (paused || shelf !== "Galleries" || !browsing || error || !more)
+            return;
         if (!current || list.indexOf(current) >= list.length - 3) more();
-    }, [shelf, browsing, list, current, error, more]);
+    }, [paused, shelf, browsing, list, current, error, more]);
 
     function go(next: Destination) {
         setPanel(undefined);
@@ -273,6 +281,7 @@ export default function Home({
         go("back");
     }
     const { connected, hints, setHints } = useController(root, {
+        paused: paused || returning,
         booting: booting || !!jump,
         editing,
         browsing,
@@ -343,6 +352,8 @@ export default function Home({
                     />
                     <AvatarStage
                         hidden={view === "cloud" && !jump}
+                        paused={paused}
+                        onOutfitChange={onOutfitChange}
                         booting={booting}
                         turning={jump === "turning" || jump === "arriving"}
                         editing={editing}

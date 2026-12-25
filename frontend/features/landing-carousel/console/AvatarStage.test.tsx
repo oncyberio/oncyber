@@ -25,6 +25,15 @@ jest.mock("@components/context/UserContext", () => ({
 jest.mock("@utils/saveToDb", () => ({ updateUser: jest.fn() }));
 jest.mock("./AvatarRenderer", () => ({ createAvatarRenderer: jest.fn() }));
 
+const mockProfile = {
+    load: jest.fn(),
+    present: jest.fn(),
+    dispose: jest.fn(),
+};
+jest.mock("./ProfilePreview", () => ({
+    createProfilePreview: () => mockProfile,
+}));
+
 const preview = {
     builder: jest.fn(),
     setCovered: jest.fn(),
@@ -49,14 +58,23 @@ const account = {
     },
 };
 const portrait = jest.fn();
+const onOutfitChange = jest.fn();
 const message = jest.fn();
 
-function Home({ turning = false }: { turning?: boolean }) {
+function Home({
+    turning = false,
+    paused = false,
+}: {
+    turning?: boolean;
+    paused?: boolean;
+}) {
     const [editing, setEditing] = useState(false);
     return (
         <AvatarStage
             editing={editing}
             turning={turning}
+            paused={paused}
+            onOutfitChange={onOutfitChange}
             onEditingChange={setEditing}
             onPortraitChange={portrait}
             onMessage={message}
@@ -66,12 +84,13 @@ function Home({ turning = false }: { turning?: boolean }) {
 
 async function mount(
     visitor: Partial<UserContextState> = { dispatch: jest.fn() },
-    turning = false
+    turning = false,
+    paused = false
 ) {
     await act(async () => {
         root.render(
             <UserContext.Provider value={visitor as UserContextState}>
-                <Home turning={turning} />
+                <Home turning={turning} paused={paused} />
             </UserContext.Provider>
         );
     });
@@ -379,4 +398,90 @@ test("storage denied still allows a temporary outfit", async () => {
     } finally {
         write.mockRestore();
     }
+});
+
+test("Jump In gets the saved Regular and dye, never an unsaved draft", async () => {
+    await mount();
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[0],
+        shirt: 0,
+    });
+    click("Customize avatar");
+    click("Haze");
+    click("Cobalt");
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[0],
+        shirt: 0,
+    });
+    click("Save avatar");
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[2],
+        shirt: 2,
+    });
+    await mount(undefined, false, true);
+    expect(preview.setCovered).toHaveBeenLastCalledWith(true);
+    rememberTravelAvatar(undefined, characters[4]);
+    await mount();
+    expect(preview.change).toHaveBeenLastCalledWith(characters[4]);
+    expect(preview.paint).toHaveBeenLastCalledWith("");
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[4],
+        shirt: 0,
+    });
+    expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+});
+test("a custom model remains the model in the lobby and cannot be replaced by saving an untouched wardrobe", async () => {
+    const url = "https://example.com/custom.vrm";
+    rememberTravelAvatar(account.userData, { id: "upload", url });
+    await mount(account);
+    expect(mockProfile.load).toHaveBeenCalledWith(
+        url,
+        expect.any(String),
+        expect.any(AbortSignal)
+    );
+    expect(onOutfitChange).toHaveBeenLastCalledWith(undefined);
+    click("Customize avatar");
+    expect(button("Cobalt")).toBeNull();
+    click("Save avatar");
+    expect(account.dispatch).not.toHaveBeenCalled();
+    expect(readTravelAvatar(account.userData)?.url).toBe(url);
+    click("Customize avatar");
+    await act(async () => button("Haze").click());
+    click("Cobalt");
+    await act(async () => button("Save avatar").click());
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[2],
+        shirt: 2,
+    });
+});
+test("signed-in profiles without an explicit Regular use their lobby model", async () => {
+    const profile = {
+        ...account,
+        userData: { walletId: "player", settings: {} },
+    };
+    await mount(profile);
+    expect(mockProfile.load).toHaveBeenCalled();
+    expect(onOutfitChange).toHaveBeenLastCalledWith(undefined);
+    await mount(profile, false, true);
+    expect(mockProfile.present).toHaveBeenLastCalledWith({
+        covered: true,
+        turning: false,
+    });
+    rememberTravelAvatar(profile.userData, characters[5]);
+    await mount(profile);
+    expect(mockProfile.dispose).toHaveBeenCalledTimes(1);
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[5],
+        shirt: 0,
+    });
+});
+
+test("a profile picture stays visible if the native renderer fails to initialize", async () => {
+    mockProfile.load.mockRejectedValueOnce(new Error("No WebGL"));
+    const url = "https://example.com/custom.vrm";
+    rememberTravelAvatar(account.userData, { id: "upload", url });
+    await mount(account);
+    expect(host.querySelector("[data-profile-preview]")).toBeTruthy();
+    expect(button("Customize avatar")).toBeTruthy();
+    expect(onOutfitChange).toHaveBeenLastCalledWith(undefined);
 });

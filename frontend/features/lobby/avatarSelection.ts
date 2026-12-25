@@ -38,10 +38,24 @@ export function validScale(scale?: number) {
 
 /** Read the same saved avatar selection used by the full Oncyber player. */
 export async function resolveLobbyAvatar(
-    identity?: LobbyAvatarIdentity
+    identity?: LobbyAvatarIdentity,
+    stage?: LobbyAvatarSource
 ): Promise<LobbyAvatarSource> {
     // One size per visitor, the same as in spaces (utils/avatarSize).
     const scale = validScale(lobbyAvatarScale(identity?.settings));
+    if (stage) {
+        const character = catalogue[stage.id];
+        if (
+            character?.url.startsWith("/models/regulars/") &&
+            character.url === stage.url
+        )
+            return {
+                id: character.id,
+                name: character.name,
+                url: character.url,
+                scale,
+            };
+    }
     const current = readTravelAvatar(identity);
     if (current) return { ...current, name: current.name || "Avatar", scale };
     const directUrl = identity?.vrmUrl || identity?.VRM;

@@ -35,21 +35,49 @@ jest.mock(
     { virtual: true }
 );
 
-jest.mock("./console/Home", () => ({ enterLobby, openSocial, jump }) => (
-    <div data-test-console="" data-jump={jump}>
-        <button data-test-party="" onClick={() => openSocial("party")}>
-            Party
-        </button>
-        <button
-            data-test-jump=""
-            onClick={() =>
-                enterLobby({ id: "selected", imageUrls: ["/gallery.webp"] })
-            }
-        >
-            Jump In
-        </button>
-    </div>
-));
+jest.mock(
+    "./console/Home",
+    () =>
+        ({ enterLobby, openSocial, jump, paused, warmLobby, onOutfitChange }) =>
+            (
+                <div data-test-console="" data-jump={jump} data-paused={paused}>
+                    <button
+                        data-test-change=""
+                        onClick={() =>
+                            onOutfitChange({
+                                character: {
+                                    id: "regulars-haze",
+                                    url: "/haze.vrm",
+                                },
+                                shirt: 2,
+                            })
+                        }
+                    >
+                        Change
+                    </button>
+                    <button data-test-warm="" onClick={warmLobby}>
+                        Warm
+                    </button>
+                    <button
+                        data-test-party=""
+                        onClick={() => openSocial("party")}
+                    >
+                        Party
+                    </button>
+                    <button
+                        data-test-jump=""
+                        onClick={() =>
+                            enterLobby({
+                                id: "selected",
+                                imageUrls: ["/gallery.webp"],
+                            })
+                        }
+                    >
+                        Jump In
+                    </button>
+                </div>
+            )
+);
 jest.mock("./console/SocialSession", () => ({ lobby, mode, close }) => (
     <div data-test-session="">
         {mode && (
@@ -106,9 +134,14 @@ jest.mock("../lobby/Lobby", () => ({
         sharedSocial,
         consoleEntrance,
         consoleCard,
+        consoleOutfit,
     }) => (
         <section
             data-test-lobby
+            data-outfit={
+                consoleOutfit &&
+                consoleOutfit.character.id + "/" + consoleOutfit.shirt
+            }
             data-session={sharedSocial?.sessionId}
             data-entrance={consoleEntrance}
             data-cover={consoleCard?.imageUrls[0]}
@@ -265,57 +298,96 @@ afterEach(async () => {
     jest.restoreAllMocks();
 });
 
-it("keeps one console and party session until Jump In renders a lobby frame, then hands off", async () => {
-    const media = window.matchMedia;
-    window.matchMedia = jest.fn(() => ({ matches: false })) as any;
-    jest.useFakeTimers();
-    const visit = async (query) => {
-        mockRouter.query = query;
-        await act(async () =>
-            root.render(<LandingCarouselPage {...props} consoleGames={[]} />)
-        );
-    };
-    try {
-        await visit({});
-        const stage = container.querySelector("[data-test-console]");
-        expect(container.querySelector("[data-test-session]")).toBeNull();
-        await click("[data-test-party]");
-        const session = container.querySelector("[data-test-session]");
-        expect(session).not.toBeNull();
-        await click('[data-test-social="party"]');
-        await click("[data-test-jump]");
-        expect(mockRouter.push).toHaveBeenCalledWith(
-            { pathname: "/", query: { lobby: "1" } },
-            undefined,
-            { shallow: true, scroll: false }
-        );
-        await visit({ lobby: "1" });
-        const room = container.querySelector("[data-test-lobby]");
-        expect(room.getAttribute("data-session")).toBe("guest-from-home");
-        expect(room.getAttribute("data-entrance")).toBe("hold");
-        expect(room.getAttribute("data-cover")).toBe("/gallery.webp");
-        expect(container.querySelector("[data-test-console]")).toBe(stage);
-        expect(stage.closest("[inert]")).not.toBeNull();
-        await click("[data-first-frame]");
-        expect(stage.getAttribute("data-jump")).toBe("turning");
-        act(() => {
-            jest.advanceTimersByTime(760);
-        });
-        expect(room.getAttribute("data-entrance")).toBe("release");
-        act(() => {
-            jest.advanceTimersByTime(300);
-        });
-        expect(container.querySelector("[data-test-console]")).toBeNull();
-        expect(container.querySelector("[data-test-lobby]")).toBe(room);
-        expect(container.querySelector("[data-test-session]")).toBe(session);
-        await visit({});
-        expect(container.querySelector("[data-test-session]")).toBe(session);
-        expect(container.querySelector("[data-test-lobby]")).toBeNull();
-    } finally {
-        window.matchMedia = media;
-        jest.useRealTimers();
+it.each(["button", "browser"])(
+    "keeps the console and party through Jump In and %s Back without revealing the grid",
+    async (exit) => {
+        const media = window.matchMedia;
+        window.matchMedia = jest.fn(() => ({ matches: false })) as any;
+        jest.useFakeTimers();
+        const visit = async (query) => {
+            mockRouter.query = query;
+            await act(async () =>
+                root.render(
+                    <LandingCarouselPage {...props} consoleGames={[]} />
+                )
+            );
+        };
+        try {
+            await visit({});
+            const stage = container.querySelector("[data-test-console]");
+            expect(container.querySelector("[data-test-session]")).toBeNull();
+            await click("[data-test-change]");
+            await click("[data-test-warm]");
+            expect(mockAvatarPreload).toHaveBeenLastCalledWith("/haze.vrm");
+            await click("[data-test-party]");
+            const session = container.querySelector("[data-test-session]");
+            expect(session).not.toBeNull();
+            await click('[data-test-social="party"]');
+            await click("[data-test-jump]");
+            expect(mockRouter.push).toHaveBeenCalledWith(
+                { pathname: "/", query: { lobby: "1" } },
+                undefined,
+                { shallow: true, scroll: false }
+            );
+            await visit({ lobby: "1" });
+            const room = container.querySelector("[data-test-lobby]");
+            expect(room.getAttribute("data-session")).toBe("guest-from-home");
+            expect(room.getAttribute("data-outfit")).toBe("regulars-haze/2");
+            expect(room.getAttribute("data-entrance")).toBe("hold");
+            expect(room.getAttribute("data-cover")).toBe("/gallery.webp");
+            expect(container.querySelector("[data-test-console]")).toBe(stage);
+            expect(stage.closest("[inert]")).not.toBeNull();
+            await click("[data-first-frame]");
+            expect(stage.getAttribute("data-jump")).toBe("turning");
+            act(() => {
+                jest.advanceTimersByTime(760);
+            });
+            expect(room.getAttribute("data-entrance")).toBe("release");
+            act(() => {
+                jest.advanceTimersByTime(300);
+            });
+            expect(container.querySelector("[data-test-console]")).toBe(stage);
+            expect(stage.closest("[data-parked][inert]")).not.toBeNull();
+            expect(stage.getAttribute("data-paused")).toBe("true");
+            expect(container.querySelector("[data-test-lobby]")).toBe(room);
+            expect(container.querySelector("[data-test-session]")).toBe(
+                session
+            );
+            expect(titles()).toEqual([]);
+            if (exit === "button") {
+                await click("[data-test-lobby] button");
+                expect(stage.closest("[data-returning][inert]")).not.toBeNull();
+                expect(stage.getAttribute("data-paused")).toBe("false");
+                expect(
+                    container.querySelector("[data-lobby-closing]")
+                ).toBeNull();
+                expect(
+                    container.querySelector("[data-in-lobby]")
+                ).not.toBeNull();
+                act(() => jest.advanceTimersByTime(350));
+                expect(titles()).toEqual([]);
+                expect(mockRouter.push).toHaveBeenLastCalledWith(
+                    { pathname: "/", query: {} },
+                    undefined,
+                    { shallow: true, scroll: false }
+                );
+            }
+            await visit({});
+            expect(container.querySelector("[data-test-console]")).toBe(stage);
+            expect(
+                stage.closest("[inert], [data-parked], [data-returning]")
+            ).toBeNull();
+            expect(stage.getAttribute("data-paused")).toBe("false");
+            expect(container.querySelector("[data-test-session]")).toBe(
+                session
+            );
+            expect(container.querySelector("[data-test-lobby]")).toBeNull();
+        } finally {
+            window.matchMedia = media;
+            jest.useRealTimers();
+        }
     }
-});
+);
 
 it("opens the gallery catalog in one click, activates its templates, and returns to browsing in one click", async () => {
     await render();
@@ -555,6 +627,9 @@ it.each([{ lobby: "1" }, { lobby: "1", profile: "visitor", profileLink: "1" }])(
         try {
             await render(query);
             await click("[data-test-lobby] button");
+            expect(container.querySelector("[data-in-lobby]")).not.toBeNull();
+            expect(container.querySelector("[data-lobby-closing]")).toBeNull();
+            expect(titles()).toEqual([]);
             await act(async () => {
                 jest.advanceTimersByTime(700);
             });

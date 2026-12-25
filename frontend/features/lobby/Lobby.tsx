@@ -1,3 +1,5 @@
+import type { Outfit } from "@features/landing-carousel/console/AvatarLooks";
+import { shirts } from "@features/avatar-picker/regularShirts";
 import { useProfilePhoto } from "./profilePhoto";
 import { rememberTravelAvatar } from "@utils/travelAvatar";
 import useOwnedLobbyAvatars, { ownedFirst } from "./useOwnedLobbyAvatars";
@@ -126,6 +128,7 @@ export default function Lobby({
     sharedSocial,
     consoleEntrance,
     consoleCard,
+    consoleOutfit,
     onSceneUnavailable,
 }: {
     cards: LandingCard[];
@@ -138,6 +141,7 @@ export default function Lobby({
     sharedSocial?: ReturnType<typeof useLobbySocial>;
     consoleEntrance?: "hold" | "release";
     consoleCard?: LandingCard;
+    consoleOutfit?: Outfit;
     onSceneUnavailable?: () => void;
 }) {
     const account = useContext(UserContext);
@@ -341,7 +345,13 @@ export default function Lobby({
     const [emote, setEmote] = useState({ index: -1, nonce: 0 });
     useEffect(() => {
         let cancelled = false;
-        void resolveLobbyAvatar(userData)
+        // A Jump In carries the actual model shown on Home, including a
+        // guest choice when storage is unavailable. Later picker changes
+        // and account updates resolve from the current profile as usual.
+        void resolveLobbyAvatar(
+            userData,
+            !avatar ? consoleOutfit?.character : undefined
+        )
             .then((source) => {
                 if (!cancelled) setAvatar(source);
             })
@@ -1335,6 +1345,12 @@ export default function Lobby({
                         onAvatarStatus={avatarStatus}
                         avatarUrl={avatar?.url}
                         avatarScale={avatar?.scale}
+                        avatarShirt={
+                            consoleOutfit &&
+                            avatar?.id === consoleOutfit.character.id
+                                ? shirts[consoleOutfit.shirt]?.paint
+                                : undefined
+                        }
                         profilePhoto={profilePhoto}
                         selfName={lobbyDisplayName(
                             authenticated && !isAnonymous

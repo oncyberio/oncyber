@@ -1,3 +1,5 @@
+import { shirts } from "@features/avatar-picker/regularShirts";
+export { shirts } from "@features/avatar-picker/regularShirts";
 import catalogue from "@3/three/factory/player/vrms.json";
 import type { UserContextState } from "@components/context/UserContext";
 import { settingsWithAvatar } from "@features/avatar-picker/pageAvatar";
@@ -47,17 +49,6 @@ export function avatarStill(character: Character, back = false) {
     return `/console-home/avatars/${name}${back ? "-back" : ""}.webp`;
 }
 
-// These colours are paints for the shirt mesh. The picker previews each paint.
-export const shirts = [
-    { name: "Original", paint: "" },
-    { name: "Graphite", paint: "#343540" }, // tokens-ok: 3D shirt material
-    { name: "Cobalt", paint: "#436dff" }, // tokens-ok: 3D shirt material
-    { name: "Rose", paint: "#ffa6ca" }, // tokens-ok: 3D shirt material
-    { name: "Mint", paint: "#95ead0" }, // tokens-ok: 3D shirt material
-    { name: "Tangerine", paint: "#ff7032" }, // tokens-ok: 3D shirt material
-    { name: "Ivory", paint: "#f9f8ee" }, // tokens-ok: 3D shirt material
-];
-
 type Account = Pick<UserContextState, "isSignedIn" | "user" | "userData">;
 const storageKey = (account: Account) =>
     "oncyber:console-avatar:" +
@@ -97,7 +88,7 @@ export function wearOutfit(account: Account, outfit: Outfit) {
     rememberTravelAvatar(account.userData, avatar);
     let stored = true;
     try {
-        // Only the character travels. Shirt dye belongs to this home preview.
+        // Dye stays on this device. The lobby reuses it on our own model.
         localStorage.setItem(
             storageKey(account),
             JSON.stringify({ id, shirt })

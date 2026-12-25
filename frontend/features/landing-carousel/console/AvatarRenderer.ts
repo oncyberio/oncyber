@@ -16,18 +16,8 @@ import { makeIdle } from "./idle";
 import type { Cap } from "./BuilderCap";
 import { phoneHome } from "./display";
 
-// Each Regular is a single unlit, skinned mesh. The ranges are the shirt
-// and collar vertices in the bundled VRMs. Gain accounts for the baked dye.
-export const shirtMasks: Record<string, [number, number, number]> = {
-    "regulars-orange": [1053, 1522, 1.22],
-    "regulars-orbit": [1082, 1537, 10.7],
-    "regulars-haze": [1084, 1627, 1.8],
-    "regulars-ember": [1083, 1550, 1.22],
-    "regulars-tide": [1048, 1517, 1.22],
-    "regulars-lemon": [1052, 1595, 3.6],
-    "regulars-luna": [928, 1383, 8.1],
-    "regulars-lime": [1053, 1522, 9.2],
-};
+import { shirtMasks } from "@features/avatar-picker/regularShirts";
+export { shirtMasks } from "@features/avatar-picker/regularShirts";
 
 export type Body = SkinnedMesh<BufferGeometry, MeshBasicMaterial>;
 

@@ -39,6 +39,7 @@ function spatial(root: HTMLElement, active: HTMLElement, x: number, y: number) {
 }
 
 type Options = {
+    paused?: boolean;
     booting: boolean;
     editing: boolean;
     browsing: boolean;
@@ -200,6 +201,7 @@ export default function useController(
     const [connected, setConnected] = useState(false);
     const [hints, setHints] = useState(false);
     useEffect(() => {
+        if (options.paused) return;
         let frame: number;
         let previous: PadState;
         let primary: number;
@@ -292,6 +294,6 @@ export default function useController(
             document.removeEventListener("keydown", keyboard);
             cancelAnimationFrame(frame);
         };
-    }, [root]);
+    }, [root, options.paused]);
     return { connected, hints, setHints };
 }

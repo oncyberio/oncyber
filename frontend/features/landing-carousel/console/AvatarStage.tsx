@@ -2,6 +2,9 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
+import { readTravelAvatar } from "@utils/travelAvatar";
+import { useProfilePhoto } from "@features/lobby/profilePhoto";
+import type { LobbyAvatarIdentity } from "@features/lobby/avatarSelection";
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
 import {
@@ -22,6 +25,8 @@ import { phoneHome } from "./display";
 type Props = {
     editing: boolean;
     hidden?: boolean;
+    paused?: boolean;
+    onOutfitChange?(outfit: Outfit | undefined): void;
     booting?: boolean;
     turning?: boolean;
     onEditingChange(editing: boolean): void;
@@ -75,6 +80,8 @@ function usePreviewMode() {
 export default function AvatarStage({
     editing,
     hidden = false,
+    paused = false,
+    onOutfitChange,
     booting = false,
     turning = false,
     onEditingChange,
@@ -94,6 +101,20 @@ export default function AvatarStage({
         accountOutfit(userData?.settings?.vrm)
     );
     const [draft, setDraft] = useState<Outfit>();
+    // Only the Regulars have the compact preview rig. Custom and profile
+    // avatars use the same loader as the lobby and stay out of this picker
+    // until the visitor explicitly chooses a replacement.
+    const identity = userData as LobbyAvatarIdentity;
+    const direct = identity?.vrmUrl || identity?.VRM;
+    const [profile, setProfile] = useState<string>(
+        () =>
+            direct ||
+            (saved === initialOutfit &&
+                (identity?.settings?.vrm ||
+                    (isSignedIn ? user?.id : undefined))) ||
+            undefined
+    );
+    const wearingProfile = !!profile && !(editing && draft);
     const outfit = editing && draft ? draft : saved;
     const model = outfit === initialOutfit ? stageDefault : outfit.character;
     const mode = usePreviewMode();
@@ -103,13 +124,19 @@ export default function AvatarStage({
             mode === "still" ||
             (mode === "phone" && !!renderer?.software));
     // A saved shirt needs the actual material, even for a single still pose.
-    const showModel = !still || !!outfit.shirt;
+    const showModel = !wearingProfile && (!still || !!outfit.shirt);
     const ready = showModel && renderedId === outfit.character.id;
 
     const owner = isSignedIn ? user.id : "guest";
     const previousOwner = useRef(owner);
     useEffect(() => {
+        if (paused) return;
         const restored = restoreOutfit(account);
+        const travel = readTravelAvatar(userData);
+        const custom =
+            restored === initialOutfit &&
+            (travel?.url || identity?.settings?.vrm || (isSignedIn && owner));
+        setProfile((!travel && direct) || custom || undefined);
         // A context update acknowledging our own save must not erase
         // an in-memory dye when the browser refuses local storage.
         if (
@@ -120,14 +147,25 @@ export default function AvatarStage({
         )
             setSaved(restored);
         previousOwner.current = owner;
-    }, [user?.id, isSignedIn, userData?.settings?.vrm, userData?.walletId]);
+    }, [
+        user?.id,
+        isSignedIn,
+        userData?.settings?.vrm,
+        userData?.walletId,
+        direct,
+        paused,
+    ]);
 
     useEffect(() => {
-        onPortraitChange?.(saved.character.image);
-    }, [saved.character, onPortraitChange]);
+        onOutfitChange?.(profile ? undefined : saved);
+    }, [saved, profile, onOutfitChange]);
 
     useEffect(() => {
-        if (enabled || !showModel) return;
+        onPortraitChange?.(profile ? userData?.avatar : saved.character.image);
+    }, [saved.character, profile, userData?.avatar, onPortraitChange]);
+
+    useEffect(() => {
+        if (enabled || !showModel || paused) return;
         if (editing || turning) {
             setEnabled(true);
             return;
@@ -151,7 +189,7 @@ export default function AvatarStage({
             window.clearTimeout(fallback);
             if (idle !== undefined) window.cancelIdleCallback?.(idle);
         };
-    }, [enabled, showModel, editing, turning]);
+    }, [enabled, showModel, editing, turning, paused]);
 
     useEffect(() => {
         if (!enabled) return;
@@ -193,8 +231,10 @@ export default function AvatarStage({
     }, [enabled]);
 
     useEffect(() => {
-        renderer?.setCovered(booting || still || hidden);
-    }, [renderer, booting, still, hidden]);
+        renderer?.setCovered(
+            booting || still || hidden || paused || wearingProfile
+        );
+    }, [renderer, booting, still, hidden, paused, wearingProfile]);
 
     useEffect(() => {
         if (showModel) void renderer?.change(model);
@@ -224,6 +264,11 @@ export default function AvatarStage({
     }, [editing, renderer]);
 
     function save() {
+        if (wearingProfile) {
+            onEditingChange(false);
+            return;
+        }
+        setProfile(undefined);
         const { settings, stored } = wearOutfit(account, outfit);
         setSaved(outfit);
         if (settings) {
@@ -247,7 +292,7 @@ export default function AvatarStage({
         }
         if (!stored) onMessage?.(t("Avatar changed for this visit"));
         else if (outfit.shirt)
-            onMessage?.(t("Shirt color saved to Home on this device"));
+            onMessage?.(t("Shirt color saved on this device"));
         onSound?.("select");
         onEditingChange(false);
     }
@@ -265,7 +310,16 @@ export default function AvatarStage({
                     ref={canvas}
                     style={{ opacity: ready ? 1 : 0 }}
                 />
-                {!ready && (
+                {profile && (
+                    <ProfileFigure
+                        key={owner + ":" + profile}
+                        identity={userData}
+                        hidden={!wearingProfile}
+                        covered={!wearingProfile || paused || hidden || booting}
+                        turning={turning}
+                    />
+                )}
+                {!ready && !wearingProfile && (
                     <img
                         src={avatarStill(outfit.character, turning)}
                         alt=""
@@ -299,7 +353,8 @@ export default function AvatarStage({
                 <Wardrobe
                     outfit={outfit}
                     setOutfit={setDraft}
-                    preview={renderedId ? renderer : null}
+                    profile={wearingProfile}
+                    preview={ready ? renderer : null}
                     save={save}
                     cancel={() => {
                         onSound?.("back");
@@ -312,7 +367,82 @@ export default function AvatarStage({
     );
 }
 
+function ProfileFigure({
+    identity,
+    hidden,
+    covered,
+    turning,
+}: {
+    identity: LobbyAvatarIdentity & { avatar?: string };
+    hidden: boolean;
+    covered: boolean;
+    turning: boolean;
+}) {
+    const canvas = useRef<HTMLCanvasElement>(null);
+    const preview =
+        useRef<
+            ReturnType<typeof import("./ProfilePreview").createProfilePreview>
+        >();
+    const state = useRef({ covered, turning });
+    state.current = { covered, turning };
+    const photo = useProfilePhoto(identity);
+    const [ready, setReady] = useState(false);
+    useEffect(() => {
+        setReady(false);
+        const request = new AbortController();
+        void Promise.all([
+            import("./ProfilePreview"),
+            import("@features/lobby/avatarSelection"),
+        ])
+            .then(
+                async ([{ createProfilePreview }, { resolveLobbyAvatar }]) => {
+                    const avatar = await resolveLobbyAvatar(identity);
+                    if (request.signal.aborted) return;
+                    const stage = createProfilePreview(canvas.current, () => {
+                        if (!request.signal.aborted) setReady(true);
+                    });
+                    preview.current = stage;
+                    stage.present(state.current);
+                    await stage.load(avatar.url, photo, request.signal);
+                }
+            )
+            .catch(() => {
+                // Keep the wardrobe accessible when the model is unavailable.
+                if (!request.signal.aborted) {
+                    setReady(false);
+                    preview.current?.dispose();
+                    preview.current = undefined;
+                }
+            });
+        return () => {
+            request.abort();
+            preview.current?.dispose();
+            preview.current = undefined;
+        };
+    }, [
+        photo,
+        identity?.avatarContractAddress,
+        identity?.walletId,
+        identity?.settings?.vrm,
+        identity?.vrmUrl,
+        identity?.VRM,
+    ]);
+    useEffect(
+        () => preview.current?.present(state.current),
+        [covered, turning]
+    );
+    return (
+        <>
+            <canvas ref={canvas} aria-hidden="true" hidden={hidden || !ready} />
+            {!ready && !hidden && (
+                <img src={photo} alt="" data-profile-preview="" />
+            )}
+        </>
+    );
+}
+
 function Wardrobe({
+    profile,
     outfit,
     setOutfit,
     preview,
@@ -320,6 +450,7 @@ function Wardrobe({
     cancel,
     onSound,
 }: {
+    profile: boolean;
     outfit: Outfit;
     setOutfit(outfit: Outfit): void;
     preview: Renderer;
@@ -438,7 +569,10 @@ function Wardrobe({
             <div className="outfit-panel">
                 <h2 id="console-outfit-title">{t("Your avatar")}</h2>
                 <h3>
-                    {t("Character")} <span>{outfit.character.name}</span>
+                    {t("Character")}{" "}
+                    <span>
+                        {profile ? t("Current avatar") : outfit.character.name}
+                    </span>
                 </h3>
                 <div className="characters">
                     {characters.map((character, index) => (
@@ -447,7 +581,9 @@ function Wardrobe({
                             key={character.id}
                             data-row={Math.floor(index / 4)}
                             aria-label={character.name}
-                            aria-pressed={outfit.character === character}
+                            aria-pressed={
+                                !profile && outfit.character === character
+                            }
                             onClick={(event) => {
                                 setOutfit({ ...outfit, character });
                                 if (event.detail) onSound?.("select");

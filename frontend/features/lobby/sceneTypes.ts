@@ -219,6 +219,7 @@ export interface LobbySceneProps {
     }) => void;
     avatarUrl?: string;
     avatarScale?: number;
+    avatarShirt?: string;
     profilePhoto?: string;
     /** Your own name, shown on the tag over your avatar. */
     selfName?: string;

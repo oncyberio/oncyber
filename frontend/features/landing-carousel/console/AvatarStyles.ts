@@ -122,6 +122,15 @@ export const Figure = styled.div`
                         .control.dockPressedBorder}
                     97%);
     }
+    > img[data-profile-preview] {
+        width: 80%;
+        height: auto;
+        aspect-ratio: 1;
+        object-fit: cover;
+        border-radius: 50%;
+        margin: auto;
+        -webkit-box-reflect: none;
+    }
     .shadow {
         position: absolute;
         top: 95.2%;
