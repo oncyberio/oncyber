@@ -26,6 +26,13 @@ jest.mock("../ConfirmAccount", () => ({
         </>
     ),
 }));
+// Opening a checkout fetches the wallet's code ahead. Its own test stands in
+// for the provider, and Jest would keep the real one it had seen here.
+const mockAskEarly = jest.fn();
+jest.mock("../moments/sepolia/EmbeddedTempo", () => ({
+    askEarly: (account: string) => mockAskEarly(account),
+    connectEmbedded: jest.fn(),
+}));
 // The real one loads its part of the page on demand.
 jest.mock("next/dynamic", () => (load) => {
     const { lazy, Suspense } = jest.requireActual("react");
@@ -256,6 +263,37 @@ describe("one-shot hosted checkout", () => {
         }
     );
 });
+
+test.each([
+    { account: "player", mode: "1", asked: [["player"]] },
+    { account: "player", mode: "", asked: [] },
+    { account: undefined, mode: "1", asked: [] },
+])(
+    "fetches the wallet ahead only when it will be used",
+    async ({ account, mode, asked }) => {
+        const env = process.env;
+        const visit = mainnetVisit(jest.fn(), () => true, jest.fn());
+        let ahead: () => void;
+        const factory = jest
+            .spyOn(visits, "mainnetVisit")
+            .mockImplementationOnce((_load, _active, _update, options) => {
+                ahead = options.preload;
+                return visit;
+            });
+        process.env = { ...env, NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: mode };
+        mockAskEarly.mockClear();
+        try {
+            act(() => root.render(<MainnetCheckout account={account} />));
+            expect(mockAskEarly).not.toHaveBeenCalled();
+            await act(async () => ahead());
+            await act(async () => {});
+            expect(mockAskEarly.mock.calls).toEqual(asked);
+        } finally {
+            process.env = env;
+            factory.mockRestore();
+        }
+    }
+);
 
 test("refreshes the profile once per embedded balance change or confirmed purchase", () => {
     const account = "player";
