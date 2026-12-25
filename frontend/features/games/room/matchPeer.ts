@@ -1,6 +1,9 @@
 import { decodePacket } from "./matchWire";
 import type { MatchSeat, Signal } from "./matchSignal";
 
+/** This page's own way to the room and back, and when it was last asked. */
+export type RoomLeg = { rtt: number; last: number; at: number };
+
 type Options = {
     signal: (message: Signal) => void;
     receive: (data: unknown[]) => void;
@@ -24,11 +27,17 @@ export class MatchPeer {
     private tokens = 20;
     private controls = 12;
     private probe = 0;
+    private asked: number[] = []; // the last few, for an answer that comes late
     private echo = 0;
     private misses = 0;
     private rtt = 0;
     private jitter = 0;
     private slow = false;
+    private suspect = 0; // since when the direct way has looked the slower
+    private far = 0; // their way to the room and back, as they tell it
+    private told = 0;
+    private ticked = 0;
+    private held = 0; // probes in a row this page was too busy to hear
     private samplesMs: number[] = [];
     private samples = 0;
     private lastRelay = 0;
@@ -63,7 +72,10 @@ export class MatchPeer {
         this.options.signal({ kind, nonce: this.nonce, sdp });
     }
 
-    tick(now: number, roomRTT: number) {
+    /** True when it wants to know how long the room takes right now. */
+    tick(now: number, room: RoomLeg) {
+        const late = this.ticked ? now - this.ticked - 200 : 0;
+        this.ticked = now;
         if (this.stage === "idle" && this.caller && now >= this.retryAt) {
             this.nonce = Array.from(
                 crypto.getRandomValues(new Uint8Array(12)),
@@ -79,7 +91,7 @@ export class MatchPeer {
                 this.events?.readyState === "closed" ||
                 this.state?.readyState === "closed")
         )
-            return this.reset();
+            return void this.reset();
         if (!this.open()) {
             if (this.stage !== "idle" && now - this.started > 12000)
                 this.reset();
@@ -88,27 +100,52 @@ export class MatchPeer {
         // Sample twice per second once stable. Give backgrounded tabs
         // enough time to answer before rebuilding a live connection.
         if (this.probe && now - this.probe < 450) return;
-        if (this.probe > this.echo) this.misses++;
-        if (this.misses >= 10) return this.reset();
-        // Hysteresis avoids flapping. Both room endpoints contribute a leg:
-        // local room RTT is only an estimate of end-to-end relay delay.
-        if (this.samplesMs.length >= 5 && roomRTT) {
+        if (this.probe > this.echo) {
+            // This page stood still (a game loads, say): the answer may be
+            // waiting behind this very tick. Ask again. Three times at most,
+            // so a page that is always busy still notices a dead link.
+            if (late > 250 && this.held < 3) this.held++;
+            else this.misses++;
+        }
+        if (this.misses >= 10) return void this.reset();
+        // Hysteresis avoids flapping. By way of the room it is this page's
+        // round trip to it and theirs. Assume theirs is alike until told.
+        let ask = false;
+        if (this.samplesMs.length >= 5 && room.rtt) {
             // One stalled browser task skews the mean for several seconds.
             // Switch only on sustained degradation across recent probes.
             const sorted = [...this.samplesMs].sort((a, b) => a - b);
             const cost =
                 sorted[2] + Math.min(this.jitter, sorted[3] - sorted[1]);
-            if (cost > roomRTT * 1.25 + 15) this.slow = true;
-            if (cost < roomRTT + 8) this.slow = false;
+            const relay = (rtt: number) => rtt + (this.far || rtt);
+            if (cost < relay(room.rtt) + 8) this.slow = false;
+            if (cost <= relay(room.rtt) * 1.25 + 15) this.suspect = 0;
+            else if (!this.slow) {
+                // A busy page or a full line makes both ways slow, and the
+                // room was last asked a while ago. Ask again before leaving.
+                this.suspect ||= now;
+                if (room.at <= this.suspect) ask = true;
+                else {
+                    const both = Math.max(room.rtt, room.last);
+                    if (cost > relay(both) * 1.25 + 15) this.slow = true;
+                    this.suspect = 0;
+                }
+            }
         }
         if (this.state.bufferedAmount < 8192) {
             this.probe = now;
+            this.asked = [...this.asked.slice(-4), now];
             try {
                 this.state.send("p" + now);
+                if (room.rtt && Math.abs(room.rtt - this.told) > 5) {
+                    this.told = room.rtt;
+                    this.state.send("m" + Math.ceil(room.rtt));
+                }
             } catch {
                 this.reset();
             }
         }
+        return ask;
     }
 
     async accept(signal: Signal) {
@@ -216,7 +253,8 @@ export class MatchPeer {
                     this.waitFor = 0;
                 if (reliable && data[0] === "a") return this.options.ack(n);
                 if (reliable) return;
-                if (data[0] === "p" && channel.bufferedAmount < 8192) {
+                if (data[0] === "m") this.far = Math.min(n, 5000);
+                else if (data[0] === "p" && channel.bufferedAmount < 8192) {
                     try {
                         channel.send("r" + n);
                     } catch {
@@ -224,11 +262,11 @@ export class MatchPeer {
                     }
                 } else if (
                     data[0] === "r" &&
-                    n === this.probe &&
-                    n > this.echo
+                    n > this.echo &&
+                    this.asked.includes(n)
                 ) {
                     this.echo = n;
-                    this.misses = this.retries = 0;
+                    this.misses = this.retries = this.held = 0;
                     const latency = now - n;
                     this.samplesMs.push(latency);
                     if (this.samplesMs.length > 5) this.samplesMs.shift();
@@ -301,9 +339,13 @@ export class MatchPeer {
             this.samples =
             this.jitter =
             this.rtt =
+            this.suspect =
+            this.far =
+            this.told =
+            this.held =
                 0;
         this.slow = false;
-        this.samplesMs.length = 0;
+        this.samplesMs.length = this.asked.length = 0;
         this.retryAt =
             performance.now() +
             Math.min(30000, 1000 * 2 ** Math.min(this.retries++, 5));

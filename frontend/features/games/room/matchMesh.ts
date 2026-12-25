@@ -1,5 +1,5 @@
 import type { MatchRoom } from "./gameMatch";
-import { MatchPeer } from "./matchPeer";
+import { MatchPeer, type RoomLeg } from "./matchPeer";
 import { encodePacket, type Packet, validPacket } from "./matchWire";
 import { verifySignal, type MatchSeat } from "./matchSignal";
 
@@ -19,7 +19,7 @@ export class MatchMesh {
     private pending = new Map<number, Pending>();
     private seen = new Map<string, Set<number>>();
     private ping = 0;
-    private roomRTT = 0;
+    private leg: RoomLeg = { rtt: 0, last: 0, at: 0 };
     private signal: string;
     private relay: string;
     private relayQueue: (Packet & { sessions?: string[] })[] = [];
@@ -46,10 +46,10 @@ export class MatchMesh {
             if (message?.pong < 0) return other?.(message);
             if (!this.self) return;
             if (message?.pong === this.ping && this.ping) {
-                const sample = performance.now() - this.ping;
-                this.roomRTT = this.roomRTT
-                    ? (this.roomRTT * 3 + sample) / 4
-                    : sample;
+                const at = performance.now(),
+                    last = at - this.ping,
+                    { rtt } = this.leg;
+                this.leg = { rtt: rtt ? (rtt * 3 + last) / 4 : last, last, at };
                 this.ping = 0;
                 return;
             }
@@ -138,14 +138,19 @@ export class MatchMesh {
         }
     }
     private nextPing = 0;
+    private pinged = 0;
     private tick() {
         const now = performance.now();
         if (this.room && this.peers.size && now >= this.nextPing) {
             this.ping = Math.ceil(now);
             this.nextPing = now + 10000;
+            this.pinged = now;
             this.control({ kind: "ping", id: this.ping });
         }
-        for (const peer of this.peers.values()) peer.tick(now, this.roomRTT);
+        let ask = false;
+        for (const peer of this.peers.values())
+            if (peer.tick(now, this.leg)) ask = true;
+        if (ask) this.nextPing = Math.min(this.nextPing, this.pinged + 1000);
         if (!this.room && !this.canContinue()) return this.lost();
         for (const pending of this.pending.values()) {
             if (now - pending.at >= 1000) {
@@ -294,7 +299,8 @@ export class MatchMesh {
         this.self = null;
         this.pending.clear();
         this.seen.clear();
-        this.nextPing = this.ping = this.roomRTT = 0;
+        this.nextPing = this.pinged = this.ping = 0;
+        this.leg = { rtt: 0, last: 0, at: 0 };
         for (const peer of this.peers.values()) peer.reset(false);
         this.peers.clear();
     }

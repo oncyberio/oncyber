@@ -356,3 +356,60 @@ it("takes the game's question about the room's time to the room and back", () =>
         clock: "ab",
     });
 });
+
+/** Two ways to the other player, each with a delay (ms) that can change. */
+async function routes(ways: { direct: number; room: number; far?: number }) {
+    const { room, match } = party();
+    const pc = await room.connect();
+    const later = (ms: number, fn: () => void) => setTimeout(fn, ms);
+    const answer = (channel: Channel) =>
+        channel.send.mockImplementation((data) => {
+            if (typeof data === "string" && data.startsWith("p"))
+                later(ways.direct, () => channel.receive("r" + data.slice(1)));
+        });
+    answer(pc.state);
+    if (ways.far) pc.state.receive("m" + ways.far);
+    room.send.mockImplementation((kind, data) => {
+        if (kind === "game-match-rtc" && data.kind === "ping")
+            later(ways.room, () => room.emit(kind, { pong: data.id }));
+    });
+    // The first question went before anybody answered: the next in ten seconds.
+    jest.advanceTimersByTime(14000);
+    /** Of so many seconds, how many had the direct way in use. */
+    const direct = (seconds: number) => {
+        let used = 0;
+        for (let i = 0; i < seconds; i++) {
+            jest.advanceTimersByTime(1000);
+            const before = room.relayed().length;
+            match.send(state);
+            if (room.relayed().length === before) used++;
+        }
+        return used;
+    };
+    return { ways, direct };
+}
+
+it("stays direct while a loading page makes both ways slow", async () => {
+    const { ways, direct } = await routes({ direct: 25, room: 40 });
+    expect(direct(5)).toBe(5);
+    Object.assign(ways, { direct: 420, room: 440 });
+    expect(direct(20)).toBe(20);
+    Object.assign(ways, { direct: 25, room: 40 });
+    expect(direct(5)).toBe(5);
+});
+
+it("leaves a direct way that is the slower one, and comes back", async () => {
+    const { ways, direct } = await routes({ direct: 25, room: 40 });
+    ways.direct = 400;
+    direct(5);
+    expect(direct(10)).toBe(0);
+    ways.direct = 25;
+    direct(4);
+    expect(direct(5)).toBe(5);
+});
+
+it("counts the other player's way to the room as well as its own", async () => {
+    // 90 ms direct against 40 + 80 by way of the room.
+    const near = await routes({ direct: 90, room: 40, far: 80 });
+    expect(near.direct(10)).toBe(10);
+});
