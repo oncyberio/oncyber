@@ -125,6 +125,9 @@ export const SocialDialog = styled(Modal)`
         font-weight: ${base.font.weight.medium};
         margin: ${space.row}px 0 ${space.small}px;
     }
+    h3 + p {
+        margin-top: 0;
+    }
     .panel-actions button {
         max-width: 100%;
         white-space: normal;

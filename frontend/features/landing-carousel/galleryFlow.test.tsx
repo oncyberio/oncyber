@@ -40,7 +40,12 @@ jest.mock("./console/Home", () => ({ enterLobby, openSocial, jump }) => (
         <button data-test-party="" onClick={() => openSocial("party")}>
             Party
         </button>
-        <button data-test-jump="" onClick={enterLobby}>
+        <button
+            data-test-jump=""
+            onClick={() =>
+                enterLobby({ id: "selected", imageUrls: ["/gallery.webp"] })
+            }
+        >
             Jump In
         </button>
     </div>
@@ -95,11 +100,18 @@ jest.mock("./hooks/useDestinationPreviews", () => ({
 }));
 jest.mock("../lobby/Lobby", () => ({
     __esModule: true,
-    default: ({ onExit, onReady, sharedSocial, consoleEntrance }) => (
+    default: ({
+        onExit,
+        onReady,
+        sharedSocial,
+        consoleEntrance,
+        consoleCard,
+    }) => (
         <section
             data-test-lobby
             data-session={sharedSocial?.sessionId}
             data-entrance={consoleEntrance}
+            data-cover={consoleCard?.imageUrls[0]}
         >
             <button onClick={onExit}>Leave lobby</button>
             <button data-first-frame="" onClick={onReady}>
@@ -281,6 +293,7 @@ it("keeps one console and party session until Jump In renders a lobby frame, the
         const room = container.querySelector("[data-test-lobby]");
         expect(room.getAttribute("data-session")).toBe("guest-from-home");
         expect(room.getAttribute("data-entrance")).toBe("hold");
+        expect(room.getAttribute("data-cover")).toBe("/gallery.webp");
         expect(container.querySelector("[data-test-console]")).toBe(stage);
         expect(stage.closest("[inert]")).not.toBeNull();
         await click("[data-first-frame]");

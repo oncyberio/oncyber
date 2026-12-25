@@ -120,6 +120,13 @@ export interface LobbyGroupFormation {
 export interface LobbySceneProps {
     /** Hold the camera behind the console avatar until the shell has rotated. */
     consoleEntrance?: "hold" | "release";
+    /** Local preview only. Choosing a destination still goes through Explore. */
+    consoleWall?: {
+        src: string;
+        fallback: string;
+        prompt: { current: HTMLButtonElement | null };
+        onBrowse?: () => void;
+    };
     /** A destination waiting behind a round portal in front of the avatar. */
     portal?: LobbyDestination | null;
     /** The avatar walked into (or the visitor clicked) the portal. */

@@ -41,7 +41,7 @@ export default function PlayersButton() {
                 </small>
             </span>
             <span className="edit">
-                {t(joined ? "Manage" : "Add player")}
+                {t(joined ? "Manage" : "Add local player")}
                 <Icon name={joined ? "forward" : "plus"} size={16} />
             </span>
         </Launch>
@@ -79,6 +79,9 @@ const Launch = styled.button`
     .edit {
         font-size: 13px;
         margin-left: auto;
+        max-width: 50%;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
     span:nth-child(2) {
         min-width: 0;

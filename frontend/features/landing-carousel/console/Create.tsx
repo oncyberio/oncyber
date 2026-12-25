@@ -59,6 +59,7 @@ function destination(href: string, label: string) {
 
 type Choice = {
     title: string;
+    outcome: string;
     description: string;
     cover: string;
     characters?: boolean;
@@ -70,24 +71,21 @@ function Choices({
     title,
     links,
     expandFrom,
-    initialCover,
+    initialTarget,
     onStep,
     onPreview,
-}: Pick<Props, "onPreview" | "onStep" | "initialCover"> & {
+}: Pick<Props, "onPreview" | "onStep"> & {
+    initialTarget?: Destination;
     options: Choice[];
     title: string;
     links: React.ReactNode;
     expandFrom?: React.MutableRefObject<DOMRect>;
 }) {
     const { t } = useCyberTranslation();
-    const [index, setIndex] = useState(() =>
-        Math.max(
-            0,
-            options.findIndex((item) => item.cover === initialCover)
-        )
-    );
+    const [selected, setSelected] = useState(initialTarget);
     const row = useRef<HTMLDivElement>(null);
-    const current = options[index] || options[0];
+    const current =
+        options.find((option) => option.target === selected) ?? options[0];
     useEffect(() => {
         row.current
             ?.querySelector<HTMLElement>(".choice[data-preview]")
@@ -102,15 +100,16 @@ function Choices({
                 <p>{t(current.description)}</p>
             </div>
             <div className="choices" ref={row}>
-                {options.map((option, i) => {
+                {options.map((option) => {
                     const props = {
                         className: "choice",
                         "aria-label": t(option.title),
                         "aria-description": t(option.description),
                         "data-preview": current === option || undefined,
-                        onFocus: () => setIndex(i),
+                        onFocus: () => setSelected(option.target),
                         onPointerEnter: (event: React.PointerEvent) => {
-                            if (event.pointerType === "mouse") setIndex(i);
+                            if (event.pointerType === "mouse")
+                                setSelected(option.target);
                         },
                     };
                     const content = (
@@ -142,11 +141,12 @@ function Choices({
                                     <Icon name="forward" />
                                 )}
                             </span>
+                            <small>{t(option.outcome)}</small>
                         </>
                     );
                     return (
                         <button
-                            key={option.title}
+                            key={option.target}
                             {...props}
                             type="button"
                             onClick={(event) => {
@@ -176,6 +176,7 @@ export default function Create({
 }: Props) {
     const { t } = useCyberTranslation();
     const games = gamesPreviewEnabled();
+    const [method, setMethod] = useState<Destination>("cloud");
     const [starter, setStarter] = useState(STARTERS[0]);
     const [mode, setMode] = useState(MODES[1]);
     const [devices, setDevices] = useState(["Desktop", "Controller"]);
@@ -242,6 +243,7 @@ export default function Create({
         const options: Choice[] = [
             {
                 title: "Hangout",
+                outcome: "Meet friends",
                 description:
                     "Choose a space for friends and make it yours in Studio.",
                 cover: "/landing-build/gallery-previews/loft-gpt-1280.webp",
@@ -249,6 +251,7 @@ export default function Create({
             },
             {
                 title: "Gallery",
+                outcome: "Show art",
                 description: "Choose a gallery and hang your art in Studio.",
                 cover: "/landing-build/gallery-previews/white-cube-gpt-1280.webp",
                 target: "Templates",
@@ -257,8 +260,9 @@ export default function Create({
         if (games)
             options.unshift({
                 title: "Game",
+                outcome: maker ? "Edit or code" : "Code a game",
                 description: maker
-                    ? "Build in your browser or with a coding agent."
+                    ? "Try a sample scene or build with a coding agent."
                     : "Start fresh or bring your own game.",
                 cover: STARTERS[0].cover,
                 target: "game",
@@ -267,7 +271,10 @@ export default function Create({
         return (
             <Choices
                 key="create"
-                initialCover={initialCover}
+                initialTarget={
+                    options.find((option) => option.cover === initialCover)
+                        ?.target
+                }
                 title={t("What will you make?")}
                 options={options}
                 onStep={onStep}
@@ -285,22 +292,28 @@ export default function Create({
         return (
             <Choices
                 key="methods"
-                initialCover={initialCover}
+                initialTarget={method}
                 expandFrom={expandFrom}
                 title={t("Make a game")}
-                onStep={onStep}
+                onStep={(target) => {
+                    setMethod(target);
+                    onStep(target);
+                }}
                 onPreview={onPreview}
                 options={[
                     {
                         title: "Cloud",
-                        description: "Build and play right in your browser.",
+                        outcome: "Edit a sample",
+                        description:
+                            "Edit a sample scene here. Use Full editor to publish.",
                         target: "cloud",
                         cover: cloudCover,
                     },
                     {
                         title: "Local",
+                        outcome: "Copy a prompt",
                         description:
-                            "Get a prompt for a new game or an existing project.",
+                            "Start a game or open a project with your coding agent.",
                         target: "brief",
                         cover: STARTERS[0].cover,
                     },
@@ -395,11 +408,7 @@ export default function Create({
                 <Icon name="back" /> {t(maker ? "Make a game" : "Create")}
             </button>
             <h2 id="create-title">{t("Game brief")}</h2>
-            <p>
-                {t(
-                    "Choose your starting point, then paste the prompt into your coding agent."
-                )}
-            </p>
+            <p>{t("Copy a prompt for your coding agent.")}</p>
             <div
                 className="starters"
                 role="group"

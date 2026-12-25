@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { act, useState } from "react";
+import { act, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import Create from "./Create";
@@ -15,13 +15,19 @@ const view = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 
 function Screen() {
+    const [cover, setCover] = useState<string>();
+    const preview = useCallback((next: string) => {
+        setCover(next);
+        onPreview(next);
+    }, []);
     const [step, setStep] = useState<"create" | "game" | "brief" | "cloud">(
         "create"
     );
     return (
         <Create
             step={step}
-            onPreview={onPreview}
+            initialCover={cover}
+            onPreview={preview}
             onStep={(target) => {
                 if (target === "Templates" || target === "Hangouts")
                     onTemplates(target);
@@ -80,6 +86,8 @@ test("opens the catalog in place and keeps Studio and My games accessible", asyn
             el.getAttribute("aria-label")
         )
     ).toEqual(["Game", "Hangout", "Gallery"]);
+    expect(button("Hangout").textContent).toContain("Meet friends");
+    expect(button("Gallery").textContent).toContain("Show art");
     act(() => button("Hangout").focus());
     expect(onPreview).toHaveBeenLastCalledWith(
         expect.stringContaining("/loft-")
@@ -172,6 +180,13 @@ test("offers Cloud Game Maker alongside the prompt only when available", async (
     try {
         process.env.NEXT_PUBLIC_GAME_MAKER_HREF = "/create/world";
         await click("Game");
+        // Game and Local share artwork. A fresh visit starts on Cloud.
+        expect(document.activeElement).toBe(button("Cloud"));
+        expect(button("Cloud").textContent).toContain("Edit a sample");
+        expect(button("Local").textContent).toContain("Copy a prompt");
+        expect(view.querySelector(".intro").textContent).toContain(
+            "Full editor"
+        );
         expect(button("Cloud").querySelector("i")).toBeTruthy();
         expect(button("Local").querySelector("i")).toBeTruthy();
         expect(view.querySelector("a.choice")).toBeNull();
@@ -190,7 +205,7 @@ test("offers Cloud Game Maker alongside the prompt only when available", async (
         await click("Local");
         expect(button("Copy prompt")).toBeDefined();
         await click("Make a game");
-        expect(button("Local")).toBeDefined();
+        expect(document.activeElement).toBe(button("Local"));
         await click("Create");
         delete process.env.NEXT_PUBLIC_GAME_MAKER_HREF;
         await click("Game");

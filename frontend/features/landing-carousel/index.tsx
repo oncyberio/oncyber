@@ -195,6 +195,7 @@ function LandingContent(props: LandingPageProps) {
     const [lobbyReady, setLobbyReady] = useState(false);
     const [lobbyClosing, setLobbyClosing] = useState(false);
     const jump = useJump(inLobby, lobbyReady, lobbyClosing);
+    const [consoleCard, setConsoleCard] = useState<LandingCard>();
     const [socialMode, setSocialMode] = useState<SocialMode>();
     const [joined, setJoined] = useState(false);
     const [unread, setUnread] = useState(0);
@@ -775,7 +776,8 @@ function LandingContent(props: LandingPageProps) {
                 openSocial={openSocial}
                 closeSocial={closeSocial}
                 unread={unread}
-                enterLobby={() => {
+                enterLobby={(card) => {
+                    setConsoleCard(card);
                     // Carry a guest's default character through this tab's
                     // entrance without changing an existing saved avatar.
                     if (
@@ -799,6 +801,7 @@ function LandingContent(props: LandingPageProps) {
     const renderLobby = (sharedSocial?: SocialConnection) => (
         <Lobby
             sharedSocial={sharedSocial}
+            consoleCard={consoleCard}
             consoleEntrance={
                 jump.phase
                     ? jump.phase === "arriving"

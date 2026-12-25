@@ -36,7 +36,7 @@ interface Props {
     games: LandingCard[];
     cards: LandingCard[];
     warmLobby: () => void;
-    enterLobby: () => void;
+    enterLobby: (card?: LandingCard) => void;
     jump?: JumpPhase;
     social?: SocialMode;
     openSocial: (mode: SocialMode) => void;
@@ -281,7 +281,6 @@ export default function Home({
         chat: () => openSocial("chat"),
         details,
         move,
-        save,
         back,
         cycle: (delta) =>
             switchTo(
@@ -377,7 +376,7 @@ export default function Home({
                                 if (jump) return;
                                 if (!browsing) go(shelf);
                                 warmLobby();
-                                enterLobby();
+                                enterLobby(inTemplates ? undefined : current);
                             }}
                         />
                     }

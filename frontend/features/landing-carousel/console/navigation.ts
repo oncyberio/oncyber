@@ -62,7 +62,7 @@ const bindings = [
     "e",
     "",
     "",
-    "s",
+    "",
     "Menu",
     "t",
     "v",

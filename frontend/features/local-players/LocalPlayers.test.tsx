@@ -106,7 +106,6 @@ test("a second pad opens setup without launching, and a held A never confirms", 
             move: noop,
             cycle: noop,
             chat: noop,
-            save: noop,
             back: noop,
             details: noop,
             sound: noop,
@@ -137,6 +136,12 @@ test("a second pad opens setup without launching, and a held A never confirms", 
                 </LocalPlayersProvider>
             )
         );
+        const key = new KeyboardEvent("keydown", {
+            key: "s",
+            cancelable: true,
+        });
+        window.dispatchEvent(key);
+        expect(key.defaultPrevented).toBe(false);
         await frame(false);
         await frame(true);
         await frame(true);

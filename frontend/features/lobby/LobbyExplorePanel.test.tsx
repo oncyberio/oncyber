@@ -183,6 +183,65 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
+test("opening the wall focuses its current world without travelling or stealing focus on refresh", () => {
+    const other = { ...card, id: "second", href: "/second" };
+    const show = () =>
+        act(() =>
+            root.render(
+                <LobbyExplorePanel
+                    cards={discovery.cards}
+                    openingHref={other.href}
+                    onClose={onClose}
+                    onSelect={onSelect}
+                />
+            )
+        );
+    discovery.cards = [card, other];
+    show();
+    const [first, second] = railCards();
+    expect(document.activeElement).toBe(second);
+    act(() => first.focus());
+    discovery.cards = [card, { ...other, title: "Refreshed" }];
+    show();
+    expect(document.activeElement).toBe(first);
+    expect(onSelect).not.toHaveBeenCalled();
+});
+
+test("resting on a card previews it without travelling and closing cancels pending previews", () => {
+    jest.useFakeTimers();
+    try {
+        const preview = jest.fn();
+        const show = (active: boolean) =>
+            act(() =>
+                root.render(
+                    <LobbyExplorePanel
+                        cards={discovery.cards}
+                        active={active}
+                        onPreview={preview}
+                        onClose={onClose}
+                        onSelect={onSelect}
+                    />
+                )
+            );
+        show(true);
+        expect(preview).not.toHaveBeenCalled();
+        act(() => {
+            jest.advanceTimersByTime(1000);
+        });
+        expect(preview).toHaveBeenCalledWith(card);
+        expect(onSelect).not.toHaveBeenCalled();
+        discovery.cards = [{ ...card, id: "other" }];
+        show(true);
+        show(false);
+        act(() => {
+            jest.advanceTimersByTime(1000);
+        });
+        expect(preview).toHaveBeenCalledTimes(1);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 test("refreshes the seeded feed without changing the lobby URL", () => {
     render();
     expect(useDiscovery).toHaveBeenCalledWith(

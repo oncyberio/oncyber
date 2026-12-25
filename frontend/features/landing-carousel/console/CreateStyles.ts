@@ -39,10 +39,12 @@ export const ChoiceStage = styled.section`
     .choice {
         display: flex;
         position: relative;
-        align-items: flex-end;
+        flex-direction: column;
+        justify-content: flex-end;
+        gap: 0.22em;
         border-radius: var(--tile-radius);
         border: 0;
-        padding: 0;
+        padding: 0.68em 0.78em;
         height: clamp(96px, min(14vw, 22dvh), 300px);
         background: ${create.gameArt};
         color: inherit;
@@ -51,6 +53,8 @@ export const ChoiceStage = styled.section`
         overflow: hidden;
         box-shadow: ${ui.tileShadow};
         font: inherit;
+        font-size: clamp(18px, 1.85vw, 36px);
+        line-height: 1.05;
         text-align: left;
         text-decoration: none;
     }
@@ -71,7 +75,7 @@ export const ChoiceStage = styled.section`
         content: "";
         box-shadow: ${ui.tileEdge};
         border-radius: inherit;
-        background: linear-gradient(transparent 25%, ${base.color.black}d);
+        background: linear-gradient(transparent 12%, ${base.color.black}e);
     }
     .choice span {
         display: flex;
@@ -79,11 +83,14 @@ export const ChoiceStage = styled.section`
         justify-content: space-between;
         width: 100%;
         gap: 0.3em;
-        padding: 0.78em;
-        font-size: clamp(18px, 1.85vw, 36px);
-        line-height: 1.05;
         letter-spacing: -0.035em;
         font-weight: ${base.font.weight.medium};
+    }
+    .choice small {
+        color: ${ui.detail};
+        font-size: clamp(${base.font.size.sm}px, 0.62em, 20px);
+        line-height: 1.2;
+        text-wrap: balance;
     }
     .choice svg {
         width: 0.85em;
@@ -150,10 +157,8 @@ export const ChoiceStage = styled.section`
         }
         .choice {
             height: min(34vw, 14.5dvh);
-        }
-        .choice span {
             font-size: clamp(14px, 4.4vw, 24px);
-            padding: 0.65em;
+            padding: 0.55em;
         }
         .choice svg {
             display: none;
@@ -166,16 +171,14 @@ export const ChoiceStage = styled.section`
     }
     @media (max-height: 650px) {
         .choice {
-            height: 12dvh;
+            height: max(80px, 12dvh);
+            font-size: clamp(14px, 2.1vw, 21px);
         }
         .intro {
-            margin-bottom: 3dvh;
+            margin-bottom: ${space.small}px;
         }
         .destinations {
             margin-top: 6px;
-        }
-        .choice span {
-            font-size: clamp(14px, 2.1vw, 21px);
         }
         .quiet {
             min-height: 32px;
@@ -184,7 +187,7 @@ export const ChoiceStage = styled.section`
     @media (max-height: 510px) and (min-width: 540px) {
         padding: 0;
         .choice {
-            height: 22dvh;
+            height: max(72px, 22dvh);
         }
         p,
         .destinations {
@@ -409,6 +412,95 @@ export const CreatePanel = styled.section`
         .chip {
             padding: 0.65em 0.8em;
             font-size: ${base.font.size.body}px;
+        }
+    }
+    /* Leave room for the brief actions above the console footer. */
+    @media (max-height: 850px) {
+        padding-block: ${space.small}px;
+        &.setup h2 {
+            margin-block: ${space.small}px;
+        }
+        .starters {
+            margin-block: ${space.medium}px ${space.small}px;
+        }
+        .starter img {
+            max-height: 12dvh;
+        }
+        .starter span,
+        .setting {
+            padding-block: ${space.small}px;
+        }
+        &.setup > .actions {
+            margin-top: ${space.medium}px;
+        }
+    }
+    @media (max-height: 620px) {
+        .starter img {
+            display: none;
+        }
+        .starter {
+            min-height: 44px;
+            justify-content: center;
+        }
+        .setting {
+            gap: ${space.small}px;
+        }
+        &.setup > .actions {
+            margin-top: ${space.small}px;
+        }
+    }
+    /* Place the brief beside its options on a landscape phone. */
+    @media (max-height: 510px) and (min-width: 540px) {
+        &.setup {
+            display: grid;
+            grid-template-columns: 1fr minmax(0, 2fr);
+            grid-auto-flow: dense;
+            column-gap: ${space.medium}px;
+            align-items: center;
+            padding-block: 4px;
+        }
+        & > .quiet,
+        & > h2,
+        & > p {
+            grid-column: 1;
+        }
+        &.setup h2 {
+            font-size: clamp(25px, 4vw, 38px);
+            margin: 0;
+        }
+        .starters {
+            grid-column: 2;
+            grid-row: 1;
+            margin: 0;
+            gap: ${space.small}px;
+        }
+        .starter span {
+            padding-inline: 2px;
+            text-align: center;
+            font-size: ${base.font.size.md}px;
+        }
+        .setting,
+        &.setup > .actions {
+            flex-direction: row;
+            align-items: center;
+        }
+        .setting {
+            grid-column: 2;
+            padding-block: 4px;
+        }
+        .setting > div {
+            gap: 5px;
+        }
+        .setting h3 {
+            font-size: ${base.font.size.body}px;
+        }
+        .chip {
+            padding: 0.65em;
+            font-size: ${base.font.size.md}px;
+        }
+        &.setup > .actions {
+            grid-column: 1 / -1;
+            margin-top: 4px;
         }
     }
 `;

@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { act, ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
+import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import Social from "./Social";
 
 const view = document.createElement("div");
@@ -48,7 +49,13 @@ function render(mode: "chat" | "party", patch = {}) {
     const social = { ...connected, ...patch } as unknown as ComponentProps<
         typeof Social
     >["social"];
-    act(() => root.render(<Social {...{ mode, social, close, open }} />));
+    act(() =>
+        root.render(
+            <LocalPlayersProvider enabled>
+                <Social {...{ mode, social, close, open }} />
+            </LocalPlayersProvider>
+        )
+    );
 }
 function type(value: string) {
     const input = view.querySelector("form input");
@@ -125,6 +132,17 @@ test("keeps unsent text after failure and never redirects a removed party draft 
     await click("Global");
     expect(view.querySelector("input").value).toBe("");
     expect(sendMessage).not.toHaveBeenCalled();
+});
+
+test("keeps local setup separate from online parties and chat", () => {
+    render("party", { groups: [] });
+    expect(view.querySelector("[data-local-launch]").textContent).toContain(
+        "Add local player"
+    );
+    expect(view.querySelector("h3").textContent).toBe("Online party");
+    render("chat");
+    expect(view.querySelector("[data-local-launch]")).toBeNull();
+    expect(view.textContent).not.toContain("Online party");
 });
 
 test("creates a party, invites by session ID and copies the lobby join URL", async () => {

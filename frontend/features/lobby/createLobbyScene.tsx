@@ -2,7 +2,7 @@ import {
     TRAVEL_DEPARTURE_MS,
     TRAVEL_DISSOLVE_AT_MS,
 } from "./worldTravelTiming";
-import { consoleArrival } from "./consoleArrival";
+import { consoleArrival, consoleResolution } from "./consoleArrival";
 import { getEmoteShortcutIndex } from "./emoteShortcuts";
 import {
     createTravelGlowTexture,
@@ -59,6 +59,13 @@ export interface LobbySceneBackend {
     three: typeof THREE;
     createAvatar: typeof NativeAvatarFactory;
     createAvatarReveal?: (root: THREE.Object3D) => (amount: number) => void;
+    createConsoleWall?: () => {
+        group: THREE.Group;
+        screen: THREE.Mesh;
+        setCover(src: string, fallback: string): void;
+        setVisibility(amount: number): void;
+        dispose(): void;
+    };
     /** The round energy portal (?travel=portal); WebGPU backend only. */
     createStencilPortal?: () => {
         group: THREE.Object3D;
@@ -237,7 +244,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 let avatarRevealSeconds = 0.28;
                 let setAvatarReveal: ((amount: number) => void) | undefined;
                 let yaw = 0;
-                let pitch = -0.28;
+                let pitch = props.consoleWall ? -0.2 : -0.28;
                 let targetYaw = yaw;
                 let targetPitch = pitch;
                 // Use the same origin as prediction, including on renderer recovery.
@@ -350,8 +357,15 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     nativePixelRatio * (nativePixelRatio < 1.5 ? 2 : 1.5),
                     3
                 );
-                let currentPixelRatio = supersampledPixelRatio;
-                renderer.setPixelRatio(supersampledPixelRatio);
+                const resolution = props.consoleWall
+                    ? consoleResolution(
+                          nativePixelRatio,
+                          supersampledPixelRatio
+                      )
+                    : undefined;
+                let currentPixelRatio =
+                    resolution?.(0, false) ?? supersampledPixelRatio;
+                renderer.setPixelRatio(currentPixelRatio);
                 scene.add(
                     new THREE.AmbientLight(0xffffff, 0.42 * backend.lightScale)
                 );
@@ -446,6 +460,68 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 floor.rotation.x = -Math.PI / 2;
                 floor.scale.set(600, 600, 1);
                 scene.add(floor);
+                const wall = props.consoleWall && backend.createConsoleWall?.();
+                const wallLabel = new THREE.Vector3();
+                if (wall) {
+                    wall.group.position.z = -2.5;
+                    scene.add(wall.group);
+                }
+                let lastCover: string;
+                let lastFallback: string;
+                function updateWall(dissolve: number) {
+                    const feature = latest.current.consoleWall;
+                    if (!wall || !feature) return;
+                    if (
+                        feature.src !== lastCover ||
+                        feature.fallback !== lastFallback
+                    ) {
+                        lastCover = feature.src;
+                        lastFallback = feature.fallback;
+                        wall.setCover(feature.src, feature.fallback);
+                    }
+                    // The lobby remains walkable. Fade out before either the player
+                    // or the follow camera passes through the curved wall.
+                    const amount =
+                        (1 - dissolve) *
+                        THREE.MathUtils.smoothstep(
+                            Math.min(displayPosition.z, camera.position.z),
+                            wall.group.position.z - 2.6,
+                            wall.group.position.z - 0.5
+                        );
+                    wall.group.visible = amount > 0;
+                    wall.setVisibility(amount);
+                    const label = feature.prompt.current;
+                    if (!label) return;
+                    // Keep the prompt on the part of the wall in front of
+                    // this visitor, including off-centre portrait spawns.
+                    wallLabel
+                        .set(
+                            THREE.MathUtils.clamp(displayPosition.x, -8, 8),
+                            2.8,
+                            wall.group.position.z - 5
+                        )
+                        .project(camera);
+                    const x = Math.round((wallLabel.x + 1) * width * 0.5);
+                    const y = Math.round((1 - wallLabel.y) * height * 0.5);
+                    const visible =
+                        amount > 0.8 &&
+                        wall.screen.visible &&
+                        wallLabel.z > 0 &&
+                        wallLabel.z < 1 &&
+                        x > 86 &&
+                        x < width - 86 &&
+                        y > 74 &&
+                        y < height - 120 &&
+                        displayPosition.z < 22;
+                    label.style.visibility = visible ? "visible" : "hidden";
+                    if (visible)
+                        label.style.transform =
+                            "translate(-50%, -50%) translate(" +
+                            x +
+                            "px, " +
+                            y +
+                            "px)";
+                }
                 const departureFloor = createLobbyFloorDissolve(
                     THREE,
                     material(backend.createFloorMaterial(displayPosition, true))
@@ -758,6 +834,30 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     portalEntered = true;
                     latest.current.onEnterPortal?.();
                 }
+                function pickWall(event: PointerEvent) {
+                    const browse = latest.current.consoleWall?.onBrowse;
+                    if (
+                        !browse ||
+                        !wall?.group.visible ||
+                        !wall.screen.visible ||
+                        latest.current.travel ||
+                        latest.current.groupFormation ||
+                        arrivalLocked ||
+                        latest.current.avatarPreview
+                    )
+                        return;
+                    const rect = canvas.getBoundingClientRect();
+                    if (!rect.width || !rect.height) return;
+                    pickRay.setFromCamera(
+                        new THREE.Vector2(
+                            ((event.clientX - rect.left) / rect.width) * 2 - 1,
+                            1 - ((event.clientY - rect.top) / rect.height) * 2
+                        ),
+                        camera
+                    );
+                    if (pickRay.intersectObject(wall.screen, false).length)
+                        browse();
+                }
                 function pickPortal(event: PointerEvent) {
                     if (
                         !portalKey ||
@@ -939,6 +1039,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             !contextLost
                         )
                             backend.render(renderer, scene, camera);
+                        return true;
                     }
                 }
 
@@ -1933,7 +2034,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             event.clientY - drag.startY
                         ) <= 6;
                     drag = null;
-                    if (clicked && !pickPortal(event)) pickAvatar(event);
+                    if (clicked && !pickPortal(event) && !pickAvatar(event))
+                        pickWall(event);
                     if (canvas.hasPointerCapture(event.pointerId)) {
                         canvas.releasePointerCapture(event.pointerId);
                     }
@@ -2077,14 +2179,16 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         clearInput();
                         return;
                     }
+                    const interval = lastTime ? time - lastTime : 0;
                     const delta = lastTime
-                        ? Math.min((time - lastTime) / 1000, 0.05)
+                        ? Math.min(interval / 1000, 0.05)
                         : 1 / 60;
                     lastTime = time;
                     if (latest.current.consoleEntrance === "hold") {
                         entranceTime = 0;
                         clearInput();
-                    } else entranceTime += delta;
+                    } else
+                        entranceTime += fromConsole ? interval / 1000 : delta;
                     const travel = latest.current.travel;
                     const group = latest.current.groupFormation;
                     if (
@@ -3012,6 +3116,11 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         scene.background = departureBackdrop;
                         setFog(dissolve === 0);
                     }
+                    updateWall(
+                        latest.current.worldRevealPreview
+                            ? 1
+                            : travelVisual?.dissolve ?? 0
+                    );
                     host.dataset.worldDissolve = String(
                         travelVisual?.dissolve ?? 0
                     );
@@ -3235,7 +3344,9 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         portalLive = live;
                         stencilPortal.setLive(live);
                     }
-                    if (!compiling) {
+                    // The console covers the scene until the visitor has
+                    // loaded. Avoid rendering a full room behind that canvas.
+                    if (!compiling && (ready || self.model || !fromConsole)) {
                         camera.updateMatrixWorld();
                         speechBubbles.update(
                             latest.current.travel ||
@@ -3353,10 +3464,22 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         !latest.current.worldRevealPreview &&
                         (travel.reducedMotion ||
                             time - travel.startedAt >= TRAVEL_DEPARTURE_MS);
-                    const pixelRatio =
+                    const targetRatio =
                         supersampled && !coveredHold
                             ? supersampledPixelRatio
                             : nativePixelRatio;
+                    const pixelRatio = resolution
+                        ? Math.min(
+                              targetRatio,
+                              resolution(
+                                  interval,
+                                  ready &&
+                                      !latest.current.consoleEntrance &&
+                                      !travel &&
+                                      !compiling
+                              )
+                          )
+                        : targetRatio;
                     if (currentPixelRatio !== pixelRatio) {
                         currentPixelRatio = pixelRatio;
                         renderer.setPixelRatio(pixelRatio);
@@ -3370,11 +3493,6 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             timing.frameIntervalMs.p50 > 22
                         ) {
                             supersampled = false;
-                            if (currentPixelRatio !== nativePixelRatio) {
-                                currentPixelRatio = nativePixelRatio;
-                                renderer.setPixelRatio(nativePixelRatio);
-                                resize();
-                            }
                         }
                     }
                     frame = requestAnimationFrame(render);
@@ -3440,6 +3558,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
 
                 return () => {
                     disposed = true;
+                    wall?.dispose();
                     stencilPortal?.dispose();
                     wakeRef.current = () => undefined;
                     cancelAnimationFrame(frame);

@@ -80,7 +80,6 @@ it.each([
     [3, "/"],
     [4, "q"],
     [5, "e"],
-    [8, "s"],
     [9, "Menu"],
     [10, "t"],
     [11, "v"],
@@ -91,6 +90,10 @@ it.each([
     const released = samplePad(pad(), 1100, pressed);
     expect(samplePad(pad(i), 1200, released).key).toBe(key);
 });
+it("leaves View unbound so saving requires an explicit action in Details", () => {
+    expect(samplePad(pad(8), 100).key).toBe("");
+});
+
 it("filters stick drift and repeats directions after an initial delay", () => {
     const start = samplePad(pad(-1, 0.45), 0);
     expect(start.key).toBe("");

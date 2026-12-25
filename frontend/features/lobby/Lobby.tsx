@@ -38,6 +38,7 @@ import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import InAppLink from "@components/InAppLink";
 import InlineError from "@ui/components/InlineError";
 import { lobbyErrorMessage } from "./lobbyErrors";
+import { fallbackCover } from "../landing-carousel/coverSources";
 import type { LandingCard } from "../landing-carousel/types";
 import Icon from "../landing-carousel/components/Icon";
 import LobbyScene from "./LobbyRenderer";
@@ -124,6 +125,7 @@ export default function Lobby({
     onProfileClose,
     sharedSocial,
     consoleEntrance,
+    consoleCard,
     onSceneUnavailable,
 }: {
     cards: LandingCard[];
@@ -135,6 +137,7 @@ export default function Lobby({
     onProfileClose?: () => void;
     sharedSocial?: ReturnType<typeof useLobbySocial>;
     consoleEntrance?: "hold" | "release";
+    consoleCard?: LandingCard;
     onSceneUnavailable?: () => void;
 }) {
     const account = useContext(UserContext);
@@ -359,6 +362,9 @@ export default function Lobby({
     const [chatOpen, setChatOpen] = useState(false);
     const [peopleOpen, setPeopleOpen] = useState(false);
     const [exploreOpen, setExploreOpen] = useState(false);
+    const [wallPreview, setWallPreview] = useState<LandingCard>();
+    const wallPrompt = useRef<HTMLButtonElement>(null);
+    const featured = wallPreview ?? consoleCard ?? cards[0];
     const [exploreMounted, setExploreMounted] = useState(false);
     const dockBar = useRef<HTMLDivElement>(null);
     const restoreExploreFocus = useRef(false);
@@ -940,7 +946,9 @@ export default function Lobby({
         () => [document.getElementById("lobby-more"), dockBar.current],
         () => setMoreOpen(false)
     );
-    const openExplore = useCallback(() => {
+    const [openingHref, setOpeningHref] = useState<string>();
+    const openExplore = useCallback((href?: string) => {
+        setOpeningHref(href);
         setExploreMounted(true);
         setExploreOpen(true);
         setAvatarOpen(false);
@@ -948,6 +956,7 @@ export default function Lobby({
         setFlashOpen(false);
         setPeopleOpen(false);
     }, []);
+    const browseWall = () => openExplore(featured?.href);
     // Explore, opened by an admin to choose where everyone goes.
     const [exploreForEveryone, setExploreForEveryone] = useState(false);
     useEffect(() => {
@@ -1199,6 +1208,24 @@ export default function Lobby({
         onExit,
     ]);
 
+    const browseFromWall =
+        ready &&
+        !sceneError &&
+        !consoleEntrance &&
+        !away &&
+        !revealing &&
+        !portal &&
+        !journey.selected &&
+        !groupModal &&
+        !lobbyInfoOpen &&
+        !avatarOpen &&
+        !peopleOpen &&
+        !exploreOpen &&
+        !emotesOpen &&
+        !moreOpen &&
+        !flashOpen &&
+        !phoneChatOpen &&
+        !chatOpen;
     const stage = social.stage;
     const onStage = !!stage?.speakers.some(
         (speaker) => speaker.sessionId === social.sessionId
@@ -1255,6 +1282,14 @@ export default function Lobby({
                     <LobbyScene
                         key={sceneAttempt}
                         consoleEntrance={consoleEntrance}
+                        consoleWall={{
+                            src:
+                                featured?.screenImageUrl ||
+                                featured?.imageUrls?.[0],
+                            fallback: fallbackCover(featured?.id || "oncyber"),
+                            prompt: wallPrompt,
+                            onBrowse: browseFromWall ? browseWall : undefined,
+                        }}
                         active={!entered && !revealing && !sceneError}
                         onTravelView={journey.setTravelView}
                         portal={travelling ? null : portal}
@@ -1436,6 +1471,22 @@ export default function Lobby({
                         exploreMounted || emotesOpen || flashOpen || undefined
                     }
                 >
+                    {browseFromWall && (
+                        <button
+                            ref={wallPrompt}
+                            className="wall-prompt"
+                            type="button"
+                            aria-haspopup="dialog"
+                            onClick={browseWall}
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ")
+                                    event.stopPropagation();
+                            }}
+                        >
+                            <Icon name="search" size={16} />
+                            Browse worlds
+                        </button>
+                    )}
                     {moreOpen && (
                         <LobbyMorePanel
                             id="lobby-more"
@@ -1652,7 +1703,7 @@ export default function Lobby({
                                     aria-pressed={exploreOpen}
                                     aria-expanded={exploreOpen}
                                     aria-controls="lobby-explore"
-                                    onClick={openExplore}
+                                    onClick={() => openExplore()}
                                 >
                                     <Icon name="search" size={22} />
                                 </button>
@@ -1758,6 +1809,8 @@ export default function Lobby({
                         {exploreMounted && (
                             <LobbyExplorePanel
                                 active={exploreOpen}
+                                openingHref={openingHref}
+                                onPreview={setWallPreview}
                                 cards={cards}
                                 groupName={selectedGroup?.name}
                                 partyTrips={groups.flatMap((group) =>
@@ -2332,6 +2385,32 @@ const LobbySurface = styled.div`
         opacity: 0;
         transition: opacity 600ms ease 350ms;
         pointer-events: none;
+    }
+    .wall-prompt {
+        ${lobbyPanelSurface}
+        position: absolute;
+        left: 0;
+        top: 0;
+        visibility: hidden;
+        pointer-events: auto;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        border-radius: 100px;
+        min-height: 44px;
+        padding: 0 17px;
+        font: inherit;
+        font-size: 14px;
+        color: ${lobby.color.ink};
+        cursor: pointer;
+        &:hover,
+        &:focus-visible {
+            background: ${lobby.glass.fallback};
+        }
+        &:focus-visible {
+            outline: 2px solid currentColor;
+            outline-offset: 3px;
+        }
     }
     .lobby-controls[data-visible] {
         opacity: 1;

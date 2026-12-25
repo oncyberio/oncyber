@@ -33,7 +33,7 @@ export function Tabs({
                 </button>
             ))}
             <button
-                className="plain"
+                className="plain create-tab"
                 aria-pressed={active === "create"}
                 onClick={() => select("create")}
             >

@@ -1,4 +1,4 @@
-import { consoleArrival } from "./consoleArrival";
+import { consoleArrival, consoleResolution } from "./consoleArrival";
 
 it.each([
     [1.8, 52, false, 0.66],
@@ -27,4 +27,20 @@ it("eases into the usual follow camera without overshoot", () => {
     expect(sample(10)).toBe(0);
     for (let ms = 0; ms < 1180; ms += 10)
         expect(sample((ms + 10) / 1000)).toBeLessThan(sample(ms / 1000));
+});
+
+it("budgets the overlapping canvases then restores sharpness on a stable device", () => {
+    const ratio = consoleResolution(2, 3);
+    expect(ratio(0, false)).toBe(1);
+    for (let i = 0; i < 40; i++) expect(ratio(16, false)).toBe(1);
+    expect(ratio(300, true)).toBe(1);
+    for (let i = 0; i < 72; i++) ratio(16, true);
+    expect(ratio(16, true)).toBe(3);
+});
+it("backs off early when rendering stalls and recovers on a faster scene", () => {
+    const ratio = consoleResolution(1, 2);
+    for (let i = 0; i < 6; i++) ratio(120, false);
+    expect(ratio(16, true)).toBe(0.65);
+    for (let i = 0; i < 40; i++) ratio(16, true);
+    expect(ratio(16, true)).toBe(1);
 });

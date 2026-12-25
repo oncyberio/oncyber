@@ -1,5 +1,5 @@
 import styled, { css } from "styled-components";
-import { baseTokens as base, landingTokens } from "@styles/tokens";
+import { baseTokens as base, landingTokens, lobbyTokens } from "@styles/tokens";
 import { consoleCreate as ui } from "@styles/tokens/consoleCreate";
 
 const { space } = ui;
@@ -183,6 +183,7 @@ export const Modal = styled.dialog`
         margin-block: 0 12px;
     }
     .panel-actions,
+    .controls-heading,
     .result-status,
     dl > div {
         display: flex;
@@ -194,6 +195,13 @@ export const Modal = styled.dialog`
         justify-content: flex-start;
         margin-top: ${space.large}px;
         flex-wrap: wrap;
+    }
+    .controls-heading {
+        flex-wrap: wrap;
+        margin-inline-end: ${lobbyTokens.control.size}px;
+    }
+    .plain.saved-link {
+        min-height: ${lobbyTokens.control.dockTouchSize}px;
     }
     .panel-actions button {
         font-size: 1em;
@@ -278,7 +286,7 @@ export const Modal = styled.dialog`
         padding: 10px 14px ${space.medium}px;
     }
     .result-status {
-        padding: 10px 12px;
+        padding: 0 12px;
         color: ${secondary};
         font-size: 0.93em;
     }

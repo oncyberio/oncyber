@@ -210,8 +210,21 @@ test("details copy the real URL and expose launch and save", async () => {
     expect(view.textContent).toContain("Copied");
 });
 
+test("search opens Saved without selecting a result", () => {
+    act(() => root.render(<HomePanel {...props} panel="search" />));
+    act(() =>
+        view.querySelector<HTMLButtonElement>(".result-status button").click()
+    );
+    expect(props.showSaved).toHaveBeenCalled();
+    expect(props.select).not.toHaveBeenCalled();
+});
+
 test("controls switch bindings and route to saved or replay", () => {
     act(() => root.render(<HomePanel {...props} panel="controls" />));
+    expect(view.textContent.indexOf("Saved")).toBeLessThan(
+        view.textContent.indexOf("Browse")
+    );
+    expect(view.querySelector("dl").textContent).not.toContain("Save");
     expect(view.textContent).toContain("Enter");
     click("Controller");
     expect(props.setHints).toHaveBeenCalledWith(true);

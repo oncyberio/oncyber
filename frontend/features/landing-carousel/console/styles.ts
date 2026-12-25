@@ -72,11 +72,12 @@ export const Shell = styled.div`
     }
     &[data-jump="turning"] [data-console-wall],
     &[data-jump="arriving"] [data-console-wall] {
-        transform: perspective(125vh) translateZ(-32vh) rotateX(-10deg)
-            translateY(-14%);
+        /* Keep the floor in place as the real wall comes into view. */
+        transform-origin: 50% 58%;
+        transform: scale(0.88);
         opacity: 0;
-        transition: transform ${orbitMs}ms cubic-bezier(0.58, 0, 0.23, 1),
-            opacity ${orbitMs * 0.6}ms ease ${orbitMs * 0.4}ms;
+        transition: transform ${orbitMs}ms ${base.motion.ease},
+            opacity ${orbitMs * 0.8}ms ease ${orbitMs * 0.2}ms;
     }
     &[data-jump="arriving"] {
         opacity: 0;
@@ -123,7 +124,8 @@ export const Shell = styled.div`
         nav {
             display: flex;
             align-items: center;
-            gap: clamp(24px, 2.65vw, 65px);
+            --tab-gap: clamp(24px, 2.65vw, 65px);
+            gap: var(--tab-gap);
             font-size: ${ui.type.tab};
             letter-spacing: -0.028em;
         }
@@ -146,6 +148,14 @@ export const Shell = styled.div`
             height: 16px;
             color: ${base.color.frame};
             background: ${white};
+        }
+        nav .create-tab::before {
+            content: "";
+            position: absolute;
+            inset-inline-start: calc(var(--tab-gap) / -2);
+            height: 0.95em;
+            width: 1px;
+            background: ${line.strong};
         }
         nav svg {
             width: 1.1em;
@@ -652,7 +662,7 @@ export const Shell = styled.div`
         .interface > header {
             gap: 3vw;
             nav {
-                gap: 2.4vw;
+                --tab-gap: 2.4vw;
                 font-size: 18px;
             }
             .account-actions {
@@ -689,7 +699,7 @@ export const Shell = styled.div`
     }
     @media (min-width: 791px) and (max-width: 900px) {
         .interface > header nav {
-            gap: 2vw;
+            --tab-gap: 2vw;
             font-size: 16px;
         }
     }
@@ -759,7 +769,7 @@ export const Shell = styled.div`
                 left: 50%;
                 transform: translateX(-50%);
                 width: max-content;
-                gap: min(5vw, 32px);
+                --tab-gap: min(5vw, 32px);
                 font-size: clamp(15px, 4.4vw, 17px);
             }
             .account-actions {
@@ -899,7 +909,7 @@ export const Shell = styled.div`
                 position: static;
                 transform: none;
                 font-size: 16px;
-                gap: 18px;
+                --tab-gap: 18px;
             }
             nav kbd,
             .clock {
@@ -926,7 +936,7 @@ export const Shell = styled.div`
     }
     @media (max-width: 620px) and (max-height: 510px) {
         .interface > header nav {
-            gap: 10px;
+            --tab-gap: 10px;
             font-size: 14px;
         }
         .interface > header .account-actions {

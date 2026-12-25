@@ -48,7 +48,6 @@ type Options = {
     search: () => void;
     chat: () => void;
     details: () => void;
-    save: () => void;
     back: () => void;
     sound: () => void;
 };
@@ -183,7 +182,6 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
     else if (key === "Menu") find(account)?.click();
     else if (key === "e" || key === "q") opt.cycle(key === "e" ? 1 : -1);
     else if (!opt.browsing) return;
-    else if (key === "s") opt.save();
     else if (key === "i") opt.details();
     else if (key === "v") find("[data-console-avatar]")?.click();
     else return;
@@ -200,7 +198,7 @@ export default function useController(
     const local = useRef<ReturnType<typeof useLocalPlayers>>(null);
     local.current = useLocalPlayers();
     const [connected, setConnected] = useState(false);
-    const [hints, setHints] = useState(true);
+    const [hints, setHints] = useState(false);
     useEffect(() => {
         let frame: number;
         let previous: PadState;

@@ -479,11 +479,7 @@ export default function Social({ mode, social, close, open }: Props) {
         if (!party)
             return (
                 <>
-                    <p>
-                        {t(
-                            "Start a party to chat privately and invite up to seven people."
-                        )}
-                    </p>
+                    <p>{t("Invite up to seven people to a private chat.")}</p>
                     {composer}
                 </>
             );
@@ -595,7 +591,12 @@ export default function Social({ mode, social, close, open }: Props) {
                             ` · ${invitations.length}`}
                     </button>
                 </div>
-                {!chat && <PlayersButton />}
+                {!chat && (
+                    <>
+                        <PlayersButton />
+                        <h3>{t("Online party")}</h3>
+                    </>
+                )}
                 {connectionStatus() ?? (
                     <>
                         {!chat && invitations.map(invitation)}

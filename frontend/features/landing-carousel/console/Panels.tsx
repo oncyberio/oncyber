@@ -221,7 +221,11 @@ function Search({ catalogue, select, showSaved }: PanelProps) {
                                   "No results. Try a game, artist or space name."
                               )}
                     </span>
-                    <button type="button" className="plain" onClick={showSaved}>
+                    <button
+                        type="button"
+                        className="plain saved-link"
+                        onClick={showSaved}
+                    >
                         {t("Saved")} <Icon name="forward" />
                     </button>
                 </div>
@@ -366,7 +370,6 @@ const shortcuts = [
     ["Details", "I", "X"],
     ["Search", "/", "Y"],
     ["Switch sections", "Q / E", "LB / RB"],
-    ["Save", "S", "View"],
     ["Avatar", "V", "Right stick"],
     ["Chat", "T", "Left stick click"],
 ];
@@ -382,7 +385,17 @@ function Controls({
     const [pad, setPad] = useState(hints);
     return (
         <>
-            <h2>{t("Controls")}</h2>
+            <div className="controls-heading">
+                <h2>{t("Controls")}</h2>
+                <button
+                    type="button"
+                    className="plain saved-link"
+                    onClick={showSaved}
+                >
+                    <Icon name="folder" />
+                    {t("Saved")}
+                </button>
+            </div>
             <PlayersButton />
             <div className="panel-actions">
                 {["Keyboard", "Controller"].map((name, i) => (
@@ -420,10 +433,6 @@ function Controls({
                 )}
             </p>
             <div className="panel-actions">
-                <button type="button" className="plain" onClick={showSaved}>
-                    <Icon name="folder" />
-                    {t("Saved")}
-                </button>
                 <button type="button" className="plain" onClick={onReplay}>
                     <Icon name="refresh" />
                     {t("Replay startup")}
