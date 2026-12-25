@@ -46,6 +46,7 @@ credit:
 | `regulars/luna-lemonade.vrm` | Luna Lemonade | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/luna-boats.vrm` | Luna Boats | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/pip.vrm` | Pip | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/zenith.vrm` | Zenith | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 
 ## Used by Oncyber with permission
 

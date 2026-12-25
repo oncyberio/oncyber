@@ -37,7 +37,7 @@ test("every built-in avatar has what the picker shows", () => {
 
 test("the shared catalog keeps Summer followed by the Regulars", () => {
     const entries = Object.values(VRMS);
-    expect(entries.slice(0, 15).map(({ name }) => name)).toEqual([
+    expect(entries.slice(0, 16).map(({ name }) => name)).toEqual([
         "Summer",
         "Haze",
         "Orbit",
@@ -53,6 +53,7 @@ test("the shared catalog keeps Summer followed by the Regulars", () => {
         "Luna · Lemonade",
         "Luna · Boats",
         "Pip",
+        "Zenith",
     ]);
     expect(entries[0]).toMatchObject({
         id: "regulars-summer",
@@ -62,9 +63,9 @@ test("the shared catalog keeps Summer followed by the Regulars", () => {
     expect(VRMS.sunshine.name).toBe("Summer Classic");
     expect(VRMS.sunshine.url).toContain("filename=sunshine.glb");
     const models = entries
-        .slice(0, 15)
+        .slice(0, 16)
         .filter((v) => v.id.startsWith("regulars-"));
-    expect(models).toHaveLength(14);
+    expect(models).toHaveLength(15);
     expect(entries[14]).toMatchObject({
         id: "regulars-pip",
         url: "/models/regulars/pip.vrm",

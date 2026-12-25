@@ -120,6 +120,14 @@
         "description": "Pip, Luna Luna’s pink tour guide from The Regulars.",
         "urlCompressed": "/models/regulars/pip.vrm"
     },
+    "regulars-zenith": {
+        "id": "regulars-zenith",
+        "name": "Zenith",
+        "url": "/models/regulars/zenith.vrm",
+        "image": "/models/regulars/zenith.webp",
+        "description": "Zenith from The Regulars, the tall one, from somewhere else.",
+        "urlCompressed": "/models/regulars/zenith.vrm"
+    },
     "pepe": {
         "id": "pepe",
         "name": "Roller Pepe",

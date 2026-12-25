@@ -44,6 +44,7 @@ export const LOCAL_AVATARS: readonly LocalAvatar[] = [
     regular("luna", "Luna"),
     regular("lumen", "Lumen"),
     regular("summer", "Summer"),
+    regular("zenith", "Zenith"),
 ];
 export const localAvatar = (id: string) =>
     LOCAL_AVATARS.find((one) => one.id === id) ?? LOCAL_AVATARS[0];
