@@ -71,8 +71,11 @@ async function test() {
             console.log(JSON.stringify(result));
         }
         assert.equal(reports.length, 3);
+        // Disconnecting one peer also disables the other peer's stop
+        // button. Do not race that notification by clicking both.
+        await a.click("#stop");
+        assert.ok(await a.locator("#stop").isDisabled());
         for (const p of pages) {
-            await p.click("#stop");
             await p.goto(url + "#manual");
             await p.reload();
             assert.ok(await p.locator("#share").isHidden());

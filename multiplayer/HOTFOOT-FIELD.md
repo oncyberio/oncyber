@@ -21,6 +21,10 @@ All 23,040 normal and 4,608 throttled **strategy checks** matched state and orde
 
 The changes specialize record copies, reduce controller work and skip unreachable loose-ball predictions, idle steering work and keeper paths beyond the decision horizon. Prior rules were separately replayed on 9,600 steps, 623 events and 3,600 correction checks including 3,309 rewinds with zero mismatches. No result establishes deterministic bit parity across different engines.
 
+### Shorter worker measurements
+
+The standalone phone kit was exercised on the same desktop with a narrow viewport. It uses a fresh worker with 128 warmup and 256 measured corrections for each of two strategies. Three desktop 1v1 p95 measurements were 2.00, 2.10 and 2.40 ms. All missed the strict target. The corresponding 3v3 measurements were 1.30, 1.20 and 1.80 ms. There were no state or event errors. Worker timings vary with browser startup, scheduling and sample count. They are recorded separately from the longer six-strategy study. Neither run establishes phone performance.
+
 ## Asymmetric paths
 
 The cadence harness runs 1v1 and 3v3 with independent 60, 90 and 120 Hz display schedules and a 60 Hz simulation. Both arms predict. Each pair uses the same seeded network draws, 80 ms RTT, ±5 ms uniform leg jitter and 2% state loss. One simultaneous held movement begins about six seconds into a match. The raw gap is the absolute difference between host and guest first movement-input ticks in final replayed referee history.
@@ -40,7 +44,7 @@ Reproduce with the commands in HOTFOOT's NETPLAY.md. Use `?prediction=1&phaseClo
 
 All trials ran on one Linux host. Native WebRTC selected host-to-host UDP in both directions at the beginning and end of three new 15-second trials. All 2,520 state packets and 180 reliable events were sent, delivered and echoed. Per-direction state RTT p95 ranged from 1.14 to 2.00 ms and p99 from 2.44 to 5.74 ms. Earlier loaded runs skipped some sender slots, which the kit counts separately from post-send loss. The native checks use codec fixtures and real SCTP/DTLS, without a room or relay.
 
-Managed Chromium could not gather a usable direct host pair. Two Chromium peers used a private local TURN-over-TCP fixture. The final two-way probe delivered 840/840 state packets and 60/60 events. Input RTT p95 was 3.60 and 3.90 ms in the two directions. Snapshot p95 was 3.80 and 2.90 ms. Each side both sends and echoes. This is a diagnostic load, so these numbers cannot predict one-way gameplay latency.
+Managed Chromium could not gather a usable direct host pair. Two Chromium peers used a private local TURN-over-TCP fixture. Two recorded two-way probes each delivered 840/840 state packets and 60/60 events. Input RTT p95 was 3.60 and 3.90 ms in the first run and 6.30 and 5.50 ms in the packaged build. Snapshot p95 was 3.80 and 2.90 ms, then 4.80 and 4.10 ms. Each side both sends and echoes. This is a diagnostic load, so these numbers cannot predict one-way gameplay latency.
 
 Six 390-step browser trials ran the actual HOTFOOT controller and rules in sandboxed iframes connected through the parent, local Colyseus and pinned SDK. One run per row. A zero onset means displacement on the first input update. Wire counters and delivery counts cover different layers.
 
