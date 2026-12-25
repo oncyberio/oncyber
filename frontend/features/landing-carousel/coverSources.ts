@@ -15,3 +15,33 @@ export function fallbackCover(id: string): string {
 export function coverSources(card: Pick<LandingCard, "id" | "imageUrls">) {
     return [...card.imageUrls, fallbackCover(card.id)];
 }
+
+/** Use one browser-selected release image for the preload, tile and curved wall.
+ * Only immutable, first-party game JPEGs go through Next's image optimizer.
+ * Keep full resolution for larger displays and high-density phones. */
+export function consoleThumbnail(src?: string) {
+    if (
+        !src ||
+        !/^\/api\/games\/releases\/[a-z0-9_-]+\/[a-f0-9]{16}\/thumbnail\.jpg$/.test(
+            src
+        )
+    )
+        return;
+    const url = encodeURIComponent(src);
+    return {
+        sizes: "(max-width: 620px) 100vw, 1280px",
+        srcSet: `/_next/image?url=${url}&w=828&q=75 828w, /_next/image?url=${url}&w=1080&q=75 1080w, ${src} 1280w`,
+    };
+}
+
+/** An optimizer miss should retry the published original before a placeholder. */
+export function retryOriginal(img: HTMLImageElement) {
+    if (!img.srcset || img.currentSrc === img.src) return false;
+    img.removeAttribute("srcset");
+    return true;
+}
+
+/** An SSR image can fail before React attaches its error handler. */
+export function retryFailedThumbnail(img: HTMLImageElement | null) {
+    if (img?.complete && !img.naturalWidth) retryOriginal(img);
+}

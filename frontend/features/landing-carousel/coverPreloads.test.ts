@@ -83,7 +83,21 @@ test("Luna preloads the published thumbnail even when the release changes", () =
             href: "/games/luna-luna-1987",
             room: "game",
         };
-        expect(consoleCovers(luna)).toEqual([{ href: thumbnail }]);
+        const [cover] = consoleCovers(luna);
+        expect(cover.href).toBe(thumbnail);
+        expect(cover.image.sizes).toContain("100vw");
+        expect(cover.image.srcSet).toContain(encodeURIComponent(thumbnail));
+        expect(cover.image.srcSet).toContain(`${thumbnail} 1280w`);
+    }
+});
+
+test("never sends external or non-release images through the console optimizer", () => {
+    for (const src of [
+        "https://other.test/thumbnail.jpg",
+        "/api/games/releases/one/../thumbnail.jpg",
+        "/images/gallery.jpg",
+    ]) {
+        expect(consoleCovers(card("gallery", [src]))[0].image).toBeUndefined();
     }
 });
 

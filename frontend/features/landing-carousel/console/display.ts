@@ -69,6 +69,9 @@ export function displayGeometry(
 // source rows, never the whole device-resolution canvas or the avatar loop.
 function gameDetail(photo: HTMLImageElement, top: number, height: number) {
     const w = photo.naturalWidth;
+    // Responsive images report a density-adjusted width. On phones, draw
+    // directly to avoid shrinking the image to CSS pixels before projection.
+    if (photo.srcset && w < 828) return;
     if (w > 4096 || w * height > 1_000_000) return;
     const small = document.createElement("canvas");
     small.width = Math.ceil(w / 2);

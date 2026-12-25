@@ -6,6 +6,11 @@ import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
 import { isUrlResizable, resize as resizeCover } from "@utils/urlUtils";
 import { CYBER_WAREHOUSE_COVER } from "@utils/destinationCover";
 import { drawScreen, portraitStage, screenSize } from "./display";
+import {
+    consoleThumbnail,
+    retryFailedThumbnail,
+    retryOriginal,
+} from "../coverSources";
 
 type Props = {
     src?: string;
@@ -137,6 +142,7 @@ export default function Screen({
             detailTimer = 0;
         let observer: ResizeObserver;
         let active: HTMLCanvasElement;
+        let paintedSrc: string;
         let pending: HTMLImageElement;
         let detail: HTMLImageElement;
         const original = screenImageUrl || src;
@@ -177,7 +183,12 @@ export default function Screen({
             if (stopped || !wall.isConnected || !w || !h) return;
             const { width, height } = screenSize(w, h, window.devicePixelRatio);
             const upgrade = photo !== pending;
-            if (!upgrade && active?.width === width && active.height === height)
+            if (
+                !upgrade &&
+                active?.width === width &&
+                active.height === height &&
+                paintedSrc === photo.currentSrc
+            )
                 return;
             const canvas =
                 !upgrade && active ? active : document.createElement("canvas");
@@ -203,6 +214,7 @@ export default function Screen({
                 else wall.replaceChildren(pending);
                 return;
             }
+            paintedSrc = photo.currentSrc;
             if (canvas === active) return;
             pending = photo;
             active = canvas;
@@ -249,7 +261,14 @@ export default function Screen({
                 } else if (!observer) window.addEventListener("resize", resize);
                 resize();
             };
-            pending.onerror = load;
+            pending.onerror = () => {
+                if (!retryOriginal(pending)) load();
+            };
+            const responsive = consoleThumbnail(url);
+            if (responsive) {
+                pending.sizes = responsive.sizes;
+                pending.srcset = responsive.srcSet;
+            }
             pending.src = url;
         }
         load();
@@ -274,10 +293,13 @@ export default function Screen({
                     {[0, 1].map((layer) => (
                         <img
                             key={layer}
+                            ref={retryFailedThumbnail}
+                            {...consoleThumbnail(poster)}
                             src={poster}
                             alt=""
                             referrerPolicy="no-referrer"
                             onError={({ currentTarget: img }) => {
+                                if (retryOriginal(img)) return;
                                 if (
                                     placeholder &&
                                     img.getAttribute("src") !== placeholder

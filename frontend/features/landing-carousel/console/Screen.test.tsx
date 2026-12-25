@@ -3,6 +3,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { drawScreen } from "./display";
 import Screen from "./Screen";
+import { retryFailedThumbnail } from "../coverSources";
 
 jest.mock("./display", () => ({
     ...jest.requireActual("./display"),
@@ -67,8 +68,23 @@ function select(id: string) {
     return tile;
 }
 
+it("recovers a failed responsive poster on hydration without replacing a working image", () => {
+    const img = document.createElement("img");
+    img.src = "/thumbnail.jpg";
+    img.srcset = "/optimized.webp 828w";
+    Object.defineProperty(img, "complete", { value: true });
+    const width = jest.spyOn(img, "naturalWidth", "get").mockReturnValue(393);
+    retryFailedThumbnail(img);
+    expect(img.srcset).toBe("/optimized.webp 828w");
+    width.mockReturnValue(0);
+    retryFailedThumbnail(img);
+    expect(img.srcset).toBe("");
+    expect(img.getAttribute("src")).toBe("/thumbnail.jpg");
+});
+
 it("uses the published Luna thumbnail for the poster, reflection and wall across rotation", () => {
-    const thumbnail = "/api/games/releases/luna-luna-1987/abc123/thumbnail.jpg";
+    const thumbnail =
+        "/api/games/releases/luna-luna-1987/abc123abc123abc1/thumbnail.jpg";
     window.matchMedia = jest.fn(() => ({ matches: true } as MediaQueryList));
     viewportWidth = 393;
     act(() => root.render(<Screen src={thumbnail} luna />));
@@ -78,6 +94,13 @@ it("uses the published Luna thumbnail for the poster, reflection and wall across
         )
     ).toEqual([thumbnail, thumbnail]);
     expect(host.querySelector("source")).toBeNull();
+    const poster = host.querySelector<HTMLImageElement>(".poster img");
+    expect(poster.srcset).toContain(encodeURIComponent(thumbnail));
+    expect(requests[0].srcset).toBe(poster.srcset);
+    expect(requests[0].sizes).toBe(poster.sizes);
+    requests[0].dispatchEvent(new Event("error"));
+    expect(requests[0].srcset).toBe("");
+    expect(requests[0].getAttribute("src")).toBe(thumbnail);
     finish(requests[0], 1280);
     expect(host.querySelector("canvas").width).toBe(393);
     viewportWidth = 1366;

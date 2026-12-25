@@ -83,6 +83,8 @@ export default function LandingCarousel(props: LandingPageProps) {
                                 key={`cover-preload:${cover.href}`}
                                 rel="preload"
                                 as="image"
+                                imageSrcSet={cover.image?.srcSet}
+                                imageSizes={cover.image?.sizes}
                                 href={cover.href}
                                 media={cover.media}
                                 // Ahead of the scripts, which the pictures

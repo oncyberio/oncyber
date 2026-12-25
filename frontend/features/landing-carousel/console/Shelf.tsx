@@ -249,7 +249,7 @@ export default function CardShelf({
                             {(index < 2 ||
                                 card === current ||
                                 loaded.has(card.id)) && (
-                                <CoverImage card={card} />
+                                <CoverImage card={card} onStage />
                             )}
                         </button>
                     ))}

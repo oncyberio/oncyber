@@ -2,7 +2,7 @@ import {
     hasDefaultGalleryCover,
     previewForRoom,
 } from "@utils/destinationPreviews";
-import { coverSources } from "./coverSources";
+import { consoleThumbnail, coverSources } from "./coverSources";
 import type { DiscoveryFilters, LandingCard } from "./types";
 
 /** At this width and below the grid shows one card at a time. */
@@ -12,6 +12,7 @@ const WIDE_GRID_QUERY = `(min-width: ${MOBILE_GRID_MAX_WIDTH + 1}px)`;
 
 export interface CoverPreload {
     href: string;
+    image?: ReturnType<typeof consoleThumbnail>;
     /** Set on covers only a wide grid shows on its first screen. */
     media?: string;
 }
@@ -32,7 +33,7 @@ type CoverCard = Pick<LandingCard, "id" | "imageUrls"> &
 /** Only the active wall is critical. The shelf tiles can load at normal priority. */
 export function consoleCovers(card?: CoverCard): CoverPreload[] {
     const href = card && firstCover(card);
-    return href ? [{ href }] : [];
+    return href ? [{ href, image: consoleThumbnail(href) }] : [];
 }
 
 export function firstScreenCovers(
