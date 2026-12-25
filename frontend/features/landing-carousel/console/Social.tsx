@@ -208,11 +208,26 @@ function ChatLog({
     const privateChat = channel.startsWith("direct:");
     const latest = messages.at(-1);
     const follow = useRef(true);
+    const unavailable = privateChat && !direct && !messages.length;
     useIsoLayoutEffect(() => {
-        if (follow.current || latest?.sessionId === social.sessionId)
+        if (
+            log.current &&
+            (follow.current || latest?.sessionId === social.sessionId)
+        )
             log.current.scrollTop = log.current.scrollHeight;
     }, [latest?.id, social.sessionId]);
-    if (privateChat && !direct && !messages.length) return null;
+    // Keep the latest line in view when text reflows or the keyboard opens.
+    // Leave readers who scrolled back at their chosen position.
+    useEffect(() => {
+        const el = log.current;
+        if (!el || typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(() => {
+            if (follow.current) el.scrollTop = el.scrollHeight;
+        });
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [unavailable]);
+    if (unavailable) return null;
     return (
         <>
             <p className="audience">

@@ -9,6 +9,8 @@ import { plainButtons } from "./styles";
 import { Modal } from "./PanelStyles";
 
 const { space } = ui;
+const { size, weight } = base.font;
+const type = landingTokens.console.type.panel;
 const { line, white } = base.color;
 const chatIn = keyframes`
     from { opacity: 0; transform: translateX(-20px); }
@@ -22,8 +24,21 @@ const dim = keyframes`
 
 export const SocialDialog = styled(Modal)`
     ${plainButtons}
-    font: 400 15px/1.35 var(--oc-font);
-    letter-spacing: -0.018em;
+    font: ${weight.regular} ${size.body}px/1.5 var(--oc-font);
+    letter-spacing: normal;
+    &[data-console-dialog="party"] {
+        &,
+        button,
+        input {
+            font-kerning: normal;
+        }
+        @media (min-width: 366px) {
+            .chat-log .person {
+                font-size: ${type.reading}px;
+                gap: 10px;
+            }
+        }
+    }
     &[data-console-dialog] {
         --gutter: 14px;
         --dock: max(var(--gutter), env(safe-area-inset-bottom));
@@ -89,12 +104,14 @@ export const SocialDialog = styled(Modal)`
         }
         .social-heading h2 {
             margin-right: auto;
-            font-size: 22px;
-            letter-spacing: -0.042em;
+            font-size: ${type.title};
+            line-height: 1.22;
+            letter-spacing: ${type.titleTracking};
         }
         .people-toggle {
+            position: relative;
             gap: 5px;
-            font-size: 14px;
+            font-weight: ${weight.medium};
             padding: 0 8px;
             border-radius: var(--oc-radius-control);
             &[aria-pressed="true"] {
@@ -103,7 +120,11 @@ export const SocialDialog = styled(Modal)`
             }
         }
         .new-count {
-            font-size: 12px;
+            position: absolute;
+            top: -6px;
+            right: -4px;
+            font-size: ${size.xs}px;
+            line-height: 1.25;
             padding: 2px 6px;
             border-radius: 20px;
             color: ${base.color.frame};
@@ -122,7 +143,7 @@ export const SocialDialog = styled(Modal)`
             padding: 0;
             color: ${ui.secondary};
             font: inherit;
-            font-weight: ${base.font.weight.medium};
+            font-weight: ${weight.medium};
             background: transparent;
             border: none;
             border-radius: 0;
@@ -236,9 +257,6 @@ export const SocialDialog = styled(Modal)`
             .plain.dismiss {
                 top: 26px;
             }
-            .social-heading h2 {
-                font-size: clamp(18px, 5.8vw, 24px);
-            }
             .panel-actions .party-chip svg {
                 display: none;
             }
@@ -331,13 +349,15 @@ export const SocialDialog = styled(Modal)`
             background-color: ${line.subtle};
         }
         strong {
-            font-weight: ${base.font.weight.medium};
-            font-size: 16px;
-            letter-spacing: -0.025em;
+            font-weight: ${weight.medium};
+            font-size: ${type.cardTitle}px;
+            line-height: 1.3;
+            letter-spacing: ${type.cardTracking};
         }
         .play-sub {
             color: ${ui.secondary};
-            font-size: 13px;
+            font-size: ${size.md}px;
+            line-height: 1.4;
         }
         .play-art {
             color: ${white};
@@ -384,7 +404,9 @@ export const SocialDialog = styled(Modal)`
     }
     .audience {
         margin: 12px 0;
-        font-size: 13px;
+        font-size: ${size.md}px;
+        line-height: 1.4;
+        text-wrap: pretty;
         svg {
             flex: none;
         }
@@ -401,19 +423,20 @@ export const SocialDialog = styled(Modal)`
         align-items: center;
         justify-content: center;
         gap: 8px;
-        font-size: 14px;
         color: ${ui.secondary};
     }
-    h3 {
-        font: inherit;
-        font-weight: ${base.font.weight.medium};
+    .people-list h3 {
+        font: ${weight.medium} ${size.md}px / 1.4 var(--oc-font);
+        letter-spacing: ${type.labelTracking};
+        color: ${ui.secondary};
         margin: ${space.row}px 0 ${space.small}px;
+    }
+    .people-list p {
+        margin-block: 4px 12px;
     }
     .person {
         padding-block: ${space.small}px;
-        line-height: 1.35;
         gap: 12px;
-        font-size: 14px;
     }
     bdi,
     .person > div {
@@ -437,23 +460,17 @@ export const SocialDialog = styled(Modal)`
         width: 32px;
         height: 32px;
         background: ${line.soft};
-        font-weight: ${base.font.weight.medium};
+        font-weight: ${weight.medium};
     }
     .person strong {
-        font-weight: ${base.font.weight.medium};
-    }
-    .person small {
-        display: block;
-        color: ${ui.secondary};
-    }
-    .person .plain {
-        font-size: 0.95em;
+        font-weight: ${weight.medium};
     }
     .people-list .person {
         box-sizing: border-box;
         min-height: 56px;
         padding-block: 5px;
-        gap: 10px;
+        font-size: ${type.reading}px;
+        line-height: 1.35;
         .identity {
             display: flex;
             align-items: center;
@@ -466,13 +483,30 @@ export const SocialDialog = styled(Modal)`
             overflow: hidden;
             text-overflow: ellipsis;
         }
+        bdi,
+        .host,
+        .plain {
+            font-weight: ${weight.medium};
+        }
+        small,
+        .plain {
+            font-size: ${size.md}px;
+        }
+        small {
+            margin-top: 2px;
+            color: ${ui.secondary};
+        }
         .host,
         .self {
             flex: none;
             color: ${ui.secondary};
         }
+        .self {
+            font-size: ${size.body}px;
+        }
         .host {
-            font-size: 11px;
+            font-size: ${size.xs}px;
+            letter-spacing: ${type.labelTracking};
             line-height: 18px;
             padding: 0 7px;
             border-radius: 10px;
@@ -497,22 +531,26 @@ export const SocialDialog = styled(Modal)`
         .person {
             flex: none;
             align-items: flex-start;
-            gap: 8px;
+            gap: ${space.small}px;
             padding-block: 5px;
             line-height: 1.5;
+            font-size: ${size.body}px;
+            text-wrap: pretty;
             &:first-child {
                 margin-top: auto;
             }
             img {
                 width: 20px;
                 height: 20px;
+                margin-top: 1px;
             }
             strong {
-                margin-right: 3px;
+                margin-right: 2px;
                 color: ${white};
             }
             .chat-text {
                 white-space: pre-wrap;
+                text-wrap: pretty;
                 color: ${lobby.color.controlInk};
             }
         }
@@ -573,10 +611,6 @@ export const SocialDialog = styled(Modal)`
         .social-heading .people-toggle svg {
             display: none;
         }
-        .social-heading .people-toggle .new-count {
-            position: absolute;
-            top: 12px;
-        }
     }
     @media (max-height: 660px) {
         .quick-actions {
@@ -595,6 +629,9 @@ export const SocialDialog = styled(Modal)`
 
     /* Match the game HUD. Only the text and composer sit over Home. */
     &[data-console-dialog="chat"] {
+        font-size: ${type.reading}px;
+        line-height: 1.35;
+        letter-spacing: -0.018em;
         --edge: max(
             ${landingTokens.console.space.pad},
             env(safe-area-inset-left)

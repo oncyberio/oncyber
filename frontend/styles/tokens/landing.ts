@@ -35,6 +35,15 @@ export const landingTokens = {
             tab: "clamp(19px,1.49vw,32px)",
             title: "clamp(46px,min(5.3vw,9.5dvh),136px)",
             longTitle: "clamp(37px,min(4.46vw,8dvh),122px)",
+            // Compact panels use the two licensed Aeonik weights at UI sizes.
+            panel: {
+                title: "clamp(19px, 5.7vw, 21px)",
+                titleTracking: "-0.015em",
+                cardTitle: 16,
+                cardTracking: "-0.01em",
+                reading: 15,
+                labelTracking: "0.01em",
+            },
         },
         space: {
             pad: "4.8vw",

@@ -133,6 +133,41 @@ test("only submits to the chosen conversation and never includes direct messages
     expect(sendMessage).toHaveBeenCalledWith("public draft");
 });
 
+test("keeps the newest line visible after reflow unless the reader scrolled back", () => {
+    const original = globalThis.ResizeObserver;
+    const disconnect = jest.fn();
+    let reflow: () => void;
+    globalThis.ResizeObserver = class {
+        constructor(private readonly notify: ResizeObserverCallback) {}
+        observe(node: Element) {
+            if (node.getAttribute("role") === "log")
+                reflow = () => this.notify([], this);
+        }
+        unobserve() {}
+        disconnect = disconnect;
+    };
+    try {
+        render("party");
+        const log = view.querySelector<HTMLElement>('[role="log"]');
+        Object.defineProperties(log, {
+            scrollHeight: { value: 450 },
+            clientHeight: { value: 150 },
+        });
+        reflow();
+        expect(log.scrollTop).toBe(450);
+        log.scrollTop = 75;
+        act(() => {
+            log.dispatchEvent(new Event("scroll"));
+        });
+        reflow();
+        expect(log.scrollTop).toBe(75);
+        render(undefined);
+        expect(disconnect).toHaveBeenCalled();
+    } finally {
+        globalThis.ResizeObserver = original;
+    }
+});
+
 test("keeps unsent text after failure and never redirects a removed party draft to Global", async () => {
     render("party");
     await click("Friday");
