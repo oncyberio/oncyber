@@ -1235,7 +1235,7 @@ const ConsolePage = styled(Page)`
     && {
         position: absolute;
         inset: 0;
-        z-index: 40;
+        z-index: var(--console-layer);
         background: transparent;
         height: 100dvh;
         min-height: 0;
@@ -1347,6 +1347,7 @@ const FallbackLinks = styled.div`
 `;
 
 const LobbyPage = styled(Page)`
+    --console-layer: 40;
     &&[data-console-home] {
         min-height: 0;
         height: 100dvh;

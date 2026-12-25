@@ -522,7 +522,7 @@ export const SocialDialog = styled(Modal)`
 export const TripNotice = styled.div`
     &[data-floating] {
         position: fixed;
-        z-index: 12;
+        z-index: calc(var(--console-layer) + 1);
         top: max(96px, calc(env(safe-area-inset-top) + 72px));
         left: 50%;
         transform: translateX(-50%);

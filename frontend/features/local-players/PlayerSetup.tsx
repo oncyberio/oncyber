@@ -197,6 +197,11 @@ export default function PlayerSetup({
                                     <Seat
                                         key={i}
                                         slot={i + 1}
+                                        defaultInput={t(
+                                            compactGuide
+                                                ? "This device"
+                                                : "Keyboard"
+                                        )}
                                         name={seat.name}
                                         controller={seat.controller}
                                         art={avatarStill(
@@ -348,6 +353,7 @@ export default function PlayerSetup({
 
 function Seat({
     slot,
+    defaultInput,
     name,
     art,
     controller,
@@ -358,6 +364,7 @@ function Seat({
     onSelect,
 }: {
     slot: number;
+    defaultInput: string;
     name: string;
     art: string;
     controller?: number;
@@ -372,7 +379,7 @@ function Seat({
     const status = offline
         ? t("Disconnected")
         : controller == null
-        ? t("Keyboard")
+        ? defaultInput
         : t("Controller {number}", { number: controller + 1 });
     const editable = slot > 1 && !preview;
     const content = (

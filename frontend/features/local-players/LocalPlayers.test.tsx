@@ -172,6 +172,7 @@ test("the phone guide focuses the first step and only a deliberate pull dismisse
         const panel = setup();
         const grip = panel.querySelector<HTMLElement>(".grip");
         expect(grip.getAttribute("aria-hidden")).toBe("true");
+        expect(panel.textContent).toContain("This device");
         expect(document.activeElement).toBe(button("PS5"));
         expect(button("Done")).toBeUndefined();
         Object.defineProperty(panel, "offsetHeight", { value: 540 });
