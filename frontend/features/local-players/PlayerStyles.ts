@@ -1,5 +1,9 @@
 import styled, { keyframes } from "styled-components";
-import { baseTokens as base, landingTokens } from "@styles/tokens";
+import {
+    actionTokens,
+    baseTokens as base,
+    landingTokens,
+} from "@styles/tokens";
 import { consoleCreate as ui } from "@styles/tokens/consoleCreate";
 import { Modal } from "@features/landing-carousel/console/PanelStyles";
 
@@ -14,18 +18,46 @@ const reveal = keyframes`
 export const Sheet = styled(Modal)`
     font: 400 16px/1.35 var(--oc-font);
     letter-spacing: -0.02em;
+    --edge: clamp(18px, 5vw, 28px);
+    --gap: clamp(10px, 2.2dvh, 20px);
     width: min(480px, 94vw);
     max-height: 92dvh;
+    overflow: hidden;
+    &[open] {
+        display: flex;
+        flex-direction: column;
+    }
     .grip {
         display: none;
     }
-    .players-scroll {
-        display: contents;
-    }
     .body {
-        padding: clamp(18px, 5vw, 28px);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow-y: auto;
+        gap: var(--gap);
+        padding: var(--edge);
+    }
+    .body > * {
+        flex: none;
+    }
+    /* Keep the title and the next action in reach at any height while the
+     * lineup or the pairing instructions scroll between them. The padding
+     * leaves room for a focus outline at the edge of the scroller. */
+    .body .players-scroll {
         display: grid;
-        gap: 20px;
+        gap: var(--gap);
+        flex-shrink: 1;
+        min-height: min(130px, 30dvh);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        margin: -5px;
+        padding: 5px;
+        scroll-padding: 5px;
+        scrollbar-width: thin;
+    }
+    .actions:empty {
+        display: none;
     }
     .title,
     .exit,
@@ -193,12 +225,61 @@ export const Sheet = styled(Modal)`
             animation: ${reveal} ${base.motion.enter}ms ${base.motion.ease};
         }
     }
-    @media (max-height: 550px) {
-        .body {
-            gap: 10px;
-            padding-block: 12px;
-        }
+    /* Until a controller connects, the pairing guide owns the next step.
+     * Seats make room for it, beside the lineup wherever that fits. */
+    &[data-guide] {
+        --guide-action-radius: ${actionTokens.radius.pill}px;
         .art {
+            height: clamp(84px, 15dvh, 160px);
+        }
+        .badge {
+            top: 6px;
+            left: 6px;
+        }
+        .waiting > svg {
+            width: 38px;
+            height: 38px;
+        }
+        .seat bdi {
+            margin-top: 4px;
+        }
+    }
+    @media (min-width: 860px), (min-width: 640px) and (max-height: 500px) {
+        &[data-guide] {
+            width: min(860px, 94vw);
+            .players-scroll {
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+                gap: ${ui.space.panel}px;
+            }
+            .seat {
+                display: flex;
+                flex-direction: column;
+            }
+            .art {
+                flex: 1;
+                height: auto;
+                min-height: 112px;
+            }
+            .seat bdi {
+                margin-top: 10px;
+            }
+        }
+    }
+    /* A short window: the guide puts its picture beside the steps. */
+    @media (min-width: 640px) and (max-height: 500px) {
+        &[data-guide] {
+            .players-scroll {
+                grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.7fr);
+                gap: ${ui.space.large}px;
+            }
+            .seat bdi {
+                margin-top: 6px;
+            }
+        }
+    }
+    @media (max-height: 550px) {
+        --edge: 16px;
+        &:not([data-guide]) .art {
             height: 112px;
         }
         .seat bdi {
@@ -212,7 +293,6 @@ export const Sheet = styled(Modal)`
         }
     }
     @media (max-width: ${ui.phone}px) {
-        --edge: clamp(18px, 5vw, 28px);
         --gap: clamp(10px, 2dvh, 18px);
         position: fixed;
         inset: auto 0 0;
@@ -223,11 +303,6 @@ export const Sheet = styled(Modal)`
         max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
         border-radius: 26px 26px 0 0;
         border-bottom: 0;
-        overflow: hidden;
-        &[open] {
-            display: flex;
-            flex-direction: column;
-        }
         .grip {
             display: grid;
             place-items: center;
@@ -247,48 +322,13 @@ export const Sheet = styled(Modal)`
             cursor: grabbing;
         }
         .body {
-            display: flex;
-            flex-direction: column;
-            min-height: 0;
-            overflow-y: auto;
-            gap: var(--gap);
             padding: 0 max(var(--edge), env(safe-area-inset-right))
                 calc(16px + env(safe-area-inset-bottom))
                 max(var(--edge), env(safe-area-inset-left));
         }
-        .body > * {
-            flex: none;
-        }
         .exit {
             width: 44px;
             height: 44px;
-        }
-        /* Keep the title and primary action in reach while the lineup or
-         * pairing instructions scroll. Leave room for the focus outline. */
-        .body .players-scroll {
-            display: grid;
-            gap: var(--gap);
-            min-height: min(130px, 30dvh);
-            flex-shrink: 1;
-            overflow-y: auto;
-            overscroll-behavior: contain;
-            margin: -5px;
-            padding: 5px;
-            scroll-padding: 5px;
-            scrollbar-width: thin;
-        }
-        /* The controller guide owns the next step. The close button and
-         * grabber dismiss it without a competing Done action. */
-        .players-scroll:has([data-controller-guide]) {
-            .art {
-                height: clamp(84px, 15dvh, 160px);
-            }
-            .seat bdi {
-                margin-top: 4px;
-            }
-            + .actions:empty {
-                display: none;
-            }
         }
         @media (prefers-reduced-motion: no-preference) {
             &[open] {

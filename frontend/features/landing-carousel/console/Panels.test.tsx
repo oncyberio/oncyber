@@ -377,7 +377,7 @@ test.each([false, true])(
             } else {
                 expect(panel.textContent).toContain("Create + PS");
                 click("Xbox");
-                click("OK");
+                click("Next");
                 expect(panel.textContent).toContain("Xbox Wireless Controller");
                 click("I’ve paired it");
                 expect(panel.textContent).toContain("Waiting for controller");

@@ -48,8 +48,11 @@ export default function PlayerSetup({
         devices.includes(controller);
     const share = host != null && !players.length && !free.length && !adding;
     const waiting = !players.length && !adding;
+    // Nothing can be confirmed before a controller connects. The pairing guide
+    // owns the next step; the close button and Escape leave without a second,
+    // competing action.
+    const guiding = waiting && !devices.length;
     const phone = useMediaQuery(`(max-width: ${ui.phone}px)`);
-    const compactGuide = phone && waiting && !devices.length;
     const dialog = useRef<HTMLDialogElement>(null);
     const back = useCallback(() => {
         setPairing(false);
@@ -103,20 +106,12 @@ export default function PlayerSetup({
     useIsoLayoutEffect(() => {
         dialog.current
             .querySelector<HTMLElement>(
-                compactGuide
+                guiding
                     ? "[data-controller-guide] [data-primary]"
                     : "[data-preferred]:enabled, .scan + button:enabled"
             )
             ?.focus({ preventScroll: true });
-    }, [
-        adding,
-        selected,
-        controller,
-        players.length,
-        pairing,
-        busy,
-        compactGuide,
-    ]);
+    }, [adding, selected, controller, players.length, pairing, busy, guiding]);
     async function change() {
         setError(false);
         setBusy(true);
@@ -156,6 +151,7 @@ export default function PlayerSetup({
     return (
         <Sheet
             data-player-setup=""
+            data-guide={guiding || undefined}
             role="dialog"
             aria-modal="true"
             ref={dialog}
@@ -201,7 +197,7 @@ export default function PlayerSetup({
                                         key={i}
                                         slot={i + 1}
                                         defaultInput={t(
-                                            compactGuide
+                                            guiding && phone
                                                 ? "This device"
                                                 : "Keyboard"
                                         )}
@@ -241,7 +237,7 @@ export default function PlayerSetup({
                                     </div>
                                 )}
                             </div>
-                            {waiting && !devices.length && <ControllerGuide />}
+                            {guiding && <ControllerGuide />}
                         </div>
                         <div className="actions">
                             {error && (
@@ -293,7 +289,7 @@ export default function PlayerSetup({
                                 </>
                             ) : (
                                 <>
-                                    {(!waiting || devices.length > 0) && (
+                                    {!guiding && (
                                         <p role="status">
                                             {missing
                                                 ? t(
@@ -332,7 +328,7 @@ export default function PlayerSetup({
                                             {t("Use keyboard + controller")}
                                         </ActionButton>
                                     )}
-                                    {!compactGuide && (
+                                    {!guiding && (
                                         <ActionButton
                                             $variant="white"
                                             $shape="pill"

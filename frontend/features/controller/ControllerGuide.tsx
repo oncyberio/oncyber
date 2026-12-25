@@ -373,7 +373,7 @@ export default function ControllerGuide() {
                             setStep(step + 1);
                         }}
                     >
-                        {t(step === 0 ? "OK" : "I’ve paired it")}
+                        {t(step === 0 ? "Next" : "I’ve paired it")}
                     </button>
                 ) : (
                     <span role="status" className="waiting">
@@ -539,7 +539,7 @@ const Guide = styled.div`
         align-items: center;
         flex: 0 0 44px;
         min-height: 44px;
-        border-radius: ${base.radius.control}px;
+        border-radius: var(--guide-action-radius, ${base.radius.control}px);
         padding: 0;
         background: ${base.color.line.soft};
         font-size: ${base.font.size.body}px;
@@ -583,6 +583,7 @@ const Guide = styled.div`
     @media (min-width: 640px) and (max-height: 500px) {
         display: grid;
         grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        grid-template-rows: auto 1fr auto;
         column-gap: 12px;
         [role="group"] {
             grid-column: 1/-1;
