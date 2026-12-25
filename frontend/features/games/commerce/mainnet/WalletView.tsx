@@ -104,7 +104,11 @@ export function walletView({
                 <div className="line">
                     <span>Wallet</span>
                     <span className="suffix">
-                        {view.busy ? "Verifying…" : "Unavailable"}
+                        {view.busy
+                            ? "Verifying…"
+                            : view.confirming
+                            ? "Locked"
+                            : "Unavailable"}
                     </span>
                 </div>
             </div>,

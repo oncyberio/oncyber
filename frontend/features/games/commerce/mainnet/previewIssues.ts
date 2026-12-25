@@ -4,7 +4,7 @@ export const previewIssues = {
     "preview-app":
         "Game payments are paused. This preview is missing its Privy app credentials.",
     "preview-login":
-        "Sign out, then sign in to Oncyber here with your primary wallet or Google account.",
+        "Confirm it’s you once, with the wallet or Google account you sign in with.",
     "preview-session": "Privy couldn’t confirm your sign-in. Try again.",
     "preview-credentials":
         "Privy rejected this preview’s app credentials. Oncyber needs to update them.",
