@@ -10,7 +10,7 @@ import { SocialRoom } from "./commerce/social/bridge";
 import { catalogFor } from "./commerce/social/catalog";
 import type { Visit } from "./commerce/social/visit";
 import { MainnetCheckout } from "./commerce/mainnet/MainnetCheckout";
-import type { MainnetVisit } from "./commerce/mainnet/visit";
+import type { BirdVisit } from "./commerce/mainnet/visit";
 import { isLunaBirdsFrame } from "./lunaBirdsRelease";
 import type { WalletActivity } from "./commerce/mainnet/WalletActivity";
 import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
@@ -421,7 +421,7 @@ export default function GamePage({
     const [paymentsRoom] = useState(() => new SocialRoom());
     const walletPanel = useRef<Visit | null>(null);
     const [checkoutBusy, setCheckoutBusy] = useState(false);
-    const birdVisit = useRef<Pick<MainnetVisit, "openBirdReview">>();
+    const birdVisit = useRef<BirdVisit>();
     const [walletActivity, setWalletActivity] = useState<WalletActivity>();
     // The postcard bridge lives for the whole frame visit.
     const checkoutActive = useRef(false);

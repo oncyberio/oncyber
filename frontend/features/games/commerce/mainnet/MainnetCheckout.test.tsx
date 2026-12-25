@@ -360,6 +360,20 @@ test("only a verified purchase appears beneath the account after the sheet exits
         expect(onActivity).toHaveBeenLastCalledWith(
             expect.objectContaining({ limit: expect.anything(), paid: true })
         );
+        // A bird's receipt says nothing about the sheet that is closing.
+        show({ open: true, ...eligible, buying: true, grant });
+        show({
+            open: false,
+            grant,
+            purchase: { automatic: true, bird: { name: "Ziggy" } },
+        });
+        expect(host.querySelector("dialog")).not.toBeNull();
+        expect(button("Paid 2¢")).toBeUndefined();
+        act(() => jest.advanceTimersByTime(1000));
+        expect(host.querySelector("dialog")).toBeNull();
+        expect(onActivity).toHaveBeenLastCalledWith(
+            expect.objectContaining({ limit: expect.anything(), paid: true })
+        );
     } finally {
         factory.mockRestore();
         jest.useRealTimers();

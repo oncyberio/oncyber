@@ -27,6 +27,7 @@ import {
 import { requestWalletFunding } from "../../mainnet/walletFunding";
 import type { CashoutQuote } from "../../mainnet/cashout";
 import {
+    FOLLOW_UP,
     isPrivyFunding,
     swapTerms,
     type PrivyFunding,
@@ -64,10 +65,12 @@ type BirdApproval = {
     delivered: boolean;
 };
 
-function currentPair(bird: BirdQuote, funding: PrivyFunding) {
-    const now = Math.floor(Date.now() / 1000);
+// `grace` is for the observation that follows an approved swap. The swap
+// itself only ever goes out while both prices hold.
+function currentPair(bird: BirdQuote, funding: PrivyFunding, grace = 0) {
+    const now = Math.floor(Date.now() / 1000) - grace;
     return (
-        isPrivyFunding(funding) &&
+        isPrivyFunding(funding, grace) &&
         funding.expires > now &&
         bird.expires > now &&
         same(bird.owner, funding.owner) &&
@@ -85,6 +88,19 @@ function covered(funding: PrivyFunding, status: SwapStatus) {
             status.output >= funding.output &&
             status.gas !== undefined &&
             status.gas <= funding.fee)
+    );
+}
+
+// Couldn't ask who is paying, as opposed to asked and told someone else. The
+// payment stops either way. Only the second is a reason to end the session.
+function unanswered(error: unknown) {
+    const reason = error instanceof Error ? error.message : undefined;
+    return (
+        error instanceof TypeError ||
+        ["unavailable", "preview-verify", "preview-provider"].includes(
+            reason
+        ) ||
+        jwtIssue(error) === "preview-jwt-network"
     );
 }
 
@@ -368,8 +384,11 @@ export async function connectEmbedded(
                         !signer()
                     )
                         throw Error("account");
-                } catch {
-                    if (!abort.aborted) lost();
+                } catch (error) {
+                    if (!abort.aborted) {
+                        if (unanswered(error)) throw Error("unavailable");
+                        lost();
+                    }
                     throw Error("account");
                 }
             }
@@ -676,7 +695,17 @@ export async function connectEmbedded(
                                 walletId,
                                 request
                             );
-                            permitted();
+                            // It is on its way. A window in front of this
+                            // one, or a price that ran out meanwhile, takes
+                            // nothing back. A closed checkout or another
+                            // wallet does.
+                            if (
+                                closed ||
+                                signal.aborted ||
+                                abort.aborted ||
+                                !signer()
+                            )
+                                throw Error("account");
                             const status = swapResult(action, walletId, {
                                 owner,
                                 units,
@@ -684,7 +713,11 @@ export async function connectEmbedded(
                                 reference,
                                 started,
                             });
-                            if (observation && covered(quote, status))
+                            if (
+                                observation &&
+                                allow() === true &&
+                                covered(quote, status)
+                            )
                                 approval = {
                                     bird: observation,
                                     funding: quote,
@@ -702,7 +735,6 @@ export async function connectEmbedded(
                         // Never restore an interrupted checkout from a
                         // receipt, a reference search or another attempt.
                         const attempt = approval;
-                        approval = undefined;
                         const row = { ...receipt };
                         if (!same(row.owner, owner)) throw Error("account");
                         const active = () => {
@@ -710,10 +742,12 @@ export async function connectEmbedded(
                             if (!signer()) throw Error("account");
                         };
                         active();
+                        approval = undefined;
                         busy = true;
+                        let result: SwapStatus;
                         try {
                             await recheck(abort);
-                            const result = await readSwap(
+                            result = await readSwap(
                                 current.current.actions,
                                 walletId,
                                 owner,
@@ -721,24 +755,42 @@ export async function connectEmbedded(
                                 active
                             );
                             active();
+                        } catch (error) {
+                            // A look that didn't get through says nothing
+                            // about the swap. The next one can still find
+                            // what was approved. An answer that doesn't fit
+                            // it ends it.
                             if (
-                                attempt &&
-                                attempt.signal === abort &&
-                                attempt.actionId === row.actionId &&
-                                attempt.funding.reference === row.reference &&
-                                attempt.funding.units === row.units &&
-                                attempt.funding.output === row.output &&
-                                currentPair(attempt.bird, attempt.funding) &&
-                                covered(attempt.funding, result)
+                                attempt?.signal === abort &&
+                                !abort.aborted &&
+                                !closed &&
+                                error?.message !== "unconfirmed" &&
+                                error?.message !== "account"
                             )
-                                approval = {
-                                    ...attempt,
-                                    delivered: result.status === "delivered",
-                                };
-                            return result;
+                                approval = attempt;
+                            throw error;
                         } finally {
                             busy = false;
                         }
+                        if (
+                            attempt &&
+                            attempt.signal === abort &&
+                            attempt.actionId === row.actionId &&
+                            attempt.funding.reference === row.reference &&
+                            attempt.funding.units === row.units &&
+                            attempt.funding.output === row.output &&
+                            currentPair(
+                                attempt.bird,
+                                attempt.funding,
+                                FOLLOW_UP
+                            ) &&
+                            covered(attempt.funding, result)
+                        )
+                            approval = {
+                                ...attempt,
+                                delivered: result.status === "delivered",
+                            };
+                        return result;
                     },
                     async birdQuote(sighting, abort) {
                         live(abort);
@@ -782,13 +834,19 @@ export async function connectEmbedded(
                                 throw Error("unavailable");
                         } else if (navigator.userActivation?.isActive !== true)
                             throw Error("unavailable");
+                        const until =
+                            quote.expires + (approvedSwap ? FOLLOW_UP : 0);
                         const check = () => {
                             live(abort);
                             if (!signer()) throw Error("account");
                             if (
                                 allow() !== true ||
                                 (approvedSwap &&
-                                    !currentPair(quote, approvedSwap))
+                                    !currentPair(
+                                        quote,
+                                        approvedSwap,
+                                        FOLLOW_UP
+                                    ))
                             )
                                 throw Error("expired");
                         };
@@ -800,9 +858,10 @@ export async function connectEmbedded(
                                 abort,
                                 check,
                                 (transaction) =>
-                                    signNow(transaction, quote.expires, check),
+                                    signNow(transaction, until, check),
                                 beforeBroadcast,
-                                () => recheck(abort)
+                                () => recheck(abort),
+                                until
                             );
                         } finally {
                             busy = false;

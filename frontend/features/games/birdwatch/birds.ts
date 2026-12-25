@@ -320,12 +320,23 @@ function verifyEvents(s: Sighting, owner: string, receipt: any) {
     );
 }
 
+export type Observed =
+    | "unknown"
+    | "pending"
+    | "included"
+    | "confirmed"
+    | "failed";
+
+// "included" is a verified observation in the newest block. That block can
+// still be replaced, though it hardly ever is, so it is enough to tell the
+// visitor and one block short of enough to write down. "unknown" is one that
+// Ethereum hasn't heard of, which is normal for the first seconds.
 export async function checkObservation(
     sighting: Sighting,
     owner: string,
     txHash: string,
     signal: AbortSignal
-): Promise<"pending" | "confirmed" | "failed"> {
+): Promise<Observed> {
     const s = { ...sighting };
     const input = observeData(s);
     check(
@@ -341,7 +352,7 @@ export async function checkObservation(
         ["eth_getTransactionReceipt", [txHash]],
     ]);
     check(chain === "0x1");
-    if (receipt === null) return "pending";
+    if (receipt === null) return tx === null ? "unknown" : "pending";
     check(
         matches(tx?.hash, txHash) &&
             matches(receipt?.transactionHash, txHash) &&
@@ -359,18 +370,24 @@ export async function checkObservation(
     );
     const number = quantity(receipt.blockNumber);
     check(number > BigInt(s.block));
-    if (quantity(head) <= number) return "pending";
-    await pinned(signal, {
-        blockHash: receipt.blockHash,
-        requireCanonical: true,
-    });
-    if (receipt.status === "0x0") {
-        check(receipt.logs.length === 0);
-        return "failed";
+    async function verify() {
+        await pinned(signal, {
+            blockHash: receipt.blockHash,
+            requireCanonical: true,
+        });
+        if (receipt.status === "0x0") {
+            check(receipt.logs.length === 0);
+            return "failed";
+        }
+        check(receipt.status === "0x1");
+        verifyEvents(s, owner, receipt);
+        return "confirmed";
     }
-    check(receipt.status === "0x1");
-    verifyEvents(s, owner, receipt);
-    return "confirmed";
+    if (quantity(head) > number) return verify();
+    // Another node may not have this block yet. The next look decides.
+    const early = await verify().catch(() => "pending");
+    signal.throwIfAborted();
+    return early === "confirmed" ? "included" : "pending";
 }
 
 export async function hasDeliveredEth(

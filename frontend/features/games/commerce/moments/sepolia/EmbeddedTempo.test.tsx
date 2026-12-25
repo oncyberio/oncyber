@@ -3,7 +3,11 @@ import { act } from "react";
 import { askEarly, connectEmbedded } from "./EmbeddedTempo";
 import { reachTempo, sendEmbedded } from "./embeddedPayment";
 import type { EmbeddedTempo } from "../../mainnet/embedded";
-import type { PrivyFunding, SwapReceipt } from "../../../birdwatch/privySwap";
+import {
+    FOLLOW_UP,
+    type PrivyFunding,
+    type SwapReceipt,
+} from "../../../birdwatch/privySwap";
 import { OUSD } from "../../mainnet/terms";
 import {
     readFundingWallet,
@@ -363,7 +367,6 @@ describe("Privy bird funding", () => {
             "other reference",
             "different minimum",
             "other signal",
-            "network interruption",
             "re-quoted bird",
             "expired swap",
             "aborted",
@@ -385,10 +388,6 @@ describe("Privy bird funding", () => {
                 changes.reference = "00000000-1111-4222-8333-000000000001";
             if (condition === "other action") changes.actionId = "other";
             if (condition === "different minimum") changes.output = output - 1n;
-            if (condition === "network interruption") {
-                mockGetAction.mockRejectedValueOnce(Error("interrupted"));
-                await expect(poll()).rejects.toThrow();
-            }
             if (condition !== "not checked") {
                 const result = ["pending", "failed", "rejected"].includes(
                     condition
@@ -419,13 +418,101 @@ describe("Privy bird funding", () => {
             const time = jest.spyOn(Date, "now");
             try {
                 if (condition === "expired swap")
-                    time.mockReturnValue(funding.expires * 1000);
+                    time.mockReturnValue((funding.expires + FOLLOW_UP) * 1000);
                 await expect(observe()).rejects.toThrow();
             } finally {
                 time.mockRestore();
             }
             expect(mockSign).not.toHaveBeenCalled();
         });
+        test.each([
+            "the wallet service is unreachable",
+            "the page is in the background",
+            "the account server is unreachable",
+            "the account server has no answer",
+        ])("a look at the swap while %s takes nothing back", async (when) => {
+            const { submit, poll, observe, before } = await prepare();
+            await submit();
+            activation.isActive = false;
+            const hidden = jest.spyOn(document, "hidden", "get");
+            if (when === "the wallet service is unreachable")
+                mockGetAction.mockRejectedValueOnce(Error("interrupted"));
+            if (when === "the page is in the background")
+                mockGetAction.mockImplementationOnce(async () => {
+                    hidden.mockReturnValue(true);
+                    return delivered();
+                });
+            if (when === "the account server is unreachable")
+                mockPost.mockRejectedValueOnce(TypeError("Failed to fetch"));
+            if (when === "the account server has no answer")
+                mockPost.mockResolvedValueOnce({
+                    ok: false,
+                    status: 502,
+                    json: async () => {
+                        throw Error("html");
+                    },
+                });
+            await expect(poll()).rejects.toThrow();
+            // Still hidden: refused before anything is asked.
+            if (when === "the page is in the background")
+                await expect(poll()).rejects.toThrow("unavailable");
+            hidden.mockRestore();
+            expect(mockDisconnect).not.toHaveBeenCalled();
+            mockGetAction.mockResolvedValueOnce(delivered());
+            await poll();
+            await expect(observe()).resolves.toEqual(payment);
+            expect(before).toHaveBeenCalledTimes(1);
+            expect(mockSign).toHaveBeenCalledTimes(1);
+            expect(mockSwap).toHaveBeenCalledTimes(1);
+        });
+
+        test("a swap that outlasts its price, sent as the page went to the back, still pays for the bird", async () => {
+            const { submit, poll, observe, funding, bird } = await prepare();
+            const hidden = jest.spyOn(document, "hidden", "get");
+            mockSwap.mockImplementationOnce(async () => {
+                hidden.mockReturnValue(true);
+                return action();
+            });
+            await expect(submit()).resolves.toBe(id);
+            hidden.mockRestore();
+            activation.isActive = false;
+            const last = (Math.min(funding.expires, bird.expires) + 119) * 1000;
+            const time = jest.spyOn(Date, "now").mockReturnValue(last);
+            try {
+                mockGetAction.mockResolvedValueOnce(
+                    delivered({ created_at: new Date(last).toISOString() })
+                );
+                await poll(undefined, { started: last - 90_000 });
+                await expect(observe()).resolves.toEqual(payment);
+                // The transaction itself is held to the same deadline.
+                expect(mockBirds.observe.mock.calls[0][6]).toBe(
+                    bird.expires + FOLLOW_UP
+                );
+            } finally {
+                time.mockRestore();
+            }
+            expect(mockSign).toHaveBeenCalledTimes(1);
+        });
+
+        test("a limit removed while the swap was being sent leaves the ETH and no approval", async () => {
+            const { wallet, signal, funding, bird, poll, observe } =
+                await prepare();
+            let allowed = true;
+            mockSwap.mockImplementationOnce(async () => {
+                allowed = false;
+                return action();
+            });
+            await expect(
+                wallet.swap(funding, signal, jest.fn(), () => allowed, bird)
+            ).resolves.toBe(id);
+            mockGetAction.mockResolvedValueOnce(delivered());
+            await expect(poll()).resolves.toMatchObject({
+                status: "delivered",
+            });
+            await expect(observe()).rejects.toThrow("unavailable");
+            expect(mockSign).not.toHaveBeenCalled();
+        });
+
         test.each(["bird", "funding", "signal", "permission"])(
             "a different %s at signing invalidates the approval",
             async (condition) => {
@@ -960,6 +1047,40 @@ test("a limit that can't be set aside stops the payment before it is signed", as
     ).rejects.toThrow("limit");
     expect(mockSign).not.toHaveBeenCalled();
     expect(mockDisconnect).not.toHaveBeenCalled();
+});
+test.each([
+    ["the server can't be reached", () => Promise.reject(TypeError("offline"))],
+    [
+        "the server has no answer",
+        async () => ({ ok: false, status: 503, json: async () => ({}) }),
+    ],
+])(
+    "nothing is signed when %s, and the wallet stays open for another try",
+    async (_when, answer) => {
+        const payer = await start();
+        mockPost.mockImplementationOnce(answer);
+        await act(async () => {
+            await expect(payer.once(memo, lifetime.signal)).rejects.toThrow(
+                "unavailable"
+            );
+        });
+        expect(mockSign).not.toHaveBeenCalled();
+        expect(mockDisconnect).not.toHaveBeenCalled();
+        const next = "0x" + "cd".repeat(32);
+        await payer.once(next, lifetime.signal);
+        expect(mockSign).toHaveBeenCalledTimes(1);
+    }
+);
+test("being told it is someone else ends the wallet session", async () => {
+    const payer = await start();
+    mockPost.mockResolvedValueOnce({ ok: false, status: 409 });
+    await act(async () => {
+        await expect(payer.once(memo, lifetime.signal)).rejects.toThrow(
+            "account"
+        );
+    });
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
 });
 test("cancellation cannot dispatch a pending payment", async () => {
     const payer = await start();

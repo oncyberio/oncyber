@@ -1,4 +1,6 @@
 import { commerceTokens } from "@styles/tokens/commerce";
+import { lastDevice } from "../../../../../games/runtime/src/pad";
+import { rumble } from "../../../../../games/runtime/src/rumble";
 import { paymentReview } from "./browserState";
 import { previewIssues } from "./previewIssues";
 import { consentStore } from "./consent";
@@ -53,6 +55,11 @@ export interface BirdFundingAccess {
     ): Promise<string | undefined>;
 }
 
+/** What became of a bird, for a visitor who may have walked on. */
+export type BirdNews =
+    | string
+    | { name: string; price?: string; image?: string };
+
 export interface State {
     open: boolean;
     account?: string;
@@ -71,7 +78,13 @@ export interface State {
     balance?: bigint;
     balanceStatus?: "loading" | "failed";
     notice?: string;
-    purchase?: { fee?: bigint; automatic?: boolean };
+    /** A bird that is paid for and still on its way. */
+    birdStatus?: string;
+    purchase?: {
+        fee?: bigint;
+        automatic?: boolean;
+        bird?: Exclude<BirdNews, string>;
+    };
     visitAllowanceAvailable?: boolean;
     parkBudget?: boolean;
     persistentPark?: boolean;
@@ -118,6 +131,9 @@ const insufficient = "Add funds to cover the drink and fee, then try again.";
 const blockedLimit = "Couldn’t approve this limit. You can still pay once.";
 const activationGuardMs = 5500;
 const autoDeadlineMs = 5000;
+const noticeMs = 6000;
+// Ethereum rarely takes this long. The receipt still comes, unannounced.
+const birdStatusMs = 180_000;
 // A server that has just answered stays awake about this long.
 const awakeMs = 60_000;
 
@@ -154,6 +170,10 @@ export function mainnetVisit(
     // synchronously, before either sheet takes focus or React repaints.
     type Observation = { reviewed?: VisitFunds; transfer?: AbortController };
     let observing: Observation | undefined;
+    // A bird that has been paid for stays with the visit after its control
+    // has closed, until Ethereum has confirmed it.
+    type Following = { name?: string; converting?: boolean };
+    let following: Following | undefined;
     const active = () => !observing && foreground();
     let api: TempoProvider | undefined, order: Offer | undefined;
     // An automatic order must stay in its original foreground interaction
@@ -226,10 +246,24 @@ export function mainnetVisit(
         last = -Infinity;
     let idle: ReturnType<typeof setTimeout>,
         expiry: ReturnType<typeof setTimeout>,
-        toast: ReturnType<typeof setTimeout>;
+        toast: ReturnType<typeof setTimeout>,
+        telling: ReturnType<typeof setTimeout>;
     const show = (value: Partial<State>) => {
         if (!disposed) update((state = { ...state, ...value, needsReview }));
     };
+    function notify(notice: string) {
+        clearTimeout(toast);
+        show({ notice, purchase: undefined });
+        toast = setTimeout(() => show({ notice: undefined }), noticeMs);
+    }
+    function showReceipt(purchase: State["purchase"]) {
+        clearTimeout(toast);
+        show({ notice: undefined, purchase });
+        toast = setTimeout(
+            () => show({ purchase: undefined }),
+            commerceTokens.receiptMs
+        );
+    }
     function cancelAllowanceCheck() {
         if (order) explicitReview = true;
         if (!allowanceReview) return;
@@ -263,10 +297,7 @@ export function mainnetVisit(
             active(),
         update: (value) => show({ personal: value }),
         notify: (notice) => {
-            if (disposed || state.open) return;
-            clearTimeout(toast);
-            show({ notice, purchase: undefined });
-            toast = setTimeout(() => show({ notice: undefined }), 6000);
+            if (!disposed && !state.open) notify(notice);
         },
         run,
         refresh,
@@ -954,8 +985,15 @@ export function mainnetVisit(
             return offer.finish({ ok: false, reason: "unavailable" });
         if (waiting || order || controller || state.open || personal.busy())
             return offer.finish({ ok: false, reason: "busy" });
-        if (funds?.pending())
+        if (funds?.pending() || following?.converting) {
+            if (following)
+                notify(
+                    `Still paying for ${
+                        following.name ?? "a bird"
+                    }. Try again in a moment.`
+                );
             return offer.finish({ ok: false, reason: "busy" });
+        }
         const requested = started ?? performance.now();
         // A first interaction may arrive while the saved wallet is still
         // reconnecting. Keep the original gesture deadline and cancellation.
@@ -1133,12 +1171,7 @@ export function mainnetVisit(
         last = performance.now();
         end(true);
         if (receipt.automatic && active()) purchaseFeedback();
-        clearTimeout(toast);
-        show({ purchase: { fee, automatic: receipt.automatic } });
-        toast = setTimeout(
-            () => show({ purchase: undefined }),
-            commerceTokens.receiptMs
-        );
+        showReceipt({ fee, automatic: receipt.automatic });
     }
     // Choose the payer in the host. A restored direct grant keeps its
     // original address. An unconnected game wallet must never fall through
@@ -1472,7 +1505,9 @@ export function mainnetVisit(
         personal.reset();
         embedded?.dispose();
         embedded = undefined;
+        following = undefined;
         show({
+            birdStatus: undefined,
             owner: undefined,
             balance: undefined,
             balanceStatus: undefined,
@@ -1630,6 +1665,61 @@ export function mainnetVisit(
             if (limit && limit === funds) drop();
         },
     };
+    // News waits for a quiet moment in the header, and for somebody to be
+    // looking at it.
+    function tell(news: BirdNews) {
+        clearTimeout(telling);
+        if (disposed) return;
+        if (
+            state.open ||
+            state.purchase ||
+            state.notice ||
+            order ||
+            controller ||
+            !foreground()
+        ) {
+            telling = setTimeout(() => tell(news), 300);
+            return;
+        }
+        if (typeof news === "string") return notify(news);
+        purchaseFeedback();
+        // The park makes a drink's own rumble. Of a bird it only hears that
+        // it is collected while somebody is still watching.
+        if (lastDevice() === "gamepad") void rumble("select");
+        showReceipt({ automatic: true, bird: news });
+    }
+    // Keeps the wallet session that paid for a bird until its receipt is in,
+    // and lets the header say how it is going.
+    function followBird(name?: string) {
+        const token: Following = (following = { name });
+        const current = () => !disposed && following === token;
+        let quiet = false;
+        const hush = setTimeout(() => {
+            quiet = true;
+            if (current()) show({ birdStatus: undefined });
+        }, birdStatusMs);
+        return {
+            current: (wallet: EmbeddedTempo) =>
+                current() &&
+                !!wallet &&
+                embedded === wallet &&
+                same(wallet.address, state.owner),
+            /** While the balance is converting, nothing else can be paid. */
+            status(text?: string, converting = false) {
+                if (!current()) return;
+                token.converting = converting;
+                const birdStatus = quiet ? undefined : text;
+                if (state.birdStatus !== birdStatus) show({ birdStatus });
+            },
+            tell,
+            end() {
+                clearTimeout(hush);
+                if (!current()) return;
+                following = undefined;
+                if (state.birdStatus) show({ birdStatus: undefined });
+            },
+        };
+    }
     function openBirdReview(inlineOnly = false) {
         if (
             waiting ||
@@ -1866,6 +1956,7 @@ export function mainnetVisit(
                 return chooseEmbedded(state.confirming === "funding");
         },
         openBirdReview,
+        followBird,
         disconnect() {
             if (
                 !options.connectEmbedded &&
@@ -2123,6 +2214,7 @@ export function mainnetVisit(
             observing?.transfer?.abort();
             observing = undefined;
             clearTimeout(toast);
+            clearTimeout(telling);
             controller?.abort();
             restoring?.abort();
             lookup?.abort();
@@ -2139,6 +2231,7 @@ export function mainnetVisit(
         dispose() {
             disposed = true;
             clearTimeout(toast);
+            clearTimeout(telling);
             restoring?.abort();
             lookup?.abort();
             lookup = undefined;
@@ -2151,3 +2244,5 @@ export function mainnetVisit(
     };
 }
 export type MainnetVisit = ReturnType<typeof mainnetVisit>;
+/** What the birds need of it. */
+export type BirdVisit = Pick<MainnetVisit, "openBirdReview" | "followBird">;

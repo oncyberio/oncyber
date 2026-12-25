@@ -62,6 +62,12 @@ export function swapTerms(owner: string, units: bigint) {
         slippage_bps: 50,
     };
 }
+// One press approves the swap and the single observation it pays for. The
+// price only has to hold until the swap goes out. The ETH then needs a block
+// or two to arrive, so the observation may follow for this many seconds more.
+// Everything else about it stays as approved and is checked again.
+export const FOLLOW_UP = 120;
+
 const issued = new WeakSet<PrivyFunding>();
 const now = () => Math.floor(Date.now() / 1000);
 const hosted = () =>
@@ -69,9 +75,9 @@ const hosted = () =>
     window.top === window &&
     previewSigner() &&
     location.origin === ORIGIN;
-export function isPrivyFunding(q: unknown): q is PrivyFunding {
+export function isPrivyFunding(q: unknown, grace = 0): q is PrivyFunding {
     const quote = q as PrivyFunding;
-    return hosted() && issued.has(quote) && quote.expires > now();
+    return hosted() && issued.has(quote) && quote.expires + grace > now();
 }
 const integer = (s: unknown) =>
     typeof s === "string" && /^[1-9]\d{0,16}$/.test(s);

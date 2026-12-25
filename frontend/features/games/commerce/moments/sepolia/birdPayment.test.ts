@@ -54,6 +54,7 @@ function fixture() {
         sendRawTransaction: jest.fn(async ({ serializedTransaction }) =>
             utils.keccak256(serializedTransaction)
         ),
+        getTransaction: jest.fn().mockRejectedValue(Error("not found")),
     };
     (createPublicClient as jest.Mock).mockReturnValue(rpc);
     const client = birdPayments(owner);
@@ -63,8 +64,8 @@ function fixture() {
     const before = jest.fn();
     const check = jest.fn();
     const identify = jest.fn().mockResolvedValue(undefined);
-    const submit = (q) =>
-        client.observe(q, abort.signal, check, sign, before, identify);
+    const submit = (q, until?: number) =>
+        client.observe(q, abort.signal, check, sign, before, identify, until);
     return { rpc, client, abort, quote, sign, before, check, identify, submit };
 }
 beforeEach(() => {
@@ -295,6 +296,76 @@ test.each([
     await expect(submit(q)).rejects.toThrow();
     expect(before).toHaveBeenCalledTimes(scenario === "journal" ? 1 : 0);
     expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
+});
+
+test("the fee leaves room for Ethereum's base fee to double", async () => {
+    await fixture().quote();
+    expect((createPublicClient as jest.Mock).mock.calls[0][0].chain).toEqual({
+        id: 1,
+        fees: { baseFeeMultiplier: 2 },
+    });
+});
+
+test("only an approved follow-up may outlast the price, up to its own deadline", async () => {
+    const { rpc, quote, submit, sign } = fixture();
+    const first = await quote();
+    jest.spyOn(Date, "now").mockReturnValue((time + 45 + 119) * 1000);
+    await expect(submit(first, first.expires + 120)).resolves.toMatchObject({
+        address: owner,
+    });
+    jest.spyOn(Date, "now").mockReturnValue(time * 1000);
+    const second = await quote();
+    jest.spyOn(Date, "now").mockReturnValue((time + 45 + 120) * 1000);
+    await expect(submit(second, second.expires + 120)).rejects.toThrow(
+        "expired"
+    );
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(rpc.sendRawTransaction).toHaveBeenCalledTimes(1);
+});
+
+describe("a broadcast whose answer got lost", () => {
+    const real = setTimeout;
+    beforeEach(() => {
+        jest.spyOn(global, "setTimeout").mockImplementation(((
+            work: () => void
+        ) => real(work, 0)) as typeof setTimeout);
+    });
+
+    test("is over once Ethereum knows the payment", async () => {
+        const { rpc, quote, submit, before } = fixture();
+        const q = await quote();
+        rpc.sendRawTransaction.mockRejectedValueOnce(Error("timeout"));
+        rpc.getTransaction.mockResolvedValueOnce({});
+        const sent = await submit(q);
+        expect(before).toHaveBeenCalledWith(sent);
+        expect(rpc.getTransaction).toHaveBeenCalledWith({
+            hash: sent.transaction,
+        });
+        expect(rpc.sendRawTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    test("hands over the same bytes again, never a new signature", async () => {
+        const { rpc, quote, submit, sign, before } = fixture();
+        const q = await quote();
+        rpc.sendRawTransaction
+            .mockRejectedValueOnce(Error("429"))
+            .mockRejectedValueOnce(TypeError("Failed to fetch"));
+        await expect(submit(q)).resolves.toMatchObject({ address: owner });
+        const [first, second, third] = rpc.sendRawTransaction.mock.calls;
+        expect(second).toEqual(first);
+        expect(third).toEqual(first);
+        expect(sign).toHaveBeenCalledTimes(1);
+        expect(before).toHaveBeenCalledTimes(1);
+    });
+
+    test("stays unconfirmed when nobody will take it", async () => {
+        const { rpc, quote, submit, before } = fixture();
+        const q = await quote();
+        rpc.sendRawTransaction.mockRejectedValue(Error("refused"));
+        await expect(submit(q)).rejects.toThrow("unconfirmed");
+        expect(rpc.sendRawTransaction).toHaveBeenCalledTimes(3);
+        expect(before).toHaveBeenCalledTimes(1);
+    });
 });
 
 test("an ambiguous result retains the computed hash and never retries", async () => {

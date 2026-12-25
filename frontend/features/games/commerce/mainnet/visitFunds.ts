@@ -27,6 +27,7 @@ export function visitFunds(
     let held = false;
     let revoked = false;
     let claimed = false;
+    let claiming = false;
     let saving: Promise<void> | undefined;
     let writing = false;
     const checkpoint = saved?.checkpoint;
@@ -86,17 +87,20 @@ export function visitFunds(
         async beforeSign() {
             if (!checkpoint) return;
             if (revoked || !held || claimed) throw Error("limit");
-            claimed = true;
-            await saving;
-            if (revoked) throw Error("limit");
+            claimed = claiming = true;
             try {
-                await checkpoint.replace("hold");
-            } catch (error) {
-                // This tab never acquired the reservation. Its error cleanup
-                // must not erase the revision another tab is claiming.
-                revoked = true;
-                checkpoint.detach?.();
-                throw error;
+                await saving;
+                if (revoked) throw Error("limit");
+                await checkpoint.replace("hold").catch((error) => {
+                    // This tab never acquired the reservation. Its error
+                    // cleanup must not erase the revision another tab is
+                    // claiming.
+                    revoked = true;
+                    checkpoint.detach?.();
+                    throw error;
+                });
+            } finally {
+                claiming = false;
             }
             if (revoked) throw Error("limit");
         },
@@ -114,12 +118,13 @@ export function visitFunds(
                 useCreditWei < 0n
             )
                 return;
+            const before = credit;
             held = true;
             remaining -= units;
             credit = credit > useCreditWei ? credit - useCreditWei : 0n;
             changed?.(remaining);
             let settled = false;
-            return (actual: bigint, addCreditWei = 0n) => {
+            function settle(actual: bigint, addCreditWei = 0n) {
                 if (
                     revoked ||
                     settled ||
@@ -139,7 +144,23 @@ export function visitFunds(
                 publish();
                 changed?.(remaining);
                 return true;
+            }
+            // Only for a payment that never left the wallet. Puts back what
+            // was held, so a bird that flew off costs nobody their limit.
+            // While a hold is still on its way to the server nobody can say
+            // what is saved there, so that one can't be taken back.
+            settle.cancel = () => {
+                if (revoked || settled || claiming) return false;
+                settled = true;
+                remaining += units;
+                credit = before;
+                held = false;
+                if (claimed) publish();
+                claimed = false;
+                changed?.(remaining);
+                return true;
             };
+            return settle;
         },
     };
 }

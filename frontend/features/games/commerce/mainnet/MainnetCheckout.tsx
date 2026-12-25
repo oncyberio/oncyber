@@ -53,6 +53,7 @@ import {
 import {
     hostedAccount,
     mainnetVisit,
+    type BirdVisit,
     type State,
     type MainnetVisit,
 } from "./visit";
@@ -1086,7 +1087,7 @@ export function MainnetCheckout({
     onActivity?: (activity?: WalletActivity) => void;
     onBusyChange?: (busy: boolean) => void;
     onClose?: () => void;
-    birdVisit?: MutableRefObject<Pick<MainnetVisit, "openBirdReview">>;
+    birdVisit?: MutableRefObject<BirdVisit>;
 }) {
     const [view, set] = useState<State>({ open: false });
     // Keep only the presentation alive through the exit. Receipt verification
@@ -1095,7 +1096,7 @@ export function MainnetCheckout({
     const session = useRef(0);
     const visible = !!sheet;
     const closing = visible && !view.open;
-    const paid = closing && !!view.purchase;
+    const paid = closing && !!view.purchase && !view.purchase.bird;
     const ref = useRef<MainnetVisit>();
     const close = useRef(onClose);
     close.current = onClose;

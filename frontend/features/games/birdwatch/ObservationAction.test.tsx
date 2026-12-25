@@ -87,7 +87,7 @@ test("on a controller B stops watching, also while the wallet works", () => {
     act(() => padBack());
     expect(leave).toHaveBeenCalledTimes(2);
     expect(choose).not.toHaveBeenCalled();
-    // The key itself is left to the browser, which cancels the dialog.
+    // A key made by a script is nobody's.
     act(
         () =>
             void observe().dispatchEvent(
@@ -97,9 +97,33 @@ test("on a controller B stops watching, also while the wallet works", () => {
     expect(leave).toHaveBeenCalledTimes(2);
 });
 
-test("on the keyboard the keys are drawn", () => {
+test("on the keyboard the keys are drawn, also while the price renews", () => {
+    const keys = () =>
+        [...document.querySelectorAll("kbd")].map((key) => key.textContent);
     render();
-    expect(
-        [...document.querySelectorAll("kbd")].map((key) => key.textContent)
-    ).toEqual(["E", "O"]);
+    expect(keys()).toEqual(["E", "O"]);
+    wait(350);
+    render({ disabled: true });
+    expect(keys()).toEqual(["E", "O"]);
+    expect(observe().textContent).toBe("OObserve onchain · $0.42");
+    expect(observe().hasAttribute("aria-keyshortcuts")).toBe(false);
+    mockPad = "playstation";
+    render({ disabled: true });
+    act(() => padPress(observe()));
+    expect(choose).not.toHaveBeenCalled();
+    render({ price: undefined, disabled: true, label: "Paying…" });
+    expect(observe().querySelector("[data-glyph]")).toBeNull();
+});
+
+test("once it is paid for, a visitor walks on instead of stopping it", () => {
+    render({ price: undefined, disabled: true, label: "Paying…" });
+    const away = () => document.querySelector("dialog button").textContent;
+    expect(away()).toContain("Stop watching");
+    render({
+        price: undefined,
+        disabled: true,
+        label: "Confirming…",
+        sent: true,
+    });
+    expect(away()).toContain("Walk on");
 });

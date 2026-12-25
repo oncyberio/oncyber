@@ -2,7 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { BirdCheckout, ObservationPanel } from "./BirdCheckout";
-import { balanceChanged } from "../commerce/accountWallet";
+import type { BirdPurchase } from "./purchase";
 import type { BirdSession, Review } from "./session";
 import * as sessions from "./session";
 import { watchBirds } from "./host";
@@ -70,6 +70,7 @@ const observationReceipt = {
 const dialog = HTMLDialogElement.prototype;
 const { show, showModal, close } = dialog;
 const previousAct = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+const socket = globalThis.WebSocket;
 const host = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -80,6 +81,12 @@ beforeEach(() => {
     dialog.show = jest.fn();
     dialog.showModal = jest.fn();
     dialog.close = jest.fn();
+    // Reading a receipt listens for new blocks, and the wallet only signs
+    // for a page in front.
+    globalThis.WebSocket = jest.fn(() => ({
+        close: jest.fn(),
+    })) as unknown as typeof WebSocket;
+    jest.spyOn(document, "hasFocus").mockReturnValue(true);
     document.body.append(host);
     root = createRoot(host);
 });
@@ -88,8 +95,25 @@ afterEach(() => {
     host.remove();
     Object.assign(dialog, { show, showModal, close });
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = previousAct;
+    globalThis.WebSocket = socket;
+    jest.restoreAllMocks();
     jest.useRealTimers();
 });
+
+// What the page keeps for whichever control is open.
+function holder() {
+    let running: BirdPurchase;
+    return {
+        purchase: () => running,
+        follow: jest.fn((purchase: BirdPurchase) => {
+            running = purchase;
+            void purchase.done.then(() => {
+                if (running === purchase) running = undefined;
+            });
+        }),
+        cover: jest.fn(),
+    };
+}
 
 function panel(
     signedIn = true,
@@ -109,6 +133,7 @@ function panel(
     } satisfies BirdSession;
     const access = {
         ...park,
+        ...holder(),
         current: jest.fn(() => session),
         connect: jest.fn(async () => session),
         addFunds: jest.fn(),
@@ -180,6 +205,7 @@ test("the park borrows the existing wallet only on review and releases the visit
         release: jest.fn(),
     };
     const openBirdReview = jest.fn(() => review);
+    const followBird = jest.fn();
     const busy = jest.fn();
     try {
         act(() =>
@@ -187,7 +213,7 @@ test("the park borrows the existing wallet only on review and releases the visit
                 <BirdCheckout
                     frame={{ current: frame }}
                     account="player"
-                    birdVisit={{ current: { openBirdReview } }}
+                    birdVisit={{ current: { openBirdReview, followBird } }}
                     onBusyChange={busy}
                 />
             )
@@ -230,6 +256,7 @@ test("the park borrows the existing wallet only on review and releases the visit
         expect(session.detach).toHaveBeenCalledTimes(1);
         expect(session.clear).not.toHaveBeenCalled();
         expect(review.funds.remove).not.toHaveBeenCalled();
+        expect(followBird).not.toHaveBeenCalled();
     } finally {
         frame.remove();
         factory.mockRestore();
@@ -273,6 +300,7 @@ test.each([false, true])(
         } satisfies BirdSession;
         let connected = false;
         const access = {
+            ...holder(),
             current: () => (connected ? client : undefined),
             connect: async () => {
                 connected = true;
@@ -328,10 +356,22 @@ test.each([false, true])(
         expect(action.textContent).toContain("View details");
         expect(action.hasAttribute("aria-keyshortcuts")).toBe(false);
         access.inlineReady.mockReturnValue(true);
-        advance(45000);
-        expect(action.textContent).toContain("Refresh price");
-        expect(action.querySelector("kbd")).toBeNull();
+        advance(43000);
+        const text = action.textContent;
+        expect(text).toContain("Observe onchain");
+        expect(action.getAttribute("aria-disabled")).toBe("false");
         expect(client.review).toHaveBeenCalledTimes(1);
+        // The price renews itself. The last one stays up for the moment that
+        // takes, and can no longer be paid.
+        advance(1000);
+        expect(action.textContent).toBe(text);
+        expect(action.getAttribute("aria-disabled")).toBe("true");
+        expect(action.hasAttribute("aria-keyshortcuts")).toBe(false);
+        await act(async () => {});
+        expect(client.review).toHaveBeenCalledTimes(2);
+        expect(action.textContent).toBe(text);
+        expect(action.getAttribute("aria-disabled")).toBe("false");
+        expect(client.sign).not.toHaveBeenCalled();
         await click(host.querySelector("button"));
         expect(leave).toHaveBeenCalledTimes(1);
     }
@@ -397,7 +437,11 @@ test("the shared Balance and Price rows allow one observation with auto-pay off"
     expect(access.addFunds).not.toHaveBeenCalled();
     expect(session.sign).not.toHaveBeenCalled();
     await click(button());
-    expect(session.sign).toHaveBeenCalledWith(once, expect.any(AbortSignal));
+    expect(session.sign).toHaveBeenCalledWith(
+        once,
+        expect.any(AbortSignal),
+        expect.any(Function)
+    );
     expect(host.textContent).toContain("Collected");
 });
 
@@ -584,11 +628,11 @@ test("one click approves the exact swap and sighting and never a second swap", a
     expect(session.finishPurchase).toHaveBeenCalledTimes(1);
     expect(session.finishPurchase).toHaveBeenCalledWith(
         first,
-        session.sign.mock.calls[0][1]
+        session.sign.mock.calls[0][1],
+        expect.any(Function)
     );
     expect(session.review).toHaveBeenCalledTimes(1);
     expect(session.check).toHaveBeenCalledTimes(2);
-    expect(balanceChanged).toHaveBeenCalledTimes(2);
     expect(host.textContent).toContain("Collected");
     expect(host.querySelector("a").href).toBe(
         "https://etherscan.io/tx/" + hash("dd")
@@ -717,40 +761,65 @@ test("expired prices can only be refreshed, never paid", async () => {
     expect(session.sign).not.toHaveBeenCalled();
 });
 
-test("a recovered observation shows its own portrait and name", async () => {
-    const { session } = panel();
-    session.unresolved.mockReturnValue({
+test("a bird with a missing picture falls back to Oncyber's own", () => {
+    panel();
+    const portrait = host.querySelector(".bird-art img");
+    act(() => {
+        portrait.dispatchEvent(new Event("error"));
+    });
+    expect(portrait.getAttribute("src")).toBe("/game-media/birds/3.webp");
+});
+
+test("an earlier observation is settled first, and then this bird gets its price", async () => {
+    const { session, access } = panel();
+    const ziggy = {
         step: "observation",
         record: {
             ...observationReceipt.record,
             sighting: { ...sighting, bird: 44, name: "Ziggy" },
         },
+    };
+    session.unresolved.mockReturnValueOnce(ziggy);
+    session.check.mockResolvedValueOnce(ziggy).mockResolvedValueOnce({
+        ...ziggy,
+        record: { ...ziggy.record, status: "confirmed" },
     });
-    await click(toggle());
+    session.review.mockResolvedValue({ ...quote(false), once: true });
     await price();
-    const portrait = host.querySelector(".bird-art img");
-    expect(portrait.getAttribute("src")).toMatch(
-        /\/sanctuaries\/2\/birds\/44\/idle-01\.webp$/
-    );
-    act(() => {
-        portrait.dispatchEvent(new Event("error"));
-    });
-    expect(portrait.getAttribute("src")).toBe("/game-media/birds/44.webp");
-    expect(portrait.getAttribute("alt")).toBe("Ziggy · Bird #44");
-    expect(host.querySelector(".hero h2").textContent).toBe("Ziggy");
-    expect(host.querySelector(".hero p").textContent).toBe("Park");
+    expect(access.follow).toHaveBeenCalledTimes(1);
+    expect(button().textContent).toBe("Confirming Ziggy…");
+    expect(button().disabled).toBe(true);
+    expect(host.querySelector(".hero h2").textContent).toBe("Robin");
     expect(session.review).not.toHaveBeenCalled();
+    await act(async () => {
+        jest.advanceTimersByTime(4000);
+    });
+    await price();
+    expect(session.review).toHaveBeenCalledTimes(1);
+    expect(button().textContent).toBe("Observe onchain · $2.20");
+    expect(session.sign).not.toHaveBeenCalled();
 });
 
-test("a saved pending transfer only permits checking its receipt", async () => {
-    const { session, finish } = panel();
+test("a payment saved before a reload is only ever read, and never repeated", async () => {
+    const { session, access, finish } = panel();
     session.unresolved.mockReturnValue(topUpReceipt);
     session.check.mockResolvedValue(topUpReceipt);
-    await click(toggle());
     await price();
+    expect(host.textContent).toContain("Waiting for confirmation.");
+    expect(button().textContent).toBe("Paying…");
+    expect(button().disabled).toBe(true);
+    // It stops looking after a while, and then leaves the asking to them.
+    for (let i = 0; i < 110; i++)
+        await act(async () => {
+            jest.advanceTimersByTime(20_000);
+        });
+    expect(session.check).toHaveBeenCalledTimes(105);
+    expect(host.textContent).toContain("No confirmation yet.");
     expect(button().textContent).toBe("Check receipt");
     await click(button());
-    expect(session.check).toHaveBeenCalledTimes(1);
+    await price();
+    expect(access.follow).toHaveBeenCalledTimes(2);
+    expect(session.check).toHaveBeenCalledTimes(106);
     expect(session.review).not.toHaveBeenCalled();
     expect(session.sign).not.toHaveBeenCalled();
     await click(host.querySelector('[aria-label="Close"]'));

@@ -28,8 +28,7 @@ export function walletActivity(
     view: State,
     manage: () => void
 ): WalletActivity | undefined {
-    const { purchase, grant, busy, notice, restoreProblem, personal, paused } =
-        view;
+    const { purchase, grant, notice, restoreProblem, personal, paused } = view;
     const fee = view.embedded && purchase && feeText(purchase.fee);
     const left = grant && balanceText(grant.remaining) + "$ left";
     const limit = grant && (
@@ -48,7 +47,25 @@ export function walletActivity(
             {paused ? "Paused" : left}
         </Limit>
     );
-    if (purchase)
+    if (purchase) {
+        const { bird } = purchase;
+        const receipt = bird
+            ? {
+                  label: `${bird.name} collected${
+                      bird.price ? " · " + bird.price : ""
+                  }`,
+                  name: bird.name,
+                  charge: bird.price ? "−" + bird.price : "Collected",
+                  image: bird.image,
+              }
+            : {
+                  label: `Lemonade paid · ${CENTS}¢${
+                      fee ? ", fee " + fee : ""
+                  }`,
+                  name: "Lemonade",
+                  charge: `−${CENTS}¢`,
+                  image: "/" + items.products.lemonade.image,
+              };
         return {
             limit,
             paid: !!view.embedded,
@@ -56,7 +73,7 @@ export function walletActivity(
             fee,
             row: (
                 <Activity
-                    key="paid"
+                    key={receipt.name}
                     data-receipt=""
                     role="status"
                     aria-atomic="true"
@@ -65,22 +82,27 @@ export function walletActivity(
                         type="button"
                         onClick={manage}
                         title="Manage wallet"
-                        aria-label={`Lemonade paid · ${CENTS}¢${
-                            fee ? ", fee " + fee : ""
-                        }. Manage wallet`}
+                        aria-label={receipt.label + ". Manage wallet"}
                     >
-                        <span className="copy">Lemonade</span>
-                        <span className="charge">−{CENTS}¢</span>
-                        <span className="product">
-                            <img
-                                src={"/" + items.products.lemonade.image}
-                                alt=""
-                            />
+                        <span className="copy">{receipt.name}</span>
+                        <span className="charge">{receipt.charge}</span>
+                        <span
+                            className="product"
+                            data-portrait={!!bird || undefined}
+                        >
+                            {receipt.image ? (
+                                <img src={receipt.image} alt="" />
+                            ) : (
+                                <Icon name="check" size={18} />
+                            )}
                         </span>
                     </button>
                 </Activity>
             ),
         };
+    }
+    // A bird on its way is only mentioned while there is no other news.
+    const busy = view.busy || (!notice && view.birdStatus);
     const label =
         busy ||
         notice ||
@@ -104,10 +126,7 @@ export function walletActivity(
                     >
                         <span className="copy">{label}</span>
                         <span className="wallet-icon">
-                            <Icon
-                                name={notice ? "check" : "wallet"}
-                                size={18}
-                            />
+                            <Icon name="wallet" size={18} />
                         </span>
                     </button>
                 )}
@@ -248,6 +267,7 @@ const Activity = styled.div`
         .copy {
             display: block;
             overflow: hidden;
+            max-width: 20ch;
             text-overflow: ellipsis;
             margin-right: ${base.radius.inset}px;
         }
@@ -269,6 +289,13 @@ const Activity = styled.div`
         width: 86%;
         height: 86%;
         object-fit: contain;
+    }
+    /* A bird fills its place, as the visitor's own portrait does above it. */
+    [data-portrait] img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 50%;
     }
     @media (max-width: ${base.breakpoint.compact}px) {
         .copy {

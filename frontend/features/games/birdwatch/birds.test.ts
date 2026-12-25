@@ -312,14 +312,45 @@ test("requires a direct observe, exactly one ERC-1155 mint and the matching obse
     await expect(verify()).resolves.toBe("confirmed");
     expectPinned(state, mined);
 });
+test("an observation in the newest block is only called included, and only once it has been verified", async () => {
+    const state = setup();
+    state.head = "0x65";
+    await expect(verify()).resolves.toBe("included");
+    expectPinned(state, mined);
+    // A node that is one block behind, or a mint that isn't theirs.
+    state.reorg = true;
+    await expect(verify()).resolves.toBe("pending");
+    state.reorg = false;
+    state.mint.topics[3] = "0x" + word(birds);
+    await expect(verify()).resolves.toBe("pending");
+    state.head = "0x66";
+    await expect(verify()).rejects.toThrow();
+});
+test("a cancelled look at the newest block isn't an answer", async () => {
+    const state = setup();
+    state.head = "0x65";
+    const abort = new AbortController();
+    const send = global.fetch as jest.Mock;
+    const real = send.getMockImplementation();
+    let calls = 0;
+    send.mockImplementation((...args) => {
+        if (++calls === 2) abort.abort();
+        return real(...args);
+    });
+    await expect(
+        checkObservation(sighting, owner, txHash, abort.signal)
+    ).rejects.toThrow();
+});
 test("only a mined, confirmed revert for this exact transaction is failed", async () => {
     const state = setup();
-    const receipt = state.receipt;
+    const { receipt, tx } = state;
     state.receipt = null;
     await expect(verify()).resolves.toBe("pending");
+    state.tx = null;
+    await expect(verify()).resolves.toBe("unknown");
+    state.tx = tx;
     state.receipt = receipt;
     state.head = "0x65";
-    await expect(verify()).resolves.toBe("pending");
     receipt.status = "0x0";
     receipt.logs = [];
     await expect(verify()).resolves.toBe("pending");

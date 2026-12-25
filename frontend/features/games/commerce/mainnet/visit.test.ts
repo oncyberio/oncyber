@@ -1,4 +1,7 @@
 /** @jest-environment node */
+import { commerceTokens } from "@styles/tokens/commerce";
+import { lastDevice } from "../../../../../games/runtime/src/pad";
+import { rumble } from "../../../../../games/runtime/src/rumble";
 import { mainnetVisit, type State } from "./visit";
 import type { EmbeddedTempo } from "./embedded";
 import * as consent from "./consent";
@@ -19,6 +22,13 @@ import {
     exactGrant,
     matchesPayment,
 } from "./terms";
+
+jest.mock("../../../../../games/runtime/src/pad", () => ({
+    lastDevice: jest.fn(() => "keyboard"),
+}));
+jest.mock("../../../../../games/runtime/src/rumble", () => ({
+    rumble: jest.fn(),
+}));
 
 const owner = "0x" + "12".repeat(20);
 const transaction = "0x" + "34".repeat(32);
@@ -461,6 +471,126 @@ test("bird-first review shares the same signer with lemonade and never auto-appr
     visit.reset();
     expect(signer.dispose).toHaveBeenCalledTimes(1);
 });
+
+const ziggy = { name: "Ziggy", price: "$1.93", image: "/ziggy.webp" };
+
+test("a bird's receipt waits for a quiet header, and for somebody to see it", async () => {
+    const { visit, view, active, signer } = await embeddedVisit(
+        "player",
+        true,
+        true
+    );
+    const header = visit.followBird("Ziggy");
+    header.status("Confirming Ziggy…");
+    expect(view().birdStatus).toBe("Confirming Ziggy…");
+    // The drink's sheet is open, then its receipt is up.
+    header.tell(ziggy);
+    await visit.confirm(false);
+    expect(view().purchase).toEqual({ automatic: false });
+    jest.advanceTimersByTime(commerceTokens.receiptMs - 1);
+    expect(view().purchase).toEqual({ automatic: false });
+    active.mockReturnValue(false);
+    jest.advanceTimersByTime(60_000);
+    expect(view().purchase).toBeUndefined();
+    active.mockReturnValue(true);
+    jest.advanceTimersByTime(300);
+    expect(view().purchase).toEqual({ automatic: true, bird: ziggy });
+    // Its status goes once Ethereum has written it down.
+    expect(header.current(signer)).toBe(true);
+    header.status(undefined);
+    header.end();
+    expect(header.current(signer)).toBe(false);
+    expect(view().birdStatus).toBeUndefined();
+    jest.advanceTimersByTime(commerceTokens.receiptMs);
+    expect(view().purchase).toBeUndefined();
+    expect(rumble).not.toHaveBeenCalled();
+});
+
+test("on a controller a bird's receipt can be felt, bad news only read", async () => {
+    const { visit, view } = await embeddedVisit("player", true, true);
+    visit.close();
+    jest.mocked(lastDevice).mockReturnValue("gamepad");
+    try {
+        const header = visit.followBird("Ziggy");
+        header.tell("Ziggy wasn’t collected. Nothing was spent.");
+        expect(view().notice).toBe(
+            "Ziggy wasn’t collected. Nothing was spent."
+        );
+        expect(rumble).not.toHaveBeenCalled();
+        next();
+        header.tell(ziggy);
+        expect(rumble).toHaveBeenCalledTimes(1);
+        expect(rumble).toHaveBeenCalledWith("select");
+    } finally {
+        jest.mocked(lastDevice).mockReturnValue("keyboard");
+    }
+});
+
+test("a drink says which bird it is waiting for, and only while the balance is in use", async () => {
+    const { visit, view, ask } = await embeddedVisit("player", true, true);
+    visit.close();
+    next();
+    const header = visit.followBird("Ziggy");
+    header.status("Paying for Ziggy…", true);
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+    expect(view().open).toBe(false);
+    expect(view().notice).toBe(
+        "Still paying for Ziggy. Try again in a moment."
+    );
+    // Ethereum has the payment now, so the balance is free again.
+    header.status("Confirming Ziggy…");
+    next();
+    const finish = ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(finish).not.toHaveBeenCalled();
+});
+
+test("a slow Ethereum is mentioned for three minutes, and its receipt still comes", async () => {
+    const { visit, view } = await embeddedVisit("player", true, true);
+    visit.close();
+    const header = visit.followBird("Ziggy");
+    header.status("Confirming Ziggy…");
+    jest.advanceTimersByTime(180_000);
+    expect(view().birdStatus).toBeUndefined();
+    header.status("Confirming Ziggy…");
+    expect(view().birdStatus).toBeUndefined();
+    header.tell(ziggy);
+    expect(view().purchase.bird).toBe(ziggy);
+});
+
+test.each(["disconnect", "reset", "dispose", "another bird"])(
+    "what the header says of a bird ends with %s",
+    async (reason) => {
+        const { visit, view, signer, disconnect } = await embeddedVisit(
+            "player",
+            true,
+            true
+        );
+        visit.close();
+        const header = visit.followBird("Ziggy");
+        header.status("Paying for Ziggy…", true);
+        if (reason === "disconnect") disconnect();
+        if (reason === "reset") visit.reset();
+        if (reason === "dispose") visit.dispose();
+        const other =
+            reason === "another bird" ? visit.followBird("Pearl") : undefined;
+        other?.status("Paying for Pearl…");
+        expect(header.current(signer)).toBe(false);
+        header.status("Confirming Ziggy…");
+        header.end();
+        if (reason !== "dispose")
+            expect(view().birdStatus).toBe(
+                other ? "Paying for Pearl…" : undefined
+            );
+        if (reason === "dispose") {
+            const before = view();
+            header.tell(ziggy);
+            jest.advanceTimersByTime(60_000);
+            expect(view()).toBe(before);
+        }
+    }
+);
 
 test("a shared limit below the drink reserve cannot auto-pay or block an explicit one-off purchase", async () => {
     const { visit, signer, view, ask } = await embeddedVisit(

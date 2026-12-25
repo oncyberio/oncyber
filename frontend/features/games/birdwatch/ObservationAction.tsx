@@ -15,6 +15,7 @@ export function ObservationAction({
     price,
     confirmed,
     swapping,
+    sent,
     label,
     disabled,
     choose,
@@ -26,6 +27,8 @@ export function ObservationAction({
     price?: string;
     confirmed: boolean;
     swapping: boolean;
+    /** It is paid for, so leaving no longer calls anything off. */
+    sent?: boolean;
     label: string;
     disabled: boolean;
     choose(): void;
@@ -67,8 +70,12 @@ export function ObservationAction({
                     event.preventDefault();
                     return;
                 }
-                // Its back button, whether or not the wallet is at work.
-                if (event.key === "Escape" && pressedByPad()) {
+                // Also while the wallet is at work, when the dialog isn't
+                // modal and the browser wouldn't close it by itself.
+                if (
+                    event.key === "Escape" &&
+                    (event.isTrusted || pressedByPad())
+                ) {
                     event.preventDefault();
                     leave();
                     return;
@@ -103,7 +110,7 @@ export function ObservationAction({
                     ) : (
                         <kbd aria-hidden="true">E</kbd>
                     )}
-                    Stop watching
+                    {sent ? "Walk on" : "Stop watching"}
                 </button>
                 <button
                     ref={action}
@@ -124,7 +131,7 @@ export function ObservationAction({
                 >
                     {confirmed ? (
                         <Icon name="check" size={16} />
-                    ) : !canObserve ? null : pad ? (
+                    ) : !price ? null : pad ? (
                         <PadGlyph name="menu-select" family={pad} />
                     ) : (
                         <kbd aria-hidden="true">O</kbd>
