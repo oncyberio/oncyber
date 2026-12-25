@@ -98,11 +98,11 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
         if (e.source !== frame.contentWindow || !String(e.data?.type).startsWith(P)) return;
         const kind = e.data.type.slice(P.length);
         // What stopped the game, and on what, since a phone has no console here.
-        if (kind === "error" || (kind === "health" && e.data.message)) {
+        if (kind === "error" || (kind === "health" && e.data.message && !/MetaMask/.test(e.data.message))) {
             broke ??= String(e.data.message).slice(0, 120);
             fetch("report", { method: "POST", body: JSON.stringify({ name, broke: { ...e.data, type: kind, stack: String(e.data.stack ?? "").slice(0, 700) }, agent: navigator.userAgent, webgpu: !!navigator.gpu }) }).catch(() => {});
         }
-        if (kind === "hello") tell("identity", { name, pfp: "", avatarUrl: "", motion: false });
+        if (kind === "hello") { tell("identity", { name, pfp: "", avatarUrl: "", motion: false }); edges(); }
         else if (kind === "ready" && !ready) { ready = true; tell("self", { id: roster?.self ?? "" }); tell("enter", { arrival: { from: "direct", view: null }, trip: trip() }); }
         else if (kind === "arrival-ready") tell("entered");
         else if (kind === "match") later(up, () => bridge.send(e.data));
@@ -111,6 +111,15 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
     frame.sandbox = "allow-scripts allow-pointer-lock"; frame.allow = "autoplay; gamepad";
     frame.src = "game/index.html" + (["old", "today"].includes(q.get("net")) ? "?" : "?prediction=1") + (q.has("webgl") || (device && !q.has("webgpu") && /iPhone|iPad/.test(navigator.userAgent)) ? "&webgl" : "");
     document.body.append(frame);
+    // What the phone keeps for itself, as the site tells a game.
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+    document.body.append(probe);
+    function edges() {
+        const at = getComputedStyle(probe), px = (edge) => Math.ceil(parseFloat(at["padding" + edge]) || 0);
+        tell("safe-area", { insets: { top: px("Top"), right: px("Right"), bottom: px("Bottom"), left: px("Left") }, width: innerWidth, height: innerHeight });
+    }
+    addEventListener("resize", () => { edges(); setTimeout(edges, 400); });
     addEventListener("focus", () => frame.focus());
     // Pictures from the player running the match: how evenly they arrive.
     const strip = document.createElement("div"); strip.id = "line"; if (device) document.body.append(strip);
