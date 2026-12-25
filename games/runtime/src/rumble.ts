@@ -1,4 +1,10 @@
 import { activePad, type RawPad } from "./pad.ts";
+import {
+    MOTOR_STILL,
+    motorTransition,
+    type MotorPhase,
+    type MotorState,
+} from "./motorState.ts";
 import { padPlayers } from "./players.ts";
 
 /**
@@ -17,7 +23,7 @@ export interface RumbleEffect {
     weak?: number;
     /** The large, slow motor (left side), 0..1. */
     strong?: number;
-    /** Length in milliseconds, 1..5000. */
+    /** Length in milliseconds, 1..2500. */
     ms?: number;
     /** Trigger motors, 0..1, where the pad has them. */
     leftTrigger?: number;
@@ -56,18 +62,21 @@ export const HAPTICS = Object.freeze({
 } satisfies Record<string, RumbleEffect>);
 export type HapticName = keyof typeof HAPTICS;
 
+/** The longest one effect may be; longer is cut. */
+export const MAX_EFFECT_MS = 2500;
+
 const clamp01 = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value)
         ? Math.max(0, Math.min(1, value))
         : 0;
 
-/** The effect as a browser takes it: magnitudes 0..1, a length 1..5000 ms. */
+/** The effect as a browser takes it: magnitudes 0..1, a length 1..2500 ms. */
 export function normalizeEffect(effect: RumbleEffect | HapticName) {
     const source: RumbleEffect =
         typeof effect === "string" ? HAPTICS[effect] ?? {} : effect ?? {};
     const ms =
         typeof source.ms === "number" && Number.isFinite(source.ms)
-            ? Math.round(Math.max(1, Math.min(5000, source.ms)))
+            ? Math.round(Math.max(1, Math.min(MAX_EFFECT_MS, source.ms)))
             : 60;
     return {
         weak: clamp01(source.weak),
@@ -167,10 +176,66 @@ export function pauseRumble(on: boolean) {
 
 const hidden = () =>
     typeof document !== "undefined" && document.visibilityState === "hidden";
+const now = () =>
+    typeof performance !== "undefined" ? performance.now() : Date.now();
+
+/**
+ * One pad that has vibrated: its limit (motorState.ts), the actuator that
+ * played, and the timer that stops it once the effect is over. The
+ * browser's own end of an effect is not trusted: the SDK sends its own stop.
+ */
+interface Motor {
+    state: MotorState;
+    actuator: any;
+    timer?: ReturnType<typeof setTimeout>;
+}
+const motors = new Map<string, Motor>();
+/** A stop sent after the effect's end, then once more a little later. */
+const STOP_AFTER_MS = 40;
+const STOP_AGAIN_MS = 250;
+
+const motorKey = (pad: any) => `${pad?.index ?? 0}:${pad?.id ?? ""}`;
+
+function resetActuator(actuator: any) {
+    try {
+        if (typeof actuator?.reset === "function")
+            Promise.resolve(actuator.reset()).catch(() => undefined);
+    } catch {
+        // Gone with its pad.
+    }
+}
+
+function watchMotor(key: string, motor: Motor) {
+    if (motor.timer) clearTimeout(motor.timer);
+    motor.timer = undefined;
+    if (motor.state.phase !== "playing") return;
+    const at = motor.state.until;
+    const check = (again: boolean) => {
+        motor.timer = undefined;
+        motor.state = motorTransition(motor.state, {
+            type: "tick",
+            now: now(),
+        });
+        if (motor.state.phase === "playing") return watchMotor(key, motor);
+        resetActuator(motor.actuator);
+        if (again)
+            motor.timer = setTimeout(() => {
+                motor.timer = undefined;
+                if (motor.state.phase !== "playing")
+                    resetActuator(motor.actuator);
+            }, STOP_AGAIN_MS);
+    };
+    motor.timer = setTimeout(
+        () => check(true),
+        Math.max(0, at - now()) + STOP_AFTER_MS
+    );
+}
 
 /**
  * Plays one effect on the visitor's pad. `rumble("hit")` uses a preset.
- * Resolves when it has finished or could not play; never rejects.
+ * Resolves when it has finished or could not play; never rejects. A pad
+ * that has vibrated too long rests: effects are cut short, then refused
+ * until nobody has asked for a moment (motorState.ts).
  */
 export function rumble(
     effect: RumbleEffect | HapticName,
@@ -185,8 +250,37 @@ export function rumble(
         return Promise.resolve();
     }
     if (!pad) return Promise.resolve();
-    const call = actuatorCall(pad, normalizeEffect(effect));
+    const clean = normalizeEffect(effect);
+    if (!actuatorCall(pad, clean)) return Promise.resolve();
+    const key = motorKey(pad);
+    const actuator = pad.vibrationActuator ?? pad.hapticActuators?.[0];
+    const motor: Motor = motors.get(key) ?? {
+        state: MOTOR_STILL,
+        actuator,
+    };
+    motor.actuator = actuator;
+    motors.set(key, motor);
+    const was = motor.state.phase;
+    motor.state = motorTransition(motor.state, {
+        type: "play",
+        now: now(),
+        ms: clean.ms,
+        level: Math.max(
+            clean.weak,
+            clean.strong,
+            clean.leftTrigger,
+            clean.rightTrigger
+        ),
+    });
+    if (!motor.state.granted) {
+        // Refused: whatever is still playing stops now.
+        if (was === "playing") resetActuator(actuator);
+        watchMotor(key, motor);
+        return Promise.resolve();
+    }
+    const call = actuatorCall(pad, { ...clean, ms: motor.state.granted });
     if (!call) return Promise.resolve();
+    watchMotor(key, motor);
     try {
         const done =
             call.kind === "effect"
@@ -201,15 +295,36 @@ export function rumble(
     }
 }
 
+/** Where the pad stands: `still`, `playing` or `resting`. */
+export function rumbleState(
+    options: { pad?: RawPad; player?: string } = {}
+): MotorPhase {
+    let pad: any;
+    try {
+        pad = options.pad ?? activePad(options.player);
+    } catch {
+        return "still";
+    }
+    const motor = pad && motors.get(motorKey(pad));
+    if (!motor) return "still";
+    motor.state = motorTransition(motor.state, { type: "tick", now: now() });
+    return motor.state.phase;
+}
+
 const timers = new Set<ReturnType<typeof setTimeout>>();
+const patterns = new Set<{ stop(): void }>();
+/** A looping pattern ends by itself after this long, unless told otherwise. */
+export const PATTERN_MAX_MS = 10000;
+const PATTERN_LONGEST_MS = 60000;
 
 /**
  * Plays steps at their times. `loop` repeats it every `loop` ms until
- * stopped. Returns `stop()`, which ends it and the motors at once.
+ * stopped, and for at most `maxMs` (10 s unless set, at most 60 s).
+ * Returns `stop()`, which ends it and the motors at once.
  */
 export function rumblePattern(
     steps: readonly RumbleStep[],
-    options: { loop?: number; player?: string } = {}
+    options: { loop?: number; player?: string; maxMs?: number } = {}
 ): { stop(): void } {
     const { player } = options;
     const own = new Set<ReturnType<typeof setTimeout>>();
@@ -222,31 +337,31 @@ export function rumblePattern(
         typeof options.loop === "number" && options.loop >= 50
             ? options.loop
             : 0;
-    const schedule = (offset: number) => {
-        for (const step of sorted) {
-            const timer = setTimeout(() => {
-                own.delete(timer);
-                timers.delete(timer);
-                if (!stopped) void rumble(step, { player });
-            }, Math.max(0, offset + step.at));
-            own.add(timer);
-            timers.add(timer);
-        }
-        if (length) {
-            const timer = setTimeout(() => {
-                own.delete(timer);
-                timers.delete(timer);
-                if (!stopped) schedule(0);
-            }, offset + length);
-            own.add(timer);
-            timers.add(timer);
-        }
+    const maxMs =
+        typeof options.maxMs === "number" && options.maxMs > 0
+            ? Math.min(PATTERN_LONGEST_MS, options.maxMs)
+            : PATTERN_MAX_MS;
+    const later = (fn: () => void, ms: number) => {
+        const timer = setTimeout(() => {
+            own.delete(timer);
+            timers.delete(timer);
+            if (!stopped) fn();
+        }, Math.max(0, ms));
+        own.add(timer);
+        timers.add(timer);
     };
-    if (sorted.length) schedule(0);
-    return {
+    const schedule = (offset: number) => {
+        for (const step of sorted)
+            if (offset + step.at < maxMs)
+                later(() => void rumble(step, { player }), offset + step.at);
+        if (length && offset + length < maxMs)
+            later(() => schedule(0), offset + length);
+    };
+    const handle = {
         stop() {
             if (stopped) return;
             stopped = true;
+            patterns.delete(handle);
             for (const timer of own) {
                 clearTimeout(timer);
                 timers.delete(timer);
@@ -255,28 +370,57 @@ export function rumblePattern(
             resetMotors(player);
         },
     };
+    patterns.add(handle);
+    if (sorted.length) {
+        schedule(0);
+        // However it was written, it ends: the steps, or the time limit.
+        const last = sorted[sorted.length - 1];
+        const ends = length
+            ? maxMs
+            : Math.min(maxMs, last.at + normalizeEffect(last).ms);
+        later(() => handle.stop(), ends);
+    } else patterns.delete(handle);
+    return handle;
 }
 
 function resetMotors(player?: string) {
     try {
         const pad: any = activePad(player);
-        const reset = pad?.vibrationActuator?.reset;
-        if (typeof reset === "function")
-            Promise.resolve(reset.call(pad.vibrationActuator)).catch(
-                () => undefined
-            );
+        resetActuator(pad?.vibrationActuator);
+        const motor = pad && motors.get(motorKey(pad));
+        if (motor) stopMotor(motor);
     } catch {
         // Nothing to stop.
     }
 }
 
-/** Stops every pattern and the motors now. */
+function stopMotor(motor: Motor) {
+    if (motor.timer) clearTimeout(motor.timer);
+    motor.timer = undefined;
+    motor.state = motorTransition(motor.state, { type: "stop", now: now() });
+    resetActuator(motor.actuator);
+}
+
+/** Stops every pattern and the motors of every pad that played, now. */
 export function stopRumble() {
+    for (const pattern of [...patterns]) pattern.stop();
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
+    for (const motor of motors.values()) stopMotor(motor);
     resetMotors();
     for (const { id } of padPlayers()) resetMotors(id);
 }
+
+// A page that is left or hidden stops its pad on the way out.
+if (typeof window !== "undefined" && typeof document !== "undefined")
+    try {
+        window.addEventListener("pagehide", () => stopRumble());
+        document.addEventListener("visibilitychange", () => {
+            if (hidden()) stopRumble();
+        });
+    } catch {
+        // Not a real page.
+    }
 
 /** Messages of this area, after the prefix `oncyber:game:`. */
 export const RUMBLE_MESSAGES = Object.freeze({
@@ -287,6 +431,7 @@ export const RUMBLE_MESSAGES = Object.freeze({
 /** For tests. */
 export function resetRumbleState() {
     stopRumble();
+    motors.clear();
     enabled = true;
     paused = false;
 }

@@ -88,7 +88,7 @@ test("an effect is made safe, and uses trigger motors only where they exist", ()
     assert.deepEqual(normalizeEffect({ weak: 4, strong: NaN, ms: 99999 }), {
         weak: 1,
         strong: 0,
-        ms: 5000,
+        ms: 2500,
         leftTrigger: 0,
         rightTrigger: 0,
     });
