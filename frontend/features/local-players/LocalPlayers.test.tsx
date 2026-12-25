@@ -7,14 +7,17 @@ import {
     resetLocalPlayers,
 } from "@features/controller/localPlayers";
 import PlayersButton from "./PlayersButton";
-import { PartyButton } from "@features/landing-carousel/console/Chrome";
+import { Footer, PartyButton } from "@features/landing-carousel/console/Chrome";
 import useController from "@features/landing-carousel/console/useController";
 
 jest.mock("@components/context/UserContext", () => ({
     UserContext: require("react").createContext({ isSignedIn: false }),
 }));
 jest.mock("next/dynamic", () => () => require("./PlayerSetup").default);
-jest.mock("@components/InAppLink", () => "a");
+jest.mock("@components/InAppLink", () => ({
+    __esModule: true,
+    default: ({ spaceEntrance, ...props }) => <a {...props} />,
+}));
 jest.mock("qrcode", () => ({
     __esModule: true,
     default: { toString: jest.fn(async () => "<svg/>") },
@@ -156,6 +159,106 @@ test("a second pad opens setup without launching, and a held A never confirms", 
         expect(setup()).toBeNull();
         expect(launch).not.toHaveBeenCalled();
         expect(noop).not.toHaveBeenCalled();
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("the landing hints follow the host PS5 pad, not the second Xbox pad", async () => {
+    jest.useFakeTimers();
+    const launch = jest.fn();
+    const noop = jest.fn();
+    function Home() {
+        const ref = useRef<HTMLDivElement>(null);
+        const { hints, family, keyboardHints } = useController(ref, {
+            booting: false,
+            editing: false,
+            browsing: true,
+            launch,
+            search: noop,
+            move: noop,
+            cycle: noop,
+            chat: noop,
+            back: noop,
+            details: noop,
+            sound: noop,
+        });
+        return (
+            <div ref={ref}>
+                <Footer
+                    hints={hints}
+                    family={family}
+                    keyboardHints={keyboardHints}
+                    current={
+                        { title: "Hotfoot", href: "/games/hotfoot" } as any
+                    }
+                    muted
+                    toggle={noop}
+                    details={noop}
+                    action="Play"
+                    launch={launch}
+                    back={noop}
+                    partyOpen={false}
+                    chat={noop}
+                    unread={0}
+                />
+            </div>
+        );
+    }
+    const pad = (index: number, id: string) => ({
+        index,
+        id,
+        mapping: "standard",
+        connected: true,
+        buttons: Array.from({ length: 16 }, () => ({
+            pressed: false,
+            value: 0,
+            touched: false,
+        })),
+        axes: [0, 0],
+    });
+    const ps = pad(
+        1,
+        "DualSense Wireless Controller (Vendor: 054c Product: 0ce6)"
+    );
+    const xbox = pad(3, "Xbox Wireless Controller");
+    let attached = [null, ps, null, xbox];
+    Object.defineProperty(navigator, "getGamepads", {
+        configurable: true,
+        value: () => attached,
+    });
+    const frame = () =>
+        act(async () => {
+            jest.advanceTimersByTime(64);
+        });
+    const hint = () =>
+        container
+            .querySelector("[data-launch] svg")
+            ?.getAttribute("aria-label");
+    try {
+        act(() =>
+            root.render(
+                <LocalPlayersProvider enabled>
+                    <Home />
+                </LocalPlayersProvider>
+            )
+        );
+        await frame();
+        ps.buttons[0].pressed = true;
+        await frame();
+        expect(hint()).toBe("Cross");
+        ps.buttons[0].pressed = false;
+        await frame();
+        attached = [null, null, null, xbox];
+        act(() => window.dispatchEvent(new Event("gamepaddisconnected")));
+        await frame();
+        xbox.buttons[0].pressed = true;
+        await frame();
+        expect(hint()).toBe("A");
+        act(() =>
+            document.dispatchEvent(new Event("pointerdown", { bubbles: true }))
+        );
+        expect(hint()).toBeUndefined();
     } finally {
         jest.useRealTimers();
     }

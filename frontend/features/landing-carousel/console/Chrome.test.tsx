@@ -145,3 +145,49 @@ test("Party announces both the player count and unread messages", () => {
         "/games/hotfoot"
     );
 });
+
+test.each([
+    ["playstation", "Cross", "Square", "L1", "R1"],
+    ["xbox", "A", "X", "LB", "RB"],
+    ["switch", "A", "Y", "L", "R"],
+    ["joy-con-left", "Right button", "Left button", "SL", "SR"],
+] as const)(
+    "shows the physical %s menu buttons",
+    (family, confirm, detail, left, right) => {
+        act(() =>
+            root.render(
+                <>
+                    <Tabs
+                        hints
+                        family={family}
+                        tabs={["Games", "Galleries"]}
+                        active="Games"
+                        select={jest.fn()}
+                    />
+                    <Footer
+                        {...footer}
+                        family={family}
+                        current={
+                            { title: "Hotfoot", href: "/games/hotfoot" } as any
+                        }
+                    />
+                </>
+            )
+        );
+        expect(
+            view.querySelector("[data-launch] svg").getAttribute("aria-label")
+        ).toBe(confirm);
+        expect(
+            view.querySelector(".details svg").getAttribute("aria-label")
+        ).toBe(detail);
+        expect(
+            [...view.querySelectorAll("nav kbd")].map((el) => el.textContent)
+        ).toEqual([left, right]);
+        if (family === "playstation") {
+            expect(
+                view.querySelector("[data-launch] svg path")?.getAttribute("d")
+            ).toBe("M8 8l8 8M16 8l-8 8");
+            expect(view.querySelector("[data-launch] svg text")).toBeNull();
+        }
+    }
+);

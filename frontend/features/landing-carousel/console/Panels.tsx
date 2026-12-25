@@ -13,12 +13,14 @@ import { type Shelf, templateTitle } from "./navigation";
 import { Meta } from "./Shelf";
 import { Grid, Modal } from "./PanelStyles";
 
+import { buttonLabel, type PadFamily } from "../../../../games/runtime/src/pad";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 
 export type Panel = "search" | "details" | "controls";
 interface PanelProps {
     panel: Panel;
     connected: boolean;
+    family?: PadFamily;
     hints: boolean;
     setHints: (value: boolean) => void;
     current: LandingCard;
@@ -408,16 +410,23 @@ function Details({
 
 const shortcuts = [
     ["Browse", "← / →", "Left stick"],
-    ["Select", "Enter", "A"],
-    ["Back", "Esc", "B"],
-    ["Details", "I", "X"],
-    ["Search", "/", "Y"],
-    ["Switch sections", "Q / E", "LB / RB"],
-    ["Avatar", "V", "Right stick"],
-    ["Chat", "T", "Left stick click"],
+    ["Select", "Enter", "button-a"],
+    ["Back", "Esc", "button-b"],
+    ["Details", "I", "button-x"],
+    ["Search", "/", "button-y"],
+    ["Switch sections", "Q / E", "left-bumper", "right-bumper"],
+    ["Avatar", "V", "right-stick-press"],
+    ["Chat", "T", "left-stick-press"],
 ];
 
-function Controls({ connected, hints, setHints, onReplay, close }: PanelProps) {
+function Controls({
+    connected,
+    family = "generic",
+    hints,
+    setHints,
+    onReplay,
+    close,
+}: PanelProps) {
     const { t } = useCyberTranslation();
     const [pad, setPad] = useState(hints);
     const choose = (controller: boolean) => {
@@ -462,11 +471,23 @@ function Controls({ connected, hints, setHints, onReplay, close }: PanelProps) {
                 </p>
             )}
             <dl>
-                {shortcuts.map(([label, key, button]) => (
+                {shortcuts.map(([label, key, ...buttons]) => (
                     <div key={label}>
                         <dt>{t(label)}</dt>
                         <dd>
-                            <kbd>{pad ? t(button) : key}</kbd>
+                            <kbd>
+                                {pad
+                                    ? buttons
+                                          .map((button) =>
+                                              t(
+                                                  buttonLabel(button, family, {
+                                                      exact: true,
+                                                  })
+                                              )
+                                          )
+                                          .join(" / ")
+                                    : key}
+                            </kbd>
                         </dd>
                     </div>
                 ))}

@@ -6,23 +6,31 @@ import type { LandingCard } from "../types";
 import { orbitMs } from "./useJump";
 import type { Navigation } from "./navigation";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
+import { PadGlyph } from "@features/controller/PadGlyph";
+import { buttonLabel, type PadFamily } from "../../../../games/runtime/src/pad";
 
 type Tab = Navigation["previous"] | "create";
 export function Tabs({
     tabs,
     hints,
+    family = "generic",
     active,
     select,
 }: {
     tabs: Navigation["previous"][];
     hints: boolean;
+    family?: PadFamily;
     active: Tab;
     select: (value: Tab) => void;
 }) {
     const { t } = useCyberTranslation();
     return (
         <nav aria-label={t("Main")}>
-            {hints && <kbd aria-hidden="true">LB</kbd>}
+            {hints && (
+                <kbd aria-hidden="true">
+                    {buttonLabel("left-bumper", family, { exact: true })}
+                </kbd>
+            )}
             {tabs.map((value) => (
                 <button
                     key={value}
@@ -41,7 +49,11 @@ export function Tabs({
                 <Icon name="plus" />
                 {t("Create")}
             </button>
-            {hints && <kbd aria-hidden="true">RB</kbd>}
+            {hints && (
+                <kbd aria-hidden="true">
+                    {buttonLabel("right-bumper", family, { exact: true })}
+                </kbd>
+            )}
         </nav>
     );
 }
@@ -158,6 +170,7 @@ export function PartyButton({
 interface Props extends SocialProps {
     current: LandingCard;
     hints: boolean;
+    family?: PadFamily;
     keyboardHints?: boolean;
     muted: boolean;
     toggle: () => void;
@@ -175,6 +188,7 @@ export function Footer({
     chat,
     unread,
     hints,
+    family = "generic",
     keyboardHints,
     muted,
     toggle,
@@ -192,12 +206,16 @@ export function Footer({
     const key = (button: string, keyboard: string) =>
         hints || keyboardHints ? (
             <kbd className={hints ? "face" : ""} aria-hidden="true">
-                {hints ? button : keyboard}
+                {hints ? (
+                    <PadGlyph name={button} family={family} exact />
+                ) : (
+                    keyboard
+                )}
             </kbd>
         ) : null;
     const primary = (
         <>
-            {key("A", "↵")}
+            {key("button-a", "↵")}
             {action}
         </>
     );
@@ -255,7 +273,7 @@ export function Footer({
                             onClick={details}
                             aria-label={t("Details")}
                         >
-                            {key("X", "I")}
+                            {key("button-x", "I")}
                             <span>{t("Details")}</span>
                         </button>
                         {current.templateStatus ? (
@@ -290,7 +308,7 @@ export function Footer({
                 ) : (
                     showBack && (
                         <button className="plain" onClick={back}>
-                            {key("B", "Esc")}
+                            {key("button-b", "Esc")}
                             {t("Back")}
                         </button>
                     )

@@ -405,6 +405,33 @@ test("controls keep settings and replay without duplicating Saved or Add player"
     expect(props.onReplay).toHaveBeenCalled();
 });
 
+test("controls names match the PlayStation pad", () => {
+    act(() =>
+        root.render(
+            <HomePanel
+                {...props}
+                panel="controls"
+                family="playstation"
+                connected
+                hints
+            />
+        )
+    );
+    const labels = Object.fromEntries(
+        [...view.querySelectorAll("dl > div")].map((row) => [
+            row.querySelector("dt").textContent,
+            row.querySelector("kbd").textContent,
+        ])
+    );
+    expect(labels).toMatchObject({
+        Select: "Cross",
+        Back: "Circle",
+        Details: "Square",
+        Search: "Triangle",
+        "Switch sections": "L1 / R1",
+    });
+});
+
 test.each([
     ["Templates", "Gallery templates"],
     ["Hangouts", "Hangout templates"],

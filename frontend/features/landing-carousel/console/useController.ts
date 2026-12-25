@@ -1,5 +1,6 @@
 import { RefObject, useEffect, useRef, useState } from "react";
 import { PadState, samplePad } from "./navigation";
+import { padFamily, type PadFamily } from "../../../../games/runtime/src/pad";
 import {
     controllers,
     useLocalPlayers,
@@ -259,6 +260,8 @@ export default function useController(
     const local = useRef<ReturnType<typeof useLocalPlayers>>(null);
     local.current = useLocalPlayers();
     const [connected, setConnected] = useState(false);
+    const [family, setFamily] = useState<PadFamily>("generic");
+    const lastFamily = useRef<PadFamily>("generic");
     const [input, setInput] = useState<"keyboard" | "controller" | "pointer">(
         "pointer"
     );
@@ -324,6 +327,12 @@ export default function useController(
             const pad = state
                 ? pads.find((p) => p.index === state.host)
                 : pads[0];
+            // Labels follow the pad that actually drives Home, never a guest.
+            const nextFamily = padFamily(pad?.id ?? "");
+            if (nextFamily !== lastFamily.current) {
+                lastFamily.current = nextFamily;
+                setFamily(nextFamily);
+            }
             for (const index of seen) {
                 if (pads.some((p) => p.index === index)) continue;
                 seen.delete(index);
@@ -434,6 +443,7 @@ export default function useController(
     }, [root, options.paused]);
     return {
         connected,
+        family,
         hints: input === "controller",
         keyboardHints: input === "keyboard",
         setHints: (pad: boolean) => setInput(pad ? "controller" : "keyboard"),

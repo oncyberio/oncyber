@@ -387,27 +387,30 @@ export default function Home({
         settingsOpen ||
         local?.prompting
     );
-    const { connected, hints, setHints, keyboardHints } = useController(root, {
-        requestJoin,
-        joinPad,
-        paused: inputPaused,
-        booting: booting || !!jump,
-        editing,
-        browsing,
-        launch,
-        search,
-        chat: () => openSocial("chat"),
-        details,
-        move,
-        back,
-        cycle: (delta) =>
-            switchTo(
-                sections[
-                    wrap(sections.indexOf(active) + delta, sections.length)
-                ]
-            ),
-        sound: () => sound("move"),
-    });
+    const { connected, family, hints, setHints, keyboardHints } = useController(
+        root,
+        {
+            requestJoin,
+            joinPad,
+            paused: inputPaused,
+            booting: booting || !!jump,
+            editing,
+            browsing,
+            launch,
+            search,
+            chat: () => openSocial("chat"),
+            details,
+            move,
+            back,
+            cycle: (delta) =>
+                switchTo(
+                    sections[
+                        wrap(sections.indexOf(active) + delta, sections.length)
+                    ]
+                ),
+            sound: () => sound("move"),
+        }
+    );
     return (
         <Shell
             ref={root}
@@ -496,6 +499,7 @@ export default function Home({
                     menu={
                         <Tabs
                             hints={hints}
+                            family={family}
                             tabs={tabs}
                             active={tab}
                             select={switchTo}
@@ -610,6 +614,7 @@ export default function Home({
                         muted,
                         toggle,
                         hints,
+                        family,
                         details,
                         launch,
                         back,
@@ -646,6 +651,7 @@ export default function Home({
                         {...{
                             panel,
                             connected,
+                            family,
                             hints,
                             setHints,
                             current,

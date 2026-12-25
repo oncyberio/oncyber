@@ -871,6 +871,10 @@ export const Shell = styled.div`
         background: ${white};
         color: ${base.color.frame};
         padding: 0;
+        .pad-glyph {
+            display: inline-flex;
+            font-size: 1.4em;
+        }
     }
     .interface .launch {
         ${actionButton}
