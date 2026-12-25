@@ -315,18 +315,40 @@ export function aboutStructuredData(
     };
 }
 
-/** The spaces the home page features, as a list. */
+function localPath(path: unknown): path is string {
+    return (
+        typeof path === "string" &&
+        /^\/(?![\/\\])/.test(path) &&
+        !/[\r\n\t]/.test(path)
+    );
+}
+
+/** The public games and spaces the home page features, in shelf order. */
 export function featuredSpacesStructuredData(
     cards: { title?: string; href?: string; imageUrls?: string[] }[]
 ): Json | null {
-    const items = (cards || [])
-        .filter(
-            (card) =>
-                plainText(card?.title) &&
-                typeof card?.href === "string" &&
-                card.href.startsWith("/")
-        )
-        .slice(0, 30);
+    const seen = new Set<string>();
+    const items = [];
+    for (const card of cards || []) {
+        const name = plainText(card?.title);
+        if (!name || !localPath(card.href) || seen.has(card.href)) continue;
+        seen.add(card.href);
+        const image = card.imageUrls?.[0];
+        items.push(
+            compact({
+                "@type": "ListItem",
+                position: items.length + 1,
+                name,
+                url: searchUrl(card.href),
+                image: localPath(image)
+                    ? searchUrl(image)
+                    : isHttpUrl(image)
+                    ? image
+                    : undefined,
+            })
+        );
+        if (items.length === 30) break;
+    }
     if (!items.length) return null;
     return {
         "@context": CONTEXT,
@@ -334,15 +356,7 @@ export function featuredSpacesStructuredData(
         "@id": searchUrl("/#featured"),
         name: `Featured spaces on ${SITE_NAME}`,
         numberOfItems: items.length,
-        itemListElement: items.map((card, index) => ({
-            "@type": "ListItem",
-            position: index + 1,
-            name: plainText(card.title),
-            url: searchUrl(card.href),
-            ...(isHttpUrl(card.imageUrls?.[0])
-                ? { image: card.imageUrls[0] }
-                : {}),
-        })),
+        itemListElement: items,
     };
 }
 

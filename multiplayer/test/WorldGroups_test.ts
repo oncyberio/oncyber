@@ -63,6 +63,69 @@ function trip(accepting: string[] = ["2", "3"]) {
     return { ...f, groupId, travelId, travel, act, ready, wellFormed: () => wellFormed(f.events) };
 }
 describe("authoritative lobby groups", () => {
+    it("shares only the owner's bounded card id with joined members in the lobby", () => {
+        const f = fixture(), groupId = f.create(), cardId = "game-luna-luna-1987";
+        const preview = (actor: string, card: unknown) => f.service.preview(actor, { groupId, cardId: card, ownerId: "1", href: "https://elsewhere.test" });
+        assert(f.service.snapshot("1").groupPreviewSupported);
+        preview("1", cardId);
+        f.accept("2");
+        assert.equal(f.service.snapshot("2").groups[0].previewCardId, undefined);
+        const start = f.events.length;
+        preview("2", cardId); preview("3", cardId); preview("4", cardId);
+        for (const bad of ["", "/gallery", "https://evil.test", "a".repeat(97), {}, undefined]) preview("1", bad);
+        preview("1", cardId); preview("1", cardId);
+        assert.deepStrictEqual(f.events.slice(start), [
+            { id: "2", event: "lobby-group-preview", data: { groupId, ownerId: "1", cardId } },
+        ]);
+        assert(!JSON.stringify(f.service.snapshot("3")).includes(cardId));
+        f.accept("3");
+        assert.equal(f.service.snapshot("3").groups[0].previewCardId, cardId);
+        f.action("2", "active-world", { active: true });
+        const away = f.events.length;
+        preview("1", "gallery_2");
+        assert.deepStrictEqual(f.events.slice(away).map(entry => entry.id), ["3"]);
+        assert.equal(f.service.snapshot("2").groups[0].previewCardId, undefined);
+        f.action("2", "active-world", { active: false });
+        assert.equal(f.service.snapshot("2").groups[0].previewCardId, "gallery_2");
+        preview("1", null);
+        assert.equal(f.service.snapshot("2").groups[0].previewCardId, undefined);
+        assert.equal(f.places.length, 0);
+        assert.equal(f.service.snapshot("2").groups[0].travel, undefined);
+        assert.equal(f.service.snapshot("2").groups[0].messages.length, 0);
+    });
+    it("retires a preview on disconnect, owner change, travel and leaving the lobby", () => {
+        const f = fixture(), groupId = f.create(); f.accept("2"); f.accept("3");
+        const preview = (actor: string) => f.service.preview(actor, { groupId, cardId: "game-1" });
+        const shown = () => f.service.snapshot("3").groups[0].previewCardId;
+        preview("1"); f.service.disconnect("1"); preview("1");
+        assert.equal(shown(), undefined);
+        f.service.connect("1"); preview("1"); assert.equal(shown(), "game-1");
+        f.action("1", "active-world", { active: true }); preview("1");
+        assert.equal(shown(), undefined);
+        f.action("1", "active-world", { active: false }); preview("1");
+        f.action("1", "leave", { groupId }); preview("1");
+        assert.equal(shown(), undefined);
+        preview("2"); assert.equal(shown(), "game-1");
+        f.action("2", "travel-propose", { groupId, destination: { id: "foo", title: "Foo", href: "/foo" } });
+        preview("2"); assert.equal(shown(), undefined);
+    });
+    it("accepts bounded game routes only through the explicit travel invitation", () => {
+        const f = fixture(), groupId = f.create(); f.accept("2");
+        assert(f.service.snapshot("1").gameTravelSupported);
+        const propose = (href: string) => f.action("1", "travel-propose", { groupId, destination: { id: "game-x", title: "X", href } });
+        for (const href of ["/games/x?key=secret", "/games/x#private", "/games/a.b", "/games/../x", "/games/a%2Fb", "//games/x", "/games/x/y", "/games/" + "x".repeat(129)])
+            assert(propose(href).error);
+        assert(!propose("/games/luna-luna-1987").error);
+        const travel = f.service.snapshot("2").groups[0].travel!;
+        assert.equal(travel.destination.href, "/games/luna-luna-1987");
+        assert.equal(travel.responses["2"], "pending");
+        f.action("2", "travel-respond", { groupId, travelId: travel.id, accepted: false });
+        f.action("1", "travel-ready", { groupId, travelId: travel.id, success: true });
+        f.service.placed("1", travel.id);
+        f.at(3000);
+        assert(!f.action("1", "travel-entered", { groupId, travelId: travel.id }).error);
+        assert.deepStrictEqual(f.service.snapshot("2").groups[0].members[0].location, { state: "space" });
+    });
     it("keeps location and chat private to current group members while their coordinate world changes", () => {
         const f = fixture(), destination = { id: "private", title: "Private gallery", href: "/private" };
         assert(!f.action("1", "active-world", { active: true, location: { state: "space", destination } }).error);
@@ -690,6 +753,11 @@ describe("cross-worker lobby group sockets", function () {
             await until(() => latest(b).invitations.length === 1);
             assert.equal(latest(witness).invitations.length, 0);
             await send(b, "respond-invite", { invitationId: latest(b).invitations[0].id, accepted: true });
+            assert(latest(a).groupPreviewSupported);
+            a.ws.send(JSON.stringify({ type: "lobby-group-preview", data: { groupId, ownerId: witness.id, cardId: "game-pick", title: "ignored" } }));
+            await until(() => b.events.some(event => event.type === "lobby-group-preview"));
+            assert.deepStrictEqual(b.events.find(event => event.type === "lobby-group-preview").data, { groupId, ownerId: a.id, cardId: "game-pick" });
+            assert(!witness.events.some(event => event.type === "lobby-group-preview"));
             await send(b, "message", { groupId, text: "Private group socket test", sessionId: witness.id });
             await until(() => latest(a).groups[0]?.messages.length === 1);
             assert.equal(latest(a).groups[0].messages[0].sessionId, b.id);

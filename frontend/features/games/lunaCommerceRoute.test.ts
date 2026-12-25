@@ -8,6 +8,7 @@ import { parkDeployment } from "./lunaParkServer";
 import {
     isLunaBirdsFrame,
     LUNA_BIRDS_RELEASE as birds,
+    LUNA_DEV_RELEASE,
 } from "./lunaBirdsRelease";
 import {
     registeredGameFrame,
@@ -109,6 +110,53 @@ test("dev retains its separate park bundle without live checkout or the publishe
     expect(preview?.frame.source).toBe("branch");
     expect(preview?.frame.hostFeatures).toBeUndefined();
     expect(preview?.game.socialRoom).toContain("--dev-");
+});
+
+test("console-home uses dev's park, saves and multiplayer rooms without enabling checkout", async () => {
+    mockRead.mockResolvedValue(published(live));
+    const dev = await loadGameRoute(id, deployment("dev"));
+    const { parkHeaders } = deployment("console-home");
+    process.env.PRIVY_GAME_SIGNING_ORIGIN =
+        "https://oncyber-git-dev-oncyber.vercel.app";
+    const ask = { parkHeaders: parkRequestHeaders({}, parkHeaders) };
+    const page = await loadGameRoute(id, ask);
+    expect(page).toEqual(dev);
+    expect(await loadGameRouteBySlug("luna-luna", ask)).toEqual({ props: dev });
+    expect(page.frame.hostFeatures).toBeUndefined();
+    expect(isLunaBirdsFrame(page.frame)).toBe(false);
+    expect(parkRequestHeaders({ privyTest: "1" }, parkHeaders)).toBeUndefined();
+    const build = parkDeployment({ ...parkHeaders, origin: "null" });
+    expect(build).toMatchObject({
+        release: LUNA_DEV_RELEASE,
+        origin: "https://" + parkHeaders.host,
+    });
+    expect(page.frame.src).toBe(build.root + "index.html");
+});
+
+test("console-home falls back to the published park unless its own preview is verified and enabled", async () => {
+    mockRead.mockResolvedValue(published(live));
+    for (const change of [
+        { VERCEL_TARGET_ENV: "" },
+        { VERCEL_BRANCH_URL: "" },
+        { VERCEL_GIT_PULL_REQUEST_ID: "55" },
+        { VERCEL_GIT_REPO_OWNER: "fork" },
+        { LUNA_SHARED_BUILD: "0" },
+    ]) {
+        const ask = deployment("console-home");
+        Object.assign(process.env, change);
+        expect(parkDeployment(ask.parkHeaders)).toBeNull();
+        expect((await loadGameRoute(id, ask)).frame.release).toBe(live);
+    }
+    const dev = deployment("dev");
+    const { parkHeaders } = deployment("console-home");
+    expect(parkDeployment(dev.parkHeaders)).toBeNull();
+    expect(
+        parkDeployment({
+            ...parkHeaders,
+            "x-forwarded-host": dev.parkHeaders.host,
+        })
+    ).toBeNull();
+    expect((await loadGameRoute(id, dev)).frame.release).toBe(live);
 });
 
 test("dev's own park sells while dev's address signs payments, in the same room", async () => {

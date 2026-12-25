@@ -13,6 +13,7 @@ import {
     mix,
 } from "three/tsl";
 import { createAvatar, DEFAULT_LOBBY_AVATAR_URL } from "./avatarAdapter";
+import { createConsoleWall } from "./consoleWall";
 import { createStencilPortal } from "./stencilPortal";
 import { LobbyAvatarCrowd } from "./avatarCrowd";
 import { LOBBY_ENVIRONMENT } from "../lobbyEnvironment";
@@ -26,6 +27,7 @@ export function createWebGPUBackend(forceWebGL = false): LobbySceneBackend {
         three: THREE,
         createAvatar,
         createStencilPortal,
+        createConsoleWall,
         createAvatarReveal(root) {
             // The avatar builds up from its feet: a rising front, dithered by
             // the same 0.016-unit cell pattern as the camera-collision fade.

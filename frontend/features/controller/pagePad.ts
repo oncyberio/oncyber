@@ -72,7 +72,7 @@ export function focusedDock(doc: Document = document): HTMLElement | null {
  * loaded under the world it opened, and that world loads under the lobby:
  * only the one on top listens.
  */
-export function ownsPad(win: Window = window): boolean {
+export function padInFront(win: Window = window): boolean {
     if (win.document.visibilityState === "hidden") return false;
     try {
         if (win.frameElement?.closest('[aria-hidden="true"]')) return false;
@@ -83,6 +83,15 @@ export function ownsPad(win: Window = window): boolean {
     return !win.document.querySelector(
         "[data-pad-frame='on'],[data-pad-remap]"
     );
+}
+
+// The console and its player sheet have spatial navigation of their own.
+// The parked Home behind the lobby removes this marker.
+export const consoleInput = (doc: Document = document) =>
+    doc.querySelector("[data-console-input],[data-player-setup]");
+
+export function ownsPad(win: Window = window): boolean {
+    return padInFront(win) && !consoleInput(win.document);
 }
 
 interface World {

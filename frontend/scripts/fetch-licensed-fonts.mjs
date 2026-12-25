@@ -3,7 +3,8 @@
  * Licensed fonts (Aeonik, PP Editorial New, PP Neue Bit) are not in the
  * repository. When LICENSED_FONTS_URL points at a .tar.gz of the font files,
  * this downloads it into public/fonts/licensed before dev/build. The Oncyber
- * dev preview can also load its private Blob archive. See docs/fonts.md.
+ * dev and console-home previews can load the same private Blob archive.
+ * See docs/fonts.md.
  *
  * LICENSED_FONTS_URL    https URL of a .tar.gz with the font files at its root
  * LICENSED_FONTS_TOKEN  optional explicit bearer token for other deployments
@@ -30,8 +31,8 @@ function storeHost(env) {
         : undefined;
 }
 
-// Only discover an archive implicitly on Oncyber's own dev preview. Pin
-// the input so another writer on the store cannot change a build.
+// Discover the archive only on Oncyber's approved previews. Pin the input
+// so another writer on the store cannot change a build.
 const devArchiveHash =
     "6f70f6f97b2d26e4a92fc9003726ce44110c1caa256c4b778f9e648d0245e214";
 
@@ -44,7 +45,8 @@ export function devArchive(env) {
         env.VERCEL_ENV === "preview" &&
         env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
         env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
-        env.VERCEL_GIT_COMMIT_REF === "dev"
+        (env.VERCEL_GIT_COMMIT_REF === "dev" ||
+            env.VERCEL_GIT_COMMIT_REF === "console-home")
     )
         return `https://${host}/oncyber-fonts.tar.gz`;
 }
