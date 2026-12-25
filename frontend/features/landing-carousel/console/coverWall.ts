@@ -14,8 +14,11 @@ import { displayGeometry, endShade } from "./display";
  * the ceiling and the floor, and leaves a hole over this canvas.
  */
 
-/** How large a pixel of a 1440px wide screen is, in CSS pixels. */
-const PITCH = 1.5;
+/**
+ * How large a pixel is in a window of 1440 by 900, in CSS pixels. At half
+ * this size a cover only looks blurred.
+ */
+const PITCH = 2.8;
 /** Any smaller, in device pixels, and it only blurs. */
 const MIN_PITCH = 2;
 
@@ -43,9 +46,10 @@ function flat({ w, geometry: { lens, span, height } }: WallView) {
  * enough of them to read the picture.
  */
 export function pixelGrid(view: WallView) {
-    const zoom = Math.sqrt(view.w / view.ratio / 1440);
+    const { w, h, ratio } = view;
+    const zoom = Math.sqrt(Math.min(w / 1440, h / 900) / ratio);
     const pitch = Math.max(
-        PITCH * view.ratio * Math.min(1.5, Math.max(0.63, zoom)),
+        PITCH * ratio * Math.min(1.5, Math.max(0.5, zoom)),
         MIN_PITCH
     );
     const [cols, rows] = flat(view).map((side) =>
@@ -87,6 +91,11 @@ vec3 enlarged(vec2 at) {
             * across[i & 3] * down[i >> 2];
     return clamp(sum, 0., 1.);
 }
+vec3 shown(vec2 at, float level) {
+    float beside = step(.5, abs(at.x - .5));
+    return textureLod(cover, at, level + beside * 5.).rgb
+        * (1. - beside * .6);
+}
 void main() {
     vec2 at = gl_FragCoord.xy / size;
     bool pixels = grid.x > 0.;
@@ -101,15 +110,17 @@ void main() {
     }
     // Four reads of a level where a texel is half as wide.
     float level = max(log2(share) - 1., 0.);
-    vec3 sum = vec3(0.);
+    vec3 own = vec3(0.);
+    vec3 around = vec3(0.);
     for (int i = 0; i < 4; i++) {
-        vec2 aside = vec2(i & 1, i >> 1) * .5 - .25;
-        vec2 there = middle + aside / cells * crop.zw;
-        float beside = step(.5, abs(there.x - .5));
-        sum += textureLod(cover, there, level + beside * 5.).rgb
-            * (1. - beside * .6);
+        vec2 aside = vec2(i & 1, i >> 1) - .5;
+        own += shown(middle + aside * .5 / cells * crop.zw, level);
+        if (pixels)
+            around += shown(middle + aside * 2. / cells * crop.zw, level + 1.);
     }
-    color = vec4(sum * .25, 1.);
+    // Set a pixel off from the ones around it, or they run into each other.
+    if (pixels) own += (own - around) * .35;
+    color = vec4(clamp(own * .25, 0., 1.), 1.);
 }`;
 
 // On the way from one cover to the next, the middle of the screen changes

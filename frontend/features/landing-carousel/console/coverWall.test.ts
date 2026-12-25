@@ -32,9 +32,11 @@ it.each([
         const across = (width * geometry.span) / geometry.lens / cols;
         expect(across / pitch).toBeCloseTo(1, 1);
         expect(pitch).toBeGreaterThanOrEqual(1.95);
-        // Enough of them for a cover to stay readable.
-        expect(cols).toBeGreaterThan(250);
-        expect(rows).toBeGreaterThan(100);
+        // Enough of them for a cover to stay readable, and few enough to be
+        // seen as pixels.
+        expect(cols).toBeGreaterThan(200);
+        expect(rows).toBeGreaterThan(80);
+        expect(rows).toBeLessThan(180);
     }
 );
 
