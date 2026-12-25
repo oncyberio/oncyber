@@ -344,7 +344,8 @@ export const Shell = styled.div`
             overflow: hidden;
         }
         strong {
-            max-width: 35%;
+            /* A short reply shouldn't truncate the sender's name. */
+            max-width: min(35vw, 168px);
             flex: none;
             font-weight: ${base.font.weight.medium};
         }
