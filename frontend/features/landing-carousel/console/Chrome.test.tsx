@@ -127,7 +127,7 @@ test("Party announces both the player count and unread messages", () => {
                 {...footer}
                 online={2}
                 unread={4}
-                current={{ title: "Hotfoot", href: "/games/hotfoot" } as any}
+                current={{ title: "Joga3000", href: "/games/hotfoot" } as any}
             />
         )
     );

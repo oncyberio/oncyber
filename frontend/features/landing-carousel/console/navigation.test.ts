@@ -139,13 +139,13 @@ it("uses the real release thumbnail, merges public picks once and never synthesi
         } as StaffPickGame);
     const first = game("first");
     const luna = game(HOME_GAME_IDS[0]);
-    const hotfoot = game("hotfoot");
-    const basketball = game("chain-net");
+    const football = game("hotfoot");
+    const basketball = game("hoop3000");
     const linked = game("linked");
     expect(gameShelf([first], [linked])).toEqual([]);
-    expect(gameShelf([basketball], [hotfoot])).toEqual([hotfoot, basketball]);
+    expect(gameShelf([basketball], [football])).toEqual([football, basketball]);
     expect(
-        gameShelf([first, basketball, luna], [luna, linked, hotfoot])
-    ).toEqual([luna, hotfoot, basketball]);
+        gameShelf([first, basketball, luna], [luna, linked, football])
+    ).toEqual([luna, football, basketball]);
     expect(luna.imageUrls).toEqual(["/luna-luna-1987.jpg"]);
 });

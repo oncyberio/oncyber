@@ -43,24 +43,18 @@ const expired = { state: "expired" };
 
 // Only the two devices have the random id. Keep even an abandoned approval
 // opaque at rest. No account ID, session, or wallet is part of the result.
+const bytes = (hex: string) => new Uint8Array(Buffer.from(hex, "hex"));
 function seal(id: string, name: string) {
-    const nonce = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", Buffer.from(id, "hex"), nonce);
-    const text = Buffer.concat([cipher.update(name, "utf8"), cipher.final()]);
-    return Buffer.concat([nonce, cipher.getAuthTag(), text]).toString("base64");
+    const nonce = randomBytes(12).toString("hex");
+    const cipher = createCipheriv("aes-256-gcm", bytes(id), bytes(nonce));
+    const text = cipher.update(name, "utf8", "hex") + cipher.final("hex");
+    return [nonce, cipher.getAuthTag().toString("hex"), text].join(".");
 }
 function unseal(id: string, data: string) {
-    const bytes = Buffer.from(data, "base64");
-    const decipher = createDecipheriv(
-        "aes-256-gcm",
-        Buffer.from(id, "hex"),
-        bytes.subarray(0, 12)
-    );
-    decipher.setAuthTag(bytes.subarray(12, 28));
-    return Buffer.concat([
-        decipher.update(bytes.subarray(28)),
-        decipher.final(),
-    ]).toString("utf8");
+    const [nonce, tag, text] = data.split(".");
+    const decipher = createDecipheriv("aes-256-gcm", bytes(id), bytes(nonce));
+    decipher.setAuthTag(bytes(tag));
+    return decipher.update(text, "hex", "utf8") + decipher.final("utf8");
 }
 
 // The caches/ namespace is Admin-only (utils/firestore/userProfiles.ts).

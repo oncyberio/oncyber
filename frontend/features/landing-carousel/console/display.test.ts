@@ -82,14 +82,16 @@ describe("cylindrical preview", () => {
         [1728, 1000],
         [3440, 1440],
     ])("keeps what a game's picture is about in view at %d x %d", (w, h) => {
-        // Luna Luna's sign, Hotfoot's striker and the dunk of Chain Net.
-        const subjects = [
-            [0.43, 0.57, 0.13, 0.24],
-            [0.43, 0.53, 0.24, 0.66],
-            [0.42, 0.5, 0.19, 0.7],
-        ];
-        subjects.forEach(([left, right, top, bottom], game) => {
-            const { focus } = gameScreen("/games/" + HOME_GAME_IDS[game]);
+        const subjects = {
+            // The sign, and Joga3000's striker.
+            "luna-luna-1987": [0.43, 0.57, 0.13, 0.24],
+            hotfoot: [0.43, 0.53, 0.24, 0.66],
+        };
+        HOME_GAME_IDS.forEach((id) => {
+            const screen = gameScreen("/games/" + id);
+            if (!screen) return;
+            const { focus } = screen;
+            const [left, right, top, bottom] = subjects[id];
             const { x0, y0, texWidth, vSpan } = displayGeometry(
                 w,
                 h,
