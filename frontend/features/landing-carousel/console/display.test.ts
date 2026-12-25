@@ -22,6 +22,8 @@ describe("cylindrical preview", () => {
         [1024, 1366, true],
         [1600, 900, false],
         [3440, 1440, false],
+        [3840, 2160, false],
+        [5120, 1440, false],
     ])(
         "keeps photo coordinates and reflected floor in bounds at %d x %d",
         (w: number, h: number, mobile: boolean) => {
@@ -47,6 +49,15 @@ describe("cylindrical preview", () => {
                 expect(texWidth).toBeGreaterThan(0);
                 expect(x0 + texWidth).toBeLessThanOrEqual(1);
                 expect(y0 + vSpan).toBeLessThanOrEqual(1);
+                // Center projection must scale source pixels uniformly.
+                // At the sides, only the intended cylindrical perspective
+                // alters the proportions.
+                const unrolledWidth = (w * Math.atan(lens)) / lens;
+                expect((texWidth * x) / unrolledWidth).toBeCloseTo(
+                    (vSpan * y) / height,
+                    10
+                );
+                expect(Math.max(texWidth, vSpan)).toBe(1);
                 const edge = height * 0.5 * Math.hypot(1, lens);
                 expect(mid * h - edge).toBeGreaterThan(0);
                 expect(mid * h + edge).toBeLessThan(0.72 * h);
@@ -60,6 +71,7 @@ describe("cylindrical preview", () => {
         [393, 852],
         [1440, 900],
         [3440, 1440],
+        [5120, 1440],
     ])("keeps the Luna entrance sign in view at %d x %d", (w, h) => {
         const { x0, y0, texWidth, vSpan } = displayGeometry(
             w,
@@ -74,7 +86,10 @@ describe("cylindrical preview", () => {
         expect(x0).toBeLessThan(0.34);
         expect(x0 + texWidth).toBeGreaterThan(0.66);
         expect(y0).toBeLessThan(0.16);
-        expect(y0 + vSpan).toBeGreaterThan(0.54);
+        // Keep the sign visible, even when an ultrawide wall needs to
+        // crop the lower part of the gate rather than stretch the image.
+        expect(y0 + vSpan).toBeGreaterThan(0.28);
+        if (w / h <= 2.05) expect(y0 + vSpan).toBeGreaterThan(0.54);
         if (w < h) expect((0.5 - x0) / texWidth).toBeLessThan(0.46);
     });
 });

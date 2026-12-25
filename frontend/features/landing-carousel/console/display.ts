@@ -45,13 +45,10 @@ export function displayGeometry(
     const imageAspect = width / ph;
     const wallAspect = unroll / height;
     const texWidth = Math.min(1, wallAspect / imageAspect);
-    const vSpan = Math.min(
-        1,
-        Math.max(
-            luna ? 0.553 : 0.485,
-            (imageAspect / wallAspect) * (luna ? 1.105 : 1.055)
-        )
-    );
+    // Cover the unrolled wall with a single uniform scale, then project
+    // onto the cylinder. A minimum vertical crop stretches the artwork
+    // horizontally on ultrawide displays; let the crop get shallower instead.
+    const vSpan = Math.min(1, imageAspect / wallAspect);
     // Luna's published cover centers the entrance. Keep the sign above
     // the gate in wide crops, and clear of the avatar in portrait.
     const x0 = Math.min(
