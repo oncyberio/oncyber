@@ -9,6 +9,7 @@ import { SharedWorld, SharedWorldData, ActorPose, blankPose, VOICE_STRIDE, VOICE
 import { stageReach } from "../voice/plan";
 import { STAGE_ACTIONS, STAGE_VOICE_EXIT_RADIUS, STAGE_VOICE_RADIUS, StageRole, StageSnapshot } from "./stage";
 import { InterestIndex } from "./interest";
+import { MeshParticipant, readMeshSignal } from "./mesh";
 import { decodeMovement, encodeMotionPose, encodePose, encodeSnapshotParts } from "../../protocol/lobby-v2";
 /** Same ring as "teleport all here" in spaces. */
 export const SUMMON_RADIUS = 10;
@@ -71,6 +72,7 @@ interface Connection {
     pendingMove: any;
     input?: InputAuthority;
     velocitySnapshots?: boolean;
+    mesh?: MeshParticipant;
     rates: Record<string, TokenBucket>;
     signalRates: Map<number, TokenBucket>;
     strikes: number;
@@ -249,6 +251,21 @@ export class WorldGateway {
         const c = this.sessions.get(sessionId);
         if (!c) return;
         this.bytesIn += Buffer.byteLength(JSON.stringify({ type, data }));
+        if (type === "lobby-mesh" || type === "lobby-mesh-signal") {
+            if (!this.shared.mesh || !c.ready || !c.input || !c.velocitySnapshots || c.groupHold || c.activeWorld) return;
+            const now = Date.now();
+            if (c.mesh?.expired(now)) this.leaveMesh(c);
+            if (type === "lobby-mesh") {
+                if (data?.limit === 0) return this.leaveMesh(c);
+                c.mesh ||= new MeshParticipant(this.shared.mesh, c, this.actors);
+                if (c.mesh.renew(data, now)) this.notifyMesh(c, now);
+            } else if (c.mesh?.active) {
+                const msg = readMeshSignal(c.id, data);
+                if (!msg || !c.mesh.canSignal(msg.to, now)) return;
+                this.options.post({ type: "relay", from: c.id, to: [msg.to], event: type, data: { from: sessionId, description: msg.description } });
+            }
+            return;
+        }
         if (type === "lobby-move") {
             if (c.ready && !c.input && this.allow(c, "move")) this.move(c, data);
             return;
@@ -287,7 +304,8 @@ export class WorldGateway {
             c.ready = true;
             c.velocitySnapshots = data?.motion === "velocity-v1";
             if (data?.movement === "input-v1") c.input = new InputAuthority({ x: c.pose.x, y: c.pose.y, z: c.pose.z, rotation: c.pose.yaw }, Date.now());
-            this.control(c, "lobby-welcome", { lobbyProtocol: 2, flash: true, movement: c.input ? "input-v1" : "pose-v1", sessionId, roomId: this.options.roomId, region: this.options.region, partyIdentity: c.person.profile.partyIdentity, role: this.roles.get(c.id) || null, tickRate: 20, aoiLimit: this.networkBudget, voiceLimit: 8, position: [c.pose.x, c.pose.y, c.pose.z, c.pose.yaw], snapshotRates: { near: 20, mid: 5, far: 2 }, snapshotBands: this.networkBudget === 64 ? [8, 32, 64] : [16, 48, 128], epoch: this.options.epoch });
+            const mesh = this.shared.mesh && c.input && c.velocitySnapshots ? "motion-v1" : undefined;
+            this.control(c, "lobby-welcome", { lobbyProtocol: 2, flash: true, movement: c.input ? "input-v1" : "pose-v1", ...(mesh && { mesh }), sessionId, roomId: this.options.roomId, region: this.options.region, partyIdentity: c.person.profile.partyIdentity, role: this.roles.get(c.id) || null, tickRate: 20, aoiLimit: this.networkBudget, voiceLimit: 8, position: [c.pose.x, c.pose.y, c.pose.z, c.pose.yaw], snapshotRates: { near: 20, mid: 5, far: 2 }, snapshotBands: this.networkBudget === 64 ? [8, 32, 64] : [16, 48, 128], epoch: this.options.epoch });
             this.options.post({ type: "group-ready", actor: c.id });
             return;
         }
@@ -384,10 +402,23 @@ export class WorldGateway {
         this.member(member);
         this.options.post({ type: "profile", member });
     }
+    private notifyMesh(c: Connection, now: number) {
+        const change = c.mesh!.changed(now);
+        if (change) this.control(c, "lobby-mesh", change);
+    }
+    private leaveMesh(c: Connection) {
+        if (c.mesh?.leave()) this.control(c, "lobby-mesh", { peers: [] });
+    }
     deliver(from: number, to: number, event: string, data: any) {
         const c = this.sessions.get(String(to));
         if (!c?.ready) return;
-        if (event === "chat-channel") {
+        if (event === "lobby-mesh-signal") {
+            if (!c.mesh?.active || c.activeWorld || c.groupHold || !this.members.has(from) || data?.from !== String(from)) return;
+            // A peer can select us between our interest ticks. Recheck mutual
+            // eligibility and send its roster entry before forwarding the offer.
+            this.notifyMesh(c, Date.now());
+            if (!c.mesh.hasPeer(from)) return;
+        } else if (event === "chat-channel") {
             if (!c.visible.includes(from) || !this.near(from, to, 32)) return;
         } else if (event === "chat-peer") {
             if (!this.members.has(from) || data?.from !== String(from) || data?.to !== c.sessionId) return;
@@ -402,6 +433,7 @@ export class WorldGateway {
         const c = this.sessions.get(id);
         if (!c?.ready || !pose || ![pose.x, pose.y, pose.z, pose.rotation].every(Number.isFinite)) return;
         if (!held && c.groupHold !== travelId) return;
+        if (held) this.leaveMesh(c);
         this.setFlash(c, null);
         c.groupHold = held ? travelId : undefined;
         c.groupPins = held
@@ -428,6 +460,7 @@ export class WorldGateway {
         c.activeWorld = active;
         c.pendingMove = null;
         if (active) {
+            this.leaveMesh(c);
             c.person.voiceReady = false;
             this.shared.remove(c.slot, c.id);
             this.receiveVoiceOff(c);
@@ -437,6 +470,7 @@ export class WorldGateway {
         }
     }
     private place(c: Connection, x: number, z: number, yaw: number) {
+        this.leaveMesh(c);
         this.setFlash(c, null);
         c.pendingMove = null;
         Object.assign(c.pose, { x, y: 0, z, yaw, vx: 0, vy: 0, vz: 0, animation: -1, floor: true, revision: c.pose.revision + 1 });
@@ -737,6 +771,7 @@ export class WorldGateway {
                 continue;
             }
             if (c.activeWorld) continue;
+            if (c.mesh?.expired(now)) this.leaveMesh(c);
             const buffer = c.endpoint.bufferedAmount();
             if (buffer > 16 * 1024) {
                 c.slowAt ||= now;
@@ -752,6 +787,10 @@ export class WorldGateway {
                 interestMs += performance.now() - interestAt;
                 this.candidateVisits += this.index.candidateVisits;
                 this.roster(c);
+                if (c.mesh?.active) {
+                    c.mesh.select(now);
+                    this.notifyMesh(c, now);
+                }
                 if (c.person.voiceReady) {
                     const picks = this.selectVoice(c),
                         hearers = this.selectHearers(c),
@@ -801,7 +840,7 @@ export class WorldGateway {
                 const prior = c.sent.get(id),
                     heartbeat = !prior || now - prior.at >= (c.velocitySnapshots && Math.hypot(p.vx, p.vy, p.vz) < 0.02 ? 2000 : 500);
                 const urgent = c.velocitySnapshots && (!prior || prior.revision < encoded.urgentRevision);
-                if (!heartbeat && !urgent && i >= nearBand && (i < midBand ? this.tick % 4 !== c.phase % 4 : this.tick % 10 !== c.phase % 10)) continue;
+                if (!heartbeat && !urgent && (i >= nearBand || c.mesh?.offload(id, now)) && (i < midBand ? this.tick % 4 !== c.phase % 4 : this.tick % 10 !== c.phase % 10)) continue;
                 if (!heartbeat && prior?.revision === p.revision) continue;
                 poses.push(c.velocitySnapshots ? encoded.motion : encoded.bytes);
                 sent.push(id);

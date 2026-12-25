@@ -1,0 +1,5 @@
+round,seed,ref,guest,variant,refGoals,guestGoals,nonPlayTicks,missed,duplicate,dispatch,ack,motion,sent,refBytes,updates,rewind,ticks,correction,gaps,replay,scores
+0,7001,sin,iad,baseline,0,0,7,0,0,33.7,295.5,0,31638,157589,3.7,4.5,873,1.083,0,True,True
+1,7001,sin,iad,improved,0,0,7,0,0,4.8,272.1,0,18220,156934,3.6,4.6,1137,1.106,0,True,True
+2,7002,iad,sin,improved,0,0,7,0,0,3.4,270.7,0,18318,153084,5.4,5.5,949,1.45,0,True,True
+3,7002,iad,sin,baseline,0,0,7,3,0,33.7,311.9,0,31622,154236,4.2,6.2,955,1.176,0,True,True

@@ -1,3 +1,4 @@
+import { MatchMesh, type IceConfig } from "./matchMesh";
 /**
  * The page's half of matchmaking (docs/games/matchmaking.md): a game asks
  * to gather players for itself or for one part of it, the game's room
@@ -104,6 +105,10 @@ class Budget {
 
 export class TablesBridge {
     private room: MatchRoom | null = null;
+    private mesh?: MatchMesh;
+    private expiry?: ReturnType<typeof setTimeout>;
+    private active: { activity: string; table: string } | null = null;
+    private abandoned?: string;
     private ops = new Budget(TABLE_OP_RATE, TABLE_OP_BURST);
     private packets = new Budget(MATCH_RATE, MATCH_BURST);
     // What the game has asked about: told again when the room changes.
@@ -114,26 +119,92 @@ export class TablesBridge {
     constructor(
         /** `table`, `table-data` and `table-limit`, to the game's frame. */
         private post: (kind: string, data: object) => void,
-        private now: () => number = () => Date.now()
-    ) {}
+        private now: () => number = () => Date.now(),
+        ice?: IceConfig
+    ) {
+        if (ice)
+            this.mesh = new MatchMesh(
+                false,
+                ice,
+                (from, data) =>
+                    post("table-data", { from, data, ...this.active }),
+                () => this.attach(null)
+            );
+    }
+
+    dispose() {
+        clearTimeout(this.expiry);
+        this.mesh?.close();
+        this.room = null;
+    }
+
+    directStats() {
+        return this.mesh?.stats() ?? [];
+    }
 
     /** Call with the room each time it connects, and null when it drops. */
-    attach(room: MatchRoom | null) {
+    attach(room: MatchRoom | null, reconnecting = false) {
+        if (!room && reconnecting && this.expiry) return;
+        clearTimeout(this.expiry);
+        this.expiry = undefined;
         this.room = room;
+        if (room) this.mesh?.attach(room);
+        else if (reconnecting && this.mesh?.canContinue()) {
+            this.mesh.offline();
+            // The room holds a seat for 20 s. Never extend this grace just
+            // because another reconnect attempt failed.
+            this.expiry = setTimeout(() => this.attach(null), 20_000);
+            return;
+        } else this.mesh?.close();
         if (!room) {
+            this.active = null;
             for (const activity of this.watched) this.offline(activity);
             return;
         }
         room.onMessage("game-table", (message) => {
             if (this.room !== room || typeof message?.activity !== "string")
                 return;
-            this.post("table", { state: message });
+            // A rejoin can restore a held seat before our leave is applied.
+            // Do not reconnect to it, even briefly.
+            if (message.activity === this.abandoned) {
+                if (message.self && message.phase !== "ended") return;
+                this.abandoned = undefined;
+            }
+            if (
+                message.self &&
+                message.table &&
+                Array.isArray(message.members) &&
+                (message.phase === "gathering" || message.phase === "playing")
+            ) {
+                this.active = {
+                    activity: message.activity,
+                    table: message.table,
+                };
+                if (message.rtc === 1)
+                    this.mesh?.roster(
+                        message.table,
+                        message.self,
+                        message.members
+                    );
+                else this.mesh?.clear();
+            } else if (
+                message.activity === this.active?.activity &&
+                ["ended", "idle"].includes(message.phase)
+            ) {
+                this.mesh?.clear();
+                this.active = null;
+            }
+            const { rtc, ...state } = message;
+            this.post("table", { state });
         });
         room.onMessage("game-table-data", (message) => {
             if (this.room !== room || !Array.isArray(message)) return;
-            const [from, data] = message;
-            if (typeof from === "string" && Array.isArray(data))
-                this.post("table-data", { from, data });
+            const [from, data, table] = message;
+            if (table !== undefined && table !== this.active?.table) return;
+            if (typeof from === "string" && Array.isArray(data)) {
+                if (this.mesh) this.mesh.receive(from, data);
+                else this.post("table-data", { from, data, ...this.active });
+            }
         });
         room.onMessage("game-table-limit", (message) => {
             if (this.room === room)
@@ -143,8 +214,13 @@ export class TablesBridge {
         });
         // A new connection: the room says where each activity stands now
         // (a seat held through a drop comes back with it).
+        if (this.abandoned !== undefined) {
+            this.forward({ op: "leave" });
+            this.forward({ op: "sync", activity: this.abandoned });
+        }
         for (const activity of this.watched)
-            this.forward({ op: "sync", activity });
+            if (activity !== this.abandoned)
+                this.forward({ op: "sync", activity });
     }
 
     /**
@@ -173,11 +249,21 @@ export class TablesBridge {
         )
             this.watched.add(activity);
         if (!this.room) {
+            if (request.op === "leave" || request.op === "end") {
+                if (this.active) this.abandoned = this.active.activity;
+                this.attach(null);
+                return false;
+            }
+            if (this.expiry && this.active?.activity === activity) return false;
             if (request.op !== "display" && typeof activity === "string")
                 this.offline(activity);
             return false;
         }
         if (!this.ops.take(this.now())) return false;
+        if (request.op === "leave") {
+            this.active = null;
+            this.mesh?.clear();
+        }
         return this.forward(request);
     }
 
@@ -186,12 +272,14 @@ export class TablesBridge {
         const now = this.now();
         const allowed = this.packets.take(now);
         const packet = readMatchSend(message);
-        if (!this.room || !packet || !allowed) {
+        if ((!this.room && !this.mesh?.canContinue()) || !packet || !allowed) {
             // Offline packets are simply lost; only a live refusal is news.
             if (this.room) this.refuse(now);
             return false;
         }
         try {
+            if (this.mesh?.send(packet)) return true;
+            if (!this.room) return false;
             this.room.send("game-table-data", packet);
             return true;
         } catch {

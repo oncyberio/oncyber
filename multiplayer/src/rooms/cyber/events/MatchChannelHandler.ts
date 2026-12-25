@@ -1,3 +1,4 @@
+import { MatchSignals } from "../match/signaling";
 import { Client, Room } from "colyseus";
 
 import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isPartyRoom } from "../match/limits";
@@ -59,7 +60,13 @@ export class MatchChannel {
     /** Made the first time the party's game asks for physics. */
     physics: ServerPhysics | null = null;
 
+    private signals: MatchSignals;
+
     private constructor(private room: Room) {
+        this.signals = new MatchSignals(room, "game-match-rtc", (session) => {
+            const member = this.roster.bySession(session);
+            return member?.seat === "player" ? { id: member.id, scope: "party" } : null;
+        });
         room.onMessage("game-match", (client, message) => this.relay(client, message));
         room.onMessage("game-physics", (client, message) => {
             if (!this.roster.bySession(client.sessionId)) return;
@@ -90,9 +97,11 @@ export class MatchChannel {
         });
         if (!joined) return;
         if (joined.replaced) {
+            this.signals.leave(joined.replaced);
             this.budgets.delete(joined.replaced);
             this.room.clients.find((c) => c.sessionId === joined.replaced)?.leave(MATCH_REPLACED);
         }
+        this.signals.join(client.sessionId);
         this.budgets.set(client.sessionId, {
             budget: new PacketBudget(MATCH_RATE, MATCH_BURST, Date.now()),
             dropped: 0,
@@ -103,6 +112,7 @@ export class MatchChannel {
     }
 
     leave(client: Client, consented: boolean) {
+        this.signals.leave(client.sessionId);
         this.budgets.delete(client.sessionId);
         this.physics?.leave(client);
         if (this.roster.leave(client.sessionId, consented, Date.now())) this.announce();
@@ -119,7 +129,7 @@ export class MatchChannel {
         const view = this.roster.view();
         for (const client of this.room.clients) {
             const self = this.roster.bySession(client.sessionId);
-            if (self) client.send("game-roster", { ...view, self: self.id });
+            if (self) client.send("game-roster", { ...view, self: self.id, ...(this.signals.enabled ? { rtc: 1 } : {}) });
         }
     }
 
@@ -149,8 +159,11 @@ export class MatchChannel {
         }
         const to = typeof message?.to === "string" ? message.to : "";
         const envelope = [sender.id, data];
+        // A retry may narrow delivery, never broaden room authorization.
+        const sessions = this.signals.enabled ? message.sessions : undefined;
+        if (sessions !== undefined && (!Array.isArray(sessions) || sessions.length > 7)) return;
         for (const peer of this.room.clients) {
-            if (peer === client) continue;
+            if (peer === client || (sessions && !sessions.includes(peer.sessionId))) continue;
             const member = this.roster.bySession(peer.sessionId);
             if (member && (!to || member.id === to)) peer.send("game-match", envelope);
         }
