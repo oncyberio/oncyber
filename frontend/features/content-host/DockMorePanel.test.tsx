@@ -160,14 +160,17 @@ test("the controller and settings come before what a world adds", () => {
     expect(labels()).toEqual(["Controller", "Settings", "Map"]);
 });
 
-test("a computer is offered the controller before one is plugged in", () => {
-    (navigator as any).getGamepads = () => [null];
-    window.matchMedia = jest.fn(() => ({ matches: true })) as any;
-    render();
-    expect(labels()).toEqual(["Controller", "Settings", "Map"]);
-    delete (navigator as any).getGamepads;
-    delete (window as any).matchMedia;
-});
+test.each([true, false])(
+    "setup is available before connecting a pad (fine pointer %s)",
+    (fine) => {
+        (navigator as any).getGamepads = () => [null];
+        window.matchMedia = jest.fn(() => ({ matches: fine })) as any;
+        render();
+        expect(labels()).toEqual(["Controller", "Settings", "Map"]);
+        delete (navigator as any).getGamepads;
+        delete (window as any).matchMedia;
+    }
+);
 
 test("a count after a name stands apart from it", () => {
     act(() =>
