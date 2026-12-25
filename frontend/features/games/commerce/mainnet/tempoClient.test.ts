@@ -236,6 +236,35 @@ describe("verified OUSD fees", () => {
         });
         expect(await api.verify(payment, memo, signal, onFee)).toBe(true);
     });
+    describe("a receipt that came back with the payment", () => {
+        beforeEach(() => getChainId.mockClear());
+        const verify = (known: unknown, note = memo) =>
+            openTempo().verify(payment, note, signal, onFee, known);
+
+        test("passes the same checks without another look at the network", async () => {
+            expect(await verify(receipt)).toBe(true);
+            expect(onFee.mock.calls).toEqual([[1147n]]);
+            expect(await verify(receipt, transaction)).toBe(false);
+            expect(
+                await verify({
+                    ...receipt,
+                    logs: [{ ...drink, removed: true }],
+                })
+            ).toBe(false);
+            expect(waitForTransactionReceipt).not.toHaveBeenCalled();
+            expect(getChainId).not.toHaveBeenCalled();
+        });
+        test.each([
+            ["reverted", { status: "reverted" }],
+            ["from another payment", { transactionHash: memo }],
+            ["without a block", { blockHash: null }],
+            ["without logs", { logs: undefined }],
+        ])("is looked up instead when it is %s", async (_, change) => {
+            expect(await verify({ ...receipt, ...change })).toBe(true);
+            expect(waitForTransactionReceipt).toHaveBeenCalledTimes(1);
+            expect(getChainId).toHaveBeenCalledTimes(1);
+        });
+    });
     test("cash-out still matches only the memo transfer", async () => {
         const api = openTempo();
         const quote = { owner, to: RECIPIENT, units: PRICE, memo };

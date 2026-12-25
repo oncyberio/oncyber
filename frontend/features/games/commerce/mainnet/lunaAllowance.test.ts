@@ -2,6 +2,7 @@
 import { lunaStorage } from "./lunaAllowance";
 import { mainnetVisit, type State } from "./visit";
 import { UNTIL_REMOVED } from "./visitFunds";
+import type { EmbeddedTempo } from "./embedded";
 import { ORIGIN, type TempoProvider } from "./terms";
 
 const account = "player";
@@ -81,6 +82,13 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
+/** The server can't be reached until the returned function is called. */
+function offline() {
+    const online = post.getMockImplementation();
+    post.mockImplementation(async () => ({ status: 503 }));
+    return () => post.mockImplementation(online);
+}
+
 async function seed() {
     const store = lunaStorage(account);
     const initial = store.fresh(owner, cap);
@@ -90,10 +98,13 @@ async function seed() {
 }
 
 function open(address = owner, birdwatch = true) {
-    const once = jest.fn(async () => ({
-        address,
-        transaction: "0x" + "ab".repeat(32),
-    }));
+    // The wallet sets the limit aside before it signs.
+    const signed = jest.fn();
+    const once = jest.fn(async (...args: Parameters<EmbeddedTempo["once"]>) => {
+        await args[4]?.();
+        signed();
+        return { address, transaction: "0x" + "ab".repeat(32) };
+    });
     const fundFromWallet = jest.fn(async () => "0x" + "bb".repeat(32));
     const connect = jest.fn(
         async (
@@ -148,6 +159,7 @@ function open(address = owner, birdwatch = true) {
         connect,
         fundFromWallet,
         once,
+        signed,
         order,
         view: () => state,
         balance: api.balance,
@@ -205,6 +217,34 @@ test("a passive bird invitation cannot cancel restore and the first drink waits 
     expect(result).toEqual({ ok: true });
     expect(view().purchase.automatic).toBe(true);
     expect(once).toHaveBeenCalledTimes(1);
+});
+
+test("a payment can't go out before its limit has been set aside", async () => {
+    await seed();
+    const { visit, order, once } = open();
+    await visit.resume();
+    const tried: unknown[] = [];
+    once.mockImplementationOnce(
+        async (_memo, _signal, submitted, _allow, hold) => {
+            const payment = {
+                address: owner,
+                transaction: "0x" + "ab".repeat(32),
+            };
+            for (const ready of [undefined, hold]) {
+                await ready?.();
+                try {
+                    submitted(payment);
+                    tried.push("sent");
+                } catch (error) {
+                    tried.push(error.message);
+                }
+            }
+            return payment;
+        }
+    );
+    const result = await new Promise((resolve) => order(jest.fn(resolve)));
+    expect(tried).toEqual(["inactive", "sent"]);
+    expect(result).toEqual({ ok: true });
 });
 
 test("cancelling an order during restore never pays it", async () => {
@@ -304,10 +344,11 @@ test("the first checkout reads the owner restored while it was opening", async (
 test("a failed pause cannot resume the old enabled state", async () => {
     const store = await seed();
     const grant = await store.restore();
-    post.mockResolvedValueOnce({ status: 503 });
+    const reconnect = offline();
     const pause = grant.checkpoint.replace({ ...saved, paused: true });
-    expect(store.exists()).toBe(false);
+    expect(JSON.parse([...local.values()][0]).paused).toBe(true);
     await expect(pause).rejects.toThrow();
+    reconnect();
     expect(await store.restore()).toBeUndefined();
 });
 
@@ -345,11 +386,12 @@ test("check again recovers after a pause failed offline without reinstating the 
     const { visit, view, once } = open();
     await visit.resume();
     await visit.manage();
-    post.mockResolvedValueOnce({ status: 503 });
+    const reconnect = offline();
     visit.pause(true);
     for (let tries = 0; !view().restoreProblem && tries < 30; tries++)
         await new Promise((resolve) => setTimeout(resolve, 2));
     expect(view().restoreProblem).toBe(true);
+    reconnect();
     await visit.init();
     expect(view().restoreProblem).toBe(false);
     expect(view().grant).toBeUndefined();
@@ -419,8 +461,8 @@ test("losing a simultaneous drink request cannot erase the other tab's receipt",
         second.order();
     });
     expect(result).toEqual({ ok: true });
-    expect(first.once).toHaveBeenCalledTimes(1);
-    expect(second.once).not.toHaveBeenCalled();
+    expect(first.signed).toHaveBeenCalledTimes(1);
+    expect(second.signed).not.toHaveBeenCalled();
     expect((await store.restore()).remaining).toBe(6_959_956n);
 });
 
@@ -485,4 +527,178 @@ test("an unrelated game does not enable direct wallet transfers", async () => {
         amount: "1",
     });
     expect(fundFromWallet).not.toHaveBeenCalled();
+});
+
+describe("a drink is handed over on its receipt, not on what is saved after it", () => {
+    type Reply = { status: number };
+    const later = { ...saved, remaining: 6_959_956n };
+
+    /** Holds back the server's next reply. It has done its work by then. */
+    function slowReply() {
+        const online = post.getMockImplementation();
+        let answer: () => void;
+        const asked = new Promise<void>((resolve) => {
+            post.mockImplementationOnce(async (url, init) => {
+                const reply: Reply = await online(url, init);
+                resolve();
+                await new Promise<void>((go) => (answer = go));
+                return reply;
+            });
+        });
+        return { asked, answer: () => answer() };
+    }
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+    async function buying<T>(after: () => T) {
+        const store = await seed();
+        const page = open();
+        await page.visit.resume();
+        const hold = slowReply();
+        const bought = new Promise((resolve) => page.order(jest.fn(resolve)));
+        await hold.asked;
+        const save = after();
+        hold.answer();
+        return { ...page, store, bought, save };
+    }
+
+    test("the next page finds what is left, even when this one closed before the reply", async () => {
+        const { visit, view, store, bought, save } = await buying(slowReply);
+        expect(await bought).toEqual({ ok: true });
+        expect(view().grant.remaining).toBe(later.remaining);
+        await save.asked;
+        expect(store.exists()).toBe(true);
+        visit.leavePage();
+        visit.dispose();
+        save.answer();
+        expect(await store.restore()).toMatchObject(later);
+    });
+
+    test("the next drink waits for it before the wallet signs", async () => {
+        const { view, once, order, bought, save } = await buying(slowReply);
+        await bought;
+        await save.asked;
+        const clock = jest
+            .spyOn(performance, "now")
+            .mockReturnValue(performance.now() + 60_000);
+        const second = new Promise((resolve) => order(jest.fn(resolve)));
+        await settled();
+        expect(once).toHaveBeenCalledTimes(2);
+        expect(view().purchase).toBeUndefined();
+        const holds = post.mock.calls.length;
+        save.answer();
+        expect(await second).toEqual({ ok: true });
+        expect(post.mock.calls.length).toBeGreaterThan(holds);
+        clock.mockRestore();
+    });
+
+    test("a pause right after it keeps what is left, paused", async () => {
+        const { visit, view, store, bought, save } = await buying(slowReply);
+        await bought;
+        await save.asked;
+        await visit.manage();
+        visit.pause(true);
+        expect(view().paused).toBe(true);
+        save.answer();
+        await settled();
+        expect(view().paused).toBe(true);
+        expect(view().grant.remaining).toBe(later.remaining);
+        expect(view().restoreProblem).toBeFalsy();
+        expect(await store.restore()).toMatchObject({ ...later, paused: true });
+    });
+
+    test("removing it right after leaves nothing behind", async () => {
+        const { visit, view, store, bought, save } = await buying(slowReply);
+        await bought;
+        await save.asked;
+        await visit.manage();
+        visit.revoke();
+        expect(view().grant).toBeUndefined();
+        expect(store.exists()).toBe(false);
+        save.answer();
+        await settled();
+        expect(await store.restore()).toBeUndefined();
+        expect(server.size).toBe(0);
+    });
+
+    test("a save that fails stops auto-pay, never the drink", async () => {
+        const { view, store, bought, save } = await buying(offline);
+        expect(await bought).toEqual({ ok: true });
+        await settled();
+        save();
+        expect(view().grant).toBeUndefined();
+        expect(view().restoreProblem).toBe(true);
+        expect(await store.restore()).toBeUndefined();
+    });
+});
+
+test("asking about a saved limit changes nothing, and never holds up a purchase", async () => {
+    const store = await seed();
+    const { checkpoint } = await store.restore();
+    const before = [[...local], [...server]];
+    await checkpoint.prepare();
+    expect([[...local], [...server]]).toEqual(before);
+    const online = post.getMockImplementation();
+    let answer: () => void;
+    post.mockImplementationOnce(async (url, init) => {
+        await new Promise<void>((go) => (answer = go));
+        return online(url, init);
+    });
+    const asking = checkpoint.prepare();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await checkpoint.replace("hold");
+    answer();
+    await asking;
+    await checkpoint.replace(saved);
+    expect(await store.restore()).toMatchObject(saved);
+});
+
+describe("a reply that gets lost", () => {
+    const next = { ...saved, remaining: 6_000_000n };
+    /** The server does its part, and nobody hears back. */
+    function lose(times: number) {
+        const online = post.getMockImplementation();
+        for (let i = 0; i < times; i++)
+            post.mockImplementationOnce(async (url, init) => {
+                await online(url, init);
+                throw Error("network");
+            });
+    }
+    async function held() {
+        const store = await seed();
+        const { checkpoint } = await store.restore();
+        await checkpoint.replace("hold");
+        post.mockClear();
+        return { store, checkpoint };
+    }
+
+    test("is asked about once more, and the balance is not saved twice", async () => {
+        const { store, checkpoint } = await held();
+        lose(1);
+        await checkpoint.replace(next);
+        const [first, second, ...more] = post.mock.calls.map(([, init]) =>
+            JSON.parse(init.body)
+        );
+        expect(more).toEqual([]);
+        expect(second).toEqual({ ...first, previous: first.next });
+        expect(await store.restore()).toMatchObject(next);
+    });
+
+    test("leaves a copy the next visit can still confirm", async () => {
+        const { store, checkpoint } = await held();
+        lose(2);
+        await expect(checkpoint.replace(next)).rejects.toThrow("network");
+        checkpoint.detach();
+        expect(await store.restore()).toMatchObject(next);
+    });
+
+    test("leaves a copy that is worth nothing when the server never had it", async () => {
+        const { store, checkpoint } = await held();
+        const reconnect = offline();
+        await expect(checkpoint.replace(next)).rejects.toThrow("storage");
+        checkpoint.detach();
+        expect(store.exists()).toBe(true);
+        reconnect();
+        expect(await store.restore()).toBeUndefined();
+        expect(store.exists()).toBe(false);
+    });
 });

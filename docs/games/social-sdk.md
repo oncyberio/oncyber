@@ -108,11 +108,15 @@ import game from "./game.json";
 
 const store = connectCommerce(game.commerce);
 
+// When a player comes within reach of the counter
+store.prepare("lemonade");
+
 // In the existing interaction handler, from a real player gesture
 async function buyDrink() {
     if (!store.available || store.pending) return;
-    const result = await store.buy("lemonade");
+    const result = await store.buy("lemonade", { onPaying: raiseBottle });
     if (result.bought) await refreshBag();
+    else lowerBottle();
 }
 
 async function refreshBag() {
@@ -133,13 +137,30 @@ those choices. The frame receives a reference to its own order.
 
 | Method                       | Effect                                                                                    |
 | ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `store.buy(id)`              | Confirm a purchase or use an existing limit. Returns `{ bought, order }` on success.      |
+| `store.prepare(id)`          | Say that a player is within reach of an item. Opens nothing and spends nothing.           |
+| `store.buy(id, options?)`    | Confirm a purchase or use an existing limit. Returns `{ bought, order }` on success.      |
 | `store.gift(id, peer.id)`    | Buy a new item for a nearby player. Always asks for confirmation.                         |
 | `store.consume(id)`          | Confirm using one consumable from your inventory.                                         |
 | `store.collect(id)`          | Confirm a collectible for your inventory.                                                 |
 | `store.contribute(id)`       | Confirm one fixed contribution to the game's shared goal.                                 |
 | `store.openProfile(peer.id)` | Open the host's player controls. A successful response doesn't prove money changed hands. |
 | `store.inventory()`          | Read your quantities by product ID in `result.items`.                                     |
+
+### Make a purchase feel instant
+
+A player with a limit pays without a sheet, and the receipt follows in
+about a second. Fill that second with something they can see.
+
+-   Call `store.prepare(id)` when they come within reach. The page wakes the
+    wallet and the network, at most once a minute.
+-   Pass `onPaying` to `buy`. It runs as soon as the page knows that the limit
+    covers the order. Start the part of serving that you can take back, such
+    as a bottle coming up from the counter.
+-   Give the item only on `bought: true`. On any other result, take back what
+    `onPaying` started.
+
+`onPaying` never runs when a sheet opens, or on a page that doesn't know it.
+Don't use it to unlock an item: the payment can still fail.
 
 Use a current nearby `GamePeer.id` from the page's `peers` event. A party's
 stable roster ID is different. Refresh the target after a reconnect.
@@ -157,3 +178,4 @@ The SDK sends a `social-request` to the parent and listens for its
 `social-result` on a private MessageChannel. The host can acknowledge
 a pending request before final confirmation. Disposing asks the host to
 cancel an unsubmitted order. A submitted order can still settle.
+`prepare` posts `commerce-prepare` with the product ID and gets no answer.

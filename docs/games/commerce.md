@@ -767,10 +767,14 @@ const label = store.price("lemonade");
 openBottleButton.querySelector("[data-price]").textContent = label ?? "";
 openBottleButton.disabled = !label;
 
+// When the player comes within reach of the counter.
+store.prepare("lemonade");
+
 async function requestDrink() {
     if (!label || store.pending) return;
-    const result = await store.buy("lemonade");
+    const result = await store.buy("lemonade", { onPaying: raiseBottle });
     if (result.bought) return openBottle(result.order);
+    lowerBottle();
     if (result.reason === "unavailable") showMessage("Checkout unavailable");
     if (result.reason === "failed") showMessage("Payment unconfirmed");
     // A cancelled or busy request needs no further action.
@@ -782,8 +786,11 @@ async function requestDrink() {
 Keep the key hint, item label and price inside the same game control.
 Call `requestDrink` once from that control’s existing action, including tap
 and keyboard through `bindPageKeys`. Avoid a second button or key listener.
-Ignore key repeats. Keep the drink animation and inventory change behind
-`bought`. Each success carries one order id. The SDK returns `busy`,
+Ignore key repeats. `onPaying` runs when the player's own limit covers the
+order: bring the closed bottle up there, and lower it again if the payment
+doesn't go through ([why](social-sdk.md#make-a-purchase-feel-instant)). Keep
+opening it, the drink and any inventory change behind `bought`. Each success
+carries one order id. The SDK returns `busy`,
 `cancelled`, `failed` or `unavailable` on other paths. Never automatically
 retry a timeout. A standalone game receives no paid receipts.
 

@@ -148,3 +148,90 @@ test("only a focused and activated game can request a gift, and only the host ca
     }
     expect(reset).toHaveBeenCalledTimes(1);
 });
+
+describe("a game's own purchase", () => {
+    let frame: HTMLIFrameElement;
+    let disconnect: () => void;
+    const activation = { isActive: true };
+    const prior = Object.getOwnPropertyDescriptor(navigator, "userActivation");
+    const open = jest.fn<void, [Offer]>(),
+        nearby = jest.fn();
+    beforeEach(() => {
+        frame = document.createElement("iframe");
+        document.body.append(frame);
+        frame.focus();
+        Object.defineProperty(navigator, "userActivation", {
+            configurable: true,
+            value: activation,
+        });
+        disconnect = connectFrame(
+            frame,
+            parkProducts,
+            open,
+            jest.fn(),
+            jest.fn(),
+            nearby
+        );
+    });
+    afterEach(() => {
+        disconnect();
+        frame.remove();
+        jest.clearAllMocks();
+        if (prior) Object.defineProperty(navigator, "userActivation", prior);
+        else Reflect.deleteProperty(navigator, "userActivation");
+    });
+    function send(
+        data: unknown,
+        source: MessageEventSource = frame.contentWindow,
+        ports = [] as unknown[]
+    ) {
+        window.dispatchEvent(
+            new MessageEvent("message", {
+                data,
+                origin: "null",
+                source,
+                ports: ports as MessagePort[],
+            })
+        );
+    }
+
+    test("hears that it is being paid for, until it has its result", () => {
+        const port = { postMessage: jest.fn(), close: jest.fn() };
+        send(purchase, undefined, [port]);
+        const [[offer]] = open.mock.calls;
+        const about = { type: "oncyber:game:purchase-result", request };
+        offer.keepOpen();
+        offer.paying();
+        offer.finish({ ok: true });
+        offer.paying();
+        expect(port.postMessage.mock.calls).toEqual([
+            [{ ...about, pending: true }],
+            [{ ...about, pending: true }],
+            [{ ...about, pending: true, paying: true }],
+            [{ ...about, bought: true, order: request }],
+        ]);
+        expect(nearby).not.toHaveBeenCalled();
+    });
+
+    test("can say that someone is at the counter, which opens nothing", () => {
+        const type = "oncyber:game:commerce-prepare";
+        activation.isActive = false;
+        try {
+            send({ type, product: "lemonade" });
+            expect(nearby).toHaveBeenCalledTimes(1);
+            send({ type, product: "constructor" });
+            send({ type });
+            send({ type, product: "lemonade" }, window);
+            const resume = holdGamePause();
+            try {
+                send({ type, product: "lemonade" });
+            } finally {
+                resume();
+            }
+        } finally {
+            activation.isActive = true;
+        }
+        expect(nearby).toHaveBeenCalledTimes(1);
+        expect(open).not.toHaveBeenCalled();
+    });
+});

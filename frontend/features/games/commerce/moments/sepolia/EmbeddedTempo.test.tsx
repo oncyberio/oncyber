@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import { act } from "react";
-import { connectEmbedded } from "./EmbeddedTempo";
-import { sendEmbedded } from "./embeddedPayment";
+import { askEarly, connectEmbedded } from "./EmbeddedTempo";
+import { reachTempo, sendEmbedded } from "./embeddedPayment";
 import type { EmbeddedTempo } from "../../mainnet/embedded";
 import type { PrivyFunding, SwapReceipt } from "../../../birdwatch/privySwap";
 import { OUSD } from "../../mainnet/terms";
@@ -62,6 +62,7 @@ jest.mock("./embeddedPayment", () => ({
         expires: Math.floor(Date.now() / 1000) + 25,
     }),
     sendEmbedded: jest.fn(),
+    reachTempo: jest.fn(),
 }));
 jest.mock(
     "@privy-io/react-auth",
@@ -279,9 +280,11 @@ describe("Privy bird funding", () => {
                 })
             );
             mockBirds.observe.mockImplementation(
-                async (_quote, _signal, check, sign, record) => {
+                async (_quote, _signal, check, sign, record, identify) => {
                     check();
+                    await identify();
                     await sign({ type: 2, chainId: 1, from: owner });
+                    await identify();
                     check();
                     record(payment);
                     return payment;
@@ -778,8 +781,21 @@ test.each(["external", "ambiguous"])(
         }
     }
 );
-test("wallet rebinding during signing stops broadcast and disconnects", async () => {
+/** Signs after this much of the page's clock has passed. */
+function signIn(ms: number) {
+    let passed = 0;
+    const clock = jest
+        .spyOn(performance, "now")
+        .mockImplementation(() => 1000 + passed);
+    mockSign.mockImplementationOnce(async () => {
+        passed = ms;
+        return { signedTransaction: "0x76" };
+    });
+    return clock;
+}
+test("wallet rebinding during a slow signature stops broadcast and disconnects", async () => {
     const payer = await start();
+    const clock = signIn(3100);
     mockPost
         .mockResolvedValueOnce(response(verified))
         .mockResolvedValueOnce(response({ ...verified, walletId: "other" }));
@@ -788,8 +804,162 @@ test("wallet rebinding during signing stops broadcast and disconnects", async ()
             "account"
         );
     });
+    clock.mockRestore();
     expect(mockSign).toHaveBeenCalledTimes(1);
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
+});
+test("a quick signature needs one fresh answer about who is paying", async () => {
+    const payer = await start();
+    mockPost.mockClear();
+    const clock = signIn(400);
+    await payer.once(memo, lifetime.signal);
+    clock.mockRestore();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(mockPost.mock.calls[0][1].body).action).toBe("verify");
+    await payer.once("0x" + "cd".repeat(32), lifetime.signal);
+    expect(mockPost).toHaveBeenCalledTimes(2);
+});
+test("the limit and the person are asked at once, and nothing signs before both agree", async () => {
+    const payer = await start();
+    const steps: string[] = [];
+    let person: () => void, limit: () => void;
+    mockPost.mockClear();
+    mockPost.mockImplementationOnce(() => {
+        steps.push("person");
+        return new Promise((resolve) => {
+            person = () => resolve(response(verified));
+        });
+    });
+    mockSign.mockImplementation(async () => {
+        steps.push("sign");
+        return { signedTransaction: "0x76" };
+    });
+    const paying = payer.once(
+        memo,
+        lifetime.signal,
+        undefined,
+        () => true,
+        () => {
+            steps.push("limit");
+            return new Promise<void>((resolve) => (limit = resolve));
+        }
+    );
+    await act(async () => {});
+    expect(steps.sort()).toEqual(["limit", "person"]);
+    limit();
+    await act(async () => {});
+    expect(mockSign).not.toHaveBeenCalled();
+    person();
+    await paying;
+    expect(mockSign).toHaveBeenCalledTimes(1);
+});
+describe("an answer asked for early", () => {
+    const actions = () =>
+        mockPost.mock.calls.map(([, req]) => JSON.parse(req.body).action);
+    test("saves the wallet one wait, once, and only for the same account", async () => {
+        askEarly(account);
+        await start();
+        expect(actions()).toEqual(["available", "session", "verify"]);
+        // It has been used. A second connection asks for itself.
+        mockPost
+            .mockClear()
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(session));
+        await start();
+        expect(actions()).toEqual(["available", "session", "verify"]);
+        mockPost
+            .mockClear()
+            .mockResolvedValueOnce(response({ ...app, account: owner }))
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(session));
+        askEarly(owner);
+        await start();
+        expect(actions()).toEqual([
+            "available",
+            "available",
+            "session",
+            "verify",
+        ]);
+    });
+    test("is asked again when it failed or went stale", async () => {
+        mockPost
+            .mockReset()
+            .mockRejectedValueOnce(Error("offline"))
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(session))
+            .mockResolvedValue(response(verified));
+        askEarly(account);
+        await start();
+        expect(actions()).toEqual([
+            "available",
+            "available",
+            "session",
+            "verify",
+        ]);
+        mockPost
+            .mockClear()
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(session));
+        askEarly(account);
+        const later = performance.now() + 61_000;
+        const clock = jest.spyOn(performance, "now").mockReturnValue(later);
+        try {
+            await start();
+        } finally {
+            clock.mockRestore();
+        }
+        expect(actions().slice(0, 3)).toEqual([
+            "available",
+            "available",
+            "session",
+        ]);
+    });
+    test("can't change the app or the login that the session names", async () => {
+        mockPost
+            .mockReset()
+            .mockResolvedValueOnce(response({ ...app, appId: "other" }))
+            .mockResolvedValueOnce(response(session));
+        askEarly(account);
+        await expect(start()).rejects.toThrow("account");
+        expect(mockSync).not.toHaveBeenCalled();
+    });
+});
+test("waking the wallet reads who is paying, signs nothing, and a failure keeps the session", async () => {
+    const payer = await start();
+    mockPost.mockClear();
+    await payer.prepare();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(reachTempo).toHaveBeenCalledTimes(1);
+    mockPost.mockRejectedValueOnce(Error("offline"));
+    (reachTempo as jest.Mock).mockRejectedValueOnce(Error("offline"));
+    await payer.prepare();
+    mockPost.mockResolvedValueOnce(
+        response({ ...verified, walletId: "other" })
+    );
+    await payer.prepare();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockDisconnect).not.toHaveBeenCalled();
+    // The payment still asks for itself.
+    mockPost.mockClear();
+    await payer.once(memo, lifetime.signal);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+});
+test("a limit that can't be set aside stops the payment before it is signed", async () => {
+    const payer = await start();
+    await expect(
+        payer.once(
+            memo,
+            lifetime.signal,
+            undefined,
+            () => true,
+            async () => {
+                throw Error("limit");
+            }
+        )
+    ).rejects.toThrow("limit");
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockDisconnect).not.toHaveBeenCalled();
 });
 test("cancellation cannot dispatch a pending payment", async () => {
     const payer = await start();
@@ -859,9 +1029,11 @@ describe("Ethereum observations", () => {
             })
         );
         mockBirds.observe.mockImplementation(
-            async (_quote, _abort, check, sign, before) => {
+            async (_quote, _abort, check, sign, before, identify) => {
                 check();
+                await identify();
                 await sign(transaction);
+                await identify();
                 check();
                 before(result);
                 return result;

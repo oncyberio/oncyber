@@ -38,16 +38,20 @@ export function visitFunds(
     const publish = () => {
         if (!checkpoint) return;
         writing = true;
-        saving = checkpoint
+        const save = checkpoint
             .replace({ remaining, credit, paused })
             .catch(() => {
+                // A newer save or a removal carries on from this one, and
+                // answers for both.
+                if (revoked || save !== saving) return;
                 revoked = true;
                 checkpoint.detach?.();
                 saved.failed();
             })
             .finally(() => {
-                writing = false;
+                if (save === saving) writing = false;
             });
+        saving = save;
     };
     return {
         owner,
@@ -74,6 +78,10 @@ export function visitFunds(
                     .catch(() => {})
                     .finally(() => checkpoint.detach?.());
             }
+        },
+        /** Wakes the server a purchase asks first. Changes nothing. */
+        async prepare() {
+            if (!held && !revoked && !writing) await checkpoint?.prepare?.();
         },
         async beforeSign() {
             if (!checkpoint) return;

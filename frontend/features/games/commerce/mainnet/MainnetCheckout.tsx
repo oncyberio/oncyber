@@ -33,6 +33,7 @@ import {
     rememberFundingAmount,
 } from "./FundingChoices";
 import { lunaStorage } from "./lunaAllowance";
+import { connectAhead } from "./connectAhead";
 import { CheckoutBrand, OncyberMark } from "./CheckoutBrand";
 import { CheckoutBalance } from "./CheckoutBalance";
 import { CheckoutProfile } from "./CheckoutProfile";
@@ -61,6 +62,11 @@ const ConfirmAccount = dynamic(
     () => import("../ConfirmAccount").then((m) => m.ConfirmAccount),
     { ssr: false }
 );
+
+// Both are large, so they load when a purchase looks likely, not with a game.
+const tempoSdk = () => import("@features/games/commerce/mainnet/sdk");
+const gameWallet = () =>
+    import("@features/games/commerce/moments/sepolia/EmbeddedTempo");
 
 // Refresh expiry and recovery controls even when the wallet stays open
 // untouched. Recheck after a mobile browser suspends and resumes timers.
@@ -1130,10 +1136,7 @@ export function MainnetCheckout({
         set({ open: false });
         let open = false;
         const visit = mainnetVisit(
-            async () =>
-                (
-                    await import("@features/games/commerce/mainnet/sdk")
-                ).openTempo(),
+            async () => (await tempoSdk()).openTempo(),
             foreground,
             (value) => {
                 if (value.open && !open) session.current++;
@@ -1163,11 +1166,18 @@ export function MainnetCheckout({
                     );
                 },
                 account,
+                preload() {
+                    connectAhead();
+                    // A failure here shows when the purchase needs it.
+                    tempoSdk().catch(() => {});
+                    if (embedded)
+                        gameWallet()
+                            .then(({ askEarly }) => askEarly(account))
+                            .catch(() => {});
+                },
                 connectEmbedded: embedded
                     ? async (signal, disconnected, expectedWallet) => {
-                          const { connectEmbedded } = await import(
-                              "@features/games/commerce/moments/sepolia/EmbeddedTempo"
-                          );
+                          const { connectEmbedded } = await gameWallet();
                           return connectEmbedded(
                               account,
                               signal,
@@ -1210,7 +1220,8 @@ export function MainnetCheckout({
                   () => {
                       visit.reset();
                       resume();
-                  }
+                  },
+                  visit.prepare
               )
             : undefined;
         const visibility = () =>

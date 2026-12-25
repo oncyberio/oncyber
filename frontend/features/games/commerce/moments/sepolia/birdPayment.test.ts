@@ -62,8 +62,10 @@ function fixture() {
     const sign = jest.fn(async (request) => signed(request));
     const before = jest.fn();
     const check = jest.fn();
-    const submit = (q) => client.observe(q, abort.signal, check, sign, before);
-    return { rpc, client, abort, quote, sign, before, check, submit };
+    const identify = jest.fn().mockResolvedValue(undefined);
+    const submit = (q) =>
+        client.observe(q, abort.signal, check, sign, before, identify);
+    return { rpc, client, abort, quote, sign, before, check, identify, submit };
 }
 beforeEach(() => {
     jest.resetAllMocks();
@@ -307,3 +309,41 @@ test("an ambiguous result retains the computed hash and never retries", async ()
     });
     expect(rpc.sendRawTransaction).toHaveBeenCalledTimes(1);
 });
+
+test("who is paying is asked beside both reads of the chain", async () => {
+    const { rpc, quote, submit, sign, identify } = fixture();
+    const q = await quote();
+    rpc.getBalance.mockClear();
+    let answer: () => void;
+    identify.mockImplementationOnce(
+        () => new Promise<void>((resolve) => (answer = resolve))
+    );
+    const observing = submit(q);
+    await new Promise(setImmediate);
+    // The chain has answered, the server hasn't. Nothing is signed yet.
+    expect(rpc.getBalance).toHaveBeenCalledTimes(1);
+    expect(sign).not.toHaveBeenCalled();
+    answer();
+    await observing;
+    expect(identify).toHaveBeenCalledTimes(2);
+    expect(identify.mock.invocationCallOrder[1]).toBeGreaterThan(
+        sign.mock.invocationCallOrder[0]
+    );
+    expect(identify.mock.invocationCallOrder[1]).toBeLessThan(
+        rpc.sendRawTransaction.mock.invocationCallOrder[0]
+    );
+});
+
+test.each(["before", "after"])(
+    "a different answer about who is paying %s the signature stops the broadcast",
+    async (when) => {
+        const { rpc, quote, submit, sign, before, identify } = fixture();
+        const q = await quote();
+        if (when === "after") identify.mockResolvedValueOnce(undefined);
+        identify.mockRejectedValueOnce(Error("account"));
+        await expect(submit(q)).rejects.toThrow("account");
+        expect(sign).toHaveBeenCalledTimes(when === "after" ? 1 : 0);
+        expect(before).not.toHaveBeenCalled();
+        expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
+    }
+);

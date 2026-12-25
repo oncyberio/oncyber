@@ -114,12 +114,22 @@ export function openTempo() {
             token: OUSD,
         });
     const linked = {};
+    const settled = (r, transaction) =>
+        r?.status === "success" &&
+        Array.isArray(r.logs) &&
+        hash(r.blockHash) &&
+        hash(r.transactionHash) &&
+        r.transactionHash.toLowerCase() === transaction.toLowerCase();
     // All payment paths decode only the named transaction's successful
     // mainnet OUSD events. Each caller checks its own memo and terms.
-    async function confirmedReceipt(payment, signal) {
+    async function confirmedReceipt(payment, signal, known) {
         guard(signal);
         const { address: owner, transaction } = payment;
         if (!address(owner) || !hash(transaction)) return;
+        // The network answered the payment itself with this receipt. The
+        // host worked out the hash from the bytes it signed for this chain,
+        // so a receipt with that hash is from this chain too.
+        if (settled(known, transaction)) return known;
         // Both operations are public reads. Start the receipt lookup on the
         // same round trip and require the correct chain before accepting it.
         const [chainId, r] = await Promise.all([
@@ -134,15 +144,7 @@ export function openTempo() {
             }),
         ]);
         guard(signal);
-        if (
-            chainId !== CHAIN ||
-            r.status !== "success" ||
-            !hash(r.blockHash) ||
-            !hash(r.transactionHash) ||
-            r.transactionHash.toLowerCase() !== transaction.toLowerCase()
-        )
-            return;
-        return r;
+        if (chainId === CHAIN && settled(r, transaction)) return r;
     }
     function paymentEvents(r) {
         if (!r) return [];
@@ -245,10 +247,10 @@ export function openTempo() {
             return payment;
         },
         ...allowance({ chain, abi, guard, keyedAccount, scope, limit }),
-        async verify(payment, memo, signal, onFee) {
+        async verify(payment, memo, signal, onFee, known) {
             guard(signal);
             if (!hash(memo)) return false;
-            const r = await confirmedReceipt(payment, signal);
+            const r = await confirmedReceipt(payment, signal, known);
             const events = paymentEvents(r);
             if (!matchesPayment(events, payment.address, memo)) return false;
             if (onFee) {

@@ -125,6 +125,8 @@ export function lunaStorage(account: string) {
             let release: (() => void) | undefined;
             let detached = false;
             let revision = 0;
+            // What the server last took from this tab, once it has.
+            let agreed: string | null | undefined;
             const current = () => {
                 try {
                     return !detached && read() === raw;
@@ -167,53 +169,78 @@ export function lunaStorage(account: string) {
                         .catch(reject);
                 });
             }
+            function put(copy: string | null) {
+                if (copy) localStorage.setItem(key, copy);
+                else localStorage.removeItem(key);
+                raw = copy;
+            }
+            // A lost reply leaves two possibilities, and the server knows
+            // which. Saving the same balance twice changes nothing.
+            async function settle(previous: string, value: string | null) {
+                try {
+                    return await exchange(device, previous, value);
+                } catch (error) {
+                    if (!value) throw error;
+                    return (
+                        (await exchange(device, value, value)) ||
+                        exchange(device, previous, value)
+                    );
+                }
+            }
             async function replace(next: Balance | "hold" | "remove") {
                 if (!current()) throw Error("stale");
                 const change = ++revision;
                 if (next === "hold") return claim(change);
                 const prior = raw;
                 if (!prior && !held) return;
-                // Disable locally *before* awaiting a pause/removal. Closing
-                // the page or losing connectivity must never undo a pause.
-                if (prior && (next === "remove" || next.paused)) {
-                    localStorage.removeItem(key);
-                    raw = null;
-                }
+                const saved =
+                    next === "remove"
+                        ? null
+                        : JSON.stringify({
+                              device,
+                              version: nonce(),
+                              owner,
+                              cap: cap.toString(),
+                              remaining: next.remaining.toString(),
+                              credit: next.credit.toString(),
+                              paused: next.paused,
+                          });
+                if (saved) decode(saved);
+                // Put a pause, a removal or what a purchase left over down
+                // *before* awaiting anything. Closing the page or losing
+                // connectivity must never undo a pause, nor cost a visitor
+                // their limit. A copy the server hasn't agreed to is worth
+                // nothing, so only Resume has to wait for it.
+                if (!prior || next === "remove" || next.paused) put(saved);
                 const write = navigator.locks.request(key, async () => {
                     // A newer Pause or Remove wins even while Resume is
                     // awaiting the server with the very same local pointer.
-                    if (change !== revision || !current()) throw Error("stale");
-                    const previous = held ?? (await digest(prior));
-                    const saved =
-                        next === "remove"
-                            ? null
-                            : JSON.stringify({
-                                  device,
-                                  version: nonce(),
-                                  owner,
-                                  cap: cap.toString(),
-                                  remaining: next.remaining.toString(),
-                                  credit: next.credit.toString(),
-                                  paused: next.paused,
-                              });
-                    if (saved) decode(saved);
-                    const value = saved ? await digest(saved) : null;
-                    if (
-                        !(await exchange(device, previous, value)) ||
-                        change !== revision ||
-                        !current()
-                    )
+                    const newest = () => change === revision && current();
+                    if (!newest()) throw Error("stale");
+                    const previous = held ?? agreed ?? (await digest(prior));
+                    const value = saved && (await digest(saved));
+                    if (!(await settle(previous, value))) {
+                        if (raw === saved && current()) put(null);
                         throw Error("stale");
-                    if (saved) localStorage.setItem(key, saved);
-                    raw = saved;
+                    }
                     held = undefined;
+                    agreed = value;
+                    if (!newest()) throw Error("stale");
+                    if (raw !== saved) put(saved);
                 });
                 // Queue the write under the same lock before letting go.
                 release?.();
                 release = undefined;
                 return write;
             }
-            return { current, replace, detach };
+            // Asks about the saved limit without touching it. No lock, so a
+            // purchase that starts meanwhile never waits for this.
+            async function prepare() {
+                if (!raw || !current()) return;
+                const tag = await digest(raw);
+                await exchange(device, tag, tag);
+            }
+            return { current, replace, prepare, detach };
         }
         return {
             exists() {
@@ -267,5 +294,6 @@ export type LunaStorage = ReturnType<typeof lunaStorage>;
 export type Checkpoint = {
     current(): boolean;
     replace(next: Balance | "hold" | "remove"): Promise<void>;
+    prepare?(): Promise<void>;
     detach?(): void;
 };

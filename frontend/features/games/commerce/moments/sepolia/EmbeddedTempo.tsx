@@ -22,6 +22,7 @@ import {
     same,
     address,
     type Payment,
+    type Sent,
 } from "../../mainnet/terms";
 import { requestWalletFunding } from "../../mainnet/walletFunding";
 import type { CashoutQuote } from "../../mainnet/cashout";
@@ -43,10 +44,15 @@ import type {
     EmbeddedApp,
     EmbeddedIdentity,
 } from "../../mainnet/embedded";
-import { embeddedTerms, sendEmbedded } from "./embeddedPayment";
+import { embeddedTerms, reachTempo, sendEmbedded } from "./embeddedPayment";
 import { birdPayments } from "./birdPayment";
 
 type SessionError = "account" | "wallet-setup" | "wallet-link" | PreviewIssue;
+
+// How long the server's answer to "who is paying" covers the payment it was
+// asked for. The wallet signs without a prompt, so a payment is on its way
+// well within it. One that took longer asks again before it leaves.
+const identityMs = 3000;
 
 // A receipt alone can never authorize a signature. Only the same live
 // checkout may complete one exact observation after the reviewed swap.
@@ -138,6 +144,29 @@ async function attest<T extends EmbeddedApp>(
     return result;
 }
 
+// Which Privy app this account opens, asked while the visitor is still
+// deciding. It only saves a wait: the session that follows goes through every
+// check again, and has to name the same app and the same kind of login.
+const earlyMs = 60_000;
+let early: { account: string; at: number; app: Promise<EmbeddedApp> };
+
+export function askEarly(account: string) {
+    const asking = new AbortController();
+    const timer = setTimeout(() => asking.abort(), 10_000);
+    const app = attest<EmbeddedApp>(account, asking.signal, {
+        action: "available",
+    }).finally(() => clearTimeout(timer));
+    app.catch(() => {});
+    early = { account, at: performance.now(), app };
+}
+
+function takeEarly(account: string) {
+    const answer = early;
+    early = undefined;
+    if (answer?.account === account && performance.now() - answer.at < earlyMs)
+        return answer.app;
+}
+
 export async function connectEmbedded(
     account: string,
     signal: AbortSignal,
@@ -147,7 +176,8 @@ export async function connectEmbedded(
     if (!account) throw Error("account");
     const available = () =>
         attest<EmbeddedApp>(account, signal, { action: "available" });
-    const app = await available().catch(async (error) => {
+    const asked = takeEarly(account)?.catch(available) ?? available();
+    const app = await asked.catch(async (error) => {
         // Signed in before this site could open wallets. Google can vouch
         // for them unseen; anyone else is asked once, where they are.
         if (error?.message !== "preview-login") throw error;
@@ -420,15 +450,13 @@ export async function connectEmbedded(
                     issuedBird = undefined;
                     approval = undefined;
                 }
-                async function signVerified(
+                async function signNow(
                     transaction: Parameters<
                         typeof current.current.signTransaction
                     >[0]["transaction"],
-                    abort: AbortSignal,
                     expires: number,
                     permitted: () => void
                 ) {
-                    await recheck(abort);
                     permitted();
                     const wallet = signer();
                     if (!wallet) throw Error("account");
@@ -439,9 +467,6 @@ export async function connectEmbedded(
                             transaction,
                             wallet,
                         });
-                    // Abort, expiry or a changed identity during a signing
-                    // prompt must not result in a late broadcast.
-                    await recheck(abort);
                     permitted();
                     return signedTransaction;
                 }
@@ -449,8 +474,9 @@ export async function connectEmbedded(
                     request: string | CashoutQuote,
                     abort: AbortSignal,
                     beforeBroadcast?: (payment: Payment) => void,
-                    allow?: () => boolean
-                ) {
+                    allow?: () => boolean,
+                    hold?: () => Promise<void>
+                ): Promise<Sent> {
                     const permitted = () => {
                         live(abort);
                         if (allow && allow() !== true) throw Error("expired");
@@ -470,20 +496,41 @@ export async function connectEmbedded(
                             permitted();
                             if (!signer()) throw Error("account");
                         };
-                        const sign: Parameters<typeof sendEmbedded>[2] = (
+                        // The limit, the person and the chain are asked at
+                        // the same time. All three have to agree before the
+                        // wallet signs anything.
+                        const held = hold?.();
+                        const asked = performance.now();
+                        const identity = recheck(abort);
+                        identity.catch(() => {});
+                        const cleared = (async () => {
+                            await held;
+                            await identity;
+                        })();
+                        cleared.catch(() => {});
+                        const sign: Parameters<typeof sendEmbedded>[2] = async (
                             transaction
-                        ) =>
-                            signVerified(
+                        ) => {
+                            await cleared;
+                            const raw = await signNow(
                                 transaction,
-                                abort,
                                 expires,
                                 permitted
                             );
+                            // A changed identity during a slow signature
+                            // must not result in a late broadcast.
+                            if (performance.now() - asked > identityMs) {
+                                await recheck(abort);
+                                permitted();
+                            }
+                            return raw;
+                        };
                         return await sendEmbedded(
                             transfer,
                             check,
                             sign,
-                            beforeBroadcast
+                            beforeBroadcast,
+                            cleared
                         );
                     } finally {
                         busy = false;
@@ -553,9 +600,18 @@ export async function connectEmbedded(
                             busy = false;
                         }
                     },
-                    async once(memo, abort, beforeBroadcast, allow) {
+                    // Unlike the check before a payment, this one can't end
+                    // the session: a slow network here says nothing.
+                    async prepare() {
+                        if (closed || busy) return;
+                        await Promise.allSettled([
+                            identity(signal),
+                            reachTempo(),
+                        ]);
+                    },
+                    async once(memo, abort, beforeBroadcast, allow, hold) {
                         if (typeof memo !== "string") throw Error("invalid");
-                        return send(memo, abort, beforeBroadcast, allow);
+                        return send(memo, abort, beforeBroadcast, allow, hold);
                     },
                     async swap(quote, abort, beforeSubmit, allow, observation) {
                         if (
@@ -744,13 +800,9 @@ export async function connectEmbedded(
                                 abort,
                                 check,
                                 (transaction) =>
-                                    signVerified(
-                                        transaction,
-                                        abort,
-                                        quote.expires,
-                                        check
-                                    ),
-                                beforeBroadcast
+                                    signNow(transaction, quote.expires, check),
+                                beforeBroadcast,
+                                () => recheck(abort)
                             );
                         } finally {
                             busy = false;
@@ -759,7 +811,11 @@ export async function connectEmbedded(
                     async sendCashout(quote, abort) {
                         if (!quote || typeof quote !== "object")
                             throw Error("invalid");
-                        return send(quote, abort);
+                        const { address, transaction } = await send(
+                            quote,
+                            abort
+                        );
+                        return { address, transaction };
                     },
                     dispose,
                 });

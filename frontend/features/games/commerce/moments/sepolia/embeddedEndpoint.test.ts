@@ -32,22 +32,25 @@ jest.mock("./tempoBalance", () => ({
 }));
 const mockFirebaseUser = jest.fn();
 const mockAccount = jest.fn();
+const mockAccountRead = jest.fn();
+const mockLinksRead = jest.fn();
 jest.mock("@utils/middlewares/authMiddleware", () => ({ auth: jest.fn() }));
 jest.mock("@utils/firebaseAdmin", () => ({
     auth: () => ({ getUser: mockFirebaseUser }),
     db: {
         collection: () => ({
             doc: (key: string) => ({
-                get: async () => ({
-                    exists: true,
-                    data: () => mockAccount(key),
-                    ref: {
-                        collection: () => ({
-                            limit: () => ({
-                                get: async () => ({ size: 0, docs: [] }),
-                            }),
-                        }),
-                    },
+                get: async () => {
+                    await mockAccountRead();
+                    return { exists: true, data: () => mockAccount(key) };
+                },
+                collection: () => ({
+                    limit: () => ({
+                        get: async () => {
+                            await mockLinksRead();
+                            return { size: 0, docs: [] };
+                        },
+                    }),
                 }),
             }),
         }),
@@ -142,6 +145,22 @@ async function call(override = {}) {
     );
     return res;
 }
+// One client is kept between requests. What shows that a request never got as
+// far as Privy is that none of its calls were made.
+function expectNoPrivy() {
+    for (const use of [
+        PrivyClient,
+        mockVerify,
+        mockGetUser,
+        mockByWallet,
+        mockByEmail,
+        mockByCustom,
+        mockSettings,
+        mockOwner,
+        mockQuote,
+    ])
+        expect(use).not.toHaveBeenCalled();
+}
 const env = process.env;
 beforeEach(() => {
     process.env = {
@@ -170,6 +189,8 @@ beforeEach(() => {
     mockBalance.mockResolvedValue(0n);
     mockByWallet.mockRejectedValue({ status: 404 });
     mockByCustom.mockResolvedValue(owner);
+    mockAccountRead.mockResolvedValue(undefined);
+    mockLinksRead.mockResolvedValue(undefined);
     mockAccount.mockImplementation((key: string) => ({
         type: "web3",
         walletId: key,
@@ -204,13 +225,13 @@ test("attests the signed-in account and its Unified signer without exposing secr
 });
 test("only the dedicated app can be selected, even with old visitor credentials", async () => {
     delete process.env.PRIVY_GAME_WALLET;
-    process.env.PRIVY_TEMPO_APP_SECRET = "  server-only\n";
+    process.env.PRIVY_TEMPO_APP_SECRET = "  replaced\n";
     expect((await call()).json).toHaveBeenCalledWith(
         expect.objectContaining(app)
     );
     expect(PrivyClient).toHaveBeenCalledWith({
         appId: app.appId,
-        appSecret: "server-only",
+        appSecret: "replaced",
     });
     delete process.env.PRIVY_TEMPO_APP_SECRET;
     expect((await call()).json).toHaveBeenCalledWith({ issue: "preview-app" });
@@ -233,7 +254,7 @@ test("reports paused spending separately from a wallet balance, only to its sign
         setupRequired: true,
         spendableUnits: "0",
     });
-    expect(PrivyClient).not.toHaveBeenCalled();
+    expectNoPrivy();
     (auth as jest.Mock).mockResolvedValueOnce(wallet);
     const other = await call({ body });
     expect(other.status).toHaveBeenCalledWith(403);
@@ -299,7 +320,7 @@ test("the old invitation and URL cannot enable a second login", async () => {
             issue: "preview-config",
         });
     }
-    expect(PrivyClient).not.toHaveBeenCalled();
+    expectNoPrivy();
 });
 
 test("an Oncyber cookie from another deployment cannot start a wallet session", async () => {
@@ -320,7 +341,7 @@ test("an Oncyber cookie from another deployment cannot start a wallet session", 
             });
         }
     }
-    expect(PrivyClient).not.toHaveBeenCalled();
+    expectNoPrivy();
 });
 test("only an active user matching the verified Privy token can proceed", async () => {
     for (const patch of [
@@ -344,6 +365,93 @@ test("only an active user matching the verified Privy token can proceed", async 
     mockGetUser.mockRejectedValueOnce({ status: 500, message: "private" });
     expect((await call()).json).toHaveBeenCalledWith({
         issue: "preview-provider",
+    });
+});
+
+describe("the check before each payment", () => {
+    const later = <T>(ms: number, value: T) =>
+        new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+    // Steps through a request and reports how long its answer took.
+    async function timed(override = {}) {
+        let result: Awaited<ReturnType<typeof call>>;
+        void call(override).then((res) => (result = res));
+        const settle = async () => {
+            for (let i = 0; i < 30; i++) await Promise.resolve();
+        };
+        await settle();
+        let ms = 0;
+        for (; !result && ms < 2000; ms += 10) {
+            jest.advanceTimersByTime(10);
+            await settle();
+        }
+        return { ms, res: result };
+    }
+
+    test("waits for the slower of Oncyber and Privy, not for one after the other", async () => {
+        mockAccountRead.mockImplementation(() => later(300, undefined));
+        mockVerify.mockImplementation(() => later(50, { user_id: id }));
+        mockGetUser.mockImplementation(() => later(150, owner));
+        const { ms, res } = await timed();
+        expect(ms).toBe(300);
+        expect(res.json).toHaveBeenCalledWith(
+            expect.objectContaining({ needs: "ready", walletId: "key" })
+        );
+    });
+    test("reads a Google account and its links together", async () => {
+        const uid = "AbC123caseSensitiveUid";
+        (auth as jest.Mock).mockResolvedValue(uid);
+        mockAccount.mockImplementation(() => ({
+            type: "web2",
+            walletId: uid.toLowerCase(),
+            providerId: "google.com",
+        }));
+        mockAccountRead.mockImplementation(() => later(100, undefined));
+        mockLinksRead.mockImplementation(() => later(100, undefined));
+        mockFirebaseUser.mockImplementation(() =>
+            later(100, {
+                disabled: false,
+                providerData: [{ providerId: "google.com", uid: "google" }],
+            })
+        );
+        const { ms, res } = await timed({
+            body: { action: "available" },
+            cookies: login(uid),
+        });
+        expect(ms).toBe(100);
+        expect(res.json).toHaveBeenCalledWith({
+            ...app,
+            account: uid,
+            method: "google",
+        });
+    });
+    test("an account that can't be read says so before anything about its wallet", async () => {
+        mockAccountRead.mockRejectedValueOnce(Error("unreachable"));
+        mockVerify.mockRejectedValueOnce(Error("private"));
+        const { res } = await timed();
+        expect(res.status).toHaveBeenCalledWith(403);
+        expect(res.json).not.toHaveBeenCalled();
+        expect(res.end).toHaveBeenCalledWith();
+    });
+    test("keeps one Privy client, and drops it with its secret", async () => {
+        process.env.PRIVY_TEMPO_APP_SECRET = "first";
+        await call();
+        await call({ body: { action: "balance", account } });
+        await call();
+        expect(PrivyClient).toHaveBeenCalledTimes(1);
+        expect(mockVerify).toHaveBeenCalledTimes(2);
+        process.env.PRIVY_TEMPO_APP_SECRET = "second";
+        await call();
+        expect(PrivyClient).toHaveBeenCalledTimes(2);
+        expect(PrivyClient).toHaveBeenLastCalledWith({
+            appId: app.appId,
+            appSecret: "second",
+        });
     });
 });
 
@@ -641,7 +749,7 @@ describe("read-only managed swap quote", () => {
         process.env.VERCEL_TARGET_ENV = "production";
         expect((await call({ body })).status).toHaveBeenCalledWith(404);
         expect(auth).not.toHaveBeenCalled();
-        expect(PrivyClient).not.toHaveBeenCalled();
+        expectNoPrivy();
     });
     test("remains off even for a fully configured production signing site", async () => {
         process.env.VERCEL_ENV = "production";
@@ -687,7 +795,7 @@ describe("read-only managed swap quote", () => {
         expect((await call({ body })).status).toHaveBeenCalledWith(403);
         delete process.env.PRIVY_TEMPO_APP_SECRET;
         expect((await call({ body })).status).toHaveBeenCalledWith(503);
-        expect(PrivyClient).not.toHaveBeenCalled();
+        expectNoPrivy();
     });
     test("does not provision or quote for absent, mismatched or ineligible accounts", async () => {
         mockByCustom.mockRejectedValueOnce({ status: 404 });
@@ -962,7 +1070,7 @@ describe("Oncyber session exchange", () => {
             ],
         });
         expect(auth).not.toHaveBeenCalled();
-        expect(PrivyClient).not.toHaveBeenCalled();
+        expectNoPrivy();
         const [key] = keys.json.mock.calls[0][0].keys;
         const pem = createPublicKey({ key, format: "jwk" } as any).export({
             format: "pem",
@@ -1000,7 +1108,7 @@ describe("Oncyber session exchange", () => {
         process.env.PRIVY_GAME_JWT_PRIVATE_KEY = privateKey;
         process.env.VERCEL_GIT_COMMIT_REF = "other";
         expect(discover().status).toHaveBeenCalledWith(404);
-        expect(PrivyClient).not.toHaveBeenCalled();
+        expectNoPrivy();
     });
 
     test("only a session request gets a short-lived, account- and app-bound proof", async () => {

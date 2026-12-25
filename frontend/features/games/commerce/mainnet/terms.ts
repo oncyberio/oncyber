@@ -154,6 +154,10 @@ export interface Payment {
     address: string;
     transaction: string;
 }
+/** Sent, with the receipt the network gave back. Nothing has checked it yet. */
+export interface Sent extends Payment {
+    receipt?: unknown;
+}
 export interface Grant {
     id?: string;
     remembered?: boolean;
@@ -195,11 +199,13 @@ export interface TempoProvider {
         allowed?: () => boolean
     ): Promise<Payment>;
     remaining(): Promise<bigint>;
+    /** `known` is a receipt already in hand. It passes the same checks. */
     verify(
         payment: Payment,
         memo: string,
         signal: AbortSignal,
-        onFee?: (fee: bigint) => void
+        onFee?: (fee: bigint) => void,
+        known?: unknown
     ): Promise<boolean>;
 }
 

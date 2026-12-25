@@ -118,6 +118,8 @@ const insufficient = "Add funds to cover the drink and fee, then try again.";
 const blockedLimit = "Couldn’t approve this limit. You can still pay once.";
 const activationGuardMs = 5500;
 const autoDeadlineMs = 5000;
+// A server that has just answered stays awake about this long.
+const awakeMs = 60_000;
 
 export function hostedAccount(account?: string) {
     return (
@@ -138,6 +140,8 @@ export function mainnetVisit(
             disconnected: () => void,
             expectedWallet?: string
         ) => Promise<EmbeddedTempo>;
+        /** Fetches what a first purchase will need, without opening it. */
+        preload?: () => void;
         luna?: LunaStorage;
         gameVisit?: boolean;
         birdwatch?: boolean;
@@ -755,6 +759,7 @@ export function mainnetVisit(
             !needsReview &&
             saved?.checkpoint.current();
         if (!saved || !live()) return false;
+        preload();
         const provider = api || (await load());
         if (!live()) return false;
         let wallet: EmbeddedTempo;
@@ -862,6 +867,7 @@ export function mainnetVisit(
         // Opening Manage is an explicit wallet request. A game's purchase
         // prompt must still wait for the player's own Continue or Add funds.
         const managing = state.open && !order;
+        if (needsGameWallet()) preload();
         if (!api || state.restoreProblem || (!state.grant && luna?.exists())) {
             let loaded = false;
             const label = managing ? "Loading wallet…" : "Opening checkout…";
@@ -1005,6 +1011,9 @@ export function mainnetVisit(
             purchase: undefined,
         });
         if (auto) {
+            // Nobody has to decide anything, so the game can start serving.
+            // It hands the drink over, or takes it back, on the result.
+            offer.paying?.();
             // A quick second order must outlive the previous gesture, not
             // the receipt's network latency. Keep the order lock while we
             // wait, without reserving funds or extending this new gesture.
@@ -1034,23 +1043,45 @@ export function mainnetVisit(
         void init();
         if (pending) void settlePrevious();
     }
-    async function verify(signal: AbortSignal) {
+    // The first purchase of a visit fetches the wallet's code and looks up
+    // the hosts it talks to. Nobody has agreed to anything yet, so this never
+    // opens a wallet, makes one or signs anyone in.
+    let preloaded = -Infinity;
+    function preload() {
+        const time = performance.now();
+        if (embedded || time - preloaded < awakeMs) return;
+        preloaded = time;
+        options.preload?.();
+    }
+    // Someone is at the counter. With a limit they have already set, wake
+    // everything the payment will ask. Reads only, nothing opens, and whether
+    // it worked makes no difference.
+    let prepared = -Infinity;
+    function prepare() {
+        const time = performance.now();
+        if (disposed || order || controller || !active()) return;
+        if (!state.grant) return preload();
+        if (!allowed(state.grant) || time - prepared < awakeMs) return;
+        prepared = time;
+        for (const wake of [embedded?.prepare?.(), funds?.prepare()])
+            wake?.catch(() => {});
+    }
+    async function verify(signal: AbortSignal, known?: unknown) {
         const receipt = pending;
         if (!receipt) return;
+        const { payment, memo } = receipt;
         let fee: bigint | undefined;
-        const ok = embedded
-            ? await api.verify(
-                  receipt.payment,
-                  receipt.memo,
-                  signal,
-                  (value) => {
-                      fee = value;
-                  }
-              )
-            : await api.verify(receipt.payment, receipt.memo, signal);
+        const onFee = (value: bigint) => {
+            fee = value;
+        };
+        const ok = await (!embedded
+            ? api.verify(payment, memo, signal)
+            : known
+            ? api.verify(payment, memo, signal, onFee, known)
+            : api.verify(payment, memo, signal, onFee));
         if (signal.aborted) return;
         if (!ok) throw Error("unconfirmed");
-        const { transaction, address: owner } = receipt.payment;
+        const { transaction, address: owner } = payment;
         if (!order || receipt.offer !== order || receipt !== pending) return;
         show({
             receipt: transaction,
@@ -1060,20 +1091,17 @@ export function mainnetVisit(
         });
         if (receipt.reservation) {
             if (visitLimit && receipt.grant === state.grant) {
+                // The drink is paid, so hand it over now. What is left of
+                // the limit saves meanwhile, and the next purchase can't
+                // sign before it has. A failed save only stops auto-pay.
                 const remaining = receipt.reservation.settle(fee);
-                if (funds?.persistent) await funds.flush();
-                if (signal.aborted) return;
-                // A save failure disarms auto-pay but the receipt is real.
-                if (receipt.grant === state.grant) {
-                    if (
-                        remaining === undefined ||
-                        (remaining < PRICE + MAX_DRINK_FEE &&
-                            !funds.credit()) ||
-                        receipt.grant.expires <= now() + 3
-                    )
-                        drop();
-                    else show({ grant: { ...receipt.grant, remaining } });
-                }
+                if (
+                    remaining === undefined ||
+                    (remaining < PRICE + MAX_DRINK_FEE && !funds.credit()) ||
+                    receipt.grant.expires <= now() + 3
+                )
+                    drop();
+                else show({ grant: { ...receipt.grant, remaining } });
             }
         } else if (receipt.grant && state.grant === receipt.grant) {
             try {
@@ -1275,8 +1303,19 @@ export function mainnetVisit(
                         drink(wallet.address, intent.product),
                         now()
                     );
+                // A saved limit is set aside on the server beside the
+                // wallet's own checks. Nothing goes out before it has been.
+                const saved = reservation && funds?.persistent && funds;
+                let setAside = !saved;
+                const hold = saved
+                    ? async () => {
+                          await saved.beforeSign();
+                          setAside = true;
+                      }
+                    : undefined;
                 const submitted = (payment: Payment) => {
-                    if (reservation && !eligible()) throw Error("inactive");
+                    if (reservation && !(setAside && eligible()))
+                        throw Error("inactive");
                     if (
                         signal.aborted ||
                         intent !== order ||
@@ -1302,17 +1341,21 @@ export function mainnetVisit(
                         busy: "Verifying payment…",
                     });
                 };
+                let receipt: unknown;
                 if (wallet) {
                     try {
                         if (reservation && !eligible()) throw Error("inactive");
-                        if (reservation && funds?.persistent) {
-                            await funds.beforeSign();
-                            if (!eligible()) throw Error("inactive");
-                        }
-                        const result = reservation
-                            ? await wallet.once(id, signal, submitted, eligible)
+                        const sent = reservation
+                            ? await wallet.once(
+                                  id,
+                                  signal,
+                                  submitted,
+                                  eligible,
+                                  hold
+                              )
                             : await wallet.once(id, signal, submitted);
-                        if (!pending) submitted(result);
+                        if (!pending) submitted(sent);
+                        receipt = sent.receipt;
                     } catch (error) {
                         // After broadcast, even a lost RPC reply can be
                         // resolved by looking up the locally computed hash.
@@ -1329,7 +1372,7 @@ export function mainnetVisit(
                 }
                 if (signal.aborted) return;
                 try {
-                    await verify(signal);
+                    await verify(signal, receipt);
                 } catch (error) {
                     // Bear a short RPC delay inside the existing progress
                     // state. Only the read is retried, never the payment.
@@ -1893,6 +1936,7 @@ export function mainnetVisit(
         manage,
         resume,
         pause,
+        prepare,
         suggest,
         close,
         init,

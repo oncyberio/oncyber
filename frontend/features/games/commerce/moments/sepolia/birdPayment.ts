@@ -190,12 +190,14 @@ export function birdPayments(owner: string) {
         signal: AbortSignal,
         check: () => void,
         sign: (request: Request) => Promise<Hex>,
-        beforeBroadcast: (payment: Payment) => void
+        beforeBroadcast: (payment: Payment) => void,
+        identify: () => Promise<void>
     ): Promise<Payment> {
         if (
             !current ||
             current.quote !== quote ||
-            typeof beforeBroadcast !== "function"
+            typeof beforeBroadcast !== "function" ||
+            typeof identify !== "function"
         )
             throw Error("invalid");
         const { request } = current;
@@ -208,10 +210,13 @@ export function birdPayments(owner: string) {
         live();
         const client = ethereum();
         const { type: _, from, chainId: _chain, gasLimit, ...fields } = request;
+        // Who is paying and what the chain says are asked together, before
+        // the signature and again after it.
         const verify = async () => {
             const [sighting, { balance, nonce }] = await Promise.all([
                 refresh(quote.sighting, signal),
                 account(client, from),
+                identify(),
             ]);
             live();
             if (nonce !== fields.nonce || observeData(sighting) !== fields.data)

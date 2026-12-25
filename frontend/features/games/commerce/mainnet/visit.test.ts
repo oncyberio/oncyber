@@ -14,6 +14,7 @@ import {
     LIFETIME,
     MAX_DRINK_FEE,
     type Grant,
+    type Sent,
     type TempoProvider,
     exactGrant,
     matchesPayment,
@@ -164,7 +165,9 @@ async function embeddedVisit(
     const signer = {
         address: owner,
         once: jest.fn(
-            async (..._args: Parameters<EmbeddedTempo["once"]>) => payment
+            async (
+                ..._args: Parameters<EmbeddedTempo["once"]>
+            ): Promise<Sent> => payment
         ),
         sendCashout: jest.fn(),
         dispose: jest.fn(),
@@ -762,6 +765,148 @@ test.each([0, 1800, 3000])(
         expect(view().grant.remaining).toBe(left - PRICE - MAX_DRINK_FEE);
     }
 );
+
+test("the game hears at once that the limit covers an order, even when its payment has to wait", async () => {
+    const { visit, signer } = await parkWithSevenDollars();
+    jest.advanceTimersByTime(2600);
+    const steps: string[] = [];
+    const order = (request: string) =>
+        visit.suggest({
+            action: "buy",
+            product: "lemonade",
+            request,
+            paying: () => steps.push("paying"),
+            finish: ({ ok }) => steps.push(ok ? "paid" : "taken back"),
+        });
+    order("second");
+    // The previous gesture is 2.6 seconds old, so nothing is signed yet.
+    expect(steps).toEqual(["paying"]);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(2900);
+    await flush();
+    expect(steps).toEqual(["paying", "paid"]);
+    next();
+    signer.once.mockRejectedValueOnce(Error("signature"));
+    order("third");
+    await flush();
+    expect(steps.slice(2)).toEqual(["paying"]);
+    visit.close();
+    expect(steps.slice(2)).toEqual(["paying", "taken back"]);
+});
+
+test("a prompt never tells the game that it is being paid for", async () => {
+    const { visit, view } = await embeddedVisit("player", true, true);
+    visit.close();
+    const paying = jest.fn();
+    visit.suggest({
+        action: "buy",
+        product: "lemonade",
+        request: "asks",
+        paying,
+        finish: jest.fn(),
+    });
+    await flush();
+    expect(view().open).toBe(true);
+    await visit.confirm(false);
+    expect(paying).not.toHaveBeenCalled();
+});
+
+test("standing at the counter wakes the wallet only for a visitor with a limit, once a minute", async () => {
+    const { visit, signer, view } = await embeddedVisit("player", true, true);
+    const prepare = jest.fn().mockRejectedValue(Error("offline"));
+    Object.assign(signer, { prepare });
+    visit.prepare();
+    await visit.checkAllowance();
+    visit.prepare();
+    expect(prepare).not.toHaveBeenCalled();
+    await visit.confirm(true);
+    const before = view();
+    visit.prepare();
+    visit.prepare();
+    expect(prepare).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(59_000);
+    visit.prepare();
+    expect(prepare).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(2_000);
+    visit.prepare();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    await flush();
+    expect(view().grant).toBe(before.grant);
+    expect(view().open).toBe(false);
+    expect(view().message).toBeUndefined();
+    expect(signer.once).toHaveBeenCalledTimes(1);
+});
+
+describe("before a first purchase", () => {
+    function newcomer() {
+        const preload = jest.fn(),
+            connectEmbedded = jest.fn();
+        const context = checkout({
+            gameVisit: true,
+            birdwatch: true,
+            account: "player",
+            connectEmbedded,
+            preload,
+        });
+        return { ...context, preload, connectEmbedded };
+    }
+    test("coming to the counter fetches what it needs, once a minute, and opens nothing", async () => {
+        const { visit, view, preload, connectEmbedded } = newcomer();
+        visit.prepare();
+        visit.prepare();
+        expect(preload).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(61_000);
+        visit.prepare();
+        expect(preload).toHaveBeenCalledTimes(2);
+        await flush();
+        expect(view().open).toBeFalsy();
+        expect(connectEmbedded).not.toHaveBeenCalled();
+    });
+    test("opening the sheet does the same for someone who pressed at once", async () => {
+        const { visit, view, ask, preload, connectEmbedded } = newcomer();
+        ask();
+        expect(preload).toHaveBeenCalledTimes(1);
+        await flush();
+        expect(view().open).toBe(true);
+        visit.prepare();
+        expect(preload).toHaveBeenCalledTimes(1);
+        expect(connectEmbedded).not.toHaveBeenCalled();
+    });
+    test("does nothing once the wallet is open or the visit is over", async () => {
+        const { visit, ask, preload, connectEmbedded } = newcomer();
+        connectEmbedded.mockResolvedValue({ address: owner, dispose() {} });
+        ask();
+        await flush();
+        await visit.chooseEmbedded();
+        visit.close();
+        jest.advanceTimersByTime(61_000);
+        visit.prepare();
+        expect(connectEmbedded).toHaveBeenCalledTimes(1);
+        expect(preload).toHaveBeenCalledTimes(1);
+        const other = newcomer();
+        other.visit.dispose();
+        other.visit.prepare();
+        expect(other.preload).not.toHaveBeenCalled();
+    });
+});
+
+test("a receipt that came with the payment is checked first, then looked up", async () => {
+    const { visit, api, signer, first } = await embeddedVisit();
+    const receipt = { status: "success" };
+    signer.once.mockResolvedValueOnce({ ...payment, receipt });
+    api.verify.mockResolvedValueOnce(false);
+    const paying = visit.confirm(false);
+    await flush();
+    jest.advanceTimersByTime(2600);
+    await paying;
+    expect(first).toHaveBeenCalledWith({ ok: true });
+    const [known, looked] = api.verify.mock.calls;
+    expect(known).toHaveLength(5);
+    expect(known[4]).toBe(receipt);
+    expect(looked).toHaveLength(4);
+    expect(looked.slice(0, 2)).toEqual(known.slice(0, 2));
+    expect(signer.once).toHaveBeenCalledTimes(1);
+});
 
 test("a third drink uses the second gesture's time even when its payment waited", async () => {
     const { ask, signer, view } = await parkWithSevenDollars();
