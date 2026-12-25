@@ -15,7 +15,7 @@ export type ScreenInput = {
 export const decisions = ["standard", "review", "block"] as const;
 export type Decision = (typeof decisions)[number];
 type Result = { decision: Decision; source: "rules" | "ai" | "unavailable" };
-const maxUnits = BigInt(2) ** BigInt(256) - BigInt(1);
+const maxUnits = (BigInt(1) << BigInt(256)) - BigInt(1);
 
 // Send only coarse categories. Never spread the caller's object into a
 // request: even an accidental extra address or game string must stay local.
