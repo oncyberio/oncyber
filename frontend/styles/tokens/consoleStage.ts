@@ -2,6 +2,8 @@ import { baseTokens } from "./base";
 
 export const consoleStage = {
     screenFade: baseTokens.motion.standard * 3,
+    /** A new cover crosses the wall lamp by lamp, from the middle outwards. */
+    lampChange: baseTokens.motion.standard * 4,
     bootFade: 760,
     dark: "#06080d",
     vignette: `linear-gradient(180deg,#05060bd1,#0809128a 8%,transparent 19%,transparent 55%,#08090c48 71%,#06070af0 99%),

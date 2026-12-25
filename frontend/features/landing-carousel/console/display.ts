@@ -63,6 +63,25 @@ export function displayGeometry(
     return { mid, height, lens, span, x0, y0, texWidth, vSpan };
 }
 
+/** The wall as this window shows it, for a cover painted at w by h pixels. */
+export function wallGeometry(
+    w: number,
+    h: number,
+    photo: HTMLImageElement,
+    luna: boolean,
+    cssHeight: number
+) {
+    return displayGeometry(
+        w,
+        h,
+        photo.naturalWidth,
+        photo.naturalHeight,
+        window.matchMedia(portraitStage).matches,
+        luna,
+        cssHeight
+    );
+}
+
 // A small unsharp mask for opaque game covers. Blend the original with its
 // inverted, half-size copy to isolate detail around neutral gray. Hard light
 // adds it back with less gain near black and white. Work only on the visible
@@ -97,15 +116,28 @@ function gameDetail(photo: HTMLImageElement, top: number, height: number) {
     return source;
 }
 
+/** How much the wall darkens towards its wings: [across, amount] stops. */
+export const lensShade = [
+    [0, 0.61],
+    [0.19, 0.23],
+    [0.52, 0],
+    [0.65, 0.02],
+    [0.83, 0.18],
+    [1, 0.67],
+] as const;
+
 // Intersect the viewing rays with a cylindrical screen. Height scales with
 // perspective, and longitude determines the horizontal UV. Paint it just
 // when the selection or viewport changes, independent of the avatar loop.
+// With `lamps`, another canvas shows the picture (ledWall.ts) and this one
+// leaves an opening over it.
 
 export function drawScreen(
     canvas: HTMLCanvasElement,
     photo: HTMLImageElement,
     luna: boolean,
-    cssHeight: number
+    cssHeight: number,
+    lamps = false
 ) {
     const w = canvas.width,
         h = canvas.height;
@@ -113,16 +145,13 @@ export function drawScreen(
         ph = photo.naturalHeight;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx || !w || !h || !width || !ph) return false;
-    const { mid, height, lens, span, x0, y0, texWidth, vSpan } =
-        displayGeometry(
-            w,
-            h,
-            width,
-            ph,
-            window.matchMedia(portraitStage).matches,
-            luna,
-            cssHeight
-        );
+    const { mid, height, lens, span, x0, y0, texWidth, vSpan } = wallGeometry(
+        w,
+        h,
+        photo,
+        luna,
+        cssHeight
+    );
     const topEdge = new Path2D(),
         base = new Path2D();
     const Y = (x) => height * 0.5 * Math.hypot(1, ((x * 2) / w - 1) * lens);
@@ -193,41 +222,38 @@ export function drawScreen(
     ctx.drawImage(light, 0, 0, w, h);
     ctx.save();
     ctx.clip(path);
-    const sy = y0 * ph,
-        sh = vSpan * ph;
-    const top = Math.floor(sy);
-    const detail =
-        luna || photo.src.endsWith("/thumbnail.jpg")
-            ? gameDetail(photo, top, Math.ceil(sy + sh) - top)
-            : undefined;
-    for (let x = 0; x < w; x++) {
-        const u = U(x),
-            dy = Y(x + 0.5);
-        ctx.drawImage(
-            detail || photo,
-            (x0 + u * texWidth) * width,
-            detail ? sy - top : sy,
-            (U(x + 1) - u) * texWidth * width,
-            sh,
-            x,
-            mid * h - dy - 1,
-            1,
-            2 * dy + 2
-        );
-    }
-    const lensFade = ctx.createLinearGradient(0, 0, w, 0);
-    for (const [k, a] of [
-        [0, 0.61],
-        [0.19, 0.23],
-        [0.52, 0],
-        [0.65, 0.02],
-        [0.83, 0.18],
-        [1, 0.67],
-    ])
-        lensFade.addColorStop(k, "rgba(2,6,15," + a + ")");
-    ctx.fillStyle = lensFade;
-    ctx.fillRect(0, 0, w, h);
+    if (lamps) ctx.clearRect(0, 0, w, h);
+    else drawCover();
     ctx.restore();
+    function drawCover() {
+        const sy = y0 * ph,
+            sh = vSpan * ph;
+        const top = Math.floor(sy);
+        const detail =
+            luna || photo.src.endsWith("/thumbnail.jpg")
+                ? gameDetail(photo, top, Math.ceil(sy + sh) - top)
+                : undefined;
+        for (let x = 0; x < w; x++) {
+            const u = U(x),
+                dy = Y(x + 0.5);
+            ctx.drawImage(
+                detail || photo,
+                (x0 + u * texWidth) * width,
+                detail ? sy - top : sy,
+                (U(x + 1) - u) * texWidth * width,
+                sh,
+                x,
+                mid * h - dy - 1,
+                1,
+                2 * dy + 2
+            );
+        }
+        const fade = ctx.createLinearGradient(0, 0, w, 0);
+        for (const [k, a] of lensShade)
+            fade.addColorStop(k, "rgba(2,6,15," + a + ")");
+        ctx.fillStyle = fade;
+        ctx.fillRect(0, 0, w, h);
+    }
     const stroke = (
         p: Path2D,
         color: string | CanvasGradient,
@@ -267,10 +293,10 @@ export function drawScreen(
     for (const [k, v] of [
         [0, 0.22],
         [0.024, 0.95],
-        [0.154, 0.93],
-        [0.155, 0.0],
-        [0.845, 0],
-        [0.846, 0.93],
+        [0.09, 0.84],
+        [0.18, 0],
+        [0.82, 0],
+        [0.91, 0.84],
         [0.976, 0.95],
         [1, 0.22],
     ])

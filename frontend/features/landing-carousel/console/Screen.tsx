@@ -5,7 +5,8 @@ import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
 import { isUrlResizable, resize as resizeCover } from "@utils/urlUtils";
 import { CYBER_WAREHOUSE_COVER } from "@utils/destinationCover";
-import { drawScreen, portraitStage, screenSize } from "./display";
+import { drawScreen, portraitStage, screenSize, wallGeometry } from "./display";
+import { createLedWall, type LedWall } from "./ledWall";
 import {
     consoleThumbnail,
     retryFailedThumbnail,
@@ -34,6 +35,14 @@ function localMaster(src?: string) {
     )
         return src.replace("-1280.webp", ".webp");
 }
+
+// The lamps read a cover's pixels, which another site has to allow.
+function readable(img: HTMLImageElement, url: string) {
+    if (/^https?:/i.test(url)) img.crossOrigin = "anonymous";
+}
+const picture = (url: string) => url.split("?")[0];
+const calm = () =>
+    window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 
 const Room = styled.div`
     position: absolute;
@@ -133,7 +142,18 @@ export default function Screen({
     luna = false,
 }: Props) {
     const screen = useRef<HTMLDivElement>(null);
+    const board = useRef<HTMLDivElement>(null);
+    // One set of lamps for every cover, so one can turn into the next.
+    // Null once this browser turns out not to have them.
+    const lamps = useRef<LedWall | null>();
     const poster = src || fallbackSrc || placeholder;
+    useEffect(
+        () => () => {
+            lamps.current?.dispose();
+            lamps.current = undefined;
+        },
+        []
+    );
     useEffect(() => {
         const wall = screen.current;
         let stopped = false,
@@ -147,9 +167,53 @@ export default function Screen({
         let detail: HTMLImageElement;
         const original = screenImageUrl || src;
         const local = localMaster(src);
+        const canLight =
+            typeof WebGL2RenderingContext !== "undefined" &&
+            lamps.current !== null;
+        // Ask for a cover the lamps can read, then for one to paint flat.
         const sources = [
             ...new Set([src, fallbackSrc, placeholder].filter(Boolean)),
-        ];
+        ].flatMap((url) =>
+            canLight && /^https?:/i.test(url)
+                ? [
+                      { url, read: true },
+                      { url, read: false },
+                  ]
+                : [{ url, read: false }]
+        );
+        let lit = false;
+        function light(
+            photo: HTMLImageElement,
+            w: number,
+            h: number,
+            cssHeight: number,
+            animate: boolean
+        ) {
+            if (!canLight) return false;
+            if (lamps.current === undefined) {
+                const canvas = document.createElement("canvas");
+                lamps.current = createLedWall(canvas, stage.lampChange);
+                board.current.replaceChildren(
+                    ...(lamps.current ? [canvas] : [])
+                );
+            }
+            return !!lamps.current?.show(
+                photo,
+                {
+                    w,
+                    h,
+                    ratio: h / cssHeight,
+                    geometry: wallGeometry(
+                        w,
+                        h,
+                        photo,
+                        luna && photo.getAttribute("src") === src,
+                        cssHeight
+                    ),
+                },
+                animate
+            );
+        }
         function loadDetail() {
             const { connection } = navigator as Navigator & {
                 connection?: { saveData?: boolean; effectiveType?: string };
@@ -157,9 +221,12 @@ export default function Screen({
             if (stopped || !active || !connectionAllowsPrefetch(connection))
                 return;
             // Studio's wide shot can be a different crop from the tile.
-            // Request a cacheable size only for the settled selection.
+            // Request a cacheable size only for the settled selection. A lamp
+            // averages several pixels, so the smallest size is plenty there.
             const size =
-                [1280, 1600, 2048, 2560].find((n) => n >= active.width) || 3120;
+                [1280, 1600, 2048, 2560].find(
+                    (n) => lit || n >= active.width
+                ) || 3120;
             const url = local || resizeCover(original, size, undefined, "webp");
             if (
                 url === pending.getAttribute("src") ||
@@ -170,6 +237,7 @@ export default function Screen({
             detail.alt = "";
             detail.decoding = "async";
             detail.referrerPolicy = "no-referrer";
+            if (lit) readable(detail, url);
             detail.onload = () => {
                 if (stopped || detail.naturalWidth <= pending.naturalWidth)
                     return;
@@ -196,11 +264,19 @@ export default function Screen({
             canvas.height = height;
             let drawn = false;
             try {
+                lit = light(
+                    photo,
+                    width,
+                    height,
+                    h,
+                    canvas !== active && !calm()
+                );
                 drawn = drawScreen(
                     canvas,
                     photo,
                     luna && photo.getAttribute("src") === src,
-                    h
+                    h,
+                    lit
                 );
             } catch {
                 // WebViews may lack Path2D or deny a drawing surface.
@@ -218,17 +294,21 @@ export default function Screen({
             if (canvas === active) return;
             pending = photo;
             active = canvas;
-            if (!luna && !detail && (local || isUrlResizable(original)))
+            // The lamps already average this file. Only another shot helps them.
+            const same = local || picture(original) === picture(photo.src);
+            if (
+                !luna &&
+                !detail &&
+                !(lit && same) &&
+                (local || isUrlResizable(original))
+            )
                 detailTimer = window.setTimeout(loadDetail, DETAIL_DELAY);
             const old = wall.lastElementChild;
             clearTimeout(timer);
             if (old) wall.replaceChildren(old);
             wall.appendChild(canvas);
             if (!old) return;
-            if (
-                !canvas.animate ||
-                window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
-            ) {
+            if (!canvas.animate || calm()) {
                 old.remove();
                 return;
             }
@@ -243,16 +323,18 @@ export default function Screen({
             frame = requestAnimationFrame(() => paint());
         }
         function load() {
-            const url = sources.shift();
+            const next = sources.shift();
             if (stopped) return;
-            if (!url) {
+            if (!next) {
                 wall.replaceChildren();
                 return;
             }
+            const { url, read } = next;
             pending = new Image();
             pending.alt = "";
             pending.decoding = "async";
             pending.referrerPolicy = "no-referrer";
+            if (read) readable(pending, url);
             pending.onload = () => {
                 if (stopped) return;
                 if (typeof ResizeObserver !== "undefined" && !observer) {
@@ -311,6 +393,7 @@ export default function Screen({
                     ))}
                 </div>
             )}
+            <div ref={board} data-lamps="" />
             <div ref={screen} data-projection="" />
         </Room>
     );
