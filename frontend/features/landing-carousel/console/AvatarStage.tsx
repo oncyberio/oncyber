@@ -21,7 +21,6 @@ import { phoneHome } from "./display";
 
 type Props = {
     editing: boolean;
-    building?: boolean;
     hidden?: boolean;
     booting?: boolean;
     turning?: boolean;
@@ -75,7 +74,6 @@ function usePreviewMode() {
 
 export default function AvatarStage({
     editing,
-    building = false,
     hidden = false,
     booting = false,
     turning = false,
@@ -105,8 +103,7 @@ export default function AvatarStage({
             mode === "still" ||
             (mode === "phone" && !!renderer?.software));
     // A saved shirt needs the actual material, even for a single still pose.
-    const showModel =
-        !still || !!outfit.shirt || (building && mode !== "limited");
+    const showModel = !still || !!outfit.shirt;
     const ready = showModel && renderedId === outfit.character.id;
 
     const owner = isSignedIn ? user.id : "guest";
@@ -131,7 +128,7 @@ export default function AvatarStage({
 
     useEffect(() => {
         if (enabled || !showModel) return;
-        if (editing || turning || building) {
+        if (editing || turning) {
             setEnabled(true);
             return;
         }
@@ -154,7 +151,7 @@ export default function AvatarStage({
             window.clearTimeout(fallback);
             if (idle !== undefined) window.cancelIdleCallback?.(idle);
         };
-    }, [enabled, showModel, editing, turning, building]);
+    }, [enabled, showModel, editing, turning]);
 
     useEffect(() => {
         if (!enabled) return;
@@ -202,10 +199,6 @@ export default function AvatarStage({
     useEffect(() => {
         if (showModel) void renderer?.change(model);
     }, [renderer, showModel, model]);
-
-    useEffect(() => {
-        void renderer?.builder(showModel && building && !turning);
-    }, [renderer, showModel, building, turning]);
 
     useEffect(() => {
         renderer?.paint(shirts[outfit.shirt].paint);

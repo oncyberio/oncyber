@@ -342,7 +342,6 @@ export default function Home({
                         }
                     />
                     <AvatarStage
-                        building={tab === "create"}
                         hidden={view === "cloud" && !jump}
                         booting={booting}
                         turning={jump === "turning" || jump === "arriving"}
