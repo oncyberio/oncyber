@@ -4,6 +4,7 @@ import {
     ProviderButtonsWrapper,
     type ProviderButtonsReturnProps,
 } from "@components/modals/SignupProvider/ProviderButtonsWrapper";
+import { GoogleLabel } from "./GoogleLabel";
 import { ActionButton } from "../interface/gameControls";
 import { WalletButtons } from "@ui/components/WalletButtons";
 import {
@@ -146,7 +147,9 @@ export function ConfirmAccount({
                             void confirm(() => confirmWithGoogle(account))
                         }
                     >
-                        {busy ? "Confirming…" : "Confirm with Google"}
+                        <GoogleLabel>
+                            {busy ? "Confirming…" : "Confirm with Google"}
+                        </GoogleLabel>
                     </ActionButton>
                 </div>
             )}

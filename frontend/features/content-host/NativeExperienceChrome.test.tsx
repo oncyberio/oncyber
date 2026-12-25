@@ -625,10 +625,12 @@ test("photo, chat, feedback and moderator requests preserve their native actions
     click("Hide chat");
     expect(social.chat.setIsChatDisplayed).toHaveBeenLastCalledWith(false);
     click("More");
+    click("Admin controls");
     click("Requests to speak");
     expect(panel.currentTab).toBe("voiceRequests");
     // Admin controls live in More, so a closed panel can be opened again.
     click("More");
+    click("Admin controls");
     click("Moderate people");
     expect(panel.currentTab).toBe("users");
     click("More");
@@ -641,15 +643,26 @@ test("moderator tools follow the live role and return focus as the queue changes
     social.voice.voiceRequests = [{}, {}];
     render();
     click("More");
+    expect(button("Moderate people")).toBeNull();
+    expect(button("Requests to speak · 2")).toBeNull();
+    click("Admin controls · 2");
+    expect(more()).toBeNull();
+    expect(panel.spacePanel).toBe("admin");
+    expect(document.activeElement).toBe(button("Moderate people"));
+    key("ArrowDown", {}, document.activeElement);
+    expect(document.activeElement).toBe(button("Requests to speak · 2"));
     click("Requests to speak · 2");
     expect(panel.currentTab).toBe("voiceRequests");
     social.voice.voiceRequests = [];
-    click("Back to More");
+    click("Back to Admin controls");
     expect(document.activeElement).toBe(button("Requests to speak"));
     click("Moderate people");
     expect(panel.currentTab).toBe("users");
-    click("Back to More");
+    click("Back to Admin controls");
     expect(document.activeElement).toBe(button("Moderate people"));
+    key("Escape", {}, document.activeElement);
+    expect(document.activeElement).toBe(button("Admin controls"));
+    click("Admin controls");
     click("Requests to speak");
     social.room.isMod = false;
     render();
@@ -658,7 +671,23 @@ test("moderator tools follow the live role and return focus as the queue changes
     click("More");
     expect(button("Moderate people")).toBeNull();
     expect(button("Requests to speak")).toBeNull();
-    expect(more().querySelector('[data-tone="admin"]')).toBeNull();
+    expect(button("Admin controls")).toBeNull();
+});
+
+test("admin tools close on role loss, and U never adds a detour through the shield", () => {
+    social.room.isMod = true;
+    render({ mobile: true });
+    act(() => panel.setCurrentTab("users"));
+    expect(button("Back to Admin controls")).toBeNull();
+    click("Back to More");
+    click("Admin controls");
+    expect(button("Moderate people")).not.toBeNull();
+    social.room.isMod = false;
+    render({ mobile: true });
+    expect(panel.spacePanel).toBe("");
+    expect(button("Moderate people")).toBeNull();
+    click("More");
+    expect(button("Admin controls")).toBeNull();
 });
 
 test("screen sharing retains the host permission flow and refuses duplicate pending requests", () => {

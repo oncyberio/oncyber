@@ -28,22 +28,19 @@ export default function NotFound() {
 
 const EmptyQueue = styled(UtilityStack)`
     align-items: center;
-    padding-top: 16px;
+    padding-top: 8px;
     text-align: center;
     gap: 8px;
     .experience-icon {
         opacity: 0.75;
         margin-bottom: 6px;
     }
-    h3 {
-        font-size: 18px;
-    }
     p {
         max-width: 30ch;
-        font-size: 14px;
+        font-size: ${base.font.size.md}px;
     }
     button {
-        margin-top: 14px;
+        margin-top: 8px;
         width: 100%;
         font-size: ${base.font.size.body}px;
     }

@@ -3,6 +3,7 @@ import {
     ProviderButtonsWrapper,
     type ProviderButtonsReturnProps,
 } from "@components/modals/SignupProvider/ProviderButtonsWrapper";
+import { GoogleLabel } from "./GoogleLabel";
 import { WalletButtons } from "@ui/components/WalletButtons";
 
 function Options({
@@ -23,7 +24,9 @@ function Options({
                     disabled={busy}
                     onClick={() => void authWeb2AfterConnect?.("google")}
                 >
-                    {web2Loading ? "Signing in…" : "Continue with Google"}
+                    <GoogleLabel>
+                        {web2Loading ? "Signing in…" : "Continue with Google"}
+                    </GoogleLabel>
                 </button>
             </div>
             <WalletButtons

@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import styled, { css } from "styled-components";
 import { baseTokens as base, landingTokens as landing } from "@styles/tokens";
+import { observeDockHeight } from "./useDockPlacement";
 import {
     mobileDockPanelLayout,
     mobileDockPanelMotion,
@@ -19,7 +20,7 @@ import { backToWorld, wrapFocus } from "@features/controller/pagePad";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import { usePadConnected } from "@features/controller/usePadConnected";
 import { PadGlyph, usePadInHand } from "@features/controller/PadGlyph";
-import { dockSurface } from "./dockPanelStyles";
+import { dockMetrics, dockPlacement, dockSurface } from "./dockPanelStyles";
 import { nativeUtilitySurface } from "./NativeVisitorPanel";
 import { ExperienceIcon, ExperiencePanel } from "./ExperienceShell";
 
@@ -121,7 +122,11 @@ export function DockMoreClose({ onClose }: { onClose(): void }) {
     const button = useRef<HTMLButtonElement>(null);
     useLayoutEffect(() => {
         const panel = button.current?.parentElement;
-        return () => fadeOut(panel);
+        const stop = observeDockHeight(panel);
+        return () => {
+            stop?.();
+            fadeOut(panel);
+        };
     }, []);
     return (
         <button
@@ -227,7 +232,7 @@ export function DockMoreGroup({
 }: {
     /** Read out, not drawn. */
     name?: string;
-    tone?: "main" | "quiet" | "admin";
+    tone?: "main" | "quiet";
     children: React.ReactNode;
 }) {
     const id = useId();
@@ -388,7 +393,9 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         z-index: 7;
         display: flex;
         flex-direction: column;
-        width: 570px;
+        width: 460px;
+        ${dockPlacement}
+        bottom: var(--more-bottom);
         max-height: calc(
             100dvh - max(96px, env(safe-area-inset-bottom) + 88px) -
                 env(safe-area-inset-top)
@@ -407,19 +414,19 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
     .more-title {
         flex: none;
         margin: 0;
-        padding: 0 64px 0 22px;
-        height: 52px;
+        padding: 0 54px 0 18px;
+        height: ${dockMetrics.headerHeight}px;
         display: flex;
         align-items: center;
-        font-size: 19px;
+        font-size: ${dockMetrics.titleSize}px;
         font-weight: ${base.font.weight.medium};
         letter-spacing: -0.025em;
     }
     .more-close {
         position: absolute;
         z-index: 2;
-        top: 6px;
-        right: 10px;
+        top: 2px;
+        right: 6px;
         display: grid;
         place-items: center;
         width: 40px;
@@ -436,18 +443,18 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         display: grid;
         grid-template-columns: minmax(0, 1fr);
         align-content: start;
-        gap: 14px;
+        gap: 10px;
         min-height: 0;
         overflow-y: auto;
         overscroll-behavior: contain;
         scrollbar-width: thin;
         scrollbar-color: ${landing.color.lineStrong} transparent;
-        padding: 6px 18px 16px;
+        padding: 4px 14px 12px;
         scroll-padding-block: 8px;
     }
     .more-actions {
         display: grid;
-        gap: 12px;
+        gap: 8px;
         min-width: 0;
         > h3 {
             position: absolute;
@@ -463,7 +470,7 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
             justify-content: center;
             color: inherit;
             font: inherit;
-            font-size: 15px;
+            font-size: ${base.font.size.body}px;
             line-height: 1.3;
             cursor: pointer;
             &:disabled {
@@ -501,9 +508,9 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
                 .soft}, transparent 80%),linear-gradient(150deg,${base.color
                 .line.subtle},${base.color.line.faint});
             flex-direction: column;
-            gap: 5px;
-            padding: 9px 6px 14px;
-            font-size: 16px;
+            gap: 3px;
+            padding: 7px 4px 10px;
+            font-size: ${base.font.size.body}px;
             font-weight: ${base.font.weight.medium};
             letter-spacing: -0.017em;
             text-align: center;
@@ -527,24 +534,23 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
     .more-art {
         display: block;
         width: 100%;
-        height: 96px;
+        height: 72px;
         object-fit: contain;
         user-select: none;
-        opacity: 0.92;
+        opacity: 0.84;
         filter: var(--more-glass)
             drop-shadow(0 4px 7px ${landing.sidebar.shade});
         transition: transform ${base.motion.enter}ms ${base.motion.ease},
             opacity ${base.motion.standard}ms ease;
     }
     .more-art:not([data-art="pad"]):not([data-art="dual"]) {
-        padding: 7px 0;
+        padding: 5px 0;
     }
 
     [data-tone="main"] {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 6px 12px;
+        gap: 6px 8px;
     }
-    [data-tone="admin"] > button,
     [data-tone="main"] > button:not(.more-card),
     [data-tone="quiet"] > button {
         border: 0;
@@ -560,52 +566,23 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
     }
     [data-tone="main"] > button:not(.more-card) {
         justify-content: space-between;
-        min-height: 42px;
-        padding: 8px 12px;
+        min-height: 40px;
+        padding: 8px 11px;
         background-color: ${base.color.line.faint};
         text-align: left;
         &:nth-child(odd of button:not(.more-card)):last-child {
             grid-column: 1/-1;
         }
     }
-    [data-tone="admin"] {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        padding-top: 14px;
-        border-top: 1px solid ${landing.color.lineStrong};
-        > h3 {
-            position: static;
-            grid-column: 1 / -1;
-            width: auto;
-            height: auto;
-            margin: 0 2px;
-            clip-path: none;
-            font-size: ${base.font.size.body}px;
-            font-weight: ${base.font.weight.medium};
-            color: ${landing.color.secondary};
+    [data-tone="main"] > button:has(.experience-icon) {
+        .more-label {
+            flex: 1;
         }
-        > button {
-            min-height: 48px;
-            text-align: left;
-            justify-content: flex-start;
-            padding: 10px 12px;
-            background: ${base.color.line.faint};
-            .experience-icon {
-                flex: none;
-                opacity: 0.8;
-            }
-            .more-label {
-                flex: 1;
-            }
-            &:only-of-type {
-                grid-column: 1/-1;
-            }
-            &:focus:has(.pad-glyph) .experience-icon {
-                display: none;
-            }
+        .experience-icon {
+            flex: none;
         }
-        @media (max-width: 520px) {
-            grid-template-columns: 1fr;
-            gap: 8px;
+        &:focus:has(.pad-glyph) .experience-icon {
+            display: none;
         }
     }
     [data-tone="quiet"] {
@@ -614,14 +591,15 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         justify-content: space-between;
         gap: 2px;
         flex-wrap: wrap;
-        padding-top: 10px;
+        padding-top: 6px;
         border-top: 1px solid ${landing.color.lineStrong};
         margin-bottom: -8px;
         > button {
             min-height: 40px;
-            padding: 6px 10px;
+            padding: 6px;
+            gap: 6px;
             color: ${landing.color.secondary};
-            font-size: ${base.font.size.body}px;
+            font-size: ${base.font.size.md}px;
             .experience-icon {
                 display: block;
                 flex-shrink: 0;
@@ -636,7 +614,7 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
     }
     .more-card {
         ${tile}
-        min-height:132px;
+        min-height:112px;
         padding: 0;
         text-align: left;
         overflow: hidden;
@@ -676,25 +654,21 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
     @media (max-width: 680px) {
         && {
             ${mobileDockPanelLayout}
-            max-height:calc(100dvh - max(80px,env(safe-area-inset-bottom) + 68px) - max(76px,env(safe-area-inset-top) + 60px));
+            bottom: var(--more-bottom);
+            max-width: 460px;
+            margin-inline: auto;
+            max-height: calc(
+                100dvh - var(--more-bottom) -
+                    max(76px, env(safe-area-inset-top) + 60px)
+            );
             border-radius: ${landing.radius.card}px;
         }
         ${mobileDockPanelMotion}
-        .more-panel-body {
-            padding: 6px 14px 14px;
-            gap: 12px;
-        }
-        .more-actions {
-            gap: 10px;
-        }
         .more-actions > button {
             min-height: 44px;
         }
-        [data-tone="first"] > button {
-            font-size: ${base.font.size.body}px;
-        }
         .more-art {
-            height: clamp(64px, 20vw, 86px);
+            height: clamp(56px, 17vw, 72px);
         }
         [data-tone="quiet"] {
             display: grid;
@@ -705,10 +679,13 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
                 text-align: left;
                 padding: 6px 9px;
             }
-            &:has(> button:nth-child(3):last-child) {
-                grid-template-columns: repeat(3, minmax(0, 1fr));
+            &:has(> button:nth-child(3)) {
+                grid-auto-flow: column;
+                grid-template-columns: none;
+                grid-auto-columns: minmax(0, 1fr);
                 > button {
                     flex-direction: column;
+                    padding-inline: 3px;
                     gap: 5px;
                     justify-content: center;
                     text-align: center;
@@ -721,6 +698,17 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
             font-size: ${base.font.size.body}px;
         }
     }
+    @media (max-width: 360px) {
+        [data-tone="quiet"]:has(> button:nth-child(4)) {
+            grid-auto-flow: row;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            > button {
+                flex-direction: row;
+                justify-content: flex-start;
+                padding-inline: 6px;
+            }
+        }
+    }
     @media (max-width: 480px) {
         [data-tone="first"]:has(> button:nth-child(3)) {
             gap: 8px;
@@ -729,7 +717,7 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
                 padding-inline: 3px;
             }
             .more-art {
-                height: clamp(50px, 15vw, 68px);
+                height: clamp(48px, 14vw, 64px);
             }
             .pad-glyph {
                 top: 4px;
@@ -745,15 +733,6 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         }
     }
     @media (max-height: 500px) {
-        .more-title {
-            height: 44px;
-        }
-        .more-close {
-            top: 2px;
-        }
-        .more-panel-body {
-            gap: 10px;
-        }
         .more-art {
             height: 60px;
         }

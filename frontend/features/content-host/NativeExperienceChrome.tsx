@@ -40,6 +40,7 @@ import {
     nativeCompactControlsQuery,
     nativePhoneControlsQuery,
 } from "./experienceChrome";
+import AdminControlsPanel, { ADMIN_CONTROLS } from "./AdminControlsPanel";
 import EmotePanel from "@features/lobby/EmotePanel";
 import {
     DockMoreAction as MoreAction,
@@ -152,6 +153,10 @@ export default function NativeExperienceChrome({
         return () => root.removeAttribute("data-space-panel");
     }, [spacePanel]);
     const moreOpen = spacePanel === "more";
+    const adminOpen = spacePanel === "admin";
+    const [adminReturn, setAdminReturn] = useState<
+        "users" | "voiceRequests" | null
+    >(null);
     const focusOnReturn = useMoreFocus(moreOpen, "native-more-options");
     const searchOpen = spacePanel === "search";
     const avatarsOpen = spacePanel === "avatars";
@@ -352,7 +357,19 @@ export default function NativeExperienceChrome({
     const requestCount = voice?.voiceRequests?.length;
     useEffect(() => {
         if (hideQueue) setCurrentTab("");
-    }, [hideQueue, setCurrentTab]);
+        if (adminOpen && !canModerate)
+            dispatchSpacePanel({ type: "close", panel: "admin" });
+        if (!canModerate || (!adminOpen && currentTab !== adminReturn))
+            setAdminReturn(null);
+    }, [
+        hideQueue,
+        setCurrentTab,
+        adminOpen,
+        canModerate,
+        currentTab,
+        adminReturn,
+        dispatchSpacePanel,
+    ]);
     // The prompt stays open across renders: it calls the latest one.
     const submitPassword = useRef(enterPassword);
     submitPassword.current = enterPassword;
@@ -430,6 +447,10 @@ export default function NativeExperienceChrome({
                 avatarId: activeVrm?.id,
             });
         dispatchSpacePanel({ type: "toggle", panel });
+    };
+    const openAdminTool = (tab: "users" | "voiceRequests") => {
+        setAdminReturn(tab);
+        toggleTab(tab);
     };
     const closeMore = () => {
         setMoreOpen(false);
@@ -666,6 +687,39 @@ export default function NativeExperienceChrome({
                             addTogglerRef(`visitor-${action.id}`, element)),
                 }))}
             >
+                {adminOpen && canModerate && (
+                    <AdminControlsPanel
+                        returnFocusRef={moreButton}
+                        initialAction={
+                            adminReturn
+                                ? nativePanelTitles[adminReturn]
+                                : undefined
+                        }
+                        onClose={() =>
+                            dispatchSpacePanel({
+                                type: "close",
+                                panel: "admin",
+                            })
+                        }
+                        onBack={() => {
+                            focusOnReturn(ADMIN_CONTROLS);
+                            setMoreOpen(true);
+                        }}
+                        actions={[
+                            {
+                                label: nativePanelTitles.users,
+                                icon: "users",
+                                onClick: () => openAdminTool("users"),
+                            },
+                            {
+                                label: nativePanelTitles.voiceRequests,
+                                icon: "mic",
+                                count: requestCount,
+                                onClick: () => openAdminTool("voiceRequests"),
+                            },
+                        ]}
+                    />
+                )}
                 {children &&
                     !hideQueue &&
                     [
@@ -690,7 +744,16 @@ export default function NativeExperienceChrome({
                                 !["feedback", "report"].includes(currentTab)
                             }
                             onClose={() => setCurrentTab("")}
+                            backLabel={
+                                adminReturn === currentTab && canModerate
+                                    ? "Back to Admin controls"
+                                    : undefined
+                            }
                             onBack={() => {
+                                if (adminReturn === currentTab && canModerate) {
+                                    toggleTab("admin");
+                                    return;
+                                }
                                 focusOnReturn(panelTitle);
                                 setCurrentTab("");
                                 setMoreOpen(true);
@@ -909,31 +972,18 @@ export default function NativeExperienceChrome({
                                             }
                                         />
                                     )}
-                            </MoreGroup>
-                            {/* Everything only the space's admins can do
-                                lives here, so the Back of each panel it
-                                opens returns to where it was opened. */}
-                            {canModerate && (
-                                <MoreGroup tone="admin" name="Admin controls">
+                                {canModerate && (
                                     <MoreAction
                                         icon="shield"
-                                        label={nativePanelTitles.users}
-                                        onClick={() => toggleTab("users")}
-                                    />
-                                    <MoreAction
-                                        icon="mic"
                                         label={
-                                            nativePanelTitles.voiceRequests +
-                                            (requestCount
-                                                ? ` · ${requestCount}`
-                                                : "")
+                                            requestCount
+                                                ? `${ADMIN_CONTROLS} · ${requestCount}`
+                                                : ADMIN_CONTROLS
                                         }
-                                        onClick={() =>
-                                            toggleTab("voiceRequests")
-                                        }
+                                        onClick={() => toggleTab("admin")}
                                     />
-                                </MoreGroup>
-                            )}
+                                )}
+                            </MoreGroup>
                             <MoreGroup tone="quiet">
                                 {multiplayer && !phoneControls && (
                                     <MoreAction

@@ -14,7 +14,7 @@ import { useWorld } from "@components/_3DExhibit-v2/hooks/useWorld";
 import { GET_USER_INFO } from "@components/_3DExhibit-v2/three/factory/multiplayer/constants";
 
 import PersonPortrait from "@features/lobby/PersonPortrait";
-import { dockFocus } from "@features/content-host/dockPanelStyles";
+import { dockFocus, dockMetrics } from "@features/content-host/dockPanelStyles";
 
 import IconImg from "@ui/components/IconImg";
 
@@ -175,7 +175,11 @@ export default function User({
                 onClick={handleOpenProfile}
             >
                 <AvatarWrapper ref={avatarRef}>
-                    <PersonPortrait name={name} avatar={avatarSrc} size={34} />
+                    <PersonPortrait
+                        name={name}
+                        avatar={avatarSrc}
+                        size={dockMetrics.portrait}
+                    />
                 </AvatarWrapper>
                 <span className="title">{name}</span>
             </button>
@@ -328,7 +332,7 @@ const UserWrapper = styled.div`
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    min-height: 56px;
+    min-height: 46px;
     padding: 4px 2px;
     box-sizing: border-box;
 
@@ -368,7 +372,7 @@ const UserWrapper = styled.div`
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-size: 15px;
+        font-size: ${base.font.size.body}px;
         font-weight: 400;
     }
 
