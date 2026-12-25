@@ -26,6 +26,7 @@ export default function NativeVisitorPanel({
     children,
     onClose,
     onBack,
+    backLabel = "Back to More",
     returnFocusRef,
     className,
     closeOnClickAway = true,
@@ -34,6 +35,7 @@ export default function NativeVisitorPanel({
     children: React.ReactNode;
     onClose(): void;
     onBack?: () => void;
+    backLabel?: string;
     returnFocusRef?: React.RefObject<HTMLButtonElement>;
     className?: string;
     /** False for a panel holding something being written (a report). */
@@ -83,7 +85,7 @@ export default function NativeVisitorPanel({
                 {onBack && (
                     <button
                         type="button"
-                        aria-label="Back to More"
+                        aria-label={backLabel}
                         onClick={onBack}
                     >
                         <Icon name="back" size={19} />

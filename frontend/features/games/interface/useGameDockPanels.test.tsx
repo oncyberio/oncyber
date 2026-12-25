@@ -82,6 +82,38 @@ test("the dock gains Search worlds and More, as in a space", () => {
     expect(gamePauseHeld()).toBe(false);
 });
 
+test("curators enter Admin controls before changing a staff pick and can back out without saving", async () => {
+    const before = global.fetch;
+    const request = jest.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ curator: true, staffPick: false }),
+    });
+    global.fetch = request;
+    function Curator() {
+        dock = useGameDockPanels({ gameId: "sample" });
+        return dock.node;
+    }
+    const button = (label: string) =>
+        container.querySelector<HTMLButtonElement>(
+            `button[aria-label="${label}"]`
+        );
+    try {
+        act(() => root.render(<Curator />));
+        await act(async () => {
+            dock.actions[1].onClick();
+        });
+        expect(button("Add to staff picks")).toBeNull();
+        act(() => button("Admin controls").click());
+        expect(button("Add to staff picks")).not.toBeNull();
+        expect(button("Moderate people")).toBeNull();
+        act(() => button("Back to More").click());
+        expect(document.activeElement).toBe(button("Admin controls"));
+        expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+        global.fetch = before;
+    }
+});
+
 test("More has no chat row where the game has no chat", () => {
     act(() => root.render(<Harness withChat={false} />));
     act(() => dock.actions[1].onClick());
