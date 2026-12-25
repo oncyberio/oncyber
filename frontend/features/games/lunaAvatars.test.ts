@@ -24,7 +24,7 @@ test("the park's picker leaves out its workers and the CC0 set only", () => {
 test("the Regulars are Summer and her friends, never a worker", () => {
     const ids = LUNA_REGULARS.map((avatar) => avatar.id);
     expect(ids[0]).toBe("regulars-summer");
-    expect(ids).toHaveLength(10);
+    expect(ids).toHaveLength(11);
     for (const id of LUNA_STAFF_AVATARS) expect(ids).not.toContain(id);
 });
 
@@ -54,6 +54,6 @@ test("anyone else turns into one Regular, the same one next time", () => {
     );
     expect(again?.id).toBe(first?.id);
     expect(lunaArrivalAvatar(undefined, null, () => 0.999)?.id).toBe(
-        LUNA_REGULARS[9].id
+        LUNA_REGULARS[10].id
     );
 });

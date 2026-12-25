@@ -22,7 +22,7 @@ export const LUNA_STAFF_AVATARS: readonly string[] = [
     "regulars-pip",
 ];
 
-/** The Regulars a visitor can turn into: Summer and her nine friends. */
+/** The Regulars a visitor can turn into: Summer and her ten friends. */
 export const LUNA_REGULARS: readonly Entry[] = all.filter(
     (avatar) =>
         avatar.id.startsWith("regulars-") &&
