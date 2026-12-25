@@ -109,7 +109,7 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
         else if (kind === "room-time") { asked.set(e.data.id, performance.now()); later(up, () => bridge.askTime(e.data)); }
     });
     frame.sandbox = "allow-scripts allow-pointer-lock"; frame.allow = "autoplay; gamepad";
-    frame.src = "game/index.html" + (["old", "today"].includes(q.get("net")) ? "?" : "?prediction=1") + (q.has("webgl") || (device && !q.has("webgpu") && /iPhone|iPad/.test(navigator.userAgent)) ? "&webgl" : "");
+    frame.src = "game/index.html" + (["old", "today"].includes(q.get("net")) ? "?prediction=0" : "?prediction=1") + (q.has("webgl") || (device && !q.has("webgpu") && /iPhone|iPad/.test(navigator.userAgent)) ? "&webgl" : "");
     document.body.append(frame);
     // What the phone keeps for itself, as the site tells a game.
     const probe = document.createElement("div");
