@@ -16,6 +16,7 @@ import {
     touchLayout,
 } from "../src/devices.ts";
 import { checkProfile, deviceAct } from "../src/deviceCheck.ts";
+import { bindUiControls, takeUiControl } from "../src/uiControls.ts";
 
 const input = {
     up: {
@@ -541,4 +542,69 @@ test("standard movement actions get icons, custom captions stay text", async (t)
         "run"
     );
     mixed.dispose();
+});
+
+test("a press that a button on screen takes has arrived", async () => {
+    const clicks = [];
+    const button = {
+        // Draws no key: this test has no page to draw it in.
+        getAttribute: (name) => (name === "data-control-key" ? "off" : "jump"),
+        setAttribute() {},
+        removeAttribute() {},
+        contains: () => false,
+        closest: () => null,
+        querySelector: () => null,
+        getClientRects: () => [{}],
+        getBoundingClientRect: () => ({ width: 80, height: 40 }),
+        click: () => clicks.push("jump"),
+    };
+    const had = {
+        getComputedStyle: globalThis.getComputedStyle,
+        MutationObserver: globalThis.MutationObserver,
+    };
+    globalThis.getComputedStyle = () => ({ visibility: "visible" });
+    globalThis.MutationObserver = undefined;
+    const controls = bindUiControls({
+        input: { jump: {} },
+        root: {
+            ownerDocument: { activeElement: null, querySelectorAll: () => [] },
+            querySelectorAll: () => [button],
+        },
+    });
+    try {
+        const session = await entered();
+        const reached = [];
+        const original = session.action.bind(session);
+        session.action = (action, value) => {
+            reached.push([action, value]);
+            original(action, value);
+        };
+        let handler;
+        const act = deviceAct(session, "gamepad", {
+            post({ id, action, value }) {
+                // What the SDK's input does with a press.
+                if (!takeUiControl(action, value))
+                    session.action(action, value);
+                queueMicrotask(() =>
+                    handler({
+                        type: "oncyber:check-input-done",
+                        id,
+                        error: null,
+                    })
+                );
+            },
+            listen(h) {
+                handler = h;
+                return () => {};
+            },
+            wait: async () => {},
+        });
+        await act("jump", 1);
+        await act("jump", 0);
+        assert.deepEqual(clicks, ["jump"]);
+        assert.deepEqual(reached, [["jump", 0]]);
+    } finally {
+        controls.dispose();
+        Object.assign(globalThis, had);
+    }
 });

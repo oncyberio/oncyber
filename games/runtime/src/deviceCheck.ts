@@ -1,4 +1,5 @@
 import type { RuntimeSession } from "./index.ts";
+import { onUiControl } from "./uiControls.ts";
 
 /**
  * In-frame half of the device profiles of `pnpm games:check`. The check
@@ -7,7 +8,7 @@ import type { RuntimeSession } from "./index.ts";
  * pressed by the check script on the real control (a touch on the on-screen
  * stick or button, a button of a stand-in gamepad) instead of being handed
  * to the session. The step passes once the session has seen the input
- * arrive. See scripts/games/devices.mjs and docs/games/devices.md.
+ * arrive, or a button on screen has taken it (uiControls.ts). See scripts/games/devices.mjs and docs/games/devices.md.
  */
 export type CheckProfile = "desktop" | "phone" | "gamepad";
 export const DEVICE_INPUT = "oncyber:check-input";
@@ -64,6 +65,10 @@ export function deviceAct(
         original(action, value);
         seen[action] = value;
     };
+    // "Start" on the menu is pressed instead of the game: that arrived too.
+    onUiControl((action, value) => {
+        seen[action] = value;
+    });
     let next = 0;
     return async (action, value) => {
         const id = ++next;
