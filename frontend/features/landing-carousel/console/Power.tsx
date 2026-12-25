@@ -97,9 +97,16 @@ export function shouldPlay(replay: boolean) {
     )
         return false;
     const { connection } = navigator as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string };
+        connection?: {
+            saveData?: boolean;
+            effectiveType?: string;
+            downlink?: number;
+        };
     };
     if (document.hidden || !connectionAllowsPrefetch(connection)) return false;
+    // Some browsers report “4g” even when the observed transfer rate is
+    // too low to stream the intro. Leave the connection to the game covers.
+    if (connection?.downlink && connection.downlink < 3) return false;
     try {
         return sessionStorage.getItem(playedKey) !== "1";
     } catch {
@@ -189,9 +196,13 @@ export default function Power({
             timer = window.setTimeout(close, replay ? 3500 : 850);
             clip.volume = 0.77;
             clip.muted = muted;
-            clip.src = window.matchMedia?.("(max-width: 790px)")?.matches
-                ? "/console-home/startup-mobile.mp4"
-                : "/console-home/startup.mp4";
+            const file = window.matchMedia?.("(max-width: 790px)")?.matches
+                ? "startup-mobile"
+                : "startup";
+            const webm =
+                clip.canPlayType('video/webm; codecs="vp9, opus"') ===
+                "probably";
+            clip.src = `/console-home/${file}.${webm ? "webm" : "mp4"}`;
             try {
                 await clip.play();
             } catch {

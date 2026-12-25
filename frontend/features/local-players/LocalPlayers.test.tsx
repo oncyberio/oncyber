@@ -3,7 +3,7 @@ import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { LocalPlayersProvider, type LocalSession } from "./LocalPlayers";
 import PlayersButton from "./PlayersButton";
-import { Tabs } from "@features/landing-carousel/console/Chrome";
+import { Tools } from "@features/landing-carousel/console/Chrome";
 import useController from "@features/landing-carousel/console/useController";
 
 jest.mock("@components/context/UserContext", () => ({
@@ -47,11 +47,12 @@ function render(session?: LocalSession) {
     act(() =>
         root.render(
             <LocalPlayersProvider enabled session={session}>
-                <Tabs
-                    tabs={["Games"]}
-                    active="Games"
-                    hints={false}
-                    select={jest.fn()}
+                <Tools
+                    search={jest.fn()}
+                    party={jest.fn()}
+                    partyOpen={false}
+                    enter={jest.fn()}
+                    warm={jest.fn()}
                 />
                 <PlayersButton />
             </LocalPlayersProvider>
@@ -161,10 +162,14 @@ test("a detected second controller is an offer until the player chooses a guest"
     await launch();
     expect(setup().textContent).toContain("Waiting");
     devices(2, 3);
-    expect(container.querySelector(".local-count")).toBeNull();
+    expect(
+        container.querySelector("[data-console-party] .local-count")
+    ).toBeNull();
     expect(button("Sign in with phone")).toBeUndefined();
     await click("Play as guest");
-    expect(container.querySelector(".local-count").textContent).toBe("2");
+    expect(
+        container.querySelector("[data-console-party] .local-count").textContent
+    ).toBe("2");
     expect(setup().textContent).toContain("Guest");
     await click("Done");
     devices(2);
@@ -180,7 +185,9 @@ test("a detected second controller is an offer until the player chooses a guest"
             .find((el) => el.textContent.startsWith("Remove "))
             .click()
     );
-    expect(container.querySelector(".local-count")).toBeNull();
+    expect(
+        container.querySelector("[data-console-party] .local-count")
+    ).toBeNull();
 });
 
 test("one controller is shared only after the host explicitly takes the keyboard", async () => {
@@ -193,7 +200,9 @@ test("one controller is shared only after the host explicitly takes the keyboard
     expect(setup().textContent).toContain("Keyboard");
     await click("Play as guest");
     expect(session.guest).toHaveBeenCalledWith(1);
-    expect(container.querySelector(".local-count")).toBeNull();
+    expect(
+        container.querySelector("[data-console-party] .local-count")
+    ).toBeNull();
 });
 
 test("QR codes come only from the pairing adapter, expire and abort on back", async () => {

@@ -16,8 +16,15 @@ import Power from "./Power";
 import type { Panel } from "./Panels";
 import PanelBoundary from "./PanelBoundary";
 import { Footer, Tabs, Tools } from "./Chrome";
-import { gameShelf, isGame, LUNA, LUNA_SCREEN } from "./catalog";
-import { Destination, navigate, Navigation, Shelf, wrap } from "./navigation";
+import { gameShelf, isGame, LUNA, templateShelves } from "./catalog";
+import {
+    Destination,
+    isTemplateShelf,
+    navigate,
+    Navigation,
+    Shelf,
+    wrap,
+} from "./navigation";
 import useController from "./useController";
 import useFeedback from "./useFeedback";
 import CardShelf from "./Shelf";
@@ -119,6 +126,7 @@ export default function Home({
     const [editing, setEditing] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
     const [panel, setPanel] = useState<Panel>();
+    const [preview, setPreview] = useState<string>();
     const [templates, setTemplates] = useState<TemplateGridData>();
     const [saved, setSaved] = useState<string[]>([]);
     const [selected, setSelected] = useState<Partial<Record<Shelf, string>>>(
@@ -135,7 +143,7 @@ export default function Home({
         return {
             Games: gameShelf(all, games),
             Galleries: all.filter((card) => !isGame(card)),
-            Templates: templates?.cards ?? [],
+            ...templateShelves(templates?.cards ?? []),
         };
     }, [games, cards, found, templates]);
     const catalogue = [
@@ -156,10 +164,13 @@ export default function Home({
     const list = shelves[shelf];
     const current = list.find((card) => card.id === selected[shelf]) || list[0];
     const browsing = view === "home";
-    const showTemplates =
-        shelf === "Templates" || view === "saved" || panel === "search";
-    const creating = view === "create" || view === "game";
-    const tab = creating || shelf === "Templates" ? "create" : shelf;
+    const inTemplates = isTemplateShelf(shelf);
+    const showTemplates = inTemplates || view === "saved" || panel === "search";
+    const creating = view === "create" || view === "game" || view === "brief";
+    const choosing =
+        view === "create" ||
+        (view === "game" && !!process.env.NEXT_PUBLIC_GAME_MAKER_HREF);
+    const tab = creating || inTemplates ? "create" : shelf;
     const tabs: Navigation["previous"][] = gamesPreviewEnabled()
         ? ["Games", "Galleries"]
         : ["Galleries"];
@@ -172,13 +183,11 @@ export default function Home({
             go(target === "create" && view === "create" ? "back" : target);
         }
     }
-    const luna = current?.href === LUNA;
     const sources = current ? coverSources(current) : [];
-    const ready =
-        shelf === "Templates" ? !!templates && !templates.loading : !loading;
+    const ready = inTemplates ? !!templates && !templates.loading : !loading;
     const action = current?.opening
         ? t("Opening Studio…")
-        : shelf === "Templates"
+        : inTemplates
         ? t(current?.buildStatus || "Use template")
         : t(shelf === "Games" ? "Play" : "Visit");
     const more =
@@ -203,7 +212,10 @@ export default function Home({
     }
     function select(card: LandingCard) {
         const next = card.templateStatus
-            ? "Templates"
+            ? shelf === "Hangouts" &&
+              shelves.Hangouts.some((item) => item.id === card.id)
+                ? "Hangouts"
+                : "Templates"
             : isGame(card)
             ? "Games"
             : "Galleries";
@@ -239,7 +251,7 @@ export default function Home({
     }
     function launch() {
         if (!current || current.opening) return;
-        if (shelf === "Templates") {
+        if (inTemplates) {
             if (templates?.opening) return;
             setPanel(undefined);
             templates?.open(current);
@@ -290,7 +302,7 @@ export default function Home({
                     name="templates"
                     onFailure={() => {
                         setTemplates(undefined);
-                        if (shelf === "Templates") {
+                        if (inTemplates) {
                             go("create");
                             notify(t("Couldn’t load templates. Try again."));
                         }
@@ -300,7 +312,7 @@ export default function Home({
                         onChange={setTemplates}
                         query=""
                         category="all"
-                        active={shelf === "Templates"}
+                        active={inTemplates}
                     />
                 </PanelBoundary>
             )}
@@ -310,14 +322,20 @@ export default function Home({
                 muted={muted}
                 onDone={() => setBooting(false)}
             />
-            {(browsing || !!jump) && (
+            {(browsing || choosing || !!jump) && (
                 <>
                     <Screen
-                        src={luna ? LUNA_SCREEN : sources[0]}
-                        screenImageUrl={current?.screenImageUrl}
-                        fallbackSrc={luna ? sources[0] : sources[1]}
+                        src={choosing && preview ? preview : sources[0]}
+                        screenImageUrl={
+                            choosing ? undefined : current?.screenImageUrl
+                        }
+                        fallbackSrc={sources[1]}
                         placeholder={fallbackCover(current?.id || "oncyber")}
-                        luna={luna}
+                        luna={
+                            !choosing &&
+                            current?.href === LUNA &&
+                            !!current.imageUrls.length
+                        }
                     />
                     <AvatarStage
                         booting={booting}
@@ -338,15 +356,15 @@ export default function Home({
                         <Tabs
                             hints={hints}
                             tabs={tabs}
-                            active={active}
+                            active={tab}
                             select={switchTo}
                         />
                     }
                     search={
                         <Tools
                             search={search}
-                            chat={() => openSocial("chat")}
-                            unread={unread}
+                            party={() => switchTo("party")}
+                            partyOpen={social === "party"}
                             warm={warmLobby}
                             enter={() => {
                                 if (jump) return;
@@ -365,11 +383,10 @@ export default function Home({
                 >
                     {creating ? (
                         <Create
-                            game={view === "game"}
-                            onGameChange={(value) =>
-                                go(value ? "game" : "create")
-                            }
-                            onGallery={() => go("Templates")}
+                            step={view}
+                            onStep={go}
+                            initialCover={preview}
+                            onPreview={setPreview}
                             onMessage={notify}
                         />
                     ) : !browsing ? (
@@ -407,11 +424,11 @@ export default function Home({
                                 {t(
                                     !ready
                                         ? "Loading…"
-                                        : error && shelf !== "Templates"
+                                        : error && !inTemplates
                                         ? "Couldn’t load worlds."
                                         : shelf === "Games"
                                         ? "No games yet."
-                                        : shelf === "Templates"
+                                        : inTemplates
                                         ? "No templates found."
                                         : "No galleries found."
                                 )}
@@ -420,13 +437,13 @@ export default function Home({
                                 <button
                                     className="plain more"
                                     onClick={
-                                        error && shelf !== "Templates"
+                                        error && !inTemplates
                                             ? retry
                                             : () => go("create")
                                     }
                                 >
                                     {t(
-                                        error && shelf !== "Templates"
+                                        error && !inTemplates
                                             ? "Try again"
                                             : "Create"
                                     )}
@@ -434,7 +451,7 @@ export default function Home({
                             )}
                         </div>
                     )}
-                    {shelf === "Templates" && templates?.error && (
+                    {inTemplates && templates?.error && (
                         <p role="alert">{templates.error}</p>
                     )}
                 </main>
@@ -453,6 +470,8 @@ export default function Home({
                     current={browsing ? current : null}
                     grid={browsing ? () => go("grid") : null}
                     controls={() => setPanel("controls")}
+                    chat={() => openSocial("chat")}
+                    unread={unread}
                 />
             </div>
             {panel && (

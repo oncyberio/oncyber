@@ -6,7 +6,6 @@ import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
 import { isUrlResizable, resize as resizeCover } from "@utils/urlUtils";
 import { CYBER_WAREHOUSE_COVER } from "@utils/destinationCover";
 import { drawScreen, portraitStage, screenSize } from "./display";
-import { LUNA_PHONE, PHONE_COVER } from "./catalog";
 
 type Props = {
     src?: string;
@@ -62,7 +61,7 @@ const Room = styled.div`
         object-position: 50% 35%;
         mask-image: linear-gradient(black 92%, transparent);
     }
-    .poster picture + picture img {
+    .poster img + img {
         top: 58%;
         transform: scaleY(-1);
         opacity: 0.42;
@@ -72,7 +71,7 @@ const Room = styled.div`
         .poster img {
             height: 50%;
         }
-        .poster picture + picture img {
+        .poster img + img {
             top: 48%;
         }
     }
@@ -140,11 +139,11 @@ export default function Screen({
         let active: HTMLCanvasElement;
         let pending: HTMLImageElement;
         let detail: HTMLImageElement;
-        const phone = luna && window.matchMedia?.(PHONE_COVER);
         const original = screenImageUrl || src;
         const local = localMaster(src);
-        let primary: string;
-        let sources: string[];
+        const sources = [
+            ...new Set([src, fallbackSrc, placeholder].filter(Boolean)),
+        ];
         function loadDetail() {
             const { connection } = navigator as Navigator & {
                 connection?: { saveData?: boolean; effectiveType?: string };
@@ -189,7 +188,7 @@ export default function Screen({
                 drawn = drawScreen(
                     canvas,
                     photo,
-                    luna && photo.getAttribute("src") === primary,
+                    luna && photo.getAttribute("src") === src,
                     h
                 );
             } catch {
@@ -199,7 +198,7 @@ export default function Screen({
                 if (upgrade) return;
                 // Preserve the selected cover when canvas allocation is denied.
                 active = undefined;
-                if (pending.getAttribute("src") === primary)
+                if (pending.getAttribute("src") === poster)
                     wall.replaceChildren();
                 else wall.replaceChildren(pending);
                 return;
@@ -253,28 +252,11 @@ export default function Screen({
             pending.onerror = load;
             pending.src = url;
         }
-        function loadWall() {
-            if (pending) pending.onload = pending.onerror = null;
-            cancelAnimationFrame(frame);
-            observer?.disconnect();
-            observer = undefined;
-            window.removeEventListener("resize", resize);
-            active = undefined;
-            primary = phone && phone.matches ? LUNA_PHONE : src;
-            sources = [
-                ...new Set(
-                    [primary, src, fallbackSrc, placeholder].filter(Boolean)
-                ),
-            ];
-            load();
-        }
-        if (phone) phone.addEventListener?.("change", loadWall);
-        loadWall();
+        load();
         return () => {
             stopped = true;
             clearTimeout(detailTimer);
             if (detail) detail.onload = null;
-            if (phone) phone.removeEventListener?.("change", loadWall);
             if (pending) pending.onload = pending.onerror = null;
             observer?.disconnect();
             window.removeEventListener("resize", resize);
@@ -284,41 +266,26 @@ export default function Screen({
                 while (active.previousElementSibling)
                     active.previousElementSibling.remove();
         };
-    }, [src, screenImageUrl, fallbackSrc, placeholder, luna]);
+    }, [src, screenImageUrl, fallbackSrc, placeholder, poster, luna]);
     return (
         <Room data-console-wall="" aria-hidden="true">
             {poster && (
                 <div className="poster" key={poster}>
                     {[0, 1].map((layer) => (
-                        <picture key={layer}>
-                            {luna && (
-                                <source
-                                    media={PHONE_COVER}
-                                    srcSet={LUNA_PHONE}
-                                />
-                            )}
-                            <img
-                                src={poster}
-                                alt=""
-                                referrerPolicy="no-referrer"
-                                onError={({ currentTarget: img }) => {
-                                    const source = img.previousElementSibling;
-                                    if (
-                                        source &&
-                                        img.currentSrc.endsWith(LUNA_PHONE)
-                                    ) {
-                                        source.removeAttribute("srcset");
-                                        return;
-                                    }
-                                    if (
-                                        placeholder &&
-                                        img.getAttribute("src") !== placeholder
-                                    )
-                                        img.src = placeholder;
-                                    else img.hidden = true;
-                                }}
-                            />
-                        </picture>
+                        <img
+                            key={layer}
+                            src={poster}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            onError={({ currentTarget: img }) => {
+                                if (
+                                    placeholder &&
+                                    img.getAttribute("src") !== placeholder
+                                )
+                                    img.src = placeholder;
+                                else img.hidden = true;
+                            }}
+                        />
                     ))}
                 </div>
             )}

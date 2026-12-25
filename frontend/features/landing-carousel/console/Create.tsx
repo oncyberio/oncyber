@@ -4,13 +4,15 @@ import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
-import { CreatePanel } from "./CreateStyles";
+import type { Destination } from "./navigation";
+import { CreatePanel, ChoiceStage } from "./CreateStyles";
 import { Modal } from "./PanelStyles";
 
 interface Props {
-    game: boolean;
-    onGameChange: (game: boolean) => void;
-    onGallery: () => void;
+    step: "create" | "game" | "brief";
+    onStep: (target: Destination) => void;
+    initialCover?: string;
+    onPreview: (cover: string) => void;
     onMessage: (message: string) => void;
 }
 
@@ -49,50 +51,120 @@ function destination(href: string, label: string) {
     );
 }
 
-function Choice({
-    title,
-    text,
-    cover,
-    onClick,
-}: {
+type Choice = {
     title: string;
-    text: string;
+    description: string;
     cover: string;
-    onClick: () => void;
+    characters?: boolean;
+} & ({ target: Destination; href?: never } | { href: string; target?: never });
+
+function Choices({
+    options,
+    title,
+    links,
+    initialCover,
+    onStep,
+    onPreview,
+}: Pick<Props, "onPreview" | "onStep" | "initialCover"> & {
+    options: Choice[];
+    title: string;
+    links: React.ReactNode;
 }) {
+    const { t } = useCyberTranslation();
+    const [index, setIndex] = useState(() =>
+        Math.max(
+            0,
+            options.findIndex((item) => item.cover === initialCover)
+        )
+    );
+    const row = useRef<HTMLDivElement>(null);
+    const current = options[index] || options[0];
+    useEffect(() => {
+        row.current
+            ?.querySelector<HTMLElement>(".choice[data-preview]")
+            ?.focus({ preventScroll: true });
+    }, []);
+    useEffect(() => onPreview(current.cover), [current.cover, onPreview]);
+
     return (
-        <button
-            type="button"
-            className="card choice"
-            onClick={onClick}
-            aria-label={title}
-            aria-description={text}
-        >
-            <span className="art">
-                <Image
-                    fill
-                    loading="eager"
-                    sizes="(max-width: 620px) 90vw, (max-width: 1200px) 45vw, 610px"
-                    draggable={false}
-                    src={cover}
-                    alt=""
-                />
-            </span>
-            <span className="caption">
-                <span>
-                    <strong>{title}</strong>
-                    {text}
-                </span>
-                <Icon name="forward" />
-            </span>
-        </button>
+        <ChoiceStage aria-labelledby="create-title">
+            <div className="intro">
+                <h2 id="create-title">{title}</h2>
+                <p>{t(current.description)}</p>
+            </div>
+            <div className="choices" ref={row}>
+                {options.map((option, i) => {
+                    const props = {
+                        className: "choice",
+                        "aria-label": t(option.title),
+                        "aria-description": t(option.description),
+                        "data-preview": current === option || undefined,
+                        onFocus: () => setIndex(i),
+                        onPointerEnter: (event: React.PointerEvent) => {
+                            if (event.pointerType === "mouse") setIndex(i);
+                        },
+                    };
+                    const content = (
+                        <>
+                            {option.characters ? (
+                                <Image
+                                    fill
+                                    sizes="(max-width: 790px) 32vw, 360px"
+                                    draggable={false}
+                                    className="characters"
+                                    src="/studio-assets/avatar-cutout.png"
+                                    alt=""
+                                />
+                            ) : (
+                                <img
+                                    draggable={false}
+                                    src={option.cover}
+                                    alt=""
+                                />
+                            )}
+                            <span>
+                                {t(option.title)}
+                                <Icon
+                                    name={option.href ? "arrow" : "forward"}
+                                />
+                            </span>
+                        </>
+                    );
+                    return option.href ? (
+                        <a
+                            key={option.title}
+                            {...props}
+                            href={option.href}
+                            target="_blank"
+                            rel="noreferrer"
+                        >
+                            {content}
+                        </a>
+                    ) : (
+                        <button
+                            key={option.title}
+                            {...props}
+                            type="button"
+                            onClick={() => {
+                                onPreview(option.cover);
+                                onStep(option.target);
+                            }}
+                        >
+                            {content}
+                        </button>
+                    );
+                })}
+            </div>
+            <div className="destinations">{links}</div>
+        </ChoiceStage>
     );
 }
 
 export default function Create({
-    game,
-    onGameChange,
-    onGallery,
+    step,
+    onStep,
+    initialCover,
+    onPreview,
     onMessage,
 }: Props) {
     const { t } = useCyberTranslation();
@@ -104,37 +176,97 @@ export default function Create({
     const dialog = useRef<HTMLDialogElement>(null);
     const text = useRef<HTMLTextAreaElement>(null);
     const section = useRef<HTMLElement>(null);
+    const maker = process.env.NEXT_PUBLIC_GAME_MAKER_HREF;
+    const menu = step === "create" || !games;
+    const methods = step === "game" && !!maker;
     useEffect(() => {
-        section.current
-            ?.querySelector("button")
-            ?.focus({ preventScroll: true });
-    }, [game]);
+        if (!menu && !methods)
+            section.current
+                ?.querySelector("button")
+                ?.focus({ preventScroll: true });
+    }, [menu, methods]);
 
-    if (!game || !games) {
+    if (menu) {
+        const options: Choice[] = [
+            {
+                title: "Hangout",
+                description:
+                    "Choose a space for friends and make it yours in Studio.",
+                cover: "/landing-build/gallery-previews/loft-gpt-1280.webp",
+                target: "Hangouts",
+            },
+            {
+                title: "Gallery",
+                description: "Choose a gallery and hang your art in Studio.",
+                cover: "/landing-build/gallery-previews/white-cube-gpt-1280.webp",
+                target: "Templates",
+            },
+        ];
+        if (games)
+            options.unshift({
+                title: "Game",
+                description: maker
+                    ? "Build in your browser or with a coding agent."
+                    : "Start fresh or bring your own game.",
+                cover: STARTERS[0].cover,
+                target: "game",
+                characters: true,
+            });
         return (
-            <CreatePanel ref={section} aria-labelledby="create-title">
-                <h2 id="create-title">{t("What will you make?")}</h2>
-                <div className="choices">
-                    {games && (
-                        <Choice
-                            title={t("Game")}
-                            text={t("Start fresh or bring your own game.")}
-                            cover="/studio-assets/avatar-cutout.png"
-                            onClick={() => onGameChange(true)}
-                        />
-                    )}
-                    <Choice
-                        title={t("Gallery")}
-                        text={t("Pick a space and hang your art.")}
-                        cover="/landing-build/gallery-previews/white-cube-gpt.webp"
-                        onClick={onGallery}
-                    />
-                </div>
-                <div className="destinations">
-                    {games && destination("/games/mine", t("My games"))}
-                    {destination("/studio", t("Open Studio"))}
-                </div>
-            </CreatePanel>
+            <Choices
+                key="create"
+                initialCover={initialCover}
+                title={t("What will you make?")}
+                options={options}
+                onStep={onStep}
+                onPreview={onPreview}
+                links={
+                    <>
+                        {games && destination("/games/mine", t("My games"))}
+                        {destination("/studio", t("Open Studio"))}
+                    </>
+                }
+            />
+        );
+    }
+    if (methods) {
+        return (
+            <Choices
+                key="methods"
+                title={t("Make a game")}
+                onStep={onStep}
+                onPreview={onPreview}
+                options={[
+                    {
+                        title: "Cloud Game Maker",
+                        description:
+                            "Describe your idea, play it and publish from your browser.",
+                        href: maker,
+                        cover: STARTERS[2].cover,
+                    },
+                    {
+                        title: "Coding agent",
+                        description:
+                            "Get a prompt for a new game or an existing project.",
+                        target: "brief",
+                        cover: STARTERS[0].cover,
+                    },
+                ]}
+                links={
+                    <>
+                        <button
+                            className="quiet"
+                            type="button"
+                            onClick={() => onStep("create")}
+                        >
+                            <Icon name="back" />
+                            {t("Create")}
+                        </button>
+                        {destination("/games/mine", t("My games"))}
+                        {destination("/docs/build-a-game", t("Game docs"))}
+                    </>
+                }
+            />
         );
     }
 
@@ -205,14 +337,14 @@ export default function Create({
             <button
                 type="button"
                 className="quiet"
-                onClick={() => onGameChange(false)}
+                onClick={() => onStep("back")}
             >
-                <Icon name="back" /> {t("Create")}
+                <Icon name="back" /> {t(maker ? "Make a game" : "Create")}
             </button>
-            <h2 id="create-title">{t("Make a game")}</h2>
+            <h2 id="create-title">{t("Game brief")}</h2>
             <p>
                 {t(
-                    "Choose a starting point, then copy your brief into a coding agent."
+                    "Choose your starting point, then paste the prompt into your coding agent."
                 )}
             </p>
             <div

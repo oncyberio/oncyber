@@ -44,24 +44,19 @@ export function displayGeometry(
     const unroll = (w * span) / lens;
     const imageAspect = width / ph;
     const wallAspect = unroll / height;
-    const zoom =
-        mobile && luna ? Math.min(1, 0.705 / (wallAspect / imageAspect)) : 1;
-    const texWidth = Math.min(1, wallAspect / imageAspect) * zoom;
-    const vSpan =
-        zoom *
-        Math.min(
-            1,
-            Math.max(
-                luna ? 0.553 : 0.485,
-                (imageAspect / wallAspect) * (luna ? 1.105 : 1.055)
-            )
-        );
+    const texWidth = Math.min(1, wallAspect / imageAspect);
+    const vSpan = Math.min(
+        1,
+        Math.max(
+            luna ? 0.553 : 0.485,
+            (imageAspect / wallAspect) * (luna ? 1.105 : 1.055)
+        )
+    );
+    // Luna's published cover centers the entrance. Keep the sign above
+    // the gate in wide crops, and clear of the avatar in portrait.
     const x0 = Math.min(
         1 - texWidth,
-        Math.max(
-            0,
-            (luna ? 0.61 : 0.5) - texWidth * (luna && mobile ? 0.42 : 0.5)
-        )
+        0.5 - texWidth * (luna && mobile ? 0.42 : 0.5)
     );
     const y0 = luna ? Math.min(0.117, 0.49 * (1 - vSpan)) : 0.5 * (1 - vSpan);
 

@@ -4,7 +4,7 @@ import { CoverImage } from "../components/ExperienceCard";
 import { creatorLabel } from "../data";
 import Icon from "../components/Icon";
 import type { LandingCard } from "../types";
-import type { Shelf } from "./navigation";
+import { type Shelf, templateTitle } from "./navigation";
 import { isGame } from "./catalog";
 
 export function Meta({ card }: { card: LandingCard }) {
@@ -12,7 +12,11 @@ export function Meta({ card }: { card: LandingCard }) {
     const name = card.house ? "Oncyber" : creatorLabel(card.creator);
     const genre = isGame(card)
         ? card.tags.find((tag) => tag.toLowerCase() !== "game") || t("Game")
-        : t(card.templateStatus ? "Gallery template" : "Gallery");
+        : card.templateStatus === "free"
+        ? t("Free template")
+        : card.templateStatus === "owned"
+        ? t("Owned template")
+        : t(card.templateStatus ? "Studio template" : "Gallery");
     const players = card.players;
     return (
         <div className="metadata">
@@ -94,7 +98,7 @@ export default function CardShelf({
     const [right, setRight] = useState(false);
     const selected = useRef<HTMLButtonElement>(null);
     // Native lazy loading can fetch a whole horizontal shelf on a phone.
-    // Put the first pair in the HTML and warm one tile beyond the scrollport.
+    // Put the first pair in the HTML. Warm one extra tile on larger screens.
     const [loaded, setLoaded] = useState(() => new Set<string>());
     useEffect(() => {
         const el = track.current;
@@ -118,7 +122,12 @@ export default function CardShelf({
                     return next;
                 });
             },
-            { root: el, rootMargin: "0px 180px" }
+            {
+                root: el,
+                rootMargin: window.matchMedia?.("(max-width: 620px)")?.matches
+                    ? "0px 48px"
+                    : "0px 180px",
+            }
         );
         el.querySelectorAll("[data-tile]").forEach((tile, index) => {
             if (index > 1) observer.observe(tile);
@@ -177,10 +186,10 @@ export default function CardShelf({
     }, [current, list.length]);
     return (
         <section className="stage" aria-label={t(shelf)}>
-            {shelf === "Templates" && (
+            {templateTitle(shelf) && (
                 <button className="crumb plain" onClick={back}>
                     <Icon name="back" />
-                    {t("Gallery templates")}
+                    {t(templateTitle(shelf))}
                 </button>
             )}
             <div className="hero" key={current.id}>

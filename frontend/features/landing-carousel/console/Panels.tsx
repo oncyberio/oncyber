@@ -9,7 +9,7 @@ import { DEFAULT_FILTERS, creatorLabel, filterBrowseCards } from "../data";
 import useDiscovery from "../hooks/useDiscovery";
 import type { LandingCard } from "../types";
 import { isGame } from "./catalog";
-import type { Shelf } from "./navigation";
+import { type Shelf, templateTitle } from "./navigation";
 import { Meta } from "./Shelf";
 import { Grid, Modal } from "./PanelStyles";
 
@@ -63,8 +63,8 @@ export function CatalogGrid({
     more?: () => void;
 }) {
     const { t } = useCyberTranslation();
-    const templates = shelf === "Templates" && !saved;
-    const title = t(saved ? "Saved" : templates ? "Gallery templates" : shelf);
+    const templates = !saved && templateTitle(shelf);
+    const title = t(saved ? "Saved" : templates || shelf);
     return (
         <Grid aria-label={title}>
             <div className="grid-head">

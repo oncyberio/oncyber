@@ -3,7 +3,6 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { drawScreen } from "./display";
 import Screen from "./Screen";
-import { LUNA_PHONE, LUNA_SCREEN, PHONE_COVER } from "./catalog";
 
 jest.mock("./display", () => ({
     ...jest.requireActual("./display"),
@@ -17,6 +16,7 @@ const match = window.matchMedia;
 const connection = Object.getOwnPropertyDescriptor(navigator, "connection");
 const requests: HTMLImageElement[] = [];
 let root: ReturnType<typeof createRoot>;
+let viewportWidth: number;
 
 beforeEach(() => {
     requests.length = 0;
@@ -24,8 +24,9 @@ beforeEach(() => {
     document.body.appendChild(host);
     environment.IS_REACT_ACT_ENVIRONMENT = true;
     jest.useFakeTimers();
-    jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(
-        1366
+    viewportWidth = 1366;
+    jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+        () => viewportWidth
     );
     jest.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
         768
@@ -66,22 +67,30 @@ function select(id: string) {
     return tile;
 }
 
-it("projects the same Luna image as the HTML, including after rotation", () => {
-    const media = Object.assign(new EventTarget(), { matches: true });
-    window.matchMedia = jest.fn(() => media as unknown as MediaQueryList);
-    act(() => root.render(<Screen src={LUNA_SCREEN} luna />));
-    const source = host.querySelector("picture source");
-    expect(source?.getAttribute("media")).toBe(PHONE_COVER);
-    expect(source?.getAttribute("srcset")).toBe(LUNA_PHONE);
-    expect(requests.map((img) => img.getAttribute("src"))).toEqual([
-        LUNA_PHONE,
-    ]);
-    media.matches = false;
-    act(() => {
-        media.dispatchEvent(new Event("change"));
-    });
-    expect(requests[0].onload).toBeNull();
-    expect(requests[1].getAttribute("src")).toBe(LUNA_SCREEN);
+it("uses the published Luna thumbnail for the poster, reflection and wall across rotation", () => {
+    const thumbnail = "/api/games/releases/luna-luna-1987/abc123/thumbnail.jpg";
+    window.matchMedia = jest.fn(() => ({ matches: true } as MediaQueryList));
+    viewportWidth = 393;
+    act(() => root.render(<Screen src={thumbnail} luna />));
+    expect(
+        Array.from(host.querySelectorAll(".poster img"), (img) =>
+            img.getAttribute("src")
+        )
+    ).toEqual([thumbnail, thumbnail]);
+    expect(host.querySelector("source")).toBeNull();
+    finish(requests[0], 1280);
+    expect(host.querySelector("canvas").width).toBe(393);
+    viewportWidth = 1366;
+    window.dispatchEvent(new Event("resize"));
+    jest.advanceTimersByTime(500);
+    expect(host.querySelector("canvas").width).toBe(1366);
+    expect(requests.map((img) => img.getAttribute("src"))).toEqual([thumbnail]);
+    expect(drawScreen).toHaveBeenLastCalledWith(
+        host.querySelector("canvas"),
+        requests[0],
+        true,
+        768
+    );
 });
 
 it("upgrades only the settled selection and ignores late responses", () => {

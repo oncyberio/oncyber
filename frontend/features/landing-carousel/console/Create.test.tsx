@@ -6,19 +6,31 @@ import Create from "./Create";
 
 jest.mock("@features/games/gamesPreview");
 
-const onGallery = jest.fn();
+const onTemplates = jest.fn();
+const onPreview = jest.fn();
 const onMessage = jest.fn();
 const writeText = jest.fn();
 const view = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 
 function Screen() {
-    const [game, setGame] = useState(false);
+    const [step, setStep] = useState<"create" | "game" | "brief">("create");
     return (
         <Create
-            game={game}
-            onGameChange={setGame}
-            onGallery={onGallery}
+            step={step}
+            onPreview={onPreview}
+            onStep={(target) => {
+                if (target === "Templates" || target === "Hangouts")
+                    onTemplates(target);
+                else if (
+                    target === "game" ||
+                    target === "brief" ||
+                    target === "create"
+                )
+                    setStep(target);
+                else if (target === "back")
+                    setStep(step === "brief" ? "game" : "create");
+            }}
             onMessage={onMessage}
         />
     );
@@ -57,15 +69,46 @@ afterEach(() => act(() => root.unmount()));
 afterAll(() => view.remove());
 
 test("opens the catalog in place and keeps Studio and My games accessible", async () => {
+    expect(
+        Array.from(view.querySelectorAll(".choice"), (el) =>
+            el.getAttribute("aria-label")
+        )
+    ).toEqual(["Game", "Hangout", "Gallery"]);
+    act(() => button("Hangout").focus());
+    expect(onPreview).toHaveBeenLastCalledWith(
+        expect.stringContaining("/loft-")
+    );
+    act(() => button("Gallery").focus());
+    expect(onPreview).toHaveBeenLastCalledWith(
+        expect.stringContaining("/white-cube-")
+    );
+    await click("Hangout");
+    expect(onTemplates).toHaveBeenLastCalledWith("Hangouts");
     await click("Gallery");
-    expect(onGallery).toHaveBeenCalledTimes(1);
+    expect(onTemplates).toHaveBeenLastCalledWith("Templates");
     expect(view.querySelector('[href="/studio"]')).toBeTruthy();
     expect(view.querySelector('[href="/games/mine"]')).toBeTruthy();
     jest.mocked(gamesPreviewEnabled).mockReturnValue(false);
     act(() => root.render(<Screen />));
     expect(button("Game")).toBeUndefined();
+    expect(button("Hangout")).toBeDefined();
     expect(view.querySelector('[href="/games/mine"]')).toBeNull();
     expect(button("Gallery")).toBeDefined();
+});
+
+test("returning from a template pick restores focus to the matching choice", () => {
+    act(() =>
+        root.render(
+            <Create
+                step="create"
+                initialCover="/landing-build/gallery-previews/loft-gpt-1280.webp"
+                onStep={jest.fn()}
+                onPreview={onPreview}
+                onMessage={onMessage}
+            />
+        )
+    );
+    expect(document.activeElement).toBe(button("Hangout"));
 });
 
 test("copies the selected brief and never deselects the last control", async () => {
@@ -116,4 +159,28 @@ test("offers the prompt for manual copying and lets Escape dismiss it", async ()
     expect(dialog.open).toBe(false);
     expect(button("Solo").getAttribute("aria-pressed")).toBe("true");
     expect(onMessage).not.toHaveBeenCalled();
+});
+
+test("offers Cloud Game Maker alongside the prompt only when available", async () => {
+    const previous = process.env.NEXT_PUBLIC_GAME_MAKER_HREF;
+    try {
+        process.env.NEXT_PUBLIC_GAME_MAKER_HREF = "/create/world";
+        await click("Game");
+        const maker = view.querySelector('a[href="/create/world"]');
+        expect(maker.textContent).toContain("Cloud Game Maker");
+        expect(maker.getAttribute("rel")).toBe("noreferrer");
+        expect(button("Copy prompt")).toBeUndefined();
+        await click("Coding agent");
+        expect(button("Copy prompt")).toBeDefined();
+        await click("Make a game");
+        expect(button("Coding agent")).toBeDefined();
+        await click("Create");
+        delete process.env.NEXT_PUBLIC_GAME_MAKER_HREF;
+        await click("Game");
+        expect(view.textContent).not.toContain("Cloud Game Maker");
+        expect(button("Copy prompt")).toBeDefined();
+    } finally {
+        if (previous == null) delete process.env.NEXT_PUBLIC_GAME_MAKER_HREF;
+        else process.env.NEXT_PUBLIC_GAME_MAKER_HREF = previous;
+    }
 });

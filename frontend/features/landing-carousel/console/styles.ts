@@ -133,14 +133,17 @@ export const Shell = styled.div`
             gap: 0.4em;
             color: ${ui.secondary};
         }
-        .local-count {
+        [data-console-party] .local-count {
+            position: absolute;
+            top: -2px;
+            right: -2px;
             display: inline-grid;
             place-items: center;
-            font-size: 0.68em;
-            font-weight: 500;
+            font-size: ${base.font.size.xs}px;
+            font-weight: ${base.font.weight.medium};
             border-radius: 50%;
-            width: 1.45em;
-            height: 1.45em;
+            width: 16px;
+            height: 16px;
             color: ${base.color.frame};
             background: ${white};
         }
@@ -224,22 +227,6 @@ export const Shell = styled.div`
         .tool-icon svg {
             width: 1.7em;
             height: 1.7em;
-        }
-        .tool-icon .unread {
-            position: absolute;
-            top: -1px;
-            right: -2px;
-            min-width: 18px;
-            padding: 0 4px;
-            border-radius: 99px;
-            background: ${ui.active};
-            color: ${base.color.frame};
-            box-shadow: 0 0 0 2px ${base.color.frame};
-            font-size: ${base.font.size.xs}px;
-            font-weight: ${base.font.weight.medium};
-            font-variant-numeric: tabular-nums;
-            letter-spacing: 0;
-            line-height: 18px;
         }
         .account-actions > .portal {
             height: 44px;
@@ -517,6 +504,26 @@ export const Shell = styled.div`
             height: 2.23em;
             width: 2.23em;
         }
+        [data-console-chat] {
+            position: relative;
+            anchor-name: --console-chat;
+        }
+        .unread {
+            position: absolute;
+            top: -1px;
+            right: -2px;
+            min-width: 18px;
+            padding: 0 4px;
+            border-radius: 99px;
+            background: ${ui.active};
+            color: ${base.color.frame};
+            box-shadow: 0 0 0 2px ${base.color.frame};
+            font-size: ${base.font.size.xs}px;
+            font-weight: ${base.font.weight.medium};
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0;
+            line-height: 18px;
+        }
         .utility > i {
             height: 1.2em;
             width: 1px;
@@ -563,6 +570,21 @@ export const Shell = styled.div`
         @media (max-width: 520px) {
             &[data-can-join] {
                 --tools: clamp(6px, 2.4vw, 12px);
+            }
+            .launch[data-template] {
+                width: clamp(84px, 100vw - 300px, 142px);
+                min-width: 0;
+                padding: 0 8px;
+                font-size: 14px;
+                text-wrap: balance;
+            }
+        }
+        @media (max-width: 359px) {
+            inset-inline: 4vw;
+            --tools: 3vw;
+            &[data-can-join] {
+                inset-inline: 3vw;
+                --tools: 6px;
             }
         }
     }
@@ -791,7 +813,7 @@ export const Shell = styled.div`
         --bottom: max(env(safe-area-inset-bottom), 4px);
         --tile-radius: 13px;
         .interface > footer {
-            .utility .plain:not(.controls) > span {
+            .utility .plain:not(.controls, [data-console-chat]) > span {
                 display: none;
             }
             .plain:not(.controls) svg {

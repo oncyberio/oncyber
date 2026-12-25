@@ -1,9 +1,197 @@
 import styled from "styled-components";
-import { baseTokens as base } from "@styles/tokens";
+import { portraitStage } from "./display";
+import { baseTokens as base, landingTokens } from "@styles/tokens";
 import { consoleCreate as create } from "@styles/tokens/consoleCreate";
 
 const { space } = create;
 const ring = `${base.focus.width}px solid ${base.color.white}`;
+
+const ui = landingTokens.console;
+
+export const ChoiceStage = styled.section`
+    width: min(65vw, 1320px);
+    margin: auto var(--pad) 0;
+    padding-block: 10px;
+    flex: none;
+    .intro {
+        margin-bottom: clamp(24px, 9dvh, 130px);
+        text-shadow: ${ui.textShadow};
+    }
+    h2 {
+        margin: 0 0 0 -0.04em;
+        font-size: min(5.35vw, 8.2dvh);
+        font-weight: ${base.font.weight.medium};
+        line-height: 1.02;
+        letter-spacing: -0.055em;
+    }
+    p {
+        margin: 0.8em 0 0;
+        color: ${ui.detail};
+        font-size: clamp(15px, 1.26vw, 24px);
+        text-wrap: pretty;
+    }
+    .choices {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        gap: var(--gap);
+    }
+    .choice {
+        display: flex;
+        position: relative;
+        align-items: flex-end;
+        border-radius: var(--tile-radius);
+        border: 0;
+        padding: 0;
+        height: clamp(96px, min(14vw, 22dvh), 300px);
+        background: ${create.gameArt};
+        color: inherit;
+        cursor: pointer;
+        isolation: isolate;
+        overflow: hidden;
+        box-shadow: ${ui.tileShadow};
+        font: inherit;
+        text-align: left;
+        text-decoration: none;
+    }
+    .choice img,
+    .choice::after {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        z-index: -1;
+        pointer-events: none;
+    }
+    .choice img.characters {
+        object-position: center top;
+    }
+    .choice::after {
+        content: "";
+        box-shadow: ${ui.tileEdge};
+        border-radius: inherit;
+        background: linear-gradient(transparent 25%, ${base.color.black}d);
+    }
+    .choice span {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        gap: 0.3em;
+        padding: 0.78em;
+        font-size: clamp(18px, 1.85vw, 36px);
+        line-height: 1.05;
+        letter-spacing: -0.035em;
+        font-weight: ${base.font.weight.medium};
+    }
+    .choice svg {
+        width: 0.85em;
+        height: 0.85em;
+        flex: none;
+    }
+    .choice[data-preview],
+    .choice:focus-visible,
+    .quiet:focus-visible {
+        outline: ${ring};
+        outline-offset: ${base.focus.offsetLoose}px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .choice img {
+            transition: scale ${create.zoom}ms var(--oc-ease);
+        }
+        .choice[data-preview] img {
+            scale: 1.045;
+        }
+    }
+    .destinations {
+        display: flex;
+        align-items: center;
+        gap: 2em;
+        margin-top: 1em;
+    }
+    .quiet {
+        font: inherit;
+        letter-spacing: inherit;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5em;
+        min-height: 40px;
+        color: ${ui.detail};
+        background: none;
+        border: none;
+        padding: 0;
+        text-decoration: none;
+    }
+    .quiet:hover {
+        color: ${base.color.white};
+    }
+    .quiet svg {
+        width: 1em;
+        height: 1em;
+    }
+    @media ${portraitStage} {
+        width: calc(100% - 2 * var(--pad));
+        padding-bottom: 0;
+        .intro {
+            margin-bottom: 2.5dvh;
+        }
+        h2 {
+            font-size: min(8.6vw, 5.3dvh);
+        }
+        p {
+            font-size: clamp(13px, 3.7vw, 18px);
+            min-height: 2.56em;
+            margin-top: 0.55em;
+        }
+        .choices {
+            gap: clamp(12px, 3.5vw, 24px);
+        }
+        .choice {
+            height: min(34vw, 14.5dvh);
+        }
+        .choice span {
+            font-size: clamp(14px, 4.4vw, 24px);
+            padding: 0.65em;
+        }
+        .choice svg {
+            display: none;
+        }
+        .destinations {
+            font-size: clamp(12px, 3.6vw, 18px);
+            gap: 1.5em;
+            margin-top: 1.4dvh;
+        }
+    }
+    @media (max-height: 650px) {
+        .choice {
+            height: 12dvh;
+        }
+        .intro {
+            margin-bottom: 3dvh;
+        }
+        .destinations {
+            margin-top: 6px;
+        }
+        .choice span {
+            font-size: clamp(14px, 2.1vw, 21px);
+        }
+        .quiet {
+            min-height: 32px;
+        }
+    }
+    @media (max-height: 510px) and (min-width: 540px) {
+        padding: 0;
+        .choice {
+            height: 22dvh;
+        }
+        p,
+        .destinations {
+            font-size: 13px;
+        }
+    }
+`;
 
 export const CreatePanel = styled.section`
     flex: none;
@@ -65,12 +253,6 @@ export const CreatePanel = styled.section`
         outline-offset: ${base.focus.offsetLoose}px;
     }
 
-    .choices,
-    .starters {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: ${space.large}px;
-    }
     .card {
         flex-direction: column;
         align-items: stretch;
@@ -86,38 +268,12 @@ export const CreatePanel = styled.section`
         background-color: ${create.hover};
         border-color: ${base.color.line.selected};
     }
-    .choice:only-child {
-        grid-column: 1 / -1;
-        justify-self: center;
-        width: min(100%, 500px);
-    }
-    .art {
-        position: relative;
-        overflow: hidden;
-        aspect-ratio: 1.61;
-        background: ${create.gameArt};
-    }
     .card img {
         object-fit: cover;
         display: block;
         width: 100%;
         pointer-events: none;
     }
-    .choice:first-child:not(:only-child) img {
-        object-fit: contain;
-        transform: translateY(5%) scale(1.07);
-        transform-origin: center top;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-        .art img {
-            transition: scale ${create.zoom}ms var(--oc-ease);
-        }
-        .choice:hover img {
-            scale: 1.03;
-        }
-    }
-    .caption,
-    .destinations,
     .setting,
     .actions,
     .actions > div,
@@ -127,35 +283,6 @@ export const CreatePanel = styled.section`
         justify-content: space-between;
         gap: ${space.medium}px;
     }
-    .caption {
-        flex: 1;
-        padding: clamp(20px, 2.1vw, 36px);
-        color: ${create.secondary};
-    }
-    .caption strong {
-        display: block;
-        color: ${base.color.white};
-        font-size: ${create.cardTitle};
-        font-weight: ${base.font.weight.medium};
-        letter-spacing: -0.045em;
-        line-height: 1.1;
-        margin-bottom: ${space.small}px;
-    }
-    .caption svg {
-        width: 45px;
-        height: 45px;
-        padding: 11px;
-        flex: none;
-        border-radius: 50%;
-        background: ${base.color.white};
-        color: var(--oc-panel);
-    }
-    .destinations {
-        justify-content: center;
-        margin-top: clamp(26px, 4.6vh, 68px);
-        gap: 2.2em;
-    }
-
     &.setup {
         width: min(800px, 100%);
     }
@@ -164,6 +291,7 @@ export const CreatePanel = styled.section`
         text-align: left;
     }
     .starters {
+        display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         margin: ${space.panel}px auto ${space.row}px;
         gap: ${space.medium}px;
@@ -246,54 +374,10 @@ export const CreatePanel = styled.section`
         user-select: text;
     }
 
-    @media (min-width: 1800px) {
-        width: min(1240px, 84vw);
-    }
-    @media (max-width: 1100px) {
-        width: 100%;
-    }
-    @media (max-width: 790px) {
-        padding-block: ${space.medium}px;
-        .choices,
-        .caption {
-            gap: ${space.small}px;
-        }
-        .caption {
-            padding: ${space.medium}px;
-        }
-        .caption strong {
-            font-size: 25px;
-        }
-        .caption svg {
-            width: 34px;
-            height: 34px;
-            padding: 7px;
-        }
-    }
     @media (max-width: ${create.phone}px) {
+        padding-block: ${space.medium}px;
         h2 {
             font-size: ${create.mobileTitle};
-            margin-bottom: ${space.row}px;
-            text-align: left;
-        }
-        .choices {
-            grid-template-columns: 1fr;
-            gap: ${space.medium}px;
-        }
-        .art {
-            aspect-ratio: auto;
-            height: clamp(112px, 18.6svh, 190px);
-        }
-        .caption {
-            font-size: ${base.font.size.body}px;
-        }
-        .caption strong {
-            font-size: 23px;
-            margin-bottom: 3px;
-        }
-        .destinations {
-            font-size: ${base.font.size.body}px;
-            margin-top: ${space.row}px;
         }
         .starters {
             gap: 9px;

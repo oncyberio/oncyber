@@ -222,22 +222,29 @@ test("controls switch bindings and route to saved or replay", () => {
     expect(props.onReplay).toHaveBeenCalled();
 });
 
-test("template grid keeps the detailed template browser available", () => {
-    act(() =>
-        root.render(
-            <CatalogGrid
-                shelf="Templates"
-                saved={false}
-                list={[template]}
-                select={props.select}
-                back={jest.fn()}
-                search={jest.fn()}
-            />
-        )
-    );
-    expect(view.querySelector("a").getAttribute("href")).toBe(
-        "/?create=gallery"
-    );
-    act(() => view.querySelector<HTMLButtonElement>(".entry").click());
-    expect(props.select).toHaveBeenCalledWith(template);
-});
+test.each([
+    ["Templates", "Gallery templates"],
+    ["Hangouts", "Hangout templates"],
+] as const)(
+    "the %s grid keeps the full template browser available",
+    (shelf, label) => {
+        act(() =>
+            root.render(
+                <CatalogGrid
+                    shelf={shelf}
+                    saved={false}
+                    list={[template]}
+                    select={props.select}
+                    back={jest.fn()}
+                    search={jest.fn()}
+                />
+            )
+        );
+        expect(view.querySelector("h2").textContent).toBe(label);
+        expect(view.querySelector("a").getAttribute("href")).toBe(
+            "/?create=gallery"
+        );
+        act(() => view.querySelector<HTMLButtonElement>(".entry").click());
+        expect(props.select).toHaveBeenCalledWith(template);
+    }
+);

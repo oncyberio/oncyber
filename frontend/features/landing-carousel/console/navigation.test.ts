@@ -1,5 +1,6 @@
 import { navigate, Navigation, samplePad, wrap } from "./navigation";
-import { gameShelf, homeQuery, LUNA } from "./catalog";
+import { gameShelf, homeQuery, LUNA, templateShelves } from "./catalog";
+import type { LandingCard } from "../types";
 import {
     staffPickGameCard,
     type StaffPickGame,
@@ -10,7 +11,7 @@ const home: Navigation = {
     shelf: "Galleries",
     previous: "Galleries",
 };
-it.each(["game", "Templates"] as const)(
+it.each(["game", "Templates", "Hangouts"] as const)(
     "returns through Create from %s, preserving the starting shelf",
     (target) => {
         let state = navigate(navigate(home, "create"), target);
@@ -19,10 +20,43 @@ it.each(["game", "Templates"] as const)(
         expect(navigate(state, "back")).toEqual(home);
     }
 );
-it("goes from a template grid to the template shelf before leaving Create", () => {
-    const templates = navigate(home, "Templates");
-    expect(navigate(navigate(templates, "grid"), "back")).toEqual(templates);
-    expect(navigate(navigate(home, "Games"), "back").shelf).toBe("Games");
+it.each(["Templates", "Hangouts"] as const)(
+    "goes from the %s grid to its shelf before leaving Create",
+    (target) => {
+        const templates = navigate(home, target);
+        expect(navigate(navigate(templates, "grid"), "back")).toEqual(
+            templates
+        );
+        expect(navigate(navigate(home, "Games"), "back").shelf).toBe("Games");
+    }
+);
+it("curates social spaces without losing Studio cards or promoting locked rooms", () => {
+    const room = (slug: string, tags: string[] = []) =>
+        ({
+            room: slug,
+            id: "template-" + slug,
+            templateStatus: "free",
+            tags,
+        } as LandingCard);
+    const warehouse = room("cyberwarehouse");
+    const loft = room("loft");
+    const white = room("white-cube");
+    const custom = room("new", ["hangout"]);
+    const blank = room("blank");
+    const lounge = room("icebreakerlounge");
+    lounge.templateStatus = "uncollected";
+    const source = [warehouse, white, custom, loft, blank, lounge];
+    const { Hangouts, Templates } = templateShelves(source);
+    expect(Hangouts).toEqual([loft, warehouse, custom, blank, lounge]);
+    expect(Templates).toEqual([white, warehouse, custom, loft, blank, lounge]);
+    expect(Hangouts.at(-1)).toBe(lounge);
+    expect(source[0]).toBe(warehouse);
+    loft.templateStatus = "uncollected";
+    expect(templateShelves([blank, loft]).Hangouts[0]).toBe(blank);
+});
+it("returns from the coding brief to the game methods before Create", () => {
+    const game = navigate(home, "game");
+    expect(navigate(navigate(game, "brief"), "back")).toEqual(game);
 });
 it("wraps at both ends, including a shelf with no results", () => {
     expect([wrap(-1, 5), wrap(5, 5), wrap(0, 0)]).toEqual([4, 0, 0]);

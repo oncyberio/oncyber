@@ -34,6 +34,7 @@ afterAll(() => {
 });
 test.each([
     { saveData: true },
+    { effectiveType: "4g", downlink: 1.6 },
     { effectiveType: "2g" },
     { effectiveType: "3g" },
 ])("skip automatic startup on %j but allow replay", (connection) => {
@@ -98,7 +99,14 @@ test("reduced motion, autoplay fallback, skip, repeat visits and deliberate repl
     await mount("second");
     expect(play).toHaveBeenCalledTimes(2);
     expect(done).toHaveBeenCalledTimes(3);
+    const supportsWebM = jest
+        .spyOn(HTMLMediaElement.prototype, "canPlayType")
+        .mockReturnValue("probably");
     await mount("replay", true);
+    supportsWebM.mockRestore();
+    expect(view.querySelector("video").getAttribute("src")).toBe(
+        "/console-home/startup.webm"
+    );
     expect(play).toHaveBeenCalledTimes(3);
     expect(view.querySelector("video")?.muted).toBe(false);
     expect(view.querySelector("button.audio")).toBeNull();

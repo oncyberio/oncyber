@@ -19,8 +19,16 @@ afterEach(() => {
     container.remove();
     jest.restoreAllMocks();
 });
-function render(src?: string) {
-    act(() => root.render(<ProfilePortrait src={src} className="portrait" />));
+function render(src?: string, deferFallback = false) {
+    act(() =>
+        root.render(
+            <ProfilePortrait
+                src={src}
+                className="portrait"
+                deferFallback={deferFallback}
+            />
+        )
+    );
     return container.querySelector("img");
 }
 function loaded(image: HTMLImageElement) {
@@ -38,6 +46,19 @@ test.each([undefined, "", "   ", DEFAULT_PROFILE_PORTRAIT])(
         expect(container.querySelector(".portrait")).not.toBeNull();
     }
 );
+
+test("deferred portraits fetch the Summer background only on failure", () => {
+    const image = render("/orange.webp", true);
+    expect(image.parentElement.style.backgroundImage).toBe("none");
+    loaded(image);
+    expect(image.parentElement.style.backgroundImage).toBe("none");
+    const broken = render("/missing.webp", true);
+    act(() => Simulate.error(broken));
+    expect(broken.parentElement.style.backgroundImage).toBe("");
+    const replacement = render("/second.webp", true);
+    expect(replacement.parentElement.style.backgroundImage).toBe("none");
+    expect(render("/photo.png").parentElement.style.backgroundImage).toBe("");
+});
 
 test("a failing photo never exposes a broken image, including on rerender", () => {
     const image = render("/missing-photo.png");

@@ -9,25 +9,53 @@ export const DEFAULT_PROFILE_PORTRAIT = "/images/summer-profile.png";
 export default function ProfilePortrait({
     src,
     className,
+    deferFallback,
 }: {
     src?: string;
     className?: string;
+    /** Avoid fetching a second portrait behind the console's local avatar. */
+    deferFallback?: boolean;
 }) {
     const source = typeof src === "string" ? src.trim() : "";
+    const [failed, setFailed] = useState<string>();
+    const custom = source && source !== DEFAULT_PROFILE_PORTRAIT;
     return (
-        <Frame className={className} aria-hidden="true">
-            {source && source !== DEFAULT_PROFILE_PORTRAIT && (
-                <PortraitImage key={source} src={source} />
+        <Frame
+            className={className}
+            aria-hidden="true"
+            style={
+                deferFallback && custom && failed !== source
+                    ? { backgroundImage: "none" }
+                    : undefined
+            }
+        >
+            {custom && (
+                <PortraitImage
+                    key={source}
+                    src={source}
+                    onFailure={deferFallback ? setFailed : undefined}
+                />
             )}
         </Frame>
     );
 }
 
-function PortraitImage({ src }: { src: string }) {
+function PortraitImage({
+    src,
+    onFailure,
+}: {
+    src: string;
+    onFailure?: (src: string) => void;
+}) {
     const [loaded, setLoaded] = useState(false);
-    const checkImage = useCallback((image: HTMLImageElement | null) => {
-        if (image) setLoaded(image.complete && image.naturalWidth > 0);
-    }, []);
+    const checkImage = useCallback(
+        (image: HTMLImageElement | null) => {
+            if (!image) return;
+            setLoaded(image.complete && image.naturalWidth > 0);
+            if (image.complete && !image.naturalWidth) onFailure?.(src);
+        },
+        [onFailure, src]
+    );
     return (
         <img
             ref={checkImage}
@@ -38,7 +66,10 @@ function PortraitImage({ src }: { src: string }) {
             decoding="async"
             style={{ visibility: loaded ? "visible" : "hidden" }}
             onLoad={(event) => checkImage(event.currentTarget)}
-            onError={() => setLoaded(false)}
+            onError={() => {
+                setLoaded(false);
+                onFailure?.(src);
+            }}
         />
     );
 }

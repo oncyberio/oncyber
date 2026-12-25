@@ -6,7 +6,7 @@ import type { LandingCard } from "../types";
 import type { Navigation } from "./navigation";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
 
-type Tab = Navigation["previous"] | "create" | "party";
+type Tab = Navigation["previous"] | "create";
 export function Tabs({
     tabs,
     hints,
@@ -19,7 +19,6 @@ export function Tabs({
     select: (value: Tab) => void;
 }) {
     const { t } = useCyberTranslation();
-    const guests = useLocalPlayers()?.session.players.length ?? 0;
     return (
         <nav aria-label={t("Main")}>
             {hints && <kbd aria-hidden="true">LB</kbd>}
@@ -40,27 +39,6 @@ export function Tabs({
             >
                 <Icon name="plus" />
                 {t("Create")}
-            </button>
-            <button
-                type="button"
-                className="plain"
-                data-console-party=""
-                aria-pressed={active === "party"}
-                aria-haspopup="dialog"
-                onClick={() => select("party")}
-            >
-                <Icon name="people" />
-                {t("Party")}
-                {guests > 0 && (
-                    <span
-                        className="local-count"
-                        aria-label={t("{count} local players", {
-                            count: guests + 1,
-                        })}
-                    >
-                        {guests + 1}
-                    </span>
-                )}
             </button>
             {hints && <kbd aria-hidden="true">RB</kbd>}
         </nav>
@@ -91,19 +69,20 @@ function Clock() {
 
 export function Tools({
     search,
-    chat,
-    unread = 0,
+    party,
+    partyOpen,
     warm,
     enter,
 }: {
     search: () => void;
-    chat: () => void;
-    unread?: number;
+    party: () => void;
+    partyOpen: boolean;
     warm: () => void;
     enter: () => void;
 }) {
     const { t } = useCyberTranslation();
-    const unreadId = useId();
+    const guests = useLocalPlayers()?.session.players.length ?? 0;
+    const countId = useId();
     return (
         <>
             <button
@@ -112,42 +91,6 @@ export function Tools({
                 onClick={search}
             >
                 <Icon name="search" />
-            </button>
-            <button
-                type="button"
-                className="plain tool-icon"
-                data-console-chat=""
-                aria-label={t("Chat")}
-                aria-describedby={unread > 0 ? unreadId : undefined}
-                aria-haspopup="dialog"
-                title={t("Chat")}
-                onClick={chat}
-            >
-                <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                >
-                    <path d="M12 3.5c5.4 0 9 3.3 9 7.8s-3.6 7.8-9 7.8c-1 0-2-.1-3-.4L4 21l1.2-4.6A7 7 0 0 1 3 11.3c0-4.5 3.6-7.8 9-7.8Z" />
-                    <path
-                        d="M8 11.4h.1m3.9 0h.1m3.9 0h.1"
-                        strokeLinecap="round"
-                        strokeWidth="2"
-                    />
-                </svg>
-                {unread > 0 && (
-                    <>
-                        <span hidden id={unreadId}>
-                            {t("{count} unread", { count: unread })}
-                        </span>
-                        <span className="unread" aria-hidden="true">
-                            {unread > 99 ? "99+" : unread}
-                        </span>
-                    </>
-                )}
             </button>
             <button
                 className="portal plain"
@@ -162,6 +105,40 @@ export function Tools({
                 <span className="portal-label">{t("Jump In")}</span>
             </button>
             <Clock />
+            <button
+                type="button"
+                className="plain tool-icon"
+                data-console-party=""
+                aria-expanded={partyOpen}
+                aria-label={t("Party")}
+                title={t("Party")}
+                aria-describedby={guests > 0 ? countId : undefined}
+                aria-haspopup="dialog"
+                onClick={party}
+            >
+                <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                >
+                    <circle cx="8.5" cy="7" r="3.5" />
+                    <path d="M2 20v-1a6.5 6.5 0 0 1 13 0v1M15.5 11.5h6m-3-3v6" />
+                </svg>
+                {guests > 0 && (
+                    <span
+                        id={countId}
+                        className="local-count"
+                        aria-label={t("{count} local players", {
+                            count: guests + 1,
+                        })}
+                    >
+                        {guests + 1}
+                    </span>
+                )}
+            </button>
         </>
     );
 }
@@ -191,6 +168,8 @@ function Gamepad() {
 interface Props {
     current: LandingCard;
     controls: () => void;
+    chat: () => void;
+    unread: number;
     connected: boolean;
     hints: boolean;
     muted: boolean;
@@ -205,6 +184,8 @@ interface Props {
 export function Footer({
     current,
     controls,
+    chat,
+    unread,
     connected,
     hints,
     muted,
@@ -217,6 +198,7 @@ export function Footer({
     back,
 }: Props) {
     const { t } = useCyberTranslation();
+    const unreadId = useId();
     const sound = t(muted ? "Enable sound" : "Mute sound");
     const local = useLocalPlayers();
     const available = local?.devices.find(
@@ -279,6 +261,42 @@ export function Footer({
                 )}
                 <i aria-hidden="true" />
                 <button
+                    type="button"
+                    className="plain"
+                    data-console-chat=""
+                    aria-label={t("Chat")}
+                    aria-describedby={unread > 0 ? unreadId : undefined}
+                    aria-haspopup="dialog"
+                    title={t("Chat")}
+                    onClick={chat}
+                >
+                    <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M12 3.5c5.4 0 9 3.3 9 7.8s-3.6 7.8-9 7.8c-1 0-2-.1-3-.4L4 21l1.2-4.6A7 7 0 0 1 3 11.3c0-4.5 3.6-7.8 9-7.8Z" />
+                        <path
+                            d="M8 11.4h.1m3.9 0h.1m3.9 0h.1"
+                            strokeLinecap="round"
+                            strokeWidth="2"
+                        />
+                    </svg>
+                    {unread > 0 && (
+                        <>
+                            <span hidden id={unreadId}>
+                                {t("{count} unread", { count: unread })}
+                            </span>
+                            <span className="unread" aria-hidden="true">
+                                {unread > 99 ? "99+" : unread}
+                            </span>
+                        </>
+                    )}
+                </button>
+                <button
                     className="plain"
                     title={sound}
                     aria-label={sound}
@@ -334,6 +352,7 @@ export function Footer({
                             <button
                                 className="launch"
                                 data-launch=""
+                                data-template=""
                                 disabled={current.opening}
                                 onClick={launch}
                             >

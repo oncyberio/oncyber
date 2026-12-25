@@ -247,6 +247,16 @@ const nextConfig = {
         // Games are launched: on everywhere. GAMES_PREVIEW=0 in the
         // environment hides them again (pages, builds, publishing).
         NEXT_PUBLIC_GAMES_PREVIEW: process.env.GAMES_PREVIEW === "0" ? "" : "1",
+        // Use the local editor as soon as the builder branch lands. Only
+        // console-home links across previews while the two are separate.
+        NEXT_PUBLIC_GAME_MAKER_HREF: fs.existsSync(
+            path.join(__dirname, "pages/create/world.tsx")
+        )
+            ? "/create/world"
+            : process.env.VERCEL_ENV === "preview" &&
+              process.env.VERCEL_GIT_COMMIT_REF === "console-home"
+            ? "https://oncyber-git-feat-cloud-world-builder-oncyber.vercel.app/create/world"
+            : "",
         NEXT_PUBLIC_AWE_PLAYER_ORIGIN:
             process.env.NEXT_PUBLIC_AWE_PLAYER_ORIGIN ||
             (process.env.VERCEL_ENV === "preview" &&

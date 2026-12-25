@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
+import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import { lobbyErrorMessage } from "@features/lobby/lobbyErrors";
 import { groupLocationLabel } from "@features/lobby/lobbyGroupPresence";
 import {
@@ -112,6 +113,7 @@ function Share({ party }: { party?: Party }) {
 
 function ChatLog({ social, party }: { social: Connection; party?: Party }) {
     const { t } = useCyberTranslation();
+    useKeyboardLift();
     const log = useRef<HTMLDivElement>(null);
     const messages = party
         ? party.messages

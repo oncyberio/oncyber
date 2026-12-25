@@ -70,20 +70,21 @@ test("names none when a search or filter will replace the server's cards", () =>
     ).toHaveLength(2);
 });
 
-test("console prioritizes the active wall and selects one Luna size per device", () => {
+test("console prioritizes the active wall on every device", () => {
     expect(consoleCovers()).toEqual([]);
-    expect(consoleCovers({ ...card("a"), href: "/spaces/a" })).toEqual([
-        { href: "https://img.test/a" },
-    ]);
-    expect(
-        consoleCovers({ ...card("luna"), href: "/games/luna-luna-1987" })
-    ).toEqual([
-        { href: "/console-home/luna-mobile.webp", media: "(max-width: 790px)" },
-        {
-            href: "/console-home/luna.webp",
-            media: "not all and (max-width: 790px)",
-        },
-    ]);
+    expect(consoleCovers(card("a"))).toEqual([{ href: "https://img.test/a" }]);
+});
+
+test("Luna preloads the published thumbnail even when the release changes", () => {
+    for (const release of ["1234567890abcdef", "fedcba0987654321"]) {
+        const thumbnail = `/api/games/releases/luna-luna-1987/${release}/thumbnail.jpg`;
+        const luna = {
+            ...card("game-luna-luna-1987", [thumbnail]),
+            href: "/games/luna-luna-1987",
+            room: "game",
+        };
+        expect(consoleCovers(luna)).toEqual([{ href: thumbnail }]);
+    }
 });
 
 test("a world with only its room's stock picture gets the room's shipped cover, or none", () => {

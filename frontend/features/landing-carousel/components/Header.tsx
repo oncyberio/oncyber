@@ -319,6 +319,7 @@ export default function Header({
                                 <ProfilePortrait
                                     className="account-avatar"
                                     src={consolePortrait || userData?.avatar}
+                                    deferFallback={!!consolePortrait}
                                 />
                             </button>
                             {walletActivity?.limit}
@@ -334,6 +335,7 @@ export default function Header({
                                 <ProfilePortrait
                                     className="account-avatar"
                                     src={consolePortrait}
+                                    deferFallback
                                 />
                             ) : (
                                 <span>

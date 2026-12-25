@@ -168,6 +168,34 @@ test("sandboxed games can fetch the public Regulars without credentials", async 
     });
 });
 
+test("the console preview links to the builder preview only until the editor ships here", () => {
+    const fs = require("fs");
+    const exists = fs.existsSync;
+    let local = false;
+    const spy = jest
+        .spyOn(fs, "existsSync")
+        .mockImplementation((file) =>
+            String(file).endsWith("/pages/create/world.tsx")
+                ? local
+                : exists(file)
+        );
+    const href = (env, branch) =>
+        loadConfig({ VERCEL_ENV: env, VERCEL_GIT_COMMIT_REF: branch }).env
+            .NEXT_PUBLIC_GAME_MAKER_HREF;
+    try {
+        expect(href("preview", "console-home")).toBe(
+            "https://oncyber-git-feat-cloud-world-builder-oncyber.vercel.app/create/world"
+        );
+        expect(href("production", "console-home")).toBe("");
+        expect(href("preview", "dev")).toBe("");
+        local = true;
+        expect(href("preview", "console-home")).toBe("/create/world");
+        expect(href("production", "main")).toBe("/create/world");
+    } finally {
+        spy.mockRestore();
+    }
+});
+
 test.each([
     ["preview", "dev-commerce", true, true],
     ["preview", "dev-commerce", false, false],

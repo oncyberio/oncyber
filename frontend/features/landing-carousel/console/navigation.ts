@@ -1,10 +1,18 @@
-export type Shelf = "Games" | "Galleries" | "Templates";
-export type View = "home" | "create" | "game" | "grid" | "saved";
+export type TemplateShelf = "Templates" | "Hangouts";
+export type Shelf = "Games" | "Galleries" | TemplateShelf;
+export function isTemplateShelf(shelf: Shelf): shelf is TemplateShelf {
+    return shelf === "Templates" || shelf === "Hangouts";
+}
+export function templateTitle(shelf: Shelf) {
+    if (shelf === "Templates") return "Gallery templates";
+    if (shelf === "Hangouts") return "Hangout templates";
+}
+export type View = "home" | "create" | "game" | "brief" | "grid" | "saved";
 export type Navigation = {
     view: View;
     shelf: Shelf;
     /** The shelf to return to after creating. */
-    previous: Exclude<Shelf, "Templates">;
+    previous: Exclude<Shelf, TemplateShelf>;
 };
 export type Destination = Shelf | Exclude<View, "home"> | "back";
 
@@ -13,15 +21,18 @@ export function navigate(state: Navigation, target: Destination): Navigation {
         case "Games":
         case "Galleries":
             return { view: "home", shelf: target, previous: target };
+        case "Hangouts":
         case "Templates":
             return { ...state, view: "home", shelf: target };
         case "create":
+        case "brief":
         case "game":
             return { ...state, view: target, shelf: state.previous };
         case "back":
             if (state.view === "grid" || state.view === "saved")
                 return { ...state, view: "home" };
-            if (state.view === "game" || state.shelf === "Templates")
+            if (state.view === "brief") return navigate(state, "game");
+            if (state.view === "game" || isTemplateShelf(state.shelf))
                 return navigate(state, "create");
             if (state.view === "create") return navigate(state, state.previous);
             return state;

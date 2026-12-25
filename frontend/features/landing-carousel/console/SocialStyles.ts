@@ -1,10 +1,18 @@
-import styled from "styled-components";
-import { baseTokens as base } from "@styles/tokens";
+import styled, { keyframes } from "styled-components";
+import { baseTokens as base, landingTokens } from "@styles/tokens";
 import { consoleCreate as ui } from "@styles/tokens/consoleCreate";
 import { plainButtons } from "./styles";
 import { Modal } from "./PanelStyles";
 
 const { space } = ui;
+const chatIn = keyframes`
+    from { opacity: 0; transform: translateY(12px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+`;
+const dim = keyframes`
+    from { opacity: 0; }
+    to { opacity: 1; }
+`;
 
 export const SocialDialog = styled(Modal)`
     ${plainButtons}
@@ -13,6 +21,84 @@ export const SocialDialog = styled(Modal)`
     width: min(540px, 94vw);
     @media (max-width: ${ui.phone}px) {
         width: 100%;
+    }
+    /* Social is a sibling of the console, outside its footer variables. */
+    &[data-console-dialog="chat"] {
+        --gutter: ${landingTokens.console.space.pad};
+        --control-top: calc(
+            clamp(68px, 6.175dvh + 22px, 104px) +
+                max(1.2dvh, env(safe-area-inset-bottom))
+        );
+        --dock: calc(var(--control-top) + 12px);
+        --lift: calc(var(--keyboard-lift, 0px) + ${space.small}px);
+        --edge: max(var(--gutter), env(safe-area-inset-left));
+        --inset: ${space.large}px;
+        --available: calc(
+            100dvh - max(var(--dock), var(--lift)) -
+                max(${space.row}px, env(safe-area-inset-top))
+        );
+        position: fixed;
+        inset: auto auto max(var(--dock), var(--lift)) var(--edge);
+        margin: 0;
+        box-sizing: border-box;
+        width: min(
+            404px,
+            100vw - var(--edge) - max(var(--gutter), env(safe-area-inset-right))
+        );
+        max-height: var(--available);
+        border-radius: ${base.radius.panel}px;
+        transform-origin: 32px bottom;
+        &::backdrop {
+            background: ${ui.backdrop};
+            backdrop-filter: blur(5px);
+        }
+        .body {
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            max-height: calc(var(--available) - 2px);
+            padding: var(--inset);
+            overflow-y: auto;
+        }
+        form {
+            position: sticky;
+            bottom: 0;
+            background: ${ui.panel};
+            box-shadow: 0 var(--inset) ${ui.panel};
+        }
+        .social-heading {
+            margin-right: 46px;
+        }
+        .panel-actions {
+            margin-top: ${space.medium}px;
+        }
+        @media (max-width: ${ui.phone}px) {
+            --gutter: ${landingTokens.console.space.mobilePad};
+            --control-top: calc(62px + max(4px, env(safe-area-inset-bottom)));
+            --inset: ${space.medium}px;
+        }
+        @media (max-height: 510px) and (min-width: 540px) {
+            --gutter: 3.5vw;
+            --control-top: calc(
+                50px + max(1.2dvh, env(safe-area-inset-bottom))
+            );
+            --inset: ${space.medium}px;
+            .body > :is(.panel-actions, p) {
+                margin-block: ${space.small}px 0;
+            }
+        }
+        @supports (bottom: anchor(top)) {
+            bottom: max(
+                calc(anchor(--console-chat top, var(--control-top)) + 12px),
+                var(--lift)
+            );
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            animation: ${chatIn} ${base.motion.enter}ms ${base.motion.ease};
+            &::backdrop {
+                animation: ${dim} ${base.motion.standard}ms ${base.motion.ease};
+            }
+        }
     }
     .plain:not(.dismiss) {
         color: ${ui.secondary};
@@ -87,8 +173,8 @@ export const SocialDialog = styled(Modal)`
         max-height: 24dvh;
     }
     .chat-log {
-        height: clamp(160px, 35dvh, 360px);
-        max-height: none;
+        min-height: min(12dvh, 100px);
+        max-height: min(32dvh, 300px);
     }
     .chat-log .person {
         align-items: flex-start;
