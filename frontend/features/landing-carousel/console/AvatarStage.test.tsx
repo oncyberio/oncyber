@@ -26,6 +26,7 @@ jest.mock("@utils/saveToDb", () => ({ updateUser: jest.fn() }));
 jest.mock("./AvatarRenderer", () => ({ createAvatarRenderer: jest.fn() }));
 
 const preview = {
+    builder: jest.fn(),
     setCovered: jest.fn(),
     software: false,
     aim: jest.fn(),

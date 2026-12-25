@@ -1,7 +1,16 @@
 /** @jest-environment node */
 import { readFileSync } from "fs";
 import { join } from "path";
-import { Object3D, Vector3 } from "three";
+import {
+    BufferAttribute,
+    BufferGeometry,
+    Mesh,
+    MeshBasicMaterial,
+    Object3D,
+    SkinnedMesh,
+    Vector3,
+} from "three";
+import { fitBuilderCap } from "./BuilderCap";
 import catalogue from "@3/three/factory/player/vrms.json";
 import { avatarStill, characters } from "./AvatarLooks";
 import { shirtMasks } from "./AvatarRenderer";
@@ -75,5 +84,45 @@ test.each(characters)(
             const gaps = heights().map((height, index) => height - base[index]);
             expect(Math.min(...gaps)).toBeCloseTo(0, 6);
         }
+
+        const accessor = gltf.accessors[primitive.attributes.POSITION];
+        const positions = new Float32Array(
+            file.buffer,
+            file.byteOffset +
+                28 +
+                length +
+                (gltf.bufferViews[accessor.bufferView].byteOffset || 0) +
+                (accessor.byteOffset || 0),
+            accessor.count * 3
+        );
+        const body = new SkinnedMesh(
+            new BufferGeometry(),
+            new MeshBasicMaterial()
+        );
+        body.geometry.setAttribute(
+            "position",
+            new BufferAttribute(positions.slice(), 3)
+        );
+        const cap = new Mesh(new BufferGeometry(), new MeshBasicMaterial());
+        const pose = fitBuilderCap(model, body, id, cap);
+        const wrist = model.getObjectByName("leftHand");
+        const worldPosition = (node: Object3D) =>
+            node.getWorldPosition(new Vector3());
+        const handAt = (phase: number) => {
+            animate(1, 0);
+            pose(phase);
+            return worldPosition(wrist);
+        };
+        const idle = handAt(0);
+        const lift = handAt(0.54);
+        expect(lift.y).toBeGreaterThan(idle.y + 0.7);
+        expect(lift.distanceTo(worldPosition(cap))).toBeLessThan(0.5);
+        expect(handAt(1).distanceTo(idle)).toBeLessThan(0.001);
+        expect(cap.visible).toBe(true);
+        expect(cap.parent).toBe(model.getObjectByName("head"));
+        expect(handAt(0.54).distanceTo(lift)).toBeLessThan(0.001);
+        handAt(0);
+        expect(cap.visible).toBe(false);
+        expect(body.geometry.attributes.position.array).toEqual(positions);
     }
 );

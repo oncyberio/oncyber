@@ -13,6 +13,7 @@ import { cubicBezier } from "framer-motion";
 import { orbitMs } from "./useJump";
 import { avatarTurnCurve, type Character } from "./AvatarLooks";
 import { makeIdle } from "./idle";
+import type { Cap } from "./BuilderCap";
 import { phoneHome } from "./display";
 
 // Each Regular is a single unlit, skinned mesh. The ranges are the shirt
@@ -141,11 +142,17 @@ export function createAvatarRenderer(
         id: string;
         mesh: Body;
         animate: ReturnType<typeof makeIdle>;
-        raster?: (dye: Color | null) => void;
+        raster?: (dye: Color | null, cap?: Cap) => void;
+        cap?: Cap;
+        gesture?: (phase: number) => void;
+        loading?: Promise<void>;
     };
     let request: AbortController;
+    const accessory = new AbortController();
     let failed: Character;
     let retry: number;
+    let building = false,
+        phase = 0;
     let started = 0,
         from = 0,
         target = 0,
@@ -183,11 +190,21 @@ export function createAvatarRenderer(
         model.rotation.y =
             (front + yaw + look * 0.14) * (1 - progress) + back * progress;
         avatar.animate(still ? 0 : now / 1000, look * (1 - progress));
+        if (avatar.gesture) {
+            const step = Math.max(0, now - last);
+            phase =
+                still || target
+                    ? Number(building && !target)
+                    : building
+                    ? Math.min(1, phase + step / 1350)
+                    : Math.max(0, phase - step / 880);
+            avatar.gesture(phase);
+        }
         try {
             if (renderer) renderer.render(scene, camera);
             else {
                 scene.updateMatrixWorld(true);
-                avatar.raster(tinted.value ? dye.value : null);
+                avatar.raster(tinted.value ? dye.value : null, avatar.cap);
             }
         } catch {
             lost();
@@ -204,10 +221,13 @@ export function createAvatarRenderer(
     function tick(now: number) {
         const turning = progress !== target;
         // Limit CPU work while idle and coalesce pointer moves into frames.
-        const moving = turning || dragging || Math.abs(angle - yaw) > 0.001;
+        const gesturing =
+            !!avatar?.gesture && phase !== Number(building && !target);
+        const moving =
+            turning || dragging || gesturing || Math.abs(angle - yaw) > 0.001;
         const interval = software
             ? 1000 / (moving ? 24 : 12)
-            : turning || dragging
+            : turning || dragging || gesturing
             ? 0
             : 1000 / (phone.matches && !moving && !focus ? 24 : 32);
         const settled = turning && now - started >= orbitMs;
@@ -254,9 +274,55 @@ export function createAvatarRenderer(
         visible(null);
     }
     function clear() {
+        if (avatar?.cap) {
+            avatar.cap.removeFromParent();
+            disposeCap(avatar.cap);
+        }
+        phase = 0;
         if (avatar) release(avatar.mesh);
         avatar = undefined;
         scene.clear();
+    }
+
+    function disposeCap(cap: Cap) {
+        cap.geometry.dispose();
+        cap.material.map?.image?.close?.();
+        cap.material.map?.dispose();
+        cap.material.dispose();
+    }
+
+    async function equip(current: typeof avatar) {
+        const response = await fetch("/console-home/builder.glb", {
+            signal: accessory.signal,
+        });
+        if (!response.ok) throw new Error("Cap unavailable");
+        if (current !== avatar) return;
+        const [{ fitBuilderCap }, asset] = await Promise.all([
+            import("./BuilderCap"),
+            loader.parseAsync(await response.arrayBuffer(), ""),
+        ]);
+        const cap = asset.scene.children[0] as Cap;
+        if (current !== avatar) return disposeCap(cap);
+        current.cap = cap;
+        current.gesture = fitBuilderCap(
+            scene.children[0],
+            current.mesh,
+            current.id,
+            cap
+        );
+        resume();
+    }
+
+    function builder(value: boolean) {
+        building = value;
+        const current = avatar;
+        if (value && current && !current.cap) {
+            return (current.loading ??= equip(current).catch(() => {
+                // The accessory is optional. Retry it on the next visit to Create.
+                current.loading = undefined;
+            }));
+        }
+        if (reduced.matches || covered) draw(performance.now());
     }
 
     async function change(character: Character, retried = false) {
@@ -311,6 +377,7 @@ export function createAvatarRenderer(
             }
             scene.add(model);
             resume();
+            if (building) void builder(true);
         } catch {
             if (signal.aborted) return;
             // A missing WebP texture or stale deployment can use the full VRM.
@@ -344,6 +411,7 @@ export function createAvatarRenderer(
 
     return {
         change,
+        builder,
         software: !!software,
         setCovered(value: boolean) {
             if (covered === value) return;
@@ -378,6 +446,7 @@ export function createAvatarRenderer(
             if (reduced.matches || covered) draw(performance.now(), true);
         },
         dispose() {
+            accessory.abort();
             request?.abort();
             clearTimeout(retry);
             cancelAnimationFrame(frame);

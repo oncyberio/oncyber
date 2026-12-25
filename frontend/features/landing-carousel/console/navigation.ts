@@ -7,7 +7,14 @@ export function templateTitle(shelf: Shelf) {
     if (shelf === "Templates") return "Gallery templates";
     if (shelf === "Hangouts") return "Hangout templates";
 }
-export type View = "home" | "create" | "game" | "brief" | "grid" | "saved";
+export type View =
+    | "home"
+    | "create"
+    | "game"
+    | "cloud"
+    | "brief"
+    | "grid"
+    | "saved";
 export type Navigation = {
     view: View;
     shelf: Shelf;
@@ -25,13 +32,15 @@ export function navigate(state: Navigation, target: Destination): Navigation {
         case "Templates":
             return { ...state, view: "home", shelf: target };
         case "create":
+        case "cloud":
         case "brief":
         case "game":
             return { ...state, view: target, shelf: state.previous };
         case "back":
             if (state.view === "grid" || state.view === "saved")
                 return { ...state, view: "home" };
-            if (state.view === "brief") return navigate(state, "game");
+            if (state.view === "brief" || state.view === "cloud")
+                return navigate(state, "game");
             if (state.view === "game" || isTemplateShelf(state.shelf))
                 return navigate(state, "create");
             if (state.view === "create") return navigate(state, state.previous);

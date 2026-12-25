@@ -3,8 +3,19 @@ import { Blob } from "buffer";
 import { readFileSync } from "fs";
 import { join } from "path";
 import sharp from "sharp";
+import {
+    Color,
+    DataTexture,
+    DoubleSide,
+    Mesh,
+    MeshBasicMaterial,
+    PerspectiveCamera,
+    PlaneGeometry,
+    SkinnedMesh,
+} from "three";
 import { avatarStill, shirts, stageDefault } from "./AvatarLooks";
 import { createAvatarRenderer } from "./AvatarRenderer";
+import { createSoftwareAvatar } from "./AvatarSoftware";
 
 // Jest 27's resolver cannot load sharp's conditional native export.
 jest.mock("sharp", () =>
@@ -147,5 +158,55 @@ test("without WebGL the compact GLB matches both poses, turns and recolors the s
         await matchesStill(true);
     } finally {
         renderer.dispose();
+    }
+});
+
+test("a double-sided brim moves through the avatar depth buffer without inheriting shirt dye", () => {
+    const material = (red: number, blue: number) =>
+        new MeshBasicMaterial({
+            map: new DataTexture(
+                Uint8Array.from(Array(4).fill([red, 0, blue, 255]).flat()),
+                2,
+                2
+            ),
+        });
+    const quad = new PlaneGeometry(2, 2);
+    const body = new SkinnedMesh(quad, material(255, 0));
+    body.applyBoneTransform = (_, point) => point;
+    const brim = new Mesh(quad, material(0, 255));
+    brim.rotation.y = Math.PI;
+    brim.material.side = DoubleSide;
+    const camera = new PerspectiveCamera(60, 1, 0.1, 30);
+    camera.position.z = 4;
+    const draw = createSoftwareAvatar(
+        {
+            ...context,
+            canvas: { width: 16, height: 16 },
+        } as unknown as CanvasRenderingContext2D,
+        camera,
+        body,
+        [0, 4, 1]
+    );
+    const dye = new Color(0, 1, 0);
+    const sample = (depth: number) => {
+        brim.position.z = depth;
+        brim.updateMatrixWorld();
+        draw(dye, brim);
+        const center = (8 * 16 + 8) * 4;
+        return Array.from(image.data.slice(center, center + 3));
+    };
+    const read = jest.spyOn(document, "createElement");
+    try {
+        brim.visible = false;
+        const shirt = sample(1);
+        expect(shirt[1]).toBeGreaterThan(100);
+        expect(read).not.toHaveBeenCalled();
+        brim.visible = true;
+        expect(sample(-1)).toEqual(shirt);
+        expect(sample(1)[2]).toBeGreaterThan(240);
+        expect(sample(-1)).toEqual(shirt);
+        expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+        read.mockRestore();
     }
 });

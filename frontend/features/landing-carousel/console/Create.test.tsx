@@ -5,6 +5,7 @@ import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import Create from "./Create";
 
 jest.mock("@features/games/gamesPreview");
+jest.mock("@features/world-builder/Viewport", () => () => null);
 
 const onTemplates = jest.fn();
 const onPreview = jest.fn();
@@ -14,7 +15,9 @@ const view = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 
 function Screen() {
-    const [step, setStep] = useState<"create" | "game" | "brief">("create");
+    const [step, setStep] = useState<"create" | "game" | "brief" | "cloud">(
+        "create"
+    );
     return (
         <Create
             step={step}
@@ -25,11 +28,14 @@ function Screen() {
                 else if (
                     target === "game" ||
                     target === "brief" ||
+                    target === "cloud" ||
                     target === "create"
                 )
                     setStep(target);
                 else if (target === "back")
-                    setStep(step === "brief" ? "game" : "create");
+                    setStep(
+                        step === "brief" || step === "cloud" ? "game" : "create"
+                    );
             }}
             onMessage={onMessage}
         />
@@ -166,18 +172,29 @@ test("offers Cloud Game Maker alongside the prompt only when available", async (
     try {
         process.env.NEXT_PUBLIC_GAME_MAKER_HREF = "/create/world";
         await click("Game");
-        const maker = view.querySelector('a[href="/create/world"]');
-        expect(maker.textContent).toContain("Cloud Game Maker");
-        expect(maker.getAttribute("rel")).toBe("noreferrer");
+        expect(button("Cloud").querySelector("i")).toBeTruthy();
+        expect(button("Local").querySelector("i")).toBeTruthy();
+        expect(view.querySelector("a.choice")).toBeNull();
+        await click("Cloud");
+        expect(view.querySelector('section[aria-label="Cloud"]')).toBeTruthy();
+        expect(view.querySelector("textarea")).toBeTruthy();
+        expect(
+            view.querySelector('a[href="/create/world"]').hasAttribute("target")
+        ).toBe(false);
+        await click("Make it night");
+        expect(button("Make it sunset")).toBeTruthy();
+        await click("Undo");
+        await click("Back to Make a game");
+        expect(document.activeElement).toBe(button("Cloud"));
         expect(button("Copy prompt")).toBeUndefined();
-        await click("Coding agent");
+        await click("Local");
         expect(button("Copy prompt")).toBeDefined();
         await click("Make a game");
-        expect(button("Coding agent")).toBeDefined();
+        expect(button("Local")).toBeDefined();
         await click("Create");
         delete process.env.NEXT_PUBLIC_GAME_MAKER_HREF;
         await click("Game");
-        expect(view.textContent).not.toContain("Cloud Game Maker");
+        expect(button("Cloud")).toBeUndefined();
         expect(button("Copy prompt")).toBeDefined();
     } finally {
         if (previous == null) delete process.env.NEXT_PUBLIC_GAME_MAKER_HREF;

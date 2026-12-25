@@ -21,6 +21,8 @@ import { phoneHome } from "./display";
 
 type Props = {
     editing: boolean;
+    building?: boolean;
+    hidden?: boolean;
     booting?: boolean;
     turning?: boolean;
     onEditingChange(editing: boolean): void;
@@ -34,7 +36,9 @@ type Renderer = ReturnType<typeof createAvatarRenderer>;
 // The server already painted the matching full-body cutout. Leave it in
 // place for constrained connections and avoid a software animation on phones.
 function usePreviewMode() {
-    const [mode, setMode] = useState<"still" | "phone" | "desktop">("still");
+    const [mode, setMode] = useState<"limited" | "still" | "phone" | "desktop">(
+        "limited"
+    );
     useEffect(() => {
         const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
         const phone = window.matchMedia?.(phoneHome);
@@ -47,8 +51,8 @@ function usePreviewMode() {
             }
         ).connection;
         const update = () => {
-            if (
-                !connectionAllowsPrefetch(connection) ||
+            if (!connectionAllowsPrefetch(connection)) setMode("limited");
+            else if (
                 reduced?.matches ||
                 (phone?.matches &&
                     typeof window.WebGL2RenderingContext === "undefined")
@@ -71,6 +75,8 @@ function usePreviewMode() {
 
 export default function AvatarStage({
     editing,
+    building = false,
+    hidden = false,
     booting = false,
     turning = false,
     onEditingChange,
@@ -95,9 +101,12 @@ export default function AvatarStage({
     const mode = usePreviewMode();
     const still =
         !editing &&
-        (mode === "still" || (mode === "phone" && !!renderer?.software));
+        (mode === "limited" ||
+            mode === "still" ||
+            (mode === "phone" && !!renderer?.software));
     // A saved shirt needs the actual material, even for a single still pose.
-    const showModel = !still || !!outfit.shirt;
+    const showModel =
+        !still || !!outfit.shirt || (building && mode !== "limited");
     const ready = showModel && renderedId === outfit.character.id;
 
     const owner = isSignedIn ? user.id : "guest";
@@ -122,7 +131,7 @@ export default function AvatarStage({
 
     useEffect(() => {
         if (enabled || !showModel) return;
-        if (editing || turning) {
+        if (editing || turning || building) {
             setEnabled(true);
             return;
         }
@@ -145,7 +154,7 @@ export default function AvatarStage({
             window.clearTimeout(fallback);
             if (idle !== undefined) window.cancelIdleCallback?.(idle);
         };
-    }, [enabled, showModel, editing, turning]);
+    }, [enabled, showModel, editing, turning, building]);
 
     useEffect(() => {
         if (!enabled) return;
@@ -187,12 +196,16 @@ export default function AvatarStage({
     }, [enabled]);
 
     useEffect(() => {
-        renderer?.setCovered(booting || still);
-    }, [renderer, booting, still]);
+        renderer?.setCovered(booting || still || hidden);
+    }, [renderer, booting, still, hidden]);
 
     useEffect(() => {
         if (showModel) void renderer?.change(model);
     }, [renderer, showModel, model]);
+
+    useEffect(() => {
+        void renderer?.builder(showModel && building && !turning);
+    }, [renderer, showModel, building, turning]);
 
     useEffect(() => {
         renderer?.paint(shirts[outfit.shirt].paint);
@@ -247,7 +260,11 @@ export default function AvatarStage({
     }
 
     return (
-        <Stage data-editing={editing} data-turning={turning || undefined}>
+        <Stage
+            hidden={hidden}
+            data-editing={editing}
+            data-turning={turning || undefined}
+        >
             <Figure data-console-figure={ready ? "live" : "still"}>
                 <div className="shadow" />
                 <canvas

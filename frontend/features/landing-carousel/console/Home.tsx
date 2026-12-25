@@ -166,8 +166,13 @@ export default function Home({
     const browsing = view === "home";
     const inTemplates = isTemplateShelf(shelf);
     const showTemplates = inTemplates || view === "saved" || panel === "search";
-    const creating = view === "create" || view === "game" || view === "brief";
+    const creating =
+        view === "create" ||
+        view === "game" ||
+        view === "brief" ||
+        view === "cloud";
     const choosing =
+        view === "cloud" ||
         view === "create" ||
         (view === "game" && !!process.env.NEXT_PUBLIC_GAME_MAKER_HREF);
     const tab = creating || inTemplates ? "create" : shelf;
@@ -338,6 +343,8 @@ export default function Home({
                         }
                     />
                     <AvatarStage
+                        building={tab === "create"}
+                        hidden={view === "cloud" && !jump}
                         booting={booting}
                         turning={jump === "turning" || jump === "arriving"}
                         editing={editing}

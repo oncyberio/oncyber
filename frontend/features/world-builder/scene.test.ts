@@ -1,0 +1,87 @@
+import * as THREE from "three";
+import { starter, themes } from "./plan";
+import { buildScene } from "./scene";
+
+test.each([...themes])(
+    "%s fits a single mobile draw budget and can be replaced",
+    (theme) => {
+        const plan = starter(theme);
+        const scene = new THREE.Scene();
+        const original = new THREE.Fog(0, 1, 10);
+        scene.fog = original;
+        for (const time of ["day", "night"] as const) {
+            const model = buildScene(scene, { ...plan, time });
+            model.update(1);
+            let calls = 0;
+            let triangles = 0;
+            const geometries = new Set<THREE.BufferGeometry>();
+            scene.traverse((node) => {
+                if (
+                    !(
+                        node instanceof THREE.Mesh ||
+                        node instanceof THREE.Points
+                    )
+                )
+                    return;
+                calls++;
+                const geometry = node.geometry;
+                geometries.add(geometry);
+                geometry.addEventListener("dispose", () =>
+                    geometries.delete(geometry)
+                );
+                if (node instanceof THREE.Points) return;
+                const count =
+                    node instanceof THREE.InstancedMesh ? node.count : 1;
+                triangles +=
+                    (count *
+                        (geometry.index?.count ??
+                            geometry.attributes.position.count)) /
+                    3;
+            });
+            expect(triangles).toBeGreaterThan(10000);
+            expect(triangles).toBeLessThan(100000);
+            expect(calls).toBeLessThanOrEqual(20);
+            model.dispose();
+            expect(geometries.size).toBe(0);
+            expect(scene.children).toHaveLength(0);
+            expect(scene.fog).toBe(original);
+        }
+    }
+);
+
+test("a rider looks past the wheel spokes and the carousel pole throughout a revolution", () => {
+    const scene = new THREE.Scene();
+    const plan = starter();
+    const wheel = plan.items.find((item) => item.kind === "wheel")!;
+    wheel.turn = 27;
+    const model = buildScene(scene, plan);
+    const ray = new THREE.Raycaster(undefined, undefined, 0.05, 0.6);
+    expect(model.rideView("tree-1", 0)).toBeNull();
+    expect(model.rideView("removed", 0)).toBeNull();
+    const horses = plan.items.find((item) => item.kind === "carousel")!;
+    for (const [id, speed] of [
+        [wheel.id, 0.14],
+        [horses.id, 0.32],
+    ] as const) {
+        const first = model.rideView(id, 0)!;
+        const period = (Math.PI * 2) / speed;
+        for (let frame = 0; frame <= 12; frame++) {
+            const t = (period * frame) / 12;
+            model.update(t);
+            scene.updateMatrixWorld();
+            const { x, y, z, yaw } = model.rideView(id, t)!;
+            ray.ray.origin.set(x, y, z);
+            ray.ray.direction.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+            expect(ray.intersectObjects(scene.children, true).length).toBe(0);
+            if (frame === 6)
+                expect(
+                    Math.hypot(x - first.x, y - first.y, z - first.z)
+                ).toBeGreaterThan(5);
+            if (frame === 12) {
+                expect(x).toBeCloseTo(first.x);
+                expect(z).toBeCloseTo(first.z);
+            }
+        }
+    }
+    model.dispose();
+});

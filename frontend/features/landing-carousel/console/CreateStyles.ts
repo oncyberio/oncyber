@@ -412,3 +412,22 @@ export const CreatePanel = styled.section`
         }
     }
 `;
+
+export const CloudFrame = styled.section`
+    width: min(75vw, 1900px);
+    height: calc(100% - 18px);
+    margin: auto;
+    position: relative;
+    flex: none;
+    background: ${create.panel} url(/console-home/wonder-pier.webp) center /
+        cover;
+    outline: ${ring};
+    outline-offset: ${base.focus.offsetLoose}px;
+    border-radius: var(--tile-radius);
+    transform-origin: top left;
+    box-shadow: ${ui.tileShadow};
+    overflow: hidden;
+    @media (max-width: 1100px) {
+        width: calc(100% - 2 * var(--pad));
+    }
+`;

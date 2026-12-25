@@ -57,6 +57,7 @@ it("curates social spaces without losing Studio cards or promoting locked rooms"
 it("returns from the coding brief to the game methods before Create", () => {
     const game = navigate(home, "game");
     expect(navigate(navigate(game, "brief"), "back")).toEqual(game);
+    expect(navigate(navigate(game, "cloud"), "back")).toEqual(game);
 });
 it("wraps at both ends, including a shelf with no results", () => {
     expect([wrap(-1, 5), wrap(5, 5), wrap(0, 0)]).toEqual([4, 0, 0]);

@@ -1,9 +1,13 @@
 import {
+    DoubleSide,
     Matrix3,
     Matrix4,
     Vector3,
     Vector4,
+    type BufferGeometry,
     type Color,
+    type Mesh,
+    type MeshBasicMaterial,
     type PerspectiveCamera,
 } from "three";
 import type { Body } from "./AvatarRenderer";
@@ -27,14 +31,9 @@ function readTexture(image: ImageBitmap | HTMLImageElement) {
     return context.getImageData(0, 0, source.width, source.height);
 }
 
-// This fallback only needs the bundled Regulars' single opaque indexed mesh.
-// Reuse the skinned pose, camera and shirt mask from the WebGL preview.
-export function createSoftwareAvatar(
-    context: CanvasRenderingContext2D,
-    camera: PerspectiveCamera,
-    mesh: Body,
-    [start, end, gain]: [number, number, number] = [0, 0, 1]
-) {
+type TexturedMesh = Mesh<BufferGeometry, MeshBasicMaterial>;
+
+function prepare(mesh: TexturedMesh) {
     const texture = readTexture(mesh.material.map.image);
     const { data, width: tw, height: th } = texture;
     const {
@@ -51,6 +50,19 @@ export function createSoftwareAvatar(
         u: uv.getX(i) * tw - 0.5,
         v: uv.getY(i) * th - 0.5,
     }));
+    return { mesh, data, tw, th, index, normal, vertices };
+}
+
+// The skinned avatar and rigid accessory share the camera and depth buffer,
+// so hands and the brim can pass in front of one another during the gesture.
+export function createSoftwareAvatar(
+    context: CanvasRenderingContext2D,
+    camera: PerspectiveCamera,
+    body: Body,
+    [start, end, gain]: [number, number, number] = [0, 0, 1]
+) {
+    const avatar = prepare(body);
+    const attachments = new WeakMap<TexturedMesh, ReturnType<typeof prepare>>();
     const view = new Matrix4(),
         normals = new Matrix3();
     const p = new Vector3(),
@@ -58,21 +70,18 @@ export function createSoftwareAvatar(
         direction = new Vector4();
     // The pinned Three r187 supports w=0 for directions. Its r180 type
     // declarations list only the position overload.
-    const skin = mesh as Body & {
+    const skin = body as Body & {
         applyBoneTransform(i: number, v: Vector4): Vector4;
     };
     camera.updateMatrixWorld();
     let frame: ImageData, depth: Float32Array;
 
-    return (dye: Color | null) => {
-        const { width, height } = context.canvas;
-        if (frame?.width !== width || frame?.height !== height) {
-            frame = context.createImageData(width, height);
-            depth = new Float32Array(width * height);
-        }
-        const pixels = frame.data;
-        pixels.fill(0);
-        depth.fill(0);
+    function draw(surface: ReturnType<typeof prepare>, dye: Color | null) {
+        const { mesh, data, tw, th, index, normal, vertices } = surface;
+        const { width, height, data: pixels } = frame;
+        const rigid = mesh !== body;
+        const doubleSided = rigid && mesh.material.side === DoubleSide;
+        const rimStrength = rigid ? 0.3 : 1;
         view.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld);
         normals.getNormalMatrix(view);
         for (let i = 0; i < vertices.length; i++) {
@@ -84,13 +93,14 @@ export function createSoftwareAvatar(
             vertex.y = ((1 - p.y) * height) / 2;
 
             direction.set(normal.getX(i), normal.getY(i), normal.getZ(i), 0);
-            skin.applyBoneTransform(i, direction);
+            if (!rigid) skin.applyBoneTransform(i, direction);
             n.set(direction.x, direction.y, direction.z).applyNormalMatrix(
                 normals
             );
             const rim =
                 (1 - Math.min(1, Math.max(0, n.z))) ** 2.5 *
-                (n.y * 0.32 + 0.58);
+                (n.y * 0.32 + 0.58) *
+                rimStrength;
             vertex.light = 0.98 + 0.21 * n.y - 0.09 * n.x;
             vertex.warm = rim * Math.max(0, -n.x);
             vertex.cool = rim * Math.max(0, n.x);
@@ -102,7 +112,7 @@ export function createSoftwareAvatar(
                 b = vertices[index.getX(i + 1)],
                 c = vertices[index.getX(i + 2)];
             const det = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
-            if (det >= 0) continue; // Back face, or projected to a line.
+            if (!det || (det > 0 && !doubleSided)) continue;
             const shirt = dye && first >= start && first < end;
             const left = Math.max(0, Math.ceil(Math.min(a.x, b.x, c.x) - 0.5));
             const right = Math.min(width - 1, Math.max(a.x, b.x, c.x) - 0.5);
@@ -175,6 +185,25 @@ export function createSoftwareAvatar(
                     pixels[j + 3] = 255;
                 }
             }
+        }
+    }
+
+    return (dye: Color | null, attachment?: TexturedMesh) => {
+        const { width, height } = context.canvas;
+        if (frame?.width !== width || frame?.height !== height) {
+            frame = context.createImageData(width, height);
+            depth = new Float32Array(width * height);
+        }
+        frame.data.fill(0);
+        depth.fill(0);
+        draw(avatar, dye);
+        if (attachment?.visible) {
+            let surface = attachments.get(attachment);
+            if (!surface) {
+                surface = prepare(attachment);
+                attachments.set(attachment, surface);
+            }
+            draw(surface, null);
         }
         context.putImageData(frame, 0, 0);
     };

@@ -1,15 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
+import dynamic from "next/dynamic";
+import PanelBoundary from "./PanelBoundary";
+import MakerIcons from "./MakerIcons";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
 import type { Destination } from "./navigation";
-import { CreatePanel, ChoiceStage } from "./CreateStyles";
+import { CloudFrame, CreatePanel, ChoiceStage } from "./CreateStyles";
 import { Modal } from "./PanelStyles";
 
+const CloudEditor = dynamic(() => import("./CloudEditor"), { ssr: false });
+const cloudCover = "/console-home/wonder-pier.webp";
+
 interface Props {
-    step: "create" | "game" | "brief";
+    step: "create" | "game" | "brief" | "cloud";
     onStep: (target: Destination) => void;
     initialCover?: string;
     onPreview: (cover: string) => void;
@@ -56,12 +62,14 @@ type Choice = {
     description: string;
     cover: string;
     characters?: boolean;
-} & ({ target: Destination; href?: never } | { href: string; target?: never });
+    target: Destination;
+};
 
 function Choices({
     options,
     title,
     links,
+    expandFrom,
     initialCover,
     onStep,
     onPreview,
@@ -69,6 +77,7 @@ function Choices({
     options: Choice[];
     title: string;
     links: React.ReactNode;
+    expandFrom?: React.MutableRefObject<DOMRect>;
 }) {
     const { t } = useCyberTranslation();
     const [index, setIndex] = useState(() =>
@@ -124,28 +133,26 @@ function Choices({
                             )}
                             <span>
                                 {t(option.title)}
-                                <Icon
-                                    name={option.href ? "arrow" : "forward"}
-                                />
+                                {option.target === "cloud" ||
+                                option.target === "brief" ? (
+                                    <MakerIcons
+                                        cloud={option.target === "cloud"}
+                                    />
+                                ) : (
+                                    <Icon name="forward" />
+                                )}
                             </span>
                         </>
                     );
-                    return option.href ? (
-                        <a
-                            key={option.title}
-                            {...props}
-                            href={option.href}
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            {content}
-                        </a>
-                    ) : (
+                    return (
                         <button
                             key={option.title}
                             {...props}
                             type="button"
-                            onClick={() => {
+                            onClick={(event) => {
+                                if (option.target === "cloud")
+                                    expandFrom.current =
+                                        event.currentTarget.getBoundingClientRect();
                                 onPreview(option.cover);
                                 onStep(option.target);
                             }}
@@ -176,6 +183,8 @@ export default function Create({
     const dialog = useRef<HTMLDialogElement>(null);
     const text = useRef<HTMLTextAreaElement>(null);
     const section = useRef<HTMLElement>(null);
+    const expandFrom = useRef<DOMRect>();
+    const frame = useRef<HTMLElement>(null);
     const maker = process.env.NEXT_PUBLIC_GAME_MAKER_HREF;
     const menu = step === "create" || !games;
     const methods = step === "game" && !!maker;
@@ -185,6 +194,49 @@ export default function Create({
                 ?.querySelector("button")
                 ?.focus({ preventScroll: true });
     }, [menu, methods]);
+
+    useLayoutEffect(() => {
+        const el = frame.current,
+            from = expandFrom.current;
+        if (
+            step !== "cloud" ||
+            !el ||
+            !from ||
+            !el.animate ||
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        )
+            return;
+        const to = el.getBoundingClientRect();
+        const motion = el.animate(
+            [
+                {
+                    transform: `translate(${from.left - to.left}px, ${
+                        from.top - to.top
+                    }px) scale(${from.width / to.width}, ${
+                        from.height / to.height
+                    })`,
+                },
+                { transform: "none" },
+            ],
+            { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" }
+        );
+        return () => motion.cancel();
+    }, [step]);
+
+    if (step === "cloud" && maker && games)
+        return (
+            <CloudFrame aria-label={t("Cloud")} ref={frame}>
+                <PanelBoundary
+                    name="cloud"
+                    onFailure={() => {
+                        onMessage(t("Couldn’t open Cloud. Try again."));
+                        onStep("back");
+                    }}
+                >
+                    <CloudEditor maker={maker} back={() => onStep("back")} />
+                </PanelBoundary>
+            </CloudFrame>
+        );
 
     if (menu) {
         const options: Choice[] = [
@@ -233,19 +285,20 @@ export default function Create({
         return (
             <Choices
                 key="methods"
+                initialCover={initialCover}
+                expandFrom={expandFrom}
                 title={t("Make a game")}
                 onStep={onStep}
                 onPreview={onPreview}
                 options={[
                     {
-                        title: "Cloud Game Maker",
-                        description:
-                            "Describe your idea, play it and publish from your browser.",
-                        href: maker,
-                        cover: STARTERS[2].cover,
+                        title: "Cloud",
+                        description: "Build and play right in your browser.",
+                        target: "cloud",
+                        cover: cloudCover,
                     },
                     {
-                        title: "Coding agent",
+                        title: "Local",
                         description:
                             "Get a prompt for a new game or an existing project.",
                         target: "brief",

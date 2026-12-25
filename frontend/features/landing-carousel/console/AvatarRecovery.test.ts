@@ -2,6 +2,7 @@
 import {
     BoxGeometry,
     Group,
+    Mesh,
     MeshBasicMaterial,
     SkinnedMesh,
     Skeleton,
@@ -16,6 +17,8 @@ import { orbitMs } from "./useJump";
 const mockRender = jest.fn();
 const mockParse = jest.fn();
 const mockRaster = jest.fn();
+const mockPose = jest.fn();
+jest.mock("./BuilderCap", () => ({ fitBuilderCap: () => mockPose }));
 jest.mock("./AvatarSoftware", () => ({
     createSoftwareAvatar: () => mockRaster,
 }));
@@ -83,6 +86,46 @@ test("the home model falls back to the original VRM if its texture fails", async
         stageDefault.url,
     ]);
     expect(visible).toHaveBeenLastCalledWith(characters[0].id);
+});
+
+test("Create loads one cap on demand and reverses the gesture at the current phase", async () => {
+    jest.setSystemTime(0);
+    await stage.change(stageDefault);
+    const cap = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+    mockParse.mockResolvedValueOnce({ scene: new Group().add(cap) });
+    expect(load).toHaveBeenCalledTimes(1);
+    await Promise.all([stage.builder(true), stage.builder(true)]);
+    expect(load.mock.calls.map(([url]) => url)).toEqual([
+        stageDefault.urlCompressed,
+        "/console-home/builder.glb",
+    ]);
+    jest.advanceTimersByTime(660);
+    const phase = () => mockPose.mock.calls.at(-1)[0];
+    expect(phase()).toBeCloseTo(0.49, 1);
+    await stage.builder(false);
+    jest.advanceTimersByTime(160);
+    expect(phase()).toBeCloseTo(0.3, 1);
+    await stage.builder(true);
+    jest.advanceTimersByTime(1500);
+    expect(phase()).toBe(1);
+    expect(load).toHaveBeenCalledTimes(2);
+    stage.turnToLobby(true);
+    jest.advanceTimersByTime(48);
+    expect(phase()).toBe(0);
+});
+
+test("a missing cap leaves the avatar usable and retries on the next Create visit", async () => {
+    await stage.change(stageDefault);
+    load.mockResolvedValueOnce({ ok: false });
+    await stage.builder(true);
+    await stage.builder(false);
+    expect(visible).toHaveBeenLastCalledWith(stageDefault.id);
+    mockParse.mockResolvedValueOnce({ scene: new Group().add(new Mesh()) });
+    Object.assign(window.matchMedia(""), { matches: true });
+    await stage.builder(true);
+    expect(mockPose).toHaveBeenLastCalledWith(1);
+    await stage.builder(false);
+    expect(mockPose).toHaveBeenLastCalledWith(0);
 });
 
 test("the startup curtain primes a pose without drawing unseen idle frames", async () => {
