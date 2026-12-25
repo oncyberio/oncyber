@@ -6,10 +6,10 @@ import {
     OUSD,
     RECIPIENT,
     address,
+    previewSigner,
     same,
 } from "../commerce/mainnet/terms";
 import { withScreenDeadline } from "../commerce/mainnet/screen";
-import origins from "../commerce/mainnet/origins.json";
 
 export const maxOutput = 10_000_000_000_000_000n;
 export type PrivyFunding = Readonly<{
@@ -67,7 +67,7 @@ const now = () => Math.floor(Date.now() / 1000);
 const hosted = () =>
     typeof window !== "undefined" &&
     window.top === window &&
-    ORIGIN === origins.preview &&
+    previewSigner() &&
     location.origin === ORIGIN;
 export function isPrivyFunding(q: unknown): q is PrivyFunding {
     const quote = q as PrivyFunding;

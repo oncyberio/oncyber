@@ -1,12 +1,15 @@
 import type { GetServerSideProps } from "next";
 import { landingServerSideProps } from "@utils/serverside/landingServerSideProps";
 import { measureSsrStage, withSsrTiming } from "@utils/serverside/ssrTiming";
-import { readStaffPickIds } from "@utils/staffPicks";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
-import { publicGames } from "@features/games/publish/searchGames";
+import {
+    GAME_SEARCH_WAIT_MS,
+    publicGameEntry,
+} from "@features/games/publish/searchGames";
 import { staffPickGameCards } from "@features/games/interface/staffPickCards";
 import {
     gameShelf,
+    HOME_GAME_IDS,
     homeQuery,
 } from "@features/landing-carousel/console/catalog";
 import type { LandingPageProps } from "@features/landing-carousel/types";
@@ -15,15 +18,28 @@ export { default } from "./landing-carousel";
 
 async function readHomeGames() {
     if (!gamesPreviewEnabled()) return [];
-    const [{ loadRegisteredGame }, { linkedGameIds }] = await Promise.all([
-        import("@features/games/publish/publishedGamesServer"),
-        import("@features/games/gameSlugServer"),
-    ]);
-    const games = await publicGames({
-        linked: linkedGameIds,
-        picks: readStaffPickIds,
-        load: loadRegisteredGame,
-    });
+    const { loadRegisteredGame } = await import(
+        "@features/games/publish/publishedGamesServer"
+    );
+    // Only read the featured releases. A slow or unpublished title shouldn't
+    // hide its neighbours. Public staff picks are also in the initial feed.
+    const games = await Promise.all(
+        HOME_GAME_IDS.map(async (id) => {
+            let timer: ReturnType<typeof setTimeout>;
+            const found = await Promise.race([
+                loadRegisteredGame(id).catch(() => null),
+                new Promise<null>((resolve) => {
+                    timer = setTimeout(
+                        () => resolve(null),
+                        GAME_SEARCH_WAIT_MS
+                    );
+                }),
+            ]).finally(() => clearTimeout(timer));
+            return found && (found.game.house || found.game.slug)
+                ? publicGameEntry(found.game)
+                : null;
+        })
+    );
     return staffPickGameCards(games);
 }
 

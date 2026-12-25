@@ -8,6 +8,7 @@
 // swaps in without reloading. Each helper is the runtime's; the docs are
 // under docs/games/.
 import * as THREE from "three";
+import * as GPU from "three/webgpu";
 import * as VRM from "@pixiv/three-vrm";
 import { pixelRatioFor } from "@oncyber/kit-look";
 import { phoneView } from "@oncyber/kit-locomotion";
@@ -28,6 +29,7 @@ import { reportHealth } from "@oncyber/game-runtime/health";
 import { bindSessionKeys } from "@oncyber/game-runtime/keys-browser";
 import { createLoading, redrawOnResize } from "@oncyber/game-runtime/loading";
 import { connectPage } from "@oncyber/game-runtime/page";
+import { createPace } from "@oncyber/game-runtime/pace";
 import { createPartyLink } from "@oncyber/game-runtime/partyLink";
 import {
     PAUSE_REASONS,
@@ -47,12 +49,12 @@ import manifest from "../game.json";
 import scenario from "../scenario.json";
 import createGame, { bridge } from "./game.js";
 // The interface's typeface, from the kit's shelf. The interface itself is
-// the game's: src/ui.js and src/ui.css, which src/game.js brings.
+// the game's. The live entry brings ui.js, ui.html and ui.css together.
 import "@oncyber/game-ui/type/cinzel.css";
 
 // One copy of each for every version of the game: a live draft carries
 // none of its own (game.json "live.shared").
-shareModules({ three: THREE, "@pixiv/three-vrm": VRM });
+shareModules({ three: THREE, "three/webgpu": GPU, "@pixiv/three-vrm": VRM });
 
 const params = new URLSearchParams(location.search);
 const canvas = document.querySelector("#stage");
@@ -151,6 +153,7 @@ const departure = createDeparture({
     post: (kind, data) => page.post(kind, data),
     stage(reason) {
         if (!bridge.stageDeparture) throw new Error("NOT_READY");
+        document.body.classList.add("leaving");
         return bridge.stageDeparture(reason);
     },
 });
@@ -245,6 +248,12 @@ async function start() {
         embedded: page.embedded,
         check,
     };
+    // When to draw, and how sharp (docs/games/performance.md): each time the
+    // screen asks while the machine keeps up, an even half of that when it
+    // can't. A check looks at every frame there is.
+    const pace = params.has("check")
+        ? null
+        : createPace({ top: phoneView() ? 60 : Infinity });
     const graphics = {
         canvas,
         width: window.innerWidth,
@@ -261,7 +270,7 @@ async function start() {
                       height: this.height,
                       devicePixelRatio: window.devicePixelRatio,
                       phone: phoneView(),
-                  });
+                  }) * (pace?.sharp ?? 1);
         },
     };
     // Live drafts: the page hands one over, the session swaps it in and
@@ -363,7 +372,9 @@ async function start() {
         requestAnimationFrame(tick);
         graphics.width = window.innerWidth;
         graphics.height = window.innerHeight;
-        if (!checking && !hidden)
+        if (checking || hidden) pace?.rest();
+        else if (pace && !pace.beat(now)) return; // not this time
+        else
             try {
                 session.tick(Math.max(0, now - last) / 1000);
             } catch (error) {
@@ -463,7 +474,7 @@ async function start() {
             await runCheck({
                 session,
                 scenario,
-                backend: "webgl2",
+                backend: session.inspect().backend,
                 bootMs: performance.now() - bootStart,
                 frame,
                 pauseHostClock: (paused) => {

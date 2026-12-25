@@ -18,6 +18,7 @@ import {
 import { canonicalAccount } from "@features/games/commerce/social/tipKey";
 import { LedgerError } from "@features/games/commerce/social/ledger";
 import { catalogFor, PARK_ID } from "@features/games/commerce/social/catalog";
+import { commerceOrigin } from "@features/games/commerce/mainnet/serverConfig";
 import { previewSite } from "@features/games/commerce/moments/previewSite";
 
 export const config = { api: { bodyParser: { sizeLimit: "6kb" } } };
@@ -43,12 +44,10 @@ export function sandboxRequest(req: NextApiRequest) {
         return false;
     if (process.env.VERCEL_ENV)
         return (
-            process.env.VERCEL_ENV === "preview" &&
-            process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce" &&
             process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
             process.env.VERCEL_GIT_REPO_SLUG === "oncyber" &&
             !process.env.VERCEL_GIT_PULL_REQUEST_ID &&
-            origin === "https://oncyber-git-dev-commerce-oncyber.vercel.app"
+            origin === commerceOrigin(process.env)
         );
     return (
         process.env.NODE_ENV === "development" &&

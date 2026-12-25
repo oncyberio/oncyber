@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { sdk } from "./paths.mjs";
+import { PACKED, sdk } from "./paths.mjs";
 import { SiteError } from "./site.mjs";
 
 /** The contract's limits on a release. */
@@ -25,7 +25,12 @@ export const MAX_THUMBNAIL_BYTES = 512 * 1024;
 /** Mode `storage`: files on their way to the site's storage at once. */
 export const STORAGE_CONCURRENCY = 4;
 
-const load = (path) => import(pathToFileURL(sdk(path)).href);
+/** A script of the SDK. They read its TypeScript, which Node leaves alone in
+ * an installed package (ts-hook.mjs). */
+const load = async (path) => {
+    if (PACKED) await import("./register.mjs");
+    return import(pathToFileURL(sdk(path)).href);
+};
 const storage = () => load("scripts/games/releases/storage.mjs");
 const listing = () => load("scripts/games/listing.mjs");
 
@@ -120,7 +125,7 @@ export async function describeRelease({ id, out, manifest }) {
  * The check's own result for these files, as `begin` wants it. Throws when
  * the last check did not pass, or passed for a different build.
  */
-export function readCheck({ reports }, release) {
+export function readCheck({ reports, manifest }, release) {
     const path = join(reports, "check.json");
     if (!existsSync(path))
         throw new Error(
@@ -135,7 +140,39 @@ export function readCheck({ reports }, release) {
         throw new Error(
             "the build changed after it was checked: run `npx oncyber check` again"
         );
-    return { status: "passed", checkedAt: report.checkedAt, release };
+    if (report.renderer !== "webgpu")
+        throw new Error(
+            "This build needs a WebGPU check. Run `npx oncyber webgpu` then `npx oncyber check`."
+        );
+    if (report.gameplay !== "passed")
+        throw new Error(
+            "This build needs a browser-free gameplay check. Run `npx oncyber check --portability` then `npx oncyber check`."
+        );
+    if (report.uiSeparation !== "passed")
+        throw new Error(
+            "This build needs a UI separation check. Run `npx oncyber check` again."
+        );
+    const claimed = manifest?.devices?.includes("gamepad");
+    const pad = report.devices?.profiles?.gamepad;
+    if (
+        claimed
+            ? report.gamepad !== "passed" ||
+              pad?.claimed !== true ||
+              pad.status !== "passed"
+            : report.gamepad !== "unclaimed"
+    )
+        throw new Error(
+            "The gamepad check does not match game.json. Run `npx oncyber check` again with the current device claims."
+        );
+    return {
+        status: "passed",
+        renderer: "webgpu",
+        gameplay: report.gameplay,
+        uiSeparation: report.uiSeparation,
+        gamepad: report.gamepad,
+        checkedAt: report.checkedAt,
+        release,
+    };
 }
 
 /** Not the game's source: what is built, installed or reported. */
@@ -171,11 +208,8 @@ export function newestSourceChange(dir) {
  */
 export async function passedCheckStands(project) {
     try {
-        const report = JSON.parse(
-            readFileSync(join(project.reports, "check.json"), "utf8")
-        );
-        if (report.status !== "passed") return false;
         const { release, thumbnail, files } = await describeRelease(project);
+        const report = readCheck(project, release);
         // Older checks predate conversion. Inputs can also live outside the
         // game directory. Rebuild texture projects on publish, even when a
         // previously skipped variant left only the fallback in the release.
@@ -185,8 +219,16 @@ export async function passedCheckStands(project) {
             readdirSync(project.reports).some((name) =>
                 name.endsWith("-textures.json")
             )
-        ) return false;
-        if (!thumbnail || report.hosted?.release !== release) return false;
+        )
+            return false;
+        // A nested host can import the parent game's rules, templates or
+        // renderer. The timestamp walk below only covers the host itself.
+        if (
+            existsSync(join(project.dir, "../package.json")) &&
+            existsSync(join(project.dir, "../src"))
+        )
+            return false;
+        if (!thumbnail) return false;
         return newestSourceChange(project.dir) < Date.parse(report.checkedAt);
     } catch {
         return false;
@@ -195,14 +237,18 @@ export async function passedCheckStands(project) {
 
 /**
  * What the last check advised and did not block on: the scene profile's
- * numbers over budget (docs/games/scene-profile.md), menus off the UI kit.
+ * numbers over budget (docs/games/scene-profile.md), menus off the UI kit,
+ * a controller layout the game doesn't have yet (docs/games/controllers.md).
  */
 export function readAdvice({ reports }) {
     try {
         const report = JSON.parse(
             readFileSync(join(reports, "check.json"), "utf8")
         );
-        return (report.warnings ?? []).filter(
+        const controller = (report.devices?.notes ?? []).filter((one) =>
+            /^(CONTROLLER|UI)_/.test(String(one?.code))
+        );
+        return [...(report.warnings ?? []), ...controller].filter(
             (one) => one && typeof one.code === "string"
         );
     } catch {

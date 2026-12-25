@@ -4,6 +4,7 @@
  * (gameSlug.ts). Nothing here answers while games are hidden.
  */
 import { previewPark, type ParkHeaders } from "./lunaParkServer";
+import { commerceOrigin } from "./commerce/mainnet/serverConfig";
 import { searchUrl } from "@utils/siteUrl";
 import { findGame, type GameEntry } from "./catalog";
 import { gameKillSwitch, killSwitchForRelease } from "./health/gameDisabled";
@@ -39,7 +40,7 @@ export function parkRequestHeaders(
         "draft" in query
     )
         return;
-    const commerce = process.env.VERCEL_GIT_COMMIT_REF === "dev-commerce";
+    const commerce = !!commerceOrigin(process.env);
     const test = Array.isArray(query.privyTest)
         ? query.privyTest[0]
         : query.privyTest;

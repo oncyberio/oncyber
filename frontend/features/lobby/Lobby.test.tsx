@@ -2,6 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import Lobby from "./Lobby";
+import { padWorld, pressDock } from "@features/controller/pagePad";
 import LobbyRenderer from "./LobbyRenderer";
 import FlashPicker from "./FlashPicker";
 import useLobbySocial from "./useLobbySocial";
@@ -274,6 +275,33 @@ test("search and chat Enter never enter the prepared destination", () => {
     expect(journey.enter).not.toHaveBeenCalled();
 });
 
+test("controller search returns to the Home chooser without selecting a world", () => {
+    const onExit = jest.fn();
+    act(() =>
+        root.render(
+            <Lobby
+                cards={cards}
+                consoleGames={[]}
+                onExit={onExit}
+                onReady={jest.fn()}
+            />
+        )
+    );
+    const search = button("Choose a world on Home");
+    expect(search.hasAttribute("aria-expanded")).toBe(false);
+    expect(search.hasAttribute("aria-controls")).toBe(false);
+    search.getBoundingClientRect = () => ({ width: 44, height: 44 } as DOMRect);
+    expect(padWorld()).toBeDefined();
+    act(() => {
+        expect(pressDock("search")).toBe(true);
+    });
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("#lobby-explore")).toBeNull();
+    expect(journey.select).not.toHaveBeenCalled();
+    act(() => root.render(null));
+    expect(padWorld()).toBeUndefined();
+});
+
 test("the main search control replaces the dock and restores focus after close", () => {
     jest.useFakeTimers();
     render();
@@ -281,7 +309,9 @@ test("the main search control replaces the dock and restores focus after close",
     const dock = container.querySelector(".lobby-dock");
     const controls = dock.querySelector(".dock-bar");
     expect(container.querySelector("#lobby-explore")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const panel = container.querySelector("#lobby-explore");
     expect(panel.parentElement).toBe(dock);
     expect(panel.getAttribute("data-active")).toBe("true");
@@ -289,6 +319,7 @@ test("the main search control replaces the dock and restores focus after close",
     expect(controls.hasAttribute("inert")).toBe(true);
     expect(controls.getAttribute("aria-hidden")).toBe("true");
     click(button("Close search"));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(panel.getAttribute("data-active")).toBe("false");
     expect(dock.hasAttribute("data-explore")).toBe(false);
     expect(controls.hasAttribute("inert")).toBe(false);
@@ -1523,7 +1554,7 @@ test("a visitor with no party leaves the hosted world to travel on its own", () 
     expect(hosted.documentElement.hasAttribute("data-lobby-party")).toBe(false);
 });
 
-test("on phones chat is a dock button and Flash and Users list sit under More", () => {
+test("on phones chat is a dock button and Flash and People sit under More", () => {
     (useMediaQuery as jest.Mock).mockImplementation(
         (query: string) => query === "(max-width: 680px)"
     );
@@ -1548,7 +1579,10 @@ test("on phones chat is a dock button and Flash and Users list sit under More", 
 
     click(button("More"));
     expect(container.querySelector("#lobby-more")).not.toBeNull();
-    click(button("Users list · 1"));
+    click(button("People · 1"));
+    click(button("Back to More"));
+    expect(document.activeElement).toBe(button("People · 1"));
+    click(button("People · 1"));
     expect(container.querySelector("#lobby-more")).toBeNull();
     expect(container.querySelector("#lobby-people")).not.toBeNull();
     click(button("Close people"));

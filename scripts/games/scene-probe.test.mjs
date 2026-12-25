@@ -50,8 +50,12 @@ function fakeWindow() {
         createTexture() {
             return new GPUTexture();
         }
+        createBindGroup() {
+            return {};
+        }
     }
     class GPUCanvasContext {
+        configure() {}
         constructor(canvas) {
             this.canvas = canvas;
         }
@@ -65,11 +69,18 @@ function fakeWindow() {
         methods(["setPipeline", "draw", "drawIndexed", "drawIndirect"])
     );
     class GPUCommandEncoder {
+        finish() {
+            return {};
+        }
         beginRenderPass() {
             return new GPURenderPassEncoder();
         }
     }
+    class GPUQueue {
+        submit() {}
+    }
     const win = {
+        GPUQueue,
         WebGLRenderingContext,
         WebGL2RenderingContext,
         GPUTexture,
@@ -116,6 +127,7 @@ test("counts a frame's triangles and draw calls, by where they land", () => {
 
     const read = win.__oncyberScene.read();
     assert.deepEqual(read.apis, ["webgl2"]);
+    assert.equal(read.renderer, "webgl");
     assert.equal(read.frames, 1);
     assert.equal(read.triangles.usual, 1000 + 1000 + 2 + 0 + 50);
     assert.equal(read.calls.usual, 5);
@@ -274,6 +286,13 @@ test("WebGPU: passes, topology, the screen, textures and draws it cannot size", 
 
     let read = win.__oncyberScene.read();
     assert.deepEqual(read.apis, ["webgpu"]);
+    assert.equal(
+        read.renderer,
+        null,
+        "encoding alone does not present a frame"
+    );
+    new win.GPUQueue().submit([encoder.finish()]);
+    assert.equal(win.__oncyberScene.read().renderer, "webgpu");
     assert.deepEqual(read.passes, [
         { screen: false, triangles: 2000, calls: 1 },
         { screen: true, triangles: 2020, calls: 4 },
@@ -288,6 +307,127 @@ test("WebGPU: passes, topology, the screen, textures and draws it cannot size", 
     hdr.destroy();
     read = win.__oncyberScene.read();
     assert.equal(read.textures.count, 1);
+});
+
+test("WebGPU must submit draws to a visible canvas on a working device, including MSAA resolves", async () => {
+    const win = fakeWindow();
+    installSceneProbe(win);
+    const canvas = { clientWidth: 640, clientHeight: 480 };
+    const gpu = new win.GPUCanvasContext(canvas);
+    const view = gpu.getCurrentTexture().createView();
+    const queue = new win.GPUQueue();
+    const read = () => win.__oncyberScene.read().renderer;
+    const submit = (attachment, count) => {
+        const encoder = new win.GPUCommandEncoder();
+        const pass = encoder.beginRenderPass({
+            colorAttachments: [attachment],
+        });
+        pass.draw(count);
+        queue.submit([encoder.finish()]);
+    };
+    submit({ view: {} }, 3);
+    submit({ view }, 0);
+    assert.equal(read(), null);
+    submit({ view: {}, resolveTarget: view }, 3);
+    assert.equal(read(), "webgpu");
+    gpu.configure({ device: { lost: Promise.resolve() } });
+    await Promise.resolve();
+    assert.equal(read(), "device lost");
+    gpu.configure({ device: { lost: new Promise(() => {}) } });
+    submit({ view }, 3);
+    assert.equal(read(), "webgpu");
+    const gl = new win.WebGL2RenderingContext({
+        clientWidth: 640,
+        clientHeight: 480,
+    });
+    gl.bindFramebuffer(FRAMEBUFFER, {});
+    gl.drawArrays(TRIANGLES, 0, 3);
+    assert.equal(read(), "webgpu");
+    gl.bindFramebuffer(FRAMEBUFFER, null);
+    gl.drawArrays(TRIANGLES, 0, 3);
+    assert.equal(read(), "mixed");
+    canvas.isConnected = false;
+    assert.equal(read(), "webgl");
+});
+
+test("WebGPU: samples kept in memory that nothing reads again", () => {
+    const POINTS = 100 * 50;
+    /** The same frame three times over, then a light one: only what comes
+     * next shows whether anything wanted the samples. */
+    const read = (frame, look = () => {}) => {
+        const win = fakeWindow();
+        installSceneProbe(win);
+        const device = new win.GPUDevice();
+        const texture = (format, sampleCount, label) =>
+            device.createTexture({
+                size: [100, 50],
+                format,
+                sampleCount,
+                label,
+            });
+        const colour = texture("rgba16float", 4, "output-msaa"),
+            depth = texture("depth32float", 4, ""),
+            picture = texture("rgba16float");
+        look(device, { colour, depth });
+        const draw = ({
+            load = "clear",
+            keep = "",
+            resolve = true,
+            corners = 3000,
+        }) =>
+            new win.GPUCommandEncoder()
+                .beginRenderPass({
+                    colorAttachments: [
+                        {
+                            view: colour.createView(),
+                            resolveTarget: resolve && picture.createView(),
+                            loadOp: load,
+                            storeOp: /colour/.test(keep) ? "store" : "discard",
+                        },
+                    ],
+                    depthStencilAttachment: {
+                        view: depth.createView(),
+                        depthLoadOp: load,
+                        depthStoreOp: /depth/.test(keep) ? "store" : "discard",
+                    },
+                })
+                .draw(corners);
+        for (let i = 0; i < 3; i++) {
+            frame.forEach(draw);
+            win.nextFrame();
+        }
+        draw({ corners: 3 });
+        win.nextFrame();
+        return win.__oncyberScene.read();
+    };
+    const COLOUR = POINTS * 4 * 8,
+        DEPTH = POINTS * 4 * 4;
+    const unread = (...frame) => read(frame).unread.usual;
+    assert.equal(unread({}), 0);
+    assert.equal(unread({ keep: "colour" }), COLOUR);
+    assert.equal(unread({ keep: "depth" }), DEPTH);
+    assert.equal(unread({ keep: "colour, depth" }), COLOUR + DEPTH);
+    // The samples themselves are what was wanted here.
+    assert.equal(unread({ keep: "colour", resolve: false }), 0);
+    // Drawn on top of what is there: it was of use.
+    assert.equal(unread({ keep: "colour" }, { load: "load" }), 0);
+    // An effect reads the depth, so only the colour is for nothing.
+    const { passes } = read([{ keep: "colour, depth" }], (device, { depth }) =>
+        device.createBindGroup({ entries: [{ resource: depth.createView() }] })
+    );
+    assert.deepEqual(passes, [
+        {
+            screen: false,
+            triangles: 1000,
+            calls: 1,
+            samples: 4,
+            unread: COLOUR,
+            named: COLOUR,
+        },
+    ]);
+    // What three.js keeps by itself has no name.
+    const [own] = read([{ keep: "depth" }]).passes;
+    assert.deepEqual([own.unread, own.named], [DEPTH, undefined]);
 });
 
 test("every call still reaches the graphics card, with what it returned", () => {

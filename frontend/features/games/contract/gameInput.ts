@@ -31,7 +31,7 @@ export const GAME_PAGE_CHORDS: Readonly<Record<string, "mute">> = Object.freeze(
 );
 /** The room dock handles this Control chord. The game only forwards a key. */
 export const GAME_MIC_KEY = "KeyM";
-export type GameKeyIntent = "chat" | "mute";
+export type GameKeyIntent = "chat" | "mute" | "menu" | "dock";
 const own = (table: object, code: unknown): code is string =>
     typeof code === "string" &&
     Object.prototype.hasOwnProperty.call(table, code);
@@ -149,6 +149,14 @@ export function createGameInputHost(
             if (tell) options.send({ type: `${prefix}muted`, muted });
         },
         receive(kind, data) {
+            // Start on a controller, pressed in the game: the page's menu.
+            if (kind === "pad") {
+                const button = (data as { button?: unknown })?.button;
+                if (button === "button-start") options.intent("menu");
+                // D-pad down: onto the page's bottom panel.
+                else if (button === "dpad-down") options.intent("dock");
+                return true;
+            }
             if (kind !== "key") return false;
             const { code, mod } = (data ?? {}) as {
                 code?: unknown;

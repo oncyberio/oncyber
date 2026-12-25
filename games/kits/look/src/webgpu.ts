@@ -370,6 +370,8 @@ function inkIdOf(object: THREE.Object3D) {
 }
 
 export interface WebGPULookOptions {
+    /** Optional drawing-buffer budget, in pixels, for high-density displays. */
+    pixelBudget?: number;
     ink?: Partial<typeof INK> | false;
     bloom?: Partial<typeof BLOOM> | false;
     /** MSAA samples under the ink. Default 4. */
@@ -408,8 +410,12 @@ export function createLook(
             ? 0
             : 1;
     });
+    // Once the four samples are one picture nobody reads them again, so
+    // they are never written to memory: three targets of them would be 96
+    // bytes for every pixel, every frame (docs/games/performance.md).
     const scenePass = pass(scene, camera, {
         samples: options.msaa ?? 4,
+        storeMultisampledColorBuffer: false,
     } as any);
     scenePass.setMRT(
         mrt({
@@ -522,6 +528,7 @@ export function createLook(
     ) {
         const ratio = pixelRatioFor({
             devicePixelRatio: window.devicePixelRatio,
+            pixelBudget: options.pixelBudget,
             width: w,
             height: h,
             phone,

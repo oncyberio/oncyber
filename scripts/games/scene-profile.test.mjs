@@ -195,6 +195,43 @@ test("a scene drawn more than once a frame is named, a screen effect is not", ()
     assert.match(profile.warnings[0].message, /20\.8% .* against 4\.5%/);
 });
 
+test("samples kept that nothing reads are named where they are kept", () => {
+    const POINTS = 1280 * 720;
+    /** Bytes a pixel, those of them in a pass of the game's own. */
+    const kept = (all, own) =>
+        sceneProfile({
+            drawn: drawn(60_001, {
+                unread: spread(all * POINTS),
+                passes: [
+                    {
+                        screen: false,
+                        triangles: 60_000,
+                        calls: 30,
+                        samples: 4,
+                        unread: all * POINTS,
+                        named: own * POINTS,
+                    },
+                    { screen: true, triangles: 1, calls: 1 },
+                ],
+            }),
+            before: small,
+            firstFrameMs: 1,
+        });
+    // What three.js keeps by itself has no switch: said, not warned about.
+    const own = kept(48, 0);
+    assert.deepEqual(codes(own), []);
+    assert.match(describeScene(own)[1], /48 bytes a pixel kept/);
+    assert.doesNotMatch(describeScene(kept(0, 0))[1], /kept/);
+    assert.deepEqual(codes(kept(64, 0)), ["SCENE_SAMPLES_KEPT"]);
+
+    const profile = kept(32, 32);
+    assert.deepEqual(codes(profile), ["SCENE_SAMPLES_KEPT"]);
+    const { message } = profile.warnings[0];
+    assert.match(message, /writes 32 bytes .* about 113 MiB a frame/);
+    assert.match(message, /32 where 60,000 triangles are drawn to a texture/);
+    assert.match(message, /storeMultisampledColorBuffer: false/);
+});
+
 test("the phone's canvas is held to two pixels per point", () => {
     const phone = (width, height) =>
         sceneProfile({

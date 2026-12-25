@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
+import { guestAvatar } from "../cli/lib/guestAvatar.mjs";
 
 // The lifecycle runtime and the kits are TypeScript source in games/runtime
 // and games/kits; the game bundles what it imports. Built straight into the
@@ -17,6 +18,10 @@ export default defineConfig({
             {
                 find: /^@oncyber\/game-runtime\/device-controls$/,
                 replacement: `${runtime}/deviceControls.ts`,
+            },
+            {
+                find: /^@oncyber\/game-runtime\/ui-controls$/,
+                replacement: `${runtime}/uiControls.ts`,
             },
             {
                 find: /^@oncyber\/game-runtime\/device-check$/,
@@ -65,6 +70,7 @@ export default defineConfig({
         ],
         dedupe: ["three", "@pixiv/three-vrm"],
     },
+    plugins: [guestAvatar()],
     server: { fs: { allow: [".."] } },
     build: {
         outDir: "../../frontend/public/game-builds/lantern-tag",

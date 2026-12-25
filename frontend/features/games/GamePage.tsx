@@ -1,3 +1,5 @@
+import { claimPad } from "@features/controller/pagePad";
+import { playArrival } from "@features/controller/travelHaptics";
 import { useContext, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import styled from "styled-components";
@@ -13,8 +15,10 @@ import { isLunaBirdsFrame } from "./lunaBirdsRelease";
 import type { WalletActivity } from "./commerce/mainnet/WalletActivity";
 import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
 import { previewOrigin } from "./commerce/mainnet/checkoutChannel";
-import { ORIGIN as TEMPO_ORIGIN } from "./commerce/mainnet/terms";
-import origins from "./commerce/mainnet/origins.json";
+import {
+    ORIGIN as TEMPO_ORIGIN,
+    previewSigner,
+} from "./commerce/mainnet/terms";
 import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
 import {
@@ -91,7 +95,7 @@ import LobbySummonNotice from "@features/lobby/LobbySummonNotice";
 import { useParkTravel } from "./room/useParkTravel";
 import { PARK } from "./townsfolk/parkCast";
 import postcard from "./commerce/moments/preview.json";
-import { previewSite } from "./commerce/moments/previewSite";
+import { previewSite, shopSite } from "./commerce/moments/previewSite";
 import {
     LUNA_TURN_DELAY_MS,
     LUNA_TURN_ON,
@@ -110,6 +114,8 @@ import { GAME_CHAT_ATTRIBUTE, GAME_MIC_KEY } from "./contract/gameInput";
 import GameInputLayer from "./interface/GameInputLayer";
 import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
+import { useLocalPlayers } from "./room/useLocalPlayers";
+import { readLocalPacket } from "./room/localParty";
 import { useBirdLandings } from "./birdwatch/useBirdLandings";
 import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
@@ -260,6 +266,8 @@ export default function GamePage({
     const [ready, setReady] = useState(false);
     const [movement, setMovement] = useState<MovementMode | null>(null);
     const [error, setError] = useState("");
+    // The game reads the controller itself; the page keeps Start.
+    useEffect(() => claimPad({ game: true }), []);
     const [stalled, setStalled] = useState(false);
     const [identity, setIdentity] = useState<GameIdentity | null>(null);
     // A party that travelled here together plays in a room of its own,
@@ -320,7 +328,19 @@ export default function GamePage({
     // the page hands a game, and of the room's seat.
     const wornAvatar = useRef<string | null>(null);
     const roomNow = useRef<GameRoom | null>(null);
-    const tripNow = () =>
+    // Whoever plays beside the visitor on this computer, with a controller
+    // of their own, is in the trip too (localParty.ts).
+    const local = useLocalPlayers({
+        post: (kind, data) => postGame.current(kind, data),
+        changed: () => announceTrip.current(),
+        visitor: () => ({
+            name: identity?.name || "You",
+            pfp: identity?.pfp || "",
+            avatarUrl: wornAvatar.current ?? identity?.avatarUrl ?? "",
+        }),
+        relay: party && room ? (data) => room.relay(data) : null,
+    });
+    const partyTrip = () =>
         gameTrip(
             partyRef.current,
             partyRef.current
@@ -330,6 +350,7 @@ export default function GamePage({
             roomFacts.current.arrived,
             roomFacts.current.roster
         );
+    const tripNow = () => local.trip(partyTrip());
     const lastTrip = useRef("");
     const announceTrip = useRef((force = false) => {
         const trip = tripNow();
@@ -338,6 +359,7 @@ export default function GamePage({
         lastTrip.current = tripKey(trip);
         postGame.current("party", { party: trip });
     });
+    useEffect(() => announceTrip.current(), [identity]);
     const fromGame = (event: MessageEvent) => fromFrame(event, frame.current);
     // Progress and the first frame (gameLoading.ts): a cover until the game
     // has drawn. Dock panels pause a solo game under them (gamePause.ts).
@@ -580,6 +602,7 @@ export default function GamePage({
                     frame.current?.focus();
                 sendEnter();
                 post("entered");
+                local.revealed();
                 if (GAME === PARK && LUNA_TURN_ON) turnIntoRegular();
                 if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
                     hints = movementHints(
@@ -627,16 +650,19 @@ export default function GamePage({
         let arrivalStaged: (() => void) | null = null;
         const stageArrival = (options: { travelView?: unknown }) =>
             new Promise<void>((resolve) => {
+                const view = options?.travelView as
+                    | { peers?: unknown }
+                    | undefined;
                 const timer = setTimeout(done, 1500);
                 function done() {
                     clearTimeout(timer);
                     arrivalStaged = null;
+                    // Felt as the game is revealed; the trip's own document
+                    // has already gone quiet.
+                    if (view) playArrival();
                     resolve();
                 }
                 arrivalStaged = done;
-                const view = options?.travelView as
-                    | { peers?: unknown }
-                    | undefined;
                 // The trip's final view carries the members the lobby showed.
                 if (partyRef.current && !partyRef.current.late && view?.peers) {
                     const next = gameParty(partyRef.current.id, view.peers);
@@ -706,6 +732,7 @@ export default function GamePage({
             }
             if (type === "hello" || type === "first-frame") watchdog.activity();
             else if (type === "progress") watchdog.activity(event.data.value);
+            if (type === "ready") local.ready();
             if (type === "arrival-ready") {
                 arrivalStaged?.();
             } else if (type === "hello") {
@@ -731,6 +758,7 @@ export default function GamePage({
                         return;
                     }
                     walkable = declared.walkable;
+                    local.declared(event.data.party);
                 }
                 if (greeted && dialect.current !== message.dialect) {
                     cancelPhoto.current?.();
@@ -880,7 +908,7 @@ export default function GamePage({
                 account: () => signedInAccount(profile.current),
                 // A party's values are kept under the trip's id: the same
                 // id the game reads from the trip in `enter` and `party`.
-                party: () => tripNow()?.id ?? null,
+                party: () => partyTrip()?.id ?? null,
             }),
         [GAME, accountId, gameFrame?.src, savedNamespace]
     );
@@ -942,6 +970,7 @@ export default function GamePage({
             gameRoom.onRelay(
                 (from, data) =>
                     departure.relayed(from, data) ||
+                    local.relayed(from, data) ||
                     results.fromParty(data, from) ||
                     postGame.current("net", { from, data })
             );
@@ -1005,8 +1034,9 @@ export default function GamePage({
             }
             if (relay && kind === "net") {
                 // Party notices are the page's to send, not the game's.
-                if (!readPartyLeave(event.data.data))
-                    gameRoom.relay(event.data.data);
+                const { data } = event.data;
+                if (!readPartyLeave(data) && !readLocalPacket(data))
+                    gameRoom.relay(data);
                 return;
             }
             if (kind !== "pose") return;
@@ -1040,6 +1070,7 @@ export default function GamePage({
             window.removeEventListener("message", receive);
             postGame.current("peers", { players: [] });
             roomFacts.current = { self: "", arrived: [], roster: null };
+            local.left();
             if (roomNow.current === gameRoom) roomNow.current = null;
             setRoom(null);
             setRoomState(null);
@@ -1117,7 +1148,7 @@ export default function GamePage({
     const birdSite =
         nodeEnv.TEMPO_MAINNET &&
         nodeEnv.TEMPO_EMBEDDED &&
-        TEMPO_ORIGIN === origins.preview &&
+        previewSigner() &&
         !!game.registered &&
         typeof window !== "undefined" &&
         window.top === window &&
@@ -1428,11 +1459,7 @@ export default function GamePage({
                 )
                     return;
                 let attach = mountMomentPreview;
-                if (
-                    nodeEnv.MOMENT_TRIAL &&
-                    location.origin ===
-                        "https://oncyber-git-dev-commerce-oncyber.vercel.app"
-                ) {
+                if (nodeEnv.MOMENT_TRIAL && location.origin === shopSite()) {
                     try {
                         const { prepareHost, prepareGuest } = await import(
                             "@features/games/commerce/moments/live"
@@ -1719,6 +1746,7 @@ export default function GamePage({
                     muteMicrophone={
                         roomLabel ? () => room?.muteVoice() : undefined
                     }
+                    startPauses={ready && !sharedRoom && !game.together}
                     choosingAvatar={avatarPicker.isOpen}
                     tabToChat={
                         GAME === PARK &&

@@ -34,12 +34,21 @@ portrait, 412 x 839) and `gamepad`. Claim only what the check passes.
 | Binding    | Values                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `keyboard` | A list of `KeyboardEvent.code` values.                                                                                                                                                                                                                                                                                                                                               |
-| `touch`    | `stick-up`, `stick-down`, `stick-left`, `stick-right` (0 to 1); `stick-x`, `stick-y` (-1 to 1, right and up positive); `button` or `button:Label` (label up to 12 characters). The first button sits on the right. Standard Run and Jump use dock icons.                                                                                                                                             |
+| `touch`    | `stick-up`, `stick-down`, `stick-left`, `stick-right` (0 to 1); `stick-x`, `stick-y` (-1 to 1, right and up positive); `button` or `button:Label` (label up to 12 characters). The first button sits on the right. Standard Run and Jump use dock icons.                                                                                                                             |
 | `gamepad`  | One name or a list. Buttons: `button-a`, `button-b`, `button-x`, `button-y`, `left-bumper`, `right-bumper`, `left-trigger`, `right-trigger`, `button-select`, `button-start`, `left-stick-press`, `right-stick-press`, `dpad-up`, `dpad-down`, `dpad-left`, `dpad-right`. Sticks: `left-stick-` or `right-stick-` plus `up`, `down`, `left`, `right` (0 to 1) or `x`, `y` (-1 to 1). |
 
 Any other `touch` string names a control your own UI page provides through
 the UI bridge; the runtime draws nothing for it and the phone check cannot
 press it.
+
+`haptic` names a rumble to play when a controller presses the action, such
+as `"haptic": "jump"`. Controller layouts, rumble and the `oncyber
+controller` command: [controllers.md](controllers.md). `hold` is how long a controller
+button must stay down first, in milliseconds: `"hold": 1000` on anything that
+leaves ([hold to leave](controllers.md#hold-to-leave)). `label` names the
+action where players [change their buttons](controllers.md#players-choose-their-own-buttons),
+and `group` gives a part of the game its own page there. What players expect
+in each kind of game: [controls-sheet.md](controls-sheet.md).
 
 ## Read
 
@@ -149,13 +158,17 @@ them, and their default place is inside the page's insets
 
 ## Check
 
-`pnpm games:check <id>` runs three profiles and prints one line each:
+Run `npx oncyber check` in the game folder, or `pnpm games:check <id>`
+in the Oncyber repository. The check prints one line for each profile it runs.
 
 | Profile   | How it plays                                                                                                                                                                     |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `desktop` | 1280 x 720. The scenario sets actions directly.                                                                                                                                  |
 | `phone`   | A phone-sized touch viewport. Each scenario action is a real touch on the stick or button bound to it. Also checks the controls are on screen, 44 px or more, and don't overlap. |
-| `gamepad` | 1280 x 720 with a stand-in standard gamepad. Each scenario action presses the button or tilts the stick bound to it. Runs when any action has a gamepad binding.                 |
+| `gamepad` | 1280 x 720 with a simulated standard gamepad. Each scenario action presses its button or tilts its stick. Runs when the game claims `gamepad` or has a valid gamepad binding.    |
+
+A press that a button on screen takes (`data-control`,
+[controllers.md](controllers.md#buttons-on-screen)) counts as arrived.
 
 The phone and gamepad profiles are one more visit each of the check page
 (`/devices/phone`, `/devices/gamepad`): the same staged visit as the
@@ -169,9 +182,19 @@ are showing.
 
 Results land in `check.json` under `devices` (`declared`, `notes`,
 `profiles.desktop|phone|gamepad`) with `.check/screenshot-phone.png` and
-`.check/screenshot-gamepad.png`. Device results are labels, with one
-exception: **if `devices` claims `phone` and the phone run fails, the check
-fails** (`PHONE_FAILED`) and nothing is published.
+`.check/screenshot-gamepad.png`. **Each device you claim must pass.**
+A failed phone or controller visit blocks publishing with `PHONE_FAILED`
+or `GAMEPAD_FAILED` respectively if `devices` includes that profile.
+Failures on unclaimed phone and gamepad profiles are advisory.
+
+Claiming `gamepad` requires at least one standard gamepad binding in
+`runtime.input` and a valid gamepad binding for every action used in
+`scenario.json`. Exercise at least one nonzero input, such as pressing
+`interact` to start the game or tilting the stick to move. The check verifies
+that the simulated controller sent each nonzero action and that the runtime
+delivered it to the game. Assigning actions directly with `session.action`
+skips that path and fails the gamepad check. Try the menus and gameplay on
+a real controller too, since the simulation only exercises scenario actions.
 
 To make a lifecycle game's host drive devices, pass the driver to
 `runCheck` (one line, see the starter's `games/lantern-tag/src/host.js`):
@@ -187,9 +210,13 @@ Common findings:
 | ------------------------------------- | --------------------------------------------------------------------------- |
 | `DEVICES_UNDECLARED`                  | Add `devices` to `game.json`.                                               |
 | `NO_TOUCH_CONTROL:<action>`           | The scenario uses an action with no `stick-*` or `button` binding. Add one. |
-| `TOUCH_MOVEMENT_LABEL`                | Keep the accessible name and a visible movement icon or caption.             |
+| `TOUCH_MOVEMENT_LABEL`                | Keep the accessible name and a visible movement icon or caption.            |
 | `TOUCH_CONTROL_HIDDEN:<action>`       | Your CSS hides the controls while the scenario needs them.                  |
 | `NO_GAMEPAD_BINDING:<action>`         | Add a `gamepad` binding.                                                    |
+| `NO_GAMEPAD_BINDINGS`                 | Set at least one valid gamepad binding in `runtime.input`.                  |
+| `GAMEPAD_ACTIONS_UNREACHABLE`         | Bind each named scenario action to a standard gamepad button or stick.      |
+| `GAMEPAD_NO_ACTION`                   | Exercise at least one action with a nonzero value in `scenario.json`.       |
+| `GAMEPAD_INPUT_MISSING`               | Use `bindDeviceControls` and pass `deviceAct(session)` to `runCheck`.       |
 | `DEVICE_INPUT_LOST`, `CONTROL_DEAD`   | The control was pressed but the game never saw it; something covers it.     |
 | `TOUCH_CONTROLS_OVERLAP`, `..._SMALL` | Too many buttons for a phone. Merge actions or restyle.                     |
 | `DEVICE_CODE`                         | Remove the touch or gamepad listener; bind the action instead.              |
@@ -202,6 +229,7 @@ Common findings:
 | `games/runtime/src/deviceControls.ts` | The on-screen controls and gamepad polling                |
 | `games/runtime/src/deviceCheck.ts`    | `deviceAct`, the in-frame half of the device profiles     |
 | `scripts/games/devices.mjs`           | The device stage of `games:check`                         |
+| `scripts/games/devices.test.mjs`      | Device claims and starter bindings                        |
 | `games/runtime/test/devices.test.mjs` | Tests                                                     |
 
 ## What the site does with it

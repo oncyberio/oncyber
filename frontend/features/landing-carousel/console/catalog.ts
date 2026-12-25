@@ -1,6 +1,11 @@
 import type { LandingCard } from "../types";
 
-export const LUNA = "/games/luna-luna-1987";
+export const HOME_GAME_IDS = [
+    "luna-luna-1987",
+    "hotfoot",
+    "chain-net",
+] as const;
+export const LUNA = "/games/" + HOME_GAME_IDS[0];
 
 export function homeQuery(query: Record<string, unknown>) {
     return ![
@@ -63,7 +68,7 @@ export function templateShelves(cards: LandingCard[]) {
     };
 }
 
-/** Staff order comes first, followed by other linked releases. Luna leads when public. */
+/** Keep Home curated even when more staff picks or search results arrive. */
 export function gameShelf(feed: LandingCard[], listed: LandingCard[]) {
     const games = new Map<string, LandingCard>();
     for (const card of [...feed.filter(isGame), ...listed]) {
@@ -71,7 +76,8 @@ export function gameShelf(feed: LandingCard[], listed: LandingCard[]) {
         if (!existing || card.house || !existing.imageUrls.length)
             games.set(card.href, card);
     }
-    return Array.from(games.values()).sort(
-        (a, b) => Number(b.href === LUNA) - Number(a.href === LUNA)
-    );
+    return HOME_GAME_IDS.flatMap((id) => {
+        const card = games.get("/games/" + id);
+        return card ? [card] : [];
+    });
 }

@@ -2,6 +2,7 @@
 // their Oncyber avatars, walk around a sculpture, and watch the golden
 // hour run down. There are no rounds and no results ("format": "world").
 import * as THREE from "three";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createModelLoader } from "@oncyber/kit-models";
 import {
     createAvatarKit,
@@ -29,9 +30,11 @@ import { describeArrival } from "@oncyber/game-runtime/arrival";
 import { kept } from "@oncyber/game-runtime/live";
 import manifest from "../game.json";
 import { createMotion } from "./motion.js";
+import { createRenderer } from "./renderer.js";
+import { keepOnRoof } from "./rules.js";
 import { createSound } from "./sound.js";
 import { createUi } from "./ui.js";
-import { createFigure, createWorld, keepOnRoof } from "./world.js";
+import { createWorld } from "./world.js";
 
 export const bridge = kept("bridge", () => ({
     link: null,
@@ -61,18 +64,13 @@ export default function createGame(context) {
     const config = bridge.config;
     const link = bridge.link;
 
-    const renderer = new THREE.WebGLRenderer({
-        canvas: graphics.canvas,
-        antialias: graphics.pixelRatio >= 1,
-        powerPreference: "high-performance",
-    });
+    const renderer = createRenderer(graphics);
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0xe89a6a, 60, 170);
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 400);
     const size = { w: 0, h: 0 };
 
     let world = null,
-        figure = null,
         kit = null,
         sound = null,
         models = null,
@@ -271,7 +269,6 @@ export default function createGame(context) {
     function stageDeparture() {
         if (leaving.active) return Promise.resolve(departureShot());
         setScreen("arrival");
-        document.body.classList.add("leaving");
         state.firstPerson = false;
         walker.place({ y: 0 });
         jump.clear();
@@ -286,7 +283,6 @@ export default function createGame(context) {
         placePlayer(walker.state);
         placeCamera();
         kit.update(0.3, camera);
-        figure.update(0, kit.self.motion, 0);
         leaving.active = true;
         leaving.t = 0;
         return new Promise((resolve) => {
@@ -359,8 +355,6 @@ export default function createGame(context) {
 
         placeCamera();
         kit.update(seconds, camera);
-        figure.root.visible = kit.self.kind !== "vrm";
-        figure.update(kit.arrival.crouch, kit.self.motion, seconds);
 
         sendPose(kit.pose(pose, pose.rotation));
         render();
@@ -378,6 +372,8 @@ export default function createGame(context) {
     );
 
     async function prepare() {
+        // The backend must be ready before model decoders ask about texture formats.
+        await renderer.init();
         const progress = (value, label) =>
             context.loading.progress(value, label);
         progress(0.1, "Climbing the stairs…");
@@ -388,32 +384,35 @@ export default function createGame(context) {
         ({ scene: sculpture } = await models.parse(bytes));
         scene.add(sculpture);
         progress(0.4, "Watching the sun…");
-        figure = createFigure(HEIGHT);
         kit = createAvatarKit({
             services,
+            // The batched name tags use a WebGL-only shader.
+            nameTagMode: "sprite",
             // Preview each choice while the picker still holds the clock.
             onWear() {
                 if (!booted || leaving.active) return;
-                figure.root.visible = false;
                 render();
             },
             // The lobby's own clips come from the page (`services.motion`,
             // host.js); these made in code only stand in where it has none.
             motion: async () => createMotion(),
-            load: (b) => loadVRM(b, { ktx2: models.ktx2 }),
+            load: (bytes) =>
+                loadVRM(bytes, {
+                    ktx2: models.ktx2,
+                    mtoonMaterialType: MToonNodeMaterial,
+                }),
             height: HEIGHT,
             heading: Math.PI,
-            standIn: false,
             signal,
         });
-        player.add(kit.self.root, figure.root);
+        player.add(kit.self.root);
         scene.add(player, kit.group);
         sound = createSound(context.audio);
         setScreen("boot");
         resize();
         placePlayer(walker.state);
         placeCamera();
-        renderer.compile(scene, camera);
+        await renderer.compileAsync(scene, camera);
         progress(0.7, "Finding your avatar…");
         await Promise.race([
             kit.loadSelf(),
@@ -421,7 +420,6 @@ export default function createGame(context) {
         ]);
         progress(1, "Ready");
         booted = true;
-        figure.root.visible = kit.self.kind !== "vrm";
         world.update(golden().set);
         render();
     }
@@ -512,12 +510,10 @@ export default function createGame(context) {
     function inspect() {
         const facts = kit ? kit.inspect() : {};
         const feet = walker.state;
-        const middle = new THREE.Vector3(feet.x, HEIGHT * 0.5, feet.z).project(
-            camera
-        );
         const sun = golden();
         return {
             booted,
+            backend: renderer.backend.isWebGPUBackend ? "webgpu" : "webgl2",
             screen: state.screen,
             walkingCamera: state.firstPerson ? "first-person" : "follow",
             jumps: walker.shown.jumpCount,
@@ -551,15 +547,7 @@ export default function createGame(context) {
             sculpture: sculpture?.parent === scene,
             leaving: leaving.active,
             ...facts,
-            avatarSelf:
-                facts.avatarSelf === "none" ? "stand-in" : facts.avatarSelf,
-            avatarSelfInFrame:
-                player.visible &&
-                (facts.avatarSelf === "none"
-                    ? Math.abs(middle.x) <= 1 &&
-                      Math.abs(middle.y) <= 1 &&
-                      middle.z < 1
-                    : facts.avatarSelfInFrame),
+            avatarSelfInFrame: player.visible && facts.avatarSelfInFrame,
         };
     }
 
@@ -567,7 +555,6 @@ export default function createGame(context) {
         ui.dispose();
         sound?.dispose();
         kit?.dispose();
-        figure?.dispose();
         world?.dispose();
         models?.dispose();
         veil.geometry.dispose();

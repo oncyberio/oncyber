@@ -28,10 +28,11 @@ export default function PlayerSetup({
     const { t } = useCyberTranslation();
     const account = useContext(UserContext);
     const [hostAvatar] = useState(() => restoreOutfit(account).character);
-    const { devices, host, session } = useLocalPlayers();
+    const { devices, host, session, nextSlot } = useLocalPlayers();
     const { players } = session;
     const free = devices.filter(
-        (i) => i !== host && !players.some((p) => p.controller === i)
+        (i) =>
+            nextSlot && i !== host && !players.some((p) => p.controller === i)
     );
     const [controller, pick] = useState(initial ?? free[0]);
     const previous = useRef(devices);
@@ -41,7 +42,10 @@ export default function PlayerSetup({
 
     const selected = players.find((p) => p.controller === controller);
     const adding =
-        controller != null && !selected && devices.includes(controller);
+        !!nextSlot &&
+        controller != null &&
+        !selected &&
+        devices.includes(controller);
     const share = host != null && !players.length && !free.length && !adding;
     const waiting = !players.length && !adding;
     const phone = useMediaQuery(`(max-width: ${ui.phone}px)`);
@@ -118,7 +122,7 @@ export default function PlayerSetup({
         setBusy(true);
         try {
             if (selected) await session.remove(controller);
-            else await session.guest(controller);
+            else await session.guest(controller, guestCharacter.id);
             back();
         } catch {
             setError(true);
@@ -127,7 +131,7 @@ export default function PlayerSetup({
         }
     }
 
-    const seatNumber = players.length + 2;
+    const guestCharacter = localCharacter(hostAvatar, nextSlot - 2);
     const seats = [
         {
             name: t("You"),
@@ -141,9 +145,9 @@ export default function PlayerSetup({
         ...(adding
             ? [
                   {
-                      name: t("Player {number}", { number: seatNumber }),
+                      name: t("Player {number}", { number: nextSlot }),
                       controller,
-                      character: localCharacter(hostAvatar, players.length),
+                      character: guestCharacter,
                   },
               ]
             : []),

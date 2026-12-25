@@ -44,6 +44,25 @@ test("lowers the ratio only past a 4K screen's pixels", () => {
     assert.ok(Math.abs(drawn - PIXEL_BUDGET) / PIXEL_BUDGET < 1e-9);
 });
 
+test("an optional pixel budget bounds dense panoramas without upscaling smaller screens", () => {
+    const screen = { width: 1440, height: 900, devicePixelRatio: 2 };
+    const pixelBudget = 2560 * 1440;
+    const ratio = pixelRatioFor({ ...screen, pixelBudget });
+    assert.equal(
+        Math.round(screen.width * screen.height * ratio ** 2),
+        pixelBudget
+    );
+    assert.equal(
+        pixelRatioFor({ ...screen, pixelBudget, devicePixelRatio: 1 }),
+        1
+    );
+    for (const invalid of [NaN, -1, 0, Infinity]) {
+        assert.equal(pixelRatioFor({ ...screen, pixelBudget: invalid }), 2);
+    }
+    const wide = { ...screen, width: 3840, height: 2160 };
+    assert.equal(pixelRatioFor({ ...wide, pixelBudget: 2 * PIXEL_BUDGET }), 1);
+});
+
 test("sun and sky give a lit surface its own colour", () => {
     for (let i = 0; i < 3; i++) {
         assert.ok(Math.abs(LIGHT.sun[i] + LIGHT.sky[i] - 1) < 1e-9);

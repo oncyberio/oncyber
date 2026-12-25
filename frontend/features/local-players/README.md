@@ -36,18 +36,21 @@ existing chat and group invitations on older servers. To test changes
 to those capabilities, run `npm --prefix multiplayer run test:lobby-world`
 and test against a matching v2 lobby with two independent browser sessions.
 
-## Connecting the multiplayer implementation
+## Local game input
 
-Pass the provider a `session` matching `LocalSession` in `LocalPlayers.tsx`.
-Without that prop the page keeps guest labels in React state for preview
-only. They disappear when the page unmounts. Game entry, device routing in
-matches and seat reservations belong to the multiplayer implementation.
+Home, the lobby and supported games share `features/controller/localPlayers.ts`.
+Confirming a guest reserves their controller and avatar for this tab. Up to
+three guests can join P1. A disconnected pad has 20 seconds to reconnect.
+Games set their own player limits. Use the SDK's player input to read each pad.
+
+For custom account pairing, pass a `session` matching `LocalSession` in
+`LocalPlayers.tsx`. The default session supports guests only.
 
 -   `players` contains the other players on this device in display order.
     The host is always P1. Supply the browser gamepad index (it may be sparse),
     a display name and optionally a Regular character ID. Keep disconnected
     players in this list to show the reconnect prompt.
--   `guest(index)` and `remove(index)` update that list. Reject on failure.
+-   `guest(index, characterId)` and `remove(index)` update that list. Reject on failure.
     The UI never derives account access or guest credentials from these rows.
 -   Supply `pair(index, show, signal)` to enable **Sign in with phone**.
     Call `show({url, expiresAt})` once with a short-lived, same-origin HTTPS

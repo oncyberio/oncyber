@@ -2,6 +2,10 @@
 import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { LocalPlayersProvider, type LocalSession } from "./LocalPlayers";
+import {
+    localPlayers,
+    resetLocalPlayers,
+} from "@features/controller/localPlayers";
 import PlayersButton from "./PlayersButton";
 import { PartyButton } from "@features/landing-carousel/console/Chrome";
 import useController from "@features/landing-carousel/console/useController";
@@ -75,6 +79,7 @@ beforeEach(() => {
 });
 afterEach(() => {
     act(() => root.unmount());
+    resetLocalPlayers();
     jest.clearAllMocks();
 });
 afterAll(() => {
@@ -217,6 +222,9 @@ test("a detected second controller is an offer until the player chooses a guest"
     ).toBeNull();
     expect(button("Sign in with phone")).toBeUndefined();
     await click("Play as guest");
+    expect(localPlayers().players).toMatchObject([
+        { slot: 2, pad: 3, avatar: "regulars-orbit" },
+    ]);
     expect(
         container.querySelector("[data-console-party] .local-count").textContent
     ).toBe("2");
@@ -249,7 +257,7 @@ test("one controller is shared only after the host explicitly takes the keyboard
     await click("Use keyboard + controller");
     expect(setup().textContent).toContain("Keyboard");
     await click("Play as guest");
-    expect(session.guest).toHaveBeenCalledWith(1);
+    expect(session.guest).toHaveBeenCalledWith(1, "regulars-orbit");
     expect(
         container.querySelector("[data-console-party] .local-count")
     ).toBeNull();

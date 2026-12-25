@@ -217,8 +217,12 @@ export default function useController(
     const [input, setInput] = useState<"keyboard" | "controller" | "pointer">(
         "pointer"
     );
+    const resuming = useRef(false);
     useEffect(() => {
-        if (options.paused) return;
+        if (options.paused) {
+            resuming.current = true;
+            return;
+        }
         let frame: number;
         let previous: PadState;
         let primary: number;
@@ -259,6 +263,13 @@ export default function useController(
             if (document.hidden || !root.current) return;
             const state = local.current;
             const pads = controllers();
+            // A button held while leaving controller settings or the lobby
+            // belongs to that screen until released.
+            if (resuming.current) {
+                if (pads.some((pad) => pad.buttons.some((b) => b?.pressed)))
+                    return;
+                resuming.current = false;
+            }
             const pad = state
                 ? pads.find((p) => p.index === state.host)
                 : pads[0];
@@ -278,6 +289,7 @@ export default function useController(
                 held.add(other.index);
                 if (
                     state &&
+                    state.nextSlot &&
                     !state.active &&
                     !latest.current.booting &&
                     !latest.current.editing &&

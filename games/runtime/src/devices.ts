@@ -13,7 +13,8 @@ export interface InputSink {
     phase?: string;
     /** True while the page has paused the game's input (keys.ts); devices send nothing then. */
     inputPaused?: boolean;
-    action(action: string, value?: number): void;
+    /** `player`: someone else on this computer (players.ts); absent for the visitor. */
+    action(action: string, value?: number, player?: string): void;
     delta?(action: string, value: number): void;
     clearInput?(): void;
 }
@@ -21,8 +22,24 @@ export interface DeviceBinding {
     keyboard?: string[];
     touch?: string;
     gamepad?: string | string[];
+    /** Rumble when a controller presses this action: a name from rumble.ts, such as "jump" or "hit". */
+    haptic?: string;
+    /** On a controller, milliseconds the button must stay down first (padHold.ts); `true` is one second. */
+    hold?: number | boolean;
+    /** What the player reads where buttons are changed; the action's name in words without it. */
+    label?: string;
+    /** Its page there, for a part of the game with its own buttons: "attack", "defence". On every page without it. */
+    group?: string;
+    /** A line under it there. `{sprint}` is drawn as the button Sprint is on. */
+    note?: string;
+    /** Shown there, and can't be moved. */
+    fixed?: boolean;
 }
 export type DeviceInput = Record<string, DeviceBinding>;
+
+/** Actions a slip of the thumb shouldn't do: they end what you were in. */
+export const leavesOnPress = (action: string) =>
+    /^(leave|exit|quit|forfeit|resign|giveUp|surrender)(?![a-z])/.test(action);
 
 /**
  * A touch binding the runtime draws:
@@ -58,12 +75,20 @@ export function parseTouch(binding: unknown, action = ""): TouchControl | null {
 const labelFor = (action: string) =>
     action ? action[0].toUpperCase() + action.slice(1, 12) : "";
 
+/** True for an action whose name tells a player nothing: "b", "action2". */
+export const actionUnnamed = (action: string) =>
+    /\d$/.test(action) || action.replace(/[^a-z]/gi, "").length < 3;
+
+/** True for a pause or menu of the game's own: on a controller that is Start. */
+export const actionPauses = (action: string) =>
+    /^(toggle|open)?(pause|menu|options|settings)(game|menu)?$/i.test(action);
+
 /** The standard gamepad mapping. Stick axes read up and right as positive. */
 export type GamepadSource =
     | { kind: "button"; index: number }
     | { kind: "axis"; index: number; sign: -1 | 0 | 1; invert: boolean };
 
-const PAD_BUTTONS = [
+export const PAD_BUTTONS = [
     "button-a",
     "button-b",
     "button-x",
@@ -162,11 +187,38 @@ export interface PadState {
 }
 export type GamepadMap = Array<{ action: string; sources: GamepadSource[] }>;
 
-export function gamepadMap(input: DeviceInput): GamepadMap {
+const DPAD = /^dpad-/;
+const onStick = (names: readonly string[]) =>
+    names.some((name) => /-stick-(?!press)/.test(name));
+
+/**
+ * D-pad down steps onto the page's bottom panel, so it is the page's while
+ * no action needs it: every action on it has a stick too, as walking has
+ * the left one. The other three directions are free for a game to use.
+ */
+export function dpadSpare(input: DeviceInput): boolean {
+    return Object.values(input ?? {}).every((binding) => {
+        const names = gamepadBindings(binding).filter(parseGamepad);
+        return !names.includes("dpad-down") || onStick(names);
+    });
+}
+
+/**
+ * `spare`: the page has d-pad down (`dpadSpare`). Walking then answers to
+ * its stick alone; an action with only the d-pad keeps its direction.
+ */
+export function gamepadMap(
+    input: DeviceInput,
+    spare = false,
+    /** Where the player has put a button (padLayout.ts). */
+    now: (name: string, group?: string) => string = (name) => name
+): GamepadMap {
     const map: GamepadMap = [];
     for (const [action, binding] of Object.entries(input ?? {})) {
-        const sources = gamepadBindings(binding)
-            .map(parseGamepad)
+        const names = gamepadBindings(binding);
+        const sources = names
+            .filter((name) => !spare || !DPAD.test(name) || !onStick(names))
+            .map((name) => parseGamepad(now(name, binding?.group)))
             .filter((s): s is GamepadSource => s !== null);
         if (sources.length) map.push({ action, sources });
     }
@@ -220,7 +272,11 @@ export interface DeviceFinding {
  * labels: only a failed run on a claimed device blocks a release.
  */
 export function describeDevices(
-    gameJson: { devices?: unknown; runtime?: { input?: DeviceInput } },
+    gameJson: {
+        devices?: unknown;
+        runtime?: { input?: DeviceInput };
+        party?: unknown;
+    },
     scenarioActions: string[] = []
 ) {
     const findings: DeviceFinding[] = [];
@@ -258,6 +314,113 @@ export function describeDevices(
                     code: "GAMEPAD_BINDING_UNKNOWN",
                     message: `${action}: gamepad binding "${name}" is not a standard control`,
                 });
+    // Advice, never a failed check: a game from before controllers still
+    // publishes as it is (docs/games/controllers.md).
+    if (!declared.includes("gamepad"))
+        findings.push({
+            code: "CONTROLLER_MISSING",
+            message:
+                "no controller support claimed. Run `npx oncyber controller` for a layout that fits this kind of game, confirm the buttons with the game's developer, then `npx oncyber controller --write`",
+        });
+    else {
+        const without = Object.entries(input)
+            .filter(
+                ([action, binding]) =>
+                    binding?.keyboard?.length &&
+                    !gamepadBindings(binding).some(parseGamepad) &&
+                    !actionPauses(action) &&
+                    !/^turn(left|right)$/i.test(action)
+            )
+            .map(([action]) => action);
+        if (without.length)
+            findings.push({
+                code: "CONTROLLER_PARTIAL",
+                message: `${without.join(
+                    ", "
+                )}: on the keyboard but not on a controller. \`npx oncyber controller\` suggests buttons; ask the game's developer about any it is unsure of`,
+            });
+    }
+    const start = Object.entries(input)
+        .filter(([, binding]) =>
+            gamepadBindings(binding).includes("button-start")
+        )
+        .map(([action]) => action);
+    if (start.length)
+        findings.push({
+            code: "CONTROLLER_START",
+            message: `${start.join(
+                ", "
+            )}: Start opens Oncyber's menu and pauses, in every game. Take it off this action: the menu and the pause come with the page, and the game's own actions go in it (connectGameMenu)`,
+        });
+    // A pause or menu of the game's own, on some other button.
+    const pauses = Object.entries(input)
+        .filter(
+            ([action, binding]) =>
+                actionPauses(action) &&
+                gamepadBindings(binding).some(
+                    (name) => name !== "button-start" && parseGamepad(name)
+                )
+        )
+        .map(([action]) => action);
+    if (pauses.length)
+        findings.push({
+            code: "CONTROLLER_PAUSE",
+            message: `${pauses.join(
+                ", "
+            )}: players press Start for this, and the page already answers it: it opens the menu and pauses. Leave the action on the keyboard only`,
+        });
+    const tapped = Object.entries(input)
+        .filter(
+            ([action, binding]) =>
+                leavesOnPress(action) &&
+                gamepadBindings(binding).some(parseGamepad) &&
+                binding?.hold === undefined
+        )
+        .map(([action]) => action);
+    if (tapped.length)
+        findings.push({
+            code: "CONTROLLER_LEAVE",
+            message: `${tapped.join(
+                ", "
+            )}: one tap on a controller leaves. Add "hold": 1000 beside its button in game.json, so it takes a second and the button's border shows it`,
+        });
+    const unnamed = Object.entries(input)
+        .filter(
+            ([action, binding]) =>
+                !binding?.label &&
+                actionUnnamed(action) &&
+                gamepadBindings(binding).some((name) =>
+                    PAD_BUTTONS.includes(name)
+                )
+        )
+        .map(([action]) => action);
+    if (declared.includes("gamepad") && unnamed.length)
+        findings.push({
+            code: "CONTROLLER_NAMES",
+            message: `${unnamed.join(
+                ", "
+            )}: players can move every button, and would read this name. Add "label" beside the button in game.json, in words: "Short pass"`,
+        });
+    // Two people with a controller each (docs/games/controllers.md).
+    const party = gameJson.party as {
+        local?: unknown;
+        solo?: unknown;
+        formats?: Array<{ id?: unknown; sizes?: unknown }>;
+    } | null;
+    const together =
+        Array.isArray(party?.formats) &&
+        party.formats.some(
+            (one) =>
+                one?.id !== party.solo &&
+                Array.isArray(one?.sizes) &&
+                one.sizes.includes(2)
+        );
+    if (declared.includes("gamepad") && together && party.local === undefined)
+        findings.push({
+            code: "CONTROLLER_TOGETHER",
+            message:
+                'two can play this, but not on one computer. Ask the game\'s developer; if they want it, read each player with context.player(id) and add "local": 2 to "party" in game.json',
+        });
     const touchable = new Set([
         ...layout.stick.map((s) => s.action),
         ...layout.buttons.map((b) => b.action),
@@ -333,5 +496,71 @@ export function scanDeviceCode(
                 }); declare a binding in game.json instead`,
             });
     }
+    return findings;
+}
+
+/** `<kbd>E</kbd>`, or "Press Space": a key written into the interface. */
+const FIXED_KEY =
+    /<kbd\b[^>]*>\s*(?:[A-Z0-9]|Space|Shift|Tab|Ctrl|Alt|[←↑→↓])\s*<\/kbd>|\b[Pp]ress\s+(?:the\s+)?(?:[A-Z]|Space|SPACE|Shift)\b(?!\w)/;
+
+/**
+ * Advice on what a controller player sees and feels, read from the source:
+ * buttons that name an action the game doesn't have, keys written into the
+ * interface, and a camera that takes the right stick as it comes. Never a
+ * failed check. See docs/games/controllers.md.
+ */
+export function scanControls(
+    files: Array<{ path: string; text: string }>,
+    input: DeviceInput = {}
+): DeviceFinding[] {
+    const findings: DeviceFinding[] = [];
+    const unknown = new Map<string, string>();
+    const fixed: string[] = [];
+    let ties = false,
+        stickLook = "",
+        shaped = false,
+        raw = "";
+    for (const { path, text } of files) {
+        if (/\bbindUiControls\b/.test(text)) ties = true;
+        if (/\blookStick\b/.test(text)) shaped = true;
+        if (/\bgetGamepads\b/.test(text)) raw ||= path;
+        for (const [, names] of text.matchAll(
+            /\bdata-control=(?:"|')([\w\s-]+)(?:"|')/g
+        ))
+            for (const name of names.split(/\s+/).filter(Boolean))
+                if (!Object.hasOwn(input, name) && !unknown.has(name))
+                    unknown.set(name, path);
+        text.split("\n").forEach((line, index) => {
+            if (FIXED_KEY.test(line)) fixed.push(`${path}:${index + 1}`);
+            if (!stickLook && /\binput\.lookY\b/.test(line))
+                stickLook = `${path}:${index + 1}`;
+        });
+    }
+    for (const [name, path] of unknown)
+        findings.push({
+            code: "UI_CONTROL_UNKNOWN",
+            message: `${path}: data-control="${name}" names no action in game.json, so no key or button presses it`,
+        });
+    const pads = Object.values(input).flatMap(gamepadBindings);
+    if (!pads.length) return findings;
+    if (fixed.length)
+        findings.push({
+            code: "UI_KEY_FIXED",
+            message: `${fixed[0]}${
+                fixed.length > 1 ? ` and ${fixed.length - 1} more` : ""
+            } shows a key that stays the same with a controller in hand. Put data-control="<action>" on the button${
+                ties ? "" : " and call bindUiControls"
+            }: it shows the right key or button and is pressed by it`,
+        });
+    if (stickLook && !shaped && pads.some((name) => /^right-stick/.test(name)))
+        findings.push({
+            code: "CONTROLLER_LOOK",
+            message: `${stickLook} turns the camera with the stick as it comes. Pass it through lookStick: up looks up, and the visitor's Invert look setting applies`,
+        });
+    if (raw)
+        findings.push({
+            code: "CONTROLLER_RAW",
+            message: `${raw} reads the controller itself, so a player who moved a button presses the wrong one there. Read it with readPad() from @oncyber/game-runtime/pad`,
+        });
     return findings;
 }

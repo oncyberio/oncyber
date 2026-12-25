@@ -5,12 +5,8 @@
 //
 //   npx oncyber look src/world.js createWorld --span 30
 import * as THREE from "three";
-import { createJumpTurn } from "@oncyber/avatar-kit";
-
-/** Half the roof's side, in metres. The parapet stands on this line. */
-export const ROOF = 11;
-/** The sculpture's plinth: nobody walks through it. */
-export const PLINTH = 1.4;
+import { ROOF } from "./rules.js";
+export { ROOF, PLINTH, keepOnRoof } from "./rules.js";
 
 function painted(size, paint) {
     const canvas = document.createElement("canvas");
@@ -230,54 +226,6 @@ export function createWorld() {
             owned.forEach((thing) => thing.dispose());
             bulbs.dispose();
             city.dispose();
-        },
-    };
-}
-
-/** Keep the walker on the roof and out of the plinth. */
-export function keepOnRoof(state) {
-    const edge = ROOF - 0.6;
-    state.x = Math.max(-edge, Math.min(edge, state.x));
-    state.z = Math.max(-edge, Math.min(edge, state.z));
-    const d = Math.hypot(state.x, state.z);
-    const r = PLINTH;
-    if (d < r) {
-        const k = d > 1e-4 ? r / d : 1;
-        state.x = d > 1e-4 ? state.x * k : r;
-        state.z = d > 1e-4 ? state.z * k : 0;
-    }
-    return state;
-}
-
-/** A visitor with no avatar: a simple pale figure with a wide hat. */
-export function createFigure(height) {
-    const root = new THREE.Group();
-    const cloth = new THREE.MeshLambertMaterial({ color: 0xf2d6b8 });
-    const hat = new THREE.MeshLambertMaterial({ color: 0xc0583e });
-    const body = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.3, height * 0.75, 10),
-        cloth
-    );
-    body.position.y = height * 0.375;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), cloth);
-    head.position.y = height * 0.86;
-    const brim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.32, 0.04, 14),
-        hat
-    );
-    brim.position.y = height * 0.95;
-    root.add(body, head, brim);
-    const turn = createJumpTurn(height);
-    return {
-        root,
-        update(amount, motion, seconds) {
-            turn(root, motion, seconds);
-            root.scale.y = 1 - 0.35 * amount;
-        },
-        dispose() {
-            root.traverse((o) => o.isMesh && o.geometry.dispose());
-            cloth.dispose();
-            hat.dispose();
         },
     };
 }

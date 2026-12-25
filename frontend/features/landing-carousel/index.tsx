@@ -24,6 +24,7 @@ import { useJump } from "./console/useJump";
 import type { Outfit } from "./console/AvatarLooks";
 import type { PartyMember } from "./console/PartyFigures";
 import type { SocialMode, SocialConnection } from "./console/SocialSession";
+import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import ImmersiveViewportStyle from "@features/content-host/ImmersiveViewportStyle";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -722,14 +723,21 @@ function LandingContent(props: LandingPageProps) {
             </span>
         </CreateControl>
     );
-    // The way to the rest of the site, in the footer's left corner: the
-    // info mark a space shows beside its title, then the word. As quiet as
-    // "create" above it.
-    const aboutLink = (
-        <AboutLink href="/about">
-            <ExperienceControlIcon name="info" size={14} />
-            {t("about")}
-        </AboutLink>
+    // The same panel as Start, also reachable before the first pad connects.
+    const footerStart = (
+        <FooterLinks>
+            <AboutLink href="/about">
+                <ExperienceControlIcon name="info" size={14} />
+                {t("about")}
+            </AboutLink>
+            <button
+                type="button"
+                aria-label={t("Controller")}
+                title={t("Controller")}
+                aria-haspopup="dialog"
+                onClick={() => setControllerPanelOpen(true)}
+            />
+        </FooterLinks>
     );
     const home =
         !!props.consoleGames && !props.notFound && homeQuery(router.query);
@@ -986,7 +994,7 @@ function LandingContent(props: LandingPageProps) {
                                 }
                                 columns={grid.columns}
                                 visibleRows={grid.rows}
-                                footerStart={aboutLink}
+                                footerStart={footerStart}
                                 viewControls={viewControls}
                                 resetKey={discovery.resultKey}
                                 hasMore={!creating && !loading && pagedHasMore}
@@ -1158,8 +1166,11 @@ function LandingContent(props: LandingPageProps) {
                     {(templateEmpty ||
                         galleryLoading ||
                         (!creating && !cards.length)) && (
-                        <EmptyFooter className="landing-footer">
-                            {aboutLink}
+                        <EmptyFooter
+                            className="landing-footer"
+                            data-landing-footer=""
+                        >
+                            {footerStart}
                             {viewControls}
                         </EmptyFooter>
                     )}
@@ -1262,6 +1273,44 @@ const EnterPortalIcon = styled.span`
     margin: 0 1px 0 -2px;
     /* Anaglyph 3D glasses; the red lens is the Create accent token. */
     background: url("${GLASSES_ICON_URL}") center / contain no-repeat;
+`;
+
+const FooterLinks = styled.span`
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    gap: var(--landing-control-gap);
+    button {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--oc-radius-control);
+        background: none;
+        color: var(--oc-secondary);
+        cursor: pointer;
+        transition: color var(--oc-fast), background var(--oc-fast);
+    }
+    button::before {
+        content: "";
+        width: 22px;
+        height: 22px;
+        background: currentColor;
+        -webkit-mask: url("/icons/gamepad.svg") center / contain no-repeat;
+        mask: url("/icons/gamepad.svg") center / contain no-repeat;
+    }
+    && button:is(:hover, :focus-visible) {
+        color: var(--oc-ink);
+        background: var(--oc-hover);
+    }
+    @media (max-width: 380px) {
+        gap: 0;
+        .experience-control-icon {
+            display: none;
+        }
+    }
 `;
 
 const AboutLink = styled(Link)`

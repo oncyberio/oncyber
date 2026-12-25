@@ -13,7 +13,7 @@ import { type Shelf, templateTitle } from "./navigation";
 import { Meta } from "./Shelf";
 import { Grid, Modal } from "./PanelStyles";
 
-import ControllerGuide from "@features/controller/ControllerGuide";
+import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import PlayersButton from "@features/local-players/PlayersButton";
 
 export type Panel = "search" | "details" | "controls";
@@ -381,46 +381,14 @@ function Controls({
     setHints,
     showSaved,
     onReplay,
+    close,
 }: PanelProps) {
     const { t } = useCyberTranslation();
-    // The gamepad in the footer goes directly to setup when no pad is visible.
-    const [pad, setPad] = useState(!connected || hints);
-    const [layout, setLayout] = useState(false);
-    const setup = pad && !connected && !layout;
-    const primary = useRef<HTMLButtonElement>(null);
+    const [pad, setPad] = useState(hints);
     const choose = (controller: boolean) => {
         setPad(controller);
-        setLayout(false);
         setHints(controller);
     };
-    useIsoLayoutEffect(() => {
-        if (!setup) primary.current?.focus();
-    }, [setup]);
-
-    if (setup)
-        return (
-            <>
-                <div className="controls-heading">
-                    <h2>{t("Controller")}</h2>
-                    <button
-                        type="button"
-                        className="plain saved-link"
-                        onClick={() => choose(false)}
-                    >
-                        {t("Keyboard")}
-                    </button>
-                </div>
-                <ControllerGuide />
-                <button
-                    type="button"
-                    className="plain bindings"
-                    onClick={() => setLayout(true)}
-                >
-                    {t("Show button layout")}
-                    <Icon name="forward" size={16} />
-                </button>
-            </>
-        );
     return (
         <>
             <div className="controls-heading">
@@ -441,29 +409,33 @@ function Controls({
                         $shape="pill"
                         aria-pressed={pad === !!i}
                         data-primary={pad === !!i || undefined}
-                        ref={pad === !!i ? primary : undefined}
                         onClick={() => choose(!!i)}
                     >
                         {t(name)}
                     </ActionButton>
                 ))}
             </div>
-            {pad &&
-                (connected ? (
-                    <p className="paired" role="status">
-                        <Icon name="check" size={16} />
-                        {t("Controller connected.")}
-                    </p>
-                ) : (
-                    <button
-                        type="button"
-                        className="plain bindings"
-                        onClick={() => setLayout(false)}
-                    >
-                        {t("Connect a controller")}
-                        <Icon name="forward" size={16} />
-                    </button>
-                ))}
+            <button
+                type="button"
+                className="plain bindings"
+                aria-haspopup="dialog"
+                onClick={(event) => {
+                    // Release the native modal and restore the footer trigger
+                    // before ControllerHost takes focus in its own panel.
+                    event.currentTarget.closest("dialog")?.close();
+                    close();
+                    setControllerPanelOpen(true);
+                }}
+            >
+                {t(connected ? "Controller settings" : "Connect a controller")}
+                <Icon name="forward" size={16} />
+            </button>
+            {pad && connected && (
+                <p className="paired" role="status">
+                    <Icon name="check" size={16} />
+                    {t("Controller connected.")}
+                </p>
+            )}
             <dl>
                 {shortcuts.map(([label, key, button]) => (
                     <div key={label}>

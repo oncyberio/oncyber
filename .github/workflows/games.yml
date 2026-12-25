@@ -22,6 +22,9 @@ on:
                 "docs/games/**",
                 "multiplayer/src/rooms/cyber/match/**",
                 "package.json",
+                "pnpm-lock.yaml",
+                "pnpm-workspace.yaml",
+                ".npmrc",
                 ".github/workflows/games.yml",
             ]
     push:
@@ -38,6 +41,9 @@ on:
                 "docs/games/**",
                 "multiplayer/src/rooms/cyber/match/**",
                 "package.json",
+                "pnpm-lock.yaml",
+                "pnpm-workspace.yaml",
+                ".npmrc",
                 ".github/workflows/games.yml",
             ]
 permissions:
@@ -57,13 +63,11 @@ jobs:
             - uses: actions/setup-node@v4
               with:
                   node-version: 22
-            # No `pnpm install`: these tests import no package of this
-            # repository (TypeScript is stripped by Node). Twelve of them
-            # run a small game in a real browser (the network policy, keys
-            # and pointer lock, sound, a hosted release), and for those the
-            # check uses the Playwright installed on the machine, as it does
-            # for a person: found through NODE_PATH. Without it the run
-            # fails rather than skip them (scripts/games/test/browser.mjs).
+            # The portability checks import Babel from the root package.
+            # An isolated install keeps the frontend out of this job.
+            - run: pnpm --filter . install --frozen-lockfile --ignore-scripts --config.node-linker=isolated
+            # Browser tests find the machine's Playwright through NODE_PATH
+            # (scripts/games/test/browser.mjs).
             - name: Playwright and Chromium, for the tests that run in a browser
               run: |
                   npm install --global playwright@1.63.0
@@ -81,3 +85,15 @@ jobs:
             - run: pnpm games:look:test
             # The `oncyber` command: a game outside this repository.
             - run: pnpm games:cli:test
+            # Keep the exact SDK for this main commit available independently
+            # of the npm release schedule.
+            - name: Pack the tested SDK
+              if: github.event_name == 'push'
+              working-directory: games/cli
+              run: npm pack --pack-destination "$RUNNER_TEMP"
+            - uses: actions/upload-artifact@v4
+              if: github.event_name == 'push'
+              with:
+                  name: oncyber-sdk
+                  path: ${{ runner.temp }}/oncyber-*.tgz
+                  if-no-files-found: error

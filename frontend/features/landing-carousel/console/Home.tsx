@@ -1,4 +1,15 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import {
+    useEffect,
+    useMemo,
+    useReducer,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
+import {
+    controllerPanelOpen,
+    subscribeControllerSettings,
+} from "@features/controller/controllerStore";
 import dynamic from "next/dynamic";
 import {
     withChunkReload,
@@ -181,9 +192,16 @@ export default function Home({
         previous: initial,
     });
     const list = shelves[shelf];
-    const current = list.find((card) => card.id === selected[shelf]) || list[0];
+    // An explicit search can preview and launch a different public game
+    // without adding it to the featured row.
+    const current =
+        list.find((card) => card.id === selected[shelf]) ??
+        ((shelf === "Games" &&
+            found.find((card) => isGame(card) && card.id === selected.Games)) ||
+            list[0]);
     const browsing = view === "home";
-    const localPlayers = useLocalPlayers()?.session.players ?? [];
+    const local = useLocalPlayers();
+    const localPlayers = local?.session.players ?? [];
     const companions = browsing ? localPlayers.length + partyMembers.length : 0;
     const inTemplates = isTemplateShelf(shelf);
     const showTemplates = inTemplates || view === "saved" || panel === "search";
@@ -289,8 +307,11 @@ export default function Home({
         );
     }
     function move(delta: number) {
-        if (!current) return;
-        select(list[wrap(list.indexOf(current) + delta, list.length)]);
+        if (!current || !list.length) return;
+        const index = list.indexOf(current);
+        select(
+            list[wrap(index < 0 && delta < 0 ? -1 : index + delta, list.length)]
+        );
         focusSelection();
     }
     function save() {
@@ -327,8 +348,21 @@ export default function Home({
     function back() {
         go("back");
     }
+    const settingsOpen = useSyncExternalStore(
+        subscribeControllerSettings,
+        controllerPanelOpen,
+        () => false
+    );
+    const inputPaused = !!(
+        paused ||
+        returning ||
+        departing ||
+        jump ||
+        settingsOpen ||
+        local?.prompting
+    );
     const { connected, hints, setHints, keyboardHints } = useController(root, {
-        paused: paused || returning || departing,
+        paused: inputPaused,
         booting: booting || !!jump,
         editing,
         browsing,
@@ -350,6 +384,7 @@ export default function Home({
         <Shell
             ref={root}
             data-machine="home-console"
+            data-console-input={!inputPaused || undefined}
             data-state={view}
             data-social={social}
             data-companions={Math.min(companions, 4) || undefined}

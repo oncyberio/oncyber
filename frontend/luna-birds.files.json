@@ -1,12 +1,13 @@
 {
-  "base": "80db03e81496da925592c565055d3a924d7a1e4f4ce47d5499d6eaa7b8cb13d9",
+  "base": "287e8e53f65976b49f78e9778a798e58bb07edaea52d4f319cdfc508d002a8b2",
   "release": "d4c04c9e0475c5ec999550d1792821db98113725926dec468833444e2e6a6c01",
   "bytes": 3100583,
   "sha256": "6067010a890bd43d2c3fd42a6d08e04f0087a63f0d346083bd3477b8220740fc",
   "omit": [
-    "assets/capture-B9uzXDlJ.js",
-    "assets/index-DNddbmM1.js",
-    "assets/index-WbEggIVH.css"
+    "assets/capture-DT4Ddk9B.js",
+    "assets/index-BP4S_JB9.js",
+    "assets/index-bVq3d6X-.css",
+    "assets/wardrobe-Ck64JYFj.js"
   ],
   "files": {
     "assets/capture-DgT3iWS7.js": {

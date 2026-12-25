@@ -9,26 +9,29 @@ export const MAX_PIXEL_RATIO = 2;
 export const MAX_PIXEL_RATIO_PHONE = 1.75;
 
 /**
- * The pixel ratio to draw at: the screen's own, up to 2 (1.75 on a phone),
- * and lower only when the canvas would draw more than a 4K screen. Sharp
- * edges come from drawing at the screen's density, so the look never trades
- * resolution for frame rate below that line.
+ * Use the screen's density up to 2 (1.75 on a phone) and a 4K pixel budget.
+ * A host with heavy full-screen effects can request a smaller budget.
+ * Retain the 0.5 ratio floor on exceptionally large displays.
  */
 export function pixelRatioFor({
     devicePixelRatio = 1,
     width,
     height,
     phone = false,
+    pixelBudget = PIXEL_BUDGET,
 }: {
     devicePixelRatio?: number;
     width: number;
     height: number;
     phone?: boolean;
+    pixelBudget?: number;
 }): number {
     const cap = phone ? MAX_PIXEL_RATIO_PHONE : MAX_PIXEL_RATIO;
     const screen = Math.min(devicePixelRatio > 0 ? devicePixelRatio : 1, cap);
     const area = Math.max(1, width) * Math.max(1, height);
-    const budget = Math.sqrt(PIXEL_BUDGET / area);
+    const pixels =
+        pixelBudget > 0 ? Math.min(pixelBudget, PIXEL_BUDGET) : PIXEL_BUDGET;
+    const budget = Math.sqrt(pixels / area);
     return Math.max(0.5, Math.min(screen, budget));
 }
 

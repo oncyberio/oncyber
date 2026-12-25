@@ -1,4 +1,12 @@
 import { nearLobbyWall } from "./lobbyWall";
+import { createWorldPad } from "@features/controller/worldPad";
+import {
+    circleFeel,
+    createCirclePlayer,
+    createCuePlayer,
+    DEPARTURE_CUES,
+} from "@features/controller/travelHaptics";
+import { rumble } from "../../../games/runtime/src/rumble";
 import {
     TRAVEL_DEPARTURE_MS,
     TRAVEL_DISSOLVE_AT_MS,
@@ -8,6 +16,7 @@ import { getEmoteShortcutIndex } from "./emoteShortcuts";
 import {
     createTravelGlowTexture,
     sampleTravelGlowAngle,
+    sampleTravelGlowSpeed,
 } from "./travelGlowTexture";
 import { createTravelHaloText } from "./travelHaloText";
 import {
@@ -124,6 +133,10 @@ export interface LobbySceneBackend {
 }
 
 const LOOK_HEIGHT = 1.2;
+/** How far the camera tilts, in radians. Looking up, it comes in close. */
+const LOOK_DOWN = -0.9;
+const LOOK_UP = 0.4;
+const CAMERA_FLOOR = 0.35;
 /** Matches the local arrival (avatarRevealSeconds when landing in the lobby). */
 const REMOTE_ARRIVAL_REVEAL_SECONDS = 0.47;
 // Travellers walk back from the return line at this pace (m/s), at most this long.
@@ -265,6 +278,12 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 const displayPosition = position.clone();
                 const keys = new Set<string>();
                 const touchMovement = new THREE.Vector2();
+                const worldPad = createWorldPad();
+                let cuesFor: number | undefined;
+                let departureCues: ((elapsedMs: number) => void) | undefined;
+                let circleHaptics:
+                    | ReturnType<typeof createCirclePlayer>
+                    | undefined;
                 const projected = new THREE.Vector3();
                 const reducedMotion = window.matchMedia(
                     "(prefers-reduced-motion: reduce)"
@@ -2006,8 +2025,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     targetYaw -= dx * 0.0032;
                     targetPitch = THREE.MathUtils.clamp(
                         targetPitch - dy * 0.0025,
-                        -0.65,
-                        0.05
+                        LOOK_DOWN,
+                        LOOK_UP
                     );
                     drag.x = event.clientX;
                     drag.y = event.clientY;
@@ -2039,8 +2058,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     );
                     targetPitch = THREE.MathUtils.clamp(
                         targetPitch - delta * 0.0015,
-                        -0.65,
-                        0.05
+                        LOOK_DOWN,
+                        LOOK_UP
                     );
                 }
                 function onPointerUp(event: PointerEvent) {
@@ -2203,7 +2222,9 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         ? Math.min(interval / 1000, 0.05)
                         : 1 / 60;
                     lastTime = time;
-                    if (latest.current.consoleEntrance === "hold") {
+                    const holdingEntrance =
+                        latest.current.consoleEntrance === "hold";
+                    if (holdingEntrance) {
                         entranceTime = 0;
                         clearInput();
                     } else
@@ -2354,6 +2375,19 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         emoteIndex = -1;
                         clearInput();
                         verticalSpeed = 0;
+                    }
+                    if (
+                        travel &&
+                        !travel.viaPortal &&
+                        !travel.reducedMotion &&
+                        travel.phase !== "return"
+                    ) {
+                        if (cuesFor !== travel.startedAt) {
+                            cuesFor = travel.startedAt;
+                            departureCues = createCuePlayer(DEPARTURE_CUES);
+                            circleHaptics = createCirclePlayer();
+                        }
+                        departureCues?.(time - travel.startedAt);
                     }
                     if (travel?.phase !== travelPhase) {
                         travelPhase = travel?.phase;
@@ -2510,9 +2544,26 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                           (Number(previewing) - previewMix) *
                               (1 - Math.exp(-10 * delta));
                     const keyboard = readLobbyKeyboard(keys, delta);
-                    const strafe = keyboard.strafe + touchMovement.x;
-                    const forward = keyboard.forward + touchMovement.y;
-                    if (!previewing && !travel && !group && !arrivalLocked) {
+                    // Home owns the controller while the lobby prepares behind it.
+                    const pad = holdingEntrance ? null : worldPad.read(delta);
+                    const strafe =
+                        keyboard.strafe + touchMovement.x + (pad?.strafe ?? 0);
+                    const forward =
+                        keyboard.forward +
+                        touchMovement.y +
+                        (pad?.forward ?? 0);
+                    const running =
+                        keys.has("ShiftLeft") ||
+                        keys.has("ShiftRight") ||
+                        !!pad?.run;
+                    if (previewing && pad) previewYaw += pad.turn;
+                    if (
+                        pad &&
+                        !previewing &&
+                        !travel &&
+                        !group &&
+                        !arrivalLocked
+                    ) {
                         // A finger dragging the world steers the camera itself.
                         const turn =
                             keyboard.turn +
@@ -2525,6 +2576,18 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                   ));
                         targetYaw += turn;
                         yaw += turn;
+                        targetYaw += pad.turn;
+                        targetPitch = THREE.MathUtils.clamp(
+                            targetPitch + pad.pitch,
+                            LOOK_DOWN,
+                            LOOK_UP
+                        );
+                        if (pad.jump) {
+                            jumpInput.queue();
+                            dismissLocalFlash();
+                            emoteIndex = -1;
+                            void rumble("jump");
+                        }
                     }
                     const jump = jumpInput.read(delta);
                     const ease = 1 - Math.exp(-12 * delta);
@@ -2553,11 +2616,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                 ? 0
                                 : forward,
                         yaw,
-                        running:
-                            !travel &&
-                            !arrivalLocked &&
-                            !group &&
-                            (keys.has("ShiftLeft") || keys.has("ShiftRight")),
+                        running: !travel && !arrivalLocked && !group && running,
                         jump:
                             !travel &&
                             !arrivalLocked &&
@@ -2596,7 +2655,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             planarVelocity,
                             strafe,
                             forward,
-                            keys.has("ShiftLeft") || keys.has("ShiftRight"),
+                            running,
                             delta
                         );
                         velocity.set(planarVelocity.vx, planarVelocity.vz);
@@ -2712,7 +2771,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     portalCameraMix +=
                         (portalCameraTarget - portalCameraMix) *
                         (reducedMotion.matches ? 1 : 1 - Math.exp(-7 * delta));
-                    const distance =
+                    const arm =
                         (5 + entrance * 1.5 - flashMix * 1.6) *
                         (1 - 0.3 * portalCameraMix) *
                         cameraDistanceScale();
@@ -2730,9 +2789,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                   width < height
                               )
                             : undefined;
-                    const followPitch = opening
-                        ? pitch * (1 - opening.blend)
-                        : pitch;
+                    const followMix = 1 - (opening?.blend ?? 0);
+                    const followPitch = pitch * followMix;
                     const followYaw = opening
                         ? yaw +
                           opening.blend *
@@ -2741,19 +2799,29 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                   Math.cos(self.group.rotation.y - yaw)
                               )
                         : yaw;
-                    const radius = opening
-                        ? distance +
-                          (opening.distance - distance) * opening.blend
-                        : distance;
+                    const reach = opening
+                        ? arm + (opening.distance - arm) * opening.blend
+                        : arm;
                     const focusHeight = opening
                         ? LOOK_HEIGHT +
                           (opening.focus - LOOK_HEIGHT) * opening.blend
                         : LOOK_HEIGHT;
-                    const horizontalDistance = Math.cos(followPitch) * radius;
+                    // Ease in the clearance as well: a short avatar's opening
+                    // focus can start below the usual camera floor.
+                    const followDistance =
+                        followPitch > 0
+                            ? Math.min(
+                                  reach,
+                                  (focusHeight - CAMERA_FLOOR * followMix) /
+                                      Math.sin(followPitch)
+                              )
+                            : reach;
+                    const horizontalDistance =
+                        Math.cos(followPitch) * followDistance;
                     camera.position.set(
                         displayPosition.x +
                             Math.sin(followYaw) * horizontalDistance,
-                        focusHeight - Math.sin(followPitch) * radius,
+                        focusHeight - Math.sin(followPitch) * followDistance,
                         displayPosition.z +
                             Math.cos(followYaw) * horizontalDistance
                     );
@@ -2801,7 +2869,10 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     self.motion.stopDistance = movingInput
                         ? undefined
                         : self.motion.speed / 28;
+                    const wasAirborne = !self.motion.grounded;
                     self.motion.grounded = position.y <= 0;
+                    if (wasAirborne && self.motion.grounded && !travelVisual)
+                        void rumble("land");
                     self.motion.height = position.y;
                     self.motion.verticalVelocity = verticalSpeed;
                     self.motion.jumpCount = jumpCount;
@@ -2996,7 +3067,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                     sourcePitch + (-pitch - sourcePitch) * mix;
                                 const radius =
                                     sourceOrbit.length() +
-                                    (distance - sourceOrbit.length()) * mix;
+                                    (followDistance - sourceOrbit.length()) *
+                                        mix;
                                 travelFocus.set(
                                     displayPosition.x +
                                         sourceTarget.x * (1 - mix),
@@ -3189,6 +3261,19 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         haloActive && !staticHalo
                             ? sampleTravelGlowAngle(haloElapsed)
                             : 0;
+                    if (haloActive && !staticHalo && travelHalo.visible)
+                        circleHaptics?.(haloElapsed, () => {
+                            const angle = travelGlow.rotation.z;
+                            const right = camera.matrixWorld.elements;
+                            return circleFeel(
+                                // The avatar faces -Z at rotation 0.
+                                angle - self.group.rotation.y - Math.PI / 2,
+                                sampleTravelGlowSpeed(haloElapsed),
+                                Math.cos(angle) * right[0] -
+                                    Math.sin(angle) * right[2],
+                                haloElapsed
+                            );
+                        });
                     travelHalo.position.set(
                         displayPosition.x,
                         0.026,

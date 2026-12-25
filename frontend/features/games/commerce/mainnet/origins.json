@@ -1,4 +1,5 @@
 {
     "preview": "https://oncyber-git-dev-commerce-oncyber.vercel.app",
+    "dev": "https://oncyber-git-dev-oncyber.vercel.app",
     "production": "https://www.oncyber.com"
 }

@@ -8,16 +8,20 @@ The lifecycle and the page bridge: [../games.md](../games.md).
 Draw the visitor and other players as the avatars they arrived with.
 On hosts using the Regulars guest default, a new guest may arrive as
 Summer (`regulars-summer`). Use the supplied avatar reference, including
-any existing account, travel or picker choice. Keep a stand-in while it loads.
+any existing account, travel or picker choice. Never draw a made-up figure
+for a person: the kit puts Oncyber's guest avatar on whoever has none.
 
 ```js
 import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createKTX2Loader } from "@oncyber/kit-models";
 
 const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
 const kit = createAvatarKit({
     services, // with services.motion: the lobby's own clips, from the page
-    load: (bytes) => loadVRM(bytes, { ktx2 }),
+    nameTagMode: "sprite",
+    load: (bytes) =>
+        loadVRM(bytes, { ktx2, mtoonMaterialType: MToonNodeMaterial }),
     height: 1.75,
     // Draw with the current camera. Keep music and simulation running.
     onWear: () => renderer.render(scene, camera),
@@ -45,14 +49,18 @@ kit.update(seconds, camera); // every frame
     run. Jumps, seats and emotes use reported positions.
     Use `peerFacing: "pose"` when walking sideways or backwards is intentional.
     See [multiplayer.md](multiplayer.md) for heading and timing examples.
--   `oncyber dev` and the check have no account, so they draw stand-ins,
-    not real avatars. Real ones show on the published game's page
+-   `oncyber dev` and the check have no account, so everyone there wears
+    the guest avatar. People's own show on the published game's page
     (`<site>/games/<id>`, or a live draft there).
 -   Avatars load only through `services.avatar()`, so only ones the page
     vouches for. Declare the avatar host in `network`
     (`cyber.mypinata.cloud`).
--   A visitor with no avatar still appears. The kit's stand-in body is too
-    dark for the departure check; draw your own simple figure for that case.
+-   **Everyone is a real avatar, always.** A visitor or a player with no
+    avatar, or one that will not load, wears Oncyber's guest avatar
+    (Summer). The kit asks `services.avatar("")` for it, which the runtime
+    answers. A player whose own avatar takes longer than a moment wears it
+    until theirs is ready. Don't draw a capsule, a cloak or any figure of
+    your own in a person's place: the check says so (`AVATAR_STAND_IN`).
 -   Name tags and talking indicators over other players come with the kit.
     They hide behind walls and scenery. A tag of your own keeps the depth
     test on (a DOM label tests line of sight first): a name seen through a
@@ -110,10 +118,7 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
     The room pose uses `a: 3` for jump, `a: 5` for double jump and `a: 6`
     for fall. Send `kit.pose` at each change, including while the local
     body is hidden in first person. Use `kit.setPeers` for other players.
-    A stand-in or older rig missing the clip gets a procedural turn.
-    For your own stand-in create `const turn = createJumpTurn(height)`
-    once per body and call `turn(model, kit.self.motion, seconds)` each
-    frame on a feet-anchored model inside the player's heading group.
+    An older rig missing the clip gets a procedural turn.
 -   **The clips are the lobby's own, and the page hands them over.** They
     are Oncyber's files, made by Oncyber, and a game made with these kits
     may play them. A game carries no copy: it asks its page (`motion`), and
@@ -152,16 +157,22 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
     short loops (`HIPHOP`, `MOONWALK`, `PRAYING`, `SITTING`).
 -   The kit cannot play a game's own clip files on its rig. For a game
     motion (a swing, a throw) pose the bones yourself with
-    `kit.self.manual = true`. Bones posed by hand are seen by nobody else:
-    others still see the motion code your pose sends.
--   Clips must write every bone every frame, or the arrival crouch leaves
-    the avatar sunk in the floor.
+    `kit.self.manual = true`, and carry each pose into the next with
+    `createCarry` ([bodies.md](bodies.md)). Bones posed by hand are seen by
+    nobody else: others still see the motion code your pose sends.
+-   Give `motion.speed` the speed they really have over the ground, and
+    `motion.carried: true` while a boat, a lift or a board takes them
+    along. The check warns about bodies that slide on their feet
+    (`BODY_GLIDES`) and about joints that leap (`BODY_LEAPS`).
+-   What the arrival crouch or a pose of your own did to the bones is put
+    back before the clips go on, so a clip need not write every bone. The
+    body goes from your last pose back into the clips over 0.2 seconds.
 
 ## The rule
 
 1. **Other people appear as their Oncyber avatar** unless the game says why
-   not in `game.json`. A player whose avatar hasn't loaded, or who has none,
-   still appears: as a stand-in body with their name.
+   not in `game.json`. A player who has none, or whose own will not load,
+   appears as Oncyber's guest avatar, with their name.
 2. **The visitor arrives in the arrival pose**: when `enter()` hears a
    lobby arrival with its view (`continuity.arrival`,
    [contract.md](contract.md); the `arrival` message in a build before the
@@ -201,7 +212,13 @@ with `dedupe: ["three", "@pixiv/three-vrm"]` so the game and the kit share
 one copy of each (a game made with `oncyber new`: nothing to alias).
 
 ```js
-import { createAvatarKit, createPoseSender, arrivalFraming, loadVRM } from "@oncyber/avatar-kit";
+import {
+    createAvatarKit,
+    createPoseSender,
+    arrivalFraming,
+    loadVRM,
+} from "@oncyber/avatar-kit";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createKTX2Loader } from "@oncyber/kit-models";
 
 const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
@@ -210,7 +227,9 @@ const kit = createAvatarKit({
     // motion(set): the lobby's own clips, which the page hands over
     services,
     motion: async () => createMotion(), // stand-ins where a page hands none
-    load: (bytes) => loadVRM(bytes, { ktx2 }),
+    nameTagMode: "sprite",
+    load: (bytes) =>
+        loadVRM(bytes, { ktx2, mtoonMaterialType: MToonNodeMaterial }),
     height: 1.75,
 });
 scene.add(kit.self.root, kit.group); // the visitor, and everyone else
@@ -266,7 +285,8 @@ What it does:
     The animation follows speech activity and holds across short pauses.
     For a local tag, call `tag.setTalking(voice.selfTalking)` and then
     `tag.update(seconds)` once per frame. The kit updates peer tags.
--   **Shared 3D labels.** In a browser, the default Three.js WebGL renderer
+-   **Shared 3D labels.** Keep `nameTagMode: "sprite"` on WebGPU.
+    In older games, the Three.js WebGL renderer
     draws visible player and character tags together in one instanced draw
     per scene. Attach each `tag.object` to its rig and call `tag.dispose()`
     on removal. The kit shares the text and portrait textures. Motion and
@@ -318,22 +338,21 @@ What it does:
     keeps the follow camera it returns (the starter's `src/game.js` does);
     don't compute it twice.
 -   **A game that poses the rig itself** (a tennis swing, a throw) sets
-    `kit.self.manual = true` while it does, after `kit.self.rest()`.
+    `kit.self.manual = true` while it does, after `kit.self.rest()`, and
+    lets `createCarry(kit.self)` take the body from one pose into the next
+    ([bodies.md](bodies.md)).
 
 A game with its own avatar code (its own VRM reader) can keep it: pass
 `load` to the kit, or report the same facts itself with `drawProbe()`
-(`@oncyber/avatar-kit/probe`).
+(`@oncyber/avatar-kit/probe`), and show its bodies to `bodyWatch()`
+(`@oncyber/avatar-kit/bodies`), which the kit does for its own.
 
 Not built: a way to play a game's own clips on the kit's rig. `addClips`
 takes lobby clips only, so a game with its own motion either poses the
 bones by hand (`manual`) or keeps separate bodies for play and loads the
 visitor's avatar a second time from the same bytes. The kit also has no
-avatar for an NPC, and its stand-in body has near-black legs that the
-departure stage cannot tell from the black frame; the check's main visit
-sends no avatar, so a game that shows the stand-in there fails
-`DEPARTURE_MISMATCH`. Give a visitor without an avatar a figure of your
-own instead, as the starter does (`standIn: false` and its cloaked
-bearer).
+avatar for an NPC. The kit's old `standIn` option is ignored: there is no
+made-up body to turn on or off.
 
 ## Changing avatar
 
@@ -362,8 +381,7 @@ avatars.on((avatar) => {
 The picker sends each choice while it is open. It holds input with reason
 `avatar`. The SDK's `bindSessionKeys` releases held actions and keeps the
 clock and audio running. Keep the camera on its current path. Use
-`createAvatarKit`'s `onWear()` to hide any custom stand-in and draw the
-newly fitted body without resetting the visitor, camera or animation.
+`createAvatarKit`'s `onWear()` to draw the newly fitted body without resetting the visitor, camera or animation.
 If another menu has suspended the game, redraw once without advancing
 time. Initial loading, repeat choices, failed requests and superseded
 selections skip the callback.
@@ -409,7 +427,7 @@ gets the lobby's view and the party in `enter`), and asks the game for
 
 | When                 | Must be true                                                                                                                         |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| after the arrival    | `avatarSelf` is `vrm` or `stand-in`, `avatarSelfInFrame`, `avatarArrival: "crouched"`, `avatarFacingCamera`, `avatarHandsEmpty`      |
+| after the arrival    | `avatarSelf` is `vrm`, `avatarSelfInFrame`, `avatarArrival: "crouched"`, `avatarFacingCamera`, `avatarHandsEmpty`                    |
 | after `entered`      | `avatarArrival: "standing"`                                                                                                          |
 | with a second player | `avatarOthersDrawn >= 1` and `avatarOthersVrm >= 1`                                                                                  |
 | once it has loaded   | a visitor drawn as their avatar (`avatarSelf: "vrm"`) has `avatarMotion: "page"`: the lobby's clips, from the page (`AVATAR_MOTION`) |

@@ -8,8 +8,10 @@
 // After: enter() must have received that visit.
 //
 // games.mjs calls these; nothing here launches a browser.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { standInAdvice } from "../../games/kits/avatar/src/facts.js";
+import { portability, sourceFiles } from "./portability.mjs";
 import {
     CONTRACT_VERSION,
     GAME_MESSAGE_PREFIX,
@@ -31,18 +33,6 @@ export function isListed(root, id) {
                 readFileSync(catalog, "utf8")
             )
         );
-    });
-}
-
-function sourceFiles(dir) {
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory())
-            return entry.name === "node_modules" ? [] : sourceFiles(path);
-        return /\.(js|ts|mjs)$/.test(entry.name) && !/\.test\./.test(entry.name)
-            ? [path]
-            : [];
     });
 }
 
@@ -165,7 +155,12 @@ export function contractFindings({
     }
     // A game's own message prefix still works, but it is the old form.
     const own = new RegExp(`["'\`]${id}:(?:(?:${KINDS})\\b)?["'\`]`);
-    const speaksOwn = sourceFiles(join(source, "src")).filter((path) =>
+    const sources = sourceFiles(join(source, "src"), /\.[cm]?[jt]sx?$/);
+    const gameplayScan = manifest?.runtime
+        ? portability(source, manifest, sources)
+        : undefined;
+    if (gameplayScan) findings.push(...gameplayScan.findings);
+    const speaksOwn = sources.filter((path) =>
         own.test(readFileSync(path, "utf8"))
     );
     if (speaksOwn.length)
@@ -180,6 +175,7 @@ export function contractFindings({
     return {
         listed,
         lifecycle: Boolean(manifest?.runtime) && Boolean(scenario),
+        gameplayScan,
         scenario,
         visit: plannedVisit(manifest, scenario),
         findings,
@@ -294,6 +290,8 @@ export function enterFindings({ id, contract, visit, report }) {
     const inspect = report?.inspect;
     if (!inspect || typeof inspect !== "object" || report.bootOnly)
         return { findings, warnings };
+    for (const message of standInAdvice(inspect))
+        warnings.push({ code: "AVATAR_STAND_IN", message });
     if (inspect.hostArrival !== visit.arrival)
         findings.push({
             code: "CONTRACT_ENTER_ARRIVAL",

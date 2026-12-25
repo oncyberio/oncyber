@@ -1,6 +1,7 @@
 import { utils, constants } from "ethers";
 import { creator, oncyber } from "./postcard";
 import pilot from "./pilot.json";
+import { postcardOrigin } from "../../mainnet/serverConfig";
 
 function endpoint(url: string | undefined) {
     return (
@@ -18,9 +19,8 @@ export function trialConfig(
         env.VERCEL_GIT_REPO_SLUG === "oncyber";
     const defaults = hosted ? pilot : undefined;
     if (
-        env.VERCEL_ENV !== "preview" ||
-        env.VERCEL_GIT_COMMIT_REF !== "dev-commerce" ||
-        origin !== "https://oncyber-git-dev-commerce-oncyber.vercel.app" ||
+        !origin ||
+        origin !== postcardOrigin(env) ||
         (env.MOMENTS_NETWORK ?? defaults?.network) !== "sepolia"
     )
         return;

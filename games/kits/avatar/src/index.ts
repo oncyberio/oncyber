@@ -30,6 +30,8 @@ export * from "./facts.js";
 export * from "./motion.ts";
 export * from "./peers.ts";
 export { drawProbe } from "./probe.js";
+export { bodyWatch } from "./bodies.ts";
+export { createCarry, type Carry } from "./carry.ts";
 export {
     createAvatar,
     createJumpTurn,
@@ -81,7 +83,7 @@ export interface AvatarKitOptions extends NameTagOptions {
     heading?: number;
     /** Walk facing travel by default. Choose pose for strafing or backwards movement. */
     peerFacing?: "travel" | "pose";
-    /** Give the visitor a stand-in body until their avatar loads. Off when the game has its own. */
+    /** @deprecated Ignored: nobody is drawn as anything but a real avatar. */
     standIn?: boolean;
     /** Avatars loading at once. */
     maxLoads?: number;
@@ -102,6 +104,10 @@ export interface OtherPlayer {
     tag: NameTag;
     samples: PeerSample[];
     drawn: boolean;
+    /** When they were first announced, in `now()` seconds. */
+    since: number;
+    /** They were given Oncyber's guest avatar, for want of their own. */
+    guest: boolean;
 }
 
 export interface AvatarKit {
@@ -111,7 +117,11 @@ export interface AvatarKit {
     readonly group: THREE.Group;
     readonly others: ReadonlyMap<string, OtherPlayer>;
     readonly arrival: Arrival;
-    /** Loads the visitor's avatar and the locomotion clips. Resolves false when the stand-in stays. */
+    /**
+     * Loads the visitor's avatar and the locomotion clips. A visitor with no
+     * avatar, or one that will not load, wears Oncyber's guest avatar.
+     * Resolves false when neither could be had, and no body is drawn.
+     */
     loadSelf(): Promise<boolean>;
     /**
      * Wears another avatar in place: the one the visitor just chose in the
@@ -138,7 +148,8 @@ export interface AvatarKit {
 }
 
 const point = new THREE.Vector3();
-const TAG_COLORS = [0xff5f7e, 0x2f7bff, 0xffc23d, 0x3fbf5a, 0xa07bff, 0xff8a4a];
+/** Seconds another player may be a name tag alone before they wear the guest avatar while their own loads. */
+const GUEST_AFTER = 1.5;
 const hash = (id: string) => {
     let h = 0;
     for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -158,7 +169,6 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
         ((error, who) => console.warn(`[avatar kit] ${who}`, error));
     const self = createAvatar({
         height,
-        standIn: options.standIn,
         phase: (hash(options.services.identity.avatar ?? "") % 1024) / 1024,
     });
     const group = new THREE.Group();
@@ -216,6 +226,43 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
         });
     };
 
+    // Oncyber's guest avatar, for whoever has none or whose own will not
+    // load. The host answers the empty ref with it (the runtime does).
+    let guest: Promise<ArrayBuffer> | null = null;
+    const guestBytes = () => {
+        if (!guest) {
+            guest = options.services.avatar
+                ? options.services.avatar("", lifetime.signal)
+                : Promise.reject(new Error("AVATAR_SERVICE_MISSING"));
+            // Someone who arrives later may try again.
+            guest.catch(() => (guest = null));
+        }
+        // A reader may detach the buffer it is given.
+        return guest.then((bytes) => bytes.slice(0));
+    };
+    const wearGuest = async (player: OtherPlayer) => {
+        if (player.guest) return;
+        player.guest = true;
+        const late = () =>
+            disposed ||
+            others.get(player.id) !== player ||
+            player.avatar.kind === "vrm";
+        try {
+            const [bytes, clips] = await Promise.all([
+                guestBytes(),
+                locomotion(),
+            ]);
+            if (late()) return;
+            const vrm = await load(bytes);
+            if (late()) return void vrm.dispose?.();
+            player.avatar.attach(vrm);
+            player.avatar.addClips(clips);
+            worn.set(player.avatar, "");
+        } catch (error) {
+            if (!disposed) report(error, `player ${player.id}, guest avatar`);
+        }
+    };
+
     // A superseded request may finish after the new body is already live.
     // Check before decoding and again before replacing the actor.
     const fetchAvatar = async (player: OtherPlayer, ref: string) => {
@@ -250,7 +297,9 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             if (!options.services.avatar)
                 throw new Error("AVATAR_SERVICE_MISSING");
             const [bytes, clips] = await Promise.all([
-                options.services.avatar(ref, lifetime.signal),
+                ref
+                    ? options.services.avatar(ref, lifetime.signal)
+                    : guestBytes(),
                 locomotion(),
             ]);
             if (disposed || lifetime.signal.aborted || turn !== wearing)
@@ -286,7 +335,10 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                 return next();
             loading++;
             fetchAvatar(player, ref)
-                .catch((error) => report(error, `player ${player.id}`))
+                .catch((error) => {
+                    report(error, `player ${player.id}`);
+                    if (player.avatar.kind !== "vrm") void wearGuest(player);
+                })
                 .finally(() => {
                     loading--;
                     next();
@@ -302,7 +354,6 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
     const addOther = (id: string, vrm: string): OtherPlayer => {
         const avatar = createAvatar({
             height,
-            color: TAG_COLORS[hash(id) % TAG_COLORS.length],
             phase: (hash(vrm || id) % 1024) / 1024,
         });
         const tag = createNameTag("…", options);
@@ -319,8 +370,11 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             tag,
             samples: [],
             drawn: false,
+            since: now(),
+            guest: false,
         };
         others.set(id, player);
+        if (!vrm) void wearGuest(player);
         return player;
     };
 
@@ -331,11 +385,10 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
         arrival,
         async loadSelf() {
             const ref = options.services.identity.avatar;
-            if (!ref) {
-                self.addClips(await locomotion());
-                return false;
-            }
-            return putOn(ref);
+            if (ref && (await putOn(ref))) return true;
+            // Not when the visitor chose another one meanwhile.
+            if (disposed || self.kind === "vrm") return self.kind === "vrm";
+            return putOn("");
         },
         async wear(ref) {
             if (
@@ -416,6 +469,11 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             const t = now() - PEER_DELAY;
             for (const player of others.values()) {
                 player.drawn = player.avatar.takeDrawn();
+                if (
+                    player.avatar.kind !== "vrm" &&
+                    now() - player.since > GUEST_AFTER
+                )
+                    void wearGuest(player);
                 const pose = samplePose(
                     player.samples,
                     t,
@@ -465,8 +523,8 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                 avatarSelfInFrame: inFrame,
                 avatarOthers: others.size,
                 avatarOthersDrawn: shown.length,
-                avatarOthersVrm: shown.filter((p) => p.avatar.kind === "vrm")
-                    .length,
+                // Their own: the guest avatar is not.
+                avatarOthersVrm: shown.filter((p) => worn.get(p.avatar)).length,
                 avatarArrival: arrival.phase,
                 avatarFacingCamera: facing,
                 avatarHandsEmpty: arrival.handsEmpty,

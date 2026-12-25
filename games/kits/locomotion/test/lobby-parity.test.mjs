@@ -212,7 +212,7 @@ test("camera constants match createLobbyScene.tsx", () => {
     assert.deepEqual(
         numbers(
             scene,
-            /const distance =\s*\(([\d.]+) \+ entrance/,
+            /const arm =\s*\(([\d.]+) \+ entrance/,
             "the follow distance"
         ),
         [CAMERA.distance]
@@ -234,10 +234,18 @@ test("camera constants match createLobbyScene.tsx", () => {
     assert.deepEqual(
         numbers(
             scene,
-            /targetPitch - dy \* ([\d.]+),\s*(-[\d.]+),\s*([\d.]+)\s*\)/,
-            "the drag pitch and its limits"
+            /targetPitch - dy \* ([\d.]+),\s*LOOK_DOWN,\s*LOOK_UP\s*\)/,
+            "the drag pitch"
         ),
-        [CAMERA.dragPitch, CAMERA.pitchMin, CAMERA.pitchMax]
+        [CAMERA.dragPitch]
+    );
+    assert.deepEqual(
+        numbers(
+            scene,
+            /const LOOK_DOWN = (-[\d.]+);\s*const LOOK_UP = ([\d.]+);\s*const CAMERA_FLOOR = ([\d.]+);/,
+            "how far the camera tilts, and its floor"
+        ),
+        [CAMERA.pitchMin, CAMERA.pitchMax, CAMERA.floor]
     );
     assert.deepEqual(
         numbers(

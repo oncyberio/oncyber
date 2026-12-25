@@ -34,6 +34,30 @@ const GAMES = {
     both: game(
         "level.connect(audio.output); level.connect(context.destination);"
     ),
+    // Quiet until something happens in it, which is not now.
+    quiet: `<!doctype html><script type="module">
+import { connectGameAudio } from "/sdk/audio-browser.ts";
+const audio = connectGameAudio("fixture"), level = audio.context.createGain();
+level.connect(audio.output);
+</script>`,
+    // The same, and nothing it has is connected to anything.
+    loose: `<!doctype html><script type="module">
+import { connectGameAudio } from "/sdk/audio-browser.ts";
+connectGameAudio("fixture").context.createGain();
+</script>`,
+    // A tune with a crowd of filtered noise under it that never stops.
+    hiss: game(`level.connect(audio.output);
+const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate), samples = buffer.getChannelData(0);
+for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+const crowd = context.createBufferSource(), room = context.createBiquadFilter(), low = context.createGain();
+crowd.buffer = buffer; crowd.loop = true; room.type = "bandpass"; room.frequency.value = 900; room.Q.value = 0.5; low.gain.value = 0.03;
+crowd.connect(room).connect(low).connect(audio.output); crowd.start();`),
+    // Blows of noise that stop, over chords that don't: no hiss.
+    drums: game(`level.connect(audio.output);
+for (const pitch of [220, 277, 330, 415]) { const note = context.createOscillator(), soft = context.createGain(); note.type = "sawtooth"; note.frequency.value = pitch; soft.gain.value = 0.03; note.connect(soft).connect(audio.output); note.start(); }
+const buffer = context.createBuffer(1, context.sampleRate / 20, context.sampleRate), samples = buffer.getChannelData(0);
+for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * 0.3 * (1 - i / samples.length) ** 3;
+setInterval(() => { const hit = context.createBufferSource(); hit.buffer = buffer; hit.connect(audio.output); hit.start(); }, 250);`),
     // Its own context and its own mute: the page can't reach it.
     private: `<!doctype html><script>const context = new AudioContext(), hum = context.createOscillator();
 hum.connect(context.destination); hum.start(); addEventListener("pointerdown", () => context.resume());</script>`,
@@ -92,7 +116,11 @@ async function run(name, { required = false, allow } = {}) {
         await tab.waitForTimeout(300);
         const report = { status: "passed", stages: [] };
         await soundStage(tab, report, { required });
-        return { report: report.status, ...report.stages[0] };
+        return {
+            report: report.status,
+            warnings: report.warnings ?? [],
+            ...report.stages[0],
+        };
     } finally {
         await tab.close();
     }
@@ -133,5 +161,32 @@ test(
             (await run("routed", { allow: "" })).error,
             /^SOUND_LOCKED/
         );
+    }
+);
+test(
+    "a quiet game passes: nothing has to play all the time",
+    { skip },
+    async () => {
+        const quiet = await run("quiet", { required: true });
+        assert.equal(quiet.status, "passed", quiet.error);
+        assert.deepEqual(quiet.warnings, []);
+        // The check's own tone is not the game's sound.
+        assert.match((await run("loose")).error, /^SOUND_NOT_ROUTED/);
+    }
+);
+test(
+    "a hiss under the game is said, and does not block",
+    { skip },
+    async () => {
+        const hiss = await run("hiss", { required: true });
+        assert.equal(hiss.status, "passed", hiss.error);
+        assert.deepEqual(
+            hiss.warnings.map((w) => w.code),
+            ["SOUND_HISS"]
+        );
+        assert.ok(hiss.facts.audioHiss > -55 && hiss.facts.audioHiss < -20);
+        const drums = await run("drums", { required: true });
+        assert.equal(drums.status, "passed", drums.error);
+        assert.deepEqual(drums.warnings, []);
     }
 );

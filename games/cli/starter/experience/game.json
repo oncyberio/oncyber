@@ -17,7 +17,7 @@
     "format": "world",
     "live": {
         "entry": "src/game.js",
-        "shared": ["three", "@pixiv/three-vrm"]
+        "shared": ["three", "three/webgpu", "@pixiv/three-vrm"]
     },
     "devices": ["desktop", "phone", "gamepad"],
     "avatars": {
@@ -103,7 +103,8 @@
             "jump": {
                 "keyboard": ["Space"],
                 "touch": "button:Jump",
-                "gamepad": "button-a"
+                "gamepad": "button-a",
+                "haptic": "jump"
             },
             "run": {
                 "keyboard": ["ShiftLeft", "ShiftRight"],

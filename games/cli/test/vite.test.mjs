@@ -107,19 +107,30 @@ test("a build keeps its source maps for the check, outside the build", () => {
     assert.equal(config.build.sourcemap, "hidden");
     assert.deepEqual(
         config.plugins.map((plugin) => plugin.name),
-        ["oncyber:keep-maps", "oncyber:textures", "oncyber:models"]
+        [
+            "oncyber:keep-maps",
+            "oncyber:guest-avatar",
+            "oncyber:textures",
+            "oncyber:models",
+        ]
     );
     // models: false keeps a build's model files as they are.
     assert.deepEqual(
         oncyberGame({ models: false }).plugins.map((plugin) => plugin.name),
-        ["oncyber:keep-maps", "oncyber:textures"]
+        ["oncyber:keep-maps", "oncyber:guest-avatar", "oncyber:textures"]
     );
     // The game's own plugins are added after it.
     assert.deepEqual(
         oncyberGame({ plugins: [{ name: "mine" }] }).plugins.map(
             (plugin) => plugin.name
         ),
-        ["oncyber:keep-maps", "oncyber:textures", "oncyber:models", "mine"]
+        [
+            "oncyber:keep-maps",
+            "oncyber:guest-avatar",
+            "oncyber:textures",
+            "oncyber:models",
+            "mine",
+        ]
     );
 
     const root = mkdtempSync(join(tmpdir(), "oncyber-maps-"));

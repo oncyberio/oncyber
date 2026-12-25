@@ -173,6 +173,14 @@
     font: 700 13px/1 var(--font);
     box-shadow: 0 2px 0 color-mix(in srgb, var(--night-0) 55%, transparent);
 }
+.key[hidden] {
+    display: none;
+}
+/* The picture of a controller's button is the cap. */
+.key[data-pad] {
+    padding: 0;
+    font-size: 22px;
+}
 .btn--go .key {
     background: var(--ink);
     color: var(--glow-hi);

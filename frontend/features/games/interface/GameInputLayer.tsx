@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import {
+    useEffect,
+    useMemo,
+    useRef,
+    useSyncExternalStore,
+    type RefObject,
+} from "react";
 import {
     createGameInputHost,
     focusGameChat,
@@ -7,7 +13,29 @@ import {
 import { readGameMessage } from "../contract/gameContract";
 import { soundStore } from "../contract/gameAudio";
 import { toggleSound } from "@features/sound/soundKey";
-import { gamePauseHeld } from "../contract/gamePause";
+import { lookInverted } from "../../../../games/runtime/src/pad";
+import { hapticsEnabled, rumble } from "../../../../games/runtime/src/rumble";
+import { readPadEffects } from "../../../../games/runtime/src/padEffects";
+import type { PadMotion } from "../../../../games/runtime/src/padMotion";
+import {
+    focusDock,
+    byStartNow,
+    focusedDock,
+    pressStart,
+} from "@features/controller/pagePad";
+import {
+    clearGameButtons,
+    controllerGameButtons,
+    controllerPanelOpen,
+    controllerRemapOpen,
+    offerGameButtons,
+    setControllerRemapOpen,
+    setGameButtons,
+    subscribeControllerSettings,
+} from "@features/controller/controllerStore";
+import { joyConLink } from "@features/controller/joyConLink";
+import { padHardware } from "@features/controller/padHardware";
+import { gamePauseHeld, holdGamePause } from "../contract/gamePause";
 
 /** The dock owns navigation and audio. Escape stays with the browser. */
 export default function GameInputLayer({
@@ -20,7 +48,10 @@ export default function GameInputLayer({
     choosingAvatar,
     tabToChat,
     panelOpen,
+    startPauses,
 }: {
+    /** Start's menu pauses the game too; never in a place others share. */
+    startPauses?: boolean;
     choosingAvatar?: boolean;
     tabToChat?: boolean;
     panelOpen?: boolean;
@@ -35,6 +66,8 @@ export default function GameInputLayer({
     const intent = useRef<(intent: GameKeyIntent) => void>(() => {});
     const mic = useRef(muteMicrophone);
     mic.current = muteMicrophone;
+    const sendRef = useRef(send);
+    sendRef.current = send;
     const allowTab = useRef(false);
     allowTab.current = !!tabToChat && !choosingAvatar && !panelOpen;
     const host = useMemo(
@@ -68,9 +101,59 @@ export default function GameInputLayer({
         return () => host.release("menu");
     }, [host, panelOpen]);
 
+    const padPanel = useSyncExternalStore(
+        subscribeControllerSettings,
+        () => controllerPanelOpen() || controllerRemapOpen(),
+        () => false
+    );
+    useEffect(() => {
+        if (!padPanel) return;
+        host.hold("controller");
+        return () => host.release("controller");
+    }, [host, padPanel]);
+
+    // Start is the pause button (docs/games/controllers.md): the game pauses
+    // under the menu it opened, until every panel is closed. The dock's
+    // panels opened any other way leave the world running.
+    const resume = useRef<(() => void) | null>(null);
+    const menuOpen = padPanel || !!panelOpen;
+    useEffect(() => {
+        if (menuOpen) {
+            if (startPauses && byStartNow()) resume.current ??= holdGamePause();
+            return;
+        }
+        // One panel leads to the next: More closes as Controller opens.
+        const timer = setTimeout(() => {
+            resume.current?.();
+            resume.current = null;
+        }, 120);
+        return () => clearTimeout(timer);
+    }, [menuOpen, startPauses]);
+    useEffect(
+        () => () => {
+            resume.current?.();
+            resume.current = null;
+        },
+        []
+    );
+
     intent.current = (next) => {
         if (next === "mute") {
             toggleSound();
+        } else if (next === "menu") {
+            pressStart();
+        } else if (next === "dock") {
+            if (panelOpen || choosingAvatar || !focusDock()) return;
+            void rumble("tap");
+            // The game's buttons wait while the panel has them.
+            host.hold("dock");
+            const left = () =>
+                setTimeout(() => {
+                    if (focusedDock()) return;
+                    document.removeEventListener("focusout", left);
+                    host.release("dock");
+                });
+            document.addEventListener("focusout", left);
         } else if (
             !choosingAvatar &&
             !panelOpen &&
@@ -90,13 +173,83 @@ export default function GameInputLayer({
         };
         mirror(false);
         const unsubscribe = soundStore().subscribe(() => mirror(true));
+        // A game starts with vibration on and look the usual way round: it
+        // hears only a change from that.
+        const START = "true:false";
+        let ready = false,
+            told = START;
+        const tellHaptics = () => {
+            const enabled = hapticsEnabled(),
+                invertLook = lookInverted();
+            const now = `${enabled}:${invertLook}`;
+            if (!ready || now === told) return;
+            told = now;
+            // The page's sender puts it in the form the game speaks.
+            sendRef.current({ type: `${game}:haptics`, enabled, invertLook });
+        };
+        const stopHaptics = subscribeControllerSettings(tellHaptics);
+        // The buttons the visitor chose for this game, kept by the page.
+        let layoutTold = controllerGameButtons()?.layout;
+        const tellLayout = (ask = false) => {
+            const layout = controllerGameButtons()?.layout;
+            if (!ask && layout === layoutTold) return;
+            layoutTold = layout;
+            sendRef.current({
+                type: `${game}:pad-layout`,
+                layout: layout ?? {},
+                ...(ask ? { ask } : {}),
+            });
+        };
+        let remapping = controllerRemapOpen();
+        const stopLayout = subscribeControllerSettings(() => {
+            tellLayout();
+            const was = remapping;
+            remapping = controllerRemapOpen();
+            if (was && !remapping)
+                sendRef.current({ type: `${game}:pad-layout`, closed: true });
+        });
+        // How the Joy-Cons move, for as long as the game asks.
+        let stopMotion: (() => void) | undefined;
+        const tellMotion = (on: boolean) => {
+            stopMotion?.();
+            stopMotion = undefined;
+            if (!on) return;
+            const send = (motion: PadMotion) =>
+                sendRef.current({ type: `${game}:pad-motion`, ...motion });
+            // An answer at once, so the game stops asking.
+            send({});
+            stopMotion = joyConLink.read((motion) => {
+                if (!gamePauseHeld()) send(motion);
+            });
+        };
         const receive = (event: MessageEvent) => {
             if (!fromGame(event)) return;
             const data = event.data;
             const kind = readGameMessage(data?.type, game)?.kind;
             if (host.receive(kind, data)) return;
+            if (kind === "pad-effects") {
+                void padHardware.play(readPadEffects(data));
+                return;
+            }
+            if (kind === "pad-motion") {
+                tellMotion(data.on === true);
+                return;
+            }
+            if (kind === "pad-layout") {
+                if (data.map) offerGameButtons(game, data.map);
+                if (data.layout) setGameButtons(data.layout);
+                if (data.open === true) setControllerRemapOpen(true);
+                return;
+            }
             // The game just loaded: tell it where things stand.
-            if (kind === "ready") host.sync();
+            if (kind === "ready") {
+                ready = true;
+                told = START;
+                tellHaptics();
+                // Its offer came before this page was listening.
+                if (!controllerGameButtons()) tellLayout(true);
+                host.sync();
+            }
         };
         window.addEventListener("message", receive);
         const stops = [host.watch(document)];
@@ -110,6 +263,12 @@ export default function GameInputLayer({
         return () => {
             window.removeEventListener("message", receive);
             unsubscribe();
+            stopHaptics();
+            stopLayout();
+            clearGameButtons();
+            stopMotion?.();
+            // A game's trigger feel and light never outlive the game.
+            void padHardware.reset();
             stops.forEach((stop) => stop());
         };
     }, [host]);

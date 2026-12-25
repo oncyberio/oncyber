@@ -52,6 +52,11 @@ import type { Readable } from "stream";
 import { Transform } from "stream";
 import { pipeline } from "stream/promises";
 import { db } from "@utils/firebaseAdmin";
+import {
+    gamepadBindings,
+    parseGamepad,
+    type DeviceInput,
+} from "../../../../games/runtime/src/devices";
 import type { GameEntry } from "../catalog";
 import type { GameFrame } from "./gameRelease";
 import { localReleasesDir } from "./gameReleaseServer";
@@ -82,6 +87,7 @@ import {
     PublishRefused,
     RELEASE_MANIFEST,
     UPLOAD_ID,
+    hasCurrentBuild,
     checkedNpcs,
     houseOwner,
     mayPublish,
@@ -104,6 +110,7 @@ import {
     releaseFilesProblem,
     releaseIdOf,
     releaseManifestText,
+    requirePublishCheck,
     servedRelease,
     type PublishFile,
     type PublishedEntry,
@@ -135,6 +142,11 @@ export interface PendingUpload {
     /** The release is one place for everyone (`sharedPlace`). */
     together?: boolean;
     checkedAt: string;
+    renderer: "webgpu";
+    gameplay: "passed";
+    uiSeparation: "passed";
+    gamepad: "passed" | "unclaimed";
+    manifestGamepad: boolean;
     mode: UploadMode;
     createdAt: number;
     expiresAt: number;
@@ -441,6 +453,26 @@ export async function beginPublish(
 ) {
     const idProblem = publishIdProblem(input.id);
     if (idProblem) refuse(idProblem);
+    const { devices } = input.manifest;
+    if (devices !== undefined && !Array.isArray(devices))
+        refuse("game.json devices must be a list.");
+    const manifestGamepad =
+        Array.isArray(devices) && devices.includes("gamepad");
+    requirePublishCheck(input.check, input.entry, manifestGamepad);
+    if (input.check.gamepad === "passed") {
+        const bindings = (input.manifest.runtime as { input?: DeviceInput })
+            ?.input;
+        const controls =
+            bindings && typeof bindings === "object" && !Array.isArray(bindings)
+                ? Object.entries(bindings).flatMap(([action, binding]) =>
+                      action.trim() ? gamepadBindings(binding) : []
+                  )
+                : [];
+        if (!controls.length || controls.some((name) => !parseGamepad(name)))
+            refuse(
+                "Declare standard gamepad bindings in game.json runtime.input before claiming controller support."
+            );
+    }
     // Use one snapshot of the validated fields for the check, release ID
     // and upload signing, even across an asynchronous registry lookup.
     const files = input.files.map(({ path, bytes, sha256, md5 }) => ({
@@ -465,7 +497,9 @@ export async function beginPublish(
     const sources = input.version
         ? sourceStore(input.id, target.mode === "site")
         : undefined;
-    // Validate the manifest before creating an upload.
+    // Hold saved keys to what a published game may keep (every scope,
+    // for a game of the site's own), and check the rest of the manifest
+    // before creating an upload.
     const npcs = checkedNpcs(input.id, input.manifest.npcs);
     const products = publishedProducts(input.manifest.commerce, files);
     const saved = publishedSaved(input.manifest.saved, houseOwner(owner));
@@ -489,6 +523,11 @@ export async function beginPublish(
         ...(saved ? { saved } : {}),
         ...(together ? { together } : {}),
         checkedAt: input.check.checkedAt,
+        renderer: input.check.renderer,
+        gameplay: input.check.gameplay,
+        uiSeparation: input.check.uiSeparation,
+        gamepad: input.check.gamepad,
+        manifestGamepad,
         mode: target.mode,
         createdAt: now.getTime(),
         expiresAt: now.getTime() + PUBLISH_UPLOAD_TTL_MS,
@@ -777,6 +816,8 @@ export async function finishPublish(
             await clearStaged(storage.bucket, upload.id);
         refuse("This upload expired; begin again.");
     }
+    // An upload may have started before these checks were required.
+    requirePublishCheck(upload, upload.entry, upload.manifestGamepad);
     const { game, release, files } = upload;
     const npcs = upload.version ? undefined : upload.npcs;
     const gameRef = db.collection(GAMES).doc(game);
@@ -803,6 +844,10 @@ export async function finishPublish(
         files: files.length,
         bytes: files.reduce((sum, file) => sum + file.bytes, 0),
         check: "self-reported",
+        renderer: upload.renderer,
+        gameplay: upload.gameplay,
+        uiSeparation: upload.uiSeparation,
+        gamepad: upload.gamepad,
     };
     let undo = async () => {};
     if (upload.mode === "site") {
@@ -1063,7 +1108,13 @@ function checkVersionWrite(game: PublishedGame | null, version?: Stage) {
             );
         return;
     }
-    if (!game || !publishedGameLive(game))
+    // Taken-down games with branches may need a WebGPU build before they
+    // can be republished. Staging keeps the game and its previews offline.
+    if (
+        !game ||
+        !hasCurrentBuild(game) ||
+        (game.status === "unpublished" && !game.versions)
+    )
         throw new PublishRefused(
             "First publish this game normally, then create a branch."
         );

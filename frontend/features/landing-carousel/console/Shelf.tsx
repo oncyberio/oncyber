@@ -211,7 +211,12 @@ export default function CardShelf({
                             aria-pressed={card === current}
                             aria-label={card.title}
                             title={card.title}
-                            tabIndex={card === current ? 0 : -1}
+                            tabIndex={
+                                card === current ||
+                                (index === 0 && !list.includes(current))
+                                    ? 0
+                                    : -1
+                            }
                             onLoadCapture={(event) => {
                                 const image = event.target;
                                 if (

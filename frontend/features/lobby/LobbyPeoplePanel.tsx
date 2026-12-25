@@ -1,12 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
+import { useDockPlacement } from "@features/content-host/useDockPlacement";
 import PersonPortrait from "./PersonPortrait";
 import Icon from "../landing-carousel/components/Icon";
-import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
-    lobbyPanelHeading,
+    dockSurface,
+    dockPlacement,
+    dockMetrics,
+    dockPeopleSearch,
+    dockHeading,
+    dockFocus,
+} from "@features/content-host/dockPanelStyles";
+import { moveMenuFocus } from "@features/games/interface/gameControls";
+import {
     lobbyPanelIconButton,
-    lobbyPanelSurface,
+    mobileDockPanelLayout,
     lobbyPanelTokens,
 } from "./lobbyPanelStyles";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
@@ -39,6 +47,7 @@ type Props = {
     population: number;
     status: string;
     onClose(): void;
+    onBack?(): void;
     returnFocusRef?: { current: HTMLElement | null };
     voice?: LobbyVoiceControls | null;
     /** Lets you add people to your party from the list. */
@@ -431,6 +440,7 @@ export default function LobbyPeoplePanel({
     population,
     status,
     onClose,
+    onBack,
     returnFocusRef,
     voice,
     party,
@@ -465,25 +475,38 @@ export default function LobbyPeoplePanel({
             .finally(() => setAdding((ids) => ids.filter((x) => x !== id)));
     };
     const panel = useRef<HTMLElement>(null);
+    useDockPlacement(panel, !!onBack);
+    const trigger = useRef<HTMLElement>(null);
     const [open, setOpen] = useState<string | null>(null);
     /** Where the open menu sits in the panel, beside its "•••". */
     const [anchor, setAnchor] = useState<React.CSSProperties>({});
     const toggleMenu = (id: string, button: HTMLElement) => {
         if (open === id) return setOpen(null);
+        trigger.current = button;
         const box = panel.current?.getBoundingClientRect(),
             at = button.getBoundingClientRect();
         if (box) {
-            const right = box.right - at.right;
-            // Open upward when there isn't room below inside the panel.
-            setAnchor(
-                at.bottom + 230 > box.bottom
-                    ? { right, bottom: box.bottom - at.top + 4 }
-                    : { right, top: at.bottom - box.top + 4 }
-            );
+            // Keep actions reachable even in a short landscape viewport.
+            const above = at.top - box.top - 10;
+            const below = box.bottom - at.bottom - 10;
+            const up = below < 225 && above > below;
+            setAnchor({
+                right: Math.max(6, box.right - at.right),
+                maxHeight: Math.max(52, up ? above : below),
+                ...(up
+                    ? { bottom: box.bottom - at.top + 4 }
+                    : { top: at.bottom - box.top + 4 }),
+            });
         }
         setOpen(id);
     };
     const menuPerson = open && players.find((player) => player.id === open);
+    useEffect(() => {
+        if (open)
+            panel.current
+                ?.querySelector<HTMLElement>('[role="menuitem"]')
+                ?.focus({ preventScroll: true });
+    }, [open]);
     // The "•••" menu floats over the list; a click anywhere else closes it.
     useEffect(() => {
         if (!open) return;
@@ -541,6 +564,8 @@ export default function LobbyPeoplePanel({
         <Panel
             ref={panel}
             id="lobby-people"
+            data-pad-plain=""
+            data-from-more={onBack ? "" : undefined}
             role="dialog"
             aria-labelledby="lobby-people-title"
             aria-describedby="lobby-people-status"
@@ -553,7 +578,18 @@ export default function LobbyPeoplePanel({
                     event.altKey
                 )
                     return;
+                const target = event.target as HTMLElement;
+                const menu = target.closest<HTMLElement>('[role="menu"]');
+                if (menu && event.key !== "Escape") {
+                    moveMenuFocus({
+                        key: event.key,
+                        currentTarget: menu,
+                        preventDefault: () => event.preventDefault(),
+                    });
+                    return;
+                }
                 if (event.key === "Escape" && open) {
+                    trigger.current?.focus({ preventScroll: true });
                     event.preventDefault();
                     event.stopPropagation();
                     setOpen(null);
@@ -562,12 +598,40 @@ export default function LobbyPeoplePanel({
                 if (event.key === "Escape") {
                     event.preventDefault();
                     event.stopPropagation();
-                    onClose();
-                }
+                    (onBack || onClose)();
+                } else if (
+                    event.key === "ArrowDown" &&
+                    target.matches(".people-search input")
+                ) {
+                    const first =
+                        panel.current?.querySelector<HTMLButtonElement>(
+                            ".people-list button:enabled"
+                        );
+                    if (first) {
+                        event.preventDefault();
+                        first.focus();
+                    }
+                } else if (target.tagName === "BUTTON") moveMenuFocus(event);
             }}
         >
             <header>
-                <h2 id="lobby-people-title">People</h2>
+                {onBack && (
+                    <button
+                        type="button"
+                        aria-label="Back to More"
+                        onClick={onBack}
+                    >
+                        <Icon name="back" size={18} />
+                    </button>
+                )}
+                <h2 id="lobby-people-title">
+                    People
+                    {players.length > 0 && (
+                        <span className="population" aria-hidden="true">
+                            {population}
+                        </span>
+                    )}
+                </h2>
                 <button
                     ref={close}
                     type="button"
@@ -575,12 +639,12 @@ export default function LobbyPeoplePanel({
                     onClick={onClose}
                     aria-label="Close people"
                 >
-                    <Icon name="close" size={16} />
+                    <Icon name="close" size={18} />
                 </button>
             </header>
             <div className="people-tools">
                 <label className="people-search">
-                    <Icon name="search" size={14} />
+                    <Icon name="search" size={16} />
                     <input
                         type="search"
                         value={query}
@@ -609,7 +673,15 @@ export default function LobbyPeoplePanel({
                 )}
             </div>
             <div className="people-content" onScroll={() => setOpen(null)}>
-                <p id="lobby-people-status" role="status">
+                <p
+                    id="lobby-people-status"
+                    role="status"
+                    data-count-only={
+                        players.length && population === players.length
+                            ? ""
+                            : undefined
+                    }
+                >
                     {nearbyStatus}
                 </p>
                 {hearing && (
@@ -643,7 +715,7 @@ export default function LobbyPeoplePanel({
                                     <PersonPortrait
                                         name={player.name}
                                         avatar={player.avatar}
-                                        size={26}
+                                        size={dockMetrics.portrait}
                                     />
                                     <span className="person-name">
                                         {player.name}
@@ -658,10 +730,11 @@ export default function LobbyPeoplePanel({
                                             role="img"
                                             aria-label="Speaking"
                                         >
-                                            <ExperienceIcon
-                                                name="mic"
-                                                size={13}
-                                            />
+                                            <i />
+                                            <i />
+                                            <i />
+                                            <i />
+                                            <i />
                                         </span>
                                     )}
                                     {party &&
@@ -773,32 +846,46 @@ export default function LobbyPeoplePanel({
 
 const Panel = styled.section`
     ${lobbyPanelTokens}
-    ${lobbyPanelSurface}
+    ${dockSurface}
     --people-bottom: max(82px, calc(env(safe-area-inset-bottom) + 74px));
+    &[data-from-more] {
+        ${dockPlacement}
+        --people-bottom: var(--more-bottom);
+    }
     position: absolute;
     z-index: 22;
     left: 50%;
     bottom: var(--people-bottom);
     transform: translateX(-50%);
-    width: min(var(--lobby-panel-compact-width), calc(100% - 32px));
-    max-height: min(460px, calc(100dvh - var(--people-bottom) - 16px));
+    width: min(${dockMetrics.panelWidth}px, calc(100% - 32px));
+    max-height: min(458px, calc(100dvh - var(--people-bottom) - 16px));
     display: flex;
     flex-direction: column;
-    gap: var(--lobby-panel-gap);
-    padding: 8px 0;
     pointer-events: auto;
     header {
-        ${lobbyPanelHeading}
+        ${dockHeading}
     }
-    .people-close {
-        ${lobbyPanelIconButton}
-        margin-left: auto;
+    .population {
+        padding: 0 7px;
+        color: ${lobby.color.secondary};
+        background: ${base.color.line.soft};
+        border-radius: 99px;
+        font: ${base.font.size.md}px / 22px ${base.font.sans};
+        letter-spacing: 0;
+        font-variant-numeric: tabular-nums;
+    }
+    [data-count-only] {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
     }
     .people-content {
         min-height: 0;
         overflow-y: auto;
         overscroll-behavior: contain;
-        padding: 0 16px 8px;
+        padding: 4px 12px 10px;
         scrollbar-width: thin;
         scrollbar-color: #ffffff24 transparent;
     }
@@ -826,13 +913,35 @@ const Panel = styled.section`
         box-sizing: border-box;
         font-size: 12px;
     }
-    .people-content > ul > li + li {
-        border-top: 1px solid #ffffff0a;
+    .person-row {
+        min-height: 46px;
+        padding: 4px 6px 4px 8px;
+        gap: 10px;
+        border-radius: ${base.radius.card}px;
+        &:has(.person-talking) > span:first-child {
+            outline: 1.5px solid ${lobby.color.micOn};
+            outline-offset: 2px;
+        }
+        &:has(button:hover),
+        &:has([aria-expanded="true"]) {
+            background: ${base.color.line.faint};
+        }
+        &:has(.person-more:focus-visible),
+        html[data-input="gamepad"] &:has(.person-more:focus) {
+            outline: ${base.focus.width}px solid ${base.color.paper};
+            outline-offset: -1px;
+            background: linear-gradient(
+                130deg,
+                ${base.color.line.soft},
+                ${base.color.line.faint}
+            );
+            box-shadow: 0 0 12px ${base.color.line.soft};
+        }
     }
     .people-voice {
         margin-bottom: 12px;
         padding-bottom: 8px;
-        border-bottom: 1px solid #ffffff14;
+        border-bottom: 1px solid ${base.color.line.subtle};
     }
     .people-hearing {
         margin-bottom: 12px;
@@ -882,8 +991,8 @@ const Panel = styled.section`
     }
     .people-voice h3 {
         margin: 0;
-        color: #c2c2bd;
-        font: 500 11px/20px var(--oc-font, sans-serif);
+        color: ${base.color.secondary};
+        font: ${base.font.weight.medium} 14px/20px ${base.font.sans};
     }
     .voice-heading {
         display: flex;
@@ -894,29 +1003,28 @@ const Panel = styled.section`
     .voice-note,
     .people-error {
         margin: 4px 0 8px;
-        color: #93938e;
-        font-size: 11px;
+        color: ${base.color.secondary};
+        font-size: 13px;
         line-height: 1.5;
     }
     .people-error {
-        color: #ff8a7a;
+        color: ${lobby.color.micOff};
     }
     .people-content button:not(.people-close) {
         flex-shrink: 0;
-        min-height: 28px;
+        min-height: 36px;
         padding: 0 10px;
-        border: 1px solid #ffffff2e;
-        border-radius: 8px;
-        background: transparent;
-        color: #f3f3f1;
-        font: 11px var(--oc-font, sans-serif);
+        border: 1px solid ${base.color.line.default};
+        border-radius: ${base.radius.control}px;
+        background: ${base.color.line.faint};
+        color: ${base.color.ink};
+        font: 13px ${base.font.sans};
         cursor: pointer;
         &:hover {
-            border-color: #ffffff66;
+            background: ${base.color.line.soft};
         }
-        &:focus-visible {
-            outline: 2px solid var(--oc-accent, #2567ff);
-            outline-offset: 2px;
+        &:not(.person-more) {
+            ${dockFocus}
         }
     }
     .people-voice li button:first-of-type,
@@ -928,62 +1036,33 @@ const Panel = styled.section`
         margin: 4px 0 12px;
     }
     /* Secondary to Add to party: a small, borderless "•••". */
-    .people-content button.person-more {
-        min-width: 22px;
-        width: 22px;
-        min-height: 22px;
-        height: 22px;
+    .people-content .person-row button.person-more {
+        width: 36px;
+        height: 36px;
         padding: 0;
+        margin-right: -4px;
+        background: transparent;
         border-color: transparent;
-        /* Round, like Add to party beside it. */
         border-radius: 50%;
-        color: #93938e;
-        font-size: 9px;
-        letter-spacing: 0.5px;
+        color: ${lobby.color.secondary};
+        font-size: ${base.font.size.micro}px;
+        letter-spacing: 1.5px;
         &:hover,
         &[aria-expanded="true"] {
-            border-color: transparent;
-            background: #ffffff10;
-            color: #f3f3f1;
+            background: ${base.color.line.subtle};
+            color: ${lobby.color.ink};
+        }
+        &:focus-visible {
+            outline: none;
         }
     }
     .people-tools {
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 0 16px;
+        padding: 4px 14px;
     }
-    .people-search {
-        position: relative;
-        display: flex;
-        align-items: center;
-        flex: 1;
-        min-width: 0;
-        color: ${lobby.color.secondary};
-    }
-    .people-search svg {
-        position: absolute;
-        left: 10px;
-        pointer-events: none;
-    }
-    .people-search input {
-        width: 100%;
-        height: 32px;
-        box-sizing: border-box;
-        padding: 0 10px 0 30px;
-        border: 1px solid ${lobby.panel.border};
-        border-radius: ${lobby.panel.iconRadius}px;
-        background: ${base.color.line.faint};
-        color: ${lobby.color.ink};
-        font: 12px var(--oc-font, sans-serif);
-        outline: none;
-        &::placeholder {
-            color: ${lobby.color.secondary};
-        }
-        &:focus-visible {
-            border-color: ${lobby.panel.cardHover};
-        }
-    }
+    ${dockPeopleSearch}
     .people-tool {
         position: relative;
         display: flex;
@@ -1033,7 +1112,8 @@ const Panel = styled.section`
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-size: 13px;
+        font-size: ${base.font.size.body}px;
+        letter-spacing: -0.014em;
     }
     /* button.person-add: the generic button rule above would otherwise
        win and shrink the + to its 11px label size. */
@@ -1074,13 +1154,43 @@ const Panel = styled.section`
         margin-left: 0;
     }
     .person-talking {
-        display: grid;
         margin-left: auto;
-        color: ${lobby.color.micOn};
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 2px;
+        height: 20px;
+        i {
+            height: 6px;
+            width: 2px;
+            border-radius: 2px;
+            background: ${lobby.color.micOn};
+            @media (prefers-reduced-motion: no-preference) {
+                animation: speaking-bars ${base.motion.enter}ms ease-in-out
+                    alternate infinite;
+            }
+        }
+        i:nth-child(even) {
+            height: 12px;
+            animation-delay: -${base.motion.fast}ms;
+        }
+        i:nth-child(3) {
+            height: 18px;
+            animation-duration: ${base.motion.standard}ms;
+        }
+        @keyframes speaking-bars {
+            to {
+                transform: scaleY(0.4);
+            }
+        }
     }
     .person-row em {
-        color: #2cf8d5;
-        font: normal 10px var(--oc-mono, monospace);
+        flex: none;
+        color: ${lobby.color.secondary};
+        font: normal ${base.font.weight.medium} 11px/1.4 ${base.font.sans};
+        padding: 3px 8px;
+        border-radius: 99px;
+        background: ${base.color.line.soft};
     }
     /* A small floating menu over the panel, so the list never reflows. */
     .person-actions {
@@ -1088,35 +1198,36 @@ const Panel = styled.section`
         z-index: 3;
         display: flex;
         flex-direction: column;
-        min-width: 168px;
-        padding: 4px;
-        border: 1px solid #ffffff1a;
-        border-radius: 10px;
-        background: #15181ef5;
-        box-shadow: 0 10px 28px #00000080;
+        min-width: min(184px, 80%);
+        max-width: 90%;
+        box-sizing: border-box;
+        overflow: auto;
+        padding: 6px;
+        border: 1px solid ${base.color.line.strong};
+        border-radius: ${base.radius.card}px;
+        background: ${lobby.glass.fallback};
+        box-shadow: ${lobby.glass.shadow};
     }
     .person-actions button {
+        flex: none;
         display: flex;
         align-items: center;
         width: 100%;
-        min-height: 30px;
-        padding: 0 10px;
+        min-height: 40px;
+        padding: 6px 12px;
         border: 0;
-        border-radius: 6px;
+        border-radius: ${base.radius.control}px;
         background: transparent;
-        color: #f3f3f1;
-        font: 12px var(--oc-font, sans-serif);
+        color: ${lobby.color.ink};
+        font: ${base.font.size.body}px ${base.font.sans};
         text-align: left;
         cursor: pointer;
         &:hover {
-            background: #ffffff10;
+            background: ${base.color.line.subtle};
         }
-        &:focus-visible {
-            outline: 2px solid var(--oc-accent, #2567ff);
-            outline-offset: -2px;
-        }
+        ${dockFocus}
         &.danger {
-            color: #ff8a80;
+            color: ${lobby.color.micOff};
         }
     }
     .person-dot.live {
@@ -1137,10 +1248,28 @@ const Panel = styled.section`
     }
     .people-content > ul small {
         margin-left: auto;
-        color: #93938e;
-        font: 10px var(--oc-mono, monospace);
+        color: ${lobby.color.secondary};
+        font: ${base.font.size.sm}px ${base.font.sans};
+        letter-spacing: 0;
     }
     @media (max-width: 850px) {
-        --people-bottom: max(146px, calc(env(safe-area-inset-bottom) + 138px));
+        &:not([data-from-more]) {
+            --people-bottom: max(
+                146px,
+                calc(env(safe-area-inset-bottom) + 138px)
+            );
+        }
+    }
+    @media (max-width: 680px) {
+        &[data-from-more] {
+            ${mobileDockPanelLayout}
+            bottom: var(--people-bottom);
+            max-width: ${dockMetrics.panelWidth}px;
+            margin-inline: auto;
+        }
+        .person-row {
+            gap: 8px;
+            padding-inline: 6px;
+        }
     }
 `;

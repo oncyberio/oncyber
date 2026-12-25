@@ -11,7 +11,7 @@ checks, publishes and live-edits an experience on your machine or in a
 cloud sandbox. Run every command in the experience's folder, as written:
 
 ```sh
-npx oncyber --version               # needs oncyber 0.2.3 or newer
+npx oncyber --version               # needs oncyber 0.3.0 or newer
 npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
@@ -31,7 +31,7 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    is, for whom) first, then change the code where the source says
    `STARTER:`: the world (`src/world.js`), the rules (`src/round.js`) and
    the party's match (`src/match.js`) in a game, and the interface
-   (`src/ui.css`, `src/ui.js`). Keep `src/host.js`: it connects the
+   (`src/ui.html`, `src/ui.css`, `src/ui.js`). Keep `src/host.js`: it connects the
    experience to the page in the order the checks expect. The id is 3 to
    32 lowercase letters, digits or dashes, starting with a letter: the
    command's rule, stricter than the site's (3 to 41, starting with a
@@ -145,8 +145,8 @@ Know before you start:
     number over budget is a `warning SCENE_...` line that says what to
     change (`docs/games/scene-profile.md`). Warnings do not block a
     publish.
--   `oncyber dev` and the check have no account, so they draw stand-in
-    bodies, not real avatars: real ones show on the published page.
+-   `oncyber dev` and the check have no account, so everyone there
+    wears Oncyber's guest avatar; people's own show on the published page.
 -   Every message kind, who sends it and the file on each side that
     handles it is one list: `games/runtime/messages.json`.
 -   One larger world is written up with the code of its parts: a

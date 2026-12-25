@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { MToonMaterial } from "@pixiv/three-vrm";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import * as THREE from "three";
 import {
     createAvatarKit,
@@ -53,9 +55,32 @@ test("the kit's motion files are the lobby's", () => {
     ]);
 });
 
+test("VRM avatars use node materials on request and keep the legacy default", async () => {
+    // Switch the fixture's VRM 0 shader in its GLB JSON chunk. Pad the
+    // shorter JSON to keep the binary geometry at its original offset.
+    const buffer = Buffer.from(bytes());
+    const json = buffer.subarray(20, 20 + buffer.readUInt32LE(12));
+    const gltf = JSON.parse(json.toString());
+    for (const material of gltf.extensions.VRM.materialProperties)
+        material.shader = "VRM/MToon";
+    json.fill(32).set(Buffer.from(JSON.stringify(gltf)));
+    for (const mtoonMaterialType of [undefined, MToonNodeMaterial]) {
+        const vrm = await loadVRM(buffer.buffer, { mtoonMaterialType });
+        const materials = [];
+        vrm.scene.traverse((o) => {
+            if (o.isMesh) materials.push(...[].concat(o.material));
+        });
+        const expected = mtoonMaterialType ?? MToonMaterial;
+        assert.ok(materials.length);
+        assert.ok(materials.every((material) => material instanceof expected));
+        vrm.dispose();
+    }
+});
+
 test("an Oncyber avatar loads, is scaled to the game's height and plays lobby clips", async () => {
     const avatar = createAvatar({ height: 1.75 });
-    assert.equal(avatar.kind, "stand-in");
+    assert.equal(avatar.kind, "none");
+    assert.equal(avatar.root.children.length, 0, "no made-up body");
     avatar.addClips(locomotion); // before the avatar arrives
     avatar.attach(await loadVRM(bytes()));
     assert.equal(avatar.kind, "vrm");
@@ -279,24 +304,25 @@ test("kit: the visitor and another player are drawn as their avatars", async () 
     await idle();
     for (let i = 0; i < 20; i++) frame();
     const facts = kit.inspect();
-    assert.deepEqual(asked.sort(), ["/broken.vrm", "/me.vrm", "/p2.vrm"]);
+    assert.deepEqual(asked.sort(), ["", "/broken.vrm", "/me.vrm", "/p2.vrm"]);
     assert.equal(facts.avatarSelf, "vrm");
     assert.equal(facts.avatarSelfInFrame, true);
     assert.equal(facts.avatarOthers, 2);
     assert.equal(
         facts.avatarOthersDrawn,
         2,
-        "a player whose avatar fails still appears, as a stand-in"
+        "a player whose avatar fails still appears, as the guest avatar"
     );
-    assert.equal(facts.avatarOthersVrm, 1);
+    assert.equal(facts.avatarOthersVrm, 1, "their own, not the guest's");
     assert.equal(facts.avatarTalking, 1);
     const p2 = kit.others.get("p2");
     assert.equal(p2.tag.name, "Player 2");
     assert.ok(Math.abs(p2.avatar.root.position.x - 1.5) < 1e-6);
     const p3 = kit.others.get("p3");
-    assert.equal(
+    assert.equal(p3.avatar.kind, "vrm");
+    assert.match(
         p3.avatar.playing,
-        "IDLE",
+        /^IDLE/,
         "a single old pose must not walk in place"
     );
     for (let i = 1; i <= 12; i++) {
@@ -313,7 +339,6 @@ test("kit: the visitor and another player are drawn as their avatars", async () 
         for (let j = 0; j < 3; j++) frame();
     }
     assert.equal(p3.avatar.playing, "WALK");
-    assert.equal(p3.avatar.root.getObjectByName("stand-in")?.visible, true);
     assert.equal(p3.tag.name, "Player 3");
     assert.equal(p3.tag.object.visible, true);
     // Someone leaves.
@@ -407,9 +432,12 @@ test("picker previews a posed replacement while no frames or movement advance", 
                 vrm: avatar.vrm,
                 clip: avatar.playing,
                 hips: hipsY(avatar),
+                // (Two clips mixed leave it a little longer than one, and
+                // then an angle even to itself is more than zero.)
                 arm: avatar.vrm.humanoid
                     .getNormalizedBoneNode("leftUpperArm")
-                    .quaternion.clone(),
+                    .quaternion.clone()
+                    .normalize(),
                 changes: kit.inspect().avatarSelfChanges,
             });
         },
@@ -421,7 +449,8 @@ test("picker previews a posed replacement while no frames or movement advance", 
     for (let i = 0; i < 20; i++) frame();
     const arm = avatar.vrm.humanoid
         .getNormalizedBoneNode("leftUpperArm")
-        .quaternion.clone();
+        .quaternion.clone()
+        .normalize();
     const hips = hipsY(avatar);
     const previous = avatar.vrm;
     assert.equal(previews.length, 0, "initial loading is not a picker change");
@@ -454,10 +483,16 @@ test("picker previews a posed replacement while no frames or movement advance", 
     assert.equal(previews.length, 2);
 });
 
-test("picker previews the first VRM from a stand-in without a T-pose", async () => {
+test("picker previews the first VRM of someone with no body yet without a T-pose", async () => {
     let angle = 0;
     const { kit, frame } = kitFor({
-        services: { identity: {}, avatar: async () => bytes() },
+        services: {
+            identity: {},
+            avatar: async (ref) => {
+                if (!ref) throw new Error("AVATAR_HTTP_404");
+                return bytes();
+            },
+        },
         onWear() {
             angle = kit.self.vrm.humanoid
                 .getNormalizedBoneNode("leftUpperArm")
@@ -466,7 +501,7 @@ test("picker previews the first VRM from a stand-in without a T-pose", async () 
     });
     await kit.loadSelf();
     frame();
-    assert.equal(kit.self.kind, "stand-in");
+    assert.equal(kit.self.kind, "none");
     await kit.wear("/first.vrm");
     assert.ok(angle > 0.5);
     kit.dispose();
@@ -549,16 +584,77 @@ test("kit: arrival frame, then standing after entered; emotes ride the pose", as
     kit.dispose();
 });
 
-test("kit: no avatar service or no avatar leaves a stand-in, not a crash", async () => {
+test("kit: no avatar service leaves a name tag alone, not a crash or a made-up body", async () => {
     const { kit, frame } = kitFor({ services: { identity: {} } });
     assert.equal(await kit.loadSelf(), false);
     kit.setPeers([{ id: "p2", vrm: "/p2.vrm", x: 0, y: 0, z: -2, h: 0, a: 0 }]);
     await idle();
     for (let i = 0; i < 12; i++) frame();
     const facts = kit.inspect();
-    assert.equal(facts.avatarSelf, "stand-in");
-    assert.equal(facts.avatarOthersDrawn, 1);
+    assert.equal(facts.avatarSelf, "none");
     assert.equal(facts.avatarOthersVrm, 0);
+    const p2 = kit.others.get("p2");
+    assert.equal(p2.avatar.root.visible, true);
+    assert.deepEqual(p2.avatar.root.children, [p2.tag.object]);
+    kit.dispose();
+});
+
+test("kit: who has no avatar, or a broken one, wears Oncyber's guest avatar", async () => {
+    for (const avatar of ["", "/broken.vrm"]) {
+        const asked = [];
+        const { kit, frame } = kitFor({
+            services: {
+                identity: { avatar },
+                avatar: async (ref) => {
+                    asked.push(ref);
+                    if (ref.includes("broken")) throw new Error("404");
+                    return bytes();
+                },
+            },
+        });
+        assert.equal(await kit.loadSelf(), true);
+        kit.setPeers([
+            { id: "p2", vrm: "", x: 1 },
+            { id: "p3", vrm: "", x: 2 },
+        ]);
+        await idle();
+        frame();
+        frame();
+        assert.equal(kit.inspect().avatarSelf, "vrm");
+        assert.equal(kit.inspect().avatarOthersDrawn, 2);
+        assert.equal(kit.inspect().avatarOthersVrm, 0);
+        assert.equal(asked.filter((ref) => !ref).length, 1, "fetched once");
+        kit.dispose();
+    }
+});
+
+test("kit: a slow avatar waits as the guest avatar, then takes its place", async () => {
+    const slow = Promise.withResolvers();
+    const { kit, frame } = kitFor({
+        services: {
+            identity: { avatar: "" },
+            avatar: (ref) =>
+                ref ? slow.promise : Promise.resolve("guest bytes"),
+        },
+        load: async (ref) => {
+            const vrm = await loadVRM(bytes());
+            vrm.scene.name = ref;
+            return vrm;
+        },
+    });
+    const { avatar } =
+        (kit.setPeers([{ id: "p2", vrm: "/slow.vrm", x: 1 }]),
+        kit.others.get("p2"));
+    await idle();
+    frame(0.5);
+    await idle();
+    assert.equal(avatar.kind, "none", "a moment as a name tag alone");
+    frame(1.2);
+    await idle();
+    assert.equal(avatar.vrm?.scene.name, "guest bytes");
+    slow.resolve("their own");
+    await idle();
+    assert.equal(avatar.vrm?.scene.name, "their own");
     kit.dispose();
 });
 
@@ -682,25 +778,21 @@ test("the lobby flip plays once per launch on the local and remote VRM", async (
     kit.dispose();
 });
 
-test("stand-ins and rigs with only a plain jump turn once around their center", async () => {
+test("rigs with only a plain jump turn once around their center", async () => {
     const avatar = createAvatar();
-    for (const vrm of [false, true]) {
-        if (vrm) {
-            avatar.attach(await loadVRM(bytes()));
-            avatar.addClips({ IDLE: locomotion.IDLE, JUMP: locomotion.JUMP });
-        }
-        const body = avatar.holder ?? avatar.root.getObjectByName("stand-in");
-        const base = body.position.y;
-        avatar.motion = { air: true, jumps: 2 };
-        settle(avatar, 0, 10);
-        assert.ok(Math.abs(body.rotation.x - Math.PI) < 0.3);
-        assert.ok(Math.abs(body.position.y + base - avatar.height) < 0.03);
-        settle(avatar, 0, 18);
-        assert.equal(body.rotation.x, 0);
-        assert.equal(body.position.y, base);
-        avatar.motion = {};
-        settle(avatar, 0, 1);
-    }
+    avatar.attach(await loadVRM(bytes()));
+    avatar.addClips({ IDLE: locomotion.IDLE, JUMP: locomotion.JUMP });
+    const body = avatar.holder;
+    const base = body.position.y;
+    avatar.motion = { air: true, jumps: 2 };
+    settle(avatar, 0, 10);
+    assert.ok(Math.abs(body.rotation.x - Math.PI) < 0.3);
+    assert.ok(Math.abs(body.position.y + base - avatar.height) < 0.03);
+    settle(avatar, 0, 18);
+    assert.equal(body.rotation.x, 0);
+    assert.equal(body.position.y, base);
+    avatar.motion = {};
+    settle(avatar, 0, 1);
     avatar.dispose();
 });
 

@@ -25,8 +25,9 @@ brings the people.
 
 ## Publish one
 
-You need Node 22.18 or newer, and oncyber 0.2.3 or newer
-(`npx oncyber --version`). In an empty folder:
+You need Node 22.18 or newer and oncyber 0.3.0 or newer
+(`npx oncyber --version`). If npm still has an older release, follow
+the [SDK archive instructions](https://github.com/oncyberio/oncyber/blob/main/games/cli/README.md#install).
 
 ```sh
 npx oncyber@latest new my-world --name "My World" --experience   # a place; leave out --experience for a game

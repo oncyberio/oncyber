@@ -1,0 +1,230 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { createGlobalStyle } from "styled-components";
+import { baseTokens as base } from "@styles/tokens";
+import { activePad, onDeviceChange } from "../../../games/runtime/src/pad";
+import {
+    createPadNavigator,
+    focusables,
+} from "../../../games/runtime/src/padMenu";
+import { rumble } from "../../../games/runtime/src/rumble";
+import ControllerPanel from "./ControllerPanel";
+import ControllerRemap from "./ControllerRemap";
+import {
+    controllerPanelOpen,
+    restoreControllerSettings,
+    setControllerPanelOpen,
+    worldButton,
+} from "./controllerStore";
+import { joyConLink } from "./joyConLink";
+import { padHardware } from "./padHardware";
+import LocalPlayersCard from "./LocalPlayersCard";
+import {
+    localPlayers,
+    noLocalPlayers,
+    subscribeLocalPlayers,
+    watchLocalPlayers,
+} from "./localPlayers";
+import { usePadConnected } from "./usePadConnected";
+import {
+    backToWorld,
+    focusDock,
+    focusedDock,
+    landingGrid,
+    moveOnGrid,
+    openOverlay,
+    wrapFocus,
+    ownsPad,
+    padWorld,
+    pressDock,
+    pressKey,
+    pressStart,
+    shown,
+} from "./pagePad";
+
+const blur = () => (document.activeElement as HTMLElement | null)?.blur?.();
+/** The landing's bars above and below the grid, while one has focus. */
+const focusedBar = (bar: "header" | "[data-landing-footer]") =>
+    landingGrid()
+        ? document.activeElement?.closest<HTMLElement>(bar) ?? null
+        : null;
+
+/** Reads the controller for the whole page. See pagePad.ts for the rule. */
+export function startPagePad() {
+    let overlay: HTMLElement | null = null;
+    const scope = (): ParentNode | null => {
+        if (!ownsPad()) return null;
+        const top = openOverlay();
+        if (top !== overlay) {
+            overlay = top;
+            // A panel opened from the pad starts on its first control.
+            if (top && !top.contains(document.activeElement)) {
+                const items = focusables(top);
+                (
+                    items.find(
+                        (one) => !/^close\b/i.test(one.ariaLabel ?? "")
+                    ) ?? items[0]
+                )?.focus();
+            }
+        }
+        if (top) return top;
+        const dock =
+            focusedDock() ??
+            focusedBar("header") ??
+            focusedBar("[data-landing-footer]");
+        if (dock) return dock;
+        // Pages with neither a world nor the grid: every control on them.
+        return padWorld() || landingGrid() ? null : document.body;
+    };
+    let scrolling = 0;
+    const scroll = () => {
+        scrolling = requestAnimationFrame(scroll);
+        if (!ownsPad() || padWorld()) return;
+        const pad = activePad();
+        const y = pad?.axes[3] ?? 0;
+        if (Math.abs(y) < 0.2) return;
+        const inside = openOverlay();
+        const box =
+            inside &&
+            [
+                inside,
+                ...Array.from(inside.querySelectorAll<HTMLElement>("*")),
+            ].find((one) => one.scrollHeight > one.clientHeight + 8);
+        (box ?? document.scrollingElement)?.scrollBy(0, y * 18);
+    };
+    scrolling = requestAnimationFrame(scroll);
+    const navigator_ = createPadNavigator({
+        scope,
+        enabled: () => ownsPad(),
+        // In a world the stick keeps walking while the dock has focus.
+        stick: () => !padWorld() || !!openOverlay(),
+        onEdge(direction) {
+            const overlay = openOverlay();
+            if (overlay) {
+                if (wrapFocus(overlay, direction)) void rumble("tap");
+                return;
+            }
+            if (
+                focusedBar("header") ? direction === "down" : direction === "up"
+            )
+                blur();
+        },
+        onBack() {
+            if (!openOverlay()) return blur();
+            pressKey("Escape");
+            backToWorld();
+        },
+        onDirection(direction) {
+            if (!ownsPad()) return;
+            const world = padWorld();
+            if (world?.game) return;
+            const moved = world ? focusDock() : moveOnGrid(direction);
+            if (moved) void rumble("tap");
+        },
+        onButton(name) {
+            if (!ownsPad()) return;
+            if (name === "button-start") return pressStart();
+            const world = padWorld();
+            if (openOverlay() || world?.game) return;
+            if (world) {
+                if (name === "button-b") {
+                    if (world.back?.()) void rumble("back");
+                    return;
+                }
+                // Cross with the dock in focus is the dock's.
+                if (name === "button-a" && focusedDock()) return;
+                const opens =
+                    name === worldButton("button-y")
+                        ? "emotes"
+                        : name === worldButton("button-select")
+                        ? "search"
+                        : null;
+                if (opens && pressDock(opens)) void rumble("select");
+                return;
+            }
+            if (!landingGrid()) return;
+            if (name === "button-a") {
+                void rumble("select");
+                pressKey("Enter");
+            } else if (name === "button-b") pressKey("Escape");
+            else if (name === "left-bumper" || name === "right-bumper") {
+                void rumble("tap");
+                pressKey(name === "left-bumper" ? "PageUp" : "PageDown");
+            } else if (name === "button-y") {
+                const search = document.getElementById("landing-search");
+                if (shown(search)) search.focus();
+            } else if (name === "button-x") {
+                void rumble("select");
+                document.getElementById("open-create")?.click();
+            }
+        },
+    });
+    return () => {
+        cancelAnimationFrame(scrolling);
+        navigator_.dispose();
+    };
+}
+
+export default function ControllerHost() {
+    const connected = usePadConnected();
+    useEffect(restoreControllerSettings, []);
+    // Losing the last pad should return an open panel to its pairing guide.
+    useEffect(() => () => setControllerPanelOpen(false), []);
+    useEffect(() => {
+        if (!connected) return;
+        void padHardware.reopen();
+        void joyConLink.reopen();
+        // The first button exposes the controller to the browser. Wait for
+        // release so that same press cannot change a setting or go back.
+        let stop: (() => void) | undefined;
+        let frame = 0;
+        const start = () => {
+            if (
+                controllerPanelOpen() &&
+                activePad()?.buttons.some((button) => button?.pressed)
+            ) {
+                frame = requestAnimationFrame(start);
+            } else {
+                stop = startPagePad();
+            }
+        };
+        start();
+        const root = document.documentElement;
+        const unsubscribe = onDeviceChange((device) => {
+            if (device === "gamepad") root.dataset.input = "gamepad";
+            else delete root.dataset.input;
+        });
+        return () => {
+            cancelAnimationFrame(frame);
+            stop?.();
+            unsubscribe();
+            delete root.dataset.input;
+        };
+    }, [connected]);
+    // Someone else on this computer: watched while there is a controller, and
+    // for as long as one that was unplugged may come back.
+    const { players, adding } = useSyncExternalStore(
+        subscribeLocalPlayers,
+        localPlayers,
+        noLocalPlayers
+    );
+    const watching = connected || players.length > 0 || adding;
+    useEffect(() => (watching ? watchLocalPlayers() : undefined), [watching]);
+    return (
+        <>
+            <PadFocus />
+            <LocalPlayersCard />
+            <ControllerPanel />
+            <ControllerRemap />
+        </>
+    );
+}
+
+/* Browsers hide the ring after a mouse click; a controller always needs it.
+   What marks its choice another way (the landing's cards, a panel whose rows
+   fill white) says data-pad-plain. */
+const PadFocus = createGlobalStyle`
+    html[data-input="gamepad"] :is(a, button, input, select, textarea, [role], [tabindex]):focus:not(canvas):not([data-grid-scroll]):not([data-pad-plain]):not([data-pad-plain] *):not([data-card-id]) {
+        outline: ${base.focus.width}px solid ${base.color.ink} !important;
+        outline-offset: ${base.focus.offsetLoose}px !important;
+    }
+`;

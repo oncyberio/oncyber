@@ -22,6 +22,7 @@ import {
 import { dirname, join, relative } from "node:path";
 import { SDK } from "./lib/paths.mjs";
 import { looseTextures } from "./lib/looseTextures.mjs";
+import { guestAvatar } from "./lib/guestAvatar.mjs";
 import { lightModels } from "./lib/models.mjs";
 export { bakeTexture, cacheFolder, writeReport } from "./lib/textureBake.mjs";
 
@@ -208,6 +209,7 @@ export function oncyberGame({ models = true, textures = true, ...extra } = {}) {
             },
             plugins: [
                 keepMaps(),
+                guestAvatar(),
                 looseTextures(textures),
                 ...(models ? [lightModels()] : []),
             ],

@@ -2,8 +2,14 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { hasGameLogin } from "@utils/auth/gameLogin";
 import { auth } from "@utils/middlewares/authMiddleware";
-import { ORIGIN, RECIPIENT, OUSD, MAX_CAP, same } from "../../mainnet/terms";
-import origins from "../../mainnet/origins.json";
+import {
+    ORIGIN,
+    RECIPIENT,
+    OUSD,
+    MAX_CAP,
+    previewSigner,
+    same,
+} from "../../mainnet/terms";
 import { readSwapQuote, type SwapQuote } from "./swapQuote";
 import type { EmbeddedApp, EmbeddedIdentity } from "../../mainnet/embedded";
 import type { PreviewIssue } from "../../mainnet/previewIssues";
@@ -96,7 +102,7 @@ export default async function embedded(
     if (!parsed.success) return res.status(400).end();
     if (
         parsed.data.action === "swapQuote" &&
-        (ORIGIN !== origins.preview ||
+        (!previewSigner() ||
             (process.env.VERCEL_TARGET_ENV &&
                 process.env.VERCEL_TARGET_ENV !== "preview"))
     )

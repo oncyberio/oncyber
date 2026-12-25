@@ -144,6 +144,7 @@
     "Create a gallery": "Crear una galería",
     "create": "crear",
     "about": "acerca de",
+    "Controller": "Mando",
     "Jump In": "Únete",
     "{count} person in the lobby": "{count} persona en el lobby",
     "{count} people in the lobby": "{count} personas en el lobby",
@@ -774,5 +775,11 @@
     "Help on Discord": "Ayuda en Discord",
     "Fill in the label to show it on the wall.": "Completa la cartela para mostrarla en la pared.",
     "Search my games": "Buscar en mis juegos",
-    "Search your games…": "Busca tus juegos…"
+    "Search your games…": "Busca tus juegos…",
+    "Move": "Mover",
+    "Open": "Abrir",
+    "Choose": "Elegir",
+    "Page": "Página",
+    "Search": "Buscar",
+    "Menu": "Menú"
 }

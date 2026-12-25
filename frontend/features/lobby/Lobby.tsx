@@ -1,5 +1,6 @@
 import type { Outfit } from "@features/landing-carousel/console/AvatarLooks";
 import { shirts } from "@features/avatar-picker/regularShirts";
+import { claimPad } from "@features/controller/pagePad";
 import { useProfilePhoto } from "./profilePhoto";
 import { rememberTravelAvatar } from "@utils/travelAvatar";
 import useOwnedLobbyAvatars, { ownedFirst } from "./useOwnedLobbyAvatars";
@@ -24,8 +25,11 @@ import {
     phoneDockButtonSize,
 } from "@features/content-host/experienceChrome";
 import {
-    DockMoreAction,
+    DockMoreClose,
+    DockMoreBody,
     DockMorePanel,
+    DockMoreTop,
+    useMoreFocus,
 } from "@features/content-host/DockMorePanel";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
@@ -326,8 +330,9 @@ export default function Lobby({
     const phoneControls = useMediaQuery(nativePhoneControlsQuery);
     const [phoneChatChosen, setPhoneChatOpen] = useState(false);
     const phoneChatOpen = phoneControls && phoneChatChosen;
-    const [moreChosen, setMoreOpen] = useState(false);
-    const moreOpen = phoneControls && moreChosen;
+    // On every screen: it is where the controller is found.
+    const [moreOpen, setMoreOpen] = useState(false);
+    const focusOnReturn = useMoreFocus(moreOpen, "lobby-more");
     const moreButton = useRef<HTMLButtonElement>(null);
     const [flashOpen, setFlashOpen] = useState(false);
     const [flash, setFlash] = useState<LobbyFlash | null>(null);
@@ -1310,6 +1315,34 @@ export default function Lobby({
         !flashOpen &&
         !phoneChatOpen &&
         !chatOpen;
+
+    // A controller: B calls a trip off, and never leaves the lobby itself.
+    const cancelTrip = useRef<() => boolean>(() => false);
+    cancelTrip.current = () => {
+        if (!travelling) return false;
+        cancelJourney();
+        return true;
+    };
+    const padMenu = useRef<() => void>(() => {});
+    padMenu.current = () => {
+        if (moreOpen) return closeMore();
+        // What else is open goes first, as Escape would have it.
+        setAvatarOpen(false);
+        setEmotesOpen(false);
+        setExploreOpen(false);
+        setFlashOpen(false);
+        setPeopleOpen(false);
+        setMoreOpen(true);
+    };
+    useEffect(
+        () =>
+            claimPad({
+                back: () => cancelTrip.current(),
+                menu: () => padMenu.current(),
+            }),
+        []
+    );
+
     const stage = social.stage;
     const onStage = !!stage?.speakers.some(
         (speaker) => speaker.sessionId === social.sessionId
@@ -1592,40 +1625,34 @@ export default function Lobby({
                         </button>
                     )}
                     {moreOpen && (
-                        <LobbyMorePanel
+                        <DockMorePanel
                             id="lobby-more"
                             aria-label="More options"
                             onWheel={(event) => event.stopPropagation()}
                             onTouchMove={(event) => event.stopPropagation()}
                         >
-                            <div className="experience-panel-heading">
-                                <h2>More</h2>
-                                <button
-                                    aria-label="Close options"
-                                    onClick={closeMore}
-                                >
-                                    <Icon name="close" size={18} />
-                                </button>
-                            </div>
-                            <div className="more-panel-body">
-                                <div className="more-actions">
-                                    <DockMoreAction
-                                        icon={<LobbyDockIcon name="flash" />}
-                                        label="Flash"
-                                        onClick={openFlash}
-                                    />
-                                    <DockMoreAction
-                                        icon="people"
-                                        label={
-                                            social.status === "connected"
-                                                ? `Users list · ${population}`
-                                                : "Users list"
-                                        }
-                                        onClick={togglePeople}
-                                    />
-                                </div>
-                            </div>
-                        </LobbyMorePanel>
+                            <DockMoreClose onClose={closeMore} />
+                            <DockMoreBody>
+                                <DockMoreTop
+                                    close={closeMore}
+                                    items={[
+                                        {
+                                            art: "people",
+                                            label:
+                                                social.status === "connected"
+                                                    ? `People · ${population}`
+                                                    : "People",
+                                            onClick: togglePeople,
+                                        },
+                                        {
+                                            art: "flash",
+                                            label: "Flash",
+                                            onClick: openFlash,
+                                        },
+                                    ]}
+                                />
+                            </DockMoreBody>
+                        </DockMorePanel>
                     )}
                     <div
                         className="lobby-dock"
@@ -1732,6 +1759,7 @@ export default function Lobby({
                                 <button
                                     className="dock-button"
                                     ref={emoteButton}
+                                    data-dock-action="emotes"
                                     aria-label="Emotes"
                                     aria-expanded={emotesOpen}
                                     aria-controls="lobby-emotes"
@@ -1763,7 +1791,7 @@ export default function Lobby({
                                         </button>
                                     </div>
                                     <div className="dock-item">
-                                        <span>Users list</span>
+                                        <span>People</span>
                                         <button
                                             ref={peopleButton}
                                             className="dock-button"
@@ -1807,6 +1835,7 @@ export default function Lobby({
                                 <button
                                     ref={exploreButton}
                                     className="dock-button"
+                                    data-dock-action="search"
                                     aria-label={
                                         homeChooser
                                             ? "Choose a world on Home"
@@ -1832,32 +1861,31 @@ export default function Lobby({
                                     <Icon name="search" size={22} />
                                 </button>
                             </div>
-                            {phoneControls && (
-                                <div
-                                    className="dock-item"
-                                    aria-hidden={phoneChatOpen || undefined}
+                            <div
+                                className="dock-item"
+                                aria-hidden={phoneChatOpen || undefined}
+                            >
+                                <span>More</span>
+                                <button
+                                    ref={moreButton}
+                                    data-dock-action="more"
+                                    className="dock-button"
+                                    aria-label={
+                                        moreOpen ? "Close More" : "More"
+                                    }
+                                    aria-expanded={moreOpen}
+                                    aria-controls="lobby-more"
+                                    onClick={() => {
+                                        setPhoneChatOpen(false);
+                                        setMoreOpen((value) => !value);
+                                    }}
                                 >
-                                    <span>More</span>
-                                    <button
-                                        ref={moreButton}
-                                        className="dock-button"
-                                        aria-label={
-                                            moreOpen ? "Close More" : "More"
-                                        }
-                                        aria-expanded={moreOpen}
-                                        aria-controls="lobby-more"
-                                        onClick={() => {
-                                            setPhoneChatOpen(false);
-                                            setMoreOpen((value) => !value);
-                                        }}
-                                    >
-                                        <ExperienceIcon
-                                            name={moreOpen ? "x" : "dashboard"}
-                                            size={22}
-                                        />
-                                    </button>
-                                </div>
-                            )}
+                                    <ExperienceIcon
+                                        name={moreOpen ? "x" : "dashboard"}
+                                        size={22}
+                                    />
+                                </button>
+                            </div>
                         </div>
                         {flashOpen && (
                             <FlashPicker
@@ -2052,6 +2080,15 @@ export default function Lobby({
                         population={population}
                         status={social.status}
                         onClose={closePeople}
+                        onBack={
+                            phoneControls
+                                ? () => {
+                                      focusOnReturn("People");
+                                      setPeopleOpen(false);
+                                      setMoreOpen(true);
+                                  }
+                                : undefined
+                        }
                         returnFocusRef={
                             phoneControls ? moreButton : peopleButton
                         }
@@ -2218,6 +2255,7 @@ export default function Lobby({
                         journey.travel?.reducedMotion ? "true" : undefined
                     }
                     aria-hidden={!entered}
+                    data-pad-frame={entered ? "on" : undefined}
                     tabIndex={entered ? 0 : -1}
                     allow={
                         entered
@@ -2923,7 +2961,7 @@ const LobbySurface = styled.div`
         }
     }
     /* Phones: the same dock as in spaces. Chat is a button that opens the
-       composer beside it, and Flash and Users list live under More. */
+       composer beside it, and Flash and People live under More. */
     @media ${nativePhoneControlsQuery} {
         .lobby-dock {
             --explore-bottom: 0px;
@@ -3008,21 +3046,6 @@ const LobbySurface = styled.div`
         .loader {
             animation-duration: 2s;
         }
-    }
-`;
-
-/** The dock's More menu on phones, the same one spaces open. */
-const LobbyMorePanel = styled(DockMorePanel)`
-    z-index: 7;
-    .experience-panel-heading > button {
-        color: ${lobby.color.ink};
-        background: ${lobby.glass.fallback};
-    }
-    pointer-events: auto;
-    .more-actions svg {
-        width: 20px;
-        height: 20px;
-        flex-shrink: 0;
     }
 `;
 

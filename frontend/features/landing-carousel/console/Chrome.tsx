@@ -209,6 +209,7 @@ export function Footer({
     const local = useLocalPlayers();
     const available = local?.devices.find(
         (i) =>
+            local.nextSlot &&
             i !== local.host &&
             !local.session.players.some((p) => p.controller === i)
     );
@@ -216,7 +217,7 @@ export function Footer({
         available == null
             ? ""
             : t("Join as P{number}", {
-                  number: local.session.players.length + 2,
+                  number: local.nextSlot,
               });
     const seats = [
         connected,
@@ -261,9 +262,7 @@ export function Footer({
                     >
                         <kbd className="face">A</kbd>
                         <span>{joinLabel}</span>
-                        <b aria-hidden="true">
-                            + P{local.session.players.length + 2}
-                        </b>
+                        <b aria-hidden="true">+ P{local.nextSlot}</b>
                     </button>
                 )}
                 <i aria-hidden="true" />

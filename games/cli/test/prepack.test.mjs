@@ -5,11 +5,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+    cpSync,
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readdirSync,
     readFileSync,
     rmSync,
+    writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -117,4 +120,37 @@ test("the package can be made: every file the check tool loads comes along", asy
     assert.equal(JSON.stringify(offers).includes("ferry"), false);
     guide.dispose();
     assert.equal(offers.at(-1).cast, "");
+});
+
+// Node strips the types of a checkout's TypeScript and refuses to under
+// node_modules, so what works here can fail for everybody who installed it.
+test("an installed package describes a release: its scripts read TypeScript there", (t) => {
+    const tmp = mkdtempSync(join(tmpdir(), "oncyber-installed-"));
+    t.after(() => rmSync(tmp, { recursive: true, force: true }));
+    const installed = join(tmp, "node_modules/oncyber");
+    execFileSync(process.execPath, [join(pkg, "scripts/prepack.mjs")], {
+        env: { ...process.env, ONCYBER_SDK_OUT: join(installed, "sdk") },
+        stdio: "ignore",
+    });
+    cpSync(join(pkg, "lib"), join(installed, "lib"), { recursive: true });
+    cpSync(join(pkg, "package.json"), join(installed, "package.json"));
+    mkdirSync(join(tmp, "dist"));
+    writeFileSync(join(tmp, "dist/index.html"), "<!doctype html>");
+    writeFileSync(
+        join(tmp, "describe.mjs"),
+        `import { readFileSync } from "node:fs";
+        import { describeRelease } from "./node_modules/oncyber/lib/publish.mjs";
+        const manifest = JSON.parse(readFileSync("./node_modules/oncyber/sdk/games/lantern-tag/game.json", "utf8"));
+        const { release, entry } = await describeRelease({ id: "installed", out: process.cwd() + "/dist", manifest });
+        console.log(JSON.stringify({ release, title: entry.title }));`
+    );
+    const said = JSON.parse(
+        execFileSync(process.execPath, ["describe.mjs"], {
+            cwd: tmp,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+        })
+    );
+    assert.match(said.release, /^[0-9a-f]{16}$/);
+    assert.equal(said.title, "Lantern Tag");
 });

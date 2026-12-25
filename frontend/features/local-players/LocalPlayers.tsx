@@ -3,11 +3,22 @@ import {
     useContext,
     useEffect,
     useState,
+    useSyncExternalStore,
     type ReactNode,
 } from "react";
 import dynamic from "next/dynamic";
 import { withChunkReload } from "@utils/browser/chunkReload";
 import { useCyberTranslation } from "@components/context/I18nContext";
+import {
+    freeSlot,
+    joinLocalPlayer,
+    localPlayers,
+    noLocalPlayers,
+    removeLocalPlayer,
+    subscribeLocalPlayers,
+} from "@features/controller/localPlayers";
+import { nintendoButtons } from "../../../games/runtime/src/pad";
+import { LOCAL_MAX } from "../../../games/runtime/src/players";
 
 export interface Player {
     controller: number;
@@ -23,7 +34,7 @@ export interface PairCode {
 /** Controlled by the lobby. Only additional seats are listed. No credentials. */
 export interface LocalSession {
     players: readonly Player[];
-    guest(controller: number): Promise<void> | void;
+    guest(controller: number, characterId?: string): Promise<void> | void;
     remove(controller: number): Promise<void> | void;
     /** Show an expiring link, then resolve when the approved player joins. */
     pair?(
@@ -37,6 +48,8 @@ interface Controls {
     devices: number[];
     host?: number;
     active: boolean;
+    prompting: boolean;
+    nextSlot: number;
     open: (controller?: number) => void;
     session: LocalSession;
 }
@@ -51,9 +64,11 @@ const Setup = dynamic(
 
 export function controllers() {
     try {
-        return Array.from(navigator.getGamepads?.() ?? []).filter(
-            (pad) => pad?.mapping === "standard" && pad.connected !== false
-        );
+        return Array.from(navigator.getGamepads?.() ?? [])
+            .filter(
+                (pad) => pad?.mapping === "standard" && pad.connected !== false
+            )
+            .map(nintendoButtons);
     } catch {
         return [];
     }
@@ -71,23 +86,33 @@ export function LocalPlayersProvider({
     const { t } = useCyberTranslation();
     const [devices, setDevices] = useState<number[]>([]);
     const [setup, setSetup] = useState<{ controller?: number }>();
-    // Before the multiplayer adapter mounts, guests can try the layout for
-    // this visit. These labels are private to the home and lobby UI.
-    const [guests, setGuests] = useState<number[]>([]);
+    const state = useSyncExternalStore(
+        subscribeLocalPlayers,
+        localPlayers,
+        noLocalPlayers
+    );
+    // Keep unplugged seats distinct even though all have pad === -1.
+    const controllerId = ({ pad, slot }: { pad: number; slot: number }) =>
+        pad < 0 ? -slot : pad;
     const party = session ?? {
-        players: guests.map((controller, index) => ({
-            controller,
-            name: t("Guest {number}", { number: index + 2 }),
+        players: state.players.map((player) => ({
+            controller: controllerId(player),
+            name: t("Guest {number}", { number: player.slot }),
+            characterId: player.avatar,
         })),
-        guest(controller: number) {
-            setGuests((old) =>
-                old.includes(controller) ? old : [...old, controller]
-            );
-        },
+        guest: joinLocalPlayer,
         remove(controller: number) {
-            setGuests((old) => old.filter((i) => i !== controller));
+            const player = state.players.find(
+                (p) => controllerId(p) === controller
+            );
+            if (player) removeLocalPlayer(player.slot);
         },
     };
+    const nextSlot = session
+        ? session.players.length + 2 <= LOCAL_MAX
+            ? session.players.length + 2
+            : 0
+        : freeSlot();
     useEffect(() => {
         if (!enabled) {
             setSetup(undefined);
@@ -120,6 +145,8 @@ export function LocalPlayersProvider({
                 session: party,
                 devices,
                 host,
+                nextSlot,
+                prompting: !!(state.adding || state.asking),
                 active: !!setup,
                 open: (controller) => setSetup({ controller }),
             }}

@@ -107,3 +107,18 @@ test("a game that never entered fails at boot without running the scenario", asy
     assert.equal(report.status, "failed");
     assert.deepEqual(report.stages.map(x => x.stage), ["boot"]);
 });
+
+test("the empty avatar ref is Oncyber's guest avatar, from the page's site", async () => {
+    const asked = [];
+    const real = globalThis.fetch;
+    globalThis.window = { location: new URL("https://oncyber.com/game-builds/a/index.html") };
+    globalThis.fetch = async (url) => (asked.push(String(url)), new Response(new Uint8Array(6)));
+    try {
+        const { guestAvatar } = await import("../src/avatar.ts");
+        assert.equal((await guestAvatar()).byteLength, 6);
+        assert.deepEqual(asked, ["https://oncyber.com/models/regulars/summer.vrm"]);
+    } finally {
+        globalThis.fetch = real;
+        delete globalThis.window;
+    }
+});

@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import ControllerHost from "@features/controller/ControllerHost";
 import {
     staffPickGameCard,
     staffPickGameCards,
@@ -219,15 +220,54 @@ test("search opens Saved without selecting a result", () => {
     expect(props.select).not.toHaveBeenCalled();
 });
 
+test.each([false, true])(
+    "Home hands off to the shared controller dialog (connected: %s)",
+    (connected) => {
+        const pad = { id: "Xbox", index: 0, connected, buttons: [], axes: [] };
+        (navigator as any).getGamepads = () => [pad];
+        try {
+            act(() =>
+                root.render(
+                    <>
+                        <ControllerHost />
+                        <HomePanel
+                            {...props}
+                            panel="controls"
+                            connected={connected}
+                        />
+                    </>
+                )
+            );
+            const action = view.querySelector<HTMLButtonElement>(
+                'dialog[open] button[aria-haspopup="dialog"]'
+            );
+            expect(action.textContent).toBe(
+                connected ? "Controller settings" : "Connect a controller"
+            );
+            act(() => action.click());
+            expect(props.close).toHaveBeenCalledTimes(1);
+            expect(view.querySelector("dialog[open]")).toBeNull();
+            const panel = view.querySelector("[data-controller-panel]");
+            expect(panel.contains(document.activeElement)).toBe(true);
+            if (connected) {
+                expect(panel.textContent).toContain("Vibration");
+                expect(panel.textContent).toContain("Invert look");
+            } else {
+                expect(panel.textContent).toContain("Create + PS");
+                click("Xbox");
+                click("OK");
+                expect(panel.textContent).toContain("Xbox Wireless Controller");
+                click("I’ve paired it");
+                expect(panel.textContent).toContain("Waiting for controller");
+            }
+        } finally {
+            delete (navigator as any).getGamepads;
+        }
+    }
+);
+
 test("controls switch bindings and route to saved or replay", () => {
     act(() => root.render(<HomePanel {...props} panel="controls" />));
-    expect(view.textContent).toContain("Create + PS");
-    click("Xbox");
-    click("OK");
-    expect(view.textContent).toContain("Xbox Wireless Controller");
-    click("I’ve paired it");
-    expect(view.textContent).toContain("Waiting for controller");
-    click("Keyboard");
     expect(view.textContent.indexOf("Saved")).toBeLessThan(
         view.textContent.indexOf("Browse")
     );
@@ -235,7 +275,6 @@ test("controls switch bindings and route to saved or replay", () => {
     expect(view.textContent).toContain("Enter");
     click("Controller");
     expect(props.setHints).toHaveBeenCalledWith(true);
-    click("Show button layout");
     expect(view.textContent).toContain("Left stick");
     act(() => root.render(<HomePanel {...props} panel="controls" connected />));
     expect(view.querySelector("[data-controller-guide]")).toBeNull();
