@@ -173,6 +173,26 @@ them, short, and stronger for bigger moments. Never while idle, never on
 every footstep, never for more than half a second without a reason, and
 never as the only sign that something happened.
 
+**It always stops.** No game can leave a controller vibrating, whatever
+its code does:
+
+-   One effect is at most 2.5 s. The SDK sends its own stop when an effect
+    ends, and once more a moment later, so a stop the browser loses
+    doesn't keep the motors on.
+-   Each pad has a budget of about 4 s of full-strength vibration (11 s of
+    a light buzz), earned back while it is still. Spent, the pad rests:
+    effects are refused until nobody has asked for 0.6 s. A game that
+    calls `rumble()` every frame goes quiet after a few seconds and stays
+    quiet. `rumbleState()` says `still`, `playing` or `resting`.
+-   A looping `rumblePattern` ends after 10 s unless `maxMs` says otherwise
+    (at most 60 s). Call `stop()` when the moment ends anyway.
+-   Hiding or leaving the page stops every pad that played.
+
+The limit is a pure state machine, `games/runtime/src/motorState.ts`.
+Drive the motors only through `rumble` and `rumblePattern`: calling
+`vibrationActuator` or `hapticActuators` yourself skips it
+(`CONTROLLER_RUMBLE_RAW`).
+
 The page has one Vibration switch and one Invert look switch, and sends them
 to the game as `haptics` (`{ enabled, invertLook }`). The SDK obeys it, and stops everything while the game is
 paused, hidden or closed. Don't add a switch of your own.
@@ -190,7 +210,11 @@ padEffects({
 padEffects({ left: { kind: "off" }, right: { kind: "off" } });
 ```
 
-`shake` (`from`, `strength`, `hz`) makes a trigger tremble. The game asks
+`shake` (`from`, `strength`, `hz`, `ms`) makes a trigger tremble, and
+stops by itself after `ms` (2 s unless set, at most 5 s): keep calling
+`padEffects` with it while it should go on, and the SDK renews it. The page
+cuts a shake that runs 6 s without a 1 s break, ends it when the page is
+hidden, and turns the triggers off when the page is left. The game asks
 with the message `pad-effects` and the page sends it to the controller over
 WebHID, which a sandboxed game cannot use itself. The visitor allows it
 once, in the page's Controller panel; it needs Chrome or Edge on a computer.
@@ -469,19 +493,20 @@ a pulse up to the clap and lands softly on the other side.
 
 ## Findings
 
-| Code                  | Meaning                                                     |
-| --------------------- | ----------------------------------------------------------- |
-| `CONTROLLER_MISSING`  | No controller support claimed. Run `npx oncyber controller` |
-| `CONTROLLER_PARTIAL`  | Some keyboard actions have no button                        |
-| `CONTROLLER_START`    | The game takes Start from the page's menu                   |
-| `CONTROLLER_PAUSE`    | A pause or menu of the game's own is on another button      |
-| `CONTROLLER_LEAVE`    | A tap leaves: the action has no `hold`                      |
-| `CONTROLLER_NAMES`    | An action's name would tell a player nothing: add `label`   |
-| `CONTROLLER_TOGETHER` | Two can play, but not on one computer: no `party.local`     |
-| `CONTROLLER_RAW`      | The game reads the controller past the player's own buttons |
-| `CONTROLLER_LOOK`     | The camera takes the right stick without `lookStick`        |
-| `UI_CONTROL_UNKNOWN`  | A `data-control` names an action `game.json` doesn't have   |
-| `UI_KEY_FIXED`        | A key is written into the interface                         |
+| Code                    | Meaning                                                     |
+| ----------------------- | ----------------------------------------------------------- |
+| `CONTROLLER_MISSING`    | No controller support claimed. Run `npx oncyber controller` |
+| `CONTROLLER_PARTIAL`    | Some keyboard actions have no button                        |
+| `CONTROLLER_START`      | The game takes Start from the page's menu                   |
+| `CONTROLLER_PAUSE`      | A pause or menu of the game's own is on another button      |
+| `CONTROLLER_LEAVE`      | A tap leaves: the action has no `hold`                      |
+| `CONTROLLER_NAMES`      | An action's name would tell a player nothing: add `label`   |
+| `CONTROLLER_TOGETHER`   | Two can play, but not on one computer: no `party.local`     |
+| `CONTROLLER_RAW`        | The game reads the controller past the player's own buttons |
+| `CONTROLLER_LOOK`       | The camera takes the right stick without `lookStick`        |
+| `CONTROLLER_RUMBLE_RAW` | The game drives the motors itself, past the SDK's limit     |
+| `UI_CONTROL_UNKNOWN`    | A `data-control` names an action `game.json` doesn't have   |
+| `UI_KEY_FIXED`          | A key is written into the interface                         |
 
 All are advice. A game that claims `gamepad` must still pass the
 controller visit ([devices.md](devices.md)).

@@ -186,6 +186,15 @@ function pressable(element: HTMLElement): boolean {
 }
 
 const bound = new Set<UiControls>();
+const watching = new Set<(action: string, value: number) => void>();
+
+/** For the check: told each time a button on screen took a press. */
+export function onUiControl(
+    listener: (action: string, value: number) => void
+): () => void {
+    watching.add(listener);
+    return () => void watching.delete(listener);
+}
 
 /**
  * For the SDK's own input: an action went down. True when an element took
@@ -195,7 +204,10 @@ const bound = new Set<UiControls>();
 export function takeUiControl(action: string, value: number): boolean {
     if (!(value > 0)) return false;
     for (const controls of [...bound].reverse())
-        if (controls.press(action)) return true;
+        if (controls.press(action)) {
+            for (const listener of watching) listener(action, value);
+            return true;
+        }
     return false;
 }
 

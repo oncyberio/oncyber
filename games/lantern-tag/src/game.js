@@ -408,7 +408,12 @@ export default function createGame(context) {
     function resize() {
         const w = Math.max(1, Math.round(graphics.width));
         const h = Math.max(1, Math.round(graphics.height));
-        if (w === size.w && h === size.h) return false;
+        if (
+            w === size.w &&
+            h === size.h &&
+            renderer.getPixelRatio() === graphics.pixelRatio
+        )
+            return false;
         size.w = w;
         size.h = h;
         renderer.setPixelRatio(graphics.pixelRatio);

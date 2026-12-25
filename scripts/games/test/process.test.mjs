@@ -20,6 +20,7 @@ import {
     STARTER_BRIEF_MARK,
     briefInspectMessage,
     briefWarnings,
+    describeBodies,
     readGameFiles,
     runtimeModule,
     staticFindings,
@@ -81,6 +82,26 @@ test("the starter's own brief is advice to rewrite it, never a failure", () => {
     assert.match(warning.message, /npx oncyber docs brief/);
     assert.deepEqual(briefWarnings("# Brief\n\n## Game\n\nMine.\n"), []);
     assert.deepEqual(briefWarnings(null), []);
+});
+
+test("how everybody moved is one line, also when the machine drew too slowly to tell", () => {
+    const report = {
+        bodies: 2,
+        seconds: 61.4,
+        leaps: [
+            { doing: "swing", joint: "leftHand", cm: 60, at: 3, times: 4 },
+            { doing: "RUN", joint: "body", cm: 12, at: 9, times: 1 },
+        ],
+        glides: [{ doing: "RUN", seconds: 2.5, speed: 4 }],
+        moving: 30.2,
+    };
+    assert.deepEqual(describeBodies(report), [
+        "bodies: 2 drawn, judged over 61.4 s · leaps 5 · on the move 30.2 s, 2.5 s of it with no foot that stood",
+    ]);
+    const [slow] = describeBodies({ ...report, seconds: 1.2 });
+    assert.match(slow, /2 drawn, not judged: under 48 pictures a second/);
+    assert.deepEqual(describeBodies(null), []);
+    assert.deepEqual(describeBodies({ ...report, bodies: 0 }), []);
 });
 
 test("the in-app docs page is the repository page", () => {

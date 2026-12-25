@@ -157,10 +157,16 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
     short loops (`HIPHOP`, `MOONWALK`, `PRAYING`, `SITTING`).
 -   The kit cannot play a game's own clip files on its rig. For a game
     motion (a swing, a throw) pose the bones yourself with
-    `kit.self.manual = true`. Bones posed by hand are seen by nobody else:
-    others still see the motion code your pose sends.
--   Clips must write every bone every frame, or the arrival crouch leaves
-    the avatar sunk in the floor.
+    `kit.self.manual = true`, and carry each pose into the next with
+    `createCarry` ([bodies.md](bodies.md)). Bones posed by hand are seen by
+    nobody else: others still see the motion code your pose sends.
+-   Give `motion.speed` the speed they really have over the ground, and
+    `motion.carried: true` while a boat, a lift or a board takes them
+    along. The check warns about bodies that slide on their feet
+    (`BODY_GLIDES`) and about joints that leap (`BODY_LEAPS`).
+-   What the arrival crouch or a pose of your own did to the bones is put
+    back before the clips go on, so a clip need not write every bone. The
+    body goes from your last pose back into the clips over 0.2 seconds.
 
 ## The rule
 
@@ -332,11 +338,14 @@ What it does:
     keeps the follow camera it returns (the starter's `src/game.js` does);
     don't compute it twice.
 -   **A game that poses the rig itself** (a tennis swing, a throw) sets
-    `kit.self.manual = true` while it does, after `kit.self.rest()`.
+    `kit.self.manual = true` while it does, after `kit.self.rest()`, and
+    lets `createCarry(kit.self)` take the body from one pose into the next
+    ([bodies.md](bodies.md)).
 
 A game with its own avatar code (its own VRM reader) can keep it: pass
 `load` to the kit, or report the same facts itself with `drawProbe()`
-(`@oncyber/avatar-kit/probe`).
+(`@oncyber/avatar-kit/probe`), and show its bodies to `bodyWatch()`
+(`@oncyber/avatar-kit/bodies`), which the kit does for its own.
 
 Not built: a way to play a game's own clips on the kit's rig. `addClips`
 takes lobby clips only, so a game with its own motion either poses the

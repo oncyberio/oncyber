@@ -36,6 +36,7 @@ any device:
 | Wait for a first frame       | Those bytes at 9 Mbit/s, plus the time to the first frame in the check                                  |
 | Triangles and draw calls     | Counted on every WebGL and WebGPU draw call, per frame, over every pass: usual (median) and heavy (95%) |
 | Times the scene is drawn     | Passes in a heavy frame that draw at least half of what the largest one does                            |
+| Kept for nobody              | The samples of a smoothed picture that a frame writes to memory and nothing reads again (WebGPU)        |
 | Textures                     | Live textures, their estimated bytes on the card, the largest one                                       |
 | The phone's canvas           | Its backing size against its layout size, on the phone visit of the device check                        |
 
@@ -53,14 +54,15 @@ counted as calls with no triangles, and the profile says how many.
 
 ## Warnings and budgets
 
-| Code                     | When                                                          | What to do                                                                |
-| ------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `SCENE_FIRST_FRAME_WAIT` | The estimated wait is over the first-frame budget (5 s)       | Load after the first frame what the first frame does not show             |
-| `SCENE_TRIANGLES_PHONE`  | A heavy frame draws over 100,000 triangles                    | Draw fewer on a phone: simpler models, a shorter view                     |
-| `SCENE_TRIANGLES`        | A heavy frame draws over 700,000 (the text changes over 1.5M) | Simpler models, fewer triangles for far things                            |
-| `SCENE_DRAWN_AGAIN`      | A frame draws the scene more than once                        | Leave the mirror, water or shadow pass out on a phone, or draw less in it |
-| `SCENE_PIXELS_PHONE`     | The phone's canvas is over 2 pixels per point                 | Use the graphics settings' `pixelRatio` from the SDK, which stops at 2    |
-| `SCENE_HEAVY_FILE`       | A picture, sound, video or `.gltf` in the build is heavy      | What the warning says for that file: the build ships it as it is          |
+| Code                     | When                                                          | What to do                                                                                                |
+| ------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `SCENE_FIRST_FRAME_WAIT` | The estimated wait is over the first-frame budget (5 s)       | Load after the first frame what the first frame does not show                                             |
+| `SCENE_TRIANGLES_PHONE`  | A heavy frame draws over 100,000 triangles                    | Draw fewer on a phone: simpler models, a shorter view                                                     |
+| `SCENE_TRIANGLES`        | A heavy frame draws over 700,000 (the text changes over 1.5M) | Simpler models, fewer triangles for far things                                                            |
+| `SCENE_DRAWN_AGAIN`      | A frame draws the scene more than once                        | Leave the mirror, water or shadow pass out on a phone, or draw less in it                                 |
+| `SCENE_PIXELS_PHONE`     | The phone's canvas is over 2 pixels per point                 | Use the graphics settings' `pixelRatio` from the SDK, which stops at 2                                    |
+| `SCENE_SAMPLES_KEPT`     | A pass of the game's keeps samples that nothing reads again   | `storeMultisampledColorBuffer: false` on the pass that draws the scene ([performance.md](performance.md)) |
+| `SCENE_HEAVY_FILE`       | A picture, sound, video or `.gltf` in the build is heavy      | What the warning says for that file: the build ships it as it is                                          |
 
 The build makes a `.glb` light by itself (its textures become KTX2, its
 meshes are compressed: [models.md](models.md)). It does not touch loose
@@ -77,6 +79,12 @@ files that arrived before the first frame.
 Draw calls and textures are reported without a budget: Oncyber has no
 field number for draw calls, and the number of textures showed no clear
 effect (below).
+
+The bytes kept for nobody have no field number either. They are warned
+about because they are free to lose: one flag on the pass that draws the
+scene ([performance.md](performance.md)). What three.js keeps by itself when
+a scene is drawn straight to an antialiased screen has no switch, so it is
+only reported, up to 56 bytes a pixel.
 
 ## Where the budgets come from
 

@@ -303,4 +303,21 @@ test("advice: names a player can read, and no reading past their buttons", () =>
         ).map((one) => one.code),
         ["CONTROLLER_RAW"]
     );
+    // Motors driven past the SDK's limit: advice, with or without bindings.
+    for (const text of [
+        "pad.vibrationActuator.playEffect('dual-rumble', {})",
+        "gp.hapticActuators[0].pulse(1, 200)",
+    ])
+        assert.deepEqual(
+            scanControls([{ path: "src/feel.js", text }], {}).map(
+                (one) => one.code
+            ),
+            ["CONTROLLER_RUMBLE_RAW"]
+        );
+    assert.deepEqual(
+        scanControls([{ path: "src/feel.js", text: "rumble('hit')" }], {}).map(
+            (one) => one.code
+        ),
+        []
+    );
 });

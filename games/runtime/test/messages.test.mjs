@@ -68,7 +68,7 @@ test("the runtime sends and hears no kind the list leaves out", () => {
     ];
     // `kind ===` on something that is not a message: a touch control's
     // kind (devices.ts), a result's player kind (results.ts) and a
-    // setting's kind (gameSettings.ts).
+    // setting's kind (gameSettings.ts), a trigger feel (padEffects.ts).
     const notMessages = new Set([
         "button",
         "stick",
@@ -77,6 +77,7 @@ test("the runtime sends and hears no kind the list leaves out", () => {
         "choice:gameSettings.ts",
         "string:controlTemplates.ts",
         "effect:rumble.ts",
+        "shake:padEffects.ts",
     ]);
     const used = new Map();
     for (const file of readdirSync(src).filter((f) => f.endsWith(".ts"))) {

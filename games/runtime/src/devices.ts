@@ -519,8 +519,16 @@ export function scanControls(
     let ties = false,
         stickLook = "",
         shaped = false,
-        raw = "";
+        raw = "",
+        motors = "";
     for (const { path, text } of files) {
+        if (
+            !motors &&
+            /\b(?:vibrationActuator|hapticActuators)\b|\.playEffect\(/.test(
+                text
+            )
+        )
+            motors = path;
         if (/\bbindUiControls\b/.test(text)) ties = true;
         if (/\blookStick\b/.test(text)) shaped = true;
         if (/\bgetGamepads\b/.test(text)) raw ||= path;
@@ -540,6 +548,11 @@ export function scanControls(
         findings.push({
             code: "UI_CONTROL_UNKNOWN",
             message: `${path}: data-control="${name}" names no action in game.json, so no key or button presses it`,
+        });
+    if (motors)
+        findings.push({
+            code: "CONTROLLER_RUMBLE_RAW",
+            message: `${motors} drives the controller's motors itself, past the SDK's limit, so a lost stop can leave the pad vibrating. Use rumble() or rumblePattern() from @oncyber/game-runtime/rumble: every effect ends, and a pad that vibrates too long rests`,
         });
     const pads = Object.values(input).flatMap(gamepadBindings);
     if (!pads.length) return findings;

@@ -5,7 +5,11 @@
 //   - sound starts on a trusted gesture made on the page, not in the game;
 //   - what the game plays arrives at the SDK's node, and nothing goes around it;
 //   - page mute is silence, at the speakers' end of the graph;
-//   - the game drops while someone speaks, and comes back.
+//   - the game drops while someone speaks, and comes back;
+//   - no hiss plays under it all the time (a warning, never a failure).
+//
+// A game may be quiet: one that has something connected to its output but
+// plays nothing just then is measured with a tone of the SDK's own.
 //
 // A game that never answers has no SDK output. That fails a game whose
 // manifest declares the "audio" capability and is reported as skipped for the
@@ -61,8 +65,26 @@ async function until(page, test, ms = 4000) {
 }
 
 /**
- * Runs the stage and adds it to `report.stages`; a failure fails the report.
- * `required`: the game must have an SDK sound output.
+ * Listens until the SDK can tell whether a hiss plays under the game, and
+ * for how loud: only one that is there at every look counts, so a busy
+ * cymbal is not taken for one. Null for none, and for an older SDK.
+ */
+async function hiss(page, looks = 34) {
+    const heard = [];
+    for (let i = 0; i < looks; i++) {
+        const facts = await probe(page);
+        if (!facts || facts.audioHiss === undefined) return null;
+        heard.push(facts.audioHiss);
+        await page.waitForTimeout(100);
+    }
+    const last = heard.slice(-8);
+    return last.includes(null) ? null : Math.max(...last);
+}
+
+/**
+ * Runs the stage and adds it to `report.stages`; a failure fails the report,
+ * advice goes to `report.warnings`. `required`: the game must have an SDK
+ * sound output.
  */
 export async function soundStage(page, report, { required }) {
     const started = Date.now();
@@ -112,9 +134,13 @@ export async function soundStage(page, report, { required }) {
             "SOUND_NOT_ROUTED",
             "nothing the game plays reaches the SDK output (connect to audio.output)",
             null,
-            (f) => f.audioRouted && f.audioInput > 0 && f.audioLevel > 0,
+            (f) =>
+                f.audioWired ||
+                (f.audioRouted && f.audioInput > 0 && f.audioLevel > 0),
             8000
         );
+        // Something to mute and to lower, however quiet the game is now.
+        await page.evaluate(() => window.__audio({ tone: true }));
         await step(
             "SOUND_MUTE",
             "page mute did not silence the game",
@@ -139,6 +165,7 @@ export async function soundStage(page, report, { required }) {
             { speaking: false },
             (f) => !f.audioDucked && f.audioGain > 0.95
         );
+        await page.evaluate(() => window.__audio({ tone: false }));
         if (facts.audioBypass > 0)
             throw Object.assign(
                 new Error(
@@ -146,7 +173,13 @@ export async function soundStage(page, report, { required }) {
                 ),
                 { facts }
             );
-        done("passed", null, facts);
+        const level = await hiss(page);
+        if (level !== null)
+            (report.warnings ??= []).push({
+                code: "SOUND_HISS",
+                message: `a hiss plays under the game all the time (${level} dB between 1.5 and 9 kHz): a crowd, a room or a wind made of noise that never stops is heard as white noise. Take it out, or let it be voices, notes or single events (docs/games/sound.md)`,
+            });
+        done("passed", null, { ...facts, audioHiss: level });
     } catch (error) {
         done(
             "failed",

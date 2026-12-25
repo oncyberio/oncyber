@@ -1,6 +1,8 @@
 /** @jest-environment jsdom */
 import React from "react";
 import { createRoot, Root } from "react-dom/client";
+import ControllerPanel from "@features/controller/ControllerPanel";
+import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import LandingCarouselPage from "./index";
 import type { LandingCard, LandingPageProps } from "./types";
 
@@ -225,6 +227,57 @@ afterEach(async () => {
     container.remove();
     jest.restoreAllMocks();
 });
+
+it.each([true, false])(
+    "opens controller setup beside About and returns focus (has cards: %s)",
+    async (hasCards) => {
+        const initialFeed = hasCards
+            ? props.initialFeed
+            : { ...props.initialFeed, cards: [] };
+        try {
+            await act(async () =>
+                root.render(
+                    <>
+                        <LandingCarouselPage
+                            {...props}
+                            initialFeed={initialFeed}
+                        />
+                        <ControllerPanel />
+                    </>
+                )
+            );
+            const selector =
+                'button[aria-label="Controller"][aria-haspopup="dialog"]';
+            const trigger =
+                container.querySelector<HTMLButtonElement>(selector);
+            expect(trigger.previousElementSibling?.getAttribute("href")).toBe(
+                "/about"
+            );
+            trigger.focus();
+            await click(selector);
+            const panel = container.querySelector("[data-controller-panel]");
+            expect(panel.querySelector("[data-controller-guide]")).toBeTruthy();
+            expect(
+                panel.querySelector('[aria-label="Back to More"]')
+            ).toBeNull();
+            await act(async () => {
+                document.activeElement.dispatchEvent(
+                    new KeyboardEvent("keydown", {
+                        key: "Escape",
+                        bubbles: true,
+                    })
+                );
+            });
+            expect(
+                container.querySelector("[data-controller-panel]")
+            ).toBeNull();
+            expect(document.activeElement).toBe(trigger);
+            expect(mockRouter.push).not.toHaveBeenCalled();
+        } finally {
+            await act(async () => setControllerPanelOpen(false));
+        }
+    }
+);
 
 it("opens the gallery catalog in one click, activates its templates, and returns to browsing in one click", async () => {
     await render();
