@@ -167,6 +167,9 @@ in the Oncyber repository. The check prints one line for each profile it runs.
 | `phone`   | A phone-sized touch viewport. Each scenario action is a real touch on the stick or button bound to it. Also checks the controls are on screen, 44 px or more, and don't overlap. |
 | `gamepad` | 1280 x 720 with a simulated standard gamepad. Each scenario action presses its button or tilts its stick. Runs when the game claims `gamepad` or has a valid gamepad binding.    |
 
+A press that a button on screen takes (`data-control`,
+[controllers.md](controllers.md#buttons-on-screen)) counts as arrived.
+
 The phone and gamepad profiles are one more visit each of the check page
 (`/devices/phone`, `/devices/gamepad`): the same staged visit as the
 scenario's, with the game opened as `?check=phone` or `?check=gamepad`. They
