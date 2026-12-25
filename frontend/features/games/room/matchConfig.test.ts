@@ -7,78 +7,63 @@ jest.mock("@utils/voiceChat/turnCredentials", () => ({
 }));
 
 const turn = jest.mocked(getTurnIceServers);
-const getItem = jest.fn();
 const servers = [{ urls: ["turn:relay.example.org"] }];
 
 beforeEach(() => {
-    getItem.mockReset().mockReturnValue(null);
     turn.mockReset().mockResolvedValue(servers);
     Object.defineProperties(globalThis, {
         RTCPeerConnection: { configurable: true, value: jest.fn() },
         crypto: { configurable: true, value: require("crypto").webcrypto },
-        localStorage: { configurable: true, value: { getItem } },
     });
 });
 
-it("requires an explicit deployment policy even with consent", () => {
-    getItem.mockReturnValue("1");
-    for (const policy of [undefined, "", "1", "DIRECT", "true"]) {
-        expect(matchConfig(policy)).toBeUndefined();
-    }
+it("requires an explicit deployment policy", () => {
+    for (const policy of [undefined, "", "1", "DIRECT", "true"])
+        expect(matchConfig(policy, "ace", "ace")).toBeUndefined();
     expect(turn).not.toHaveBeenCalled();
+});
+
+it("covers the games the site names, and no other", () => {
+    for (const policy of ["direct", "relay"]) {
+        for (const games of [undefined, "", "*", "acer", "padel, face"])
+            expect(matchConfig(policy, games, "ace")).toBeUndefined();
+        expect(matchConfig(policy, "", "")).toBeUndefined();
+        expect(matchConfig(policy, "hotfoot, ace", "ace")).toBeDefined();
+    }
 });
 
 it("requires WebRTC and Web Crypto for either policy", () => {
-    getItem.mockReturnValue("1");
     const rtc = globalThis.RTCPeerConnection;
+    const none = () => {
+        expect(matchConfig("relay", "ace", "ace")).toBeUndefined();
+        expect(matchConfig("direct", "ace", "ace")).toBeUndefined();
+    };
     Object.defineProperty(globalThis, "RTCPeerConnection", {
         value: undefined,
     });
-    expect(matchConfig("relay")).toBeUndefined();
-    expect(matchConfig("direct")).toBeUndefined();
+    none();
     Object.defineProperty(globalThis, "RTCPeerConnection", { value: rtc });
     Object.defineProperty(globalThis, "crypto", { value: {} });
-    expect(matchConfig("relay")).toBeUndefined();
-    expect(matchConfig("direct")).toBeUndefined();
+    none();
     expect(turn).not.toHaveBeenCalled();
 });
 
-it("keeps direct ICE disabled without exact, readable parent consent", () => {
-    for (const value of [null, "0", "true", " 1"]) {
-        getItem.mockReturnValue(value);
-        expect(matchConfig("direct")).toBeUndefined();
-    }
-    getItem.mockImplementation(() => {
-        throw new Error("storage blocked");
-    });
-    expect(matchConfig("direct")).toBeUndefined();
-    expect(turn).not.toHaveBeenCalled();
-});
-
-it("never upgrades relay policy to direct, even with consent or no TURN", async () => {
-    getItem.mockReturnValue("1");
-    const config = matchConfig("relay")!;
+it("never upgrades relay policy to direct, even with no TURN", async () => {
+    const config = matchConfig("relay", "ace", "ace")!;
     expect(turn).not.toHaveBeenCalled();
     turn.mockResolvedValueOnce([]);
     expect(await config()).toBeNull();
-    expect(await config()).toEqual({
-        iceTransportPolicy: "relay",
-        iceServers: servers,
-    });
+    const relayed = { iceTransportPolicy: "relay", iceServers: servers };
+    turn.mockClear();
+    expect(await Promise.all([config(), config()])).toEqual([relayed, relayed]);
+    expect(turn).toHaveBeenCalledTimes(1);
 });
 
-it("shares one pending TURN request and allows STUN only with consent", async () => {
-    getItem.mockReturnValue("1");
-    const config = matchConfig("direct")!;
-    expect(getItem).toHaveBeenCalledWith("oncyber:direct-games");
+it("asks for no relay when links are direct", async () => {
+    const config = await matchConfig("direct", "ace", "ace")!();
+    const urls = config!.iceServers!.flatMap((server) => server.urls);
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.every((url) => url.startsWith("stun:"))).toBe(true);
+    expect(config!.iceTransportPolicy).toBeUndefined();
     expect(turn).not.toHaveBeenCalled();
-    const [first, second] = await Promise.all([config(), config()]);
-    expect(turn).toHaveBeenCalledTimes(1);
-    expect(first).toEqual(second);
-    const stun = {
-        urls: expect.arrayContaining([expect.stringMatching(/^stun:/)]),
-    };
-    expect(first?.iceServers).toEqual([stun, ...servers]);
-    turn.mockResolvedValueOnce([]);
-    expect((await config())?.iceServers).toEqual([stun]);
 });

@@ -11,7 +11,7 @@ phones before enabling it broadly.
 
 For HOTFOOT, use `?prediction=1&phaseClock=1&wan=1` on both clients.
 The parent transport separately requires `GAME_DIRECT=1` on the service,
-`NEXT_PUBLIC_GAME_DIRECT=direct` on the frontend and explicit per-browser
+`NEXT_PUBLIC_GAME_DIRECT=direct` on the frontend and, at the time, explicit per-browser
 consent. Direct peers can learn each other's IP addresses. See
 [operator setup](../docs/games/direct.md) for consent and relay settings.
 Removing `wan` restores

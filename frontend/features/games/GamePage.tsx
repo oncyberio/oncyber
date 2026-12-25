@@ -978,7 +978,11 @@ export default function GamePage({
             );
         // A party's room also carries its roster and the match channel. The
         // roster is part of the trip: the game hears it through `party`.
-        const ice = matchConfig(nodeEnv.GAME_DIRECT);
+        const ice = matchConfig(
+            nodeEnv.GAME_DIRECT,
+            nodeEnv.GAME_DIRECT_GAMES,
+            game.id
+        );
         const match = party
             ? new MatchBridge(
                   (kind, data) => {
