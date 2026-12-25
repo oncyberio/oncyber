@@ -150,3 +150,30 @@ test("a party link asks only when the game wants the time and has company", () =
     assert.deepEqual(posted, [{ type: "oncyber:game:room-time", id: 1 }]);
     assert.ok(hear);
 });
+
+test("a time from edge clocks says so and carries how far they can disagree", () => {
+    let t = 0.5;
+    const clock = createRoomClock(
+        () => {},
+        () => t
+    );
+    clock.time();
+    t = 10.5;
+    clock.receive(1, 1000, "edge", -1);
+    assert.equal(clock.time(), null);
+    t = 500.5;
+    clock.time();
+    t = 510.5;
+    clock.receive(2, 1500, "edge", 5.5);
+    const edge = clock.time();
+    assert.equal(edge.source, "edge");
+    assert.ok(edge.error > 10 && edge.error < 11);
+    // The edge went away and the room answers: its own time, from the start.
+    t = 1000.5;
+    clock.time();
+    t = 1010.5;
+    clock.receive(3, 70, "ab");
+    const room = clock.time();
+    assert.equal(room.source, "room");
+    assert.ok(room.error < 6 && Math.abs(room.time - 75) < 1);
+});

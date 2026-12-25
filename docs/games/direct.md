@@ -83,9 +83,39 @@ agree on, widens it for drift, and starts again when they contradict each
 other. The computer's own date is never used. A game that never calls
 `time()` sends nothing. Without `GAME_DIRECT=1` it stays null.
 
-Someone 15 ms from the room gets a limit of about 8 ms, someone 150 ms
-away about 75 ms. Use it only as a range, never as a fact. A modified
-client can still claim any time it likes, so it must not decide prizes.
+Use it only as a range, never as a fact. A modified client can still
+claim any time it likes, so it must not decide prizes.
+
+### Edge clocks (not deployed)
+
+The room is one clock in one place. The way from one player to it and on
+to the other is about as long as the direct way, so it can seldom prove
+the direct way uneven. A clock near each player can, as far as those
+clocks agree. `multiplayer/edge-clock` is a Cloudflare Worker that answers
+a number with the time. The page asks it (`edgeClock.ts`) when
+`NEXT_PUBLIC_GAME_CLOCK` names it, and the room otherwise. `link.time()`
+then says `source: "edge"`. Never compare it with a time from the room.
+
+What it rests on: `WITHIN`, 5 ms, how closely any two of those clocks
+agree. That is an assumption. Cloudflare publishes no figure that we found.
+`time.cloudflare.com` was about 3 ms from three national and vendor clocks
+as seen from one Mac on 25 December 2026, which is close to what that
+measurement can tell and says nothing of Workers elsewhere. Measure it
+from several regions before turning it on: beyond about 8 ms HOTFOOT
+makes even links worse (its NETPLAY.md).
+
+In a simulation of random places and uneven routes, the share of moments
+in which the estimate was more than one 60 Hz tick off, with a 5 ms limit
+that held:
+
+| Players                         | Two-way estimate | Room's time | Edge clocks |
+| ------------------------------- | ---------------: | ----------: | ----------: |
+| Across a continent, very uneven |            13.6% |        6.9% |        0.0% |
+| Far apart, slightly uneven      |             3.5% |        1.9% |        0.0% |
+| Far apart, very uneven          |            48.9% |       40.4% |        0.1% |
+
+"Very uneven": one direction takes up to twice as long as the other.
+Reproduce with `node multiplayer/scripts/clock-study.mjs`.
 
 ## Game trials
 

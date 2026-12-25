@@ -120,6 +120,7 @@ import { useBirdLandings } from "./birdwatch/useBirdLandings";
 import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { matchConfig } from "./room/matchConfig";
+import { edgeClock } from "./room/edgeClock";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { TablesBridge, tableActivity } from "./room/gameTables";
 import { useGameResults } from "./results/useGameResults";
@@ -987,7 +988,8 @@ export default function GamePage({
                       announceTrip.current();
                   },
                   undefined,
-                  ice
+                  ice,
+                  edgeClock(nodeEnv.GAME_CLOCK)
               )
             : null;
         // Matchmaking works in any game room, public or a party's.

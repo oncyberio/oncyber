@@ -30,6 +30,12 @@ export interface RoomTime {
     time: number;
     /** The most `time` can be wrong by, ms. */
     error: number;
+    /**
+     * Whose time it is. "room": one clock, so the limit is proven. "edge":
+     * the clock nearest each player; the limit also trusts those clocks to
+     * agree as closely as the page says. Never compare one with the other.
+     */
+    source: "room" | "edge";
 }
 
 export function createRoomClock(
@@ -44,7 +50,8 @@ export function createRoomClock(
         to = 0,
         at = 0,
         heard = -Infinity,
-        source: unknown;
+        source: unknown,
+        kind: RoomTime["source"] = "room";
     // Browsers round their clock down, some to a whole millisecond. One
     // reading with a fraction shows this one is finer than that.
     let grain = 1;
@@ -76,18 +83,30 @@ export function createRoomClock(
             return {
                 time: t + (from + to) / 2,
                 error: (to - from) / 2 + wide,
+                source: kind,
             };
         },
-        /** `answer`: the room's time. `room`: changes with the room's clock. */
-        receive(which: unknown, answer: unknown, room?: unknown) {
+        /**
+         * `answer`: the room's time. `room`: changes with the room's clock.
+         * `within`: for an edge clock, how far it can be from the others, ms.
+         */
+        receive(
+            which: unknown,
+            answer: unknown,
+            room?: unknown,
+            within?: unknown
+        ) {
             const sent = asked.get(which as number);
             if (sent === undefined) return;
             asked.delete(which as number);
             const t = read();
             if (!Number.isFinite(answer) || t - sent > LATE) return;
+            const edge = within !== undefined;
+            if (edge && !((within as number) >= 0)) return;
+            const loose = grain + (edge ? (within as number) : 0);
             // Written between `sent` and `t`, each read up to a grain early.
-            const low = (answer as number) - t - grain,
-                high = (answer as number) - sent + grain;
+            const low = (answer as number) - t - loose,
+                high = (answer as number) - sent + loose;
             const wide = (t - at) * DRIFT;
             const lowest = Math.max(low, from - wide),
                 highest = Math.min(high, to + wide);
@@ -98,6 +117,7 @@ export function createRoomClock(
             from = fresh ? low : lowest;
             to = fresh ? high : highest;
             source = room;
+            kind = edge ? "edge" : "room";
             at = heard = t;
         },
     };

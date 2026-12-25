@@ -184,7 +184,7 @@ export function createPartyLink(game = "", scope: Window = window) {
         } else if (kind === "match-limit") {
             channel.limited(data.dropped);
         } else if (kind === "room-time") {
-            clock.receive(data.id, data.at, data.clock);
+            clock.receive(data.id, data.at, data.clock, data.within);
         } else if (kind === "party-probe") {
             // Only a check may drive the game's choices from outside.
             if (

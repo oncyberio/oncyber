@@ -1,4 +1,5 @@
 import { MatchMesh, type IceConfig } from "./matchMesh";
+import { EdgeClock } from "./edgeClock";
 /**
  * The page's half of a party's roster and real-time match channel. The
  * party's room (multiplayer/src/rooms/cyber/events/MatchChannelHandler.ts)
@@ -185,7 +186,9 @@ export class MatchBridge {
          */
         private post: (kind: string, data: object) => void,
         private now: () => number = () => Date.now(),
-        ice?: IceConfig
+        ice?: IceConfig,
+        /** A clock near each player (edgeClock.ts), when there is one. */
+        private edge?: EdgeClock
     ) {
         if (ice)
             this.mesh = new MatchMesh(
@@ -199,6 +202,7 @@ export class MatchBridge {
     dispose() {
         clearTimeout(this.expiry);
         this.mesh?.close();
+        this.edge?.close();
         this.room = null;
     }
 
@@ -336,6 +340,8 @@ export class MatchBridge {
         if (!this.room || !this.directEnabled) return;
         if (now < this.nextTime || !Number.isSafeInteger(id) || id < 1) return;
         this.nextTime = now + 250;
+        if (this.edge?.ask(id, (answer) => this.post("room-time", answer)))
+            return;
         try {
             // Negative: the mesh asks with positive ids for its own use.
             this.room.send("game-match-rtc", { kind: "ping", id: -id });
