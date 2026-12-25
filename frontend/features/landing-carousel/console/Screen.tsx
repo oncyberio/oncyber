@@ -3,8 +3,6 @@ import styled from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
 import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
-import { isUrlResizable, resize as resizeCover } from "@utils/urlUtils";
-import { CYBER_WAREHOUSE_COVER } from "@utils/destinationCover";
 import { drawScreen, portraitStage, screenSize, wallGeometry } from "./display";
 import { createLedWall, type LedWall } from "./ledWall";
 import {
@@ -15,34 +13,38 @@ import {
 
 type Props = {
     src?: string;
-    screenImageUrl?: string;
     fallbackSrc?: string;
     placeholder?: string;
+    /** Covers one press away. They load ahead, so the screen goes straight
+     * to them. */
+    ahead?: string[];
     luna?: boolean;
 };
 
-// Wait out a few controller repeats before spending bandwidth on the wall.
-const DETAIL_DELAY = 300;
+// Wait out a few controller repeats before loading covers ahead.
+const SETTLED = 300;
+/** Covers to keep: a few steps back and ahead. */
+const KEPT = 8;
 
-// Shipped room previews have matching full-size files beside their 1280px tiles.
-function localMaster(src?: string) {
-    if (src === CYBER_WAREHOUSE_COVER)
-        return "/landing-build/cyber-warehouse.jpg";
-    if (
-        /^\/landing-build\/gallery-previews\/[a-z0-9-]+-gpt-1280\.webp$/.test(
-            src
-        )
-    )
-        return src.replace("-1280.webp", ".webp");
-}
-
-// The lamps read a cover's pixels, which another site has to allow.
-function readable(img: HTMLImageElement, url: string) {
-    if (/^https?:/i.test(url)) img.crossOrigin = "anonymous";
-}
-const picture = (url: string) => url.split("?")[0];
 const calm = () =>
     window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+const elsewhere = (url: string) => /^https?:/i.test(url);
+
+/** Ask for a cover. With `read`, its pixels too, which its site has to allow. */
+function request(url: string, read: boolean) {
+    const img = new Image();
+    img.alt = "";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    if (read) img.crossOrigin = "anonymous";
+    const responsive = consoleThumbnail(url);
+    if (responsive) {
+        img.sizes = responsive.sizes;
+        img.srcset = responsive.srcSet;
+    }
+    img.src = url;
+    return img;
+}
 
 const Room = styled.div`
     position: absolute;
@@ -62,31 +64,63 @@ const Room = styled.div`
         height: 100%;
         object-fit: cover;
     }
-    /* Keep real cover art in the initial HTML and below the projected wall.
-       Server markup and a 2D-only browser should still look like a stage. */
+    /* The lights go down while the next cover is on its way. */
+    & > div {
+        transition: opacity ${stage.coverWait}ms ${base.motion.ease};
+    }
+    &[data-waiting] > div {
+        opacity: 0.3;
+    }
+    /* Keep real cover art in the initial HTML, where the wall will be painted
+       and about its shape, so little changes when it is. Server markup and a
+       2D-only browser should still look like a stage. */
     .poster {
-        position: absolute;
-        inset: 0;
+        --top: 10.5%;
+        --tall: 52.5%;
         isolation: isolate;
         overflow: hidden;
     }
+    .poster:has(~ [data-projection] canvas) {
+        display: none;
+    }
     .poster img {
-        height: 60%;
-        object-position: 50% 35%;
-        mask-image: linear-gradient(black 92%, transparent);
+        inset: var(--top) auto auto 50%;
+        width: min(100%, 1008px + 30vw, 158vh);
+        height: var(--tall);
+        transform: translateX(-50%);
+        mask: radial-gradient(
+                100% 83.6% at 50% -72.4%,
+                transparent 99.8%,
+                ${base.color.black}
+            ),
+            radial-gradient(
+                100% 83.6% at 50% 172.4%,
+                transparent 99.8%,
+                ${base.color.black}
+            );
+        mask-composite: intersect;
     }
     .poster img + img {
-        top: 58%;
-        transform: scaleY(-1);
+        top: calc(var(--top) + var(--tall) * 0.94);
+        transform: translateX(-50%) scaleY(-1);
         opacity: 0.42;
         filter: blur(8px);
+        mask: none;
+    }
+    .poster::after {
+        content: "";
+        position: absolute;
+        inset: var(--top) 0 auto;
+        height: var(--tall);
+        background: ${stage.ends};
     }
     @media ${portraitStage} {
-        .poster img {
-            height: 50%;
+        .poster {
+            --top: 15.6%;
+            --tall: 34.2%;
         }
-        .poster img + img {
-            top: 48%;
+        .poster img {
+            width: 100%;
         }
     }
     &::before,
@@ -136,52 +170,61 @@ const Room = styled.div`
  * image decode cannot repaint the current selection with a late cover. */
 export default function Screen({
     src,
-    screenImageUrl,
     fallbackSrc,
     placeholder,
+    ahead = [],
     luna = false,
 }: Props) {
     const screen = useRef<HTMLDivElement>(null);
     const board = useRef<HTMLDivElement>(null);
-    // One set of lamps for every cover, so one can turn into the next.
+    // One set of pixels for every cover, so one can turn into the next.
     // Null once this browser turns out not to have them.
-    const lamps = useRef<LedWall | null>();
+    const pixels = useRef<LedWall | null>();
+    const kept = useRef(new Map<string, HTMLImageElement>());
     const poster = src || fallbackSrc || placeholder;
+    /** Whether the pixels of a cover could be read, and are worth asking for. */
+    const canLight = () =>
+        typeof WebGL2RenderingContext !== "undefined" &&
+        pixels.current !== null;
+    function cover(url: string) {
+        const covers = kept.current;
+        const img =
+            covers.get(url) ?? request(url, canLight() && elsewhere(url));
+        // Put the latest last, and forget the oldest.
+        covers.delete(url);
+        covers.set(url, img);
+        if (covers.size > KEPT) covers.delete(covers.keys().next().value);
+        return img;
+    }
     useEffect(
         () => () => {
-            lamps.current?.dispose();
-            lamps.current = undefined;
+            pixels.current?.dispose();
+            pixels.current = undefined;
         },
         []
     );
     useEffect(() => {
         const wall = screen.current;
+        const room = wall.parentElement;
         let stopped = false,
             frame = 0,
-            timer = 0,
-            detailTimer = 0;
+            timer = 0;
         let observer: ResizeObserver;
         let active: HTMLCanvasElement;
         let paintedSrc: string;
         let pending: HTMLImageElement;
-        let detail: HTMLImageElement;
-        const original = screenImageUrl || src;
-        const local = localMaster(src);
-        const canLight =
-            typeof WebGL2RenderingContext !== "undefined" &&
-            lamps.current !== null;
-        // Ask for a cover the lamps can read, then for one to paint flat.
+        const lit = canLight();
         const sources = [
             ...new Set([src, fallbackSrc, placeholder].filter(Boolean)),
         ].flatMap((url) =>
-            canLight && /^https?:/i.test(url)
-                ? [
-                      { url, read: true },
-                      { url, read: false },
-                  ]
-                : [{ url, read: false }]
+            // Its site may not share the pixels. Then paint this cover flat.
+            lit && elsewhere(url)
+                ? [() => cover(url), () => request(url, false)]
+                : [() => cover(url)]
         );
-        let lit = false;
+        const waiting = window.setTimeout(() => {
+            if (wall.childElementCount) room.dataset.waiting = "";
+        }, stage.coverWait);
         function light(
             photo: HTMLImageElement,
             w: number,
@@ -189,15 +232,15 @@ export default function Screen({
             cssHeight: number,
             animate: boolean
         ) {
-            if (!canLight) return false;
-            if (lamps.current === undefined) {
+            if (!canLight()) return false;
+            if (pixels.current === undefined) {
                 const canvas = document.createElement("canvas");
-                lamps.current = createLedWall(canvas, stage.lampChange);
+                pixels.current = createLedWall(canvas, stage.pixelChange);
                 board.current.replaceChildren(
-                    ...(lamps.current ? [canvas] : [])
+                    ...(pixels.current ? [canvas] : [])
                 );
             }
-            return !!lamps.current?.show(
+            return !!pixels.current?.show(
                 photo,
                 {
                     w,
@@ -214,95 +257,46 @@ export default function Screen({
                 animate
             );
         }
-        function loadDetail() {
-            const { connection } = navigator as Navigator & {
-                connection?: { saveData?: boolean; effectiveType?: string };
-            };
-            if (stopped || !active || !connectionAllowsPrefetch(connection))
-                return;
-            // Studio's wide shot can be a different crop from the tile.
-            // Request a cacheable size only for the settled selection. A lamp
-            // averages several pixels, so the smallest size is plenty there.
-            const size =
-                [1280, 1600, 2048, 2560].find(
-                    (n) => lit || n >= active.width
-                ) || 3120;
-            const url = local || resizeCover(original, size, undefined, "webp");
-            if (
-                url === pending.getAttribute("src") ||
-                pending.naturalWidth >= size
-            )
-                return;
-            detail = new Image();
-            detail.alt = "";
-            detail.decoding = "async";
-            detail.referrerPolicy = "no-referrer";
-            if (lit) readable(detail, url);
-            detail.onload = () => {
-                if (stopped || detail.naturalWidth <= pending.naturalWidth)
-                    return;
-                paint(detail);
-            };
-            detail.src = url;
-        }
-        function paint(photo = pending) {
+        function paint() {
+            const photo = pending;
             const w = wall.clientWidth,
                 h = wall.clientHeight;
             if (stopped || !wall.isConnected || !w || !h) return;
             const { width, height } = screenSize(w, h, window.devicePixelRatio);
-            const upgrade = photo !== pending;
             if (
-                !upgrade &&
                 active?.width === width &&
                 active.height === height &&
                 paintedSrc === photo.currentSrc
             )
                 return;
-            const canvas =
-                !upgrade && active ? active : document.createElement("canvas");
+            clearTimeout(waiting);
+            delete room.dataset.waiting;
+            const canvas = active ?? document.createElement("canvas");
             canvas.width = width;
             canvas.height = height;
             let drawn = false;
             try {
-                lit = light(
-                    photo,
-                    width,
-                    height,
-                    h,
-                    canvas !== active && !calm()
-                );
                 drawn = drawScreen(
                     canvas,
                     photo,
                     luna && photo.getAttribute("src") === src,
                     h,
-                    lit
+                    light(photo, width, height, h, !active && !calm())
                 );
             } catch {
                 // WebViews may lack Path2D or deny a drawing surface.
             }
             if (!drawn) {
-                if (upgrade) return;
                 // Preserve the selected cover when canvas allocation is denied.
                 active = undefined;
-                if (pending.getAttribute("src") === poster)
+                if (photo.getAttribute("src") === poster)
                     wall.replaceChildren();
-                else wall.replaceChildren(pending);
+                else wall.replaceChildren(photo);
                 return;
             }
             paintedSrc = photo.currentSrc;
             if (canvas === active) return;
-            pending = photo;
             active = canvas;
-            // The lamps already average this file. Only another shot helps them.
-            const same = local || picture(original) === picture(photo.src);
-            if (
-                !luna &&
-                !detail &&
-                !(lit && same) &&
-                (local || isUrlResizable(original))
-            )
-                detailTimer = window.setTimeout(loadDetail, DETAIL_DELAY);
             const old = wall.lastElementChild;
             clearTimeout(timer);
             if (old) wall.replaceChildren(old);
@@ -320,44 +314,38 @@ export default function Screen({
         }
         function resize() {
             cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(() => paint());
+            frame = requestAnimationFrame(paint);
+        }
+        function ready() {
+            if (stopped) return;
+            if (typeof ResizeObserver !== "undefined" && !observer) {
+                observer = new ResizeObserver(resize);
+                observer.observe(wall);
+            } else if (!observer) window.addEventListener("resize", resize);
+            resize();
         }
         function load() {
-            const next = sources.shift();
+            const ask = sources.shift();
             if (stopped) return;
-            if (!next) {
+            if (!ask) {
+                clearTimeout(waiting);
+                delete room.dataset.waiting;
                 wall.replaceChildren();
                 return;
             }
-            const { url, read } = next;
-            pending = new Image();
-            pending.alt = "";
-            pending.decoding = "async";
-            pending.referrerPolicy = "no-referrer";
-            if (read) readable(pending, url);
-            pending.onload = () => {
-                if (stopped) return;
-                if (typeof ResizeObserver !== "undefined" && !observer) {
-                    observer = new ResizeObserver(resize);
-                    observer.observe(wall);
-                } else if (!observer) window.addEventListener("resize", resize);
-                resize();
-            };
+            pending = ask();
+            pending.onload = ready;
             pending.onerror = () => {
-                if (!retryOriginal(pending)) load();
+                if (retryOriginal(pending)) return;
+                kept.current.delete(pending.getAttribute("src"));
+                load();
             };
-            const responsive = consoleThumbnail(url);
-            if (responsive) {
-                pending.sizes = responsive.sizes;
-                pending.srcset = responsive.srcSet;
-            }
-            pending.src = url;
+            if (pending.complete && pending.naturalWidth) ready();
         }
         load();
         return () => {
             stopped = true;
-            clearTimeout(detailTimer);
-            if (detail) detail.onload = null;
+            clearTimeout(waiting);
             if (pending) pending.onload = pending.onerror = null;
             observer?.disconnect();
             window.removeEventListener("resize", resize);
@@ -367,7 +355,22 @@ export default function Screen({
                 while (active.previousElementSibling)
                     active.previousElementSibling.remove();
         };
-    }, [src, screenImageUrl, fallbackSrc, placeholder, poster, luna]);
+    }, [src, fallbackSrc, placeholder, poster, luna]);
+    const next = ahead.join("\n");
+    useEffect(() => {
+        const { connection } = navigator as Navigator & {
+            connection?: { saveData?: boolean; effectiveType?: string };
+        };
+        if (!next || !connectionAllowsPrefetch(connection)) return;
+        const timer = window.setTimeout(() => {
+            // Decode it too, or its first frame on the wall comes late.
+            for (const url of next.split("\n"))
+                cover(url)
+                    .decode?.()
+                    .catch(() => kept.current.delete(url));
+        }, SETTLED);
+        return () => clearTimeout(timer);
+    }, [next]);
     return (
         <Room data-console-wall="" aria-hidden="true">
             {poster && (
@@ -393,7 +396,7 @@ export default function Screen({
                     ))}
                 </div>
             )}
-            <div ref={board} data-lamps="" />
+            <div ref={board} data-pixels="" />
             <div ref={screen} data-projection="" />
         </Room>
     );

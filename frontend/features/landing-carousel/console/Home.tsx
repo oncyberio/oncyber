@@ -19,7 +19,7 @@ import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
 import Header from "../components/Header";
-import { coverSources, fallbackCover } from "../coverSources";
+import { coverSources, fallbackCover, screenCover } from "../coverSources";
 import type { FeedCategory, LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
@@ -245,7 +245,24 @@ export default function Home({
             go(target === "create" && view === "create" ? "back" : target);
         }
     }
-    const sources = current ? coverSources(current) : [];
+    const wide = (card: LandingCard) =>
+        screenCover(card) ?? coverSources(card)[0];
+    const [cover, ...otherCovers] = current
+        ? new Set([wide(current), ...coverSources(current)])
+        : [];
+    // Another list takes a moment. Leave the screen as it is until then.
+    const lastCover = useRef<string>();
+    if (cover) lastCover.current = cover;
+    // One step either way, one more ahead, and the other shelf.
+    const ahead = browsing
+        ? [
+              ...[1, -1, 2].map(
+                  (step) =>
+                      list[wrap(list.indexOf(current) + step, list.length)]
+              ),
+              shelves[shelf === "Games" ? "Galleries" : "Games"][0],
+          ].flatMap((card) => (card && card !== current ? [wide(card)] : []))
+        : [];
     const ready = inTemplates
         ? !!templates && !templates.loading
         : shelf === "Games" || !loading;
@@ -450,12 +467,14 @@ export default function Home({
             {(browsing || choosing || !!jump) && (
                 <>
                     <Screen
-                        src={choosing && preview ? preview : sources[0]}
-                        screenImageUrl={
-                            choosing ? undefined : current?.screenImageUrl
+                        src={
+                            choosing && preview
+                                ? preview
+                                : cover ?? (loading && lastCover.current)
                         }
-                        fallbackSrc={sources[1]}
+                        fallbackSrc={otherCovers[0]}
                         placeholder={fallbackCover(current?.id || "oncyber")}
+                        ahead={ahead}
                         luna={
                             !choosing &&
                             current?.href === LUNA &&

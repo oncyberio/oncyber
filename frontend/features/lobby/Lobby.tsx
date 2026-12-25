@@ -44,7 +44,7 @@ import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import InAppLink from "@components/InAppLink";
 import InlineError from "@ui/components/InlineError";
 import { lobbyErrorMessage } from "./lobbyErrors";
-import { fallbackCover } from "../landing-carousel/coverSources";
+import { fallbackCover, screenCover } from "../landing-carousel/coverSources";
 import type { LandingCard } from "../landing-carousel/types";
 import Icon from "../landing-carousel/components/Icon";
 import LobbyScene from "./LobbyRenderer";
@@ -1401,7 +1401,7 @@ export default function Lobby({
                         consoleEntrance={consoleEntrance}
                         consoleWall={{
                             src:
-                                featured?.screenImageUrl ||
+                                (featured && screenCover(featured)) ||
                                 featured?.imageUrls?.[0] ||
                                 lobbyBackdrop,
                             fallback: featured

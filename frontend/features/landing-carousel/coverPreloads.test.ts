@@ -3,7 +3,7 @@ import {
     firstScreenCovers,
     MOBILE_GRID_QUERY,
 } from "./coverPreloads";
-import { fallbackCover } from "./coverSources";
+import { fallbackCover, screenCover } from "./coverSources";
 
 jest.mock("@utils/destinationPreviews", () => ({
     ...jest.requireActual("@utils/destinationPreviews"),
@@ -73,6 +73,20 @@ test("names none when a search or filter will replace the server's cards", () =>
 test("console prioritizes the active wall on every device", () => {
     expect(consoleCovers()).toEqual([]);
     expect(consoleCovers(card("a"))).toEqual([{ href: "https://img.test/a" }]);
+});
+
+test("the wall shows, and preloads, Studio's wide shot of a space", () => {
+    const space = {
+        ...card("a"),
+        screenImageUrl: "https://cyber.mypinata.cloud/ipfs/wide",
+    };
+    const [{ href }] = consoleCovers(space);
+    expect(href).toBe(screenCover(space));
+    expect(href).toContain("/ipfs/wide?img-width=1280");
+    // A site that can't resize might send a picture of any size.
+    const elsewhere = { ...space, screenImageUrl: "https://img.test/huge" };
+    expect(screenCover(elsewhere)).toBeUndefined();
+    expect(consoleCovers(elsewhere)).toEqual(consoleCovers(card("a")));
 });
 
 test("Luna preloads the published thumbnail even when the release changes", () => {

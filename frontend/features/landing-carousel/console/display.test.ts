@@ -1,4 +1,4 @@
-import { displayGeometry, screenSize } from "./display";
+import { displayGeometry, endShade, screenSize } from "./display";
 
 describe("cylindrical preview", () => {
     it("matches device pixels without stretching the wall past the memory budget", () => {
@@ -23,39 +23,70 @@ describe("cylindrical preview", () => {
         [1600, 900, false],
         [3440, 1440, false],
     ])(
-        "keeps photo coordinates and reflected floor in bounds at %d x %d",
+        "never stretches a cover one way at %d x %d",
         (w: number, h: number, mobile: boolean) => {
             for (const [x, y] of [
                 [1280, 720],
+                [1024, 420],
+                [800, 800],
                 [700, 1100],
-                [500, 500],
                 [2560, 720],
             ]) {
-                const layout = displayGeometry(
-                    w,
-                    h,
-                    x,
-                    y,
-                    mobile,
-                    x === 1280,
-                    h
-                );
+                const luna = x === 1280;
+                const layout = displayGeometry(w, h, x, y, mobile, luna, h);
                 const { texWidth, vSpan, x0, y0, height, mid, lens } = layout;
-                expect(x0).toBeGreaterThanOrEqual(0);
+                const across = (texWidth * x) / ((w * layout.span) / lens);
+                const down = (vSpan * y) / height;
+                expect(across / down).toBeCloseTo(1, 5);
+                // Fill the screen, or show at least this much of a tall cover.
+                if (texWidth > 1.00001) expect(vSpan).toBeCloseTo(0.45, 5);
+                else {
+                    expect(x0).toBeGreaterThanOrEqual(-0.00001);
+                    expect(x0 + texWidth).toBeLessThanOrEqual(1.00001);
+                }
                 expect(y0).toBeGreaterThanOrEqual(0);
-                expect(vSpan).toBeGreaterThan(0);
-                expect(texWidth).toBeGreaterThan(0);
-                expect(x0 + texWidth).toBeLessThanOrEqual(1);
                 expect(y0 + vSpan).toBeLessThanOrEqual(1);
                 const edge = height * 0.5 * Math.hypot(1, lens);
                 expect(mid * h - edge).toBeGreaterThan(0);
                 expect(mid * h + edge).toBeLessThan(0.72 * h);
                 expect(
-                    displayGeometry(w * 2, h * 2, x, y, mobile, x === 1280, h)
+                    displayGeometry(w * 2, h * 2, x, y, mobile, luna, h)
                 ).toMatchObject({ texWidth, vSpan, x0, y0, mid });
             }
         }
     );
+
+    it.each([
+        [390, 844, 390],
+        [1024, 768, 1024],
+        [1440, 900, 1440],
+        [1728, 990, 1526],
+        [1920, 1080, 1584],
+        [2560, 1440, 1776],
+        [3440, 1440, 2040],
+    ])("a %d x %d window has a screen %d across", (w, h, expected) => {
+        const mobile = w < h;
+        const { reach, lens, span } = displayGeometry(
+            w,
+            h,
+            1024,
+            420,
+            mobile,
+            false,
+            h
+        );
+        expect(Math.abs(w * reach - expected)).toBeLessThan(2);
+        // A Studio cover has 1024 pixels. Never blow one up past twice that.
+        expect((w * span) / lens / 1024).toBeLessThan(2);
+    });
+
+    it("darkens the ends of the screen less when they are in the window", () => {
+        const [full, short] = [endShade(1), endShade(0.8)];
+        expect(full[0]).toEqual([0, 0.61]);
+        expect(short[0][1]).toBeLessThan(0.3);
+        expect(short.map(([at]) => at)).toEqual(full.map(([at]) => at));
+    });
+
     it.each([
         [393, 852],
         [1440, 900],

@@ -1,3 +1,4 @@
+import { isUrlResizable, resize } from "@utils/urlUtils";
 import type { LandingCard } from "./types";
 
 /** Stable reference-mark variants: a world keeps its cover across pages/filters. */
@@ -14,6 +15,18 @@ export function fallbackCover(id: string): string {
 /** Real covers always win; the same local fallback serves DOM and WebGL cards. */
 export function coverSources(card: Pick<LandingCard, "id" | "imageUrls">) {
     return [...card.imageUrls, fallbackCover(card.id)];
+}
+
+/**
+ * The wide shot of a space for a big screen, when Studio saved one beside the
+ * square cover on its tile. Show it from the start. A square cover first would
+ * fill the screen with a crop, then change to another picture.
+ */
+export function screenCover({
+    screenImageUrl,
+}: Pick<LandingCard, "screenImageUrl">) {
+    if (isUrlResizable(screenImageUrl))
+        return resize(screenImageUrl, 1280, undefined, "webp");
 }
 
 /** Use one browser-selected release image for the preload, tile and curved wall.

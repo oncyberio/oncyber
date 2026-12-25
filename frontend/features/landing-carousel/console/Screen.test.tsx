@@ -56,18 +56,23 @@ function finish(img: HTMLImageElement, width = 800) {
     img.dispatchEvent(new Event("load"));
     jest.advanceTimersByTime(24);
 }
-function select(id: string) {
+const wide = (id: string) => "https://cyber.mypinata.cloud/ipfs/" + id;
+function choose(id: string, ahead?: string[]) {
     act(() =>
         root.render(
             <Screen
-                src={"/tile/" + id}
-                screenImageUrl={"https://cyber.mypinata.cloud/ipfs/" + id}
+                src={wide(id)}
+                fallbackSrc={"/tile/" + id}
+                ahead={ahead?.map(wide)}
             />
         )
     );
-    const tile = requests[requests.length - 1];
-    finish(tile);
-    return tile;
+    return requests[requests.length - 1];
+}
+function select(id: string, ahead?: string[]) {
+    const cover = choose(id, ahead);
+    finish(cover);
+    return cover;
 }
 
 it("recovers a failed responsive poster on hydration without replacing a working image", () => {
@@ -119,59 +124,90 @@ it("uses the published Luna thumbnail for the poster, reflection and wall across
     );
 });
 
-it("upgrades only the settled selection and ignores late responses", () => {
-    select("a");
-    select("b");
-    expect(requests).toHaveLength(2);
+it("shows one picture per cover, and not its tile on the way", () => {
+    const first = choose("a");
+    expect(host.querySelector(".poster img").getAttribute("src")).toBe(
+        wide("a")
+    );
+    const second = select("b");
+    finish(first, 1024);
+    jest.advanceTimersByTime(2000);
+    expect(requests.map((img) => img.getAttribute("src"))).toEqual([
+        wide("a"),
+        wide("b"),
+    ]);
+    expect(drawScreen).toHaveBeenCalledTimes(1);
+    expect(drawScreen).toHaveBeenCalledWith(
+        expect.anything(),
+        second,
+        false,
+        768,
+        false
+    );
+});
+
+it("falls back to the tile when the wide picture is unavailable", () => {
+    const missing = choose("a");
+    missing.dispatchEvent(new Event("error"));
+    expect(requests[1].getAttribute("src")).toBe("/tile/a");
+    finish(requests[1]);
+    expect(drawScreen).toHaveBeenLastCalledWith(
+        expect.anything(),
+        requests[1],
+        false,
+        768,
+        false
+    );
+});
+
+it("has the covers one press away ready once the selection settles", () => {
+    select("a", ["b", "c"]);
+    expect(requests).toHaveLength(1);
+    jest.advanceTimersByTime(500);
+    expect(requests.map((img) => img.getAttribute("src"))).toEqual(
+        ["a", "b", "c"].map(wide)
+    );
+    const [, ready] = requests;
+    Object.defineProperty(ready, "complete", { value: true });
+    finish(ready, 1024);
+    expect(drawScreen).toHaveBeenCalledTimes(1);
+    choose("b", ["c", "a"]);
+    jest.advanceTimersByTime(24);
+    expect(drawScreen).toHaveBeenLastCalledWith(
+        expect.anything(),
+        ready,
+        false,
+        768,
+        false
+    );
+    // Nothing is asked for twice, the way back included.
     jest.advanceTimersByTime(500);
     expect(requests).toHaveLength(3);
-    const previous = requests[2];
-    expect(previous.src).toContain("/ipfs/b?img-width=1600");
-    const tile = select("c");
-    finish(previous, 1600);
-    expect(drawScreen).toHaveBeenLastCalledWith(
-        expect.anything(),
-        tile,
-        false,
-        768,
-        false
-    );
-    jest.advanceTimersByTime(500);
-    const wide = requests[4];
-    finish(wide, 1600);
-    expect(drawScreen).toHaveBeenLastCalledWith(
-        expect.anything(),
-        wide,
-        false,
-        768,
-        false
-    );
-    expect(host.querySelector(".poster img").getAttribute("src")).toBe(
-        "/tile/c"
-    );
 });
 
-it("loads the full-size file for a selected local gallery on a large display", () => {
-    const base = "/landing-build/gallery-previews/white-cube-gpt";
-    act(() => root.render(<Screen src={base + "-1280.webp"} />));
-    finish(requests[0], 1280);
-    jest.advanceTimersByTime(500);
-    expect(requests[1].getAttribute("src")).toBe(base + ".webp");
-});
-
-it("retains the tile on failure and skips upgrades on data saver", () => {
-    select("d");
-    jest.advanceTimersByTime(500);
-    const canvas = host.querySelector("canvas");
-    requests[1].dispatchEvent(new Event("error"));
-    expect(host.querySelector("canvas")).toBe(canvas);
+it("loads nothing ahead for a visitor who saves data", () => {
     Object.defineProperty(navigator, "connection", {
         configurable: true,
         value: { saveData: true },
     });
-    select("e");
+    select("a", ["b", "c"]);
     jest.advanceTimersByTime(500);
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(1);
+});
+
+it("turns the lights down while a cover is late, never over an empty stage", () => {
+    const room = () => host.querySelector("[data-console-wall]");
+    const slow = choose("a");
+    jest.advanceTimersByTime(1000);
+    expect(room().hasAttribute("data-waiting")).toBe(false);
+    finish(slow);
+    const late = choose("b");
+    jest.advanceTimersByTime(200);
+    expect(room().hasAttribute("data-waiting")).toBe(false);
+    jest.advanceTimersByTime(200);
+    expect(room().hasAttribute("data-waiting")).toBe(true);
+    finish(late);
+    expect(room().hasAttribute("data-waiting")).toBe(false);
 });
 
 it("ignores out-of-order covers and recovers from unavailable images and canvas", () => {
@@ -203,12 +239,12 @@ it("ignores out-of-order covers and recovers from unavailable images and canvas"
     expect(host.querySelector("img")).toBeNull();
 });
 
-describe("with lamps", () => {
-    const lamps = { show: jest.fn(() => true), dispose: jest.fn() };
+describe("with pixels of its own", () => {
+    const pixels = { show: jest.fn(() => true), dispose: jest.fn() };
     beforeEach(() => {
         environment.WebGL2RenderingContext = class {};
-        lamps.show.mockReturnValue(true);
-        jest.mocked(createLedWall).mockReturnValue(lamps);
+        pixels.show.mockReturnValue(true);
+        jest.mocked(createLedWall).mockReturnValue(pixels);
         window.matchMedia = jest.fn(
             () => ({ matches: false } as MediaQueryList)
         );
@@ -217,14 +253,14 @@ describe("with lamps", () => {
 
     it("shows every cover on one wall, and leaves the frame open over it", () => {
         select("a");
-        expect(lamps.show).toHaveBeenLastCalledWith(
+        expect(pixels.show).toHaveBeenLastCalledWith(
             requests[0],
             expect.objectContaining({ w: 1366, h: 768, ratio: 1 }),
             true
         );
         select("b");
         expect(createLedWall).toHaveBeenCalledTimes(1);
-        expect(lamps.show).toHaveBeenCalledTimes(2);
+        expect(pixels.show).toHaveBeenCalledTimes(2);
         expect(drawScreen).toHaveBeenLastCalledWith(
             expect.anything(),
             requests[1],
@@ -232,21 +268,16 @@ describe("with lamps", () => {
             768,
             true
         );
-        expect(host.querySelectorAll("[data-lamps] canvas")).toHaveLength(1);
+        expect(host.querySelectorAll("[data-pixels] canvas")).toHaveLength(1);
         act(() => root.render(<></>));
-        expect(lamps.dispose).toHaveBeenCalledTimes(1);
+        expect(pixels.dispose).toHaveBeenCalledTimes(1);
     });
 
-    it("asks for more detail only when it is another picture", () => {
-        const url = "https://cyber.mypinata.cloud/ipfs/a?img-width=1280";
-        act(() => root.render(<Screen src={url} />));
-        finish(requests[0], 1280);
-        jest.advanceTimersByTime(500);
-        expect(requests).toHaveLength(1);
-        select("b");
-        jest.advanceTimersByTime(500);
-        expect(requests[2].src).toContain("/ipfs/b?img-width=1280");
-        expect(requests[2].crossOrigin).toBe("anonymous");
+    it("asks for covers whose pixels it can read", () => {
+        select("a");
+        expect(requests[0].crossOrigin).toBe("anonymous");
+        act(() => root.render(<Screen src="/ours.jpg" />));
+        expect(requests[1].hasAttribute("crossorigin")).toBe(false);
     });
 
     it("paints a cover flat when its site doesn't share the pixels", () => {
@@ -256,7 +287,7 @@ describe("with lamps", () => {
         requests[0].dispatchEvent(new Event("error"));
         expect(requests[1].src).toBe(url);
         expect(requests[1].hasAttribute("crossorigin")).toBe(false);
-        lamps.show.mockReturnValue(false);
+        pixels.show.mockReturnValue(false);
         finish(requests[1]);
         expect(drawScreen).toHaveBeenLastCalledWith(
             expect.anything(),
@@ -272,6 +303,6 @@ describe("with lamps", () => {
         select("a");
         select("b");
         expect(createLedWall).toHaveBeenCalledTimes(1);
-        expect(host.querySelector("[data-lamps] canvas")).toBeNull();
+        expect(host.querySelector("[data-pixels] canvas")).toBeNull();
     });
 });
