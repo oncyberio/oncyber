@@ -217,6 +217,7 @@ function LandingContent(props: LandingPageProps) {
         router.pathname === "/" &&
         homeQuery(outsideLobby(router.query));
     const returning = consoleLobby && lobbyClosing && !!props.consoleGames;
+    const [chatDock, setChatDock] = useState<HTMLDivElement | null>(null);
     const [socialMode, setSocialMode] = useState<SocialMode>();
     const [previewCardId, setPreviewCardId] = useState<string>();
     const [hosting, setHosting] = useState<{ id: string; games: boolean }>();
@@ -827,6 +828,7 @@ function LandingContent(props: LandingPageProps) {
                 returning={returning}
                 onOutfitChange={setOutfit}
                 social={socialMode}
+                chatDock={setChatDock}
                 openSocial={openSocial}
                 closeSocial={closeSocial}
                 unread={unread}
@@ -1201,6 +1203,8 @@ function LandingContent(props: LandingPageProps) {
                 {discoveryView}
                 {(inLobby || (joined && home)) && (
                     <SocialSession
+                        chatDock={home && !blocked ? chatDock : null}
+                        openSocial={openSocial}
                         onJoined={setJoined}
                         reviewTrip={
                             home && !blocked ? () => enterLobby() : undefined

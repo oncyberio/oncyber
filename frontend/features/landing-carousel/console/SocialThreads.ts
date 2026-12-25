@@ -50,3 +50,25 @@ export function contacts({ players, sessionId, messages }: SocialConnection) {
     }
     return people;
 }
+
+// Only consider parties the visitor still belongs to. A whisper can open its
+// thread from the shelf, but its contents never go onto a shared screen.
+export function latestMessage({
+    messages,
+    groups,
+    sessionId,
+}: SocialConnection) {
+    let latest: { thread: string; message: LobbyMessage } | undefined;
+    function consider(message: LobbyMessage, thread: string | null) {
+        if (!thread || (latest && latest.message.sentAt > message.sentAt))
+            return;
+        latest = { thread, message };
+    }
+    for (const message of messages)
+        consider(message, threadFor(message, sessionId));
+    for (const group of groups) {
+        const last = group.messages.at(-1);
+        if (last) consider(last, groupKey(group.id));
+    }
+    return latest;
+}

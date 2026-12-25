@@ -34,6 +34,7 @@ const party = {
             text: "Party only",
             sessionId: "pat",
             groupId: "friends",
+            sentAt: 1,
         },
     ],
 };
@@ -52,14 +53,19 @@ const connected = {
     sendMessage,
     groupAction,
 };
-function render(mode: "chat" | "party" | undefined, patch = {}) {
+const openSocial = jest.fn();
+function render(
+    mode: "chat" | "party" | undefined,
+    patch = {},
+    chatDock?: HTMLElement
+) {
     const social = { ...connected, ...patch } as unknown as ComponentProps<
         typeof Social
     >["social"];
     act(() =>
         root.render(
             <LocalPlayersProvider enabled>
-                <Social {...{ mode, social, close }} />
+                <Social {...{ mode, social, close, openSocial, chatDock }} />
             </LocalPlayersProvider>
         )
     );
@@ -88,6 +94,7 @@ beforeAll(() => {
     HTMLDialogElement.prototype.showModal = function () {
         this.open = true;
     };
+    HTMLDialogElement.prototype.show = HTMLDialogElement.prototype.showModal;
     HTMLDialogElement.prototype.close = function () {
         this.open = false;
     };
@@ -103,7 +110,8 @@ afterEach(() => act(() => root.unmount()));
 afterAll(() => view.remove());
 
 test("only submits to the chosen conversation and never includes direct messages", async () => {
-    render("chat");
+    render("party");
+    await click("Global");
     expect(view.textContent).toContain("Public");
     expect(view.textContent).not.toMatch(/Secret DM|Party only/);
     type(" public draft ");
@@ -126,7 +134,7 @@ test("only submits to the chosen conversation and never includes direct messages
 });
 
 test("keeps unsent text after failure and never redirects a removed party draft to Global", async () => {
-    render("chat");
+    render("party");
     await click("Friday");
     type("Do not forward");
     groupAction.mockRejectedValueOnce(new Error("Please wait."));
@@ -135,7 +143,7 @@ test("keeps unsent text after failure and never redirects a removed party draft 
         "Please wait."
     );
     expect(view.querySelector("input").value).toBe("Do not forward");
-    render("chat", { groups: [] });
+    render("party", { groups: [] });
     expect(view.querySelector("form")).toBeNull();
     await click("Global");
     expect(view.querySelector("input").value).toBe("");
@@ -380,4 +388,106 @@ test("older rooms only offer a clearly labelled public link", async () => {
         window.location.origin + "/?lobby=1"
     );
     expect(groupAction).not.toHaveBeenCalled();
+});
+
+test("shows one recent line and opens the correct conversation without exposing direct text", async () => {
+    const dock = document.createElement("div");
+    const recent = {
+        id: "1",
+        sessionId: peer.id,
+        name: "Sam",
+        text: "Hello",
+        sentAt: 12,
+    };
+    const direct = {
+        ...recent,
+        id: "2",
+        recipientId: me.id,
+        text: "Private details",
+        sentAt: 16,
+    };
+    const other = {
+        ...recent,
+        id: "3",
+        recipientId: "other-peer",
+        text: "Not ours",
+        sentAt: 19,
+    };
+    const groups = [
+        { ...party, messages: [{ ...party.messages[0], sentAt: 13 }] },
+    ];
+    const data = { groups, messages: [recent, direct, other] };
+    render(undefined, { groups, messages: [recent] }, dock);
+    expect(dock.textContent).toContain("Party only");
+    render(undefined, data, dock);
+    expect(dock.querySelectorAll("button")).toHaveLength(1);
+    expect(dock.textContent).toContain("Direct message");
+    expect(dock.textContent).not.toMatch(/Private details|Party only|Not ours/);
+    await act(async () => dock.querySelector("button").click());
+    expect(openSocial).toHaveBeenCalledWith("chat");
+    render("chat", data, dock);
+    expect(view.textContent).toContain("Private details");
+    expect(view.querySelector(".quick-actions")).toBeNull();
+    expect(document.activeElement).toBe(view.querySelector("input"));
+    render(undefined, { groups: [], messages: [recent] }, dock);
+    expect(view.querySelector("dialog")).toBeNull();
+    expect(dock.textContent).toContain("Hello");
+    render(undefined, { status: "offline" }, dock);
+    expect(dock.childElementCount).toBe(0);
+});
+
+test("outside taps dismiss chat without blocking the thumbnail, and closing preserves the draft", () => {
+    const tile = document.createElement("button");
+    document.body.appendChild(tile);
+    try {
+        render("chat");
+        type("Wait here");
+        const tap = new Event("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+        });
+        act(() => {
+            tile.dispatchEvent(tap);
+        });
+        expect(tap.defaultPrevented).toBe(false);
+        expect(close).toHaveBeenCalledTimes(1);
+        render(undefined);
+        expect(view.childElementCount).toBe(0);
+        act(() => {
+            tile.dispatchEvent(tap);
+        });
+        expect(close).toHaveBeenCalledTimes(1);
+        render("party");
+        expect(view.querySelector("input").value).toBe("Wait here");
+    } finally {
+        tile.remove();
+    }
+});
+
+test("an outgoing DM still opens read-only if its recipient left without replying", async () => {
+    const dock = document.createElement("div");
+    const data = {
+        players: [me],
+        messages: [
+            {
+                id: "out",
+                sessionId: me.id,
+                recipientId: peer.id,
+                text: "On my way",
+                sentAt: 21,
+            },
+        ],
+    };
+    render(undefined, data, dock);
+    expect(dock.textContent).not.toContain("On my way");
+    await act(async () => dock.querySelector("button").click());
+    render("chat", data, dock);
+    expect(view.querySelector('[role="log"]').textContent).toContain(
+        "On my way"
+    );
+    expect(view.textContent).toContain(
+        "This person is no longer in the lobby."
+    );
+    expect(view.textContent).not.toContain("Global");
+    expect(view.querySelector("form")).toBeNull();
 });

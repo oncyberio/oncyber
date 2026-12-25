@@ -1,5 +1,9 @@
 import styled, { keyframes } from "styled-components";
-import { baseTokens as base, landingTokens } from "@styles/tokens";
+import {
+    baseTokens as base,
+    landingTokens,
+    lobbyTokens as lobby,
+} from "@styles/tokens";
 import { consoleCreate as ui } from "@styles/tokens/consoleCreate";
 import { plainButtons } from "./styles";
 import { Modal } from "./PanelStyles";
@@ -7,7 +11,7 @@ import { Modal } from "./PanelStyles";
 const { space } = ui;
 const { line, white } = base.color;
 const chatIn = keyframes`
-    from { opacity: 0; transform: translateY(12px) scale(0.97); }
+    from { opacity: 0; transform: translateX(-20px); }
 `;
 const sheetIn = keyframes`
     from { transform: translateY(100%); }
@@ -21,41 +25,29 @@ export const SocialDialog = styled(Modal)`
     font: 400 15px/1.35 var(--oc-font);
     letter-spacing: -0.018em;
     &[data-console-dialog] {
-        --gutter: ${landingTokens.console.space.pad};
-        --dock: calc(
-            clamp(68px, 6.175dvh + 22px, 104px) +
-                max(1.2dvh, env(safe-area-inset-bottom)) + 12px
-        );
-        --edge: max(var(--gutter), env(safe-area-inset-left));
-        --inset: ${space.large}px;
+        --gutter: 14px;
+        --dock: max(var(--gutter), env(safe-area-inset-bottom));
+        --inset: 20px;
         --available: calc(
-            100dvh - var(--dock) - max(${space.row}px, env(safe-area-inset-top))
+            100dvh - var(--dock) - max(var(--gutter), env(safe-area-inset-top))
         );
         position: fixed;
-        inset: auto auto var(--dock) var(--edge);
+        inset: auto auto var(--dock)
+            max(var(--gutter), env(safe-area-inset-left));
         margin: 0;
         box-sizing: border-box;
-        width: min(
-            416px,
-            100vw - var(--edge) - max(var(--gutter), env(safe-area-inset-right))
-        );
-        height: min(532px, var(--available));
+        width: 354px;
+        height: var(--available);
         max-height: var(--available);
         overflow: hidden;
-        transform-origin: 32px bottom;
         background: ${ui.panel};
+        box-shadow: var(--oc-shadow);
         &::backdrop {
-            background: ${ui.backdrop};
-            backdrop-filter: blur(5px);
-        }
-        @supports (bottom: anchor(top)) {
-            bottom: calc(anchor(--console-chat top, var(--dock)) + 12px);
+            background: transparent;
+            backdrop-filter: none;
         }
         @media (prefers-reduced-motion: no-preference) {
             animation: ${chatIn} ${base.motion.enter}ms ${base.motion.ease};
-            &::backdrop {
-                animation: ${dim} ${base.motion.standard}ms ${base.motion.ease};
-            }
         }
         .body {
             display: flex;
@@ -84,10 +76,20 @@ export const SocialDialog = styled(Modal)`
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: ${space.small}px;
+            gap: 4px;
+        }
+        .float-chat {
+            width: 36px;
+            flex: none;
+            border-radius: 50%;
+        }
+        .float-chat:hover,
+        .people-toggle:hover {
+            background: ${line.subtle};
         }
         .social-heading h2 {
-            font-size: clamp(1.26em, 5.8vw, 1.65em);
+            margin-right: auto;
+            font-size: 22px;
             letter-spacing: -0.042em;
         }
         .people-toggle {
@@ -196,12 +198,16 @@ export const SocialDialog = styled(Modal)`
             }
         }
         @media (max-height: 510px) and (min-width: 540px) {
-            --gutter: 3.5vw;
-            --dock: calc(60px + max(1.2dvh, env(safe-area-inset-bottom)));
+            --gutter: 8px;
             --inset: ${space.medium}px;
         }
         @media (max-width: ${ui.phone}px) {
             --dock: var(--keyboard-lift, 0px);
+            --gutter: 12px;
+            &::backdrop {
+                background: ${ui.backdrop};
+                backdrop-filter: blur(5px);
+            }
             --inset: clamp(16px, 5vw, 24px);
             inset: auto 0 var(--dock);
             max-width: 100%;
@@ -231,7 +237,7 @@ export const SocialDialog = styled(Modal)`
                 top: 26px;
             }
             .social-heading h2 {
-                font-size: clamp(20px, 6vw, 25px);
+                font-size: clamp(18px, 5.8vw, 24px);
             }
             .panel-actions .party-chip svg {
                 display: none;
@@ -241,6 +247,10 @@ export const SocialDialog = styled(Modal)`
             }
             @media (prefers-reduced-motion: no-preference) {
                 animation: ${sheetIn} 320ms ${base.motion.ease};
+                &::backdrop {
+                    animation: ${dim} ${base.motion.standard}ms
+                        ${base.motion.ease};
+                }
                 &:not([data-dragging]) {
                     transition: translate 220ms ${base.motion.ease};
                 }
@@ -439,16 +449,73 @@ export const SocialDialog = styled(Modal)`
     .person .plain {
         font-size: 0.95em;
     }
-    .chat-log .person {
-        align-items: flex-start;
-        strong {
-            font-size: 13px;
+    .people-list .person {
+        box-sizing: border-box;
+        min-height: 56px;
+        padding-block: 5px;
+        gap: 10px;
+        .identity {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        bdi,
+        small {
+            display: block;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .host,
+        .self {
+            flex: none;
             color: ${ui.secondary};
         }
+        .host {
+            font-size: 11px;
+            line-height: 18px;
+            padding: 0 7px;
+            border-radius: 10px;
+            background: ${line.soft};
+        }
+        button,
+        img,
+        .seat-id {
+            flex: none;
+        }
+        button {
+            min-height: 40px;
+        }
+        button:not(.plain) {
+            padding-inline: 12px;
+        }
     }
-    .chat-log .person[data-self] {
-        flex-direction: row-reverse;
-        text-align: end;
+    .chat-log {
+        display: flex;
+        flex-direction: column;
+        overflow-anchor: none;
+        .person {
+            flex: none;
+            align-items: flex-start;
+            gap: 8px;
+            padding-block: 5px;
+            line-height: 1.5;
+            &:first-child {
+                margin-top: auto;
+            }
+            img {
+                width: 20px;
+                height: 20px;
+            }
+            strong {
+                margin-right: 3px;
+                color: ${white};
+            }
+            .chat-text {
+                white-space: pre-wrap;
+                color: ${lobby.color.controlInk};
+            }
+        }
     }
     .plain.leave,
     .row {
@@ -492,15 +559,23 @@ export const SocialDialog = styled(Modal)`
         margin-bottom: 0;
     }
     @media (max-width: 390px) {
-        .roster .person {
-            gap: ${space.small}px;
-            flex-wrap: wrap;
+        .people-list .person {
+            gap: 7px;
         }
-        .roster .person > div {
-            min-width: 4em;
+        .social-heading .people-toggle {
+            padding-inline: 4px;
         }
         .quick-actions .plain {
             padding: 11px;
+        }
+    }
+    @media (max-width: 365px) {
+        .social-heading .people-toggle svg {
+            display: none;
+        }
+        .social-heading .people-toggle .new-count {
+            position: absolute;
+            top: 12px;
         }
     }
     @media (max-height: 660px) {
@@ -515,6 +590,124 @@ export const SocialDialog = styled(Modal)`
         }
         &[data-console-dialog] .panel-actions {
             margin-top: 6px;
+        }
+    }
+
+    /* Match the game HUD. Only the text and composer sit over Home. */
+    &[data-console-dialog="chat"] {
+        --edge: max(
+            ${landingTokens.console.space.pad},
+            env(safe-area-inset-left)
+        );
+        --dock: max(20px, env(safe-area-inset-bottom));
+        z-index: calc(var(--console-layer) + 1);
+        inset: auto auto var(--dock) var(--edge);
+        width: min(
+            342px,
+            calc(
+                100vw - var(--edge) -
+                    max(var(--edge), env(safe-area-inset-right))
+            )
+        );
+        height: auto;
+        border: none;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+        overflow: visible;
+        text-shadow: ${lobby.chat.textShadow};
+        &::before {
+            content: "";
+            position: absolute;
+            inset: -90px -80px -40px;
+            background: linear-gradient(
+                to top,
+                ${base.color.frame} 8%,
+                ${landingTokens.console.glass} 70%,
+                transparent
+            );
+            mask-image: ${lobby.chat.scrimMask};
+            pointer-events: none;
+        }
+        .body {
+            padding: 0;
+            max-height: var(--available);
+            overflow: auto;
+        }
+        .body :focus-visible {
+            outline-offset: -3px;
+        }
+        .plain.dismiss {
+            top: 0;
+            right: 0;
+            color: ${white};
+            background: ${lobby.control.background};
+        }
+        .chat-thread {
+            align-self: flex-start;
+            padding-inline: 10px;
+            color: ${white};
+            border-radius: 18px;
+            background: ${lobby.control.background};
+            max-width: calc(100% - 44px);
+            font-size: 14px;
+            bdi {
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            svg {
+                flex: none;
+            }
+        }
+        .grip,
+        .audience,
+        .empty-chat {
+            display: none;
+        }
+        .body .chat-log {
+            min-height: 0;
+            max-height: clamp(80px, 42dvh - 114px, 245px);
+            padding-block: 4px;
+            text-shadow: ${lobby.chat.textShadow};
+        }
+        .chat-log .person {
+            padding: 4px;
+        }
+        .composer {
+            margin-top: 4px;
+            background: transparent;
+            box-shadow: ${lobby.glass.shadow};
+            border-radius: 24px;
+            input {
+                height: 46px;
+                border-color: ${lobby.control.border};
+                background: ${lobby.control.background};
+                backdrop-filter: blur(${lobby.glass.blur}px);
+                &:focus {
+                    background: ${lobby.control.hover};
+                }
+            }
+            button {
+                width: 36px;
+                height: 36px;
+            }
+        }
+        @media (max-width: ${ui.phone}px) {
+            width: calc(100vw - 2 * var(--edge));
+            .composer input {
+                height: ${lobby.chat.phoneComposerHeight}px;
+            }
+        }
+    }
+    html[data-keyboard-open] &[data-console-dialog="chat"] {
+        --dock: calc(var(--keyboard-lift, 0px) + 10px);
+        height: auto;
+        .body {
+            padding: 0;
+        }
+        .plain.dismiss {
+            top: 0;
         }
     }
 `;

@@ -44,6 +44,7 @@ interface Props {
     paused?: boolean;
     returning?: boolean;
     onOutfitChange?: (outfit: Outfit | undefined) => void;
+    chatDock?: (element: HTMLDivElement | null) => void;
     social?: SocialMode;
     openSocial: (mode: SocialMode) => void;
     closeSocial: () => void;
@@ -120,6 +121,7 @@ export default function Home({
     returning,
     onOutfitChange,
     social,
+    chatDock,
     openSocial,
     closeSocial,
     unread,
@@ -343,6 +345,7 @@ export default function Home({
             ref={root}
             data-machine="home-console"
             data-state={view}
+            data-social={social}
             data-jump={departing ? "departing" : jump}
             data-editing={editing || undefined}
             data-pad={(connected && hints) || undefined}
@@ -519,6 +522,9 @@ export default function Home({
                         <p role="alert">{templates.error}</p>
                     )}
                 </main>
+                {view === "home" && (
+                    <div ref={chatDock} className="message-dock" />
+                )}
                 <Footer
                     {...{
                         muted,

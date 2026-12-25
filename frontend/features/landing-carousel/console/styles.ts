@@ -1,6 +1,10 @@
 import styled, { css, keyframes } from "styled-components";
 import { actionButton, whiteAction, pillAction } from "@styles/brand";
-import { baseTokens as base, landingTokens } from "@styles/tokens";
+import {
+    baseTokens as base,
+    landingTokens,
+    lobbyTokens as lobby,
+} from "@styles/tokens";
 import { GLASSES_ICON_URL } from "../glassesIcon";
 import { portraitStage } from "./display";
 import { orbitMs, revealMs } from "./useJump";
@@ -272,6 +276,85 @@ export const Shell = styled.div`
         pointer-events: none;
         overflow: hidden;
     }
+    /* Let the stage frame the sidebar without clipping the Home labels.
+       For a quick reply keep the visible tiles in place for the next tap. */
+    @media (min-width: 621px) {
+        &[data-social="party"] :is(.interface, [data-console-avatar]) {
+            opacity: 0;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            &:not([data-jump]) .interface {
+                transition: opacity var(--oc-standard) var(--oc-ease);
+            }
+        }
+    }
+    &[data-social="chat"] .utility {
+        visibility: hidden;
+    }
+    &[data-social="chat"] .shelf {
+        clip-path: inset(-32px -32px -32px calc(var(--pad) + 320px));
+        mask-image: linear-gradient(
+            to right,
+            transparent calc(var(--pad) + 320px),
+            ${white} calc(var(--pad) + 460px)
+        );
+    }
+    @media ${portraitStage}, (max-width: 790px) {
+        &[data-social="chat"] :is(.stage, footer) {
+            visibility: hidden;
+        }
+    }
+    @media (max-height: 660px) {
+        &[data-social="chat"] .hero {
+            visibility: hidden;
+        }
+    }
+    .interface:has(.last-message) .stage {
+        margin-bottom: calc(var(--foot) + var(--bottom) + 28px);
+    }
+    .message-dock {
+        position: absolute;
+        z-index: 5;
+        bottom: calc(var(--foot) + var(--bottom) - 10px);
+        left: var(--pad);
+        max-width: calc(100% - 2 * var(--pad));
+        pointer-events: none;
+    }
+    .message-dock .last-message {
+        pointer-events: auto;
+        max-width: min(520px, 100%);
+        height: 40px;
+        padding: 0 4px;
+        gap: 7px;
+        font-size: 14px;
+        text-shadow: ${lobby.chat.textShadow};
+        &[hidden] {
+            display: none;
+        }
+        img {
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            flex: none;
+        }
+        strong,
+        span {
+            white-space: nowrap;
+            text-overflow: ellipsis;
+            overflow: hidden;
+        }
+        strong {
+            max-width: 35%;
+            flex: none;
+            font-weight: ${base.font.weight.medium};
+        }
+        span {
+            color: ${lobby.color.controlInk};
+        }
+        &:hover span {
+            color: ${white};
+        }
+    }
     .stage {
         width: 73.8%;
         margin-top: auto;
@@ -520,7 +603,6 @@ export const Shell = styled.div`
         [data-console-chat] {
             min-width: 28px;
             position: relative;
-            anchor-name: --console-chat;
         }
         .social-label {
             display: none;
@@ -893,6 +975,16 @@ export const Shell = styled.div`
         --head: calc(87px + var(--header-inset));
         --foot: 66px;
         --tile: min(25vw, 12.4dvh);
+        .interface:has(.last-message) .stage {
+            /* Keep the title clear of the avatar on short phone screens. */
+            margin-bottom: calc(var(--foot) + var(--bottom) + 24px);
+            .hero:not(.empty) {
+                margin-bottom: 1dvh;
+            }
+            .hero h1:not([data-long]) {
+                font-size: min(11.6vw, 5.85dvh);
+            }
+        }
         .interface > header nav {
             top: calc(43px + var(--header-inset));
         }

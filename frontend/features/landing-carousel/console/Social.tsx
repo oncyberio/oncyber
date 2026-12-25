@@ -6,6 +6,7 @@ import {
     type MutableRefObject,
     type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
@@ -30,12 +31,15 @@ import {
     groupKey,
     directKey,
     threadFor,
+    latestMessage,
     type Contact,
 } from "./SocialThreads";
 
 type Party = Connection["groups"][number];
 interface Props {
     mode: Mode | undefined;
+    chatDock?: HTMLElement | null;
+    openSocial: (mode: Mode) => void;
     tripNotice?: ReactNode;
     social: Connection;
     close: () => void;
@@ -201,23 +205,30 @@ function ChatLog({
         : social.messages.filter(
               (m) => threadFor(m, social.sessionId) === channel
           );
+    const privateChat = channel.startsWith("direct:");
     const latest = messages.at(-1);
     const follow = useRef(true);
     useIsoLayoutEffect(() => {
         if (follow.current || latest?.sessionId === social.sessionId)
             log.current.scrollTop = log.current.scrollHeight;
     }, [latest?.id, social.sessionId]);
+    if (privateChat && !direct && !messages.length) return null;
     return (
         <>
             <p className="audience">
                 {direct ? (
                     <Portrait url={direct.avatar} />
                 ) : (
-                    <Icon name={party ? "people" : "globe"} size={16} />
+                    <Icon
+                        name={privateChat ? "user" : party ? "people" : "globe"}
+                        size={16}
+                    />
                 )}
                 <span>
                     {direct
                         ? t("Direct message with {name}", { name: direct.name })
+                        : privateChat
+                        ? t("Direct message")
                         : party
                         ? t("Only members of {name} can read this chat.", {
                               name: party.name,
@@ -233,7 +244,11 @@ function ChatLog({
                     follow.current =
                         el.scrollHeight - el.clientHeight - el.scrollTop < 24;
                 }}
-                aria-label={direct?.name || party?.name || t("Global chat")}
+                aria-label={
+                    direct?.name ||
+                    party?.name ||
+                    t(privateChat ? "Direct message" : "Global chat")
+                }
                 tabIndex={0}
             >
                 {!messages.length && (
@@ -284,8 +299,10 @@ function ChatLog({
                                         ? t("You")
                                         : message.name}
                                 </bdi>
-                            </strong>
-                            <div dir="auto">{message.text}</div>
+                            </strong>{" "}
+                            <bdi className="chat-text" dir="auto">
+                                {message.text}
+                            </bdi>
                         </div>
                     </div>
                 ))}
@@ -356,13 +373,21 @@ function People({
                             <div className="person" key={member.id}>
                                 <Portrait url={member.avatar} />
                                 <div>
-                                    <bdi>{member.name}</bdi>
-                                    {member.id === social.sessionId && (
-                                        <> · {t("You")}</>
-                                    )}
-                                    {member.id === party.ownerId && (
-                                        <small>{t("Host")}</small>
-                                    )}
+                                    <div className="identity">
+                                        <bdi title={member.name}>
+                                            {member.name}
+                                        </bdi>
+                                        {member.id === social.sessionId && (
+                                            <span className="self">
+                                                · {t("You")}
+                                            </span>
+                                        )}
+                                        {member.id === party.ownerId && (
+                                            <span className="host">
+                                                {t("Host")}
+                                            </span>
+                                        )}
+                                    </div>
                                     {member.location && (
                                         <small>
                                             {groupLocationLabel(
@@ -388,7 +413,7 @@ function People({
                             <div className="person" key={player.controller}>
                                 <span className="seat-id">P{i + 2}</span>
                                 <div>
-                                    <bdi>{player.name}</bdi>
+                                    <bdi title={player.name}>{player.name}</bdi>
                                     <small>
                                         {t(
                                             connected
@@ -442,7 +467,7 @@ function People({
                     <div className="person" key={person.id}>
                         <Portrait url={person.avatar} />
                         <div>
-                            <bdi>{person.name}</bdi>
+                            <bdi title={person.name}>{person.name}</bdi>
                             {!person.online && <small>{t("Away")}</small>}
                         </div>
                         {dm(person.id)}
@@ -468,6 +493,8 @@ function People({
 export default function Social({
     mode,
     social,
+    chatDock,
+    openSocial,
     tripNotice,
     close,
     unread = {},
@@ -507,6 +534,7 @@ export default function Social({
         ? peers?.get(channel.slice("direct:".length))
         : undefined;
     const draft = drafts[channel] || "";
+    const floating = mode === "chat";
     const creating = view === "new";
     const recipient = direct || party;
 
@@ -526,7 +554,8 @@ export default function Social({
             document.activeElement === document.body
                 ? document.querySelector<HTMLElement>("[data-console-chat]")
                 : document.activeElement;
-        el.showModal();
+        if (mode === "chat") el.show();
+        else el.showModal();
         return () => {
             pendingCopy.current = "";
             el.close();
@@ -540,6 +569,28 @@ export default function Social({
             }
         };
     }, [mode]);
+    // The on-screen conversation has no backdrop. The same tap can close it
+    // and select a thumbnail. A nested controller dialog owns its own input.
+    useEffect(() => {
+        if (!floating) return;
+        function outside(event: Event) {
+            const target = event.target;
+            if (
+                !(target instanceof Node) ||
+                !dialog.current?.open ||
+                dialog.current.contains(target) ||
+                document.querySelector("[data-player-setup][open]")
+            )
+                return;
+            close();
+        }
+        document.addEventListener("pointerdown", outside, true);
+        document.addEventListener("focusin", outside);
+        return () => {
+            document.removeEventListener("pointerdown", outside, true);
+            document.removeEventListener("focusin", outside);
+        };
+    }, [floating, close]);
     useIsoLayoutEffect(() => {
         if (document.querySelector("[data-player-setup][open]")) return;
         const target =
@@ -560,7 +611,40 @@ export default function Social({
             )?.focus({ preventScroll: true });
     });
 
-    if (!mode) return null;
+    const last = useMemo(
+        () => (chatDock && connected ? latestMessage(social) : undefined),
+        [chatDock, connected, groups, messages, sessionId]
+    );
+    const preview =
+        last &&
+        createPortal(
+            <button
+                className="plain last-message"
+                type="button"
+                data-last-message=""
+                hidden={!!mode}
+                onClick={() => {
+                    choose(last.thread);
+                    openSocial("chat");
+                }}
+            >
+                <Portrait url={last.message.avatar} />
+                <strong>
+                    <bdi>
+                        {last.message.sessionId === sessionId
+                            ? t("You")
+                            : last.message.name}
+                    </bdi>
+                </strong>
+                <span dir="auto">
+                    {last.thread.startsWith("direct:")
+                        ? t("Direct message")
+                        : last.message.text}
+                </span>
+            </button>,
+            chatDock
+        );
+    if (!mode) return preview ?? null;
     function choose(id: string, panel: typeof view = "chat") {
         pendingCopy.current = "";
         setChannel(id);
@@ -803,16 +887,14 @@ export default function Social({
                     )}
                 </>
             );
-        if (channel !== "global" && !recipient)
+        if (channel !== "global" && !privateChat && !party)
             return (
                 <p role="status">
-                    {t(
-                        privateChat
-                            ? "This person is no longer in the lobby."
-                            : "That party is unavailable. Choose a conversation."
-                    )}
+                    {t("That party is unavailable. Choose a conversation.")}
                 </p>
             );
+        // An outgoing DM can outlive a peer who left before replying.
+        // Keep its history readable without creating a send target.
         return (
             <>
                 <ChatLog
@@ -822,7 +904,7 @@ export default function Social({
                     party={party}
                     direct={direct}
                 />
-                {direct && !direct.online ? (
+                {privateChat && !direct?.online ? (
                     <p role="status">
                         {t("This person is no longer in the lobby.")}
                     </p>
@@ -879,37 +961,65 @@ export default function Social({
         </div>
     );
 
-    return (
-        <SocialDialog
-            data-console-dialog={mode}
-            ref={dialog}
-            aria-labelledby="social-title"
-            onCancel={(event) => {
-                event.preventDefault();
-                dismiss();
-            }}
-            onClick={(e) => {
-                if (e.target === e.currentTarget) dismiss();
-            }}
-            onKeyDown={(e) => {
-                if (e.key === "Escape" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    dismiss();
-                }
-            }}
-        >
-            <div className="body" data-view={view}>
-                <div aria-hidden="true" className="grip" {...grip} />
+    function quickChat() {
+        return (
+            <>
                 <button
                     type="button"
-                    aria-label={t("Close")}
-                    className="plain dismiss"
-                    onClick={dismiss}
+                    className="plain chat-thread"
+                    id="social-title"
+                    onClick={() => openSocial("party")}
+                    title={t("Open party and chat")}
                 >
-                    <Icon name="close" size={24} />
+                    <Icon
+                        name={privateChat ? "user" : party ? "people" : "globe"}
+                        size={17}
+                    />
+                    <bdi>
+                        {recipient?.name ||
+                            t(
+                                channel === "global"
+                                    ? "Global"
+                                    : privateChat
+                                    ? "Direct message"
+                                    : "Conversation unavailable"
+                            )}
+                    </bdi>
+                    <Icon name="up" size={15} />
                 </button>
+                {connectionStatus() ?? conversation()}
+            </>
+        );
+    }
+
+    function sidebar() {
+        return (
+            <>
                 <div className="social-heading">
                     <h2 id="social-title">{t("Party and chat")}</h2>
+                    {view === "chat" && connected && (
+                        <button
+                            type="button"
+                            className="plain float-chat"
+                            title={t("Chat on screen")}
+                            aria-label={t("Chat on screen")}
+                            onClick={() => openSocial("chat")}
+                        >
+                            <svg
+                                aria-hidden="true"
+                                width="19"
+                                height="19"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.65"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                            >
+                                <path d="M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-5 3v-3.5A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4zM8 11h.1M12 11h.1M16 11h.1" />
+                            </svg>
+                        </button>
+                    )}
                     {connected && (
                         <button
                             type="button"
@@ -977,11 +1087,50 @@ export default function Social({
                         ) : (
                             conversation()
                         )}
-                        {error && <p role="alert">{error}</p>}
-                        {notice && <p role="status">{notice}</p>}
                     </>
                 )}
-            </div>
-        </SocialDialog>
+            </>
+        );
+    }
+
+    return (
+        <>
+            {preview}
+            <SocialDialog
+                data-console-dialog={mode}
+                ref={dialog}
+                aria-labelledby="social-title"
+                onCancel={(event) => {
+                    event.preventDefault();
+                    dismiss();
+                }}
+                onClick={(e) => {
+                    if (e.target === e.currentTarget) dismiss();
+                }}
+                onKeyDown={(e) => {
+                    if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        dismiss();
+                    }
+                }}
+            >
+                <div className="body" data-view={view}>
+                    <div aria-hidden="true" className="grip" {...grip} />
+                    <button
+                        type="button"
+                        aria-label={t("Close")}
+                        className="plain dismiss"
+                        onClick={dismiss}
+                    >
+                        <Icon name="close" size={24} />
+                    </button>
+                    {floating ? quickChat() : sidebar()}
+                    {connected && error && <p role="alert">{error}</p>}
+                    {connected && !floating && notice && (
+                        <p role="status">{notice}</p>
+                    )}
+                </div>
+            </SocialDialog>
+        </>
     );
 }

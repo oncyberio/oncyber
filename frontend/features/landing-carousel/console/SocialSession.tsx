@@ -19,6 +19,8 @@ export type SocialConnection = ReturnType<typeof useLobbySocial>;
  * socket through Jump In so guest IDs, invites and the private chat survive. */
 export default function SocialSession({
     mode,
+    chatDock,
+    openSocial,
     previewCardId,
     onHosting,
     reviewTrip,
@@ -28,6 +30,8 @@ export default function SocialSession({
     onJoined,
 }: {
     mode?: SocialMode;
+    chatDock?: HTMLElement | null;
+    openSocial: (mode: SocialMode) => void;
     previewCardId?: string;
     onHosting?: (id?: string, games?: boolean) => void;
     reviewTrip?: () => void;
@@ -150,6 +154,8 @@ export default function SocialSession({
             {lobby?.(social)}
             {!mode && invitation}
             <Social
+                chatDock={inside ? null : chatDock}
+                openSocial={openSocial}
                 tripNotice={invitation}
                 key={JSON.stringify([member && user?.id, sessionId])}
                 social={social}

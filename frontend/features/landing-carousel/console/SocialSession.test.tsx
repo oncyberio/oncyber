@@ -43,6 +43,7 @@ it("passes the same session into the room, keeps a joined party, and preserves u
     const root = createRoot(container);
     const props = {
         close: jest.fn(),
+        openSocial: jest.fn(),
         onUnread: jest.fn(),
         onJoined: jest.fn(),
     };
@@ -95,6 +96,7 @@ it("shows a pending trip on Home and hands review to the lobby without accepting
     const props = {
         reviewTrip: jest.fn(),
         close: jest.fn(),
+        openSocial: jest.fn(),
         onUnread: jest.fn(),
         onJoined: jest.fn(),
     };
