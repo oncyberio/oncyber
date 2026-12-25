@@ -4,7 +4,7 @@ import { baseTokens as base } from "@styles/tokens";
 import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
 import { drawScreen, portraitStage, screenSize, wallGeometry } from "./display";
-import { createLedWall, type LedWall } from "./ledWall";
+import { createCoverWall, type CoverWall } from "./coverWall";
 import {
     consoleThumbnail,
     retryFailedThumbnail,
@@ -18,6 +18,9 @@ type Props = {
     /** Covers one press away. They load ahead, so the screen goes straight
      * to them. */
     ahead?: string[];
+    /** Show it as the pixels of a large screen. For covers that may be too
+     * small for one. */
+    pixelated?: boolean;
     luna?: boolean;
 };
 
@@ -85,7 +88,7 @@ const Room = styled.div`
     }
     .poster img {
         inset: var(--top) auto auto 50%;
-        width: min(100%, 1008px + 30vw, 158vh);
+        width: 100%;
         height: var(--tall);
         transform: translateX(-50%);
         mask: radial-gradient(
@@ -118,9 +121,6 @@ const Room = styled.div`
         .poster {
             --top: 15.6%;
             --tall: 34.2%;
-        }
-        .poster img {
-            width: 100%;
         }
     }
     &::before,
@@ -173,19 +173,20 @@ export default function Screen({
     fallbackSrc,
     placeholder,
     ahead = [],
+    pixelated = false,
     luna = false,
 }: Props) {
     const screen = useRef<HTMLDivElement>(null);
     const board = useRef<HTMLDivElement>(null);
-    // One set of pixels for every cover, so one can turn into the next.
-    // Null once this browser turns out not to have them.
-    const pixels = useRef<LedWall | null>();
+    // One wall for every cover, so one can turn into the next. Null once this
+    // browser turns out not to have it.
+    const picture = useRef<CoverWall | null>();
     const kept = useRef(new Map<string, HTMLImageElement>());
     const poster = src || fallbackSrc || placeholder;
     /** Whether the pixels of a cover could be read, and are worth asking for. */
     const canLight = () =>
         typeof WebGL2RenderingContext !== "undefined" &&
-        pixels.current !== null;
+        picture.current !== null;
     function cover(url: string) {
         const covers = kept.current;
         const img =
@@ -198,8 +199,8 @@ export default function Screen({
     }
     useEffect(
         () => () => {
-            pixels.current?.dispose();
-            pixels.current = undefined;
+            picture.current?.dispose();
+            picture.current = undefined;
         },
         []
     );
@@ -233,19 +234,20 @@ export default function Screen({
             animate: boolean
         ) {
             if (!canLight()) return false;
-            if (pixels.current === undefined) {
+            if (picture.current === undefined) {
                 const canvas = document.createElement("canvas");
-                pixels.current = createLedWall(canvas, stage.pixelChange);
+                picture.current = createCoverWall(canvas, stage.coverChange);
                 board.current.replaceChildren(
-                    ...(pixels.current ? [canvas] : [])
+                    ...(picture.current ? [canvas] : [])
                 );
             }
-            return !!pixels.current?.show(
+            return !!picture.current?.show(
                 photo,
                 {
                     w,
                     h,
                     ratio: h / cssHeight,
+                    pixelated,
                     geometry: wallGeometry(
                         w,
                         h,
@@ -274,14 +276,26 @@ export default function Screen({
             const canvas = active ?? document.createElement("canvas");
             canvas.width = width;
             canvas.height = height;
+            const old = active ? undefined : wall.lastElementChild;
+            // A cover painted flat stands in front of the wall.
+            const covered = old && !("open" in (old as HTMLElement).dataset);
             let drawn = false;
             try {
+                const lit = light(
+                    photo,
+                    width,
+                    height,
+                    h,
+                    !active && !covered && !calm()
+                );
+                if (lit) canvas.dataset.open = "";
+                else delete canvas.dataset.open;
                 drawn = drawScreen(
                     canvas,
                     photo,
                     luna && photo.getAttribute("src") === src,
                     h,
-                    light(photo, width, height, h, !active && !calm())
+                    lit
                 );
             } catch {
                 // WebViews may lack Path2D or deny a drawing surface.
@@ -297,7 +311,6 @@ export default function Screen({
             paintedSrc = photo.currentSrc;
             if (canvas === active) return;
             active = canvas;
-            const old = wall.lastElementChild;
             clearTimeout(timer);
             if (old) wall.replaceChildren(old);
             wall.appendChild(canvas);
@@ -306,10 +319,13 @@ export default function Screen({
                 old.remove();
                 return;
             }
-            canvas.animate([{ opacity: 0 }, { opacity: 1 }], {
+            const fade = {
                 duration: stage.screenFade,
                 easing: base.motion.ease,
-            });
+            };
+            canvas.animate([{ opacity: 0 }, { opacity: 1 }], fade);
+            if (covered && "open" in canvas.dataset)
+                old.animate([{ opacity: 1 }, { opacity: 0 }], fade);
             timer = window.setTimeout(() => old.remove(), stage.screenFade);
         }
         function resize() {
@@ -355,7 +371,7 @@ export default function Screen({
                 while (active.previousElementSibling)
                     active.previousElementSibling.remove();
         };
-    }, [src, fallbackSrc, placeholder, poster, luna]);
+    }, [src, fallbackSrc, placeholder, poster, pixelated, luna]);
     const next = ahead.join("\n");
     useEffect(() => {
         const { connection } = navigator as Navigator & {
@@ -396,7 +412,7 @@ export default function Screen({
                     ))}
                 </div>
             )}
-            <div ref={board} data-pixels="" />
+            <div ref={board} data-picture="" />
             <div ref={screen} data-projection="" />
         </Room>
     );

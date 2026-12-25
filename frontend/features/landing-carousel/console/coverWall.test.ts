@@ -1,13 +1,19 @@
 /** @jest-environment jsdom */
 import { displayGeometry } from "./display";
-import { createLedWall, pixelGrid } from "./ledWall";
+import { createCoverWall, pixelGrid } from "./coverWall";
 
 function screen(width: number, height: number, ratio: number) {
     const w = width * ratio,
         h = height * ratio;
     const mobile = width < height;
     const geometry = displayGeometry(w, h, 1280, 720, mobile, false, height);
-    const { cols, rows } = pixelGrid({ w, h, ratio, geometry });
+    const { cols, rows } = pixelGrid({
+        w,
+        h,
+        ratio,
+        geometry,
+        pixelated: true,
+    });
     return { cols, rows, pitch: geometry.height / rows, geometry, w };
 }
 
@@ -40,5 +46,5 @@ it("has the same pixels whatever the density of the display", () => {
 it("has no wall without WebGL", () => {
     const canvas = document.createElement("canvas");
     jest.spyOn(canvas, "getContext").mockReturnValue(null);
-    expect(createLedWall(canvas, 1000)).toBeNull();
+    expect(createCoverWall(canvas, 1000)).toBeNull();
 });

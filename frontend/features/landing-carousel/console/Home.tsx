@@ -250,9 +250,17 @@ export default function Home({
     const [cover, ...otherCovers] = current
         ? new Set([wide(current), ...coverSources(current)])
         : [];
+    // Games bring a cover made for a large screen. Galleries often don't.
+    const pixelated = !!current && !isGame(current);
     // Another list takes a moment. Leave the screen as it is until then.
-    const lastCover = useRef<string>();
-    if (cover) lastCover.current = cover;
+    const last = useRef<{ src: string; pixelated: boolean }>();
+    if (cover) last.current = { src: cover, pixelated };
+    const shown =
+        choosing && preview
+            ? { src: preview }
+            : cover || loading
+            ? last.current
+            : undefined;
     // One step either way, one more ahead, and the other shelf.
     const ahead = browsing
         ? [
@@ -467,11 +475,7 @@ export default function Home({
             {(browsing || choosing || !!jump) && (
                 <>
                     <Screen
-                        src={
-                            choosing && preview
-                                ? preview
-                                : cover ?? (loading && lastCover.current)
-                        }
+                        {...shown}
                         fallbackSrc={otherCovers[0]}
                         placeholder={fallbackCover(current?.id || "oncyber")}
                         ahead={ahead}

@@ -45,6 +45,7 @@ import InAppLink from "@components/InAppLink";
 import InlineError from "@ui/components/InlineError";
 import { lobbyErrorMessage } from "./lobbyErrors";
 import { fallbackCover, screenCover } from "../landing-carousel/coverSources";
+import { isGame } from "../landing-carousel/console/catalog";
 import type { LandingCard } from "../landing-carousel/types";
 import Icon from "../landing-carousel/components/Icon";
 import LobbyScene from "./LobbyRenderer";
@@ -1407,6 +1408,7 @@ export default function Lobby({
                             fallback: featured
                                 ? fallbackCover(featured.id)
                                 : lobbyBackdrop,
+                            pixelated: !!featured && !isGame(featured),
                             prompt: wallPrompt,
                             proximity: homeChooser,
                             onBrowse: browseFromWall ? browseWall : undefined,

@@ -2,7 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { drawScreen } from "./display";
-import { createLedWall } from "./ledWall";
+import { createCoverWall } from "./coverWall";
 import Screen from "./Screen";
 import { retryFailedThumbnail } from "../coverSources";
 
@@ -10,7 +10,7 @@ jest.mock("./display", () => ({
     ...jest.requireActual("./display"),
     drawScreen: jest.fn(() => true),
 }));
-jest.mock("./ledWall", () => ({ createLedWall: jest.fn() }));
+jest.mock("./coverWall", () => ({ createCoverWall: jest.fn() }));
 
 const host = document.createElement("div");
 const environment = globalThis as any;
@@ -239,12 +239,12 @@ it("ignores out-of-order covers and recovers from unavailable images and canvas"
     expect(host.querySelector("img")).toBeNull();
 });
 
-describe("with pixels of its own", () => {
-    const pixels = { show: jest.fn(() => true), dispose: jest.fn() };
+describe("with a wall of its own", () => {
+    const wall = { show: jest.fn(() => true), dispose: jest.fn() };
     beforeEach(() => {
         environment.WebGL2RenderingContext = class {};
-        pixels.show.mockReturnValue(true);
-        jest.mocked(createLedWall).mockReturnValue(pixels);
+        wall.show.mockReturnValue(true);
+        jest.mocked(createCoverWall).mockReturnValue(wall);
         window.matchMedia = jest.fn(
             () => ({ matches: false } as MediaQueryList)
         );
@@ -253,14 +253,19 @@ describe("with pixels of its own", () => {
 
     it("shows every cover on one wall, and leaves the frame open over it", () => {
         select("a");
-        expect(pixels.show).toHaveBeenLastCalledWith(
+        expect(wall.show).toHaveBeenLastCalledWith(
             requests[0],
-            expect.objectContaining({ w: 1366, h: 768, ratio: 1 }),
+            expect.objectContaining({
+                w: 1366,
+                h: 768,
+                ratio: 1,
+                pixelated: false,
+            }),
             true
         );
         select("b");
-        expect(createLedWall).toHaveBeenCalledTimes(1);
-        expect(pixels.show).toHaveBeenCalledTimes(2);
+        expect(createCoverWall).toHaveBeenCalledTimes(1);
+        expect(wall.show).toHaveBeenCalledTimes(2);
         expect(drawScreen).toHaveBeenLastCalledWith(
             expect.anything(),
             requests[1],
@@ -268,9 +273,46 @@ describe("with pixels of its own", () => {
             768,
             true
         );
-        expect(host.querySelectorAll("[data-pixels] canvas")).toHaveLength(1);
+        expect(host.querySelectorAll("[data-picture] canvas")).toHaveLength(1);
         act(() => root.render(<></>));
-        expect(pixels.dispose).toHaveBeenCalledTimes(1);
+        expect(wall.dispose).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows a cover as pixels only when asked to", () => {
+        act(() => root.render(<Screen src="/gallery.jpg" pixelated />));
+        finish(requests[0]);
+        expect(wall.show).toHaveBeenLastCalledWith(
+            requests[0],
+            expect.objectContaining({ pixelated: true }),
+            true
+        );
+    });
+
+    it("fades a flat cover off the wall instead of animating behind it", () => {
+        wall.show.mockReturnValue(false);
+        select("a");
+        const flat = host.querySelector("[data-projection] canvas");
+        const animate = jest.fn();
+        flat.animate = animate;
+        HTMLCanvasElement.prototype.animate = jest.fn();
+        wall.show.mockReturnValue(true);
+        select("b");
+        expect(wall.show).toHaveBeenLastCalledWith(
+            requests.at(-1),
+            expect.anything(),
+            false
+        );
+        expect(animate).toHaveBeenCalledWith(
+            [{ opacity: 1 }, { opacity: 0 }],
+            expect.anything()
+        );
+        delete HTMLCanvasElement.prototype.animate;
+        select("c");
+        expect(wall.show).toHaveBeenLastCalledWith(
+            requests.at(-1),
+            expect.anything(),
+            true
+        );
     });
 
     it("asks for covers whose pixels it can read", () => {
@@ -287,7 +329,7 @@ describe("with pixels of its own", () => {
         requests[0].dispatchEvent(new Event("error"));
         expect(requests[1].src).toBe(url);
         expect(requests[1].hasAttribute("crossorigin")).toBe(false);
-        pixels.show.mockReturnValue(false);
+        wall.show.mockReturnValue(false);
         finish(requests[1]);
         expect(drawScreen).toHaveBeenLastCalledWith(
             expect.anything(),
@@ -299,10 +341,10 @@ describe("with pixels of its own", () => {
     });
 
     it("doesn't try again in a browser without WebGL", () => {
-        jest.mocked(createLedWall).mockReturnValue(null);
+        jest.mocked(createCoverWall).mockReturnValue(null);
         select("a");
         select("b");
-        expect(createLedWall).toHaveBeenCalledTimes(1);
-        expect(host.querySelector("[data-pixels] canvas")).toBeNull();
+        expect(createCoverWall).toHaveBeenCalledTimes(1);
+        expect(host.querySelector("[data-picture] canvas")).toBeNull();
     });
 });

@@ -2,8 +2,8 @@ import { baseTokens } from "./base";
 
 export const consoleStage = {
     screenFade: baseTokens.motion.standard * 3,
-    /** A new cover crosses the screen pixel by pixel, from the middle out. */
-    pixelChange: baseTokens.motion.standard * 4,
+    /** A new cover crosses the screen from the middle out. */
+    coverChange: baseTokens.motion.standard * 4,
     /** Patience for the next cover. Then the lights go down until it comes. */
     coverWait: 350,
     /** The shade over the ends of the screen, as console/display.ts paints it. */

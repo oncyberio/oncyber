@@ -67,6 +67,16 @@ test("only anonymous HTTPS or same-origin covers load, with one fallback on fail
     wall.dispose();
 });
 
+test("the same cover can go from sharp to pixels and back", () => {
+    const loads = captureLoads();
+    const wall = createConsoleWall();
+    wall.setCover("/cover.jpg", "");
+    wall.setCover("/cover.jpg", "", true);
+    wall.setCover("/cover.jpg", "", true);
+    expect(loads.calls).toHaveLength(2);
+    wall.dispose();
+});
+
 test("out-of-order responses cannot replace the latest texture or revive a disposed wall", () => {
     const loads = captureLoads();
     const dispose = jest.spyOn(THREE.Texture.prototype, "dispose");

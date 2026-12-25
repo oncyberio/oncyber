@@ -22,9 +22,9 @@ const WIDTH = 2 * RADIUS * HALF_ANGLE;
 const HEIGHT = 6.5;
 const BOTTOM = 0.08;
 const BACK = -5;
-// The picture is made of pixels here too, as on Home's screen
-// (landing-carousel/console/ledWall.ts). At 2.5 cm they are about as fine as
-// there from where a visitor arrives, and they show up close.
+// A gallery's cover is made of pixels here too, as on Home's screen
+// (landing-carousel/console/coverWall.ts). At 2.5 cm they are about as fine
+// as there from where a visitor arrives, and they show up close.
 const PIXELS = [Math.round(WIDTH / 0.025), Math.round(HEIGHT / 0.025)] as const;
 
 /**
@@ -32,7 +32,7 @@ const PIXELS = [Math.round(WIDTH / 0.025), Math.round(HEIGHT / 0.025)] as const;
  * and between two of them only across their border. Also how many pixels of
  * the wall one on the display has to cover.
  */
-function pixelated() {
+function pixels() {
     const grid = vec2(...PIXELS);
     const at = uv().mul(grid);
     const size = fwidth(at);
@@ -129,19 +129,22 @@ export function createConsoleWall() {
     const point = uv().sub(0.5);
     // One pixel stands for this many levels of the cover's detail.
     const level = uniform(0);
-    const { coords, across } = pixelated();
-    const art = texture(
+    const inPixels = uniform(0);
+    const { coords, across } = pixels();
+    const art = texture(active, point.mul(crop).add(0.5));
+    const rough = texture(
         active,
         coords.sub(0.5).mul(crop).add(0.5),
         level.add(across.log2())
     );
+    const picture = mix(art.rgb, rough.rgb, inPixels);
     const edge = vec2(0.5).sub(point.abs()).mul(vec2(WIDTH, HEIGHT));
     const inset = edge.x.min(edge.y);
     // Dark bezel with a narrow highlight along its outer edge.
     const trim = mix(vec3(0.15), vec3(0.006), smoothstep(0.005, 0.03, inset));
     panel.colorNode = mix(
         trim,
-        art.rgb.mul(tslFloat(1).sub(point.dot(point).mul(0.34))),
+        picture.mul(tslFloat(1).sub(point.dot(point).mul(0.34))),
         smoothstep(0.082, 0.1, inset)
     );
     const screen = new THREE.Mesh(curvedPanel(), panel);
@@ -192,9 +195,9 @@ export function createConsoleWall() {
         setVisibility(amount: number) {
             visibility.value = THREE.MathUtils.clamp(amount, 0, 1);
         },
-        setCover(src: string, fallback: string) {
+        setCover(src: string, fallback: string, pixelated = false) {
             if (disposed) return;
-            const key = JSON.stringify([src, fallback]);
+            const key = JSON.stringify([src, fallback, pixelated]);
             if (current === key) return;
             current = key;
             const version = ++request;
@@ -222,7 +225,8 @@ export function createConsoleWall() {
                             0,
                             Math.log2((image.width * crop.value.x) / PIXELS[0])
                         );
-                        art.value = reflection.value = map;
+                        inPixels.value = pixelated ? 1 : 0;
+                        art.value = rough.value = reflection.value = map;
                         panel.needsUpdate = floor.needsUpdate = true;
                         screen.visible = glow.visible = true;
                         active.dispose();
