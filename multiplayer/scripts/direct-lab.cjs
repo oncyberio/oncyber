@@ -52,11 +52,13 @@ async function trial(server, browser, n, mode, mobile) {
         table,
         label,
         game: !!fixture,
+        phaseClock: mode !== "relay" && process.env.LAB_PHASE === "1",
+        stall: mode === "direct" && process.env.LAB_STALL === "1",
         id: room.roomId,
         turn: process.env.LAB_TURN ? JSON.parse(process.env.LAB_TURN) : null,
         endpoint: url.replace("http", "ws"),
     };
-    const exercise = async ({ n, mode, table, label, id, turn, endpoint, game }) => {
+    const exercise = async ({ n, mode, table, label, id, turn, endpoint, game, phaseClock, stall }) => {
         const frames = [],
             done = [];
         const ports = [],
@@ -70,6 +72,8 @@ async function trial(server, browser, n, mode, mobile) {
                 rtc.push(this);
             }
         };
+        let stepIndex = 0,
+            suppressed = 0;
         let targeted = 0,
             roomDeliveries = 0,
             roomJsonBytes = 0,
@@ -127,6 +131,12 @@ async function trial(server, browser, n, mode, mobile) {
                     if (kind === "roster") members[i] = body.roster;
                     if (kind === "table" && body.state.self) members[i] = body.state;
                     if (game && frames[i]) {
+                        // Exercise a burst of missing pictures near a press.
+                        // Leave inputs, critical events and RTC probes intact.
+                        if (stall && stepIndex >= 337 && stepIndex < 355 && kind === "match" && body.data?.[2]?.[0] === "s") {
+                            suppressed++;
+                            return;
+                        }
                         frames[i].contentWindow.postMessage({ type: "oncyber:game:" + kind, ...body }, "*");
                         return;
                     }
@@ -223,7 +233,7 @@ async function trial(server, browser, n, mode, mobile) {
                             frames[i] = frame;
                             frame.sandbox = "allow-scripts";
                             frame.onload = resolve;
-                            frame.src = mode === "relay" ? "/frame" : "/frame?predict";
+                            frame.src = mode === "relay" ? "/frame" : phaseClock ? "/frame?predict&phase" : "/frame?predict";
                             document.body.appendChild(frame);
                         })
                 )
@@ -241,7 +251,17 @@ async function trial(server, browser, n, mode, mobile) {
                     "*"
                 );
             let clock = performance.now();
+            let minReady = direct ? n * (n - 1) : 0,
+                maxPeerRtt = 0,
+                maxStallMs = 0;
             for (let i = 0; i < 390; i++) {
+                stepIndex = i;
+                maxStallMs = Math.max(maxStallMs, performance.now() - clock);
+                if (direct && i % 15 === 0) {
+                    const peers = ports.flatMap((p) => p.directStats());
+                    minReady = Math.min(minReady, peers.filter((p) => p.direct).length);
+                    maxPeerRtt = Math.max(maxPeerRtt, ...peers.map((p) => p.rtt));
+                }
                 for (const frame of frames) frame.contentWindow.postMessage({ type: "lab-step" }, "*");
                 // Drop wall time when the lab itself stalls. Never inject
                 // an unbounded burst of old frames to catch up.
@@ -255,6 +275,11 @@ async function trial(server, browser, n, mode, mobile) {
             return {
                 n,
                 mode,
+                phaseClock,
+                suppressed,
+                minReady,
+                maxPeerRtt,
+                maxStallMs,
                 turn: !!turn && direct,
                 setup,
                 sent,
@@ -371,6 +396,11 @@ async function trial(server, browser, n, mode, mobile) {
     if (fixture) {
         assert.equal(result.done.length, n);
         assert.equal(result.done.filter((p) => p.host).length, 1);
+        if (mode === "direct") {
+            if (options.stall) assert.ok(result.suppressed > 0);
+            assert.equal(result.sent, 0);
+            assert.equal(result.roomDeliveries, 0);
+        }
         for (const p of result.done) {
             assert.equal(p.seats, n);
             assert.equal(p.dropped, 0);
@@ -412,7 +442,8 @@ async function main() {
     try {
         if (fixture) {
             assert.ok(!native);
-            for (const n of [2, 6]) for (const mode of ["relay", "prediction", "direct"]) await trial(lab, browser, n, mode, false);
+            const modes = process.env.LAB_STALL === "1" ? ["direct"] : ["relay", "prediction", "direct"];
+            for (const n of [2, 6]) for (const mode of modes) await trial(lab, browser, n, mode, false);
             return;
         }
         for (const n of process.env.LAB_BLOCKED ? [] : [2, 4, 8]) {
