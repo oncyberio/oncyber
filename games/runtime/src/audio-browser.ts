@@ -91,6 +91,7 @@ export function connectGameAudio(id?: string): BrowserGameAudio {
                 const Destination = (window as any).AudioDestinationNode;
                 if (Destination && args[0] instanceof Destination)
                     bypass("A node connected to a destination");
+                if (args[0] === audio.output) audio.reportWired();
                 return original.apply(this, args);
             }
     );

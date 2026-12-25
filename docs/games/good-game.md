@@ -170,6 +170,20 @@ A game with name tags reports them with `connectSpeech` from
 page draws the line and never hands the game the text
 ([chat lines over avatars](voice-chat.md#chat-lines-over-avatars)).
 
+A swing, a kick or a tackle of your own has to move like a body too: carry
+each movement into the next with `createCarry`, turn a body over several
+pictures, keep a foot that is down where it is, and tell the kit how fast
+it really goes ([bodies.md](bodies.md)). The check watches everybody while
+the bot plays and warns when a joint leaps from one picture to the next
+(`BODY_LEAPS`) or a body goes over the ground with no foot that stands
+(`BODY_GLIDES`).
+
+Smooth in the first match is not enough: a chip that is busy all along
+gets hot and lags in the third. Aim for half the time there is for a
+picture, keep no samples nobody reads, and let `createPace`
+(`@oncyber/game-runtime/pace`) keep the pictures even
+([performance.md](performance.md)).
+
 Use the host pixel ratio once. Avoid a second adaptive downscaler.
 Test [the widest view](world-design.md#profile-the-widest-view) as well as
 the entrance. Check zoom, distant shadows and text on a dense display.
@@ -321,12 +335,13 @@ animates the balance alongside them. Leave that space clear in the game.
 | Keys                | Declare actions in `game.json` and use the SDK. Escape releases pointer lock. Enter focuses chat. Call `keys.unlockPointer()` before a cursor-driven activity. Teach movement when controls change. Use `page.movementHint` if the keys match.                                                                      | [keys-focus.md](keys-focus.md)                   |
 | Screen space        | Keep the HUD inside the page's safe areas (`--oncyber-safe-*`), on every screen size.                                                                                                                                                                                                                               | [safe-area.md](safe-area.md)                     |
 | Avatars             | Draw each visitor as the avatar they arrived with, through the avatar kit, at its real proportions. No picker of your own: ask the page's. Keep the camera and music running during avatar changes. Name tags hide behind walls; double jumps, falls and sits blend from the lobby's clips, never through a T-pose. | [avatar-kit.md](avatar-kit.md)                   |
+| Bodies              | Nothing leaps from one picture to the next and a foot that is down stays: `createCarry` between poses of your own, true speeds for the kit.                                                                                                                                                                         | [bodies.md](bodies.md)                           |
 | Movement            | Walk, run and jump with the locomotion kit, so travelling doesn't change how a body feels.                                                                                                                                                                                                                          | [locomotion.md](locomotion.md)                   |
 | Interface           | The title, menus, HUD and round-over screen are the game's own, drawn from its world (palette, typeface, icon, motion): never the starter's look or Oncyber's plain one. Every device works, and focus is visible.                                                                                                  | [interface.md](interface.md)                     |
 | Devices             | Claim `desktop`, `phone`, `gamepad` and give each action its keyboard, touch and gamepad binding; never read touch or gamepad events.                                                                                                                                                                               | [devices.md](devices.md)                         |
 | Controller          | Ask the developer to agree the buttons `npx oncyber controller` suggests, rumble on contacts and landings, show the button names of the controller in hand, and leave Start to the page.                                                                                                                            | [controllers.md](controllers.md)                 |
 | Loading and pausing | Use `connectPage` so a guest fallback still greets a late host. Report progress and never draw a loading screen of your own (unless your person asked for one), signal the first frame before `ready`, redraw on resize; one pause path: solo suspends, a match between people never does.                          | [loading-and-pausing.md](loading-and-pausing.md) |
-| Sound               | Route all sound through the SDK's one output; the page owns volume, mute and the first gesture. Never keep a private mute.                                                                                                                                                                                          | [sound.md](sound.md)                             |
+| Sound               | Route all sound through the SDK's one output; the page owns volume, mute and the first gesture. Never keep a private mute. Quiet is fine; no crowd, wind or room made of noise that never stops: people hear white noise.                                                                                           | [sound.md](sound.md)                             |
 | Leaving             | Every way out goes through the departure: back to the arrival state, then the lobby's first frame matches the game's last.                                                                                                                                                                                          | [departure.md](departure.md)                     |
 | Parties             | Read who is there from the trip's roster; play each other over the match channel; say what late, dropped and extra players get.                                                                                                                                                                                     | [party.md](party.md)                             |
 | Results             | Every finished match reports exactly one result; a match left early reports none.                                                                                                                                                                                                                                   | [results.md](results.md)                         |
@@ -422,8 +437,9 @@ state in the game. The [design warnings](interface.md#the-check)
 `UI_STARTER` and `UI_PLAIN` remain advisory.
 
 Other warnings include a greeting with the game's old prefix
-(`CONTRACT_LEGACY_PREFIX`) and a brief that still carries the starter's
-note (`BRIEF_STARTER`). Rewrite the brief and delete the note.
+(`CONTRACT_LEGACY_PREFIX`), bodies that leap or glide while the bot plays
+(`BODY_LEAPS`, `BODY_GLIDES`, [bodies.md](bodies.md)) and a brief that
+still carries the starter's note (`BRIEF_STARTER`). Rewrite the brief and delete the note.
 `BRIEF_INSPECT` names the keys the brief promises that the game never
 reported, then the ones it did report: a renamed key is the usual cause.
 

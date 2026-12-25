@@ -43,7 +43,7 @@ import { scanInterface } from "./interface-check.mjs";
 import { soundHarness, soundStage } from "./sound-check.mjs";
 import { runSavedDataStage, savedFreshVisitor, savedStaticFindings } from "./saved-data.mjs";
 import { MOTION_OFFER, motionHarness, serveMotion } from "./motion-page.mjs";
-import { describeProcess, processStage } from "./process.mjs";
+import { describeBodies, describeProcess, processStage } from "./process.mjs";
 import { listingStage } from "./listing.mjs";
 import { networkStage, REPORT_PATH } from "./networkCheck.mjs";
 import { checkHealth, healthHarness } from "./health-stage.mjs";
@@ -551,8 +551,8 @@ async function check() {
         social,
         safeArea,
         party: { status: party.status, ms: party.ms, ...party.detail },
-        // Advice that never blocks: an interface that is the starter's or the kit's plain one (interface-check.mjs), and what the scene costs.
-        warnings: [...ui.warnings, ...scene.warnings],
+        // Advice that never blocks: an interface that is the starter's or the kit's plain one (interface-check.mjs), what the scene costs, and a hiss under the game (sound-check.mjs).
+        warnings: [...ui.warnings, ...scene.warnings, ...(report?.warnings ?? [])],
         scene: { ...scene, warnings: undefined },
         ui: { screens: ui.screens, starter: ui.starter ?? null },
         // Console errors are reported, not blocking: games load avatars and
@@ -599,6 +599,7 @@ async function check() {
     for (const line of describeSafeArea(safeArea)) console.log(`  ${line}`);
     if (saved.keys) console.log(`  saved data: ${saved.status} · ${saved.keys} key(s), ${saved.runs.length} boots`);
     console.log(`  ${describeProcess(result.process)}`);
+    for (const line of describeBodies(result.process.bodies)) console.log(`  ${line}`);
     for (const warning of [...warnings, ...result.warnings]) console.log(`  warning ${warning.code}: ${warning.message}`);
     for (const line of devices?.lines ?? []) console.log(line);
     if (locomotion) console.log(`  locomotion: ${locomotion.status}` + (locomotion.metres != null ? ` · walked ${locomotion.metres} m in ${locomotion.seconds} s (the lobby: ${locomotion.lobbyMetres} m)` : "") + (locomotion.camera ? ` · camera on the drawn pose ${locomotion.camera.onDrawnPose} frames, on whole steps ${locomotion.camera.onWholeSteps}` : ""));
