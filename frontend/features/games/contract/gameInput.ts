@@ -2,7 +2,7 @@
  * The page's half of keys and focus for games (docs/games/keys-focus.md).
  * Escape releases pointer lock. The page owns Enter (chat), M (sound, as in
  * galleries and the lobby: features/sound) and, with Cmd or Ctrl held, the
- * shortcuts of its control panel (Cmd+M, sound too). A game hands those
+ * shortcuts of its control panel (Ctrl+M for a room mic). A game hands those
  * over when it has focus, and gets no input while the visitor types in the
  * page or a page menu is open. Every other key is the game's.
  *
@@ -29,6 +29,8 @@ export const GAME_PAGE_CHORDS: Readonly<Record<string, "mute">> = Object.freeze(
         KeyM: "mute",
     }
 );
+/** The room dock handles this Control chord. The game only forwards a key. */
+export const GAME_MIC_KEY = "KeyM";
 export type GameKeyIntent = "chat" | "mute";
 const own = (table: object, code: unknown): code is string =>
     typeof code === "string" &&
@@ -73,6 +75,8 @@ export interface GameInputHostOptions {
     intent(intent: GameKeyIntent): void;
     /** Opt in while the world is ready and the page has no panel open. */
     tabToChat?(): boolean;
+    /** Present when the page has a voice shortcut. Frame requests may only mute. */
+    readonly muteMicrophone?: () => void;
     muted?: boolean;
 }
 
@@ -151,7 +155,11 @@ export function createGameInputHost(
                 mod?: unknown;
             };
             if (mod === true) {
-                if (own(GAME_PAGE_CHORDS, code))
+                // The frame can invent any key message. Never synthesize a
+                // page key or call the microphone toggle on its behalf.
+                if (code === GAME_MIC_KEY && options.muteMicrophone)
+                    options.muteMicrophone();
+                else if (own(GAME_PAGE_CHORDS, code))
                     options.intent(GAME_PAGE_CHORDS[code]);
             } else if (own(GAME_RESERVED_KEYS, code)) {
                 // Older builds still forward Escape on a native unlock.
@@ -203,6 +211,15 @@ export function createGameInputHost(
                     (event.metaKey || event.ctrlKey) &&
                     !event.altKey &&
                     own(GAME_PAGE_CHORDS, event.code);
+                // Leave Ctrl+M untouched for the dock's window listener.
+                // It handles disabled actions, typing and the actual toggle.
+                if (
+                    chord &&
+                    event.ctrlKey &&
+                    event.code === GAME_MIC_KEY &&
+                    options.muteMicrophone
+                )
+                    return;
                 const modified = event.metaKey || event.ctrlKey || event.altKey;
                 const intent = chord
                     ? GAME_PAGE_CHORDS[event.code]

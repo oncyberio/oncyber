@@ -16,6 +16,7 @@ export default function GameInputLayer({
     send,
     fromGame,
     onChat,
+    muteMicrophone,
     choosingAvatar,
     tabToChat,
     panelOpen,
@@ -29,8 +30,11 @@ export default function GameInputLayer({
     fromGame: (event: MessageEvent) => boolean;
     /** Enter: open the page's chat, when it is closed. */
     onChat?: () => void;
+    muteMicrophone?: () => void;
 }) {
     const intent = useRef<(intent: GameKeyIntent) => void>(() => {});
+    const mic = useRef(muteMicrophone);
+    mic.current = muteMicrophone;
     const allowTab = useRef(false);
     allowTab.current = !!tabToChat && !choosingAvatar && !panelOpen;
     const host = useMemo(
@@ -39,6 +43,9 @@ export default function GameInputLayer({
                 game,
                 send,
                 tabToChat: () => allowTab.current && !gamePauseHeld(),
+                get muteMicrophone() {
+                    return mic.current;
+                },
                 // Only when nothing else on the page took the focus.
                 focusGame: () => {
                     const active = document.activeElement;

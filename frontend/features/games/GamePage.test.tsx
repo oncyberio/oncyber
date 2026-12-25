@@ -326,6 +326,38 @@ afterEach(async () => {
     host.remove();
 });
 
+test("a game can only request mute and the page announces the actual room state", async () => {
+    await mount("garden");
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    const room = mockTravelRoom;
+    room.muteVoice = jest.fn();
+    room.toggleVoice = jest.fn();
+    const announce = () =>
+        host.querySelector('[role="status"][aria-atomic="true"]')?.textContent;
+    const voice = (voiceState: string) =>
+        act(() => room.mockState({ ...room.state, voiceState }));
+    const data = { type: "oncyber:game:key", code: "KeyM", mod: true };
+    voice("live");
+    expect(announce()).toBe("Microphone on");
+    act(() => {
+        window.dispatchEvent(
+            new MessageEvent("message", { data, source: window })
+        );
+    });
+    expect(room.muteVoice).not.toHaveBeenCalled();
+    await fromGame(data);
+    expect(room.muteVoice).toHaveBeenCalledTimes(1);
+    expect(announce()).toBe("Microphone on");
+    voice("muted");
+    expect(announce()).toBe("Microphone muted");
+    await fromGame(data);
+    await fromGame({ ...data, type: "garden:key" });
+    expect(room.toggleVoice).not.toHaveBeenCalled();
+});
+
 test("a contract game is answered in the one prefix and told how to enter", async () => {
     await mount();
     await fromGame({

@@ -265,6 +265,9 @@ export default function ExperienceShell({
                 (candidate) => candidate.shortcut === event.code
             );
             if (!action || action.disabled || action.concealed) return;
+            // Only the advertised chord may turn on a microphone.
+            if (action.id === "voice" && (event.shiftKey || event.metaKey))
+                return;
             event.preventDefault();
             action.onClick();
         };
