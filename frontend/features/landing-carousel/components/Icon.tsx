@@ -34,6 +34,7 @@ type Name =
     | "book"
     | "help"
     | "signin"
+    | "mail"
     | "pin";
 const paths: Record<Name, JSX.Element> = {
     people: (
@@ -165,6 +166,12 @@ const paths: Record<Name, JSX.Element> = {
         <>
             <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
             <path d="M3 12h11m-4-4 4 4-4 4" />
+        </>
+    ),
+    mail: (
+        <>
+            <rect x="3" y="5" width="18" height="14" rx="2.5" />
+            <path d="m4 7.5 8 6 8-6" />
         </>
     ),
     pin: (
