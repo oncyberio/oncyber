@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import styled from "styled-components";
 import { aboveDockBottom } from "@features/content-host/experienceChrome";
+import { PadGlyph, usePadInHand } from "@features/controller/PadGlyph";
+import { pressedByPad } from "@features/controller/pagePad";
 import Icon from "@features/landing-carousel/components/Icon";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 
@@ -31,6 +33,7 @@ export function ObservationAction({
 }) {
     const action = useRef<HTMLButtonElement>(null);
     const armed = useRef(false);
+    const pad = usePadInHand();
     const canObserve = !!price && !disabled && !confirmed;
     useLayoutEffect(() => {
         // Never turn the key that entered Watch, a held key, or a
@@ -64,6 +67,12 @@ export function ObservationAction({
                     event.preventDefault();
                     return;
                 }
+                // Its back button, whether or not the wallet is at work.
+                if (event.key === "Escape" && pressedByPad()) {
+                    event.preventDefault();
+                    leave();
+                    return;
+                }
                 if (
                     !event.isTrusted ||
                     event.defaultPrevented ||
@@ -89,7 +98,12 @@ export function ObservationAction({
             <strong>{name}</strong>
             <div>
                 <button type="button" aria-keyshortcuts="E" onClick={leave}>
-                    <kbd aria-hidden="true">E</kbd>Stop watching
+                    {pad ? (
+                        <PadGlyph name="menu-back" family={pad} />
+                    ) : (
+                        <kbd aria-hidden="true">E</kbd>
+                    )}
+                    Stop watching
                 </button>
                 <button
                     ref={action}
@@ -104,13 +118,16 @@ export function ObservationAction({
                             : undefined
                     }
                     onClick={(event) => {
-                        if (event.isTrusted && event.detail < 2) activate();
+                        const pressed = event.isTrusted || pressedByPad();
+                        if (pressed && event.detail < 2) activate();
                     }}
                 >
                     {confirmed ? (
                         <Icon name="check" size={16} />
+                    ) : !canObserve ? null : pad ? (
+                        <PadGlyph name="menu-select" family={pad} />
                     ) : (
-                        canObserve && <kbd aria-hidden="true">O</kbd>
+                        <kbd aria-hidden="true">O</kbd>
                     )}
                     <span aria-live="polite">
                         {confirmed
@@ -198,6 +215,10 @@ const Actions = styled.dialog`
     button[data-confirmed] {
         color: ${lobby.color.live};
         cursor: default;
+    }
+    .pad-glyph {
+        display: inline-flex;
+        font-size: 20px;
     }
     kbd {
         border-radius: 12px;

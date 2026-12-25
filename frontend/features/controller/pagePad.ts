@@ -183,10 +183,13 @@ const KEYS: Record<Direction, string> = {
     left: "ArrowLeft",
     right: "ArrowRight",
 };
-/** A key press the page already answers, so a pad does the same. */
+/**
+ * A key press the page already answers, so a pad does the same. False when
+ * something on the page took it (`preventDefault`).
+ */
 export function pressKey(key: string, doc: Document = document) {
     const target = doc.activeElement ?? doc.body;
-    for (const type of ["keydown", "keyup"])
+    const [free] = ["keydown", "keyup"].map((type) =>
         target.dispatchEvent(
             new KeyboardEvent(type, {
                 key,
@@ -194,7 +197,62 @@ export function pressKey(key: string, doc: Document = document) {
                 bubbles: true,
                 cancelable: true,
             })
-        );
+        )
+    );
+    return free;
+}
+
+let byPad = false;
+/**
+ * True while the page presses something because a button went down on the
+ * controller it reads itself. The browser calls such a press a script's
+ * (`isTrusted` is false), so a control only a visitor may press, like a
+ * priced one, asks this as well. No frame or message can set it.
+ */
+export const pressedByPad = () => byPad;
+function forPad<T>(press: () => T): T {
+    byPad = true;
+    try {
+        return press();
+    } finally {
+        byPad = false;
+    }
+}
+
+/** A on what has the focus. */
+export function padPress(element: HTMLElement) {
+    // A checkout opens with the focus on its title, so that no press meant
+    // for the world pays. The first one here only picks its main action.
+    const panel = openOverlay(element.ownerDocument);
+    const action = panel?.querySelector<HTMLElement>("[data-main-action]");
+    if (action && !focusables(panel).includes(element)) {
+        if (focusables(panel).includes(action)) action.focus();
+        return;
+    }
+    forPad(() => element.click());
+}
+
+const isModal = (dialog: HTMLDialogElement) => {
+    try {
+        return dialog.matches(":modal");
+    } catch {
+        return dialog.open; // a browser from before `:modal`
+    }
+};
+/**
+ * B on an open panel: Escape. A browser also closes a dialog on its own
+ * Escape, which a made-up key press isn't, so that part is done here.
+ */
+export function padBack(doc: Document = document) {
+    const panel = openOverlay(doc);
+    if (!panel || !forPad(() => pressKey("Escape", doc))) return;
+    const dialog = panel.closest<HTMLDialogElement>("dialog[open]");
+    if (
+        dialog &&
+        isModal(dialog) &&
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }))
+    )
+        dialog.close();
 }
 const selectedCard = (doc: Document) =>
     doc
