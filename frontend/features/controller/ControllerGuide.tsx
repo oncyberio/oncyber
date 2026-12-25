@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import styled, { keyframes } from "styled-components";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import Icon from "@features/landing-carousel/components/Icon";
@@ -23,7 +23,7 @@ const models = [
         id: "pro",
         label: "Switch Pro",
         title: "Hold SYNC",
-        action: "Hold the small button beside the USB-C port until the player lights start moving.",
+        action: "Hold the button next to USB-C until the four green lights start moving.",
         pair: "While the green lights move, select Pro Controller.",
     },
     {
@@ -38,14 +38,6 @@ type Model = (typeof models)[number]["id"];
 
 // The same viewBox as the key mapping illustrations, with room for callouts.
 // Both the art and the targets scale together, even on a short display.
-function Target({ x, y, r = 6 }: { x: number; y: number; r?: number }) {
-    return (
-        <g transform={`translate(${x} ${y})`}>
-            <circle className="signal" r={r} />
-            <circle className="target" r={r} />
-        </g>
-    );
-}
 function Label({
     x,
     y,
@@ -58,7 +50,7 @@ function Label({
     children: string;
 }) {
     return (
-        <g transform={`translate(${x} ${y})`}>
+        <g className="label" transform={`translate(${x} ${y})`}>
             <rect x={-width / 2} y={-8} width={width} height={16} rx={8} />
             <text y={3.3} textAnchor="middle">
                 {children}
@@ -67,16 +59,65 @@ function Label({
     );
 }
 
+// Light the face of the bottom key, keeping its original symbol legible.
+function FaceKey({ model, right }: { model: Model; right: string }) {
+    if (model === "ps5")
+        return (
+            <g transform="translate(53 43.9)">
+                <circle r="5.9" />
+                <path
+                    className="cross"
+                    d="M-2.3-2.3L2.3 2.3M2.3-2.3L-2.3 2.3"
+                />
+            </g>
+        );
+    const joy = model === "joy";
+    return (
+        <>
+            {joy && (
+                <g transform="translate(-33 68.8)">
+                    <circle r="4.5" />
+                    <path className="arrow" d="M0 2L1.9-1.3H-1.9Z" />
+                </g>
+            )}
+            <g
+                fill={right}
+                transform={joy ? "translate(33 39.8)" : "translate(47 41.8)"}
+            >
+                <circle r={joy ? 4.5 : 5.9} />
+                <text textAnchor="middle" dy=".36em" fontSize={joy ? 5 : 6.4}>
+                    {model === "xbox" ? "A" : "B"}
+                </text>
+            </g>
+        </>
+    );
+}
+
 // These lights illustrate what to look for. Only the host can confirm a pad.
 function Lights({ model }: { model: Model }) {
     if (model === "ps5")
         return (
             <g className="led blue">
-                <path d="M-29.8 3L-27 26Q-26 33-19 33 M29.8 3L27 26Q26 33 19 33" />
+                {[-1, 1].map((side) => (
+                    <g key={side} transform={`scale(${side} 1)`}>
+                        <path d="M28.4 2.6L25.6 26C25.1 30 22.8 32 19 32V33.4H26.8L30.6 2.6Z" />
+                        <path
+                            className="filament"
+                            d="M29.3 3L26.4 26Q25.6 32.7 19.2 32.7"
+                        />
+                    </g>
+                ))}
             </g>
         );
     if (model === "xbox")
-        return <circle className="led power" cy="12.6" r="5.8" />;
+        return (
+            <circle
+                className="led power"
+                cy="12.6"
+                r="5.4"
+                fill="currentColor"
+            />
+        );
     return (
         <g className="players">
             {[0, 1, 2, 3].map((index) => (
@@ -87,21 +128,46 @@ function Lights({ model }: { model: Model }) {
                 >
                     {model === "pro" ? (
                         <rect
-                            x={-10 + index * 6}
-                            y="75"
+                            x={-10.5 + index * 6}
+                            y="73.5"
                             width="3"
-                            height="3"
-                            rx="1"
+                            height="1.8"
+                            rx=".65"
                         />
                     ) : (
-                        <circle cx="-13.6" cy={47 + index * 4} r="1.55" />
+                        <circle cx="-13.6" cy={47 + index * 4} r="1.2" />
                     )}
                 </g>
             ))}
         </g>
     );
 }
+// Keep a white center for contrast. Only the edge picks up the accent.
+function KeyLight({ id, tint }: { id: string; tint: string }) {
+    return (
+        <radialGradient id={id} cy=".43" r=".6">
+            <stop stopColor={base.color.white} />
+            <stop
+                offset=".5"
+                stopColor={`color-mix(in srgb, ${tint} 16%, white)`}
+            />
+            <stop
+                offset=".9"
+                stopColor={`color-mix(in srgb, ${tint} 62%, white)`}
+                stopOpacity=".88"
+            />
+            <stop offset="1" stopColor={tint} stopOpacity=".62" />
+        </radialGradient>
+    );
+}
 function Diagram({ model, step }: { model: Model; step: number }) {
+    const id = "pad-key-" + useId().replace(/:/g, "");
+    const surface = `url(#${id})`;
+    const right = model === "joy" ? `url(#${id}-right)` : surface;
+    const tint =
+        model === "ps5" || model === "joy"
+            ? base.color.anaglyphBlue
+            : lobby.color.micOn;
     return (
         <svg
             className="diagram"
@@ -109,6 +175,15 @@ function Diagram({ model, step }: { model: Model; step: number }) {
             viewBox="-122 -48 244 166"
             fill="none"
         >
+            <defs>
+                <KeyLight id={id} tint={tint} />
+                {model === "joy" && (
+                    <KeyLight
+                        id={id + "-right"}
+                        tint={base.color.accentCreate}
+                    />
+                )}
+            </defs>
             <image
                 href={`/icons/pairing/${model}.svg`}
                 x="-122"
@@ -120,9 +195,18 @@ function Diagram({ model, step }: { model: Model; step: number }) {
                 <g className="callouts">
                     {model === "ps5" && (
                         <>
-                            <path d="M-34 6V-29Q-34-37-42-37H-77 M0 61V91" />
-                            <Target x={-34} y={12.6} r={6.6} />
-                            <Target x={0} y={54} r={7} />
+                            <path d="M-34.5 7V-29Q-34.5-37-42-37H-77 M0 60V91" />
+                            <g className="lit" fill={surface}>
+                                <rect
+                                    x="-35.7"
+                                    y="8.9"
+                                    width="3.4"
+                                    height="7.4"
+                                    rx="1.7"
+                                    transform="rotate(-7 -34 12.6)"
+                                />
+                                <circle cy="54" r="4" />
+                            </g>
                             <Label x={-92} y={-37} width={43}>
                                 Create
                             </Label>
@@ -133,9 +217,11 @@ function Diagram({ model, step }: { model: Model; step: number }) {
                     )}
                     {model === "xbox" && (
                         <>
-                            <path d="M-13-9V-29Q-13-37-21-37H-83 M8 12.6H12Q18 12.6 18 6V-29Q18-37 26-37H83" />
-                            <Target x={-13} y={-2.8} />
-                            <Target x={0} y={12.6} r={8} />
+                            <path d="M-13-7V-29Q-13-37-21-37H-83 M8 12.6H12Q18 12.6 18 6V-29Q18-37 26-37H83" />
+                            <g className="lit" fill={surface}>
+                                <circle cx="-13" cy="-2.8" r="2.2" />
+                                <circle cy="12.6" r="5.4" />
+                            </g>
                             <Label x={-91} y={-37} width={32}>
                                 Pair
                             </Label>
@@ -146,8 +232,14 @@ function Diagram({ model, step }: { model: Model; step: number }) {
                     )}
                     {model === "pro" && (
                         <>
-                            <path d="M13-9V-29Q13-37 21-37H82" />
-                            <Target x={13} y={-2.8} />
+                            <path d="M13-7V-29Q13-37 21-37H82" />
+                            <circle
+                                className="lit"
+                                fill={surface}
+                                cx="13"
+                                cy="-2.8"
+                                r="2.2"
+                            />
                             <Label x={91} y={-37} width={40}>
                                 SYNC
                             </Label>
@@ -155,9 +247,11 @@ function Diagram({ model, step }: { model: Model; step: number }) {
                     )}
                     {model === "joy" && (
                         <>
-                            <path d="M-7.6 40H7.6 M0 40V-26" />
-                            <Target x={-13.6} y={40} />
-                            <Target x={13.6} y={40} />
+                            <path d="M-9.6 40H9.6 M0 40V-26" />
+                            <g className="lit" fill={surface}>
+                                <circle cx="-13.6" cy="40" r="2" />
+                                <circle fill={right} cx="13.6" cy="40" r="2" />
+                            </g>
                             <Label x={0} y={-32} width={40}>
                                 SYNC
                             </Label>
@@ -167,11 +261,9 @@ function Diagram({ model, step }: { model: Model; step: number }) {
             )}
             {step === 1 && <Lights model={model} />}
             {step === 2 && (
-                <Target
-                    x={model === "ps5" ? 53 : model === "joy" ? 33 : 47}
-                    y={model === "ps5" ? 44 : model === "joy" ? 39.8 : 41.8}
-                    r={9}
-                />
+                <g className="face" fill={surface}>
+                    <FaceKey model={model} right={right} />
+                </g>
             )}
         </svg>
     );
@@ -295,8 +387,8 @@ export default function ControllerGuide() {
 }
 
 const pulse = keyframes`
-    0% { transform: scale(1); opacity: .85; }
-    82%,100% { transform: scale(2); opacity: 0; }
+    0%, 100% { fill-opacity: 1; }
+    55% { fill-opacity: .62; }
 `;
 const blink = keyframes`
     0%, 46%, 100% { opacity: 1; }
@@ -365,45 +457,42 @@ const Guide = styled.div`
             0 6px 5px color-mix(in srgb, ${base.color.black} 48%, transparent)
         );
     }
-    .callouts path,
-    .target,
-    .signal {
-        stroke: currentColor;
-        stroke-width: 1;
-    }
     .callouts path {
-        opacity: 0.85;
+        stroke: currentColor;
+        stroke-width: 0.72;
+        stroke-linecap: round;
+        opacity: 0.72;
     }
-    .callouts rect {
+    .label rect {
         fill: currentColor;
     }
-    svg text {
+    .callouts text {
         fill: ${base.color.paperInk};
         font: ${base.font.weight.medium} 10px ${base.font.sans};
     }
-    .target {
-        stroke-width: 1.3;
-        filter: drop-shadow(0 0 3px ${base.color.line.selected});
+    .face text,
+    .arrow {
+        fill: ${base.color.paperInk};
+        font-family: Arial, sans-serif;
+        font-weight: 600;
     }
-    .signal {
-        opacity: 0;
-        transform-origin: center;
-        transform-box: fill-box;
-    }
-    .led {
-        fill: currentColor;
-        filter: drop-shadow(0 0 4px currentColor)
-            drop-shadow(0 0 1px currentColor);
+    .cross {
+        fill: none;
+        stroke: ${base.color.paperInk};
+        stroke-linecap: round;
+        stroke-width: 1.1;
     }
     .blue {
-        color: ${base.color.anaglyphBlue};
+        fill: ${base.color.anaglyphBlue};
+    }
+    .filament {
         fill: none;
         stroke: currentColor;
-        stroke-width: 2.5;
-        stroke-linecap: round;
+        stroke-width: 0.5;
+        stroke-opacity: 0.7;
     }
     .players {
-        color: ${lobby.color.micOn};
+        fill: ${lobby.color.micOn};
     }
     .instructions {
         text-align: center;
@@ -515,8 +604,9 @@ const Guide = styled.div`
         .instruction {
             animation: ${reveal} ${base.motion.enter}ms ${base.motion.ease};
         }
-        .signal {
-            animation: ${pulse} ${base.motion.enter * 8}ms ease-out infinite;
+        .lit,
+        .face circle {
+            animation: ${pulse} ${base.motion.enter * 8}ms ease-in-out infinite;
         }
         .power,
         .blue,
