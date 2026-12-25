@@ -1,3 +1,4 @@
+import { nearLobbyWall } from "./lobbyWall";
 import {
     TRAVEL_DEPARTURE_MS,
     TRAVEL_DISSOLVE_AT_MS,
@@ -517,7 +518,13 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         x < width - 86 &&
                         y > 74 &&
                         y < height - 120 &&
-                        displayPosition.z - wall.group.position.z < 24;
+                        (feature.proximity
+                            ? nearLobbyWall(
+                                  displayPosition.x - wall.group.position.x,
+                                  displayPosition.z - wall.group.position.z,
+                                  label.style.visibility === "visible"
+                              )
+                            : displayPosition.z - wall.group.position.z < 24);
                     label.style.visibility = visible ? "visible" : "hidden";
                     if (visible)
                         label.style.transform =

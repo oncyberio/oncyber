@@ -1,4 +1,11 @@
-import { useRef, useState } from "react";
+import {
+    useRef,
+    useState,
+    useMemo,
+    useEffect,
+    type MutableRefObject,
+    type ReactNode,
+} from "react";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
@@ -15,14 +22,25 @@ import type {
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
 import { SocialDialog } from "./SocialStyles";
+import { useLocalPlayers } from "@features/local-players/LocalPlayers";
+import { useSheetDrag } from "@features/local-players/useSheetDrag";
 import PlayersButton from "@features/local-players/PlayersButton";
+import {
+    contacts,
+    groupKey,
+    directKey,
+    threadFor,
+    type Contact,
+} from "./SocialThreads";
 
 type Party = Connection["groups"][number];
 interface Props {
     mode: Mode | undefined;
+    tripNotice?: ReactNode;
     social: Connection;
     close: () => void;
-    open: (mode: Mode) => void;
+    unread?: Record<string, number>;
+    onView?: (channel: string) => void;
 }
 
 function Portrait({ url }: { url: string }) {
@@ -40,14 +58,32 @@ function Portrait({ url }: { url: string }) {
     );
 }
 
-function Share({ party }: { party?: Party }) {
+function PartyActions({
+    party,
+    create,
+    pending,
+    busy,
+    publicLobby,
+}: {
+    party?: Party;
+    create?: () => void;
+    pending?: MutableRefObject<string>;
+    busy?: boolean;
+    publicLobby?: boolean;
+}) {
     const { t } = useCyberTranslation();
     const [copied, setCopied] = useState(false);
     const [manual, setManual] = useState("");
+    useEffect(() => {
+        if (!copied) return;
+        const timer = setTimeout(() => setCopied(false), 2800);
+        return () => clearTimeout(timer);
+    }, [copied]);
     async function share(native: boolean) {
+        if (!party?.joinCode && !publicLobby) return;
         const link = new URL("/", window.location.origin);
         link.searchParams.set("lobby", "1");
-        if (party) link.searchParams.set("group", party.joinCode);
+        if (!publicLobby) link.searchParams.set("group", party.joinCode);
         try {
             if (native)
                 await navigator.share({
@@ -63,40 +99,76 @@ function Share({ party }: { party?: Party }) {
             setManual(link.href);
         }
     }
+    // The server sends the private join code in a membership snapshot, which
+    // may arrive after the create response. Only copy the requested party.
+    useIsoLayoutEffect(() => {
+        if (party?.joinCode && pending?.current === party.id) {
+            pending.current = "";
+            void share(false);
+        }
+    });
+
+    const label = create
+        ? t("Create & copy link")
+        : publicLobby
+        ? t(copied ? "Lobby link copied" : "Copy lobby link")
+        : t(copied ? "Invite link copied" : "Copy invite link");
     return (
         <>
-            <div className="row">
-                <button
-                    type="button"
-                    className="plain"
-                    onClick={() => share(false)}
-                >
-                    <Icon name={copied ? "check" : "copy"} />
-                    <span aria-live="polite">
-                        {party
-                            ? t(
-                                  copied
-                                      ? "Invite link copied"
-                                      : "Copy invite link"
-                              )
-                            : t(
-                                  copied
-                                      ? "Lobby link copied"
-                                      : "Copy lobby link"
-                              )}
-                    </span>
-                </button>
-                {typeof navigator !== "undefined" && navigator.share && (
+            <div
+                className="quick-actions"
+                role="group"
+                aria-label={t("Play together")}
+            >
+                {(party || publicLobby || create) && (
                     <button
                         type="button"
                         className="plain"
+                        aria-description={party?.name}
+                        disabled={busy || (party && !party.joinCode)}
+                        onClick={create || (() => share(false))}
+                    >
+                        <span className="play-art">
+                            {party?.members.length > 1 ? (
+                                <span className="members" aria-hidden="true">
+                                    {party.members.slice(0, 3).map((m) => (
+                                        <Portrait key={m.id} url={m.avatar} />
+                                    ))}
+                                    {party.members.length > 3 && (
+                                        <b>+{party.members.length - 3}</b>
+                                    )}
+                                </span>
+                            ) : (
+                                <Icon name="globe" size={27} />
+                            )}
+                            <Icon name={copied ? "check" : "copy"} size={17} />
+                        </span>
+                        <strong>
+                            {t(publicLobby ? "Public lobby" : "Invite online")}
+                        </strong>
+                        <span className="play-sub" aria-live="polite">
+                            {label}
+                        </span>
+                    </button>
+                )}
+                <PlayersButton compact />
+            </div>
+            {(party?.joinCode || publicLobby) &&
+                typeof navigator !== "undefined" &&
+                navigator.share && (
+                    <button
+                        type="button"
+                        className="plain native-share"
                         onClick={() => share(true)}
                     >
-                        {t("Share")}
+                        {t(
+                            publicLobby
+                                ? "Share lobby link"
+                                : "Share invite link"
+                        )}
                         <Icon name="arrow" />
                     </button>
                 )}
-            </div>
             {manual && (
                 <label>
                     {t("Copy this link manually")}
@@ -111,13 +183,24 @@ function Share({ party }: { party?: Party }) {
     );
 }
 
-function ChatLog({ social, party }: { social: Connection; party?: Party }) {
+function ChatLog({
+    social,
+    party,
+    direct,
+    channel,
+}: {
+    social: Connection;
+    party?: Party;
+    direct?: Contact;
+    channel: string;
+}) {
     const { t } = useCyberTranslation();
-    useKeyboardLift();
     const log = useRef<HTMLDivElement>(null);
     const messages = party
         ? party.messages
-        : social.messages.filter((m) => !m.recipientId);
+        : social.messages.filter(
+              (m) => threadFor(m, social.sessionId) === channel
+          );
     const latest = messages.at(-1);
     const follow = useRef(true);
     useIsoLayoutEffect(() => {
@@ -126,12 +209,21 @@ function ChatLog({ social, party }: { social: Connection; party?: Party }) {
     }, [latest?.id, social.sessionId]);
     return (
         <>
-            <p>
-                {party
-                    ? t("Only members of {name} can read this chat.", {
-                          name: party.name,
-                      })
-                    : t("Everyone in the lobby can read this chat.")}
+            <p className="audience">
+                {direct ? (
+                    <Portrait url={direct.avatar} />
+                ) : (
+                    <Icon name={party ? "people" : "globe"} size={16} />
+                )}
+                <span>
+                    {direct
+                        ? t("Direct message with {name}", { name: direct.name })
+                        : party
+                        ? t("Only members of {name} can read this chat.", {
+                              name: party.name,
+                          })
+                        : t("Everyone in the lobby can read this chat.")}
+                </span>
             </p>
             <div
                 className="chat-log"
@@ -141,12 +233,49 @@ function ChatLog({ social, party }: { social: Connection; party?: Party }) {
                     follow.current =
                         el.scrollHeight - el.clientHeight - el.scrollTop < 24;
                 }}
-                aria-label={party?.name || t("Global chat")}
+                aria-label={direct?.name || party?.name || t("Global chat")}
                 tabIndex={0}
             >
-                {!messages.length && <p>{t("No messages yet.")}</p>}
+                {!messages.length && (
+                    <div className="empty-chat">
+                        <svg
+                            viewBox="0 0 32 28"
+                            width="32"
+                            height="28"
+                            stroke="currentColor"
+                            fill="none"
+                            strokeWidth="1.5"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path d="M8 3h11a6 6 0 0 1 6 6v4a6 6 0 0 1-6 6h-8l-6 4v-5a6 6 0 0 1-3-5V9a6 6 0 0 1 6-6Z" />
+                            <path
+                                d="M27 9a5 5 0 0 1 3 5v4a5 5 0 0 1-3 4v4l-5-3h-9"
+                                opacity=".55"
+                            />
+                            <path
+                                d="M9 11h.1m4.3 0h.1m4.3 0h.1"
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                            />
+                        </svg>
+                        {t(
+                            direct
+                                ? "Say hello"
+                                : party
+                                ? "Start the conversation"
+                                : "Be the first to say hello"
+                        )}
+                    </div>
+                )}
                 {messages.map((message) => (
-                    <div className="person" key={message.id}>
+                    <div
+                        className="person"
+                        key={message.id}
+                        data-self={
+                            message.sessionId === social.sessionId || undefined
+                        }
+                    >
                         <Portrait url={message.avatar} />
                         <div>
                             <strong>
@@ -168,155 +297,299 @@ function ChatLog({ social, party }: { social: Connection; party?: Party }) {
 function People({
     party,
     social,
+    peers,
     invite,
+    message,
+    unread,
     busy,
 }: {
-    party: Party;
+    party?: Party;
     social: Connection;
+    peers: Map<string, Contact>;
     invite: (id: string) => void;
+    message: (id: string) => void;
+    unread: Record<string, number>;
     busy: boolean;
 }) {
     const { t } = useCyberTranslation();
+    const local = useLocalPlayers();
     const [query, setQuery] = useState("");
-    const members = new Set(party.members.map((m) => m.id));
-    const online = social.players.filter(
-        (person) =>
-            !person.isLocal &&
-            person.id !== social.sessionId &&
-            !members.has(person.id)
+    const members = new Set(party?.members.map((m) => m.id));
+    const canInvite =
+        party && social.sessionId === party.ownerId && members.size < 8;
+    const others = [...peers.values()].filter(
+        (person) => !members.has(person.id)
     );
-    const candidates = online.filter((person) =>
-        person.name.toLowerCase().includes(query.trim().toLowerCase())
-    );
+    const matches = others
+        .filter((person) =>
+            person.name.toLowerCase().includes(query.trim().toLowerCase())
+        )
+        .sort(
+            (a, b) =>
+                (unread[directKey(b.id)] || 0) - (unread[directKey(a.id)] || 0)
+        );
+
+    function dm(id: string) {
+        const peer = peers.get(id);
+        if (!peer) return null;
+        return (
+            <button
+                type="button"
+                className="plain"
+                aria-label={t("Message {name}", { name: peer.name })}
+                onClick={() => message(id)}
+            >
+                {t("Message")}
+                {unread[directKey(id)] || null}
+            </button>
+        );
+    }
     return (
         <>
-            <h3>
-                {t("Members")} · {members.size}/8
-            </h3>
-            <div className="roster">
-                {party.members.map((member) => (
-                    <div className="person" key={member.id}>
-                        <Portrait url={member.avatar} />
-                        <div>
-                            <bdi>{member.name}</bdi>
-                            {member.id === social.sessionId && (
-                                <> · {t("You")}</>
-                            )}
-                            {member.location && (
-                                <small>
-                                    {groupLocationLabel(member.location)}
-                                </small>
-                            )}
-                        </div>
-                        {member.id === party.ownerId && (
-                            <span>{t("Host")}</span>
-                        )}
-                    </div>
-                ))}
-            </div>
-            {social.sessionId === party.ownerId && members.size < 8 && (
+            {party && (
                 <>
-                    <h3>{t("Invite people in the lobby")}</h3>
-                    {(online.length > 5 || query) && (
-                        <input
-                            type="search"
-                            aria-label={t("Find people")}
-                            value={query}
-                            onChange={(e) => setQuery(e.target.value)}
-                            placeholder={t("Search by name")}
-                        />
-                    )}
+                    <h3>
+                        {t("Online party")} · {members.size}/8
+                    </h3>
                     <div className="roster">
-                        {!candidates.length && (
-                            <p>
-                                {t(
-                                    query
-                                        ? "No people match your search."
-                                        : "Share your invite link to bring friends along."
-                                )}
-                            </p>
-                        )}
-                        {candidates.map((person) => (
-                            <div className="person" key={person.id}>
-                                <Portrait url={person.avatar} />
-                                <bdi>{person.name}</bdi>
-                                <ActionButton
-                                    $shape="pill"
-                                    disabled={busy}
-                                    aria-label={t("Invite {name}", {
-                                        name: person.name,
-                                    })}
-                                    onClick={() => invite(person.id)}
-                                >
-                                    {t("Invite")}
-                                </ActionButton>
+                        {party.members.map((member) => (
+                            <div className="person" key={member.id}>
+                                <Portrait url={member.avatar} />
+                                <div>
+                                    <bdi>{member.name}</bdi>
+                                    {member.id === social.sessionId && (
+                                        <> · {t("You")}</>
+                                    )}
+                                    {member.id === party.ownerId && (
+                                        <small>{t("Host")}</small>
+                                    )}
+                                    {member.location && (
+                                        <small>
+                                            {groupLocationLabel(
+                                                member.location
+                                            )}
+                                        </small>
+                                    )}
+                                </div>
+                                {dm(member.id)}
                             </div>
                         ))}
                     </div>
                 </>
             )}
+            {!!local?.session.players.length && (
+                <>
+                    <h3>{t("On this screen")}</h3>
+                    {local.session.players.map((player, i) => {
+                        const connected = local.devices.includes(
+                            player.controller
+                        );
+                        return (
+                            <div className="person" key={player.controller}>
+                                <span className="seat-id">P{i + 2}</span>
+                                <div>
+                                    <bdi>{player.name}</bdi>
+                                    <small>
+                                        {t(
+                                            connected
+                                                ? "Local player"
+                                                : "Controller disconnected"
+                                        )}
+                                    </small>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="plain"
+                                    aria-haspopup="dialog"
+                                    onClick={() =>
+                                        local.open(player.controller)
+                                    }
+                                >
+                                    {t(connected ? "Manage" : "Reconnect")}
+                                </button>
+                            </div>
+                        );
+                    })}
+                </>
+            )}
+            <h3>
+                {t(
+                    canInvite
+                        ? "Invite people in the lobby"
+                        : "People in the lobby"
+                )}
+            </h3>
+            {(others.length > 5 || query) && (
+                <input
+                    type="search"
+                    aria-label={t("Find people")}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={t("Search by name")}
+                />
+            )}
+            <div className="roster">
+                {!matches.length && (
+                    <p>
+                        {t(
+                            query
+                                ? "No people match your search."
+                                : "No one else is here yet."
+                        )}
+                    </p>
+                )}
+                {matches.map((person) => (
+                    <div className="person" key={person.id}>
+                        <Portrait url={person.avatar} />
+                        <div>
+                            <bdi>{person.name}</bdi>
+                            {!person.online && <small>{t("Away")}</small>}
+                        </div>
+                        {dm(person.id)}
+                        {canInvite && person.online && (
+                            <ActionButton
+                                $shape="pill"
+                                disabled={busy}
+                                aria-label={t("Invite {name}", {
+                                    name: person.name,
+                                })}
+                                onClick={() => invite(person.id)}
+                            >
+                                {t("Invite")}
+                            </ActionButton>
+                        )}
+                    </div>
+                ))}
+            </div>
         </>
     );
 }
 
-export default function Social({ mode, social, close, open }: Props) {
+export default function Social({
+    mode,
+    social,
+    tripNotice,
+    close,
+    unread = {},
+    onView,
+}: Props) {
     const { t } = useCyberTranslation();
     const dialog = useRef<HTMLDialogElement>(null);
-    const [channel, setChannel] = useState("");
+    const { grip, dismiss } = useSheetDrag(dialog, close);
+    useKeyboardLift();
+    const [selected, setChannel] = useState<string>();
     const [drafts, setDrafts] = useState<Record<string, string>>({});
-    const [creating, setCreating] = useState(false);
+    const [view, setView] = useState<"chat" | "people" | "new">("chat");
+    const pendingCopy = useRef("");
     const [name, setName] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
+    const {
+        groups,
+        invitations,
+        groupsSupported,
+        sessionId,
+        players,
+        messages,
+    } = social;
+    const peers = useMemo(
+        () => (mode ? contacts(social) : null),
+        [mode, players, sessionId, messages]
+    );
+    const connected = social.status === "connected";
+    const channel =
+        selected ??
+        (mode === "party" && groups[0] ? groupKey(groups[0].id) : "global");
+    const party = groups.find((group) => groupKey(group.id) === channel);
+    const privateChat = channel.startsWith("direct:");
+    const direct = privateChat
+        ? peers?.get(channel.slice("direct:".length))
+        : undefined;
+    const draft = drafts[channel] || "";
+    const creating = view === "new";
+    const recipient = direct || party;
 
+    // Pin the selected thread even if membership or presence changes.
     useIsoLayoutEffect(() => {
-        if (!mode) return;
+        if (mode && connected && selected === undefined) setChannel(channel);
+        onView?.(mode && connected && view === "chat" ? channel : "");
+    }, [mode, connected, selected, channel, view, onView]);
+    useIsoLayoutEffect(() => {
+        if (!mode) {
+            setView("chat");
+            return;
+        }
         const el = dialog.current;
+        // Touch browsers can leave focus on the document when a button opens a dialog.
+        const opener =
+            document.activeElement === document.body
+                ? document.querySelector<HTMLElement>("[data-console-chat]")
+                : document.activeElement;
         el.showModal();
-        return () => el.close();
+        return () => {
+            pendingCopy.current = "";
+            el.close();
+            if (
+                opener instanceof HTMLElement &&
+                opener.isConnected &&
+                (document.activeElement === document.body ||
+                    el.contains(document.activeElement))
+            ) {
+                opener.focus({ preventScroll: true });
+            }
+        };
     }, [mode]);
     useIsoLayoutEffect(() => {
         if (document.querySelector("[data-player-setup][open]")) return;
-        dialog.current
-            ?.querySelector<HTMLElement>("[data-local-launch], form input")
-            ?.focus();
-    }, [mode, social.status]);
+        const target =
+            mode === "chat" || privateChat || creating
+                ? "form input"
+                : ".quick-actions button:enabled";
+        dialog.current?.querySelector<HTMLElement>(target)?.focus();
+    }, [mode, connected, privateChat, creating]);
+    // Joining, leaving or copying a new invite can remove the focused button.
+    // Keep keyboard and controller navigation inside the active sheet.
+    useIsoLayoutEffect(() => {
+        const panel = dialog.current;
+        if (panel?.open && document.activeElement === document.body)
+            (
+                panel.querySelector<HTMLElement>(
+                    'button[aria-pressed="true"]'
+                ) || panel.querySelector<HTMLElement>(".dismiss")
+            )?.focus({ preventScroll: true });
+    });
 
     if (!mode) return null;
-    const chat = mode === "chat";
-    const { groups, invitations } = social;
-    const selected = groups.find((group) => group.id === channel);
-    const party = chat
-        ? selected
-        : creating
-        ? undefined
-        : selected || groups[0];
-    const draft = drafts[channel] || "";
-    const connected = social.status === "connected";
-    const recipient = selected
-        ? t("Message {name}", { name: selected.name })
-        : t("Message everyone in the lobby");
-    function choose(id: string) {
+    function choose(id: string, panel: typeof view = "chat") {
+        pendingCopy.current = "";
         setChannel(id);
-        setCreating(false);
+        setView(panel);
         setError("");
         setNotice("");
     }
 
-    async function request(command: Parameters<Connection["groupAction"]>[0]) {
+    async function request(
+        command: Parameters<Connection["groupAction"]>[0],
+        copyLink = false
+    ) {
         if (busy) return;
+        const origin = dialog.current;
         setBusy(true);
         setError("");
         setNotice("");
         try {
             const result = await social.groupAction(command);
             if (command.action === "create" || command.accepted) {
-                if (result.groupId) choose(result.groupId);
+                if (result.groupId) {
+                    choose(groupKey(result.groupId));
+                    if (copyLink && origin?.open && origin === dialog.current)
+                        pendingCopy.current = result.groupId;
+                }
                 setName("");
             }
             if (command.action === "leave") {
-                choose("");
+                choose("global");
                 setNotice(t("You left the party."));
             }
             if (command.action === "invite") setNotice(t("Invitation sent"));
@@ -338,16 +611,21 @@ export default function Social({ mode, social, close, open }: Props) {
         const text = draft.trim();
         if (!text || busy || !connected) return;
         setError("");
-        // A party disappearing must never redirect its draft to Global.
-        if (channel) {
+        if (party) {
             if (
-                !selected ||
-                !(await request({ action: "message", groupId: channel, text }))
+                !(await request({ action: "message", groupId: party.id, text }))
             )
                 return;
-        } else if (!social.sendMessage(text)) {
-            setError(t("Message not sent. Wait a moment and try again."));
-            return;
+        } else {
+            // A missing party or peer must never redirect its draft to Global.
+            if (channel !== "global" && !direct?.online) return;
+            const sent = direct
+                ? social.sendMessage(text, direct.id)
+                : social.sendMessage(text);
+            if (!sent) {
+                setError(t("Message not sent. Wait a moment and try again."));
+                return;
+            }
         }
         setDrafts((previous) => ({ ...previous, [channel]: "" }));
     }
@@ -366,17 +644,6 @@ export default function Social({ mode, social, close, open }: Props) {
                             {t("Retry")}
                         </ActionButton>
                     )}
-                </>
-            );
-        if (!chat && !social.groupsSupported)
-            return (
-                <>
-                    <p role="status">
-                        {t(
-                            "This lobby doesn’t support private parties. You can still share the public lobby link."
-                        )}
-                    </p>
-                    <Share />
                 </>
             );
     }
@@ -417,136 +684,196 @@ export default function Social({ mode, social, close, open }: Props) {
         );
     }
 
-    const composer = (
-        <form
-            onSubmit={(e) => {
-                e.preventDefault();
-                if (chat) void send();
-                else if (name.trim())
-                    void request({
-                        action: "create",
-                        name: name.trim(),
-                        memberIds: [],
-                    });
-            }}
-        >
-            <input
-                readOnly={busy}
-                autoComplete="off"
-                maxLength={chat ? 500 : 40}
-                value={chat ? draft : name}
-                aria-label={chat ? recipient : t("Party name")}
-                placeholder={
-                    chat
-                        ? selected
-                            ? recipient
-                            : t("Message the lobby")
-                        : t("Party name")
-                }
-                onChange={({ target }) => {
-                    if (chat) setDrafts({ ...drafts, [channel]: target.value });
-                    else setName(target.value);
+    function create(copyLink: boolean) {
+        const self = players.find((p) => p.id === sessionId);
+        const fallback = self?.name
+            ? t("{name}’s party", { name: self.name })
+            : t("My party");
+        void request(
+            {
+                action: "create",
+                name: ((creating && name.trim()) || fallback).slice(0, 40),
+                memberIds: [],
+            },
+            copyLink
+        );
+    }
+
+    function composer() {
+        const label = creating
+            ? t("Party name")
+            : recipient
+            ? t("Message {name}", { name: recipient.name })
+            : t("Message everyone in the lobby");
+        const value = creating ? name : draft;
+        return (
+            <form
+                className="composer"
+                data-creating={creating || undefined}
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    if (creating) create(false);
+                    else {
+                        // The send button becomes disabled once the draft clears.
+                        e.currentTarget.querySelector("input")?.focus();
+                        void send();
+                    }
                 }}
-            />
-            <ActionButton
-                type="submit"
-                data-match=""
-                $shape="pill"
-                $variant="white"
-                disabled={busy || !(chat ? draft : name).trim()}
             >
-                {t(chat ? "Send" : "Create party")}
-            </ActionButton>
-        </form>
-    );
+                <input
+                    readOnly={busy}
+                    autoComplete="off"
+                    maxLength={creating ? 40 : 500}
+                    value={value}
+                    aria-label={label}
+                    placeholder={
+                        creating
+                            ? label
+                            : direct
+                            ? t("Direct message")
+                            : party
+                            ? t("Message party")
+                            : t("Message the lobby")
+                    }
+                    onChange={({ target }) => {
+                        if (creating) setName(target.value);
+                        else setDrafts({ ...drafts, [channel]: target.value });
+                    }}
+                />
+                <ActionButton
+                    type="submit"
+                    data-match=""
+                    aria-label={t(creating ? "Create party" : "Send")}
+                    $shape="pill"
+                    $variant="white"
+                    disabled={busy || !value.trim()}
+                >
+                    {creating ? (
+                        t("Create party")
+                    ) : (
+                        <Icon name="up" strokeWidth="2" size={20} />
+                    )}
+                </ActionButton>
+            </form>
+        );
+    }
 
     function conversation() {
-        if (channel && !selected)
+        if (creating)
+            return (
+                <>
+                    <p>
+                        {t(
+                            "Name your private party and invite up to seven friends."
+                        )}
+                    </p>
+                    {composer()}
+                </>
+            );
+        if (view === "people")
+            return (
+                <>
+                    <People
+                        key={channel}
+                        party={party}
+                        social={social}
+                        peers={peers}
+                        busy={busy}
+                        unread={unread}
+                        invite={(inviteeId) =>
+                            request({
+                                action: "invite",
+                                groupId: party.id,
+                                inviteeId,
+                            })
+                        }
+                        message={(id) => choose(directKey(id))}
+                    />
+                    {party && (
+                        <button
+                            className="plain leave"
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                                request({ action: "leave", groupId: party.id })
+                            }
+                        >
+                            {t("Leave party")}
+                        </button>
+                    )}
+                </>
+            );
+        if (channel !== "global" && !recipient)
             return (
                 <p role="status">
-                    {t("That party is unavailable. Choose a conversation.")}
+                    {t(
+                        privateChat
+                            ? "This person is no longer in the lobby."
+                            : "That party is unavailable. Choose a conversation."
+                    )}
                 </p>
             );
         return (
             <>
-                <ChatLog key={channel} social={social} party={selected} />
-                {composer}
-            </>
-        );
-    }
-
-    function manage() {
-        if (!party)
-            return (
-                <>
-                    <p>{t("Invite up to seven people to a private chat.")}</p>
-                    {composer}
-                </>
-            );
-        const groupId = party.id;
-        return (
-            <>
-                <Share key={party.joinCode} party={party} />
-                <People
-                    key={groupId}
-                    party={party}
+                <ChatLog
+                    key={channel}
                     social={social}
-                    busy={busy}
-                    invite={(inviteeId) =>
-                        request({ action: "invite", groupId, inviteeId })
-                    }
+                    channel={channel}
+                    party={party}
+                    direct={direct}
                 />
-                <button
-                    className="plain leave"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => request({ action: "leave", groupId })}
-                >
-                    {t("Leave party")}
-                </button>
+                {direct && !direct.online ? (
+                    <p role="status">
+                        {t("This person is no longer in the lobby.")}
+                    </p>
+                ) : (
+                    composer()
+                )}
             </>
         );
     }
 
-    function switchPanel() {
-        choose(party?.id || "");
-        open(chat ? "party" : "chat");
-    }
-    const destination = chat ? "Party" : party ? "Party chat" : "Global chat";
-    const channels = (chat || groups.length > 0) && (
+    const directUnread = Object.entries(unread).reduce(
+        (sum, [id, count]) => (id.startsWith("direct:") ? sum + count : sum),
+        0
+    );
+    const channels = (
         <div
             className="panel-actions"
             role="group"
-            aria-label={t(chat ? "Conversation" : "Your parties")}
+            aria-label={t("Conversation")}
         >
-            {chat && (
-                <ActionButton
-                    $shape="pill"
-                    aria-pressed={!channel}
-                    onClick={() => choose("")}
-                >
-                    {t("Global")}
-                </ActionButton>
-            )}
+            <ActionButton
+                $shape="pill"
+                aria-pressed={view === "chat" && channel === "global"}
+                onClick={() => choose("global")}
+            >
+                {t("Global")} {unread.global || null}
+            </ActionButton>
             {groups.map((group) => (
                 <ActionButton
                     key={group.id}
+                    className="party-chip"
+                    title={group.name}
                     $shape="pill"
-                    aria-pressed={party?.id === group.id}
-                    onClick={() => choose(group.id)}
+                    aria-pressed={view === "chat" && party?.id === group.id}
+                    onClick={() => choose(groupKey(group.id))}
                 >
                     <Icon name="people" />
-                    <bdi>{group.name}</bdi>
+                    <bdi>{group.name}</bdi> {unread[groupKey(group.id)] || null}
                 </ActionButton>
             ))}
-            {!chat && groups.length < 4 && (
+            {groupsSupported && groups.length < 4 && (
                 <ActionButton
                     $shape="pill"
+                    className={groups.length ? "compact-new" : undefined}
+                    aria-label={t("New party")}
+                    title={t("New party")}
                     aria-pressed={creating}
-                    onClick={() => setCreating(true)}
+                    onClick={() => choose(channel, creating ? "chat" : "new")}
                 >
-                    <Icon name="plus" />
-                    {t("New party")}
+                    <Icon name="plus" size={16} />
+                    {!groups.length && t("New party")}
                 </ActionButton>
             )}
         </div>
@@ -557,51 +884,99 @@ export default function Social({ mode, social, close, open }: Props) {
             data-console-dialog={mode}
             ref={dialog}
             aria-labelledby="social-title"
-            onCancel={close}
+            onCancel={(event) => {
+                event.preventDefault();
+                dismiss();
+            }}
             onClick={(e) => {
-                if (e.target === e.currentTarget) close();
+                if (e.target === e.currentTarget) dismiss();
             }}
             onKeyDown={(e) => {
                 if (e.key === "Escape" && !e.nativeEvent.isComposing) {
                     e.preventDefault();
-                    close();
+                    dismiss();
                 }
             }}
         >
-            <div className="body">
+            <div className="body" data-view={view}>
+                <div aria-hidden="true" className="grip" {...grip} />
                 <button
                     type="button"
                     aria-label={t("Close")}
                     className="plain dismiss"
-                    onClick={close}
+                    onClick={dismiss}
                 >
                     <Icon name="close" size={24} />
                 </button>
                 <div className="social-heading">
-                    <h2 id="social-title">{t(chat ? "Chat" : "Party")}</h2>
-                    <button
-                        className="plain"
-                        type="button"
-                        onClick={switchPanel}
-                    >
-                        <Icon name={chat ? "people" : "back"} />
-                        {t(destination)}
-                        {chat &&
-                            invitations.length > 0 &&
-                            ` · ${invitations.length}`}
-                    </button>
+                    <h2 id="social-title">{t("Party and chat")}</h2>
+                    {connected && (
+                        <button
+                            type="button"
+                            className="plain people-toggle"
+                            aria-label={t("People")}
+                            aria-pressed={view === "people"}
+                            onClick={() =>
+                                choose(
+                                    channel,
+                                    view === "people" ? "chat" : "people"
+                                )
+                            }
+                        >
+                            <Icon name="people" />
+                            {t("People")}{" "}
+                            {directUnread > 0 && (
+                                <span className="new-count">
+                                    {directUnread}
+                                </span>
+                            )}
+                        </button>
+                    )}
                 </div>
-                {!chat && (
-                    <>
-                        <PlayersButton />
-                        <h3>{t("Online party")}</h3>
-                    </>
-                )}
+                {!connected && <PartyActions />}
                 {connectionStatus() ?? (
                     <>
-                        {!chat && invitations.map(invitation)}
+                        {tripNotice}
+                        {invitations.map(invitation)}
+                        {!groupsSupported && (
+                            <p>
+                                {t(
+                                    "This lobby doesn’t support private parties. You can still share the public lobby link."
+                                )}
+                            </p>
+                        )}
+                        <PartyActions
+                            key={creating ? "new" : party?.joinCode || channel}
+                            party={
+                                creating
+                                    ? undefined
+                                    : party ||
+                                      (groups.length === 1
+                                          ? groups[0]
+                                          : undefined)
+                            }
+                            publicLobby={!groupsSupported && !party}
+                            create={
+                                groupsSupported &&
+                                (creating ||
+                                    (!groups.length && channel === "global"))
+                                    ? () => create(true)
+                                    : undefined
+                            }
+                            pending={pendingCopy}
+                            busy={busy}
+                        />
                         {channels}
-                        {chat ? conversation() : manage()}
+                        {view === "people" ? (
+                            <section
+                                className="people-list"
+                                aria-label={t("People")}
+                            >
+                                {conversation()}
+                            </section>
+                        ) : (
+                            conversation()
+                        )}
                         {error && <p role="alert">{error}</p>}
                         {notice && <p role="status">{notice}</p>}
                     </>

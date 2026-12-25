@@ -79,6 +79,20 @@ export const Shell = styled.div`
         transition: transform ${orbitMs}ms ${base.motion.ease},
             opacity ${orbitMs * 0.8}ms ease ${orbitMs * 0.2}ms;
     }
+    &[data-jump="departing"] {
+        [data-console-wall] {
+            transform-origin: 50% 49%;
+            transform: scale(1.45);
+            transition: transform ${orbitMs}ms cubic-bezier(0.55, 0, 0.9, 0.63);
+        }
+        [data-console-figure] {
+            transform-origin: 50% 36%;
+            transform: scale(1.65);
+            transition: top var(--avatar-travel), left var(--avatar-travel),
+                height var(--avatar-travel),
+                transform ${orbitMs}ms cubic-bezier(0.68, 0, 0.89, 0.54);
+        }
+    }
     &[data-jump="arriving"] {
         opacity: 0;
         transition: opacity ${revealMs}ms ease;
@@ -134,20 +148,6 @@ export const Shell = styled.div`
             height: 45px;
             gap: 0.4em;
             color: ${ui.secondary};
-        }
-        [data-console-party] .local-count {
-            position: absolute;
-            top: -2px;
-            right: -2px;
-            display: inline-grid;
-            place-items: center;
-            font-size: ${base.font.size.xs}px;
-            font-weight: ${base.font.weight.medium};
-            border-radius: 50%;
-            width: 16px;
-            height: 16px;
-            color: ${base.color.frame};
-            background: ${white};
         }
         nav .create-tab::before {
             content: "";
@@ -256,17 +256,6 @@ export const Shell = styled.div`
         }
         .portal:hover {
             border-color: currentColor;
-        }
-        .clock {
-            display: flex;
-            align-items: baseline;
-            gap: 4px;
-            font-size: 1.08em;
-            font-variant-numeric: tabular-nums;
-        }
-        .clock small {
-            font-size: 0.64em;
-            font-weight: 500;
         }
     }
     .interface > [data-content] {
@@ -514,9 +503,32 @@ export const Shell = styled.div`
             height: 2.23em;
             width: 2.23em;
         }
+        [data-console-party] .local-count {
+            position: absolute;
+            bottom: 0;
+            right: -2px;
+            display: inline-grid;
+            place-items: center;
+            font-size: ${base.font.size.xs}px;
+            font-weight: ${base.font.weight.medium};
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            color: ${base.color.frame};
+            background: ${white};
+        }
         [data-console-chat] {
+            min-width: 28px;
             position: relative;
             anchor-name: --console-chat;
+        }
+        .social-label {
+            display: none;
+        }
+        @media (min-width: 1080px) {
+            &:not([data-can-join]) .social-label {
+                display: inline;
+            }
         }
         .unread {
             position: absolute;
@@ -559,6 +571,21 @@ export const Shell = styled.div`
         .controls i[data-connected="true"] {
             background: ${ui.active};
             box-shadow: 0 0 10px ${ui.active};
+        }
+        .plain.invite-party {
+            white-space: nowrap;
+            @media (max-width: 740px) {
+                position: fixed;
+                top: calc(var(--head) + 6dvh);
+                left: var(--pad);
+                background: ${ui.glass};
+                color: ${white};
+                border: 1px solid ${line.strong};
+                backdrop-filter: blur(12px);
+                border-radius: 24px;
+                padding: 0 14px;
+                min-height: 38px;
+            }
         }
         .plain.join-local {
             color: ${white};
@@ -679,11 +706,6 @@ export const Shell = styled.div`
         }
         .metadata {
             font-size: 14px;
-        }
-    }
-    @media (max-width: 1240px) {
-        .interface > header .clock {
-            display: none;
         }
     }
     @media (max-width: 1040px) {
@@ -823,6 +845,17 @@ export const Shell = styled.div`
         --bottom: max(env(safe-area-inset-bottom), 4px);
         --tile-radius: 13px;
         .interface > footer {
+            // Grow the touch areas into the existing gaps without moving icons.
+            .utility .plain:not(.join-local),
+            .details {
+                min-width: min(42px, calc(22px + var(--tools)));
+                margin-inline: calc(
+                    (22px - min(42px, 22px + var(--tools))) / 2
+                );
+            }
+            .utility .plain.controls {
+                margin-inline: 0;
+            }
             .utility .plain:not(.controls, [data-console-chat]) > span {
                 display: none;
             }
@@ -911,8 +944,7 @@ export const Shell = styled.div`
                 font-size: 16px;
                 --tab-gap: 18px;
             }
-            nav kbd,
-            .clock {
+            nav kbd {
                 display: none;
             }
             .account-actions {

@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import Image from "next/image";
 import dynamic from "next/dynamic";
 import PanelBoundary from "./PanelBoundary";
 import MakerIcons from "./MakerIcons";
@@ -20,6 +19,7 @@ interface Props {
     initialCover?: string;
     onPreview: (cover: string) => void;
     onMessage: (message: string) => void;
+    onGameFocus?(focused: boolean): void;
 }
 
 const STARTERS = [
@@ -62,7 +62,7 @@ type Choice = {
     outcome: string;
     description: string;
     cover: string;
-    characters?: boolean;
+    thumbnail?: string;
     target: Destination;
 };
 
@@ -74,7 +74,8 @@ function Choices({
     initialTarget,
     onStep,
     onPreview,
-}: Pick<Props, "onPreview" | "onStep"> & {
+    onGameFocus,
+}: Pick<Props, "onPreview" | "onStep" | "onGameFocus"> & {
     initialTarget?: Destination;
     options: Choice[];
     title: string;
@@ -92,6 +93,11 @@ function Choices({
             ?.focus({ preventScroll: true });
     }, []);
     useEffect(() => onPreview(current.cover), [current.cover, onPreview]);
+    useEffect(() => {
+        if (current.target !== "game" || !onGameFocus) return;
+        onGameFocus(true);
+        return () => onGameFocus(false);
+    }, [current.target, onGameFocus]);
 
     return (
         <ChoiceStage aria-labelledby="create-title">
@@ -106,6 +112,7 @@ function Choices({
                         "aria-label": t(option.title),
                         "aria-description": t(option.description),
                         "data-preview": current === option || undefined,
+                        "data-game": option.target === "game" || undefined,
                         onFocus: () => setSelected(option.target),
                         onPointerEnter: (event: React.PointerEvent) => {
                             if (event.pointerType === "mouse")
@@ -114,22 +121,11 @@ function Choices({
                     };
                     const content = (
                         <>
-                            {option.characters ? (
-                                <Image
-                                    fill
-                                    sizes="(max-width: 790px) 32vw, 360px"
-                                    draggable={false}
-                                    className="characters"
-                                    src="/studio-assets/avatar-cutout.png"
-                                    alt=""
-                                />
-                            ) : (
-                                <img
-                                    draggable={false}
-                                    src={option.cover}
-                                    alt=""
-                                />
-                            )}
+                            <img
+                                draggable={false}
+                                src={option.thumbnail ?? option.cover}
+                                alt=""
+                            />
                             <span>
                                 {t(option.title)}
                                 {option.target === "cloud" ||
@@ -173,6 +169,7 @@ export default function Create({
     initialCover,
     onPreview,
     onMessage,
+    onGameFocus,
 }: Props) {
     const { t } = useCyberTranslation();
     const games = gamesPreviewEnabled();
@@ -264,13 +261,14 @@ export default function Create({
                 description: maker
                     ? "Try a sample scene or build with a coding agent."
                     : "Start fresh or bring your own game.",
-                cover: STARTERS[0].cover,
+                cover: "/console-home/game-stage.webp",
+                thumbnail: "/console-home/game-jump.webp",
                 target: "game",
-                characters: true,
             });
         return (
             <Choices
                 key="create"
+                onGameFocus={onGameFocus}
                 initialTarget={
                     options.find((option) => option.cover === initialCover)
                         ?.target

@@ -6,11 +6,13 @@ import {
     VectorKeyframeTrack,
 } from "three";
 import clip from "./idle.json";
+import { bindGamePose } from "./gamePose";
 
 // Lobby IDLE from games/kits/avatar/motion/locomotion.json, retargeted to
 // the Regulars' VRM 0 skeleton. Fingers keep their authored resting curls.
 export function makeIdle(model: Object3D) {
     const bone = (name: string) => model.getObjectByName(name);
+    const pose = bindGamePose(bone);
     const hips = bone("hips");
     const head = bone("head");
     const rest = hips.position.clone();
@@ -44,10 +46,11 @@ export function makeIdle(model: Object3D) {
         }
     );
 
-    return (seconds: number, look: number) => {
+    return (seconds: number, look: number, action = 0) => {
         const time = seconds % clip.duration;
         for (const { target, sample } of tracks)
             target.fromArray(sample.evaluate(time)).normalize();
+        if (action) pose.blend(action);
         const offset = shift.evaluate(time);
         hips.position.set(
             rest.x + offset[0] * rest.y,
@@ -62,6 +65,9 @@ export function makeIdle(model: Object3D) {
         let gap = Infinity;
         for (const { node, base } of feet)
             gap = Math.min(gap, height(node) - base);
-        hips.position.y -= gap;
+        // Release foot contact as the avatar takes off. A slight drift
+        // keeps the held pose alive while the Game tile is highlighted.
+        hips.position.y +=
+            (0.1 + Math.sin(seconds * 2) * 0.014) * action - gap * (1 - action);
     };
 }

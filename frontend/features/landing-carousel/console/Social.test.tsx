@@ -4,10 +4,17 @@ import { createRoot } from "react-dom/client";
 import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import Social from "./Social";
 
+jest.mock("@components/context/UserContext", () => ({
+    UserContext: require("react").createContext({ isSignedIn: false }),
+}));
+jest.mock(
+    "next/dynamic",
+    () => () => require("@features/local-players/PlayerSetup").default
+);
+
 const view = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 const close = jest.fn(),
-    open = jest.fn(),
     retry = jest.fn();
 const sendMessage = jest.fn(),
     groupAction = jest.fn(),
@@ -45,14 +52,14 @@ const connected = {
     sendMessage,
     groupAction,
 };
-function render(mode: "chat" | "party", patch = {}) {
+function render(mode: "chat" | "party" | undefined, patch = {}) {
     const social = { ...connected, ...patch } as unknown as ComponentProps<
         typeof Social
     >["social"];
     act(() =>
         root.render(
             <LocalPlayersProvider enabled>
-                <Social {...{ mode, social, close, open }} />
+                <Social {...{ mode, social, close }} />
             </LocalPlayersProvider>
         )
     );
@@ -70,7 +77,8 @@ function type(value: string) {
 async function click(label: string) {
     const button = Array.from(view.querySelectorAll("button")).find(
         (el) =>
-            (el.getAttribute("aria-label") || el.textContent.trim()) === label
+            (el.getAttribute("aria-label") || el.textContent.trim()) ===
+                label || el.querySelector(".play-sub")?.textContent === label
     );
     await act(async () => button.click());
 }
@@ -134,19 +142,93 @@ test("keeps unsent text after failure and never redirects a removed party draft 
     expect(sendMessage).not.toHaveBeenCalled();
 });
 
-test("keeps local setup separate from online parties and chat", () => {
+test("restores focus to the Party button after a touch dismissal", () => {
+    const opener = document.createElement("button");
+    opener.dataset.consoleChat = "";
+    document.body.appendChild(opener);
+    try {
+        render("party");
+        expect(view.contains(document.activeElement)).toBe(true);
+        render(undefined);
+        expect(document.activeElement).toBe(opener);
+    } finally {
+        opener.remove();
+    }
+});
+
+test("offers setup on one screen alongside a new invite link, even before joining a party", async () => {
     render("party", { groups: [] });
-    expect(view.querySelector("[data-local-launch]").textContent).toContain(
+    const actions = view.querySelector(".quick-actions");
+    expect(actions.textContent).toContain("Create & copy link");
+    expect(actions.querySelector("[data-local-launch]").textContent).toContain(
         "Add local player"
     );
-    expect(view.querySelector("h3").textContent).toBe("Online party");
-    render("chat");
-    expect(view.querySelector("[data-local-launch]")).toBeNull();
-    expect(view.textContent).not.toContain("Online party");
+    await click("Add local player");
+    expect(view.querySelector("[data-player-setup][open]")).toBeTruthy();
+    expect(groupAction).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+});
+
+test("keeps controller setup available when the lobby is offline", async () => {
+    render("party", { status: "offline", groups: [] });
+    expect(view.querySelector("[data-local-launch]")).toBeTruthy();
+    expect(view.textContent).not.toContain("Create & copy link");
+    expect(groupAction).not.toHaveBeenCalled();
+});
+
+test("creates and copies only the confirmed private invite, including after a late snapshot", async () => {
+    render("party", { groups: [] });
+    expect(groupAction).not.toHaveBeenCalled();
+    await click("Create & copy link");
+    expect(groupAction).toHaveBeenCalledWith({
+        action: "create",
+        name: "Alex’s party",
+        memberIds: [],
+    });
+    render("party", {
+        groups: [{ ...party, id: "another", joinCode: "wrong" }],
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    await act(async () => render("party"));
+    expect(view.querySelector(".quick-actions").textContent).toContain(
+        "Add local player"
+    );
+    expect(writeText).toHaveBeenCalledWith(
+        window.location.origin + "/?lobby=1&group=abc123"
+    );
+    render("party");
+    expect(writeText).toHaveBeenCalledTimes(1);
+});
+
+test("copies the same invite when membership arrives before the create acknowledgement", async () => {
+    let confirm: () => void;
+    groupAction.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                confirm = () => resolve({ groupId: party.id });
+            })
+    );
+    render("party", { groups: [] });
+    await click("Create & copy link");
+    render("party");
+    expect(writeText).not.toHaveBeenCalled();
+    await act(async () => confirm());
+    expect(writeText).toHaveBeenCalledWith(
+        window.location.origin + "/?lobby=1&group=abc123"
+    );
+});
+
+test("closing the panel cancels copying a pending invite", async () => {
+    render("party", { groups: [] });
+    await click("Create & copy link");
+    render(undefined);
+    render("party");
+    expect(writeText).not.toHaveBeenCalled();
 });
 
 test("creates a party, invites by session ID and copies the lobby join URL", async () => {
     render("party", { groups: [] });
+    await click("New party");
     type(" Friday ");
     await click("Create party");
     expect(groupAction).toHaveBeenCalledWith({
@@ -155,6 +237,14 @@ test("creates a party, invites by session ID and copies the lobby join URL", asy
         memberIds: [],
     });
     render("party");
+    expect(view.textContent).toContain("Party only");
+    expect(view.querySelector("dialog").contains(document.activeElement)).toBe(
+        true
+    );
+    expect(view.querySelector("form input").getAttribute("placeholder")).toBe(
+        "Message party"
+    );
+    await click("People");
     await click("Invite Alex");
     expect(groupAction).toHaveBeenLastCalledWith({
         action: "invite",
@@ -165,8 +255,6 @@ test("creates a party, invites by session ID and copies the lobby join URL", asy
     expect(writeText).toHaveBeenCalledWith(
         window.location.origin + "/?lobby=1&group=abc123"
     );
-    await click("Party chat");
-    expect(open).toHaveBeenCalledWith("chat");
     await click("Leave party");
     expect(groupAction).toHaveBeenLastCalledWith({
         action: "leave",
@@ -186,7 +274,63 @@ test("responds to an invitation without offering owner controls to a member", as
         accepted: true,
     });
     render("party", { groups: [{ ...party, ownerId: peer.id }] });
+    await click("People");
     expect(view.querySelector('[aria-label="Invite Alex"]')).toBeNull();
+    expect(view.querySelector('[aria-label="Message Alex"]')).toBeTruthy();
+});
+
+test("keeps direct messages between online peers, never local seats, a party or Global", async () => {
+    const session = {
+        ...connected,
+        players: [me, peer, { id: "local-2", isLocal: true, name: "Guest 2" }],
+        groups: [{ ...party, members: [me, peer] }],
+        messages: [
+            ...connected.messages,
+            {
+                id: "in",
+                sessionId: peer.id,
+                recipientId: me.id,
+                text: "Incoming",
+            },
+            {
+                id: "out",
+                sessionId: me.id,
+                recipientId: peer.id,
+                text: "Outgoing",
+            },
+            {
+                id: "other",
+                sessionId: peer.id,
+                recipientId: "third",
+                text: "Not ours",
+            },
+        ],
+    };
+    render("party", session);
+    expect(view.textContent).toContain("Party only");
+    await click("People");
+    expect(view.querySelector('[aria-label="Message Guest 2"]')).toBeNull();
+    expect(view.querySelectorAll('[aria-label="Message Alex"]')).toHaveLength(
+        1
+    );
+    await click("Message Alex");
+    expect(view.textContent).toContain("Incoming");
+    expect(view.textContent).toContain("Outgoing");
+    expect(view.textContent).not.toMatch(
+        /Public|Party only|Not ours|Secret DM/
+    );
+    type("Hello Alex");
+    await click("Send");
+    expect(sendMessage).toHaveBeenCalledWith("Hello Alex", peer.id);
+    expect(document.activeElement).toBe(view.querySelector("form input"));
+    expect(groupAction).not.toHaveBeenCalled();
+    type("Private draft");
+    render("party", { ...session, players: [me] });
+    expect(view.textContent).toContain("Incoming");
+    expect(view.querySelector("form")).toBeNull();
+    await click("Global");
+    expect(view.querySelector<HTMLInputElement>("form input").value).toBe("");
+    expect(sendMessage).toHaveBeenCalledTimes(1);
 });
 
 test("shows connection status, offers retry and handles Escape", async () => {

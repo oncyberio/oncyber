@@ -1,10 +1,33 @@
 # Local players
 
 The same `LocalPlayersProvider` surrounds Console Home and the 3D lobby in
-`features/landing-carousel/index.tsx`. Open **Party → Add player**, the
-controller button, or **People → Add player** inside the lobby. On Home a
-second controller can also press A. With just one controller, choose
+`features/landing-carousel/index.tsx`. On Home, open **Party and chat**
+in the bottom left and choose **Play locally**. In the lobby, open
+**People → Add local player**. On Home a second controller can also
+press A. With just one controller, choose
 **Use keyboard + controller** to let Player 1 keep the keyboard.
+
+## Playing with friends
+
+**Invite online** creates a private party and copies its link. A friend
+opens the link and chooses **Join party**. Either player can also add
+controllers. **People** shows online members and extra seats on this
+screen separately. Leaving an online party leaves local seats in place.
+Only online members can receive messages or invitations.
+
+On a supported shared-world server, a host with a single active party
+can browse public games and galleries on Home while friends see the
+selection in the lobby. Only the public catalog ID travels over the
+connection. Pressing **Invite party** makes a separate offer. A friend
+still on Home can choose **Review in lobby**. Each friend chooses
+**Join trip** or **Stay here** in the lobby. Browsing, opening the invite
+and reviewing a trip never accept it.
+
+The server in `multiplayer` advertises `groupPreviewSupported` and
+`gameTravelSupported` separately. A frontend-only rollout keeps
+existing chat and group invitations on older servers. To test changes
+to those capabilities, run `npm --prefix multiplayer run test:lobby-world`
+and test against a matching v2 lobby with two independent browser sessions.
 
 ## Connecting the multiplayer implementation
 

@@ -37,7 +37,9 @@ interface Props {
     games: LandingCard[];
     cards: LandingCard[];
     warmLobby: () => void;
-    enterLobby: (card?: LandingCard) => void;
+    enterLobby: (card?: LandingCard, groupId?: string) => void;
+    hosting?: { id: string; games: boolean };
+    onPreviewCard?: (id?: string) => void;
     jump?: JumpPhase;
     paused?: boolean;
     returning?: boolean;
@@ -111,6 +113,8 @@ export default function Home({
     cards,
     warmLobby,
     enterLobby,
+    hosting,
+    onPreviewCard,
     jump,
     paused,
     returning,
@@ -131,6 +135,8 @@ export default function Home({
     const [booting, setBooting] = useState(true);
     const [playId, replay] = useReducer((n) => n + 1, 0);
     const [editing, setEditing] = useState(false);
+    const [departing, setDeparting] = useState(false);
+    const [gameFocus, setGameFocus] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
     const [panel, setPanel] = useState<Panel>();
     const [preview, setPreview] = useState<string>();
@@ -187,7 +193,7 @@ export default function Home({
         ? ["Games", "Galleries"]
         : ["Galleries"];
     const sections = [...tabs, "create", "party"] as const;
-    const active = social === "party" ? "party" : tab;
+    const active = social ? "party" : tab;
     function switchTo(target: (typeof sections)[number]) {
         if (target === "party") openSocial("party");
         else {
@@ -202,6 +208,33 @@ export default function Home({
         : inTemplates
         ? t(current?.buildStatus || "Use template")
         : t(shelf === "Games" ? "Play" : "Visit");
+    // Search hits, saved items and Studio projects never leave this client.
+    const previewId =
+        browsing &&
+        !inTemplates &&
+        !paused &&
+        !jump &&
+        !departing &&
+        !editing &&
+        !panel &&
+        !booting &&
+        current &&
+        (games.includes(current) || cards.includes(current)) &&
+        !current.spaceId &&
+        !current.templateStatus
+            ? current.id
+            : undefined;
+    useEffect(() => {
+        onPreviewCard?.(previewId);
+    }, [previewId, onPreviewCard]);
+    const canInvite =
+        hosting &&
+        previewId &&
+        (hosting.games || !isGame(current)) &&
+        /^\/(?:spaces\/|mints\/|games\/)?[a-z0-9@_-]{1,128}\/?$/i.test(
+            current.href
+        ) &&
+        /^[a-z0-9@_-]{1,128}$/i.test(current.id);
     const more =
         shelf === "Galleries" && hasMore && !loading ? loadMore : undefined;
 
@@ -235,17 +268,22 @@ export default function Home({
         if (!catalogue.some((item) => item.href === card.href))
             setFound((old) => [...old, card]);
         setSelected((old) => ({ ...old, [next]: card.id }));
-        if (!browsing || shelf !== next || panel) go(next);
-        else sound("move");
+        if (!browsing || shelf !== next || panel) {
+            go(next);
+            focusSelection();
+        } else sound("move");
     }
-    function move(delta: number) {
-        if (!current) return;
-        select(list[wrap(list.indexOf(current) + delta, list.length)]);
+    function focusSelection() {
         requestAnimationFrame(() =>
             root.current
                 ?.querySelector<HTMLElement>('[data-tile][aria-pressed="true"]')
                 ?.focus({ preventScroll: true })
         );
+    }
+    function move(delta: number) {
+        if (!current) return;
+        select(list[wrap(list.indexOf(current) + delta, list.length)]);
+        focusSelection();
     }
     function save() {
         if (!current) return;
@@ -263,7 +301,8 @@ export default function Home({
         }
     }
     function launch() {
-        if (!current || current.opening) return;
+        if (!current || current.opening || departing) return;
+        if (panel) setPanel(undefined);
         if (inTemplates) {
             if (templates?.opening) return;
             setPanel(undefined);
@@ -280,8 +319,8 @@ export default function Home({
     function back() {
         go("back");
     }
-    const { connected, hints, setHints } = useController(root, {
-        paused: paused || returning,
+    const { connected, hints, setHints, keyboardHints } = useController(root, {
+        paused: paused || returning || departing,
         booting: booting || !!jump,
         editing,
         browsing,
@@ -304,7 +343,7 @@ export default function Home({
             ref={root}
             data-machine="home-console"
             data-state={view}
-            data-jump={jump}
+            data-jump={departing ? "departing" : jump}
             data-editing={editing || undefined}
             data-pad={(connected && hints) || undefined}
         >
@@ -354,8 +393,19 @@ export default function Home({
                         hidden={view === "cloud" && !jump}
                         paused={paused}
                         onOutfitChange={onOutfitChange}
+                        gameFocus={
+                            view === "create" &&
+                            gameFocus &&
+                            !jump &&
+                            !editing &&
+                            !paused
+                        }
                         booting={booting}
-                        turning={jump === "turning" || jump === "arriving"}
+                        turning={
+                            departing ||
+                            jump === "turning" ||
+                            jump === "arriving"
+                        }
                         editing={editing}
                         onEditingChange={setEditing}
                         onPortraitChange={setPortrait}
@@ -379,8 +429,6 @@ export default function Home({
                     search={
                         <Tools
                             search={search}
-                            party={() => switchTo("party")}
-                            partyOpen={social === "party"}
                             warm={warmLobby}
                             enter={() => {
                                 if (jump) return;
@@ -402,6 +450,7 @@ export default function Home({
                             step={view}
                             onStep={go}
                             initialCover={preview}
+                            onGameFocus={setGameFocus}
                             onPreview={setPreview}
                             onMessage={notify}
                         />
@@ -430,7 +479,6 @@ export default function Home({
                             select={select}
                             move={move}
                             launch={launch}
-                            details={details}
                             more={more}
                             back={back}
                         />
@@ -483,10 +531,21 @@ export default function Home({
                         back,
                         action,
                     }}
+                    setDeparting={setDeparting}
+                    inviteParty={
+                        canInvite
+                            ? () => {
+                                  warmLobby();
+                                  enterLobby(current, hosting.id);
+                              }
+                            : undefined
+                    }
+                    keyboardHints={keyboardHints && !panel && !social}
                     current={browsing ? current : null}
                     grid={browsing ? () => go("grid") : null}
                     controls={() => setPanel("controls")}
-                    chat={() => openSocial("chat")}
+                    chat={() => switchTo("party")}
+                    partyOpen={!!social}
                     unread={unread}
                 />
             </div>

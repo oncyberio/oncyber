@@ -3,6 +3,10 @@ import {
     LobbyFlash,
 } from "../../../multiplayer/protocol/lobby-flash.js";
 import { readGroupLocation } from "../../../multiplayer/protocol/group-location";
+import {
+    isLobbyTravelLive,
+    readLobbyGroupPreview,
+} from "../../../multiplayer/protocol/lobby-groups";
 import type {
     LobbyGroup,
     LobbyGroupInvitation,
@@ -208,6 +212,8 @@ export type LobbySnapshot = {
     invitations: LobbyGroupInvitation[];
     groupMessages: LobbyGroupMessage[];
     groupsSupported: boolean;
+    groupPreviewSupported: boolean;
+    gameTravelSupported: boolean;
     /** Older deployments and legacy CyberRoom keep Flash local. */
     flashSupported: boolean;
     groupClock: { serverNow: number; receivedAt: number } | null;
@@ -235,6 +241,8 @@ export const initialLobbySnapshot = (): LobbySnapshot => ({
     invitations: [],
     groupMessages: [],
     groupsSupported: false,
+    groupPreviewSupported: false,
+    gameTravelSupported: false,
     flashSupported: false,
     groupClock: null,
     groupPosition: null,
@@ -686,6 +694,9 @@ export class LobbyConnection {
                 room.onMessage("lobby-groups", (message) => {
                     if (current()) this.receiveGroups(message);
                 }),
+                room.onMessage("lobby-group-preview", (message) => {
+                    if (current()) this.receiveGroupPreview(message);
+                }),
                 room.onMessage("lobby-group-result", (message) => {
                     if (current()) this.receiveGroupResult(message);
                 }),
@@ -895,6 +906,8 @@ export class LobbyConnection {
             invitations: [],
             groupMessages: [],
             groupsSupported: false,
+            groupPreviewSupported: false,
+            gameTravelSupported: false,
             groupClock: null,
             groupPosition: null,
             groupError: "",
@@ -1457,6 +1470,10 @@ export class LobbyConnection {
             invitations: next.invitations,
             groupMessages: next.groups.flatMap((group) => group.messages),
             groupsSupported: next.supported,
+            groupPreviewSupported:
+                next.supported && next.groupPreviewSupported === true,
+            gameTravelSupported:
+                next.supported && next.gameTravelSupported === true,
             groupClock: {
                 serverNow: next.serverNow,
                 receivedAt: performance.now(),
@@ -1469,6 +1486,52 @@ export class LobbyConnection {
             this.snapshot.status === "connected"
         )
             this.publishWorldPresence();
+    };
+    private receiveGroupPreview = (value: any) => {
+        const { groups, groupPreviewSupported, sessionId } = this.snapshot;
+        const preview = readLobbyGroupPreview(value);
+        if (!groupPreviewSupported || !preview) return;
+        const group = groups.find((entry) => entry.id === preview.groupId);
+        if (
+            !group ||
+            group.ownerId !== value.ownerId ||
+            group.ownerId === sessionId ||
+            (group.travel && isLobbyTravelLive(group.travel.status)) ||
+            (group.previewCardId ?? null) === preview.cardId
+        )
+            return;
+        // This decoration never advances a trip or touches chat and its unread state.
+        const next = { ...group, previewCardId: preview.cardId ?? undefined };
+        this.update({
+            groups: groups.map((item) => (item === group ? next : item)),
+        });
+    };
+    setGroupPreview = (groupId: string, cardId: string | null) => {
+        const { status, groups, groupPreviewSupported, sessionId } =
+            this.snapshot;
+        if (
+            this.closed ||
+            !this.room ||
+            status !== "connected" ||
+            !groupPreviewSupported
+        )
+            return;
+        const group = groups.find((entry) => entry.id === groupId);
+        const preview = readLobbyGroupPreview({ groupId, cardId });
+        if (
+            !preview ||
+            !group ||
+            group.ownerId !== sessionId ||
+            group.members.length < 2 ||
+            (group.travel && isLobbyTravelLive(group.travel.status)) ||
+            this.groupLocation.state !== "lobby"
+        )
+            return;
+        try {
+            this.room.send("lobby-group-preview", preview);
+        } catch {
+            // A closing room clears previews on the server. Never retry on another socket.
+        }
     };
     private receiveGroupResult = (value: any) => {
         if (

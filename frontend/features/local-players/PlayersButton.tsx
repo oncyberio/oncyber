@@ -4,7 +4,11 @@ import { baseTokens as base, landingTokens } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { useLocalPlayers } from "./LocalPlayers";
 
-export default function PlayersButton() {
+export default function PlayersButton({
+    compact = false,
+}: {
+    compact?: boolean;
+}) {
     const local = useLocalPlayers();
     const { t } = useCyberTranslation();
     if (!local) return null;
@@ -15,6 +19,43 @@ export default function PlayersButton() {
     } = local;
     const joined = players.length > 0;
     const disconnected = players.some((p) => !devices.includes(p.controller));
+    if (compact) {
+        const label = disconnected
+            ? t("Reconnect a controller")
+            : joined
+            ? t("{count} local players", { count: players.length + 1 })
+            : t("Add local player");
+        return (
+            <button
+                type="button"
+                data-local-launch=""
+                className="plain"
+                aria-haspopup="dialog"
+                onClick={() => open()}
+            >
+                <span className="play-art">
+                    <svg
+                        width="31"
+                        height="27"
+                        viewBox="0 0 32 26"
+                        stroke="currentColor"
+                        strokeWidth="1.65"
+                        fill="none"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M10 5h12c4 0 5.4 2 6.4 6.5l1.5 7.5c.8 4-2.9 6-5.6 3l-3.2-4H11l-3.2 4c-2.7 3-6.4 1-5.6-3l1.5-7.5C4.6 7 6 5 10 5Z" />
+                        <path d="M7 11.5h6M10 8.5v6M7 2h4m10 0h4" />
+                        <path d="M20.5 12.5h.1m3.2-3h.1" strokeWidth="2.5" />
+                    </svg>
+                    <Icon name={joined ? "edit" : "plus"} size={18} />
+                </span>
+                <strong>{t("Play locally")}</strong>
+                <span className="play-sub">{label}</span>
+            </button>
+        );
+    }
     return (
         <Launch
             type="button"

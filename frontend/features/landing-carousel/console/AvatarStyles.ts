@@ -131,6 +131,14 @@ export const Figure = styled.div`
         margin: auto;
         -webkit-box-reflect: none;
     }
+    @media (prefers-reduced-motion: no-preference) {
+        .shadow {
+            transition: opacity var(--avatar-travel);
+        }
+        [data-game-pose] & .shadow {
+            opacity: 0.46;
+        }
+    }
     .shadow {
         position: absolute;
         top: 95.2%;

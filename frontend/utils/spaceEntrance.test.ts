@@ -103,3 +103,43 @@ test("cancelling during tunnel import does not attach a late canvas", async () =
     expect(document.querySelector("[data-space-entrance]")).toBeNull();
     expect(jest.getTimerCount()).toBe(0);
 });
+test("a camera move releases routing at blackout and restores the stage on cancellation", async () => {
+    const setActive = jest.fn();
+    const move = () =>
+        beginSpaceEntrance(
+            source,
+            {
+                title: "World",
+                departure: { duration: 760, setActive },
+            },
+            jest.fn()
+        );
+    const first = move();
+    expect(setActive).toHaveBeenLastCalledWith(true);
+    jest.advanceTimersByTime(475);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await expect(first.departing).resolves.toBe(false);
+    expect(setActive).toHaveBeenLastCalledWith(false);
+    const second = move();
+    jest.advanceTimersByTime(760);
+    await expect(second.departing).resolves.toBe(true);
+    expect(
+        document.querySelector("[data-space-entrance=loading]")
+    ).toBeTruthy();
+    second.cancel();
+    expect(setActive).toHaveBeenLastCalledWith(false);
+    expect(jest.getTimerCount()).toBe(0);
+});
+
+test("reduced motion skips camera playback and navigation delay", () => {
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+    const setActive = jest.fn();
+    const transition = beginSpaceEntrance(
+        source,
+        { title: "Test", departure: { duration: 760, setActive } },
+        jest.fn()
+    );
+    expect(transition.departing).toBeUndefined();
+    transition.cancel();
+    expect(setActive).not.toHaveBeenCalled();
+});

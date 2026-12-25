@@ -36,6 +36,7 @@ jest.mock("./ProfilePreview", () => ({
 
 const preview = {
     builder: jest.fn(),
+    gameFocus: jest.fn(),
     setCovered: jest.fn(),
     software: false,
     aim: jest.fn(),
@@ -64,9 +65,11 @@ const message = jest.fn();
 function Home({
     turning = false,
     paused = false,
+    gameFocus = false,
 }: {
     turning?: boolean;
     paused?: boolean;
+    gameFocus?: boolean;
 }) {
     const [editing, setEditing] = useState(false);
     return (
@@ -74,6 +77,7 @@ function Home({
             editing={editing}
             turning={turning}
             paused={paused}
+            gameFocus={gameFocus}
             onOutfitChange={onOutfitChange}
             onEditingChange={setEditing}
             onPortraitChange={portrait}
@@ -85,12 +89,13 @@ function Home({
 async function mount(
     visitor: Partial<UserContextState> = { dispatch: jest.fn() },
     turning = false,
-    paused = false
+    paused = false,
+    gameFocus = false
 ) {
     await act(async () => {
         root.render(
             <UserContext.Provider value={visitor as UserContextState}>
-                <Home turning={turning} paused={paused} />
+                <Home turning={turning} paused={paused} gameFocus={gameFocus} />
             </UserContext.Provider>
         );
     });
@@ -454,6 +459,17 @@ test("a custom model remains the model in the lobby and cannot be replaced by sa
         shirt: 2,
     });
 });
+test("Game poses the current rig until the wardrobe or lobby takes over", async () => {
+    await mount(account, false, false, true);
+    expect(preview.gameFocus).toHaveBeenLastCalledWith(true);
+    click("Customize avatar");
+    expect(preview.gameFocus).toHaveBeenLastCalledWith(false);
+    press("Escape");
+    expect(preview.gameFocus).toHaveBeenLastCalledWith(true);
+    await mount(account, true, false, true);
+    expect(preview.gameFocus).toHaveBeenLastCalledWith(false);
+});
+
 test("signed-in profiles without an explicit Regular use their lobby model", async () => {
     const profile = {
         ...account,
@@ -461,11 +477,18 @@ test("signed-in profiles without an explicit Regular use their lobby model", asy
     };
     await mount(profile);
     expect(mockProfile.load).toHaveBeenCalled();
+    await mount(profile, false, false, true);
+    expect(mockProfile.present).toHaveBeenLastCalledWith({
+        covered: false,
+        turning: false,
+        gameFocus: true,
+    });
     expect(onOutfitChange).toHaveBeenLastCalledWith(undefined);
     await mount(profile, false, true);
     expect(mockProfile.present).toHaveBeenLastCalledWith({
         covered: true,
         turning: false,
+        gameFocus: false,
     });
     rememberTravelAvatar(profile.userData, characters[5]);
     await mount(profile);

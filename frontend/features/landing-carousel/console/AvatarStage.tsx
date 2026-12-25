@@ -24,6 +24,7 @@ import { phoneHome } from "./display";
 
 type Props = {
     editing: boolean;
+    gameFocus?: boolean;
     hidden?: boolean;
     paused?: boolean;
     onOutfitChange?(outfit: Outfit | undefined): void;
@@ -80,6 +81,7 @@ function usePreviewMode() {
 export default function AvatarStage({
     editing,
     hidden = false,
+    gameFocus = false,
     paused = false,
     onOutfitChange,
     booting = false,
@@ -126,6 +128,7 @@ export default function AvatarStage({
     // A saved shirt needs the actual material, even for a single still pose.
     const showModel = !wearingProfile && (!still || !!outfit.shirt);
     const ready = showModel && renderedId === outfit.character.id;
+    const pose = gameFocus && !editing && !turning && !paused;
 
     const owner = isSignedIn ? user.id : "guest";
     const previousOwner = useRef(owner);
@@ -237,6 +240,10 @@ export default function AvatarStage({
     }, [renderer, booting, still, hidden, paused, wearingProfile]);
 
     useEffect(() => {
+        renderer?.gameFocus(pose);
+    }, [renderer, pose]);
+
+    useEffect(() => {
         if (showModel) void renderer?.change(model);
     }, [renderer, showModel, model]);
 
@@ -302,6 +309,7 @@ export default function AvatarStage({
             hidden={hidden}
             data-editing={editing}
             data-turning={turning || undefined}
+            data-game-pose={(pose && (ready || wearingProfile)) || undefined}
         >
             <Figure data-console-figure={ready ? "live" : "still"}>
                 <div className="shadow" />
@@ -317,6 +325,7 @@ export default function AvatarStage({
                         hidden={!wearingProfile}
                         covered={!wearingProfile || paused || hidden || booting}
                         turning={turning}
+                        gameFocus={pose}
                     />
                 )}
                 {!ready && !wearingProfile && (
@@ -372,19 +381,21 @@ function ProfileFigure({
     hidden,
     covered,
     turning,
+    gameFocus,
 }: {
     identity: LobbyAvatarIdentity & { avatar?: string };
     hidden: boolean;
     covered: boolean;
     turning: boolean;
+    gameFocus: boolean;
 }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const preview =
         useRef<
             ReturnType<typeof import("./ProfilePreview").createProfilePreview>
         >();
-    const state = useRef({ covered, turning });
-    state.current = { covered, turning };
+    const state = useRef({ covered, turning, gameFocus });
+    state.current = { covered, turning, gameFocus };
     const photo = useProfilePhoto(identity);
     const [ready, setReady] = useState(false);
     useEffect(() => {
@@ -429,7 +440,7 @@ function ProfileFigure({
     ]);
     useEffect(
         () => preview.current?.present(state.current),
-        [covered, turning]
+        [covered, turning, gameFocus]
     );
     return (
         <>

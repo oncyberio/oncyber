@@ -35,7 +35,8 @@ jest.mock("three", () => ({
 jest.mock("three/examples/jsm/loaders/GLTFLoader.js", () => ({
     GLTFLoader: jest.fn(() => ({ parseAsync: mockParse })),
 }));
-jest.mock("./idle", () => ({ makeIdle: () => jest.fn() }));
+const mockIdle = jest.fn();
+jest.mock("./idle", () => ({ makeIdle: () => mockIdle }));
 
 const originalFetch = global.fetch;
 const originalMatch = window.matchMedia;
@@ -126,6 +127,26 @@ test("a missing cap leaves the avatar usable and retries on the next Create visi
     expect(mockPose).toHaveBeenLastCalledWith(1);
     await stage.builder(false);
     expect(mockPose).toHaveBeenLastCalledWith(0);
+});
+
+test("Game reverses a partial leap without loading assets and honors reduced motion", async () => {
+    jest.setSystemTime(0);
+    await stage.change(stageDefault);
+    const weight = () => mockIdle.mock.calls.at(-1)[2];
+    stage.gameFocus(true);
+    jest.advanceTimersByTime(300);
+    expect(weight()).toBeCloseTo(0.5, 1);
+    stage.gameFocus(false);
+    jest.advanceTimersByTime(64);
+    expect(weight()).toBeGreaterThan(0);
+    expect(weight()).toBeLessThan(0.5);
+    jest.advanceTimersByTime(400);
+    expect(weight()).toBe(0);
+    Object.assign(window.matchMedia(""), { matches: true });
+    stage.gameFocus(true);
+    jest.advanceTimersByTime(800);
+    expect(weight()).toBe(0);
+    expect(load).toHaveBeenCalledTimes(1);
 });
 
 test("the startup curtain primes a pose without drawing unseen idle frames", async () => {

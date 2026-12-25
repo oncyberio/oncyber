@@ -68,8 +68,8 @@ export const ChoiceStage = styled.section`
         z-index: -1;
         pointer-events: none;
     }
-    .choice img.characters {
-        object-position: center top;
+    .choice[data-game] img {
+        object-position: 55% 12%;
     }
     .choice::after {
         content: "";

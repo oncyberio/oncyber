@@ -15,6 +15,29 @@ import catalogue from "@3/three/factory/player/vrms.json";
 import { avatarStill, characters } from "./AvatarLooks";
 import { shirtMasks } from "./AvatarRenderer";
 import { makeIdle } from "./idle";
+import { bindGamePose } from "./gamePose";
+
+test("profile VRMs mirror the jump into their own coordinates and resume their mixer pose", () => {
+    const hand = new Object3D();
+    hand.rotation.z = 0.3;
+    const original = hand.quaternion.clone();
+    const find = (name: string) => (name === "rightHand" ? hand : null);
+    const legacy = bindGamePose(find);
+    legacy.blend(1);
+    const goal = hand.quaternion.clone();
+    legacy.restore();
+    expect(hand.quaternion.equals(original)).toBe(true);
+    const modern = bindGamePose(find, false);
+    modern.blend(1);
+    expect(hand.quaternion.toArray()).toEqual([
+        -goal.x,
+        goal.y,
+        -goal.z,
+        goal.w,
+    ]);
+    modern.restore();
+    expect(hand.quaternion.equals(original)).toBe(true);
+});
 
 test("every wearable Regular has transparent front and back renders", () => {
     for (const character of Object.values(catalogue)) {
@@ -78,6 +101,10 @@ test.each(characters)(
         const heights = () =>
             feet.map((foot) => foot.getWorldPosition(new Vector3()).y);
         const base = heights();
+        animate(0, 0, 1);
+        expect(
+            Math.min(...heights().map((y, i) => y - base[i]))
+        ).toBeGreaterThan(0.15);
         for (let i = 0; i < 16; i++) {
             model.rotation.y = (i * Math.PI) / 4;
             animate(i / 4, 0.5);

@@ -30,7 +30,10 @@ async function readHomeGames() {
 export const getServerSideProps: GetServerSideProps<LandingPageProps> = async (
     context
 ) => {
-    if (!homeQuery(context.query)) return landingServerSideProps(context);
+    // Invite links need the same public identifiers as the party leader.
+    const { lobby, ...rest } = context.query;
+    if (!homeQuery(context.query) && !(lobby === "1" && homeQuery(rest)))
+        return landingServerSideProps(context);
     return withSsrTiming(context.res, async () => {
         const [result, games] = await Promise.all([
             landingServerSideProps(context),

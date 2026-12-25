@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { readGroupLocation } from "../../protocol/group-location";
 import { formationPoses } from "./formation";
-import { isLobbyTravelLive } from "../../protocol/lobby-groups";
+import { isLobbyTravelLive, readLobbyGroupPreview } from "../../protocol/lobby-groups";
 import type { LobbyGroupLocation } from "../../protocol/lobby-groups";
 import type { LobbyGroup, LobbyGroupAction, LobbyGroupDestination, LobbyGroupInvitation, LobbyGroupMember, LobbyGroupPose, LobbyGroupResult, LobbyGroupTravel, LobbyGroupsSnapshot } from "../../protocol/lobby-groups";
 
@@ -65,20 +65,42 @@ export class LobbyGroups {
     private memberships(id: string) { return [...this.groups.values()].filter(group => group.members.has(id)); }
     private count(id: string) { return this.memberships(id).length; }
     private publishMembers(group: GroupRecord) { for (const id of group.members) this.publish(id); }
-    private wireGroup(group: GroupRecord): LobbyGroup {
+    private inLobby(id: string) {
+        return this.connected.has(id) && !this.activeWorld.has(id) && (this.locations.get(id)?.state ?? "lobby") === "lobby";
+    }
+    /** Ephemeral, view-only updates. No travel command, history or participant-supplied media. */
+    preview(actor: string, value: unknown) {
+        const next = readLobbyGroupPreview(value);
+        if (!next || !this.inLobby(actor) || this.claims.has(actor)) return;
+        const group = this.groups.get(next.groupId);
+        if (!group || group.ownerId !== actor || !group.members.has(actor) || group.members.size < 2 || liveTravel(group.travel)) return;
+        this.setPreview(group, next.cardId);
+    }
+    private setPreview(group: GroupRecord, cardId: string | null) {
+        if ((group.previewCardId ?? null) === cardId) return;
+        if (cardId) group.previewCardId = cardId; else delete group.previewCardId;
+        // A full snapshot includes private chat history. Send a small delta while browsing.
+        for (const id of group.members) if (id !== group.ownerId && this.inLobby(id))
+            this.options.send(id, "lobby-group-preview", { groupId: group.id, ownerId: group.ownerId, cardId });
+    }
+    private clearOwnedPreviews(id: string) {
+        for (const group of this.memberships(id)) if (group.ownerId === id) this.setPreview(group, null);
+    }
+    private wireGroup(group: GroupRecord, viewer: string): LobbyGroup {
         const waitingFor = [...this.absent].filter(([, absence]) => absence.trip === group).map(([id, absence]) => ({ id, name: absence.member.name, until: absence.until }));
         return {
             id: group.id, name: group.name, ownerId: group.ownerId,
             // Someone absent stays listed as last seen, so the owner and a trip never name someone outside the group.
             members: [...group.members].map(id => this.member(id) || (this.absent.has(id) ? { ...this.absent.get(id)!.member } : undefined)).filter(Boolean) as LobbyGroupMember[],
+            ...(group.previewCardId && viewer !== group.ownerId && this.inLobby(viewer) ? { previewCardId: group.previewCardId } : {}),
             joinCode: group.joinCode, messages: group.messages.map(message => ({ ...message })),
             ...(group.travel ? { travel: { ...JSON.parse(JSON.stringify(group.travel)), ...(waitingFor.length ? { waitingFor } : {}) } } : {}),
         };
     }
     snapshot(id: string): LobbyGroupsSnapshot {
         const snapshot: LobbyGroupsSnapshot = {
-            supported: true, serverNow: this.now(),
-            groups: [...this.groups.values()].filter(group => group.members.has(id)).map(group => this.wireGroup(group)),
+            supported: true, groupPreviewSupported: true, gameTravelSupported: true, serverNow: this.now(),
+            groups: [...this.groups.values()].filter(group => group.members.has(id)).map(group => this.wireGroup(group, id)),
             invitations: [...this.invitations.values()].filter(invite => invite.inviteeId === id).map(({ inviteeId, ...invite }) => ({ ...invite, inviter: { ...invite.inviter } })),
         };
         // A control frame must fit WebTransport's 16 KiB reliable-frame limit.
@@ -134,6 +156,7 @@ export class LobbyGroups {
             this.require(command.active ? location.state !== "lobby" : location.state !== "space", "Presence and location do not match.");
             if (command.active) this.activeWorld.add(actor); else this.activeWorld.delete(actor);
             this.locations.set(actor, location);
+            if (location.state !== "lobby") this.clearOwnedPreviews(actor);
             this.options.activeWorld(actor, command.active);
             this.profileChanged(actor);
             return;
@@ -190,6 +213,8 @@ export class LobbyGroups {
             const responses: LobbyGroupTravel["responses"] = {};
             // Someone on another trip, or away while their connection is down, is not asked.
             for (const id of group.members) responses[id] = id === actor ? "accepted" : this.claims.has(id) || this.absent.has(id) ? "declined" : "pending";
+            delete group.previewCardId;
+            this.clearOwnedPreviews(actor);
             group.travel = { id: code(), initiatorId: actor, destination, status: "inviting", responses, readyIds: [], acceptedIds: [actor], poses: { [actor]: { x: anchor.x, y: 0, z: anchor.z, rotation: anchor.rotation } }, expiresAt: now + 30000 };
             group.sealed = false; group.placementAcks.clear(); group.entered.clear();
             this.claims.set(actor, group.travel.id);
@@ -203,6 +228,7 @@ export class LobbyGroups {
                 this.require(!group.sealed && travel.status === "inviting" && travel.responses[actor] === "pending" && typeof command.accepted === "boolean", "This invitation has already been answered.");
                 if (command.accepted) {
                     this.require(!this.claims.has(actor) && !this.activeWorld.has(actor), "Finish your current trip before joining another.");
+                    this.clearOwnedPreviews(actor);
                     this.claims.set(actor, travel.id);
                 }
                 travel.responses[actor] = command.accepted ? "accepted" : "declined";
@@ -226,7 +252,8 @@ export class LobbyGroups {
             } else if (command.action === "travel-entered") {
                 this.require(travel.status === "travelling" && travel.acceptedIds.includes(actor) && !!travel.startAt && now >= travel.startAt, "This trip has not started.");
                 group.entered.add(actor);
-                this.locations.set(actor, { state: "space", destination: { ...travel.destination } });
+                // Older clients reject the entire party snapshot for a game path in presence.
+                this.locations.set(actor, readGroupLocation({ state: "space", destination: travel.destination }) || { state: "space" });
                 this.activeWorld.add(actor); this.options.activeWorld(actor, true);
                 this.advance(group);
             } else throw new GroupActionError("Unknown party action.");
@@ -237,7 +264,7 @@ export class LobbyGroups {
     private destination(value: unknown): LobbyGroupDestination {
         const destination = value as LobbyGroupDestination;
         // Only the existing same-origin destination frame route grammar is valid.
-        this.require(destination && typeof destination.href === "string" && /^\/(?:spaces\/|mints\/)?[a-z0-9@_-]{1,128}\/?$/i.test(destination.href), "This world does not support party travel.");
+        this.require(destination && typeof destination.href === "string" && /^\/(?:spaces\/|mints\/|games\/)?[a-z0-9@_-]{1,128}\/?$/i.test(destination.href), "This world does not support party travel.");
         this.require(typeof destination.id === "string" && /^[a-z0-9@_-]{1,128}$/i.test(destination.id) && typeof destination.title === "string" && destination.title.trim(), "Choose a valid world.");
         return { id: destination.id, title: destination.title.trim().slice(0, 80), href: destination.href };
     }
@@ -410,6 +437,7 @@ export class LobbyGroups {
             for (const invite of this.invitations.values()) if (invite.groupId === group.id) { this.invitations.delete(invite.id); this.publish(invite.inviteeId); }
         } else {
             // Ownership passes to someone who is here before someone whose own connection is down.
+            if (group.ownerId === actor || group.members.size < 2) delete group.previewCardId;
             if (group.ownerId === actor) group.ownerId = [...group.members].find(id => this.connected.has(id)) ?? group.members.values().next().value!;
             this.publishMembers(group);
         }
@@ -423,6 +451,7 @@ export class LobbyGroups {
     disconnect(id: string) {
         if (this.absent.has(id)) return;
         const member = this.member(id), identity = this.options.identity?.(id), parties = this.memberships(id);
+        this.clearOwnedPreviews(id);
         this.connected.delete(id); this.activeWorld.delete(id); this.locations.delete(id); this.results.delete(id);
         const invited = [...this.invitations.values()].some(invite => invite.inviteeId === id || invite.inviter.id === id);
         if (!member || (!parties.length && !invited)) {

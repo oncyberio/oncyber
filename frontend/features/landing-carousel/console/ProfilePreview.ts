@@ -2,10 +2,12 @@ import { PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
 import { cubicBezier } from "framer-motion";
 import {
     createAvatar,
+    isVrm0,
     type LobbyAvatar,
 } from "@features/lobby/webgpu/avatarAdapter";
 import { avatarTurnCurve } from "./AvatarLooks";
 import { orbitMs } from "./useJump";
+import { bindGamePose, createLeap } from "./gamePose";
 
 const ease = cubicBezier(...avatarTurnCurve);
 
@@ -27,6 +29,9 @@ export function createProfilePreview(
     camera.lookAt(0, 0.91, 0);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let model: LobbyAvatar;
+    const leap = createLeap();
+    let pose: ReturnType<typeof bindGamePose>;
+    let gameFocus = false;
     let frame = 0,
         last = 0,
         departure = 0;
@@ -42,8 +47,22 @@ export function createProfilePreview(
                 ? 1
                 : ease(Math.min(1, Math.max(0, now - departure) / orbitMs))
             : 0;
-        model.root.rotation.y = Math.PI - 0.39 + (Math.PI + 0.39) * t;
+        const weight = leap.step(
+            now - last,
+            gameFocus && !turning,
+            still,
+            model.root
+        );
+        model.root.rotation.y =
+            Math.PI - 0.39 + (Math.PI + 0.39) * t - weight * 0.3;
         model.update(Math.min((now - last) / 1000, 0.06), "IDLE");
+        if (pose && weight) {
+            // Copy the normalized pose to the actual VRM bones. Restore
+            // the mixer's inputs so partial blends never accumulate.
+            pose.blend(weight);
+            model.vrm.update(0);
+            pose.restore();
+        }
         renderer.render(scene, camera);
         if (!ready) {
             ready = true;
@@ -73,13 +92,23 @@ export function createProfilePreview(
                 onProfileReady: resume,
             });
             if (signal.aborted) return model.dispose();
+            if (model.vrm)
+                pose = bindGamePose(
+                    (name) => model.vrm.humanoid.getNormalizedBoneNode(name),
+                    isVrm0(model.vrm)
+                );
             scene.add(model.root);
             window.addEventListener("resize", resize);
             document.addEventListener("visibilitychange", resume);
             reduced.addEventListener("change", resume);
             resize();
         },
-        present(next: { covered: boolean; turning: boolean }) {
+        present(next: {
+            covered: boolean;
+            turning: boolean;
+            gameFocus: boolean;
+        }) {
+            gameFocus = next.gameFocus;
             covered = next.covered;
             if (!turning && next.turning) departure = performance.now();
             turning = next.turning;

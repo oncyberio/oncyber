@@ -3,6 +3,8 @@ import { UserContext } from "@components/context/UserContext";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
 import { ActionButton } from "@styles/brand";
+import { useMediaQuery } from "@components/hooks/useMediaQuery";
+import { consoleCreate as ui } from "@styles/tokens/consoleCreate";
 import Icon from "@features/landing-carousel/components/Icon";
 import {
     characters,
@@ -13,6 +15,7 @@ import { useLocalPlayers } from "./LocalPlayers";
 import ControllerGuide from "@features/controller/ControllerGuide";
 import Pairing from "./Pairing";
 import { usePlayerInput } from "./usePlayerInput";
+import { useSheetDrag } from "./useSheetDrag";
 import { Sheet } from "./PlayerStyles";
 
 export default function PlayerSetup({
@@ -41,6 +44,8 @@ export default function PlayerSetup({
         controller != null && !selected && devices.includes(controller);
     const share = host != null && !players.length && !free.length && !adding;
     const waiting = !players.length && !adding;
+    const phone = useMediaQuery(`(max-width: ${ui.phone}px)`);
+    const compactGuide = phone && waiting && !devices.length;
     const dialog = useRef<HTMLDialogElement>(null);
     const back = useCallback(() => {
         setPairing(false);
@@ -51,8 +56,9 @@ export default function PlayerSetup({
         if (pairing) setPairing(false);
         else if (selected || (controller === host && controller != null))
             back();
-        else close();
+        else dismiss();
     }
+    const { grip, dismiss } = useSheetDrag(dialog, close);
     usePlayerInput(dialog, cancel, (index) => {
         if (index === controller || index === host) return false;
         if (
@@ -93,10 +99,20 @@ export default function PlayerSetup({
     useIsoLayoutEffect(() => {
         dialog.current
             .querySelector<HTMLElement>(
-                "[data-preferred]:enabled, .scan + button:enabled"
+                compactGuide
+                    ? "[data-controller-guide] [data-primary]"
+                    : "[data-preferred]:enabled, .scan + button:enabled"
             )
             ?.focus({ preventScroll: true });
-    }, [adding, selected, controller, players.length, pairing, busy]);
+    }, [
+        adding,
+        selected,
+        controller,
+        players.length,
+        pairing,
+        busy,
+        compactGuide,
+    ]);
     async function change() {
         setError(false);
         setBusy(true);
@@ -147,9 +163,10 @@ export default function PlayerSetup({
                 cancel();
             }}
             onClick={(e) => {
-                if (e.target === e.currentTarget) close();
+                if (e.target === e.currentTarget) dismiss();
             }}
         >
+            <div aria-hidden="true" className="grip" {...grip} />
             <div className="body">
                 <div className="title">
                     <h2 id="local-title">
@@ -161,7 +178,7 @@ export default function PlayerSetup({
                         type="button"
                         className="exit"
                         aria-label={t("Close")}
-                        onClick={close}
+                        onClick={dismiss}
                     >
                         <Icon name="close" size={23} />
                     </button>
@@ -174,49 +191,52 @@ export default function PlayerSetup({
                     />
                 ) : (
                     <>
-                        <div className="lineup">
-                            {seats.map((seat, i) => (
-                                <Seat
-                                    key={i}
-                                    slot={i + 1}
-                                    name={seat.name}
-                                    controller={seat.controller}
-                                    art={avatarStill(
-                                        seat.character ?? characters[1]
-                                    )}
-                                    preview={i > players.length}
-                                    offline={
-                                        i > 0 &&
-                                        !devices.includes(seat.controller)
-                                    }
-                                    busy={busy}
-                                    selected={
-                                        !!selected &&
-                                        selected.controller === seat.controller
-                                    }
-                                    onSelect={() => {
-                                        setError(false);
-                                        pick(
-                                            selected?.controller ===
+                        <div className="players-scroll">
+                            <div className="lineup">
+                                {seats.map((seat, i) => (
+                                    <Seat
+                                        key={i}
+                                        slot={i + 1}
+                                        name={seat.name}
+                                        controller={seat.controller}
+                                        art={avatarStill(
+                                            seat.character ?? characters[1]
+                                        )}
+                                        preview={i > players.length}
+                                        offline={
+                                            i > 0 &&
+                                            !devices.includes(seat.controller)
+                                        }
+                                        busy={busy}
+                                        selected={
+                                            !!selected &&
+                                            selected.controller ===
                                                 seat.controller
-                                                ? undefined
-                                                : seat.controller
-                                        );
-                                    }}
-                                />
-                            ))}
-                            {waiting && (
-                                <div className="seat">
-                                    <span className="art waiting">
-                                        <Icon name="game" size={50} />
-                                        <span className="badge">P2</span>
-                                    </span>
-                                    <bdi>{t("Player 2")}</bdi>
-                                    <small>{t("Waiting")}</small>
-                                </div>
-                            )}
+                                        }
+                                        onSelect={() => {
+                                            setError(false);
+                                            pick(
+                                                selected?.controller ===
+                                                    seat.controller
+                                                    ? undefined
+                                                    : seat.controller
+                                            );
+                                        }}
+                                    />
+                                ))}
+                                {waiting && (
+                                    <div className="seat">
+                                        <span className="art waiting">
+                                            <Icon name="game" size={50} />
+                                            <span className="badge">P2</span>
+                                        </span>
+                                        <bdi>{t("Player 2")}</bdi>
+                                        <small>{t("Waiting")}</small>
+                                    </div>
+                                )}
+                            </div>
+                            {waiting && !devices.length && <ControllerGuide />}
                         </div>
-                        {waiting && !devices.length && <ControllerGuide />}
                         <div className="actions">
                             {error && (
                                 <p role="alert">
@@ -306,14 +326,16 @@ export default function PlayerSetup({
                                             {t("Use keyboard + controller")}
                                         </ActionButton>
                                     )}
-                                    <ActionButton
-                                        $variant="white"
-                                        $shape="pill"
-                                        data-preferred=""
-                                        onClick={close}
-                                    >
-                                        {t("Done")}
-                                    </ActionButton>
+                                    {!compactGuide && (
+                                        <ActionButton
+                                            $variant="white"
+                                            $shape="pill"
+                                            data-preferred=""
+                                            onClick={dismiss}
+                                        >
+                                            {t("Done")}
+                                        </ActionButton>
+                                    )}
                                 </>
                             )}
                         </div>

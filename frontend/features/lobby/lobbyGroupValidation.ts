@@ -1,5 +1,7 @@
 import { readGroupLocation } from "../../../multiplayer/protocol/group-location";
 import {
+    isLobbyPreviewCardId,
+    isLobbyTravelLive,
     isLobbyTravelStatus,
     isLobbyTravelTerminal,
 } from "../../../multiplayer/protocol/lobby-groups";
@@ -151,10 +153,19 @@ export function readLobbyGroups(
     )
         return null;
     const copy = JSON.parse(JSON.stringify(value));
-    for (const group of copy.groups)
+    for (const group of copy.groups) {
+        if (
+            !copy.supported ||
+            copy.groupPreviewSupported !== true ||
+            group.ownerId === selfId ||
+            (group.travel && isLobbyTravelLive(group.travel.status)) ||
+            !isLobbyPreviewCardId(group.previewCardId)
+        )
+            delete group.previewCardId;
         for (const person of group.members)
             if (person.location !== undefined)
                 person.location = readGroupLocation(person.location);
+    }
     // Invitation recipients have not joined and cannot inspect member location.
     for (const invitation of copy.invitations)
         delete invitation.inviter.location;

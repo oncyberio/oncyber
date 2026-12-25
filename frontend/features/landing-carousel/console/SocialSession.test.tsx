@@ -23,20 +23,25 @@ jest.mock("@features/lobby/profilePhoto", () => ({
 jest.mock("@components/context/UserContext", () => ({
     UserContext: require("react").createContext({ isAnonymous: true }),
 }));
-jest.mock(
-    "./Social",
-    () =>
-        ({ mode }) =>
-            mode ? <span>{mode}</span> : null
-);
+jest.mock("@features/lobby/useGroupPreview", () => ({
+    useGroupPreview: jest.fn(),
+}));
+jest.mock("./Social", () => ({ mode, onView, unread }) => {
+    require("react").useLayoutEffect(
+        () => onView(mode ? "global" : ""),
+        [mode, onView]
+    );
+    return mode ? (
+        <span data-messages={unread["direct:peer"]}>{mode}</span>
+    ) : null;
+});
 
-it("passes the same session into the room, keeps a joined party, and ignores private messages in the console badge", () => {
+it("passes the same session into the room, keeps a joined party, and preserves unread direct messages when reading global chat", () => {
     const wasAct = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement("div");
     const root = createRoot(container);
     const props = {
-        open: jest.fn(),
         close: jest.fn(),
         onUnread: jest.fn(),
         onJoined: jest.fn(),
@@ -61,9 +66,10 @@ it("passes the same session into the room, keeps a joined party, and ignores pri
             invitations: [{}],
         });
         act(() => root.render(<SocialSession {...props} />));
-        expect(props.onUnread).toHaveBeenLastCalledWith(2);
+        expect(props.onUnread).toHaveBeenLastCalledWith(3);
         act(() => root.render(<SocialSession {...props} mode="chat" />));
-        expect(props.onUnread).toHaveBeenLastCalledWith(1);
+        expect(props.onUnread).toHaveBeenLastCalledWith(2);
+        expect(container.querySelector("span").dataset.messages).toBe("1");
         Object.assign(mockSocial, { groups: [{ id: "friends" }] });
         act(() =>
             root.render(<SocialSession {...props} mode="chat" lobby={lobby} />)
@@ -78,5 +84,47 @@ it("passes the same session into the room, keeps a joined party, and ignores pri
     } finally {
         act(() => root.unmount());
         (globalThis as any).IS_REACT_ACT_ENVIRONMENT = wasAct;
+    }
+});
+
+it("shows a pending trip on Home and hands review to the lobby without accepting", () => {
+    const previous = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const props = {
+        reviewTrip: jest.fn(),
+        close: jest.fn(),
+        onUnread: jest.fn(),
+        onJoined: jest.fn(),
+    };
+    const prior = { ...mockSocial };
+    const travel = {
+        status: "inviting",
+        responses: { guest: "pending" },
+        destination: { title: "Windward Fair" },
+    };
+    try {
+        Object.assign(mockSocial, {
+            messages: [],
+            invitations: [],
+            groups: [{ id: "friends", travel }],
+        });
+        act(() => root.render(<SocialSession {...props} />));
+        expect(props.onUnread).toHaveBeenLastCalledWith(1);
+        expect(container.textContent).toContain(
+            "Party invite to Windward Fair"
+        );
+        expect(props.reviewTrip).not.toHaveBeenCalled();
+        container.querySelector("button").click();
+        expect(props.reviewTrip).toHaveBeenCalledTimes(1);
+        travel.responses.guest = "declined";
+        act(() => root.render(<SocialSession {...props} />));
+        expect(container.querySelector("button")).toBeNull();
+        expect(props.onUnread).toHaveBeenLastCalledWith(0);
+    } finally {
+        act(() => root.unmount());
+        Object.assign(mockSocial, prior);
+        (globalThis as any).IS_REACT_ACT_ENVIRONMENT = previous;
     }
 });

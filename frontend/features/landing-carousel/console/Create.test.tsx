@@ -10,6 +10,7 @@ jest.mock("@features/world-builder/Viewport", () => () => null);
 const onTemplates = jest.fn();
 const onPreview = jest.fn();
 const onMessage = jest.fn();
+const onGameFocus = jest.fn();
 const writeText = jest.fn();
 const view = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
@@ -28,6 +29,7 @@ function Screen() {
             step={step}
             initialCover={cover}
             onPreview={preview}
+            onGameFocus={onGameFocus}
             onStep={(target) => {
                 if (target === "Templates" || target === "Hangouts")
                     onTemplates(target);
@@ -108,6 +110,20 @@ test("opens the catalog in place and keeps Studio and My games accessible", asyn
     expect(button("Hangout")).toBeDefined();
     expect(view.querySelector('[href="/games/mine"]')).toBeNull();
     expect(button("Gallery")).toBeDefined();
+});
+
+test("Game pairs the jumping avatar tile with the room and clears its pose on exit", async () => {
+    expect(button("Game").querySelector("img").src).toContain(
+        "/game-jump.webp"
+    );
+    expect(onPreview).toHaveBeenLastCalledWith("/console-home/game-stage.webp");
+    expect(onGameFocus).toHaveBeenLastCalledWith(true);
+    act(() => button("Gallery").focus());
+    expect(onGameFocus).toHaveBeenLastCalledWith(false);
+    act(() => button("Game").focus());
+    expect(onGameFocus).toHaveBeenLastCalledWith(true);
+    await click("Game");
+    expect(onGameFocus).toHaveBeenLastCalledWith(false);
 });
 
 test("returning from a template pick restores focus to the matching choice", () => {

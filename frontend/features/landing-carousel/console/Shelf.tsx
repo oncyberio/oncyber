@@ -75,7 +75,6 @@ interface Props {
     current: LandingCard;
     select: (card: LandingCard) => void;
     launch: () => void;
-    details: () => void;
     move: (delta: number) => void;
     back: () => void;
     more?: () => void;
@@ -87,7 +86,6 @@ export default function CardShelf({
     current,
     select,
     launch,
-    details,
     move,
     back,
     more,
@@ -235,16 +233,9 @@ export default function CardShelf({
                                     edges();
                                 }
                             }}
-                            onClick={(event) => {
-                                if (card !== current) return select(card);
-                                if (
-                                    event.detail > 0 &&
-                                    window.matchMedia("(pointer:coarse)")
-                                        .matches
-                                )
-                                    details();
-                                else launch();
-                            }}
+                            onClick={() =>
+                                card === current ? launch() : select(card)
+                            }
                         >
                             {(index < 2 ||
                                 card === current ||

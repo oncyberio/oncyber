@@ -3,7 +3,7 @@ import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { LocalPlayersProvider, type LocalSession } from "./LocalPlayers";
 import PlayersButton from "./PlayersButton";
-import { Tools } from "@features/landing-carousel/console/Chrome";
+import { PartyButton } from "@features/landing-carousel/console/Chrome";
 import useController from "@features/landing-carousel/console/useController";
 
 jest.mock("@components/context/UserContext", () => ({
@@ -47,13 +47,7 @@ function render(session?: LocalSession) {
     act(() =>
         root.render(
             <LocalPlayersProvider enabled session={session}>
-                <Tools
-                    search={jest.fn()}
-                    party={jest.fn()}
-                    partyOpen={false}
-                    enter={jest.fn()}
-                    warm={jest.fn()}
-                />
+                <PartyButton chat={jest.fn()} unread={0} partyOpen={false} />
                 <PlayersButton />
             </LocalPlayersProvider>
         )
@@ -162,6 +156,54 @@ test("a second pad opens setup without launching, and a held A never confirms", 
     }
 });
 
+test("the phone guide focuses the first step and only a deliberate pull dismisses setup", async () => {
+    const originalMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
+    Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: () => ({
+            matches: true,
+            addEventListener: jest.fn(),
+            removeEventListener: jest.fn(),
+        }),
+    });
+    try {
+        render();
+        await launch();
+        const panel = setup();
+        const grip = panel.querySelector<HTMLElement>(".grip");
+        expect(grip.getAttribute("aria-hidden")).toBe("true");
+        expect(document.activeElement).toBe(button("PS5"));
+        expect(button("Done")).toBeUndefined();
+        Object.defineProperty(panel, "offsetHeight", { value: 540 });
+        grip.setPointerCapture = jest.fn();
+        function pointer(type: string, y: number) {
+            act(() => {
+                grip.dispatchEvent(
+                    Object.assign(new Event(type, { bubbles: true }), {
+                        pointerId: 1,
+                        isPrimary: true,
+                        button: 0,
+                        clientY: y,
+                    })
+                );
+            });
+        }
+        pointer("pointerdown", 0);
+        pointer("pointermove", 16);
+        expect(panel.hasAttribute("data-dragging")).toBe(true);
+        pointer("pointerup", 16);
+        expect(panel.hasAttribute("data-dragging")).toBe(false);
+        expect(setup()).toBe(panel);
+        pointer("pointerdown", 0);
+        pointer("pointerup", 125);
+        expect(setup()).toBeNull();
+    } finally {
+        if (originalMedia)
+            Object.defineProperty(window, "matchMedia", originalMedia);
+        else Reflect.deleteProperty(window, "matchMedia");
+    }
+});
+
 test("a detected second controller is an offer until the player chooses a guest", async () => {
     render();
     await launch();
@@ -244,4 +286,75 @@ test("QR codes come only from the pairing adapter, expire and abort on back", as
     await click("Back");
     expect(pair.mock.calls[2][2].aborted).toBe(true);
     expect(container.querySelector(".scan img")).toBeNull();
+});
+
+test("keys show hints only for navigation, never capture chat typing or history scrolling", () => {
+    const chat = jest.fn(),
+        move = jest.fn(),
+        noop = jest.fn();
+    function Home() {
+        const ref = useRef<HTMLDivElement>(null);
+        const { keyboardHints } = useController(ref, {
+            booting: false,
+            editing: false,
+            browsing: true,
+            search: noop,
+            cycle: noop,
+            chat,
+            back: noop,
+            launch: noop,
+            details: noop,
+            move,
+            sound: noop,
+        });
+        return (
+            <div ref={ref} data-hints={keyboardHints}>
+                <button data-tile="">Test</button>
+                <dialog data-console-dialog="party">
+                    <input />
+                    <div tabIndex={0} role="log" />
+                </dialog>
+            </div>
+        );
+    }
+    act(() => root.render(<Home />));
+    const hints = () => container.firstElementChild.getAttribute("data-hints");
+    const key = (code: string) => {
+        const event = new KeyboardEvent("keydown", {
+            key: code,
+            bubbles: true,
+            cancelable: true,
+        });
+        act(() => {
+            document.activeElement.dispatchEvent(event);
+        });
+        return event.defaultPrevented;
+    };
+    button("Test").focus();
+    expect(hints()).toBe("false");
+    expect(key("ArrowRight")).toBe(true);
+    expect(move).toHaveBeenCalledWith(1);
+    expect(hints()).toBe("true");
+    act(() => {
+        document.dispatchEvent(new Event("pointerdown"));
+    });
+    expect(hints()).toBe("false");
+    setup().open = true;
+    container.querySelector("input").focus();
+    for (const shortcut of [
+        "ArrowDown",
+        "ArrowUp",
+        "t",
+        "i",
+        "e",
+        "/",
+        "Enter",
+    ])
+        expect(key(shortcut)).toBe(false);
+    const log = container.querySelector<HTMLElement>('[role="log"]');
+    log.focus();
+    expect(key("ArrowUp")).toBe(false);
+    expect(document.activeElement).toBe(log);
+    expect(chat).not.toHaveBeenCalled();
+    expect(hints()).toBe("false");
 });

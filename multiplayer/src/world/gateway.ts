@@ -1,4 +1,5 @@
 import { LobbyFlash, readLobbyFlash } from "../../protocol/lobby-flash";
+import { readLobbyGroupPreview } from "../../protocol/lobby-groups";
 import type { LobbyGroupPose } from "../../protocol/lobby-groups";
 import { InputAuthority } from "./input";
 import { decodeInputs } from "../../protocol/movement";
@@ -173,6 +174,7 @@ export class WorldGateway {
             ["request", 10, 20],
             ["profile", 1, 3],
             ["flash", 1, 3],
+            ["preview", 5, 8],
             ["chat", 1, 4],
             ["signal", 20, 40],
         ] as Array<[string, number, number]>)
@@ -251,6 +253,12 @@ export class WorldGateway {
         this.bytesIn += Buffer.byteLength(JSON.stringify({ type, data }));
         if (type === "lobby-move") {
             if (c.ready && !c.input && this.allow(c, "move")) this.move(c, data);
+            return;
+        }
+        if (type === "lobby-group-preview") {
+            if (!c.ready || c.groupHold || c.activeWorld || !this.allow(c, "preview")) return;
+            const preview = readLobbyGroupPreview(data);
+            if (preview) this.options.post({ type: "group-preview", actor: c.id, data: preview });
             return;
         }
         if (type === "lobby-flash") {
@@ -396,7 +404,7 @@ export class WorldGateway {
     }
     deliverGroup(to: string, event: string, data: unknown) {
         const c = this.sessions.get(to);
-        if (c?.ready && ["lobby-groups", "lobby-group-result"].includes(event)) this.control(c, event, data);
+        if (c?.ready && ["lobby-groups", "lobby-group-result", "lobby-group-preview"].includes(event)) this.control(c, event, data);
     }
     placeGroup(id: string, travelId: string, pose: LobbyGroupPose, peers: string[], held: boolean) {
         const c = this.sessions.get(id);

@@ -1,8 +1,12 @@
 import styled, { keyframes } from "styled-components";
 import { baseTokens as base, landingTokens } from "@styles/tokens";
+import { consoleCreate as ui } from "@styles/tokens/consoleCreate";
 import { Modal } from "@features/landing-carousel/console/PanelStyles";
 
 const { line, white } = base.color;
+const slide = keyframes`
+    from { transform: translateY(100%); }
+`;
 const reveal = keyframes`
     from { opacity: 0; transform:translateY(8px) scale(.98); }
 `;
@@ -12,6 +16,12 @@ export const Sheet = styled(Modal)`
     letter-spacing: -0.02em;
     width: min(480px, 94vw);
     max-height: 92dvh;
+    .grip {
+        display: none;
+    }
+    .players-scroll {
+        display: contents;
+    }
     .body {
         padding: clamp(18px, 5vw, 28px);
         display: grid;
@@ -183,12 +193,6 @@ export const Sheet = styled(Modal)`
             animation: ${reveal} ${base.motion.enter}ms ${base.motion.ease};
         }
     }
-    @media (max-width: 620px) {
-        width: 100%;
-        .body {
-            padding-bottom: max(22px, env(safe-area-inset-bottom));
-        }
-    }
     @media (max-height: 550px) {
         .body {
             gap: 10px;
@@ -205,6 +209,95 @@ export const Sheet = styled(Modal)`
         }
         .scan img {
             width: 145px;
+        }
+    }
+    @media (max-width: ${ui.phone}px) {
+        --edge: clamp(18px, 5vw, 28px);
+        --gap: clamp(10px, 2dvh, 18px);
+        position: fixed;
+        inset: auto 0 0;
+        margin: 0;
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
+        border-radius: 26px 26px 0 0;
+        border-bottom: 0;
+        overflow: hidden;
+        &[open] {
+            display: flex;
+            flex-direction: column;
+        }
+        .grip {
+            display: grid;
+            place-items: center;
+            height: 26px;
+            flex: none;
+            touch-action: none;
+            cursor: grab;
+            &::before {
+                content: "";
+                width: 36px;
+                height: 4px;
+                border-radius: 4px;
+                background: ${line.hover};
+            }
+        }
+        &[data-dragging] .grip {
+            cursor: grabbing;
+        }
+        .body {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            overflow-y: auto;
+            gap: var(--gap);
+            padding: 0 max(var(--edge), env(safe-area-inset-right))
+                calc(16px + env(safe-area-inset-bottom))
+                max(var(--edge), env(safe-area-inset-left));
+        }
+        .body > * {
+            flex: none;
+        }
+        .exit {
+            width: 44px;
+            height: 44px;
+        }
+        /* Keep the title and primary action in reach while the lineup or
+         * pairing instructions scroll. Leave room for the focus outline. */
+        .body .players-scroll {
+            display: grid;
+            gap: var(--gap);
+            min-height: min(130px, 30dvh);
+            flex-shrink: 1;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            margin: -5px;
+            padding: 5px;
+            scroll-padding: 5px;
+            scrollbar-width: thin;
+        }
+        /* The controller guide owns the next step. The close button and
+         * grabber dismiss it without a competing Done action. */
+        .players-scroll:has([data-controller-guide]) {
+            .art {
+                height: clamp(84px, 15dvh, 160px);
+            }
+            .seat bdi {
+                margin-top: 4px;
+            }
+            + .actions:empty {
+                display: none;
+            }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            &[open] {
+                animation: ${slide} ${base.motion.enter}ms ${base.motion.ease};
+            }
+            &:not([data-dragging]) {
+                transition: translate ${base.motion.standard}ms
+                    ${base.motion.ease};
+            }
         }
     }
 `;

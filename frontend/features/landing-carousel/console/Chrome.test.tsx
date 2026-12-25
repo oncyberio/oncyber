@@ -30,11 +30,12 @@ const footer = {
     action: "Play",
     launch: jest.fn(),
     back: jest.fn(),
+    partyOpen: false,
     chat: jest.fn(),
     unread: 0,
 };
 
-test("Party is the last header tool and Chat is between Controls and sound", () => {
+test("Party and chat share a single footer action between Controls and sound", () => {
     const party = jest.fn();
     act(() =>
         root.render(
@@ -48,13 +49,11 @@ test("Party is the last header tool and Chat is between Controls and sound", () 
                     />
                     <Tools
                         search={jest.fn()}
-                        party={party}
-                        partyOpen
                         warm={jest.fn()}
                         enter={jest.fn()}
                     />
                 </header>
-                <Footer {...footer} />
+                <Footer {...footer} chat={party} partyOpen />
             </>
         )
     );
@@ -69,30 +68,27 @@ test("Party is the last header tool and Chat is between Controls and sound", () 
         "Create",
         "Search",
         "Jump In",
-        "Party",
     ]);
     expect(labels("footer .utility button")).toEqual([
         "Controls",
-        "Chat",
+        "Party and chat",
         "Enable sound",
     ]);
     const trigger = view.querySelector<HTMLButtonElement>(
         "[data-console-party]"
     );
-    expect(trigger.previousElementSibling).toBe(view.querySelector(".clock"));
-    expect(trigger.nextElementSibling).toBeNull();
-    expect(trigger.title).toBe("Party");
-    expect(trigger.textContent).toBe("");
+    expect(view.querySelector(".clock")).toBeNull();
+    expect(trigger).toBe(view.querySelector("[data-console-chat]"));
+    expect(trigger.title).toBe("Party and chat");
+    expect(trigger.textContent).toBe("Party and chat");
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     trigger.click();
     expect(party).toHaveBeenCalledTimes(1);
-    view.querySelector<HTMLButtonElement>("[data-console-chat]").click();
-    expect(footer.chat).toHaveBeenCalledTimes(1);
 });
 
 test("a compact badge describes the full unread count and clears at zero", () => {
     act(() => root.render(<Footer {...footer} unread={127} />));
-    const chat = view.querySelector('[aria-label="Chat"]');
+    const chat = view.querySelector('[aria-label="Party and chat"]');
     expect(chat.querySelector(".unread").textContent).toBe("99+");
     expect(
         document.getElementById(chat.getAttribute("aria-describedby"))
@@ -101,4 +97,22 @@ test("a compact badge describes the full unread count and clears at zero", () =>
     act(() => root.render(<Footer {...footer} />));
     expect(chat.querySelector(".unread")).toBeNull();
     expect(chat.hasAttribute("aria-describedby")).toBe(false);
+});
+
+test("hints only show the active device", () => {
+    const render = (hints: boolean, keyboardHints: boolean) => {
+        act(() =>
+            root.render(
+                <Footer
+                    {...footer}
+                    hints={hints}
+                    keyboardHints={keyboardHints}
+                />
+            )
+        );
+        return view.querySelector("kbd")?.textContent;
+    };
+    expect(render(false, false)).toBeUndefined();
+    expect(render(false, true)).toBe("Esc");
+    expect(render(true, false)).toBe("B");
 });

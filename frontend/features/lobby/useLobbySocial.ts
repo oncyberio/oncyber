@@ -128,6 +128,11 @@ export default function useLobbySocial({
         nativeSpace,
     ]);
 
+    const setGroupPreview = useCallback(
+        (groupId: string, cardId: string | null) =>
+            connection.current?.setGroupPreview(groupId, cardId),
+        []
+    );
     const groupAction = useCallback(
         (command: Omit<LobbyGroupAction, "requestId">) => {
             const client = connection.current;
@@ -276,6 +281,7 @@ export default function useLobbySocial({
         updateAvatar,
         sendMessage,
         groupAction,
+        setGroupPreview,
         setLobbyPresence,
         setFlash,
         toggleVoice,

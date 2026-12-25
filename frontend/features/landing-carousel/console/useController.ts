@@ -5,7 +5,8 @@ import {
     useLocalPlayers,
 } from "@features/local-players/LocalPlayers";
 
-const controls = "a[href],button:enabled,input:enabled,textarea:enabled";
+const controls =
+    'a[href],button:enabled,input:enabled,textarea:enabled,[role="log"][tabindex="0"]';
 const account = ".account-profile,.sign-in";
 const selectedTile = '[data-tile][aria-pressed="true"]';
 
@@ -92,7 +93,7 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
     if (
         input &&
         key !== "Escape" &&
-        (key !== "ArrowDown" || !ownDialog) &&
+        (key !== "ArrowDown" || modal?.dataset.consoleDialog !== "search") &&
         !pad
     )
         return;
@@ -114,6 +115,20 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         ) {
             opt.cycle(key === "e" ? 1 : -1);
             return true;
+        }
+        if (active.matches('[role="log"]')) {
+            // Let browsers and screen readers scroll the conversation normally.
+            if (!pad) return;
+            if (
+                y &&
+                (y < 0
+                    ? active.scrollTop > 0
+                    : active.scrollTop + active.clientHeight <
+                      active.scrollHeight - 1)
+            ) {
+                active.scrollBy({ top: y * 56 });
+                return true;
+            }
         }
         if (x || y) {
             focus(
@@ -199,13 +214,16 @@ export default function useController(
     const local = useRef<ReturnType<typeof useLocalPlayers>>(null);
     local.current = useLocalPlayers();
     const [connected, setConnected] = useState(false);
-    const [hints, setHints] = useState(false);
+    const [input, setInput] = useState<"keyboard" | "controller" | "pointer">(
+        "pointer"
+    );
     useEffect(() => {
         if (options.paused) return;
         let frame: number;
         let previous: PadState;
         let primary: number;
         const held = new Set<number>();
+        const pointer = () => setInput("pointer");
         const keyboard = (event: KeyboardEvent) => {
             if (
                 local.current?.active ||
@@ -222,9 +240,18 @@ export default function useController(
                 key = "/";
             }
             if (event.repeat && !key.startsWith("Arrow")) return;
+            if (
+                key === "Tab" &&
+                !latest.current.booting &&
+                !latest.current.editing &&
+                (document.activeElement === document.body ||
+                    root.current.contains(document.activeElement)) &&
+                !document.querySelector('dialog[open], [aria-modal="true"]')
+            )
+                setInput("keyboard");
             if (press(root.current, latest.current, key, false)) {
                 event.preventDefault();
-                setHints(false);
+                setInput("keyboard");
             }
         };
         function poll(now: number) {
@@ -265,7 +292,10 @@ export default function useController(
             }
             if (Boolean(previous) !== Boolean(pad)) {
                 setConnected(!!pad);
-                setHints(!!pad);
+                if (!pad)
+                    setInput((mode) =>
+                        mode === "controller" ? "pointer" : mode
+                    );
             }
             if (!pad) {
                 previous = undefined;
@@ -284,16 +314,23 @@ export default function useController(
             previous = sample;
             if (waking) return;
             if (!state?.active && sample.key) {
-                setHints(true);
+                setInput("controller");
                 press(root.current, latest.current, sample.key, true);
             }
         }
+        document.addEventListener("pointerdown", pointer, true);
         document.addEventListener("keydown", keyboard);
         if (navigator.getGamepads) frame = requestAnimationFrame(poll);
         return () => {
+            document.removeEventListener("pointerdown", pointer, true);
             document.removeEventListener("keydown", keyboard);
             cancelAnimationFrame(frame);
         };
     }, [root, options.paused]);
-    return { connected, hints, setHints };
+    return {
+        connected,
+        hints: input === "controller",
+        keyboardHints: input === "keyboard",
+        setHints: (pad: boolean) => setInput(pad ? "controller" : "keyboard"),
+    };
 }

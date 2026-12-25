@@ -208,6 +208,7 @@ function LandingContent(props: LandingPageProps) {
     // Freeze the outfit on entry. Later lobby changes belong to the lobby.
     const [arrival, setArrival] = useState<{
         card?: LandingCard;
+        inviteGroupId?: string;
         outfit?: Outfit;
         owner: string;
     }>();
@@ -217,6 +218,11 @@ function LandingContent(props: LandingPageProps) {
         homeQuery(outsideLobby(router.query));
     const returning = consoleLobby && lobbyClosing && !!props.consoleGames;
     const [socialMode, setSocialMode] = useState<SocialMode>();
+    const [previewCardId, setPreviewCardId] = useState<string>();
+    const [hosting, setHosting] = useState<{ id: string; games: boolean }>();
+    const onHosting = useCallback((id?: string, games = false) => {
+        setHosting(id ? { id, games } : undefined);
+    }, []);
     const [joined, setJoined] = useState(false);
     const [unread, setUnread] = useState(0);
     const openSocial = useCallback((mode: SocialMode) => {
@@ -792,6 +798,12 @@ function LandingContent(props: LandingPageProps) {
         home || (!!props.consoleGames && (consoleLobby || !!jump.phase));
     const parked = consoleLobby && !jump.phase && !returning;
     const blocked = inLobby || !!jump.phase;
+    function enterLobby(card?: LandingCard, inviteGroupId?: string) {
+        closeSocial();
+        setArrival({ card, inviteGroupId, outfit, owner });
+        jump.start();
+        setLobby(true);
+    }
     const consoleView = hasConsole && (
         <ConsolePage
             data-console-stage=""
@@ -818,11 +830,9 @@ function LandingContent(props: LandingPageProps) {
                 openSocial={openSocial}
                 closeSocial={closeSocial}
                 unread={unread}
-                enterLobby={(card) => {
-                    setArrival({ card, outfit, owner });
-                    jump.start();
-                    setLobby(true);
-                }}
+                onPreviewCard={setPreviewCardId}
+                hosting={joined ? hosting : undefined}
+                enterLobby={enterLobby}
                 loading={loading || loadingMore}
                 error={error || loadMoreError}
                 retry={loadMoreError ? loadMore : discovery.retry}
@@ -835,7 +845,11 @@ function LandingContent(props: LandingPageProps) {
     const renderLobby = (sharedSocial?: SocialConnection) => (
         <Lobby
             sharedSocial={sharedSocial}
+            consoleGames={consoleLobby ? props.consoleGames ?? [] : undefined}
             consoleCard={arrival?.card}
+            inviteGroupId={
+                arrival?.owner === owner ? arrival?.inviteGroupId : undefined
+            }
             consoleOutfit={
                 arrival?.owner === owner ? arrival?.outfit : undefined
             }
@@ -1188,8 +1202,12 @@ function LandingContent(props: LandingPageProps) {
                 {(inLobby || (joined && home)) && (
                     <SocialSession
                         onJoined={setJoined}
+                        reviewTrip={
+                            home && !blocked ? () => enterLobby() : undefined
+                        }
                         mode={socialMode}
-                        open={openSocial}
+                        previewCardId={home ? previewCardId : undefined}
+                        onHosting={onHosting}
                         close={closeSocial}
                         lobby={inLobby ? renderLobby : undefined}
                         onUnread={setUnread}

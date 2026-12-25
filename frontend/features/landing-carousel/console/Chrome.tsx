@@ -1,8 +1,9 @@
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import Link from "@components/InAppLink";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import Icon from "../components/Icon";
 import type { LandingCard } from "../types";
+import { orbitMs } from "./useJump";
 import type { Navigation } from "./navigation";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
 
@@ -45,44 +46,16 @@ export function Tabs({
     );
 }
 
-function Clock() {
-    const [time, setTime] = useState("");
-    useEffect(() => {
-        const format = new Intl.DateTimeFormat("en-US", {
-            hour: "numeric",
-            minute: "2-digit",
-            hour12: true,
-        });
-        const tick = () => setTime(format.format(new Date()));
-        tick();
-        const timer = setInterval(tick, 10000);
-        return () => clearInterval(timer);
-    }, []);
-    const [value, period] = time.split(/\s/);
-    return (
-        <span className="clock">
-            {value}
-            <small>{period}</small>
-        </span>
-    );
-}
-
 export function Tools({
     search,
-    party,
-    partyOpen,
     warm,
     enter,
 }: {
     search: () => void;
-    party: () => void;
-    partyOpen: boolean;
     warm: () => void;
     enter: () => void;
 }) {
     const { t } = useCyberTranslation();
-    const guests = useLocalPlayers()?.session.players.length ?? 0;
-    const countId = useId();
     return (
         <>
             <button
@@ -103,41 +76,6 @@ export function Tools({
             >
                 <span aria-hidden="true" />
                 <span className="portal-label">{t("Jump In")}</span>
-            </button>
-            <Clock />
-            <button
-                type="button"
-                className="plain tool-icon"
-                data-console-party=""
-                aria-expanded={partyOpen}
-                aria-label={t("Party")}
-                title={t("Party")}
-                aria-describedby={guests > 0 ? countId : undefined}
-                aria-haspopup="dialog"
-                onClick={party}
-            >
-                <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    aria-hidden="true"
-                >
-                    <circle cx="8.5" cy="7" r="3.5" />
-                    <path d="M2 20v-1a6.5 6.5 0 0 1 13 0v1M15.5 11.5h6m-3-3v6" />
-                </svg>
-                {guests > 0 && (
-                    <span
-                        id={countId}
-                        className="local-count"
-                        aria-label={t("{count} local players", {
-                            count: guests + 1,
-                        })}
-                    >
-                        {guests + 1}
-                    </span>
-                )}
             </button>
         </>
     );
@@ -165,13 +103,76 @@ function Gamepad() {
     );
 }
 
-interface Props {
-    current: LandingCard;
-    controls: () => void;
+interface SocialProps {
     chat: () => void;
     unread: number;
+    partyOpen: boolean;
+}
+
+export function PartyButton({ chat, unread, partyOpen }: SocialProps) {
+    const { t } = useCyberTranslation();
+    const guests = useLocalPlayers()?.session.players.length ?? 0;
+    const countId = useId();
+    const unreadId = useId();
+    const descriptions = [guests > 0 && countId, unread > 0 && unreadId]
+        .filter(Boolean)
+        .join(" ");
+    return (
+        <button
+            type="button"
+            className="plain"
+            data-console-chat=""
+            data-console-party=""
+            aria-expanded={partyOpen}
+            aria-label={t("Party and chat")}
+            title={t("Party and chat")}
+            aria-describedby={descriptions || undefined}
+            aria-haspopup="dialog"
+            onClick={chat}
+        >
+            <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                aria-hidden="true"
+            >
+                <circle cx="8.5" cy="7" r="3.5" />
+                <path d="M2 20v-1a6.5 6.5 0 0 1 13 0v1M15.5 11.5h6m-3-3v6" />
+            </svg>
+            <span className="social-label">{t("Party and chat")}</span>
+            {guests > 0 && (
+                <span
+                    id={countId}
+                    className="local-count"
+                    aria-label={t("{count} local players", {
+                        count: guests + 1,
+                    })}
+                >
+                    {guests + 1}
+                </span>
+            )}
+            {unread > 0 && (
+                <>
+                    <span hidden id={unreadId}>
+                        {t("{count} unread", { count: unread })}
+                    </span>
+                    <span className="unread" aria-hidden="true">
+                        {unread > 99 ? "99+" : unread}
+                    </span>
+                </>
+            )}
+        </button>
+    );
+}
+
+interface Props extends SocialProps {
+    current: LandingCard;
+    controls: () => void;
     connected: boolean;
     hints: boolean;
+    keyboardHints?: boolean;
     muted: boolean;
     toggle: () => void;
     grid?: () => void;
@@ -179,15 +180,19 @@ interface Props {
     details: () => void;
     action: string;
     launch: () => void;
+    setDeparting?: (active: boolean) => void;
+    inviteParty?: () => void;
     back: () => void;
 }
 export function Footer({
     current,
     controls,
+    partyOpen,
     chat,
     unread,
     connected,
     hints,
+    keyboardHints,
     muted,
     toggle,
     grid,
@@ -195,10 +200,11 @@ export function Footer({
     details,
     action,
     launch,
+    setDeparting,
+    inviteParty,
     back,
 }: Props) {
     const { t } = useCyberTranslation();
-    const unreadId = useId();
     const sound = t(muted ? "Enable sound" : "Mute sound");
     const local = useLocalPlayers();
     const available = local?.devices.find(
@@ -218,11 +224,12 @@ export function Footer({
             local.devices.includes(player.controller)
         ),
     ];
-    const key = (button: string, keyboard: string) => (
-        <kbd className={hints ? "face" : ""} aria-hidden="true">
-            {hints ? button : keyboard}
-        </kbd>
-    );
+    const key = (button: string, keyboard: string) =>
+        hints || keyboardHints ? (
+            <kbd className={hints ? "face" : ""} aria-hidden="true">
+                {hints ? button : keyboard}
+            </kbd>
+        ) : null;
     const primary = (
         <>
             {key("A", "↵")}
@@ -260,42 +267,11 @@ export function Footer({
                     </button>
                 )}
                 <i aria-hidden="true" />
-                <button
-                    type="button"
-                    className="plain"
-                    data-console-chat=""
-                    aria-label={t("Chat")}
-                    aria-describedby={unread > 0 ? unreadId : undefined}
-                    aria-haspopup="dialog"
-                    title={t("Chat")}
-                    onClick={chat}
-                >
-                    <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                    >
-                        <path d="M12 3.5c5.4 0 9 3.3 9 7.8s-3.6 7.8-9 7.8c-1 0-2-.1-3-.4L4 21l1.2-4.6A7 7 0 0 1 3 11.3c0-4.5 3.6-7.8 9-7.8Z" />
-                        <path
-                            d="M8 11.4h.1m3.9 0h.1m3.9 0h.1"
-                            strokeLinecap="round"
-                            strokeWidth="2"
-                        />
-                    </svg>
-                    {unread > 0 && (
-                        <>
-                            <span hidden id={unreadId}>
-                                {t("{count} unread", { count: unread })}
-                            </span>
-                            <span className="unread" aria-hidden="true">
-                                {unread > 99 ? "99+" : unread}
-                            </span>
-                        </>
-                    )}
-                </button>
+                <PartyButton
+                    chat={chat}
+                    unread={unread}
+                    partyOpen={partyOpen}
+                />
                 <button
                     className="plain"
                     title={sound}
@@ -336,10 +312,21 @@ export function Footer({
             <div className="shortcuts">
                 {current ? (
                     <>
-                        <button className="plain search" onClick={search}>
-                            {key("Y", "/")}
-                            {t("Search")}
-                        </button>
+                        {inviteParty ? (
+                            <button
+                                type="button"
+                                className="plain invite-party"
+                                onClick={inviteParty}
+                            >
+                                <Icon name="plus" />
+                                {t("Invite party")}
+                            </button>
+                        ) : (
+                            <button className="plain search" onClick={search}>
+                                {key("Y", "/")}
+                                {t("Search")}
+                            </button>
+                        )}
                         <button
                             className="plain details"
                             onClick={details}
@@ -363,6 +350,15 @@ export function Footer({
                                 className="launch"
                                 data-launch=""
                                 href={current.href}
+                                spaceEntrance={
+                                    setDeparting && {
+                                        title: current.title,
+                                        departure: {
+                                            duration: orbitMs,
+                                            setActive: setDeparting,
+                                        },
+                                    }
+                                }
                             >
                                 {primary}
                             </Link>

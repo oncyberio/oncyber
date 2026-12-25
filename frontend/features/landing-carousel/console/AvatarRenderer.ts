@@ -13,6 +13,7 @@ import { cubicBezier } from "framer-motion";
 import { orbitMs } from "./useJump";
 import { avatarTurnCurve, type Character } from "./AvatarLooks";
 import { makeIdle } from "./idle";
+import { createLeap } from "./gamePose";
 import type { Cap } from "./BuilderCap";
 import { phoneHome } from "./display";
 
@@ -141,6 +142,8 @@ export function createAvatarRenderer(
     const accessory = new AbortController();
     let failed: Character;
     let retry: number;
+    let game = false;
+    const leap = createLeap();
     let building = false,
         phase = 0;
     let started = 0,
@@ -177,9 +180,11 @@ export function createAvatarRenderer(
         const model = scene.children[0];
         const blend = still ? 1 : turnProgress(now - started);
         progress = from + (target - from) * blend;
+        const pose = leap.step(now - last, game && !target, still, model);
         model.rotation.y =
-            (front + yaw + look * 0.14) * (1 - progress) + back * progress;
-        avatar.animate(still ? 0 : now / 1000, look * (1 - progress));
+            (front + yaw + look * 0.14 - pose * 0.3) * (1 - progress) +
+            back * progress;
+        avatar.animate(still ? 0 : now / 1000, look * (1 - progress), pose);
         if (avatar.gesture) {
             const step = Math.max(0, now - last);
             phase =
@@ -212,7 +217,8 @@ export function createAvatarRenderer(
         const turning = progress !== target;
         // Limit CPU work while idle and coalesce pointer moves into frames.
         const gesturing =
-            !!avatar?.gesture && phase !== Number(building && !target);
+            leap.weight !== Number(game && !target) ||
+            (!!avatar?.gesture && phase !== Number(building && !target));
         const moving =
             turning || dragging || gesturing || Math.abs(angle - yaw) > 0.001;
         const interval = software
@@ -402,6 +408,9 @@ export function createAvatarRenderer(
     return {
         change,
         builder,
+        gameFocus(value: boolean) {
+            game = value;
+        },
         software: !!software,
         setCovered(value: boolean) {
             if (covered === value) return;

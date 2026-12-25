@@ -44,6 +44,7 @@ import { fallbackCover } from "../landing-carousel/coverSources";
 import type { LandingCard } from "../landing-carousel/types";
 import Icon from "../landing-carousel/components/Icon";
 import LobbyScene from "./LobbyRenderer";
+import { partyCover, lobbyBackdrop } from "./lobbyWall";
 import type { LobbyDestination, LobbySceneProps } from "./sceneTypes";
 import { LOBBY_PARTY_ATTRIBUTE } from "@utils/lobbyDestinationBridge";
 import { readTransportStyle } from "./lobbyPreviewOptions";
@@ -128,6 +129,8 @@ export default function Lobby({
     sharedSocial,
     consoleEntrance,
     consoleCard,
+    consoleGames,
+    inviteGroupId,
     consoleOutfit,
     onSceneUnavailable,
 }: {
@@ -141,6 +144,8 @@ export default function Lobby({
     sharedSocial?: ReturnType<typeof useLobbySocial>;
     consoleEntrance?: "hold" | "release";
     consoleCard?: LandingCard;
+    consoleGames?: LandingCard[];
+    inviteGroupId?: string;
     consoleOutfit?: Outfit;
     onSceneUnavailable?: () => void;
 }) {
@@ -374,7 +379,7 @@ export default function Lobby({
     const [exploreOpen, setExploreOpen] = useState(false);
     const [wallPreview, setWallPreview] = useState<LandingCard>();
     const wallPrompt = useRef<HTMLButtonElement>(null);
-    const featured = wallPreview ?? consoleCard ?? cards[0];
+    const homeChooser = !!consoleGames;
     const [exploreMounted, setExploreMounted] = useState(false);
     const dockBar = useRef<HTMLDivElement>(null);
     const restoreExploreFocus = useRef(false);
@@ -531,6 +536,11 @@ export default function Lobby({
     const groups = social.groups || [];
     const invitations = social.invitations || [];
     const selectedGroup = groups.find((group) => group.id === selectedGroupId);
+    const viewing =
+        selectedGroup || (groups.length === 1 ? groups[0] : undefined);
+    const sharedCard =
+        homeChooser && partyCover(viewing?.previewCardId, consoleGames, cards);
+    const featured = wallPreview ?? (homeChooser ? sharedCard : cards[0]);
     useEffect(() => {
         if (!social.groupsSupported) return;
         const code = new URL(window.location.href).searchParams.get("group");
@@ -812,6 +822,53 @@ export default function Lobby({
         }
         root?.toggleAttribute(LOBBY_PARTY_ATTRIBUTE, entered && !!travelParty);
     }, [entered, travelParty, journey.frameUrl]);
+    // A Home invitation is an explicit, one-shot click. Never infer it
+    // from a preview, a URL, or which group happens to be selected now.
+    const invited = useRef(false);
+    const targetParty = useRef<string>();
+    useEffect(() => {
+        if (
+            !ready ||
+            consoleEntrance ||
+            !inviteGroupId ||
+            !consoleCard ||
+            invited.current
+        )
+            return;
+        invited.current = true;
+        const group = groups.find((entry) => entry.id === inviteGroupId);
+        if (
+            !group ||
+            group.ownerId !== social.sessionId ||
+            group.members.length < 2 ||
+            !social.groupsSupported ||
+            journey.phase !== "idle"
+        ) {
+            setGroupError(
+                "This party is no longer available. Choose a world again from Home."
+            );
+            return;
+        }
+        targetParty.current = group.id;
+        setSelectedGroupId(group.id);
+        setPartyTrip({
+            id: consoleCard.id,
+            href: consoleCard.href,
+            title: consoleCard.title,
+            imageUrl: consoleCard.imageUrls[0],
+            creator: consoleCard.creator,
+        });
+    }, [
+        ready,
+        consoleEntrance,
+        inviteGroupId,
+        consoleCard,
+        groups,
+        social.sessionId,
+        social.groupsSupported,
+        journey.phase,
+    ]);
+
     // From inside a world, the visitor chose another one. The world has
     // handed the trip over and the lobby has come back; once it has, the
     // party is asked along, as for a world chosen here.
@@ -819,7 +876,13 @@ export default function Lobby({
         if (!partyTrip || journey.phase !== "idle") return;
         const destination = partyTrip;
         setPartyTrip(null);
-        const group = travelParty;
+        const target = targetParty.current;
+        targetParty.current = undefined;
+        const group = target
+            ? groups.find(
+                  (g) => g.id === target && g.ownerId === social.sessionId
+              )
+            : travelParty;
         if (!group) {
             setGroupError(
                 "Your party is no longer here. Choose the world again to go on your own."
@@ -966,7 +1029,7 @@ export default function Lobby({
         setFlashOpen(false);
         setPeopleOpen(false);
     }, []);
-    const browseWall = () => openExplore(featured?.href);
+    const browseWall = homeChooser ? onExit : () => openExplore(featured?.href);
     // Explore, opened by an admin to choose where everyone goes.
     const [exploreForEveryone, setExploreForEveryone] = useState(false);
     useEffect(() => {
@@ -1153,6 +1216,16 @@ export default function Lobby({
                 )
             )
                 return;
+            if (
+                homeChooser &&
+                event.key.toLowerCase() === "e" &&
+                wallPrompt.current?.style.visibility === "visible" &&
+                !ownsEnterKey(event.target)
+            ) {
+                event.preventDefault();
+                onExit();
+                return;
+            }
             if (travelling) {
                 if (event.key === "Escape") {
                     event.preventDefault();
@@ -1215,6 +1288,7 @@ export default function Lobby({
         closeAvatars,
         closeExplore,
         closeChat,
+        homeChooser,
         onExit,
     ]);
 
@@ -1295,9 +1369,13 @@ export default function Lobby({
                         consoleWall={{
                             src:
                                 featured?.screenImageUrl ||
-                                featured?.imageUrls?.[0],
-                            fallback: fallbackCover(featured?.id || "oncyber"),
+                                featured?.imageUrls?.[0] ||
+                                lobbyBackdrop,
+                            fallback: featured
+                                ? fallbackCover(featured.id)
+                                : lobbyBackdrop,
                             prompt: wallPrompt,
+                            proximity: homeChooser,
                             onBrowse: browseFromWall ? browseWall : undefined,
                         }}
                         active={!entered && !revealing && !sceneError}
@@ -1487,20 +1565,30 @@ export default function Lobby({
                         exploreMounted || emotesOpen || flashOpen || undefined
                     }
                 >
+                    {sharedCard && !away && !exploreOpen && !avatarOpen && (
+                        <div role="status" className="party-preview">
+                            <Icon name="people" size={18} />
+                            <bdi>{sharedCard.title}</bdi>
+                        </div>
+                    )}
                     {browseFromWall && (
                         <button
                             ref={wallPrompt}
                             className="wall-prompt"
                             type="button"
-                            aria-haspopup="dialog"
+                            aria-haspopup={homeChooser ? undefined : "dialog"}
                             onClick={browseWall}
                             onKeyDown={(event) => {
                                 if (event.key === "Enter" || event.key === " ")
                                     event.stopPropagation();
                             }}
                         >
-                            <Icon name="search" size={16} />
-                            Browse worlds
+                            <Icon
+                                name={homeChooser ? "back" : "search"}
+                                size={16}
+                            />
+                            {homeChooser ? "Back to Home" : "Browse worlds"}
+                            {homeChooser && !phoneControls && <kbd>E</kbd>}
                         </button>
                     )}
                     {moreOpen && (
@@ -1516,7 +1604,7 @@ export default function Lobby({
                                     aria-label="Close options"
                                     onClick={closeMore}
                                 >
-                                    <ExperienceIcon name="x" size={16} />
+                                    <Icon name="close" size={18} />
                                 </button>
                             </div>
                             <div className="more-panel-body">
@@ -1711,15 +1799,35 @@ export default function Lobby({
                                 className="dock-item"
                                 aria-hidden={phoneChatOpen || undefined}
                             >
-                                <span>Search worlds</span>
+                                <span>
+                                    {homeChooser
+                                        ? "Choose a world on Home"
+                                        : "Search worlds"}
+                                </span>
                                 <button
                                     ref={exploreButton}
                                     className="dock-button"
-                                    aria-label="Search worlds"
-                                    aria-pressed={exploreOpen}
-                                    aria-expanded={exploreOpen}
-                                    aria-controls="lobby-explore"
-                                    onClick={() => openExplore()}
+                                    aria-label={
+                                        homeChooser
+                                            ? "Choose a world on Home"
+                                            : "Search worlds"
+                                    }
+                                    aria-pressed={
+                                        homeChooser ? undefined : exploreOpen
+                                    }
+                                    aria-expanded={
+                                        homeChooser ? undefined : exploreOpen
+                                    }
+                                    aria-controls={
+                                        homeChooser
+                                            ? undefined
+                                            : "lobby-explore"
+                                    }
+                                    onClick={
+                                        homeChooser
+                                            ? onExit
+                                            : () => openExplore()
+                                    }
                                 >
                                     <Icon name="search" size={22} />
                                 </button>
@@ -2402,7 +2510,32 @@ const LobbySurface = styled.div`
         transition: opacity 600ms ease 350ms;
         pointer-events: none;
     }
+    .party-preview {
+        ${lobbyPanelSurface}
+        position: absolute;
+        pointer-events: none;
+        top: calc(88px + env(safe-area-inset-top));
+        left: max(16px, env(safe-area-inset-left));
+        max-width: 80vw;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 16px;
+        font-size: 14px;
+        border-radius: 30px;
+        bdi {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
     .wall-prompt {
+        kbd {
+            font: inherit;
+            border: 1px solid currentColor;
+            border-radius: 4px;
+            padding: 1px 5px;
+        }
         ${lobbyPanelSurface}
         position: absolute;
         left: 0;
@@ -2881,6 +3014,10 @@ const LobbySurface = styled.div`
 /** The dock's More menu on phones, the same one spaces open. */
 const LobbyMorePanel = styled(DockMorePanel)`
     z-index: 7;
+    .experience-panel-heading > button {
+        color: ${lobby.color.ink};
+        background: ${lobby.glass.fallback};
+    }
     pointer-events: auto;
     .more-actions svg {
         width: 20px;
