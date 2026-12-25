@@ -59,6 +59,7 @@ test("a Google account confirms with one press, and can try again", async () => 
     mockGoogle.mockRejectedValueOnce(signInErrorFor("confirm/other-account"));
     const { done, busy } = show("GoogleUid");
     const button = host.querySelector("button");
+    expect(button.querySelector("img").getAttribute("src")).toContain("google");
     await act(async () => button.click());
     expect(host.querySelector('[role="alert"]').textContent).toContain(
         "different account"
