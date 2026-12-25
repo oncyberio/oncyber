@@ -161,25 +161,41 @@ export function startPagePad() {
     return () => {
         cancelAnimationFrame(scrolling);
         navigator_.dispose();
-        if (controllerPanelOpen()) setControllerPanelOpen(false);
     };
 }
 
 export default function ControllerHost() {
     const connected = usePadConnected();
     useEffect(restoreControllerSettings, []);
+    // Losing the last pad should return an open panel to its pairing guide.
+    useEffect(() => () => setControllerPanelOpen(false), []);
     useEffect(() => {
         if (!connected) return;
         void padHardware.reopen();
         void joyConLink.reopen();
-        const stop = startPagePad();
+        // The first button exposes the controller to the browser. Wait for
+        // release so that same press cannot change a setting or go back.
+        let stop: (() => void) | undefined;
+        let frame = 0;
+        const start = () => {
+            if (
+                controllerPanelOpen() &&
+                activePad()?.buttons.some((button) => button?.pressed)
+            ) {
+                frame = requestAnimationFrame(start);
+            } else {
+                stop = startPagePad();
+            }
+        };
+        start();
         const root = document.documentElement;
         const unsubscribe = onDeviceChange((device) => {
             if (device === "gamepad") root.dataset.input = "gamepad";
             else delete root.dataset.input;
         });
         return () => {
-            stop();
+            cancelAnimationFrame(frame);
+            stop?.();
             unsubscribe();
             delete root.dataset.input;
         };

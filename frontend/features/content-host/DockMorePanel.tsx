@@ -147,11 +147,6 @@ export function DockMoreClose({ onClose }: { onClose(): void }) {
     );
 }
 
-/** A phone without a controller has no use for the button. */
-const mayPlugIn = () =>
-    typeof navigator.getGamepads === "function" &&
-    !!window.matchMedia?.("(pointer: fine)").matches;
-
 /** The controller stays first in the focus order when it is available. */
 export function DockMoreTop({
     items,
@@ -162,10 +157,14 @@ export function DockMoreTop({
 }) {
     const glass = "more-glass-" + useId().replace(/:/g, "");
     const connected = usePadConnected();
-    const [plugs, setPlugs] = useState(false);
+    const [canPair, setCanPair] = useState(false);
     const held = usePadInHand();
-    useEffect(() => setPlugs(mayPlugIn()), []);
-    const controller = connected || plugs;
+    // Touch devices can pair over Bluetooth before a pad is visible here.
+    useEffect(
+        () => setCanPair(typeof navigator.getGamepads === "function"),
+        []
+    );
+    const controller = connected || canPair;
     if (!controller && !items.length) return null;
     return (
         <div

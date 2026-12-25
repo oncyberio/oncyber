@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-122 -48 244 166" fill="none">
+<!-- Oncyber key mapping artwork from games/runtime/src/padPicture.ts (playstation), with pairing controls. -->
+<defs>
+<linearGradient id="shell" x1=".35" y1="0" x2=".56" y2="1">
+<stop stop-color="white" stop-opacity=".37"/><stop offset=".06" stop-color="white" stop-opacity=".28"/><stop offset=".53" stop-color="white" stop-opacity=".17"/><stop offset=".95" stop-color="white" stop-opacity=".09"/><stop offset="1" stop-color="white" stop-opacity=".16"/>
+</linearGradient>
+<linearGradient id="key" x2=".2" y2="1"><stop stop-color="white" stop-opacity=".2"/><stop offset=".25" stop-color="white" stop-opacity=".09"/><stop offset="1" stop-color="black" stop-opacity=".19"/></linearGradient>
+<linearGradient id="rim" x2=".3" y2="1"><stop stop-color="white" stop-opacity=".68"/><stop offset=".55" stop-color="white" stop-opacity=".25"/><stop offset="1" stop-color="white" stop-opacity=".44"/></linearGradient>
+<filter id="lift" x="-80%" width="260%" y="-80%" height="280%"><feDropShadow dx="0" dy="1.3" stdDeviation=".7" flood-color="black" flood-opacity=".7"/></filter>
+</defs>
+<style>
+.skin,.plate,.fill{fill:url(#shell)}.edge,.skin,.plate{stroke:url(#rim);stroke-width:.75}
+.plate{fill-opacity:.83}.core,.well{fill:black;fill-opacity:.5;stroke:white;stroke-opacity:.2;stroke-width:.55}
+.dot{fill:white;fill-opacity:.32}
+[data-pad-button]{stroke:white;stroke-width:.86;stroke-linecap:round;stroke-linejoin:round;stroke-opacity:.72}
+.back{stroke:url(#rim);stroke-opacity:.85;stroke-width:.62;fill:url(#key);filter:url(#lift)}
+.rim{stroke-width:.5;stroke-opacity:.45}.fine{stroke-width:.6}
+.mark,text{stroke:none;fill:white;fill-opacity:.77}
+text{text-anchor:middle;font-family:Arial,sans-serif;font-weight:500}
+[data-pad-button="button-a"]{stroke:#a5cdff}
+[data-pad-button="button-b"]{stroke:#ffa9af}
+[data-pad-button="button-x"]{stroke:#ffc1e8}
+[data-pad-button="button-y"]{stroke:#9cecd6}
+</style>
+
+
+<g data-pad-button="left-bumper" ><path class="back" transform="scale(-1 1)" d="M36.8-1.4C36.6-6.6 38.6-9.4 43-9.6H55.4C63-9.4 68.4-5 71.2 4.4C68.6 1.4 65.6.2 62.4-.8C55-2.8 45.6-2.4 36.8-1.4Z"/><text x="-53" y="-5.9" dy=".36em" font-size="5.2">L1</text></g><g data-pad-button="right-bumper" ><path class="back"  d="M36.8-1.4C36.6-6.6 38.6-9.4 43-9.6H55.4C63-9.4 68.4-5 71.2 4.4C68.6 1.4 65.6.2 62.4-.8C55-2.8 45.6-2.4 36.8-1.4Z"/><text x="53" y="-5.9" dy=".36em" font-size="5.2">R1</text></g><g data-pad-button="left-trigger" ><path class="back" transform="scale(-1 1)" d="M40.2-12.4C40-21 43-27.4 49-27.6H54.6C62-27.4 66.6-19.6 68.2-7.4C64.8-10.6 60.6-12.4 55.6-12.5Z"/><text x="-53.6" y="-19.4" dy=".36em" font-size="5.2">L2</text></g><g data-pad-button="right-trigger" ><path class="back"  d="M40.2-12.4C40-21 43-27.4 49-27.6H54.6C62-27.4 66.6-19.6 68.2-7.4C64.8-10.6 60.6-12.4 55.6-12.5Z"/><text x="53.6" y="-19.4" dy=".36em" font-size="5.2">R2</text></g>
+<path class="core" d="M-26.8 33.4H26.8C28.4 38.6 32.6 39.6 36.4 43.4C43.4 50.4 44.4 62 41.4 71.6C38.8 74.4 35 75.6 30 75.6H-30C-35 75.6-38.8 74.4-41.4 71.6C-44.4 62-43.4 50.4-36.4 43.4C-32.6 39.6-28.4 38.6-26.8 33.4Z"/><path class="skin" d="M30.6 2.6C40 .6 54 .4 61.5 3.2C69.5 6.2 73.2 14 75.4 24.5C79.6 42 84.4 64 84.6 84C84.7 97.6 78.6 106.6 70 106.4C61.6 106.2 57 99.4 53 90.4C49.2 81.8 45.6 75.8 41.4 71.6C44.4 62 43.4 50.4 36.4 43.4C32.6 39.6 28.4 38.6 26.8 33.4Z"/><g transform="scale(-1 1)"><path class="skin" d="M30.6 2.6C40 .6 54 .4 61.5 3.2C69.5 6.2 73.2 14 75.4 24.5C79.6 42 84.4 64 84.6 84C84.7 97.6 78.6 106.6 70 106.4C61.6 106.2 57 99.4 53 90.4C49.2 81.8 45.6 75.8 41.4 71.6C44.4 62 43.4 50.4 36.4 43.4C32.6 39.6 28.4 38.6 26.8 33.4Z"/></g>
+<path class="plate" d="M-28.4 2.6C-10 1.4 10 1.4 28.4 2.6L25.6 26C25.1 30 22.8 32 19 32H-19C-22.8 32-25.1 30-25.6 26Z"/>
+<circle class="dot" cy="54" r="4"/><rect class="dot" x="-4" y="62.4" width="8" height="2.4" rx="1.2"/>
+<g data-pad-button="button-select" transform="translate(-34 12.6) rotate(-7)"><rect class="back" x="-1.7" y="-3.7" width="3.4" height="7.4" rx="1.7"/></g><g data-pad-button="button-start" transform="translate(34 12.6) rotate(7)"><rect class="back" x="-1.7" y="-3.7" width="3.4" height="7.4" rx="1.7"/></g>
+
+<g transform="translate(-26.4 57)"><circle class="well" r="14"/></g><g data-pad-button="left-stick-press" transform="translate(-26.4 57)"><circle class="back" r="11"/><circle class="rim" r="7.8"/><text x="0" y="0" dy=".36em" font-size="5">L3</text></g><g transform="translate(26.4 57)"><circle class="well" r="14"/></g><g data-pad-button="right-stick-press" transform="translate(26.4 57)"><circle class="back" r="11"/><circle class="rim" r="7.8"/><text x="0" y="0" dy=".36em" font-size="5">R3</text></g><g data-pad-button="dpad-up" transform="translate(-53 31.5) rotate(0)"><path class="back" d="M-2.7-15.4H2.7C3.9-15.4 4.7-14.6 4.7-13.4V-8.2L0-3.2L-4.7-8.2V-13.4C-4.7-14.6-3.9-15.4-2.7-15.4Z"/><path class="mark" d="M0-13.2L1.7-10.8H-1.7Z"/></g><g data-pad-button="dpad-right" transform="translate(-53 31.5) rotate(90)"><path class="back" d="M-2.7-15.4H2.7C3.9-15.4 4.7-14.6 4.7-13.4V-8.2L0-3.2L-4.7-8.2V-13.4C-4.7-14.6-3.9-15.4-2.7-15.4Z"/><path class="mark" d="M0-13.2L1.7-10.8H-1.7Z"/></g><g data-pad-button="dpad-down" transform="translate(-53 31.5) rotate(180)"><path class="back" d="M-2.7-15.4H2.7C3.9-15.4 4.7-14.6 4.7-13.4V-8.2L0-3.2L-4.7-8.2V-13.4C-4.7-14.6-3.9-15.4-2.7-15.4Z"/><path class="mark" d="M0-13.2L1.7-10.8H-1.7Z"/></g><g data-pad-button="dpad-left" transform="translate(-53 31.5) rotate(270)"><path class="back" d="M-2.7-15.4H2.7C3.9-15.4 4.7-14.6 4.7-13.4V-8.2L0-3.2L-4.7-8.2V-13.4C-4.7-14.6-3.9-15.4-2.7-15.4Z"/><path class="mark" d="M0-13.2L1.7-10.8H-1.7Z"/></g><g data-pad-button="button-y" transform="translate(53 19.1)"><circle class="back" r="5.9"/><path d="M0-2.9L2.8 2H-2.8Z"/></g><g data-pad-button="button-x" transform="translate(40.6 31.5)"><circle class="back" r="5.9"/><rect x="-2.3" y="-2.3" width="4.6" height="4.6" rx=".2"/></g><g data-pad-button="button-b" transform="translate(65.4 31.5)"><circle class="back" r="5.9"/><circle r="2.7"/></g><g data-pad-button="button-a" transform="translate(53 43.9)"><circle class="back" r="5.9"/><path d="M-2.3-2.3L2.3 2.3M2.3-2.3L-2.3 2.3"/></g>
+</svg>
