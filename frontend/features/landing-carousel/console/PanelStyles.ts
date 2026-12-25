@@ -44,7 +44,7 @@ const common = css`
         position: absolute;
         width: 100%;
         height: 100%;
-        object-fit: contain;
+        object-fit: cover;
         pointer-events: none;
     }
     .cover-placeholder svg {
@@ -84,12 +84,17 @@ export const Grid = styled.section`
         gap: ${space.medium}px;
     }
     h2 {
-        text-align: center;
         font-size: ${ui.title};
     }
+    /* As on every page of Create: the way back above, then the title. */
     .grid-head {
-        justify-content: flex-start;
-        margin-bottom: clamp(25px, 5vh, 55px);
+        flex-direction: column;
+        align-items: flex-start;
+        gap: ${space.small}px;
+        margin-bottom: clamp(20px, 3.4vh, 40px);
+    }
+    .grid-head .plain {
+        min-height: 40px;
     }
     .grid-links {
         margin-top: ${space.panel}px;
@@ -117,11 +122,24 @@ export const Grid = styled.section`
             grid-template-columns: repeat(3, minmax(0, 1fr));
         }
     }
-    @media (max-width: 790px) {
-        padding-block: ${space.medium}px;
+    [role="status"] {
+        min-height: 38dvh;
+    }
+    @media (max-height: 660px) {
+        padding-block: ${space.small}px ${space.medium}px;
         .grid-head {
-            gap: ${space.small}px;
+            flex-direction: row;
+            align-items: center;
+            justify-content: flex-start;
+            gap: ${space.medium}px;
+            margin-bottom: ${space.medium}px;
         }
+        h2 {
+            font-size: clamp(24px, 7dvh, 42px);
+        }
+    }
+    @media (max-width: 790px) {
+        padding-block: ${space.small}px ${space.medium}px;
         h2 {
             font-size: clamp(22px, 4vw, 30px);
         }
@@ -146,15 +164,19 @@ export const Modal = styled.dialog`
     color: ${white};
     border-radius: ${base.radius.panel}px;
     box-shadow: var(--oc-shadow);
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
+    overflow: hidden;
     &::backdrop {
         background: ${ui.backdrop};
         backdrop-filter: blur(12px);
     }
     .body {
         position: relative;
+        box-sizing: border-box;
+        max-height: inherit;
         padding: ${space.panel}px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
     }
     .plain.dismiss {
         position: absolute;
@@ -172,11 +194,6 @@ export const Modal = styled.dialog`
     }
     h2 {
         font-size: 2.15em;
-    }
-    .wide {
-        width: auto;
-        margin: -${space.panel}px -${space.panel}px ${space.large}px;
-        border-radius: 0;
     }
     .metadata {
         font-size: 0.93em;
@@ -213,8 +230,7 @@ export const Modal = styled.dialog`
         border-color: ${white};
         background: ${line.default};
     }
-    .manual,
-    .plain.library-link {
+    .manual {
         margin-top: ${space.medium}px;
     }
     .manual,
@@ -242,6 +258,76 @@ export const Modal = styled.dialog`
         font: inherit;
         font-size: 0.86em;
         padding: 0.26em 0.55em;
+    }
+    /* The cover and the actions keep their place. Only the text scrolls. */
+    &[data-console-dialog="details"] {
+        --side: ${space.panel}px;
+        .body {
+            display: flex;
+            flex-direction: column;
+            padding: 0;
+            overflow: hidden;
+        }
+        .wide {
+            flex: none;
+            border-radius: 0;
+        }
+        .reading {
+            flex: 0 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-width: thin;
+            padding: ${space.large}px var(--side) 2px;
+        }
+        && .reading:focus-visible {
+            outline: ${base.focus.width}px solid ${white};
+            outline-offset: -4px;
+        }
+        .reading p {
+            margin: 12px 0 0;
+        }
+        .panel-actions {
+            flex: none;
+            margin: 0;
+            padding: ${space.row}px var(--side) var(--side);
+        }
+        .plain.library-link {
+            margin: 0 0 0 4px;
+            min-height: 40px;
+        }
+        /* Too short to stack: the cover goes beside the text. */
+        @media (max-height: 620px) and (min-width: 600px) {
+            --side: ${space.large}px;
+            width: min(840px, 94vw);
+            max-height: 90dvh;
+            .body {
+                display: grid;
+                grid-template:
+                    "cover reading" minmax(0, 1fr)
+                    "cover actions" auto / minmax(0, 1fr) minmax(0, 1fr);
+                min-height: min(320px, 90dvh);
+            }
+            .wide {
+                grid-area: cover;
+                height: 100%;
+                aspect-ratio: auto;
+            }
+            .reading {
+                grid-area: reading;
+                align-self: center;
+                max-height: 100%;
+                box-sizing: border-box;
+                padding-right: 62px;
+            }
+            .panel-actions {
+                grid-area: actions;
+                padding-top: ${space.medium}px;
+            }
+            h2 {
+                font-size: 1.8em;
+            }
+        }
     }
     &[data-console-dialog="controls"] {
         .panel-actions {
@@ -389,8 +475,14 @@ export const Modal = styled.dialog`
         h2 {
             font-size: 1.9em;
         }
-        .wide {
-            margin: -${space.large}px -${space.row}px ${space.large}px;
+        &[data-console-dialog="details"] {
+            --side: ${space.row}px;
+            .panel-actions {
+                padding-bottom: max(
+                    ${space.large}px,
+                    env(safe-area-inset-bottom)
+                );
+            }
         }
         &[data-console-dialog="search"] {
             margin: 0;
@@ -406,6 +498,7 @@ export const Modal = styled.dialog`
         }
         .search-filters .plain {
             min-height: 38px;
+            min-width: 38px;
             padding-inline: clamp(4px, calc(9vw - 25px), 12px);
             font-size: ${base.font.size.md}px;
         }

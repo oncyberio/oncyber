@@ -270,11 +270,14 @@ export const Shell = styled.div`
         scrollbar-width: thin;
         outline: none;
         z-index: 1;
+        /* Longer pages fade out above the footer instead of being cut. */
+        mask-image: linear-gradient(${white} calc(100% - 16px), transparent);
     }
     &[data-state="home"] .interface > [data-content] {
         inset: 0;
         pointer-events: none;
         overflow: hidden;
+        mask-image: none;
     }
     /* Let the stage frame the sidebar without clipping the Home labels.
        For a quick reply keep the visible tiles in place for the next tap. */
@@ -832,11 +835,20 @@ export const Shell = styled.div`
                 min-height: 38px;
             }
         }
+        /* A template's action is longer than Play or Visit. Give it the room
+           that is left, and a second line only when that isn't enough. */
         @media (max-width: 520px) {
-            .launch[data-template] {
-                width: clamp(84px, 100vw - 300px, 142px);
+            .utility {
+                flex: none;
+            }
+            .shortcuts {
                 min-width: 0;
-                padding: 0 8px;
+            }
+            .launch[data-template] {
+                flex: 0 1 auto;
+                max-width: none;
+                min-width: 0;
+                padding: 0 clamp(9px, 3.5vw, 16px);
                 font-size: 14px;
                 text-wrap: balance;
             }
@@ -1110,10 +1122,12 @@ export const Shell = styled.div`
                 gap: 4px;
                 padding-inline: 9px;
             }
-            .launch,
-            .launch[data-template] {
+            .launch:not([data-template]) {
                 max-width: calc(100vw - 230px);
                 padding-inline: 10px;
+            }
+            .launch[data-template] {
+                font-size: 13px;
             }
         }
     }

@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
 import { normalizeSearch } from "@utils/searchText";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { ActionButton } from "@styles/brand";
+import EmptyState from "@ui/components/EmptyState";
 import { CoverImage } from "../components/ExperienceCard";
 import Icon from "../components/Icon";
 import { DEFAULT_FILTERS, creatorLabel, filterBrowseCards } from "../data";
@@ -97,15 +98,29 @@ export function CatalogGrid({
                     </button>
                 ))}
             </div>
-            {!list.length && (
-                <p role="status">
-                    {t(
-                        saved
-                            ? "Save a game or gallery to see it here."
-                            : "No results."
-                    )}
-                </p>
-            )}
+            {!list.length &&
+                (saved ? (
+                    <EmptyState
+                        size="page"
+                        icon={<Icon name="gallery" size={24} />}
+                        title={t("Nothing saved yet.")}
+                        detail={t("Save a game or gallery to see it here.")}
+                    >
+                        <ActionButton
+                            $shape="pill"
+                            $variant="white"
+                            onClick={back}
+                        >
+                            {t("Explore")}
+                        </ActionButton>
+                    </EmptyState>
+                ) : (
+                    <EmptyState
+                        size="page"
+                        icon="search"
+                        title={t("No results.")}
+                    />
+                ))}
             {templates && (
                 <div className="grid-links">
                     <a className="plain" href="/?create=gallery">
@@ -324,6 +339,31 @@ function Search({ catalogue, staffPicks, select, showSaved }: PanelProps) {
     );
 }
 
+/** Text that may outgrow its panel. Keys and controllers can reach it then. */
+function Reading({ children }: { children: ReactNode }) {
+    const box = useRef<HTMLDivElement>(null);
+    const [scrolls, setScrolls] = useState(false);
+    useIsoLayoutEffect(() => {
+        const el = box.current;
+        const measure = () => setScrolls(el.scrollHeight > el.clientHeight + 1);
+        measure();
+        if (typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [children]);
+    return (
+        <div
+            className="reading"
+            ref={box}
+            data-scrolls={scrolls || undefined}
+            tabIndex={scrolls ? 0 : undefined}
+        >
+            {children}
+        </div>
+    );
+}
+
 function Details({
     current,
     action,
@@ -352,15 +392,27 @@ function Details({
             <div className="wide thumbnail">
                 <CoverImage card={current} />
             </div>
-            <Meta card={current} />
-            <h2>
-                <bdi>{current.title}</bdi>
-            </h2>
-            {current.description && (
-                <p>
-                    <bdi>{current.description}</bdi>
-                </p>
-            )}
+            <Reading>
+                <Meta card={current} />
+                <h2>
+                    <bdi>{current.title}</bdi>
+                </h2>
+                {current.description && (
+                    <p>
+                        <bdi>{current.description}</bdi>
+                    </p>
+                )}
+                {manual && (
+                    <label className="manual">
+                        {t("Copy this link manually")}
+                        <input
+                            readOnly
+                            value={manual}
+                            onFocus={(e) => e.currentTarget.select()}
+                        />
+                    </label>
+                )}
+            </Reading>
             <div className="panel-actions">
                 <ActionButton
                     $shape="pill"
@@ -381,27 +433,17 @@ function Details({
                         {t(copied ? "Copied" : "Copy link")}
                     </span>
                 </ActionButton>
+                {saved && (
+                    <button
+                        type="button"
+                        className="plain library-link"
+                        onClick={showSaved}
+                    >
+                        {t("View saved")}
+                        <Icon name="forward" />
+                    </button>
+                )}
             </div>
-            {manual && (
-                <label className="manual">
-                    {t("Copy this link manually")}
-                    <input
-                        readOnly
-                        value={manual}
-                        onFocus={(e) => e.currentTarget.select()}
-                    />
-                </label>
-            )}
-            {saved && (
-                <button
-                    type="button"
-                    className="plain library-link"
-                    onClick={showSaved}
-                >
-                    {t("View saved")}
-                    <Icon name="forward" />
-                </button>
-            )}
         </>
     );
 }
@@ -517,15 +559,15 @@ export function HomePanel(props: PanelProps) {
                 if (event.target === event.currentTarget) close();
             }}
         >
+            <button
+                type="button"
+                className="plain dismiss"
+                aria-label={t("Close")}
+                onClick={close}
+            >
+                <Icon name="close" size={24} />
+            </button>
             <div className="body">
-                <button
-                    type="button"
-                    className="plain dismiss"
-                    aria-label={t("Close")}
-                    onClick={close}
-                >
-                    <Icon name="close" size={24} />
-                </button>
                 <Content {...props} />
             </div>
         </Modal>

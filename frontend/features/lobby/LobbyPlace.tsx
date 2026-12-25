@@ -1,5 +1,6 @@
 import React from "react";
 import styled from "styled-components";
+import { lobbyTokens } from "@styles/tokens";
 import Icon from "../landing-carousel/components/Icon";
 import {
     experienceControl,
@@ -83,6 +84,10 @@ const Place = styled.div`
         gap: 12px;
         color: #e8e9ec;
         pointer-events: auto;
+    }
+    /* It stands over the scene, a bright cover on the wall included. */
+    > span {
+        text-shadow: ${lobbyTokens.chat.textShadow};
     }
     .back-button {
         ${experienceControl}

@@ -61,7 +61,7 @@ const Curtain = styled.dialog`
     button:focus-visible {
         opacity: 1;
     }
-    button:focus-visible {
+    && button:focus-visible {
         outline: ${base.focus.width}px solid ${base.color.white};
         outline-offset: ${base.focus.offsetLoose}px;
     }

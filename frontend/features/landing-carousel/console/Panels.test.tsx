@@ -333,6 +333,50 @@ test("details copy the real URL and expose launch and save", async () => {
     expect(view.textContent).toContain("Copied");
 });
 
+test("a long description can be read with keys, a short one is no stop", () => {
+    const height = jest.spyOn(Element.prototype, "scrollHeight", "get");
+    try {
+        height.mockReturnValue(400);
+        act(() => root.render(<HomePanel {...props} panel="details" />));
+        const text = view.querySelector<HTMLElement>("[data-scrolls]");
+        expect(text.textContent).toContain(game.description);
+        expect(text.tabIndex).toBe(0);
+        // The actions keep their place below it.
+        expect(text.querySelector("button")).toBeNull();
+        height.mockReturnValue(0);
+        const current = { ...game, description: "Short" };
+        act(() =>
+            root.render(
+                <HomePanel {...props} panel="details" current={current} />
+            )
+        );
+        expect(view.querySelector("[data-scrolls]")).toBeNull();
+        expect(view.querySelector(".reading").hasAttribute("tabindex")).toBe(
+            false
+        );
+    } finally {
+        height.mockRestore();
+    }
+});
+
+test("an empty Saved page says how to fill it and leads back to Home", () => {
+    const back = jest.fn();
+    act(() =>
+        root.render(
+            <CatalogGrid
+                shelf="Games"
+                list={[]}
+                select={props.select}
+                back={back}
+                saved
+            />
+        )
+    );
+    expect(view.textContent).toContain("Save a game or gallery to see it here");
+    click("Explore");
+    expect(back).toHaveBeenCalledTimes(1);
+});
+
 test("search opens Saved without selecting a result", () => {
     act(() => root.render(<HomePanel {...props} panel="search" />));
     act(() =>

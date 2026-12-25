@@ -6,7 +6,7 @@ import {
 } from "@features/local-players/LocalPlayers";
 
 const controls =
-    'a[href],button:enabled,input:enabled,textarea:enabled,[role="log"][tabindex="0"]';
+    'a[href],button:enabled,input:enabled,textarea:enabled,[role="log"][tabindex="0"],[data-scrolls]';
 const account = ".account-profile,.sign-in";
 const selectedTile = '[data-tile][aria-pressed="true"]';
 
@@ -119,8 +119,8 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
             opt.cycle(key === "e" ? 1 : -1);
             return true;
         }
-        if (active.matches('[role="log"]')) {
-            // Let browsers and screen readers scroll the conversation normally.
+        if (active.matches('[role="log"],[data-scrolls]')) {
+            // Let browsers and screen readers scroll long text normally.
             if (!pad) return;
             if (
                 y &&
