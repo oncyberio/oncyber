@@ -59,6 +59,52 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
+test.each(["experience-dock", "lobby-dock"])(
+    "More follows the height of the %s until it closes",
+    (dockClass) => {
+        const original = window.ResizeObserver;
+        const observe = jest.fn();
+        const disconnect = jest.fn();
+        let resize: (height: number) => void;
+        window.ResizeObserver = class {
+            constructor(callback: ResizeObserverCallback) {
+                resize = (height) =>
+                    callback(
+                        [{ contentRect: { height } } as ResizeObserverEntry],
+                        this
+                    );
+            }
+            observe = observe;
+            unobserve = jest.fn();
+            disconnect = disconnect;
+        };
+        try {
+            act(() =>
+                root.render(
+                    <>
+                        <div className={dockClass} />
+                        <section>
+                            <DockMoreClose onClose={close} />
+                        </section>
+                    </>
+                )
+            );
+            expect(observe).toHaveBeenCalledWith(container.firstElementChild);
+            const panel = container.querySelector("section");
+            for (const height of [40, 50, 42.5]) {
+                resize(height);
+                expect(panel.style.getPropertyValue("--more-dock-height")).toBe(
+                    `${height}px`
+                );
+            }
+            act(() => root.render(null));
+            expect(disconnect).toHaveBeenCalledTimes(1);
+        } finally {
+            window.ResizeObserver = original;
+        }
+    }
+);
+
 test("the cross closes the menu", () => {
     render();
     act(() =>

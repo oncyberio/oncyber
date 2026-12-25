@@ -6,7 +6,12 @@ import React, {
     useState,
 } from "react";
 import styled, { css } from "styled-components";
-import { baseTokens as base, landingTokens as landing } from "@styles/tokens";
+import {
+    baseTokens as base,
+    landingTokens as landing,
+    lobbyTokens as lobby,
+} from "@styles/tokens";
+import { nativeChatBottom } from "./experienceChrome";
 import {
     mobileDockPanelLayout,
     mobileDockPanelMotion,
@@ -121,7 +126,23 @@ export function DockMoreClose({ onClose }: { onClose(): void }) {
     const button = useRef<HTMLButtonElement>(null);
     useLayoutEffect(() => {
         const panel = button.current?.parentElement;
-        return () => fadeOut(panel);
+        // Phone buttons share the row. Its height can change while More is open.
+        const dock = panel?.parentElement?.querySelector<HTMLElement>(
+            ":scope > .experience-dock, :scope > .lobby-dock"
+        );
+        if (!panel || !dock || typeof ResizeObserver === "undefined")
+            return () => fadeOut(panel);
+        const observer = new ResizeObserver(([entry]) => {
+            panel.style.setProperty(
+                "--more-dock-height",
+                `${entry.contentRect.height}px`
+            );
+        });
+        observer.observe(dock);
+        return () => {
+            observer.disconnect();
+            fadeOut(panel);
+        };
     }, []);
     return (
         <button
@@ -389,6 +410,12 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         display: flex;
         flex-direction: column;
         width: 460px;
+        --more-bottom: calc(
+            ${nativeChatBottom} +
+                var(--more-dock-height, ${lobby.control.size}px) +
+                var(--dock-label-gap, 12px)
+        );
+        bottom: var(--more-bottom);
         max-height: calc(
             100dvh - max(96px, env(safe-area-inset-bottom) + 88px) -
                 env(safe-area-inset-top)
@@ -647,10 +674,12 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
     @media (max-width: 680px) {
         && {
             ${mobileDockPanelLayout}
+            --more-dock-height: ${lobby.control.dockTouchSize}px;
+            bottom: var(--more-bottom);
             max-width: 460px;
             margin-inline: auto;
             max-height: calc(
-                100dvh - max(80px, env(safe-area-inset-bottom) + 68px) -
+                100dvh - var(--more-bottom) -
                     max(76px, env(safe-area-inset-top) + 60px)
             );
             border-radius: ${landing.radius.card}px;
