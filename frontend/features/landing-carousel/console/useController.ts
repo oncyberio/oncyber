@@ -41,6 +41,8 @@ function spatial(root: HTMLElement, active: HTMLElement, x: number, y: number) {
 
 type Options = {
     paused?: boolean;
+    joinPad?: number;
+    requestJoin?: (index: number) => void;
     booting: boolean;
     editing: boolean;
     browsing: boolean;
@@ -111,6 +113,7 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         if (
             pad &&
             modal.dataset.consoleDialog === "party" &&
+            opt.joinPad == null &&
             (key === "q" || key === "e")
         ) {
             opt.cycle(key === "e" ? 1 : -1);
@@ -269,6 +272,12 @@ export default function useController(
         let previous: PadState;
         let primary: number;
         const held = new Set<number>();
+        // Existing pads on a refresh don't interrupt Home. A new connection
+        // gets one offer, even if it wakes with no buttons pressed.
+        const seen = new Set(controllers().map((p) => p.index));
+        const pending = new Set<number>();
+        let joining: number;
+        let joinInput: PadState;
         const pointer = () => setInput("pointer");
         const keyboard = (event: KeyboardEvent) => {
             if (
@@ -315,34 +324,76 @@ export default function useController(
             const pad = state
                 ? pads.find((p) => p.index === state.host)
                 : pads[0];
-            if (held.size) {
-                for (const index of held)
-                    if (!pads.some((p) => p.index === index))
-                        held.delete(index);
+            for (const index of seen) {
+                if (pads.some((p) => p.index === index)) continue;
+                seen.delete(index);
+                held.delete(index);
+                pending.delete(index);
             }
-            // A second pad can ask to join. It never operates the host's
-            // menus, signs them in, or launches the selected game.
+            const opt = latest.current;
+            if (opt.joinPad !== joining) {
+                joining = opt.joinPad;
+                joinInput = undefined;
+            }
             for (const other of pads) {
-                if (other === pad || !other.buttons[0]?.pressed) {
-                    held.delete(other.index);
+                const index = other.index;
+                if (!seen.has(index)) {
+                    seen.add(index);
+                    pending.add(index);
+                }
+                const down = !!other.buttons[0]?.pressed;
+                const tapped = down && !held.has(index);
+                if (down) held.add(index);
+                else held.delete(index);
+                // P2 can only navigate their own offer, never the host's chat
+                // or launch button. Sample the wake press without acting on it.
+                if (joining === index) {
+                    const next = samplePad(other, now, joinInput);
+                    const key = joinInput && next.key;
+                    joinInput = next;
+                    if (
+                        key &&
+                        (key === "Enter" ||
+                            key === "Escape" ||
+                            key.startsWith("Arrow")) &&
+                        document.querySelector(
+                            'dialog[open][data-join-pad="' + index + '"]'
+                        )
+                    ) {
+                        press(root.current, opt, key, true);
+                    }
                     continue;
                 }
-                if (held.has(other.index)) continue;
-                held.add(other.index);
+                if (!state || (!pending.has(index) && !tapped)) continue;
+                if (!state.devices.includes(index)) continue;
                 if (
-                    state &&
-                    state.nextSlot &&
-                    !state.active &&
-                    !latest.current.booting &&
-                    !latest.current.editing &&
-                    !state.session.players.some(
-                        (p) => p.controller === other.index
-                    ) &&
-                    !document.querySelector('dialog[open], [aria-modal="true"]')
+                    other === pad ||
+                    !state.nextSlot ||
+                    state.active ||
+                    state.session.players.some((p) => p.controller === index)
                 ) {
-                    state.open(other.index);
-                    break;
+                    pending.delete(index);
+                    continue;
                 }
+                // Give reconnecting seats priority. Do not steal focus from
+                // text entry, another setup, or a dialog such as Search.
+                if (
+                    joining != null ||
+                    opt.booting ||
+                    opt.editing ||
+                    !opt.browsing ||
+                    state.session.players.some((p) => p.controller < 0) ||
+                    document.activeElement?.matches(
+                        'input,textarea,[contenteditable="true"]'
+                    ) ||
+                    document.querySelector(
+                        'dialog[open]:not([data-console-dialog="party"]),[aria-modal="true"]:not([data-console-dialog="party"])'
+                    )
+                )
+                    continue;
+                pending.delete(index);
+                (opt.requestJoin ?? state.open)(index);
+                return;
             }
             if (Boolean(previous) !== Boolean(pad)) {
                 setConnected(!!pad);

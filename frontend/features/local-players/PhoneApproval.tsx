@@ -22,7 +22,7 @@ export default function PhoneApproval(props: PhoneApprovalProps) {
         ? [
               t("Join as Player {player}?", { player }),
               t(
-                  "Only join if you scanned the code on the screen you’re playing on."
+                  "Check the code on the screen you’re playing on. Only your public display name is shared for local play."
               ),
           ]
         : {

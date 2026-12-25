@@ -188,6 +188,7 @@ export default function PlayerSetup({
                 {pairing && adding && session.pair ? (
                     <Pairing
                         controller={controller}
+                        characterId={guestCharacter.id}
                         back={() => setPairing(false)}
                         complete={back}
                     />

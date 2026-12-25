@@ -27,6 +27,7 @@ import { SocialDialog } from "./SocialStyles";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
 import { useSheetDrag } from "@features/local-players/useSheetDrag";
 import PlayersButton from "@features/local-players/PlayersButton";
+import PartyJoin from "./PartyJoin";
 import {
     contacts,
     groupKey,
@@ -37,7 +38,12 @@ import {
 } from "./SocialThreads";
 
 type Party = Connection["groups"][number];
-interface Props {
+export interface PartyTools {
+    joinPad?: number;
+    finishJoin?: () => void;
+    controls?: () => void;
+}
+interface Props extends PartyTools {
     mode: Mode | undefined;
     chatDock?: HTMLElement | null;
     openSocial: (mode: Mode) => void;
@@ -569,6 +575,9 @@ function People({
 }
 
 export default function Social({
+    joinPad,
+    finishJoin,
+    controls,
     mode,
     social,
     chatDock,
@@ -604,6 +613,7 @@ export default function Social({
         [mode, players, sessionId, messages]
     );
     const connected = social.status === "connected";
+    const joining = mode === "party" && joinPad != null;
     const channel =
         selected ??
         (mode === "party" && groups[0] ? groupKey(groups[0].id) : "global");
@@ -621,8 +631,10 @@ export default function Social({
     // Pin the selected thread even if membership or presence changes.
     useIsoLayoutEffect(() => {
         if (mode && connected && selected === undefined) setChannel(channel);
-        onView?.(mode && connected && view === "chat" ? channel : "");
-    }, [mode, connected, selected, channel, view, onView]);
+        onView?.(
+            mode && !joining && connected && view === "chat" ? channel : ""
+        );
+    }, [mode, joining, connected, selected, channel, view, onView]);
     useIsoLayoutEffect(() => {
         if (!mode) {
             setView("chat");
@@ -673,12 +685,18 @@ export default function Social({
     }, [floating, close]);
     useIsoLayoutEffect(() => {
         if (document.querySelector("[data-player-setup][open]")) return;
+        if (joining) {
+            dialog.current
+                ?.querySelector<HTMLElement>("[data-join-primary]")
+                ?.focus({ preventScroll: true });
+            return;
+        }
         const target =
             mode === "chat" || privateChat || creating
                 ? "form input"
                 : ".quick-actions button:enabled";
         dialog.current?.querySelector<HTMLElement>(target)?.focus();
-    }, [mode, connected, privateChat, creating]);
+    }, [mode, connected, privateChat, creating, joining]);
     // Joining, leaving or copying a new invite can remove the focused button.
     // Keep keyboard and controller navigation inside the active sheet.
     useIsoLayoutEffect(() => {
@@ -1077,6 +1095,17 @@ export default function Social({
             <>
                 <div className="social-heading">
                     <h2 id="social-title">{t("Party and chat")}</h2>
+                    {controls && (!connected || view === "people") && (
+                        <button
+                            className="plain float-chat"
+                            type="button"
+                            aria-label={t("Controls")}
+                            title={t("Controls")}
+                            onClick={controls}
+                        >
+                            <Icon name="game" size={20} />
+                        </button>
+                    )}
                     {view === "chat" && connected && (
                         <button
                             type="button"
@@ -1173,16 +1202,25 @@ export default function Social({
         );
     }
 
+    function back() {
+        const qrBack =
+            dialog.current?.querySelector<HTMLButtonElement>(
+                "[data-pair-back]"
+            );
+        if (joining && qrBack) qrBack.click();
+        else dismiss();
+    }
     return (
         <>
             {preview}
             <SocialDialog
                 data-console-dialog={mode}
+                data-join-pad={joining ? joinPad : undefined}
                 ref={dialog}
                 aria-labelledby="social-title"
                 onCancel={(event) => {
                     event.preventDefault();
-                    dismiss();
+                    back();
                 }}
                 onClick={(e) => {
                     if (e.target === e.currentTarget) dismiss();
@@ -1190,7 +1228,7 @@ export default function Social({
                 onKeyDown={(e) => {
                     if (e.key === "Escape" && !e.nativeEvent.isComposing) {
                         e.preventDefault();
-                        dismiss();
+                        back();
                     }
                 }}
             >
@@ -1204,9 +1242,25 @@ export default function Social({
                     >
                         <Icon name="close" size={24} />
                     </button>
-                    {floating ? quickChat() : sidebar()}
-                    {connected && error && <p role="alert">{error}</p>}
-                    {connected && !floating && notice && (
+                    {joining ? (
+                        <PartyJoin
+                            key={joinPad}
+                            controller={joinPad}
+                            close={close}
+                            complete={() => {
+                                choose(channel, "people");
+                                finishJoin?.();
+                            }}
+                        />
+                    ) : floating ? (
+                        quickChat()
+                    ) : (
+                        sidebar()
+                    )}
+                    {!joining && connected && error && (
+                        <p role="alert">{error}</p>
+                    )}
+                    {!joining && connected && !floating && notice && (
                         <p role="status">{notice}</p>
                     )}
                 </div>

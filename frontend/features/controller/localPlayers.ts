@@ -49,6 +49,8 @@ export const localAvatar = (id: string) =>
     LOCAL_AVATARS.find((one) => one.id === id) ?? LOCAL_AVATARS[0];
 
 export interface LocalPlayer {
+    /** A label on this device, never proof of identity or account access. */
+    displayName?: string;
     /** 2 to 4: "Player 2". */
     slot: number;
     /** `Gamepad.index`; -1 while it is unplugged. */
@@ -105,6 +107,10 @@ export function readLocalPlayers(value: unknown): LocalPlayer[] {
                 pad: Number.isInteger(one.pad) && one.pad >= 0 ? one.pad : -1,
                 padId: String(one.padId ?? "").slice(0, 200),
                 avatar: localAvatar(one.avatar).id,
+                ...(typeof one.displayName === "string" &&
+                one.displayName.trim()
+                    ? { displayName: one.displayName.trim().slice(0, 64) }
+                    : {}),
             },
         ];
     });
@@ -272,7 +278,11 @@ function join(player: LocalPlayer) {
 }
 
 /** The console's own player sheet already obtained confirmation. */
-export function joinLocalPlayer(index: number, avatar: string) {
+export function joinLocalPlayer(
+    index: number,
+    avatar: string,
+    displayName?: string
+) {
     const device = indexed().find((one) => one.index === index);
     const slot = freeSlot();
     if (!device || !slot || state.players.some((one) => one.pad === index))
@@ -282,6 +292,7 @@ export function joinLocalPlayer(index: number, avatar: string) {
         pad: index,
         padId: device.id,
         avatar: localAvatar(avatar).id,
+        ...(displayName ? { displayName } : {}),
     });
 }
 

@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { UserContext } from "@components/context/UserContext";
 import { useProfilePhoto } from "@features/lobby/profilePhoto";
 import useLobbySocial from "@features/lobby/useLobbySocial";
-import Social from "./Social";
+import Social, { type PartyTools } from "./Social";
 import type { PartyMember } from "./PartyFigures";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { TripNotice } from "./SocialStyles";
@@ -20,6 +20,9 @@ export type SocialConnection = ReturnType<typeof useLobbySocial>;
 /** Loaded on Chat, Party or lobby entry. Stay on the same
  * socket through Jump In so guest IDs, invites and the private chat survive. */
 export default function SocialSession({
+    controls,
+    joinPad,
+    finishJoin,
     mode,
     chatDock,
     openSocial,
@@ -32,7 +35,7 @@ export default function SocialSession({
     onJoined,
     onPartyMembers,
     stageModel,
-}: {
+}: PartyTools & {
     mode?: SocialMode;
     chatDock?: HTMLElement | null;
     openSocial: (mode: SocialMode) => void;
@@ -170,6 +173,9 @@ export default function SocialSession({
             {lobby?.(social)}
             {!mode && invitation}
             <Social
+                controls={controls}
+                joinPad={joinPad}
+                finishJoin={finishJoin}
                 chatDock={inside ? null : chatDock}
                 openSocial={openSocial}
                 tripNotice={invitation}

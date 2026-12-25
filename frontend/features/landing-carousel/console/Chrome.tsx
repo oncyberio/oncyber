@@ -81,28 +81,6 @@ export function Tools({
     );
 }
 
-function Gamepad() {
-    return (
-        <svg
-            className="pad"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-        >
-            <path d="M7 5.6c-2.7 0-3.9 1.5-4.6 5.3L1.2 17c-.55 2.8 2.1 4 4 1.8l2.5-3.1h8.6l2.5 3.1c1.9 2.2 4.55 1 4-1.8l-1.2-6.1C20.9 7.1 19.7 5.6 17 5.6Z" />
-            <path d="M6.9 9v4.2M4.8 11.1H9M5.4 3.3h2.4m8.4 0h2.4" />
-            <g stroke="none" fill="currentColor">
-                <circle cx="16" cy="12.2" r="1" />
-                <circle cx="18.5" cy="9.8" r="1" />
-            </g>
-        </svg>
-    );
-}
-
 interface SocialProps {
     chat: () => void;
     unread: number;
@@ -179,8 +157,6 @@ export function PartyButton({
 
 interface Props extends SocialProps {
     current: LandingCard;
-    controls: () => void;
-    connected: boolean;
     hints: boolean;
     keyboardHints?: boolean;
     muted: boolean;
@@ -195,11 +171,9 @@ interface Props extends SocialProps {
 }
 export function Footer({
     current,
-    controls,
     partyOpen,
     chat,
     unread,
-    connected,
     hints,
     keyboardHints,
     muted,
@@ -215,13 +189,6 @@ export function Footer({
 }: Props) {
     const { t } = useCyberTranslation();
     const sound = t(muted ? "Enable sound" : "Mute sound");
-    const local = useLocalPlayers();
-    const seats = [
-        connected,
-        ...(local?.session.players ?? []).map((player) =>
-            local.devices.includes(player.controller)
-        ),
-    ];
     const key = (button: string, keyboard: string) =>
         hints || keyboardHints ? (
             <kbd className={hints ? "face" : ""} aria-hidden="true">
@@ -237,37 +204,12 @@ export function Footer({
     return (
         <footer>
             <div className="utility">
-                <div
-                    className="party-tools"
-                    role="group"
-                    aria-label={t("Play together")}
-                >
-                    <PartyButton
-                        chat={chat}
-                        unread={unread}
-                        partyOpen={partyOpen}
-                        online={online}
-                    />
-                    <button
-                        className="plain controls"
-                        aria-label={t("Controls")}
-                        title={t("Controls")}
-                        aria-haspopup="dialog"
-                        onClick={controls}
-                    >
-                        <Gamepad />
-                        {seats.some(Boolean) && (
-                            <span aria-hidden="true">
-                                {[0, 1, 2, 3].map((i) => (
-                                    <i
-                                        key={i}
-                                        data-connected={seats[i] || undefined}
-                                    />
-                                ))}
-                            </span>
-                        )}
-                    </button>
-                </div>
+                <PartyButton
+                    chat={chat}
+                    unread={unread}
+                    partyOpen={partyOpen}
+                    online={online}
+                />
                 <button
                     className="plain"
                     title={sound}

@@ -23,6 +23,7 @@ import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import { useJump } from "./console/useJump";
 import type { Outfit } from "./console/AvatarLooks";
 import type { PartyMember } from "./console/PartyFigures";
+import type { Panel } from "./console/Panels";
 import type { SocialMode, SocialConnection } from "./console/SocialSession";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import ImmersiveViewportStyle from "@features/content-host/ImmersiveViewportStyle";
@@ -225,6 +226,8 @@ function LandingContent(props: LandingPageProps) {
     const returning = consoleLobby && lobbyClosing && !!props.consoleGames;
     const [chatDock, setChatDock] = useState<HTMLDivElement | null>(null);
     const [socialMode, setSocialMode] = useState<SocialMode>();
+    const [panel, setPanel] = useState<Panel>();
+    const [joinPad, setJoinPad] = useState<number>();
     const [partyMembers, setPartyMembers] = useState<readonly PartyMember[]>(
         []
     );
@@ -239,7 +242,10 @@ function LandingContent(props: LandingPageProps) {
         setSocialMode(mode);
         setJoined(true);
     }, []);
-    const closeSocial = useCallback(() => setSocialMode(undefined), []);
+    const closeSocial = useCallback(() => {
+        setJoinPad(undefined);
+        setSocialMode(undefined);
+    }, []);
     useEffect(() => {
         if (inLobby) closeSocial();
     }, [inLobby, closeSocial]);
@@ -840,6 +846,13 @@ function LandingContent(props: LandingPageProps) {
                 {t("Skip to worlds")}
             </a>
             <ConsoleHome
+                panel={panel}
+                joinPad={joinPad}
+                setPanel={setPanel}
+                requestJoin={(index) => {
+                    setJoinPad(index);
+                    openSocial("party");
+                }}
                 games={props.consoleGames}
                 cards={cards}
                 galleryCategory={filters.category}
@@ -1221,7 +1234,10 @@ function LandingContent(props: LandingPageProps) {
     );
 
     return (
-        <LocalPlayersProvider enabled={home || inLobby || !!jump.phase}>
+        <LocalPlayersProvider
+            enabled={home || inLobby || !!jump.phase}
+            phonePairing
+        >
             <LobbyPage
                 data-console-home={home || undefined}
                 data-entering={jump.phase}
@@ -1237,6 +1253,12 @@ function LandingContent(props: LandingPageProps) {
                 {discoveryView}
                 {(inLobby || (joined && home)) && (
                     <SocialSession
+                        joinPad={joinPad}
+                        finishJoin={() => setJoinPad(undefined)}
+                        controls={() => {
+                            closeSocial();
+                            setPanel("controls");
+                        }}
                         chatDock={home && !blocked ? chatDock : null}
                         openSocial={openSocial}
                         onJoined={setJoined}

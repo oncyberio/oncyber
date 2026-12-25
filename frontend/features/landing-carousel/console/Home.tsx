@@ -47,6 +47,10 @@ import type { SocialMode } from "./SocialSession";
 import type { JumpPhase } from "./useJump";
 
 interface Props {
+    panel?: Panel;
+    joinPad?: number;
+    setPanel: (panel?: Panel) => void;
+    requestJoin: (index: number) => void;
     games: LandingCard[];
     galleryCategory: FeedCategory;
     changeGalleryCategory: (category: FeedCategory) => void;
@@ -127,6 +131,10 @@ const HomePanel = dynamic(
 );
 
 export default function Home({
+    panel,
+    joinPad,
+    setPanel,
+    requestJoin,
     games,
     cards,
     galleryCategory,
@@ -161,7 +169,6 @@ export default function Home({
     const [departing, setDeparting] = useState(false);
     const [gameFocus, setGameFocus] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
-    const [panel, setPanel] = useState<Panel>();
     const [preview, setPreview] = useState<string>();
     const [templates, setTemplates] = useState<TemplateGridData>();
     const [saved, setSaved] = useState<string[]>([]);
@@ -381,6 +388,8 @@ export default function Home({
         local?.prompting
     );
     const { connected, hints, setHints, keyboardHints } = useController(root, {
+        requestJoin,
+        joinPad,
         paused: inputPaused,
         booting: booting || !!jump,
         editing,
@@ -600,7 +609,6 @@ export default function Home({
                     {...{
                         muted,
                         toggle,
-                        connected,
                         hints,
                         details,
                         launch,
@@ -620,7 +628,6 @@ export default function Home({
                     current={browsing ? current : null}
                     online={partyMembers.length}
                     showBack={creating}
-                    controls={() => setPanel("controls")}
                     chat={() => switchTo("party")}
                     partyOpen={!!social}
                     unread={unread}

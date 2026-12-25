@@ -445,7 +445,7 @@ function Controls({ connected, hints, setHints, onReplay, close }: PanelProps) {
                 className="plain bindings"
                 aria-haspopup="dialog"
                 onClick={(event) => {
-                    // Release the native modal and restore the footer trigger
+                    // Release the native modal and restore focus
                     // before ControllerHost takes focus in its own panel.
                     event.currentTarget.closest("dialog")?.close();
                     close();

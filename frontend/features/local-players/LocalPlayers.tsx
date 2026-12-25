@@ -29,6 +29,7 @@ export interface Player {
 export interface PairCode {
     url: string;
     expiresAt: number;
+    screen?: string;
 }
 
 /** Controlled by the lobby. Only additional seats are listed. No credentials. */
@@ -40,7 +41,8 @@ export interface LocalSession {
     pair?(
         controller: number,
         show: (code: PairCode) => void,
-        signal: AbortSignal
+        signal: AbortSignal,
+        characterId?: string
     ): Promise<void>;
 }
 
@@ -78,10 +80,12 @@ export function LocalPlayersProvider({
     children,
     session,
     enabled,
+    phonePairing,
 }: {
     children: ReactNode;
     session?: LocalSession;
     enabled: boolean;
+    phonePairing?: boolean;
 }) {
     const { t } = useCyberTranslation();
     const [devices, setDevices] = useState<number[]>([]);
@@ -94,13 +98,21 @@ export function LocalPlayersProvider({
     // Keep unplugged seats distinct even though all have pad === -1.
     const controllerId = ({ pad, slot }: { pad: number; slot: number }) =>
         pad < 0 ? -slot : pad;
-    const party = session ?? {
+    const party: LocalSession = session ?? {
         players: state.players.map((player) => ({
             controller: controllerId(player),
-            name: t("Guest {number}", { number: player.slot }),
+            name:
+                player.displayName ||
+                t("Guest {number}", { number: player.slot }),
             characterId: player.avatar,
         })),
         guest: joinLocalPlayer,
+        pair: phonePairing
+            ? async (...args) => {
+                  const { pairController } = await import("./pairController");
+                  return pairController(...args);
+              }
+            : undefined,
         remove(controller: number) {
             const player = state.players.find(
                 (p) => controllerId(p) === controller

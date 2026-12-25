@@ -3,7 +3,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Footer, Tabs, Tools } from "./Chrome";
 
-jest.mock("@components/InAppLink", () => "a");
+jest.mock("@components/InAppLink", () => ({
+    __esModule: true,
+    default: ({ spaceEntrance, ...props }) => <a {...props} />,
+}));
 
 const view = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
@@ -20,8 +23,6 @@ afterAll(() => view.remove());
 
 const footer = {
     current: null,
-    controls: jest.fn(),
-    connected: true,
     hints: true,
     muted: true,
     toggle: jest.fn(),
@@ -34,7 +35,7 @@ const footer = {
     unread: 0,
 };
 
-test("Party leads the controller group and the footer never duplicates Search or View all", () => {
+test("Party is the only player shortcut and the footer keeps sound and About", () => {
     const party = jest.fn();
     act(() =>
         root.render(
@@ -68,10 +69,10 @@ test("Party leads the controller group and the footer never duplicates Search or
         "Search",
         "Jump In",
     ]);
-    expect(labels("footer .utility button")).toEqual([
+    expect(labels("footer .utility > *")).toEqual([
         "Party and chat",
-        "Controls",
         "Enable sound",
+        "About Oncyber",
     ]);
     const trigger = view.querySelector<HTMLButtonElement>(
         "[data-console-party]"
@@ -80,9 +81,7 @@ test("Party leads the controller group and the footer never duplicates Search or
     expect(trigger).toBe(view.querySelector("[data-console-chat]"));
     expect(trigger.title).toBe("Party and chat");
     expect(trigger.textContent).toBe("Party");
-    expect(trigger.nextElementSibling.getAttribute("aria-label")).toBe(
-        "Controls"
-    );
+    expect(view.querySelector('[aria-label="Controls"]')).toBeNull();
     expect(view.querySelector('[aria-label="View all"]')).toBeNull();
     expect(view.querySelectorAll('[aria-label="Search"]')).toHaveLength(1);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
@@ -121,19 +120,26 @@ test("hints only show the active device", () => {
     expect(render(true, false)).toBe("B");
 });
 
-test("Party counts online companions without adding another action for chat", () => {
+test("Party announces both the player count and unread messages", () => {
     act(() =>
         root.render(
             <Footer
                 {...footer}
                 online={2}
+                unread={4}
                 current={{ title: "Hotfoot", href: "/games/hotfoot" } as any}
             />
         )
     );
+    const party = view.querySelector("[data-console-party]");
+    expect(party.querySelector(".local-count").textContent).toBe("3");
+    const descriptions = party.getAttribute("aria-describedby").split(" ");
     expect(
-        view.querySelector("[data-console-party] .local-count").textContent
-    ).toBe("3");
+        descriptions.map((id) => {
+            const label = document.getElementById(id);
+            return label.getAttribute("aria-label") || label.textContent;
+        })
+    ).toEqual(["3 in party", "4 unread"]);
     expect(view.querySelector(".shortcuts .search")).toBeNull();
     expect(view.querySelector("[data-launch]").getAttribute("href")).toBe(
         "/games/hotfoot"

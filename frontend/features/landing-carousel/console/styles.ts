@@ -772,32 +772,21 @@ export const Shell = styled.div`
             height: 1.45em;
             width: 1.45em;
         }
-        .party-tools {
-            display: flex;
-            align-items: center;
-            background: linear-gradient(${line.soft}, transparent), ${ui.glass};
-            border-radius: 99px;
-            box-shadow: inset 0 0 0 1px ${line.strong};
-            backdrop-filter: blur(18px);
-        }
-        .party-tools .plain {
-            position: relative;
-            border-radius: inherit;
-            &:hover {
-                background: ${line.soft};
-            }
-        }
         [data-console-party] {
+            position: relative;
+            border-radius: 99px;
             color: ${white};
             padding: 0 16px;
             gap: 8px;
             font-weight: ${base.font.weight.medium};
             letter-spacing: -0.02em;
-            background: ${line.soft};
+            background: linear-gradient(${line.soft}, transparent), ${ui.glass};
+            backdrop-filter: blur(18px);
             box-shadow: inset 0 0 0 1px ${line.hover};
             &[aria-expanded="true"],
             &:hover {
-                background: ${line.hover};
+                background-color: ${base.color.frame};
+                box-shadow: inset 0 0 0 1px ${white};
             }
         }
         [data-console-party] .local-count {
@@ -814,8 +803,8 @@ export const Shell = styled.div`
         }
         .unread {
             position: absolute;
-            top: -1px;
-            right: -2px;
+            top: -6px;
+            right: -4px;
             min-width: 18px;
             padding: 0 4px;
             border-radius: 99px;
@@ -827,30 +816,6 @@ export const Shell = styled.div`
             font-variant-numeric: tabular-nums;
             letter-spacing: 0;
             line-height: 18px;
-        }
-        .controls {
-            flex-direction: column;
-            width: 48px;
-            padding-right: 3px;
-            gap: 1px;
-            color: ${ui.secondary};
-        }
-        .controls .pad {
-            width: 23px;
-            height: 23px;
-        }
-        .controls span {
-            display: flex;
-            gap: 2px;
-        }
-        .controls i {
-            width: 3px;
-            height: 3px;
-            background: ${line.strong};
-            border-radius: 50%;
-        }
-        .controls i[data-connected="true"] {
-            background: ${ui.active};
         }
         .plain.invite-party {
             white-space: nowrap;
@@ -1102,7 +1067,7 @@ export const Shell = styled.div`
             > div {
                 gap: 0;
             }
-            .utility > .plain,
+            .utility > .plain:not([data-console-party]),
             .details {
                 width: clamp(36px, 11vw, 44px);
             }
@@ -1117,9 +1082,6 @@ export const Shell = styled.div`
                 padding: 0 12px;
                 gap: 6px;
                 font-size: 14px;
-            }
-            .controls {
-                width: 42px;
             }
             .launch {
                 min-width: 0;
@@ -1148,15 +1110,9 @@ export const Shell = styled.div`
                 gap: 4px;
                 padding-inline: 9px;
             }
-            [data-console-party]:has(.local-count) svg {
-                display: none;
-            }
-            .controls {
-                width: 38px;
-            }
             .launch,
             .launch[data-template] {
-                max-width: calc(100vw - 256px);
+                max-width: calc(100vw - 230px);
                 padding-inline: 10px;
             }
         }
