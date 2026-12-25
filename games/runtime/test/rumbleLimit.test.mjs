@@ -106,3 +106,61 @@ test("stopping reaches the pad that played, not only the one in use now", async 
     assert.equal(second.log[second.log.length - 1].type, "reset");
     resetRumbleState();
 });
+
+/** Runs `body` with these pads as the browser's own. */
+async function withPads(pads, body) {
+    const was = globalThis.navigator;
+    const set = (value) =>
+        Object.defineProperty(globalThis, "navigator", {
+            configurable: true,
+            value,
+        });
+    set({ getGamepads: () => pads });
+    try {
+        await body();
+    } finally {
+        set(was);
+        resetRumbleState();
+    }
+}
+
+test("a pattern that ends leaves an effect started meanwhile alone", async () => {
+    resetRumbleState();
+    const { pad, log } = fakePad();
+    await withPads([pad], async () => {
+        rumblePattern([{ at: 0, weak: 0.4, ms: 80 }]);
+        await wait(50);
+        void rumble({ strong: 1, ms: 300 });
+        await wait(150);
+        assert.deepEqual(
+            log.map((one) => one.type),
+            ["dual-rumble", "dual-rumble"]
+        );
+    });
+});
+
+test("a caller in every frame goes quiet, with both stops sent", async () => {
+    resetRumbleState();
+    const { pad, log } = fakePad();
+    const from = performance.now();
+    // Asks without a pause until the pad rests, then for a while longer.
+    while (rumbleState({ pad }) !== "resting") {
+        void rumble({ weak: 1, strong: 1, ms: 100 }, { pad });
+        await wait(8);
+        assert.ok(performance.now() - from < 6000, "it never rested");
+    }
+    const played = log.filter((one) => one.type === "dual-rumble").length;
+    for (let i = 0; i < 40; i++) {
+        void rumble({ weak: 1, strong: 1, ms: 100 }, { pad });
+        await wait(8);
+    }
+    assert.equal(
+        log.filter((one) => one.type === "dual-rumble").length,
+        played
+    );
+    assert.deepEqual(
+        log.slice(-2).map((one) => one.type),
+        ["reset", "reset"]
+    );
+    resetRumbleState();
+});

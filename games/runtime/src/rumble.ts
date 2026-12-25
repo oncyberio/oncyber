@@ -205,30 +205,30 @@ function resetActuator(actuator: any) {
     }
 }
 
-function watchMotor(key: string, motor: Motor) {
+/** The second stop, in case the browser or the radio lost the first. */
+function stopAgain(motor: Motor) {
+    motor.timer = setTimeout(() => {
+        motor.timer = undefined;
+        if (motor.state.phase !== "playing") resetActuator(motor.actuator);
+    }, STOP_AGAIN_MS);
+}
+
+function watchMotor(motor: Motor) {
     if (motor.timer) clearTimeout(motor.timer);
     motor.timer = undefined;
     if (motor.state.phase !== "playing") return;
     const at = motor.state.until;
-    const check = (again: boolean) => {
+    const check = () => {
         motor.timer = undefined;
         motor.state = motorTransition(motor.state, {
             type: "tick",
             now: now(),
         });
-        if (motor.state.phase === "playing") return watchMotor(key, motor);
+        if (motor.state.phase === "playing") return watchMotor(motor);
         resetActuator(motor.actuator);
-        if (again)
-            motor.timer = setTimeout(() => {
-                motor.timer = undefined;
-                if (motor.state.phase !== "playing")
-                    resetActuator(motor.actuator);
-            }, STOP_AGAIN_MS);
+        stopAgain(motor);
     };
-    motor.timer = setTimeout(
-        () => check(true),
-        Math.max(0, at - now()) + STOP_AFTER_MS
-    );
+    motor.timer = setTimeout(check, Math.max(0, at - now()) + STOP_AFTER_MS);
 }
 
 /**
@@ -273,14 +273,18 @@ export function rumble(
         ),
     });
     if (!motor.state.granted) {
-        // Refused: whatever is still playing stops now.
-        if (was === "playing") resetActuator(actuator);
-        watchMotor(key, motor);
+        // Refused: whatever is still playing stops now, and once more after.
+        // Later refusals leave that second stop alone.
+        if (was === "playing") {
+            if (motor.timer) clearTimeout(motor.timer);
+            resetActuator(actuator);
+            stopAgain(motor);
+        }
         return Promise.resolve();
     }
     const call = actuatorCall(pad, { ...clean, ms: motor.state.granted });
     if (!call) return Promise.resolve();
-    watchMotor(key, motor);
+    watchMotor(motor);
     try {
         const done =
             call.kind === "effect"
@@ -378,7 +382,17 @@ export function rumblePattern(
         const ends = length
             ? maxMs
             : Math.min(maxMs, last.at + normalizeEffect(last).ms);
-        later(() => handle.stop(), ends);
+        // Its last effect has a stop of its own: one here would cut short
+        // what somebody else has just started.
+        later(() => {
+            stopped = true;
+            patterns.delete(handle);
+            for (const timer of own) {
+                clearTimeout(timer);
+                timers.delete(timer);
+            }
+            own.clear();
+        }, ends);
     } else patterns.delete(handle);
     return handle;
 }

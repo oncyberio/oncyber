@@ -140,10 +140,18 @@ function send(effects: PadEffects) {
     return sending;
 }
 
-// Leaving or hiding the page lets go of the triggers.
+/** Ends what trembles; a steady trigger feel stays as the game set it. */
+function stopShakes() {
+    const still: PadEffects = {};
+    for (const side of ["left", "right"] as const)
+        if (lease[side]) still[side] = { kind: "off" };
+    void padHardware.play(still);
+}
+
+// Leaving the page lets go of the triggers, hiding it ends their shakes.
 if (typeof window !== "undefined" && typeof document !== "undefined") {
     window.addEventListener("pagehide", () => void padHardware.reset());
     document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "hidden") void padHardware.reset();
+        if (document.visibilityState === "hidden") stopShakes();
     });
 }

@@ -213,8 +213,8 @@ padEffects({ left: { kind: "off" }, right: { kind: "off" } });
 `shake` (`from`, `strength`, `hz`, `ms`) makes a trigger tremble, and
 stops by itself after `ms` (2 s unless set, at most 5 s): keep calling
 `padEffects` with it while it should go on, and the SDK renews it. The page
-cuts a shake that runs 6 s without a 1 s break, and turns the triggers off
-when the page is hidden or left. The game asks
+cuts a shake that runs 6 s without a 1 s break, ends it when the page is
+hidden, and turns the triggers off when the page is left. The game asks
 with the message `pad-effects` and the page sends it to the controller over
 WebHID, which a sandboxed game cannot use itself. The visitor allows it
 once, in the page's Controller panel; it needs Chrome or Edge on a computer.
