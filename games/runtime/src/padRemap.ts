@@ -116,6 +116,14 @@ button{appearance:none;border:0;margin:0;padding:0;background:none;color:inherit
 .drawing .well{fill:#000;fill-opacity:.4;stroke:currentColor;stroke-opacity:.14;stroke-width:.5}
 .drawing .dot{fill:currentColor;fill-opacity:.1}
 .drawing [data-pad-button]{stroke:currentColor;stroke-width:.85;stroke-linecap:round;stroke-linejoin:round;color:var(--remap-ink,#fff)}
+.drawing[data-family="playstation"] [data-pad-button="button-a"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#a5cdff)}
+.drawing[data-family="playstation"] [data-pad-button="button-b"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffa9af)}
+.drawing[data-family="playstation"] [data-pad-button="button-x"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffc1e8)}
+.drawing[data-family="playstation"] [data-pad-button="button-y"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#9cecd6)}
+.drawing[data-family="xbox"] [data-pad-button="button-a"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#aaf198)}
+.drawing[data-family="xbox"] [data-pad-button="button-b"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffa5a6)}
+.drawing[data-family="xbox"] [data-pad-button="button-x"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#9dceff)}
+.drawing[data-family="xbox"] [data-pad-button="button-y"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffe382)}
 .drawing [data-pad-button]>*{stroke-opacity:.35;transition:stroke-opacity 120ms,fill-opacity 120ms}
 .drawing .back{stroke:url(#oncyber-pad-rim);stroke-width:.62;fill:url(#oncyber-pad-key);filter:url(#oncyber-pad-lift)}
 .drawing .rim{stroke-width:.5}
@@ -130,7 +138,7 @@ button{appearance:none;border:0;margin:0;padding:0;background:none;color:inherit
 .drawing [data-on]{color:var(--remap-chosen-ink,#0c0c0e)}
 .drawing [data-on]>*{stroke-opacity:1}
 .drawing [data-on] :is(text,.mark){fill-opacity:1}
-.drawing [data-on] .back{fill:var(--remap-chosen,#fff);fill-opacity:1;stroke:var(--remap-chosen,#fff);stroke-opacity:.28;stroke-width:3}
+.drawing [data-on] .back{fill:url(#oncyber-pad-lit);fill-opacity:1;stroke:none}
 .drawing [data-picked]:not([data-on]) .back{stroke:var(--remap-chosen,#fff);stroke-width:1.1;stroke-opacity:1}
 .says{min-height:52px;text-align:center}
 .says strong{display:flex;align-items:center;justify-content:center;gap:10px;font-size:18px;line-height:28px;font-weight:500}

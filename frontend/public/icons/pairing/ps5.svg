@@ -17,6 +17,10 @@
 .rim{stroke-width:.5;stroke-opacity:.45}.fine{stroke-width:.6}
 .mark,text{stroke:none;fill:white;fill-opacity:.77}
 text{text-anchor:middle;font-family:Arial,sans-serif;font-weight:500}
+[data-pad-button="button-a"]{stroke:#a5cdff}
+[data-pad-button="button-b"]{stroke:#ffa9af}
+[data-pad-button="button-x"]{stroke:#ffc1e8}
+[data-pad-button="button-y"]{stroke:#9cecd6}
 </style>
 
 
@@ -27,5 +31,4 @@ text{text-anchor:middle;font-family:Arial,sans-serif;font-weight:500}
 <g data-pad-button="button-select" transform="translate(-34 12.6) rotate(-7)"><rect class="back" x="-1.7" y="-3.7" width="3.4" height="7.4" rx="1.7"/></g><g data-pad-button="button-start" transform="translate(34 12.6) rotate(7)"><rect class="back" x="-1.7" y="-3.7" width="3.4" height="7.4" rx="1.7"/></g>
 
 <g transform="translate(-26.4 57)"><circle class="well" r="14"/></g><g data-pad-button="left-stick-press" transform="translate(-26.4 57)"><circle class="back" r="11"/><circle class="rim" r="7.8"/><text x="0" y="0" dy=".36em" font-size="5">L3</text></g><g transform="translate(26.4 57)"><circle class="well" r="14"/></g><g data-pad-button="right-stick-press" transform="translate(26.4 57)"><circle class="back" r="11"/><circle class="rim" r="7.8"/><text x="0" y="0" dy=".36em" font-size="5">R3</text></g><g data-pad-button="dpad-up" transform="translate(-53 31.5) rotate(0)"><path class="back" d="M-2.7-15.4H2.7C3.9-15.4 4.7-14.6 4.7-13.4V-8.2L0-3.2L-4.7-8.2V-13.4C-4.7-14.6-3.9-15.4-2.7-15.4Z"/><path class="mark" d="M0-13.2L1.7-10.8H-1.7Z"/></g><g data-pad-button="dpad-right" transform="translate(-53 31.5) rotate(90)"><path class="back" d="M-2.7-15.4H2.7C3.9-15.4 4.7-14.6 4.7-13.4V-8.2L0-3.2L-4.7-8.2V-13.4C-4.7-14.6-3.9-15.4-2.7-15.4Z"/><path class="mark" d="M0-13.2L1.7-10.8H-1.7Z"/></g><g data-pad-button="dpad-down" transform="translate(-53 31.5) rotate(180)"><path class="back" d="M-2.7-15.4H2.7C3.9-15.4 4.7-14.6 4.7-13.4V-8.2L0-3.2L-4.7-8.2V-13.4C-4.7-14.6-3.9-15.4-2.7-15.4Z"/><path class="mark" d="M0-13.2L1.7-10.8H-1.7Z"/></g><g data-pad-button="dpad-left" transform="translate(-53 31.5) rotate(270)"><path class="back" d="M-2.7-15.4H2.7C3.9-15.4 4.7-14.6 4.7-13.4V-8.2L0-3.2L-4.7-8.2V-13.4C-4.7-14.6-3.9-15.4-2.7-15.4Z"/><path class="mark" d="M0-13.2L1.7-10.8H-1.7Z"/></g><g data-pad-button="button-y" transform="translate(53 19.1)"><circle class="back" r="5.9"/><path d="M0-2.9L2.8 2H-2.8Z"/></g><g data-pad-button="button-x" transform="translate(40.6 31.5)"><circle class="back" r="5.9"/><rect x="-2.3" y="-2.3" width="4.6" height="4.6" rx=".2"/></g><g data-pad-button="button-b" transform="translate(65.4 31.5)"><circle class="back" r="5.9"/><circle r="2.7"/></g><g data-pad-button="button-a" transform="translate(53 43.9)"><circle class="back" r="5.9"/><path d="M-2.3-2.3L2.3 2.3M2.3-2.3L-2.3 2.3"/></g>
-<rect x="-35.7" y="8.9" width="3.4" height="7.4" rx="1.7" transform="rotate(-7 -34 12.6)" fill="white"/><circle cy="54" r="4.2" fill="white"/>
 </svg>
