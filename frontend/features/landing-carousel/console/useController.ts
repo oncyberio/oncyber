@@ -48,7 +48,7 @@ type Options = {
     editing: boolean;
     browsing: boolean;
     cycle: (delta: number) => void;
-    move: (delta: number) => void;
+    move: (delta: number, keepFocus?: boolean) => void;
     launch: () => void;
     search: () => void;
     chat: () => void;
@@ -178,7 +178,11 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
     } else if (x || y) {
         const category = find('.gallery-options [aria-pressed="true"]');
         const currentTile = find(selectedTile) ?? find("[data-tile]");
-        if (opt.browsing && tile) {
+        if (!pad && opt.browsing && x && active.closest("header nav")) {
+            // Clicking a shelf tab leaves keyboard focus there. Its arrow
+            // keys browse the shelf; Tab still reaches the other sections.
+            opt.move(x, true);
+        } else if (opt.browsing && tile) {
             if (x) opt.move(x);
             else {
                 const track = currentTile?.closest("[data-expanded] .track");

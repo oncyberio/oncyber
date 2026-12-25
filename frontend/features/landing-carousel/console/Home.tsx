@@ -325,13 +325,13 @@ export default function Home({
                 ?.focus({ preventScroll: true })
         );
     }
-    function move(delta: number) {
+    function move(delta: number, keepFocus = false) {
         if (!current || !list.length) return;
         const index = list.indexOf(current);
         select(
             list[wrap(index < 0 && delta < 0 ? -1 : index + delta, list.length)]
         );
-        focusSelection();
+        if (!keepFocus) focusSelection();
     }
     function save() {
         if (!current) return;

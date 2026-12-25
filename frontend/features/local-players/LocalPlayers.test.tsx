@@ -164,6 +164,62 @@ test("a second pad opens setup without launching, and a held A never confirms", 
     }
 });
 
+test("keyboard arrows browse the selected shelf from its tab without taking Tab focus", () => {
+    const move = jest.fn();
+    const noop = jest.fn();
+    function Home() {
+        const ref = useRef<HTMLDivElement>(null);
+        useController(ref, {
+            booting: false,
+            editing: false,
+            browsing: true,
+            launch: noop,
+            search: noop,
+            move,
+            cycle: noop,
+            chat: noop,
+            back: noop,
+            details: noop,
+            sound: noop,
+        });
+        return (
+            <div ref={ref}>
+                <header>
+                    <nav>
+                        <button>Games</button>
+                        <button aria-pressed="true">Galleries</button>
+                        <button>Create</button>
+                    </nav>
+                </header>
+                <button data-tile="gallery" aria-pressed="true">
+                    Gallery one
+                </button>
+            </div>
+        );
+    }
+    act(() => root.render(<Home />));
+    const galleryTab = button("Galleries");
+    act(() => galleryTab.focus());
+    const key = (name: string) => {
+        const event = new KeyboardEvent("keydown", {
+            key: name,
+            bubbles: true,
+            cancelable: true,
+        });
+        act(() => galleryTab.dispatchEvent(event));
+        return event;
+    };
+    expect(key("ArrowRight").defaultPrevented).toBe(true);
+    expect(key("ArrowLeft").defaultPrevented).toBe(true);
+    expect(move.mock.calls).toEqual([
+        [1, true],
+        [-1, true],
+    ]);
+    expect(key("Tab").defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(galleryTab);
+    expect(noop).not.toHaveBeenCalled();
+});
+
 test("the landing hints follow the host PS5 pad, not the second Xbox pad", async () => {
     jest.useFakeTimers();
     const launch = jest.fn();
