@@ -84,17 +84,19 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
     const room = await new Colyseus.Client(base.replace("http", "ws")).joinById(q.get("room"), { label, currentSpace: label, userId: key.slice(-12), username: name, position: { x: 0, y: 0, z: 0 }, rotationY: 0, matchKey: key, avatar: "", VRM: "", token: "" });
     for (const kind of ["rtc-join", "rtc-leave"]) room.onMessage(kind, () => {});
     const frame = document.createElement("iframe");
-    let roster = null, ready = false, said = "", limit = null, asked = new Map(), gaps = [], heard = 0, wasDirect = false, falls = 0, broke;
+    let roster = null, ready = false, said = "", limit = null, asked = new Map(), gaps = [], heard = 0, wasDirect = false, falls = 0, broke, opened = performance.now(), loaded = null, entered = false, played = -1e9;
     const tell = (kind, data = {}) => frame.contentWindow?.postMessage({ type: P + kind, ...data }, "*");
     const trip = () => roster && { id: "table", room: q.get("room"), size: roster.members.length, self: roster.self, late: true, members: roster.members.filter((m) => m.id !== roster.self), arrived: roster.members.filter((m) => m.id !== roster.self), roster };
     const bridge = new MatchBridge((kind, data) => {
-        if (kind === "match" && data.data?.[2]?.[0] === "s") { const t = performance.now(); if (heard) gaps.push(t - heard); heard = t; }
+        if (kind === "match" && data.data?.[2]?.[0] === "s") { const t = (played = performance.now()); if (heard) gaps.push(t - heard); heard = t; }
         if (kind === "roster") { roster = data.roster; return ready && tell("party", { party: trip() }); }
         if (kind === "room-time") limit = (performance.now() - asked.get(data.id)) / 2 + down / 2;
         later(down, () => tell(kind, data));
     }, undefined, async () => ({ iceServers: device ? [{ urls: ["stun:stun1.l.google.com:19302", "stun:stun2.l.google.com:19302"] }] : [] }));
     bridge.attach(room);
     addEventListener("message", (e) => {
+        if (e.source === frame.contentWindow && device && e.data?.pace)
+            return void fetch("report", { method: "POST", body: JSON.stringify({ name, at: performance.now() - played < 2000 ? "match" : entered ? "court" : "loading", loaded, ...e.data.pace, webgl: frame.src.includes("&webgl"), phone: /iPhone|iPad/.test(navigator.userAgent) }), keepalive: true }).catch(() => {});
         if (e.source !== frame.contentWindow || !String(e.data?.type).startsWith(P)) return;
         const kind = e.data.type.slice(P.length);
         // What stopped the game, and on what, since a phone has no console here.
@@ -104,8 +106,8 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
         }
         if (kind === "hello") { tell("identity", { name, pfp: "", avatarUrl: "", motion: false }); edges(); }
         else if (kind === "ready" && !ready) { ready = true; tell("self", { id: roster?.self ?? "" }); tell("enter", { arrival: { from: "direct", view: null }, trip: trip() }); }
-        else if (kind === "arrival-ready") tell("entered");
-        else if (kind === "match") later(up, () => bridge.send(e.data));
+        else if (kind === "arrival-ready") { tell("entered"); entered = true; loaded ??= Math.round(performance.now() - opened); }
+        else if (kind === "match") { if (e.data.data?.[2]?.[0] === "s") played = performance.now(); later(up, () => bridge.send(e.data)); }
         else if (kind === "room-time") { asked.set(e.data.id, performance.now()); later(up, () => bridge.askTime(e.data)); }
     });
     frame.sandbox = "allow-scripts allow-pointer-lock"; frame.allow = "autoplay; gamepad";
@@ -143,6 +145,30 @@ const seat = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 })().catch((error) => { parent.postMessage({ line: "Stopped: " + error.message }, "*"); if (parent === window) document.body.textContent = "Stopped: " + error.message; });
 </script>`;
 
+// Goes into the game's own page, which this one cannot look into: how long
+// from one picture to the next, how much of it is the game's own work, and
+// how large it draws.
+const pace = `<script>(() => {
+    const every = [], work = [], { port1, port2 } = new MessageChannel();
+    let last = 0, began = 0, since = performance.now();
+    port1.onmessage = () => began && (work.push(performance.now() - began), (began = 0));
+    const at = (list, p) => list.length ? Math.round(list[Math.ceil(p * list.length) - 1] * 10) / 10 : null;
+    const spread = (list) => (list.sort((a, b) => a - b), [at(list, 0.5), at(list, 0.95), at(list, 1)]);
+    document.addEventListener("visibilitychange", () => (last = 0));
+    requestAnimationFrame(function frame() {
+        requestAnimationFrame(frame);
+        const now = performance.now();
+        if (last) every.push(now - last);
+        last = began = now;
+        port2.postMessage(0);
+        if (now - since < 5000) return;
+        const canvas = [...document.querySelectorAll("canvas")].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+        parent.postMessage({ pace: { frames: every.length, frame: spread(every), work: spread(work), canvas: canvas ? [canvas.width, canvas.height] : null, page: [innerWidth, innerHeight, devicePixelRatio] } }, "*");
+        every.length = work.length = 0;
+        since = now;
+    });
+})()</script>`;
+
 // Everybody at /device meets here. A new room once the last one is gone.
 let shared;
 async function sharedRoom() {
@@ -173,7 +199,10 @@ const http = require("node:http").createServer(async (req, res) => {
     }
     if (pathname.startsWith("/game/")) {
         const file = path.resolve(dist, "." + decodeURIComponent(pathname.slice(5)));
-        if (file.startsWith(dist + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) return send(TYPES[path.extname(file)] ?? "application/octet-stream", fs.readFileSync(file));
+        if (file.startsWith(dist + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+            const body = fs.readFileSync(file);
+            return send(TYPES[path.extname(file)] ?? "application/octet-stream", pathname === "/game/index.html" ? String(body).replace("<head>", () => "<head>" + pace) : body);
+        }
     }
     res.writeHead(404).end();
 });
