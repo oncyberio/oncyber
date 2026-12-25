@@ -30,7 +30,7 @@ import Power from "./Power";
 import type { Panel } from "./Panels";
 import PanelBoundary from "./PanelBoundary";
 import { Footer, Tabs, Tools } from "./Chrome";
-import { gameShelf, isGame, LUNA, templateShelves } from "./catalog";
+import { gameScreen, gameShelf, isGame, templateShelves } from "./catalog";
 import {
     Destination,
     isTemplateShelf,
@@ -479,10 +479,10 @@ export default function Home({
                         fallbackSrc={otherCovers[0]}
                         placeholder={fallbackCover(current?.id || "oncyber")}
                         ahead={ahead}
-                        luna={
-                            !choosing &&
-                            current?.href === LUNA &&
-                            !!current.imageUrls.length
+                        focus={
+                            choosing
+                                ? undefined
+                                : gameScreen(current?.href)?.focus
                         }
                     />
                     <AvatarStage

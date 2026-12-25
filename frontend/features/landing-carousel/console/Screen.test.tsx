@@ -94,7 +94,8 @@ it("uses the published Luna thumbnail for the poster, reflection and wall across
         "/api/games/releases/luna-luna-1987/abc123abc123abc1/thumbnail.jpg";
     window.matchMedia = jest.fn(() => ({ matches: true } as MediaQueryList));
     viewportWidth = 393;
-    act(() => root.render(<Screen src={thumbnail} luna />));
+    const focus = [0.5, 0.36] as const;
+    act(() => root.render(<Screen src={thumbnail} focus={focus} />));
     expect(
         Array.from(host.querySelectorAll(".poster img"), (img) =>
             img.getAttribute("src")
@@ -118,7 +119,7 @@ it("uses the published Luna thumbnail for the poster, reflection and wall across
     expect(drawScreen).toHaveBeenLastCalledWith(
         host.querySelector("canvas"),
         requests[0],
-        true,
+        focus,
         768,
         false
     );
@@ -140,7 +141,7 @@ it("shows one picture per cover, and not its tile on the way", () => {
     expect(drawScreen).toHaveBeenCalledWith(
         expect.anything(),
         second,
-        false,
+        undefined,
         768,
         false
     );
@@ -154,7 +155,7 @@ it("falls back to the tile when the wide picture is unavailable", () => {
     expect(drawScreen).toHaveBeenLastCalledWith(
         expect.anything(),
         requests[1],
-        false,
+        undefined,
         768,
         false
     );
@@ -176,7 +177,7 @@ it("has the covers one press away ready once the selection settles", () => {
     expect(drawScreen).toHaveBeenLastCalledWith(
         expect.anything(),
         ready,
-        false,
+        undefined,
         768,
         false
     );
@@ -223,7 +224,7 @@ it("ignores out-of-order covers and recovers from unavailable images and canvas"
     expect(drawScreen).toHaveBeenCalledWith(
         host.querySelector("canvas"),
         requests[2],
-        false,
+        undefined,
         768,
         false
     );
@@ -269,7 +270,7 @@ describe("with a wall of its own", () => {
         expect(drawScreen).toHaveBeenLastCalledWith(
             expect.anything(),
             requests[1],
-            false,
+            undefined,
             768,
             true
         );
@@ -334,7 +335,7 @@ describe("with a wall of its own", () => {
         expect(drawScreen).toHaveBeenLastCalledWith(
             expect.anything(),
             requests[1],
-            false,
+            undefined,
             768,
             false
         );

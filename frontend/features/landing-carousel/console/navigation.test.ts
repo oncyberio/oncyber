@@ -1,5 +1,10 @@
 import { navigate, Navigation, samplePad, wrap } from "./navigation";
-import { gameShelf, homeQuery, LUNA, templateShelves } from "./catalog";
+import {
+    gameShelf,
+    HOME_GAME_IDS,
+    homeQuery,
+    templateShelves,
+} from "./catalog";
 import type { LandingCard } from "../types";
 import {
     staffPickGameCard,
@@ -133,7 +138,7 @@ it("uses the real release thumbnail, merges public picks once and never synthesi
             players: { min: 1, max: 4 },
         } as StaffPickGame);
     const first = game("first");
-    const luna = game(LUNA.split("/").pop());
+    const luna = game(HOME_GAME_IDS[0]);
     const hotfoot = game("hotfoot");
     const basketball = game("chain-net");
     const linked = game("linked");

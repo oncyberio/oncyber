@@ -5,6 +5,7 @@ import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
 import { drawScreen, portraitStage, screenSize, wallGeometry } from "./display";
 import { createCoverWall, type CoverWall } from "./coverWall";
+import type { Focus } from "./catalog";
 import {
     consoleThumbnail,
     retryFailedThumbnail,
@@ -21,7 +22,8 @@ type Props = {
     /** Show it as the pixels of a large screen. For covers that may be too
      * small for one. */
     pixelated?: boolean;
-    luna?: boolean;
+    /** The point of `src` to keep in view when only a part of it fits. */
+    focus?: Focus;
 };
 
 // Wait out a few controller repeats before loading covers ahead.
@@ -174,7 +176,7 @@ export default function Screen({
     placeholder,
     ahead = [],
     pixelated = false,
-    luna = false,
+    focus,
 }: Props) {
     const screen = useRef<HTMLDivElement>(null);
     const board = useRef<HTMLDivElement>(null);
@@ -252,7 +254,7 @@ export default function Screen({
                         w,
                         h,
                         photo,
-                        luna && photo.getAttribute("src") === src,
+                        photo.getAttribute("src") === src ? focus : undefined,
                         cssHeight
                     ),
                 },
@@ -293,7 +295,7 @@ export default function Screen({
                 drawn = drawScreen(
                     canvas,
                     photo,
-                    luna && photo.getAttribute("src") === src,
+                    photo.getAttribute("src") === src ? focus : undefined,
                     h,
                     lit
                 );
@@ -371,7 +373,7 @@ export default function Screen({
                 while (active.previousElementSibling)
                     active.previousElementSibling.remove();
         };
-    }, [src, fallbackSrc, placeholder, poster, pixelated, luna]);
+    }, [src, fallbackSrc, placeholder, poster, pixelated, focus]);
     const next = ahead.join("\n");
     useEffect(() => {
         const { connection } = navigator as Navigator & {

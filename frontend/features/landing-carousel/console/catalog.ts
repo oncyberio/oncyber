@@ -5,7 +5,28 @@ export const HOME_GAME_IDS = [
     "hotfoot",
     "chain-net",
 ] as const;
-export const LUNA = "/games/" + HOME_GAME_IDS[0];
+
+/** A point of a picture, as shares of its width and height. */
+export type Focus = readonly [x: number, y: number];
+
+/**
+ * Each of these games has a picture as wide as Home's screen (3456 x 960) in
+ * `public/console-home/screens`, named after it, and a copy 2048 pixels wide.
+ * It shows the game alone, without words or controls laid over it. A window of
+ * another shape shows a part of it, around this point.
+ */
+const focus: Record<(typeof HOME_GAME_IDS)[number], Focus> = {
+    // The gate, and the sign above it.
+    "luna-luna-1987": [0.5, 0.36],
+    hotfoot: [0.5, 0.42],
+    "chain-net": [0.49, 0.52],
+};
+
+/** The wide picture of one of Home's games, by the address it is played at. */
+export function gameScreen(href?: string) {
+    const id = HOME_GAME_IDS.find((id) => href === "/games/" + id);
+    return id && { src: `/console-home/screens/${id}.webp`, focus: focus[id] };
+}
 
 export function homeQuery(query: Record<string, unknown>) {
     return ![

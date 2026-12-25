@@ -29,7 +29,10 @@ export interface CoverPreload {
 /** What the preloads read from a card; a card may leave the optional ones out. */
 type CoverCard = Pick<LandingCard, "id" | "imageUrls"> &
     Partial<
-        Pick<LandingCard, "collage" | "room" | "buildStatus" | "screenImageUrl">
+        Pick<
+            LandingCard,
+            "href" | "collage" | "room" | "buildStatus" | "screenImageUrl"
+        >
     >;
 
 /** Only the active wall is critical. The shelf tiles can load at normal priority. */

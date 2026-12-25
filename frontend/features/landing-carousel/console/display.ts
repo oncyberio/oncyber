@@ -1,4 +1,5 @@
 // tokens-ok-file: Painted light, reflections and shadows on the cylindrical stage.
+import type { Focus } from "./catalog";
 
 export const portraitStage =
     "(max-aspect-ratio: 9/10), (max-width: 790px) and (min-height: 511px)";
@@ -22,7 +23,8 @@ const SHORTEST_CROP = 0.36;
 
 /**
  * Where the screen is, and which part of a cover it shows. The part is the
- * same at any render resolution, and never stretched one way.
+ * same at any render resolution, and never stretched one way. It is the middle
+ * of the cover, or, with a `focus`, the part around that point.
  */
 export function displayGeometry(
     w: number,
@@ -30,7 +32,7 @@ export function displayGeometry(
     width: number,
     ph: number,
     mobile: boolean,
-    luna: boolean,
+    focus: Focus | undefined,
     cssHeight: number
 ) {
     const top = mobile
@@ -54,13 +56,16 @@ export function displayGeometry(
         Math.max(SHORTEST_CROP, imageAspect / wallAspect)
     );
     const texWidth = (vSpan * wallAspect) / imageAspect;
-    // Luna's published cover centers the entrance. Keep the sign above
-    // the gate in wide crops, and clear of the avatar in portrait.
+    const within = (from: number, span: number) =>
+        Math.max(0, Math.min(1 - span, from));
+    const [x, y] = focus ?? [0.5, 0.5];
+    // On a phone held upright the avatar covers the right of the screen. Keep
+    // the point a little left of the middle there.
     const x0 =
-        luna && mobile && texWidth < 1
-            ? Math.min(1 - texWidth, 0.5 - texWidth * 0.42)
-            : 0.5 - texWidth * 0.5;
-    const y0 = luna ? Math.min(0.117, 0.49 * (1 - vSpan)) : 0.5 * (1 - vSpan);
+        texWidth > 1
+            ? 0.5 - texWidth * 0.5
+            : within(x - texWidth * (focus && mobile ? 0.42 : 0.5), texWidth);
+    const y0 = within(y - vSpan * 0.5, vSpan);
 
     return { mid, height, lens, span, x0, y0, texWidth, vSpan };
 }
@@ -70,7 +75,7 @@ export function wallGeometry(
     w: number,
     h: number,
     photo: HTMLImageElement,
-    luna: boolean,
+    focus: Focus | undefined,
     cssHeight: number
 ) {
     return displayGeometry(
@@ -79,7 +84,7 @@ export function wallGeometry(
         photo.naturalWidth,
         photo.naturalHeight,
         window.matchMedia(portraitStage).matches,
-        luna,
+        focus,
         cssHeight
     );
 }
@@ -103,7 +108,7 @@ export const endShade = [
 export function drawScreen(
     canvas: HTMLCanvasElement,
     photo: HTMLImageElement,
-    luna: boolean,
+    focus: Focus | undefined,
     cssHeight: number,
     open = false
 ) {
@@ -117,7 +122,7 @@ export function drawScreen(
         w,
         h,
         photo,
-        luna,
+        focus,
         cssHeight
     );
     const ray = (x: number) => ((x * 2) / w - 1) * lens;

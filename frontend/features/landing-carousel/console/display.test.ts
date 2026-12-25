@@ -1,3 +1,4 @@
+import { gameScreen, HOME_GAME_IDS } from "./catalog";
 import { displayGeometry, screenSize } from "./display";
 
 describe("cylindrical preview", () => {
@@ -31,9 +32,10 @@ describe("cylindrical preview", () => {
                 [800, 800],
                 [700, 1100],
                 [2560, 720],
+                [3456, 960],
             ]) {
-                const luna = x === 1280;
-                const layout = displayGeometry(w, h, x, y, mobile, luna, h);
+                const focus = x === 3456 ? ([0.5, 0.36] as const) : undefined;
+                const layout = displayGeometry(w, h, x, y, mobile, focus, h);
                 const { texWidth, vSpan, x0, y0, height, mid, lens } = layout;
                 const across = (texWidth * x) / ((w * layout.span) / lens);
                 const down = (vSpan * y) / height;
@@ -50,7 +52,7 @@ describe("cylindrical preview", () => {
                 expect(mid * h - edge).toBeGreaterThan(0);
                 expect(mid * h + edge).toBeLessThan(0.72 * h);
                 expect(
-                    displayGeometry(w * 2, h * 2, x, y, mobile, luna, h)
+                    displayGeometry(w * 2, h * 2, x, y, mobile, focus, h)
                 ).toMatchObject({ texWidth, vSpan, x0, y0, mid });
             }
         }
@@ -66,32 +68,43 @@ describe("cylindrical preview", () => {
             [1280, 720],
             [1024, 420],
         ]) {
-            const layout = displayGeometry(w, h, x, y, w < h, false, h);
+            const layout = displayGeometry(w, h, x, y, w < h, undefined, h);
             expect(layout.x0).toBeGreaterThanOrEqual(0);
             expect(layout.texWidth).toBeLessThanOrEqual(1);
         }
     });
 
     it.each([
+        [320, 568],
         [393, 852],
+        [844, 390],
         [1440, 900],
+        [1728, 1000],
         [3440, 1440],
-    ])("keeps the Luna entrance sign in view at %d x %d", (w, h) => {
-        const { x0, y0, texWidth, vSpan } = displayGeometry(
-            w,
-            h,
-            1280,
-            720,
-            w < h,
-            true,
-            h
-        );
-        // The sign spans the middle third of the release thumbnail, and its
-        // letters stand between these rows.
-        expect(x0).toBeLessThan(0.34);
-        expect(x0 + texWidth).toBeGreaterThan(0.66);
-        expect(y0).toBeLessThan(0.16);
-        expect(y0 + vSpan).toBeGreaterThan(0.3);
-        if (w < h) expect((0.5 - x0) / texWidth).toBeLessThan(0.46);
+    ])("keeps what a game's picture is about in view at %d x %d", (w, h) => {
+        // Luna Luna's sign, Hotfoot's striker and the dunk of Chain Net.
+        const subjects = [
+            [0.43, 0.57, 0.13, 0.24],
+            [0.43, 0.53, 0.24, 0.66],
+            [0.42, 0.5, 0.19, 0.7],
+        ];
+        subjects.forEach(([left, right, top, bottom], game) => {
+            const { focus } = gameScreen("/games/" + HOME_GAME_IDS[game]);
+            const { x0, y0, texWidth, vSpan } = displayGeometry(
+                w,
+                h,
+                3456,
+                960,
+                w < h,
+                focus,
+                h
+            );
+            expect(x0).toBeLessThan(left);
+            expect(x0 + texWidth).toBeGreaterThan(right);
+            expect(y0).toBeLessThan(top);
+            expect(y0 + vSpan).toBeGreaterThan(bottom);
+            // Clear of the avatar, who stands at the right of a phone.
+            if (w < h) expect((focus[0] - x0) / texWidth).toBeLessThan(0.46);
+        });
     });
 });

@@ -6,7 +6,15 @@ function screen(width: number, height: number, ratio: number) {
     const w = width * ratio,
         h = height * ratio;
     const mobile = width < height;
-    const geometry = displayGeometry(w, h, 1280, 720, mobile, false, height);
+    const geometry = displayGeometry(
+        w,
+        h,
+        1280,
+        720,
+        mobile,
+        undefined,
+        height
+    );
     const { cols, rows } = pixelGrid({
         w,
         h,
