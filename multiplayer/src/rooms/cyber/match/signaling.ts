@@ -1,4 +1,5 @@
-import { generateKeyPairSync, sign } from "crypto";
+import { performance } from "perf_hooks";
+import { generateKeyPairSync, randomBytes, sign } from "crypto";
 import type { Client, Room } from "colyseus";
 import { PacketBudget } from "./roster";
 
@@ -51,6 +52,12 @@ export function signSignal(room: string, from: string, sender: Seat, to: string,
     return { claim, signature, jwk: key.jwk };
 }
 
+// Never goes back and never jumps, unlike Date.now(). All members of a room
+// ask this one process, so its zero does not matter. `CLOCK` tells a page
+// when it reaches another process, whose times cannot be compared.
+const CLOCK = randomBytes(6).toString("hex");
+const clock = () => Math.round(performance.now() * 100) / 100;
+
 export class MatchSignals {
     private budgets = new Map<string, PacketBudget>();
     readonly enabled = process.env.GAME_DIRECT === "1";
@@ -63,9 +70,9 @@ export class MatchSignals {
             if (!this.budgets.get(from)?.take(now)) return;
             const sender = seat(from);
             if (!sender) return;
-            // A control-plane RTT sample; never echo arbitrary input.
+            // A round trip with the room's time; never echo arbitrary input.
             if (msg?.kind === "ping" && Number.isSafeInteger(msg.id)) {
-                client.send(channel, { pong: msg.id });
+                client.send(channel, { pong: msg.id, at: clock(), clock: CLOCK });
                 return;
             }
             const to = msg?.to;

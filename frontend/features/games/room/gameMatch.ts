@@ -10,6 +10,8 @@ import { MatchMesh, type IceConfig } from "./matchMesh";
  * not a message of its own: the page puts it in the trip (`trip.roster`,
  * gameContract.ts), so a game hears one party message.
  * From the game: `match` ({ data, to? }).
+ * Both ways: `room-time`, the game's question to the room for its time and
+ * the answer. The game times the round trip itself (roomClock.ts).
  *
  * Physics the room steps (multiplayer/src/physics/serverPhysics.ts,
  * docs/games/physics.md): from the game `physics` ({ op, ... }), sent on as
@@ -174,6 +176,7 @@ export class MatchBridge {
         state: unknown;
     } | null = null;
     private nextSync = 0;
+    private nextTime = 0;
 
     constructor(
         /**
@@ -189,7 +192,15 @@ export class MatchBridge {
                 true,
                 ice,
                 (from, data) => post("match", { from, data }),
-                () => this.attach(null)
+                () => this.attach(null),
+                (answer) => {
+                    if (!Number.isFinite(answer.at)) return;
+                    post("room-time", {
+                        id: -answer.pong,
+                        at: answer.at,
+                        clock: text(answer.clock, 16),
+                    });
+                }
             );
     }
 
@@ -311,6 +322,16 @@ export class MatchBridge {
         } catch {
             return false;
         }
+    }
+
+    /** A `room-time` question from the game's frame. */
+    askTime(message: any) {
+        const now = this.now();
+        const id = message?.id;
+        // The room's allowance is shared with the direct links' set-up.
+        if (now < this.nextTime || !Number.isSafeInteger(id) || id < 1) return;
+        this.nextTime = now + 250;
+        this.mesh?.askTime(id);
     }
 
     /** A `physics` message from the game's frame. True when it was sent on. */

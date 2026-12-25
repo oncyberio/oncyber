@@ -31,7 +31,8 @@ export class MatchMesh {
         private party: boolean,
         private config: IceConfig,
         private deliver: (from: string, data: unknown[]) => void,
-        private lost: () => void
+        private lost: () => void,
+        private time?: (answer: any) => void
     ) {
         this.signal = party ? "game-match-rtc" : "game-table-rtc";
         this.relay = party ? "game-match" : "game-table-data";
@@ -42,6 +43,8 @@ export class MatchMesh {
         this.room = room;
         room.onMessage(this.signal, async (message) => {
             if (!this.self || this.room !== room) return;
+            // The game's own questions carry negative ids (askTime).
+            if (message?.pong < 0) return this.time?.(message);
             if (message?.pong === this.ping && this.ping) {
                 const sample = performance.now() - this.ping;
                 this.roomRTT = this.roomRTT
@@ -133,6 +136,10 @@ export class MatchMesh {
         } catch {
             /* relay until connected */
         }
+    }
+    /** Ask the room its time; the answer goes to `time`. */
+    askTime(id: number) {
+        if (this.self) this.control({ kind: "ping", id: -id });
     }
     private nextPing = 0;
     private tick() {

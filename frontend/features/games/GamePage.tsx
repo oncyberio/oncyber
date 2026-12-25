@@ -1029,6 +1029,10 @@ export default function GamePage({
                 match.send(event.data);
                 return;
             }
+            if (match && kind === "room-time") {
+                match.askTime(event.data);
+                return;
+            }
             if (match && kind === "physics") {
                 match.physics(event.data);
                 return;

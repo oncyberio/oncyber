@@ -69,6 +69,24 @@ Missing or slow data channels send gameplay back through the room.
 TURN is centralized relay traffic. Even fully direct matches still have
 room membership, poses, probes and signaling overhead.
 
+## The room's time
+
+`link.time()` gives `{ time, error }`: the party room's clock now and the
+most it can be wrong by, in ms, or null while the room has not said. Two
+players on an uneven route cannot tell it from two clocks that disagree.
+A third clock settles part of that, as far as it can prove.
+
+The game's frame asks the room six times in the first two seconds, then
+every ten. The answer was written between the question and its arrival, so
+half the round trip bounds the error. `roomClock.ts` keeps what all answers
+agree on, widens it for drift, and starts again when they contradict each
+other. The computer's own date is never used. A game that never calls
+`time()` sends nothing. Without `GAME_DIRECT=1` it stays null.
+
+Someone 15 ms from the room gets a limit of about 8 ms, someone 150 ms
+away about 75 ms. Use it only as a range, never as a fact. A modified
+client can still claim any time it likes, so it must not decide prizes.
+
 ## Game trials
 
 Use `link.channel.state(buttons, refereeId)` for a replaceable input

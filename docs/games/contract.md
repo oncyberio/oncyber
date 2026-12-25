@@ -365,6 +365,7 @@ listed kind its file no longer handles.
 | page | `party`                    | `{ party: trip }`: the trip changed (members named, someone arrived or left, the roster changed).       |
 | both | `match`                    | The party room's real-time channel: `{ data, to? }` from the game, `{ from, data }` to it.              |
 | page | `match-limit`              | `{ dropped }`: packets of this game's that broke the channel's limits.                                  |
+| both | `room-time`                | `{ id }` asks the party room its time; `{ id, at, clock }` answers. See [direct.md](direct.md).         |
 | both | `table`, `table-data`      | [Matchmaking](matchmaking.md) in any game room: requests and the table's state, and its packets.        |
 | page | `table-limit`              | `{ dropped }`: table packets of this game's that broke the channel's limits.                            |
 | page | `self`, `peers`, `net`     | The room: the visitor's room id, everyone else, relayed packets.                                        |

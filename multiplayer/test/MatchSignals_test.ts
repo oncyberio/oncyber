@@ -171,7 +171,10 @@ describe("direct match signaling", () => {
         const channel = "game-match-rtc";
         for (let id = 0; id < 30; id++) a.send(channel, { kind: "ping", id, extra: "private" });
         assert.strictEqual(a.received(channel).length, 24);
-        assert.deepStrictEqual(a.received(channel)[0], { pong: 0 });
+        const [first, second] = a.received(channel);
+        assert.deepStrictEqual(Object.keys(first), ["pong", "at", "clock"]);
+        assert.strictEqual(first.pong, 0);
+        assert.ok(second.at >= first.at && second.clock === first.clock);
         a.send(channel, { ...hello, to: "b" });
         assert.strictEqual(b.received(channel).length, 0);
         b.send(channel, { ...hello, kind: "ready", to: "a" });

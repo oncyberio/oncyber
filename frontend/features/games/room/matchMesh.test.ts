@@ -306,3 +306,28 @@ it("does not reclaim an activity abandoned during grace", async () => {
     next.emit("game-table", { activity: "boats", phase: "idle" });
     expect(post).toHaveBeenCalledTimes(1);
 });
+
+it("takes the game's question about the room's time to the room and back", () => {
+    const { room, match, post } = party();
+    const asked = () =>
+        room.send.mock.calls
+            .filter(([, m]: any) => m?.kind === "ping" && m.id < 0)
+            .map(([, m]: any) => m.id);
+    match.askTime({ id: 1 });
+    // One each quarter of a second, and only whole numbers from one up.
+    match.askTime({ id: 2 });
+    jest.advanceTimersByTime(300);
+    for (const id of [0, -4, 1.5, "7", undefined]) match.askTime({ id });
+    match.askTime({ id: 3 });
+    expect(asked()).toEqual([-1, -3]);
+    room.emit("game-match-rtc", { pong: -3, at: 1234.5, clock: "ab" });
+    // A room from before this says no time, and the game hears nothing.
+    room.emit("game-match-rtc", { pong: -1 });
+    expect(post.mock.calls.filter(([kind]) => kind === "room-time")).toEqual([
+        ["room-time", { id: 3, at: 1234.5, clock: "ab" }],
+    ]);
+    match.attach(null);
+    jest.advanceTimersByTime(300);
+    match.askTime({ id: 4 });
+    expect(asked()).toEqual([-1, -3]);
+});
