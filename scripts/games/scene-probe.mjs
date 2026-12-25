@@ -15,6 +15,13 @@
 //   passes     a heavy frame's passes (the frame at the 95th percentile,
 //              so not a moment when two frames were drawn at once): where
 //              each drew (the screen or a texture), its triangles and calls
+//   unread     bytes a frame writes to the card's memory that nothing reads
+//              again, the same three: the four samples of every pixel, kept
+//              after they have become one picture, and their depth. WebGPU
+//              only. A pass that keeps some says how many samples a pixel it
+//              has, how many bytes it kept, and of those the ones in textures
+//              the game's own code gave a name (three.js names what a `pass`
+//              draws into, and leaves what it keeps by itself without one)
 //   textures   live textures: how many, their estimated bytes on the card,
 //              the largest one's size
 //   canvas     the largest canvas drawn to: backing size and layout size
@@ -44,7 +51,7 @@ export function installSceneProbe(win) {
     let nextTexture = 1,
         unsized = 0,
         firstDrawAt = null;
-    const fresh = () => ({ triangles: 0, calls: 0, passes: [] });
+    const fresh = () => ({ triangles: 0, calls: 0, unread: 0, passes: [] });
     let frame = fresh();
     const forget =
         typeof win.FinalizationRegistry === "function"
@@ -281,6 +288,42 @@ export function installSceneProbe(win) {
     const targets = new WeakMap();
     const devices = new WeakMap();
     const lost = new WeakSet();
+    // Samples written to memory: which texture a view shows, the textures
+    // that something looks at, and what was kept and not looked at yet.
+    const shows = new WeakMap();
+    const sampled = new WeakMap();
+    const looked = new WeakSet();
+    const kept = new WeakMap();
+    const textureOf = (view) => shows.get(view) ?? view;
+    /** A pass starts on this texture: was what it held of any use? */
+    const again = (texture, load) => {
+        const one = kept.get(texture);
+        if (!one) return;
+        kept.delete(texture);
+        if (load === "load" || looked.has(texture)) return;
+        one.frame.unread += one.bytes;
+        one.pass.unread = (one.pass.unread ?? 0) + one.bytes;
+        if (one.named) one.pass.named = (one.pass.named ?? 0) + one.bytes;
+    };
+    const keeps = (pass, view, store) => {
+        const texture = textureOf(view);
+        const info = sampled.get(texture);
+        if (!info) return;
+        pass.samples = Math.max(pass.samples ?? 1, info.samples);
+        if (store === "store") kept.set(texture, { ...info, frame, pass });
+    };
+    const drawsTo = (descriptor, pass) => {
+        for (const one of descriptor.colorAttachments ?? []) {
+            if (!one) continue;
+            again(textureOf(one.view), one.loadOp);
+            // Without a picture to become, the samples are what was wanted.
+            if (one.resolveTarget) keeps(pass, one.view, one.storeOp);
+        }
+        const depth = descriptor.depthStencilAttachment;
+        if (!depth) return;
+        again(textureOf(depth.view), depth.depthLoadOp);
+        keeps(pass, depth.view, depth.depthStoreOp);
+    };
     wrapResult(
         win.GPUCanvasContext?.prototype,
         "configure",
@@ -346,10 +389,20 @@ export function installSceneProbe(win) {
         win.GPUTexture?.prototype,
         "createView",
         (texture, args, view) => {
+            if (view && sampled.has(texture)) shows.set(view, texture);
             if (view && screenTextures.has(texture))
                 screenViews.set(view, screenTextures.get(texture));
         }
     );
+    wrap(win.GPUDevice?.prototype, "createBindGroup", (device, [group]) => {
+        for (const { resource } of group?.entries ?? [])
+            if (sampled.has(textureOf(resource)))
+                looked.add(textureOf(resource));
+    });
+    for (const name of ["copyTextureToTexture", "copyTextureToBuffer"])
+        wrap(win.GPUCommandEncoder?.prototype, name, (encoder, [source]) => {
+            if (sampled.has(source?.texture)) looked.add(source.texture);
+        });
     wrapResult(
         win.GPUDevice?.prototype,
         "createTexture",
@@ -361,11 +414,19 @@ export function installSceneProbe(win) {
             const height = (list ? size[1] : size.height) ?? 1;
             const layers = (list ? size[2] : size.depthOrArrayLayers) ?? 1;
             if (!(width > 0)) return;
+            const samples = descriptor.sampleCount ?? 1;
+            const bytesPerPixel = gpuBytesPerPixel(descriptor.format);
+            if (samples > 1)
+                sampled.set(texture, {
+                    samples,
+                    bytes: width * height * samples * bytesPerPixel,
+                    named: !/^(-msaa)?$/.test(descriptor.label ?? ""),
+                });
             remember(texture, {
                 width,
                 height,
-                layers: layers * (descriptor.sampleCount ?? 1),
-                bytesPerPixel: gpuBytesPerPixel(descriptor.format),
+                layers: layers * samples,
+                bytesPerPixel,
                 mips: (descriptor.mipLevelCount ?? 1) > 1,
             });
         }
@@ -373,6 +434,7 @@ export function installSceneProbe(win) {
     wrap(win.GPUTexture?.prototype, "destroy", (texture) => {
         const id = textureIds.get(texture);
         if (id) textures.delete(id);
+        kept.delete(texture);
     });
     wrapResult(
         win.GPUCommandEncoder?.prototype,
@@ -387,7 +449,9 @@ export function installSceneProbe(win) {
                         screenViews.get(a?.resolveTarget)
                 )
                 .find(Boolean);
-            passes.set(pass, { pass: openPass(!!canvas), encoder, canvas });
+            const opened = openPass(!!canvas);
+            passes.set(pass, { pass: opened, encoder, canvas });
+            drawsTo(descriptor, opened);
         }
     );
     // Follow a screen draw through finish() and submit(). A discarded
@@ -513,6 +577,7 @@ export function installSceneProbe(win) {
                 frames: frames.length,
                 triangles: spread("triangles"),
                 calls: spread("calls"),
+                unread: spread("unread"),
                 passes: (heavy?.passes ?? []).map((one) => ({ ...one })),
                 textures: {
                     count: [...textures.values()].filter((t) => t.width).length,

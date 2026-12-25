@@ -40,6 +40,7 @@
         "./device-check": "./src/deviceCheck.ts",
         "./loading": "./src/loading.ts",
         "./pausing": "./src/pausing.ts",
+        "./pace": "./src/pace.ts",
         "./avatar": "./src/avatar.ts",
         "./motion": "./src/motion.ts",
         "./audio": "./src/audio.ts",

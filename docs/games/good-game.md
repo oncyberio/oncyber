@@ -169,6 +169,12 @@ A game with name tags reports them with `connectSpeech` from
 page draws the line and never hands the game the text
 ([chat lines over avatars](voice-chat.md#chat-lines-over-avatars)).
 
+Smooth in the first match is not enough: a chip that is busy all along
+gets hot and lags in the third. Aim for half the time there is for a
+picture, keep no samples nobody reads, and let `createPace`
+(`@oncyber/game-runtime/pace`) keep the pictures even
+([performance.md](performance.md)).
+
 Use the host pixel ratio once. Avoid a second adaptive downscaler.
 Test [the widest view](world-design.md#profile-the-widest-view) as well as
 the entrance. Check zoom, distant shadows and text on a dense display.

@@ -50,6 +50,9 @@ function fakeWindow() {
         createTexture() {
             return new GPUTexture();
         }
+        createBindGroup() {
+            return {};
+        }
     }
     class GPUCanvasContext {
         configure() {}
@@ -345,6 +348,86 @@ test("WebGPU must submit draws to a visible canvas on a working device, includin
     assert.equal(read(), "mixed");
     canvas.isConnected = false;
     assert.equal(read(), "webgl");
+});
+
+test("WebGPU: samples kept in memory that nothing reads again", () => {
+    const POINTS = 100 * 50;
+    /** The same frame three times over, then a light one: only what comes
+     * next shows whether anything wanted the samples. */
+    const read = (frame, look = () => {}) => {
+        const win = fakeWindow();
+        installSceneProbe(win);
+        const device = new win.GPUDevice();
+        const texture = (format, sampleCount, label) =>
+            device.createTexture({
+                size: [100, 50],
+                format,
+                sampleCount,
+                label,
+            });
+        const colour = texture("rgba16float", 4, "output-msaa"),
+            depth = texture("depth32float", 4, ""),
+            picture = texture("rgba16float");
+        look(device, { colour, depth });
+        const draw = ({
+            load = "clear",
+            keep = "",
+            resolve = true,
+            corners = 3000,
+        }) =>
+            new win.GPUCommandEncoder()
+                .beginRenderPass({
+                    colorAttachments: [
+                        {
+                            view: colour.createView(),
+                            resolveTarget: resolve && picture.createView(),
+                            loadOp: load,
+                            storeOp: /colour/.test(keep) ? "store" : "discard",
+                        },
+                    ],
+                    depthStencilAttachment: {
+                        view: depth.createView(),
+                        depthLoadOp: load,
+                        depthStoreOp: /depth/.test(keep) ? "store" : "discard",
+                    },
+                })
+                .draw(corners);
+        for (let i = 0; i < 3; i++) {
+            frame.forEach(draw);
+            win.nextFrame();
+        }
+        draw({ corners: 3 });
+        win.nextFrame();
+        return win.__oncyberScene.read();
+    };
+    const COLOUR = POINTS * 4 * 8,
+        DEPTH = POINTS * 4 * 4;
+    const unread = (...frame) => read(frame).unread.usual;
+    assert.equal(unread({}), 0);
+    assert.equal(unread({ keep: "colour" }), COLOUR);
+    assert.equal(unread({ keep: "depth" }), DEPTH);
+    assert.equal(unread({ keep: "colour, depth" }), COLOUR + DEPTH);
+    // The samples themselves are what was wanted here.
+    assert.equal(unread({ keep: "colour", resolve: false }), 0);
+    // Drawn on top of what is there: it was of use.
+    assert.equal(unread({ keep: "colour" }, { load: "load" }), 0);
+    // An effect reads the depth, so only the colour is for nothing.
+    const { passes } = read([{ keep: "colour, depth" }], (device, { depth }) =>
+        device.createBindGroup({ entries: [{ resource: depth.createView() }] })
+    );
+    assert.deepEqual(passes, [
+        {
+            screen: false,
+            triangles: 1000,
+            calls: 1,
+            samples: 4,
+            unread: COLOUR,
+            named: COLOUR,
+        },
+    ]);
+    // What three.js keeps by itself has no name.
+    const [own] = read([{ keep: "depth" }]).passes;
+    assert.deepEqual([own.unread, own.named], [DEPTH, undefined]);
 });
 
 test("every call still reaches the graphics card, with what it returned", () => {

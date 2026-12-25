@@ -350,6 +350,7 @@ before the page.
 | The world in code       | One function for each thing; `npx oncyber look` draws it from six sides with its numbers      |                                   | `docs/games/shapes.md`                            |
 | Your own model files    | `.glb` files in `public/models/`, made light at build, loaded through the host                | `@oncyber/kit-models`             | `docs/games/models.md`                            |
 | How heavy it is         | Bytes and time to a first frame, with budgets                                                 |                                   | `docs/games/scene-profile.md`                     |
+| Fast, even and cool     | When to draw a picture, and what heats a machine without showing in it                        | `@oncyber/game-runtime/pace`      | `docs/games/performance.md`                       |
 | A worked example        | A painterly flight through a valley, with the code of its parts                               |                                   | `docs/games/painterly-flight.md`                  |
 
 Every message kind between a game and the page is one list:
