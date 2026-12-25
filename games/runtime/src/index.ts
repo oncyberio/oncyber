@@ -36,6 +36,7 @@ export * from "./contract.ts";
 export * from "./manifest.ts";
 import { guestAvatar } from "./avatar.ts";
 import { pauseRumble, stopRumble } from "./rumble.ts";
+import { padPlayers } from "./players.ts";
 import {
     readArrivalView,
     readTrip,
@@ -150,7 +151,8 @@ export interface GameContext {
      * The same three for one person: the visitor, or a member who plays
      * beside them with a controller of their own (`party.local` in
      * game.json). Everything is still for a member on another computer;
-     * their input comes over the match channel.
+     * their input comes over the match channel. While the visitor is alone,
+     * any name the game has for them is the visitor.
      */
     player(id?: string): PlayerInput;
     /** Relative input accumulated since the previous update, consumed exactly once. */
@@ -426,9 +428,15 @@ export class RuntimeSession {
             ...visitor,
             player: (id) => {
                 const trip = this.visit.trip;
-                return !id || id === (trip?.roster?.self || trip?.self)
-                    ? visitor
-                    : this.personOf(id).view;
+                const own = trip?.roster?.self || trip?.self;
+                // Alone, the visitor has no id yet, and a game may call them
+                // what it likes. Only who presses beside them is anybody else.
+                const theirs = own
+                    ? !id || id === own
+                    : !id ||
+                      (!this.others.has(id) &&
+                          !padPlayers().some((one) => one.id === id));
+                return theirs ? visitor : this.personOf(id).view;
             },
         });
     }

@@ -278,7 +278,9 @@ rumble("hit", { player: member.id });
 ```
 
 `context.player()` with no id, or with the visitor's own, is `context.input`
-as ever. `readPad({ player: id })` and `currentFamily(id)` read their
+as ever. So is any name the game has for a visitor who is alone, such as
+`"self"`. Play a round alone with a controller too: it is the case most
+players start with. `readPad({ player: id })` and `currentFamily(id)` read their
 controller directly. The buttons are the same for both, with whatever the
 visitor changed.
 

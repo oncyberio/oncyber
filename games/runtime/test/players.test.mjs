@@ -260,6 +260,8 @@ test("a game reads each person's actions, and lets go when their pad is gone", a
     setPadPlayers([{ id: "self.2", pad: 1 }]);
     list.press(1, 2);
     poll();
+    // Nobody came along: whatever the game calls the visitor is them.
+    assert.equal(context.player("self"), context.player());
     const second = context.player("self.2");
     assert.equal(context.input.shoot, 0);
     assert.equal(second.input.shoot, 1);
