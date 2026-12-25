@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { formatEther } from "ethers/lib/utils";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../interface/gameControls";
+import dynamic from "next/dynamic";
 import CommerceSignIn from "../commerce/CommerceSignIn";
 import { ObservationArt } from "./ObservationArt";
 import { ObservationAction } from "./ObservationAction";
@@ -44,6 +45,11 @@ import {
     type Review,
 } from "./session";
 
+const ConfirmAccount = dynamic(
+    () => import("../commerce/ConfirmAccount").then((m) => m.ConfirmAccount),
+    { ssr: false }
+);
+
 type Request = {
     s: Sighting;
     restore?: (signal: AbortSignal) => Promise<void>;
@@ -61,7 +67,7 @@ type Props = {
 const eth = (v: bigint) => formatEther(v) + " ETH";
 const now = () => Math.floor(Date.now() / 1000);
 const issues = {
-    "preview-login": "Sign out, then sign back in to Oncyber.",
+    "preview-login": "Confirm it’s you to continue.",
     "preview-jwt-network": "Check your connection and try again.",
     "preview-jwt-storage": "Allow browser storage and try again.",
     "preview-jwt-rate": "Wait a minute before signing in again.",
@@ -95,7 +101,7 @@ const issues = {
     busy: "Finish the other wallet action first.",
 };
 
-type Notice = { summary: string; detail?: string };
+type Notice = { summary: string; detail?: string; confirm?: boolean };
 
 function paymentIssue(code: unknown): Notice {
     // Only show local, allowlisted messages, even in Advanced.
@@ -109,6 +115,7 @@ function paymentIssue(code: unknown): Notice {
                 summary ??
                 "We couldn’t verify your wallet. Expand Price for details.",
             detail: previewIssues[code],
+            confirm: code === "preview-login",
         };
     if (code === "swap-permission" || code === "swap-denied")
         return {
@@ -445,7 +452,10 @@ export function ObservationPanel({
             job.current?.abort();
         };
     }, []);
-    const provider = (!!busy && (!inline || busy !== checking)) || !signedIn;
+    const provider =
+        (!!busy && (!inline || busy !== checking)) ||
+        !signedIn ||
+        !!status?.confirm;
     useLayoutEffect(() => {
         if (deposit) return;
         const el = dialog.current;
@@ -1126,10 +1136,17 @@ export function ObservationPanel({
                                     )}
                             </>
                         )}
-                        {status && <p role="alert">{status.summary}</p>}
+                        {status?.confirm ? (
+                            <ConfirmAccount
+                                account={account}
+                                onConfirmed={prepare}
+                            />
+                        ) : (
+                            status && <p role="alert">{status.summary}</p>
+                        )}
                     </div>
                 </div>
-                {signedIn && (busy || action) && (
+                {signedIn && !status?.confirm && (busy || action) && (
                     <footer>
                         <div className="actions">
                             <ActionButton
