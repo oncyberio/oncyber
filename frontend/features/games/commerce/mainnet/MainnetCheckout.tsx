@@ -7,6 +7,7 @@ import {
     type MutableRefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import { baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
@@ -54,6 +55,12 @@ import {
     type State,
     type MainnetVisit,
 } from "./visit";
+
+// Fetched only when somebody has to confirm it's them.
+const ConfirmAccount = dynamic(
+    () => import("../ConfirmAccount").then((m) => m.ConfirmAccount),
+    { ssr: false }
+);
 
 // Refresh expiry and recovery controls even when the wallet stays open
 // untouched. Recheck after a mobile browser suspends and resumes timers.
@@ -404,8 +411,12 @@ export function CheckoutSheet({
         : wallet.sub;
     // Privy's prompts mount outside the dialog. Release the browser's
     // top layer before paint, keeping this same sheet above the game.
+    const [confirmBusy, setConfirmBusy] = useState(false);
+    const confirming = openGameWallet && !checking && !!view.confirming;
     const providerOpen =
-        !!view.connectingEmbedded || !!(view.embedded && pending);
+        !!view.connectingEmbedded ||
+        !!(view.embedded && pending) ||
+        (confirming && confirmBusy);
     useLayoutEffect(() => {
         const el = ref.current;
         // Native dialog focus must not jump to Close during a handoff.
@@ -883,10 +894,19 @@ export function CheckoutSheet({
                                     ? "We couldn’t verify this game wallet for your Oncyber account. No funds moved."
                                     : "Oncyber hasn’t finished setting up game wallets for this preview."}
                             </p>
+                        ) : confirming ? (
+                            <ConfirmAccount
+                                account={view.account}
+                                onBusy={setConfirmBusy}
+                                onConfirmed={() => {
+                                    setConfirmBusy(false);
+                                    void visit.confirmed();
+                                }}
+                            />
                         ) : (
                             view.message && <p role="alert">{view.message}</p>
                         )}
-                        {!walletIssue && (
+                        {!walletIssue && !confirming && (
                             <div className="actions">
                                 <ActionButton
                                     key={
@@ -1000,7 +1020,9 @@ export function CheckoutSheet({
                                 >
                                     Stop waiting
                                 </button>
-                            ) : walletIssue || checking ? null : buyer ? (
+                            ) : walletIssue ||
+                              checking ||
+                              confirming ? null : buyer ? (
                                 <small id="drink-terms">
                                     {autoPay ||
                                     visitLimit ||

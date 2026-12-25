@@ -452,3 +452,40 @@ test("a local identity timeout cannot silence the greeting to a late page", asyn
         page.dispose();
     }
 });
+
+test("in a dev frame the site's own avatars are read from the page's site", async () => {
+    const f = frame();
+    f.win.location = new URL(
+        "http://127.0.0.1:5173/#oncyber-page=https%3A%2F%2Foncyber.test"
+    );
+    const page = connectPage({ ...options, window: f.win });
+    const from = { origin: "https://oncyber.test" };
+    const who = page.identity();
+    f.deliver(
+        {
+            type: "oncyber:game:identity",
+            name: "Ada",
+            pfp: "",
+            avatarUrl: "/models/a.vrm",
+        },
+        from
+    );
+    assert.equal((await who).avatarUrl, "https://oncyber.test/models/a.vrm");
+    let peers = [];
+    page.on("peers", (list) => (peers = list));
+    f.deliver(
+        {
+            type: "oncyber:game:peers",
+            players: [
+                { id: "p", vrm: "/b.vrm" },
+                { id: "q", vrm: "https://cdn.test/c.vrm" },
+            ],
+        },
+        from
+    );
+    assert.deepEqual(
+        peers.map((p) => p.vrm),
+        ["https://oncyber.test/b.vrm", "https://cdn.test/c.vrm"]
+    );
+    page.dispose();
+});

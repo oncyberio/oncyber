@@ -76,8 +76,7 @@ The avatar kit draws the visitor and everyone else in the room as their
 Oncyber avatars, with name tags and the arrival pose. The Avatar button
 in the courtyard asks the page for its avatar picker, and the visitor then
 wears what they chose without the game starting again. A visitor with no
-avatar is the game's own cloaked figure, because the kit's stand-in has
-near-black legs that the departure check cannot see. The avatars' idle,
+avatar wears Oncyber's guest avatar. The avatars' idle,
 walk, run and jump are generated in code, not the kit's motion files, which
 have no licence a new game can ship under. The locomotion kit does the
 walking, the camera and the arrival framing. The UI kit's motion helpers

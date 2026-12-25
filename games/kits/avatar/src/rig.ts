@@ -123,7 +123,7 @@ export function retargetClip(
 }
 
 /**
- * One somersault for a stand-in or an older rig without the lobby clip.
+ * One somersault for an older rig without the lobby clip.
  * Pass a feet-anchored, +z facing model (not the group used for movement).
  * Keep its midpoint in place. The walker owns elevation and landing.
  */
@@ -145,37 +145,6 @@ export function createJumpTurn(height: number) {
         body.position.y = baseY + (1 - Math.cos(angle)) * pivot;
         body.position.z = -Math.sin(angle) * pivot;
     };
-}
-
-/** A plain figure for while an avatar loads, or when a player has none. */
-function standInBody(height: number, color: number) {
-    const group = new THREE.Group();
-    group.name = "stand-in";
-    const k = height / 1.75;
-    const part = (
-        geometry: THREE.BufferGeometry,
-        tint: number,
-        y: number,
-        x = 0
-    ) => {
-        const mesh = new THREE.Mesh(
-            geometry,
-            new THREE.MeshLambertMaterial({ color: tint })
-        );
-        mesh.position.set(x * k, y * k, 0);
-        mesh.castShadow = true;
-        group.add(mesh);
-    };
-    part(new THREE.CapsuleGeometry(0.24 * k, 0.5 * k, 6, 12), color, 1.05);
-    part(new THREE.SphereGeometry(0.2 * k, 16, 12), 0xf1d2b6, 1.58);
-    for (const side of [-1, 1])
-        part(
-            new THREE.CapsuleGeometry(0.085 * k, 0.5 * k, 4, 8),
-            0x2a2f45,
-            0.34,
-            side * 0.12
-        );
-    return group;
 }
 
 interface Clip {
@@ -202,7 +171,8 @@ export interface Avatar {
     /** Position and turn this. The body faces +z. */
     readonly root: THREE.Group;
     readonly height: number;
-    readonly kind: "vrm" | "stand-in" | "none";
+    /** "none" until an avatar is attached: nothing is drawn in its place. */
+    readonly kind: "vrm" | "none";
     readonly vrm: VrmLike | null;
     /** The scaled group the VRM sits in, for a game that poses the rig itself. */
     readonly holder: THREE.Group | null;
@@ -213,9 +183,9 @@ export interface Avatar {
     /** The clip that carries the most weight right now. */
     readonly playing: string;
     /**
-     * Swap the stand-in for a loaded avatar, or the avatar worn until now
-     * for another: the body keeps its place, its motion and its clips, and
-     * the old one is disposed.
+     * Wear a loaded avatar, in place of the one worn until now if there is
+     * one: the body keeps its place, its motion and its clips, and the old
+     * one is disposed.
      */
     attach(vrm: VrmLike): void;
     /** Add lobby clips (`{ IDLE: {...}, ... }`). Safe before `attach`. */
@@ -288,8 +258,6 @@ function idleFloor(vrm: VrmLike, holder: THREE.Group, hips: THREE.Object3D) {
 export function createAvatar(
     options: {
         height?: number;
-        standIn?: boolean;
-        color?: number;
         phase?: number;
     } = {}
 ): Avatar {
@@ -298,14 +266,6 @@ export function createAvatar(
     root.name = "avatar";
     const probe = drawProbe();
     const watch = (object: THREE.Object3D) => probe.watch(object);
-    let standIn: THREE.Group | null =
-        options.standIn === false
-            ? null
-            : standInBody(height, options.color ?? 0x2f7bff);
-    if (standIn) {
-        root.add(standIn);
-        watch(standIn);
-    }
     let rig: Rig | null = null;
     const turn = createJumpTurn(height);
     let turnBase: number | null = null;
@@ -317,7 +277,6 @@ export function createAvatar(
     const duration = (name: string) =>
         rig?.clips.get(name)?.action.getClip().duration ?? 0;
     let emote = "",
-        bob = 0,
         playing = "";
 
     const addTo = (r: Rig, data: Record<string, ClipData>) => {
@@ -406,7 +365,7 @@ export function createAvatar(
         motion: {},
         manual: false,
         get kind() {
-            return rig ? "vrm" : standIn ? "stand-in" : "none";
+            return rig ? "vrm" : "none";
         },
         get vrm() {
             return rig?.vrm ?? null;
@@ -493,11 +452,6 @@ export function createAvatar(
                 clip.action.enabled = true;
                 clip.action.setEffectiveWeight(sample.weight);
             }
-            if (standIn) {
-                root.remove(standIn);
-                disposeMeshes(standIn);
-                standIn = null;
-            }
             watch(vrm.scene);
         },
         addClips(data) {
@@ -513,19 +467,7 @@ export function createAvatar(
         drive(seconds, crouch = 0) {
             const motion = avatar.motion;
             if (!rig) {
-                // The stand-in bobs when it moves and sinks when it crouches.
-                if (!standIn) return;
-                bob += seconds * (4 + (motion.speed ?? 0) * 2);
-                turn(
-                    standIn,
-                    motion,
-                    seconds,
-                    ((motion.speed ?? 0) > 0.3
-                        ? Math.abs(Math.sin(bob)) * 0.05
-                        : 0) -
-                        crouch * 0.42 * height * 0.5
-                );
-                standIn.scale.y = 1 - crouch * 0.25;
+                // No body yet; what it will be doing when it arrives.
                 playing = Object.entries(clipWeights(motion)).sort(
                     (a, b) => b[1] - a[1]
                 )[0][0];
@@ -622,7 +564,6 @@ export function createAvatar(
         },
         dispose() {
             root.parent?.remove(root);
-            if (standIn) disposeMeshes(standIn);
             release();
         },
     };

@@ -455,9 +455,11 @@ Reloading never resumes a purchase or signs a transaction.
 **Troubleshooting.** Share only the status and error code. Keep cookies,
 request bodies and tokens private.
 
--   For `preview-login`, sign out and back into Oncyber once on the selected
-    site with the primary Ethereum wallet or Google account. Sessions from
-    before setup and secondary linked logins lack the host-only proof.
+-   For `preview-login`, the visitor stays signed in. A Google account still
+    signed in to this browser is confirmed unseen. Otherwise the wallet asks
+    them to confirm once with the primary Ethereum wallet or Google account
+    (`frontend/features/auth/confirmAccount.ts`). Sessions from before setup
+    and secondary linked logins lack the host-only proof.
 -   For `preview-app`, check the trusted deployment’s secret and app ID.
 -   For `preview-config` or `preview-credentials`, check the branch scope,
     deployed app ID, matching secret and signing key. Redeploy after edits.
@@ -502,9 +504,9 @@ addresses stay the same.
 4. In Privy, under **Authentication → JWT integration**, replace the JWKS
    endpoint and the issuer with dev's. Checkout cannot sign players in
    between steps 3 and 4.
-5. Sign out of Oncyber on `dev` and back in, open
-   [Luna Luna](https://oncyber-git-dev-oncyber.vercel.app/games/luna-luna-1987), press **E** at the stand and
-   compare the wallet address before funding.
+5. Open
+   [Luna Luna](https://oncyber-git-dev-oncyber.vercel.app/games/luna-luna-1987) on `dev`, press **E** at the stand,
+   confirm it's you if asked, and compare the wallet address before funding.
 6. Remove the `dev-commerce` origin in Privy, revoke its app secret and
    delete its three values in Vercel.
 

@@ -89,9 +89,24 @@ const FACE: Array<[name: string, x: number, y: number]> = [
     ["button-b", 1, 0],
     ["button-a", 0, 1],
 ];
+/** A is on the right of a Nintendo pad (pad.ts). */
+const NINTENDO_FACE: typeof FACE = [
+    ["button-y", 0, -1],
+    ["button-x", -1, 0],
+    ["button-a", 1, 0],
+    ["button-b", 0, 1],
+];
+/** Plus and minus. */
+const SIGNS: Record<string, string> = {
+    "button-start": "M-1.7 0H1.7M0-1.7V1.7",
+    "button-select": "M-1.7 0H1.7",
+};
 const TURN = { up: 0, right: 90, down: 180, left: 270 };
 
 export function padPicture(family: PadFamily): string {
+    if (family === "joy-con") return joyCons(family);
+    if (family === "joy-con-left" || family === "joy-con-right")
+        return sidewaysJoyCon(family);
     const sony = family === "playstation";
     const shape = sony ? PLAYSTATION : XBOX;
     const name = (button: string) =>
@@ -119,18 +134,21 @@ export function padPicture(family: PadFamily): string {
         )
         .join("");
 
-    const face = FACE.map(([button, x, y]) =>
-        group(
-            button,
-            `<circle class="back" r="${shape.button}"/>${
-                sony ? SHAPES[button] : word(name(button), 0, 0, 6.4)
-            }`,
-            at([
-                shape.face[0] + x * shape.spread,
-                shape.face[1] + y * shape.spread,
-            ])
+    const nintendo = family === "switch";
+    const face = (nintendo ? NINTENDO_FACE : FACE)
+        .map(([button, x, y]) =>
+            group(
+                button,
+                `<circle class="back" r="${shape.button}"/>${
+                    sony ? SHAPES[button] : word(name(button), 0, 0, 6.4)
+                }`,
+                at([
+                    shape.face[0] + x * shape.spread,
+                    shape.face[1] + y * shape.spread,
+                ])
+            )
         )
-    ).join("");
+        .join("");
 
     // Four keys on one, one cross on the other.
     const arm = sony
@@ -166,7 +184,9 @@ export function padPicture(family: PadFamily): string {
             sony
                 ? '<rect class="back" x="-1.7" y="-3.7" width="3.4" height="7.4" rx="1.7"/>'
                 : `<circle class="back" r="3.5"/>${
-                      button === "button-start"
+                      nintendo
+                          ? `<path d="${SIGNS[button]}"/>`
+                          : button === "button-start"
                           ? '<path class="fine" d="M-1.5-1.2H1.5M-1.5 0H1.5M-1.5 1.2H1.5"/>'
                           : '<path class="fine" d="M-1.6-1.6H.6V.6H-1.6ZM-.6 .6V1.6H1.6V-.6H.6"/>'
                   }`,
@@ -185,7 +205,7 @@ ${small("button-select", [-34, 12.6], -7)}${small(
 ${small("button-select", [-12, 30])}${small("button-start", [12, 30])}`;
 
     return `<svg viewBox="-88 -30 176 139" aria-hidden="true">
-<defs><linearGradient id="oncyber-pad-skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".2"/><stop offset=".55" stop-color="currentColor" stop-opacity=".12"/><stop offset="1" stop-color="currentColor" stop-opacity=".06"/></linearGradient></defs>
+${SKIN}
 ${shoulders}
 ${
     sony
@@ -204,6 +224,171 @@ ${stick("left-stick-press", shape.leftStick)}${stick(
         "right-stick-press",
         shape.rightStick
     )}${dpad}${face}</svg>`;
+}
+
+const SKIN = `<defs><linearGradient id="oncyber-pad-skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".2"/><stop offset=".55" stop-color="currentColor" stop-opacity=".12"/><stop offset="1" stop-color="currentColor" stop-opacity=".06"/></linearGradient></defs>`;
+/**
+ * The right Joy-Con: the rail it slides on at 0, its round side at 36, 102
+ * high. The left one is the same mirrored, but for where the stick is.
+ */
+const JOY_CON = {
+    body: "M0 0H17C28 0 36 8 36 19V83C36 94 28 102 17 102H0Z",
+    rail: "M-2.6 7H0V95H-2.6Z",
+    bumper: "M7-1.8C7-6 8.8-7.8 12-7.8H18C30-7.8 39.4 1 40 14.4C37 4.6 29-1.8 18-1.8Z",
+    trigger:
+        "M9.4-10C9.4-17 12.4-21.4 17.4-21.4H21C32-21.4 39.6-13 41 .4C36.4-6.4 29-10 20-10Z",
+};
+const stickOf = (button: string, place: [number, number], label: string) =>
+    `<g ${at(place)}><circle class="well" r="10.4"/></g>${group(
+        button,
+        `<circle class="back" r="8.4"/><circle class="rim" r="5.9"/>${word(
+            label,
+            0,
+            0,
+            4.6
+        )}`,
+        at(place)
+    )}`;
+
+/** One in each hand. */
+function joyCons(family: PadFamily): string {
+    const name = (button: string) =>
+        buttonLabel(button, family, { exact: true });
+    const gap = 15,
+        side = (sign: number, body: string) =>
+            `<g transform="translate(${gap * sign} 0) scale(${
+                sign < 0 ? "-1 1" : "1"
+            })">${body}</g>`;
+    const x = (u: number, sign: number) => sign * (gap + u);
+    const hands = (["left", "right"] as const)
+        .map((hand) => {
+            const sign = hand === "left" ? -1 : 1;
+            const shoulder = (
+                part: "bumper" | "trigger",
+                u: number,
+                v: number
+            ) =>
+                group(
+                    `${hand}-${part}`,
+                    `${side(
+                        sign,
+                        `<path class="back" d="${JOY_CON[part]}"/>`
+                    )}${word(name(`${hand}-${part}`), x(u, sign), v, 4.4)}`
+                );
+            const small = hand === "left" ? "button-select" : "button-start";
+            return `${shoulder("trigger", 21, -15.4)}${shoulder(
+                "bumper",
+                20,
+                -4.6
+            )}${side(
+                sign,
+                `<path class="skin" d="${JOY_CON.body}"/><path class="core" d="${JOY_CON.rail}"/>`
+            )}${group(
+                small,
+                `<circle class="back" r="3.4"/><path d="${SIGNS[small]}"/>`,
+                at([x(8, sign), 9])
+            )}<circle class="dot" cx="${x(9, sign)}" cy="82" r="3.4"/>`;
+        })
+        .join("");
+    const four = (
+        buttons: Array<[name: string, x: number, y: number]>,
+        [cx, cy]: [number, number],
+        draw: (button: string) => string
+    ) =>
+        buttons
+            .map(([button, dx, dy]) =>
+                group(
+                    button,
+                    `<circle class="back" r="4.5"/>${draw(button)}`,
+                    at([cx + dx * 8.8, cy + dy * 8.8])
+                )
+            )
+            .join("");
+    const arrows: Array<[string, number, number]> = [
+        ["dpad-up", 0, -1],
+        ["dpad-left", -1, 0],
+        ["dpad-right", 1, 0],
+        ["dpad-down", 0, 1],
+    ];
+    return `<svg viewBox="-83.5 -26 167 132" aria-hidden="true">${SKIN}${hands}${stickOf(
+        "left-stick-press",
+        [x(18, -1), 31],
+        "L"
+    )}${stickOf("right-stick-press", [x(18, 1), 60], "R")}${four(
+        NINTENDO_FACE,
+        [x(18, 1), 31],
+        (button) => word(name(button), 0, 0, 5)
+    )}${four(
+        arrows,
+        [x(18, -1), 60],
+        (button) =>
+            `<path class="mark" transform="rotate(${
+                TURN[button.slice(5) as keyof typeof TURN]
+            })" d="M0-2L1.9 1.3H-1.9Z"/>`
+    )}</svg>`;
+}
+
+/** One alone, on its side: the rail on top, the stick under the left thumb. */
+function sidewaysJoyCon(family: PadFamily): string {
+    const left = family === "joy-con-left";
+    const hand = left ? "left" : "right";
+    const sign = left ? -1 : 1;
+    // The outlines of the upright one, a quarter turn towards the player.
+    const turned = (body: string) =>
+        `<g transform="scale(${sign} 1) translate(51 0) rotate(90)">${body}</g>`;
+    const name = (button: string) =>
+        buttonLabel(button, family, { exact: true });
+    // How far down the upright one something is, along this one.
+    const along = (v: number) => sign * (51 - v);
+    const end = (button: string, part: "bumper" | "trigger", v: number) =>
+        group(
+            button,
+            `${turned(`<path class="back" d="${JOY_CON[part]}"/>`)}${word(
+                name(button),
+                along(v),
+                21,
+                4.2
+            )}`
+        );
+    const top = (button: string, x: number) =>
+        group(
+            button,
+            `<rect class="back" x="${
+                x - 9
+            }" y="-8" width="18" height="6.4" rx="3.2"/>${word(
+                name(button),
+                x,
+                -4.8,
+                4.2
+            )}`
+        );
+    const [stick, face] = left ? [31, 60] : [60, 31];
+    return `<svg viewBox="-78 -36 156 104" aria-hidden="true">${SKIN}${end(
+        `${hand}-trigger`,
+        "trigger",
+        -15.6
+    )}${end("button-select", "bumper", -4.8)}${top("left-bumper", -22)}${top(
+        "right-bumper",
+        22
+    )}${turned(
+        `<path class="skin" d="${JOY_CON.body}"/><path class="core" d="${JOY_CON.rail}"/>`
+    )}${group(
+        "button-start",
+        `<circle class="back" r="3.4"/><path d="${
+            SIGNS[left ? "button-select" : "button-start"]
+        }"/>`,
+        at([along(9), 8])
+    )}<circle class="dot" cx="${along(82)}" cy="9" r="3.4"/>${stickOf(
+        "left-stick-press",
+        [along(stick), 18],
+        ""
+    )}${NINTENDO_FACE.map(([button, x, y]) =>
+        group(
+            button,
+            `<circle class="back" r="4.5"/>`,
+            at([along(face) + x * 8.8, 18 + y * 8.8])
+        )
+    ).join("")}</svg>`;
 }
 
 /** The same outline on the other side of the middle. Absolute paths only. */

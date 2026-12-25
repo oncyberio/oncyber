@@ -8,10 +8,16 @@ import {
     type KeyBindings,
 } from "./keys.ts";
 import { dpadSpare } from "./devices.ts";
-import { activePad, setLookInverted } from "./pad.ts";
+import { activePad, connectedPads, setLookInverted } from "./pad.ts";
 import { cleanLayout, type PadPresetInput } from "./padLayout.ts";
 import { linkPadLayout, PAD_LAYOUT_MESSAGE } from "./padLink.ts";
 import { padMenuActive } from "./padMenu.ts";
+import {
+    padOwner,
+    PLAYERS_MESSAGE,
+    readPadPlayers,
+    setPadPlayers,
+} from "./players.ts";
 import { takeUiControl } from "./uiControls.ts";
 import { pauseRumble, RUMBLE_MESSAGES, setHapticsEnabled } from "./rumble.ts";
 
@@ -233,7 +239,9 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         } else if (type === RUMBLE_MESSAGES.haptics) {
             setHapticsEnabled(data.enabled !== false, false);
             setLookInverted(data.invertLook === true);
-        } else if (type === PAD_LAYOUT_MESSAGE) buttons.receive(data);
+        } else if (type === PLAYERS_MESSAGE)
+            setPadPlayers(readPadPlayers(data.players));
+        else if (type === PAD_LAYOUT_MESSAGE) buttons.receive(data);
         else if (type === KEY_MESSAGES.muted)
             options.muted?.(data.muted === true);
         else if (type === KEY_MESSAGES.probe) {
@@ -318,7 +326,12 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
         if (disposed) return;
         padFrame = win.requestAnimationFrame(watchPad);
         const pad = activePad();
-        const pressed = !!pad?.buttons[9]?.pressed;
+        // Whoever is playing can open the menu.
+        const pressed = connectedPads().some(
+            (one, i) =>
+                one.buttons[9]?.pressed &&
+                padOwner((one as { index?: number }).index ?? i) !== null
+        );
         if (pressed && !startHeld && !ownStart)
             post({ type: prefix + PAD_MESSAGE, button: "button-start" });
         startHeld = pressed;
@@ -366,6 +379,7 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             disposed = true;
             letGo();
             buttons.dispose();
+            setPadPlayers([]);
             win.cancelAnimationFrame?.(padFrame);
             win.removeEventListener("keydown", key);
             win.removeEventListener("keyup", key);
@@ -441,6 +455,7 @@ export function relayPageKeys(
             KEY_MESSAGES.muted,
             RUMBLE_MESSAGES.haptics,
             PAD_LAYOUT_MESSAGE,
+            PLAYERS_MESSAGE,
         ].map((kind) => prefix + kind)
     );
     const relay = (event: MessageEvent) => {
@@ -485,6 +500,9 @@ export function relayPageKeys(
                         : {}),
                     ...(type === prefix + PAD_LAYOUT_MESSAGE
                         ? { layout: cleanLayout(event.data.layout) }
+                        : {}),
+                    ...(type === prefix + PLAYERS_MESSAGE
+                        ? { players: readPadPlayers(event.data.players) }
                         : {}),
                 },
                 "*"

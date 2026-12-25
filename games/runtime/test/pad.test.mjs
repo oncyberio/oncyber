@@ -16,7 +16,9 @@ import {
 } from "../src/devices.ts";
 import {
     buttonLabel,
+    connectedPads,
     lookStick,
+    nintendoButtons,
     padFamily,
     readPadState,
     setLookInverted,
@@ -31,6 +33,8 @@ import {
     setHold,
 } from "../src/padHold.ts";
 import { readPadEffects } from "../src/padEffects.ts";
+import { readPadMotion, watchPadMotion } from "../src/padMotion.ts";
+import { padPicture } from "../src/padPicture.ts";
 import { nextBox, padDirection, REPEAT_DELAY_MS } from "../src/padMenu.ts";
 import {
     actuatorCall,
@@ -248,6 +252,25 @@ test("missing and partial controller support are advice", () => {
         }),
         ["CONTROLLER_PARTIAL", "CONTROLLER_START"]
     );
+    // A pause on any other button is one the player won't look for.
+    const pausing = (gamepad) =>
+        codes({
+            devices: ["desktop", "gamepad"],
+            runtime: {
+                input: {
+                    jump: { gamepad: "button-a" },
+                    pause: { keyboard: ["KeyP"], gamepad },
+                },
+            },
+        });
+    assert.deepEqual(pausing("button-select"), ["CONTROLLER_PAUSE"]);
+    assert.deepEqual(pausing("button-start"), ["CONTROLLER_START"]);
+    // On the keyboard alone it is right, and no button is suggested.
+    assert.deepEqual(pausing(undefined), []);
+    assert.deepEqual(
+        suggestControls({ pause: { keyboard: ["KeyP"] } }, "sports"),
+        []
+    );
 });
 
 test("stick up looks up, straight pushes stay straight, and it can be inverted", () => {
@@ -385,4 +408,108 @@ test("a button that leaves is suggested with a hold, and advised without one", (
     assert.deepEqual(codes({ exitRide: { gamepad } }), ["CONTROLLER_LEAVE"]);
     assert.deepEqual(codes({ leave: { gamepad, hold: 1000 } }), []);
     assert.deepEqual(codes({ leaves: { gamepad }, back: { gamepad } }), []);
+});
+
+const JOY_CONS = "Joy-Con L+R (STANDARD GAMEPAD Vendor: 057e Product: 200e)";
+
+test("Joy-Cons are known, joined or one alone", () => {
+    assert.equal(padFamily(JOY_CONS), "joy-con");
+    assert.equal(
+        padFamily("Joy-Con (L) (STANDARD GAMEPAD Vendor: 057e Product: 2006)"),
+        "joy-con-left"
+    );
+    assert.equal(padFamily("57e-2007-Joy-Con (R)"), "joy-con-right");
+    assert.equal(padFamily("Joy-Con (L/R) Extended Gamepad"), "joy-con");
+    assert.equal(
+        padFamily(
+            "Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)"
+        ),
+        "switch"
+    );
+});
+
+test("A confirms on a Nintendo pad, and rumble still reaches it", () => {
+    const actuator = { playEffect() {} };
+    // The browser's first button is the bottom one, B.
+    const raw = pad(["button-a"], undefined, {
+        id: JOY_CONS,
+        index: 2,
+        vibrationActuator: actuator,
+    });
+    const reading = readPadState(nintendoButtons(raw));
+    assert.equal(reading.family, "joy-con");
+    assert.equal(reading.buttons["button-a"].pressed, false);
+    assert.equal(reading.buttons["button-b"].pressed, true);
+    assert.equal(buttonLabel("button-b", "joy-con"), "B");
+    assert.equal(buttonLabel("button-a", "joy-con"), "A");
+    assert.equal(nintendoButtons(raw).vibrationActuator, actuator);
+    assert.equal(nintendoButtons(raw).index, 2);
+    // Everyone else's stay as they are.
+    const other = pad(["button-a"]);
+    assert.equal(nintendoButtons(other), other);
+    Object.defineProperty(globalThis.navigator, "getGamepads", {
+        configurable: true,
+        value: () => [raw, null],
+    });
+    assert.equal(connectedPads()[0].buttons[1].pressed, true);
+    delete globalThis.navigator.getGamepads;
+});
+
+test("every Nintendo pad has its picture, with each button once", () => {
+    for (const family of ["joy-con", "switch"]) {
+        const drawn = [
+            ...padPicture(family).matchAll(/data-pad-button="([^"]+)"/g),
+        ].map((one) => one[1]);
+        assert.deepEqual(drawn.sort(), [...PAD_BUTTONS].sort(), family);
+    }
+    for (const family of ["joy-con-left", "joy-con-right"]) {
+        const drawn = [
+            ...padPicture(family).matchAll(/data-pad-button="([^"]+)"/g),
+        ].map((one) => one[1]);
+        assert.equal(new Set(drawn).size, drawn.length, family);
+        for (const name of ["button-a", "left-bumper", "button-start"])
+            assert.ok(drawn.includes(name), `${family} ${name}`);
+        // Which of the four, not a letter on its side.
+        assert.match(padGlyph("button-a", family), /cx="19" cy="12"[^>]*fill/);
+    }
+    assert.match(padGlyph("button-start", "joy-con"), />\+</);
+});
+
+test("motion is asked for, made safe, and forgotten when it stops", () => {
+    assert.deepEqual(readPadMotion({ right: "x", left: null }), {});
+    const hand = readPadMotion({
+        right: { turn: { x: 900, y: NaN }, tilt: {}, swing: -3 },
+    }).right;
+    assert.deepEqual(hand, {
+        turn: { x: 40, y: 0 },
+        tilt: { x: 0, y: 0 },
+        swing: 0,
+    });
+    const sent = [];
+    let hear;
+    const parent = { postMessage: (message) => sent.push(message) };
+    const win = {
+        parent,
+        addEventListener: (_, listener) => (hear = listener),
+        removeEventListener: () => (hear = undefined),
+    };
+    const motion = watchPadMotion(win);
+    assert.equal(sent[0].on, true);
+    assert.deepEqual(motion.read(), {});
+    const data = {
+        type: sent[0].type,
+        right: { turn: { x: 1, y: 2 }, tilt: { x: 0, y: 0 }, swing: 0 },
+    };
+    hear({ source: {}, data });
+    assert.deepEqual(motion.read(), {}, "only its own page is heard");
+    hear({ source: parent, data });
+    assert.equal(motion.read().right.turn.y, 2);
+    motion.stop();
+    assert.equal(sent.at(-1).on, false);
+    assert.deepEqual(motion.read(), {});
+    assert.equal(hear, undefined);
+    // Outside a page there is nobody to ask.
+    const alone = { addEventListener() {} };
+    alone.parent = alone;
+    assert.deepEqual(watchPadMotion(alone).read(), {});
 });

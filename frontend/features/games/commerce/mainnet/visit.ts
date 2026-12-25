@@ -85,6 +85,8 @@ export interface State {
     fundingHash?: string;
     connectingEmbedded?: boolean;
     walletIssue?: "wallet-setup" | "wallet-link";
+    /** Signed in, but this site has not seen them do it. Ask once, here. */
+    confirming?: "wallet" | "funding";
     automaticAvailable?: boolean;
     personal?: PersonalState;
     allowanceCheck?: Decision;
@@ -438,6 +440,7 @@ export function mainnetVisit(
             checking: false,
             connectingEmbedded: false,
             walletIssue: undefined,
+            confirming: undefined,
             funding: false,
             deposit: undefined,
             busy: undefined,
@@ -506,6 +509,13 @@ export function mainnetVisit(
                 (reason === "wallet-setup" || reason === "wallet-link")
             ) {
                 show({ walletIssue: reason, connectingEmbedded: false });
+                return;
+            }
+            if (state.connectingEmbedded && reason === "preview-login") {
+                show({
+                    confirming: fundingNext ? "funding" : "wallet",
+                    connectingEmbedded: false,
+                });
                 return;
             }
             const walletError = {
@@ -1484,6 +1494,7 @@ export function mainnetVisit(
         });
         return session;
     }
+    let fundingNext = false;
     function chooseEmbedded(funding = false) {
         if (
             !options.connectEmbedded ||
@@ -1494,8 +1505,9 @@ export function mainnetVisit(
             (order && needsReview)
         )
             return;
+        fundingNext = funding;
         return run("Connecting…", 90000, async (signal) => {
-            show({ connectingEmbedded: true });
+            show({ connectingEmbedded: true, confirming: undefined });
             const session = await linkEmbedded(signal, () => state.open);
             show({ busy: "Checking balance…" });
             await refresh(signal);
@@ -1805,6 +1817,11 @@ export function mainnetVisit(
             }
         },
         chooseEmbedded,
+        /** They proved it. Carry on with what they had asked for. */
+        confirmed() {
+            if (state.confirming)
+                return chooseEmbedded(state.confirming === "funding");
+        },
         openBirdReview,
         disconnect() {
             if (

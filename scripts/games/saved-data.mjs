@@ -41,6 +41,7 @@ import {
     houseGame,
     standalone,
 } from "./layout.mjs";
+import { serveGuestAvatar } from "./motion-page.mjs";
 import { launchBrowser } from "./stages.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -281,6 +282,7 @@ window.__probe = (probe) => new Promise((resolve) => {
 function serve(id, out) {
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://localhost");
+        if (serveGuestAvatar(url, res)) return;
         if (url.pathname === "/") {
             res.writeHead(200, { "content-type": "text/html" });
             return res.end(harness(id));

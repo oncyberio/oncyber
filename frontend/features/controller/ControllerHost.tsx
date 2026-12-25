@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { createGlobalStyle } from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
-import { onDeviceChange } from "../../../games/runtime/src/pad";
+import { activePad, onDeviceChange } from "../../../games/runtime/src/pad";
 import {
     createPadNavigator,
     focusables,
@@ -15,7 +15,15 @@ import {
     setControllerPanelOpen,
     worldButton,
 } from "./controllerStore";
+import { joyConLink } from "./joyConLink";
 import { padHardware } from "./padHardware";
+import LocalPlayersCard from "./LocalPlayersCard";
+import {
+    localPlayers,
+    noLocalPlayers,
+    subscribeLocalPlayers,
+    watchLocalPlayers,
+} from "./localPlayers";
 import { usePadConnected } from "./usePadConnected";
 import {
     backToWorld,
@@ -71,7 +79,7 @@ export function startPagePad() {
     const scroll = () => {
         scrolling = requestAnimationFrame(scroll);
         if (!ownsPad() || padWorld()) return;
-        const pad = navigator.getGamepads?.().find(Boolean);
+        const pad = activePad();
         const y = pad?.axes[3] ?? 0;
         if (Math.abs(y) < 0.2) return;
         const inside = openOverlay();
@@ -163,6 +171,7 @@ export default function ControllerHost() {
     useEffect(() => {
         if (!connected) return;
         void padHardware.reopen();
+        void joyConLink.reopen();
         const stop = startPagePad();
         const root = document.documentElement;
         const unsubscribe = onDeviceChange((device) => {
@@ -175,9 +184,19 @@ export default function ControllerHost() {
             delete root.dataset.input;
         };
     }, [connected]);
+    // Someone else on this computer: watched while there is a controller, and
+    // for as long as one that was unplugged may come back.
+    const { players, adding } = useSyncExternalStore(
+        subscribeLocalPlayers,
+        localPlayers,
+        noLocalPlayers
+    );
+    const watching = connected || players.length > 0 || adding;
+    useEffect(() => (watching ? watchLocalPlayers() : undefined), [watching]);
     return (
         <>
             <PadFocus />
+            <LocalPlayersCard />
             <ControllerPanel />
             <ControllerRemap />
         </>

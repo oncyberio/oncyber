@@ -34,7 +34,9 @@ export interface GameManifest {
 // manifest and the key rules are re-exported here.
 export * from "./contract.ts";
 export * from "./manifest.ts";
+import { guestAvatar } from "./avatar.ts";
 import { pauseRumble, stopRumble } from "./rumble.ts";
+import { padPlayers } from "./players.ts";
 import {
     readArrivalView,
     readTrip,
@@ -120,6 +122,8 @@ export interface HostServices {
     /**
      * Avatar model bytes (a VRM or GLB) for a ref the host vouches for: the
      * visitor's own avatar or one of the players it announced to this game.
+     * The empty ref is Oncyber's guest avatar, which the runtime answers
+     * itself, so nobody is without a real one.
      * Needs the "avatar" capability. Never an arbitrary URL fetch.
      */
     avatar?(ref: string, signal: AbortSignal): Promise<ArrayBuffer>;
@@ -132,11 +136,25 @@ export interface HostServices {
 }
 /** Largest avatar the runtime passes to game code. */
 export const AVATAR_MAX_BYTES = 32 * 1024 * 1024;
+/** One person's controls, as the game's own `input`, `pressed` and `deltas`. */
+export interface PlayerInput {
+    input: Readonly<Record<string, number>>;
+    pressed: Readonly<Record<string, boolean>>;
+    deltas: Readonly<Record<string, number>>;
+}
 export interface GameContext {
     graphics: GraphicsSurface;
     services: HostServices;
     signal: AbortSignal;
     input: Readonly<Record<string, number>>;
+    /**
+     * The same three for one person: the visitor, or a member who plays
+     * beside them with a controller of their own (`party.local` in
+     * game.json). Everything is still for a member on another computer;
+     * their input comes over the match channel. While the visitor is alone,
+     * any name the game has for them is the visitor.
+     */
+    player(id?: string): PlayerInput;
     /** Relative input accumulated since the previous update, consumed exactly once. */
     deltas: Readonly<Record<string, number>>;
     /** Rising edges survive a press/release between rendered frames. Cleared after update. */
@@ -246,6 +264,15 @@ export class RuntimeSession {
     private input: Record<string, number> = Object.create(null);
     private deltas: Record<string, number> = Object.create(null);
     private presses = new Set<string>();
+    /** The controls of the people beside the visitor, by member id. */
+    private others = new Map<
+        string,
+        {
+            input: Record<string, number>;
+            presses: Set<string>;
+            view: PlayerInput;
+        }
+    >();
     private saved: Json = null;
     private pending = Promise.resolve();
     private uiAt = -Infinity;
@@ -301,7 +328,6 @@ export class RuntimeSession {
                 if (
                     !capabilities.has("avatar") ||
                     typeof ref !== "string" ||
-                    !ref ||
                     ref.length > 2048
                 )
                     return Promise.reject(new Error("CAPABILITY_NOT_GRANTED"));
@@ -314,7 +340,10 @@ export class RuntimeSession {
                 } catch (error) {
                     return Promise.reject(error);
                 }
-                return options.services.avatar(ref, signal).then((bytes) => {
+                const asked = ref
+                    ? options.services.avatar(ref, signal)
+                    : guestAvatar(signal);
+                return asked.then((bytes) => {
                     if (!(bytes instanceof ArrayBuffer))
                         throw new Error("AVATAR_INVALID");
                     if (bytes.byteLength > AVATAR_MAX_BYTES)
@@ -338,6 +367,47 @@ export class RuntimeSession {
                     .then((v) => compactJSON(v));
             },
         };
+        const view = <T>(read: (key: string) => T) =>
+            Object.freeze(
+                Object.defineProperties(
+                    {},
+                    Object.fromEntries(
+                        Object.keys(this.input).map((k) => [
+                            k,
+                            { enumerable: true, get: () => read(k) },
+                        ])
+                    )
+                )
+            ) as Readonly<Record<string, T>>;
+        // Getters make the action state read-only to game code.
+        const visitor: PlayerInput = Object.freeze({
+            input: view((k) => this.input[k]),
+            deltas: view((k) => this.deltas[k]),
+            pressed: view((k) => this.presses.has(k)),
+        });
+        this.personOf = (id) => {
+            let one = this.others.get(id);
+            if (!one) {
+                // Ids come from a roster of 32; a game that makes them up
+                // must not grow this without end.
+                if (this.others.size >= 32)
+                    this.others.delete(this.others.keys().next().value!);
+                const input: Record<string, number> = Object.create(null);
+                for (const key of Object.keys(this.input)) input[key] = 0;
+                const presses = new Set<string>();
+                one = {
+                    input,
+                    presses,
+                    view: Object.freeze({
+                        input: view((k) => input[k]),
+                        deltas: view(() => 0),
+                        pressed: view((k) => presses.has(k)),
+                    }),
+                };
+                this.others.set(id, one);
+            }
+            return one;
+        };
         this.game = factory({
             graphics: options.graphics,
             services,
@@ -355,45 +425,26 @@ export class RuntimeSession {
                         options.onProgress?.(value, label);
                 },
             },
-            // Getters make the action state read-only to game code.
-            input: Object.freeze(
-                Object.defineProperties(
-                    {},
-                    Object.fromEntries(
-                        Object.keys(this.input).map((k) => [
-                            k,
-                            { enumerable: true, get: () => this.input[k] },
-                        ])
-                    )
-                )
-            ),
-            deltas: Object.freeze(
-                Object.defineProperties(
-                    {},
-                    Object.fromEntries(
-                        Object.keys(this.input).map((k) => [
-                            k,
-                            { enumerable: true, get: () => this.deltas[k] },
-                        ])
-                    )
-                )
-            ),
-            pressed: Object.freeze(
-                Object.defineProperties(
-                    {},
-                    Object.fromEntries(
-                        Object.keys(this.input).map((k) => [
-                            k,
-                            {
-                                enumerable: true,
-                                get: () => this.presses.has(k),
-                            },
-                        ])
-                    )
-                )
-            ),
+            ...visitor,
+            player: (id) => {
+                const trip = this.visit.trip;
+                const own = trip?.roster?.self || trip?.self;
+                // Alone, the visitor has no id yet, and a game may call them
+                // what it likes. Only who presses beside them is anybody else.
+                const theirs = own
+                    ? !id || id === own
+                    : !id ||
+                      (!this.others.has(id) &&
+                          !padPlayers().some((one) => one.id === id));
+                return theirs ? visitor : this.personOf(id).view;
+            },
         });
     }
+    private personOf: (id: string) => {
+        input: Record<string, number>;
+        presses: Set<string>;
+        view: PlayerInput;
+    };
     private assertLive() {
         if (
             this.lifetime.signal.aborted ||
@@ -499,7 +550,8 @@ export class RuntimeSession {
             this.options.audio?.restore();
         });
     }
-    action(action: string, value = 1) {
+    /** `player`: a member beside the visitor (players.ts); theirs without it. */
+    action(action: string, value = 1, player = "") {
         this.assertLive();
         if (
             !Object.hasOwn(this.input, action) ||
@@ -508,8 +560,9 @@ export class RuntimeSession {
         )
             throw new Error("INPUT_ACTION_INVALID");
         if (this.phase === "entered" && !this.inputPaused) {
-            if (value > 0 && this.input[action] <= 0) this.presses.add(action);
-            this.input[action] = value;
+            const { input, presses } = player ? this.personOf(player) : this;
+            if (value > 0 && input[action] <= 0) presses.add(action);
+            input[action] = value;
         }
     }
     delta(action: string, value: number) {
@@ -530,6 +583,10 @@ export class RuntimeSession {
         for (const key of Object.keys(this.input))
             this.input[key] = this.deltas[key] = 0;
         this.presses.clear();
+        for (const { input, presses } of this.others.values()) {
+            for (const key of Object.keys(input)) input[key] = 0;
+            presses.clear();
+        }
     }
     tick(seconds: number) {
         if (this.phase !== "entered") return;
@@ -538,6 +595,7 @@ export class RuntimeSession {
         try {
             this.game.update(Math.min(seconds, 0.1));
             this.presses.clear();
+            for (const { presses } of this.others.values()) presses.clear();
             for (const key of Object.keys(this.deltas)) this.deltas[key] = 0;
             this.frames++;
             const now = (this.options.now ?? Date.now)();

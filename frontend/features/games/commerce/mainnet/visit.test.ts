@@ -1931,6 +1931,49 @@ test.each(["wallet-setup", "wallet-link"])(
     }
 );
 
+test.each([false, true])(
+    "an older sign-in is asked to confirm, then carries on (funding: %s)",
+    async (funding) => {
+        const signer = {
+            address: owner,
+            addFunds: jest.fn(),
+            once: jest.fn(async () => payment),
+            sendCashout: jest.fn(),
+            dispose: jest.fn(),
+        };
+        const connectEmbedded = jest
+            .fn(async () => signer)
+            .mockRejectedValueOnce(Error("preview-login"));
+        const { visit, view, ask, api } = checkout({ connectEmbedded });
+        api.balance.mockResolvedValue(BigInt(1_000_000));
+        visit.confirmed();
+        expect(connectEmbedded).not.toHaveBeenCalled();
+        if (funding) {
+            ask();
+            await flush();
+            await visit.chooseEmbedded(true);
+        } else {
+            visit.manage();
+            await flush();
+        }
+        expect(view()).toMatchObject({
+            open: true,
+            confirming: funding ? "funding" : "wallet",
+            connectingEmbedded: false,
+            message: undefined,
+            busy: undefined,
+        });
+        await visit.confirmed();
+        expect(view()).toMatchObject({
+            owner,
+            embedded: true,
+            confirming: undefined,
+        });
+        expect(!!view().funding).toBe(funding);
+        expect(connectEmbedded).toHaveBeenCalledTimes(2);
+    }
+);
+
 test("a signed-in visit cannot switch to direct Tempo while waiting for its game wallet or after a failed connection", async () => {
     const signer = {
         address: owner,

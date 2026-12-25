@@ -99,6 +99,10 @@ jest.mock(
     }),
     { virtual: true }
 );
+const mockConfirm = jest.fn();
+jest.mock("@features/auth/confirmAccount", () => ({
+    confirmQuietly: (account: string) => mockConfirm(account),
+}));
 const previous = globalThis.fetch;
 let lifetime: AbortController;
 const response = (data: unknown) => ({ ok: true, json: async () => data });
@@ -147,6 +151,32 @@ async function start(expectedWallet?: string) {
     });
     return result;
 }
+describe("a sign-in from before this site could open wallets", () => {
+    const denied = {
+        ok: false,
+        status: 403,
+        json: async () => ({ issue: "preview-login" }),
+    };
+    beforeEach(() => {
+        mockPost
+            .mockReset()
+            .mockResolvedValueOnce(denied)
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(session))
+            .mockResolvedValue(response(verified));
+    });
+    test("is confirmed unseen when that is possible", async () => {
+        mockConfirm.mockResolvedValue(true);
+        await expect(start()).resolves.toMatchObject({ address: owner });
+        expect(mockConfirm).toHaveBeenCalledWith(account);
+    });
+    test("otherwise says so, and never reaches Privy", async () => {
+        mockConfirm.mockResolvedValue(false);
+        await expect(start()).rejects.toThrow("preview-login");
+        expect(mockPost).toHaveBeenCalledTimes(1);
+        expect(mockSync).not.toHaveBeenCalled();
+    });
+});
 describe("Privy bird funding", () => {
     const original = Object.getOwnPropertyDescriptor(
         navigator,

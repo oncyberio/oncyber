@@ -229,3 +229,40 @@ test("the page is told where in the draft a swap failed, and never the stack", a
     });
     assert.equal(sent.at(-1).origin, "https://site.example");
 });
+
+test("a press by someone beside the visitor stays theirs through a live session", async () => {
+    versions = [];
+    let context;
+    const live = new LiveSession(
+        (given) => {
+            context = given;
+            return version("v0")();
+        },
+        {
+            ...options([]),
+            manifest: {
+                input: { shoot: { gamepad: "button-x" } },
+                assets: [],
+                capabilities: [],
+            },
+        }
+    );
+    await live.prepare();
+    await live.enter({
+        avatar: { id: "a", position: [0, 0, 0], rotation: [0, 0, 0, 1] },
+        camera: {
+            position: [0, 0, 0],
+            target: [0, 0, 0],
+            fov: 50,
+            mode: "third",
+        },
+        party: [],
+    });
+    live.action("shoot", 1, "self.2");
+    assert.equal(context.player("self.2").pressed.shoot, true);
+    assert.equal(context.pressed.shoot, false);
+    live.action("shoot", 0, "self.2");
+    live.action("shoot");
+    assert.equal(context.pressed.shoot, true);
+    assert.equal(context.player("self.2").input.shoot, 0);
+});

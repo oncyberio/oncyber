@@ -156,6 +156,8 @@ export function pressStart(doc: Document = document, now = performance.now()) {
     if (menu) return menu();
     setControllerPanelOpen(true);
 }
+/** The menu opening now was asked for with Start: the player wants a break. */
+export const byStartNow = (now = performance.now()) => now - startedAt < 500;
 export const pressDock = (id: string, doc: Document = document) =>
     clickFirst([`[data-dock-action="${id}"]`], doc);
 

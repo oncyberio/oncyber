@@ -92,7 +92,7 @@ a camera pose. Pass CSS pixel width. On uneven terrain pass the ground's
 world height as `groundY` and include it in `feet.y` along with jump height.
 Follow stays at ground height through the jump. First person moves with
 the feet and places the eye 1.62 lobby metres up by default. Both views
-share the same aim. Hide only the local body, including any stand-in.
+share the same aim. Hide only the local body.
 Keep the mixer and room poses running in both views.
 
 `avatarMotion(pose, walker.speed())` uses the drawn pose's `floor`, `jumpCount`

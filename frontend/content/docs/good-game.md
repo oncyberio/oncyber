@@ -85,8 +85,9 @@ warns (`CONTRACT_LEGACY_PREFIX`). A new game speaks the contract.
     in `game.json`; a game with matches sets `"format": "match"`. The first
     rule applies to both.
 -   In a shared world (`docs/games/experience.md`), visitors who arrive separately
-    should see each other move even if an avatar download fails. Leave
-    the avatar kit's stand-in and name tag visible while the model loads.
+    should see each other move even if an avatar download fails. The
+    avatar kit puts Oncyber's guest avatar on whoever has none, or whose own
+    will not load: never draw a made-up figure in a person's place.
 
 How the visitor came is in `enter()`'s data: `continuity.arrival` is
 `{ from: "lobby", view }` or `{ from: "direct", view: null }`

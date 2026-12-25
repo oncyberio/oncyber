@@ -8,8 +8,8 @@ import { drawnButton } from "./padLayout.ts";
 
 /**
  * Controller buttons as small round pictures: the shapes on a PlayStation
- * pad, the letters on an Xbox one. Drawn in the text colour around them, so
- * a game's own colours apply. See docs/games/controllers.md.
+ * pad, the letters on an Xbox or a Nintendo one. Drawn in the text colour around
+ * them, so a game's own colours apply. See docs/games/controllers.md.
  */
 
 const SHAPES: Record<string, string> = {
@@ -23,6 +23,13 @@ const ARMS: Record<string, string> = {
     "dpad-down": "M10 14.6V19h4v-4.4L12 12.4z",
     "dpad-left": "M9.4 10H5v4h4.4L11.6 12z",
     "dpad-right": "M14.6 10H19v4h-4.4L12.4 12z",
+};
+/** The four buttons of a Nintendo pad, by where they are. */
+const PLACES: Record<string, [number, number]> = {
+    "button-a": [19, 12],
+    "button-b": [12, 19],
+    "button-x": [5, 12],
+    "button-y": [12, 5],
 };
 const escapeText = (text: string) =>
     text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -83,7 +90,26 @@ export function padGlyph(
     const label = buttonLabel(name, family, { exact: true });
     if (family === "playstation" && SHAPES[name])
         return wrap(24, label, ring + SHAPES[name]);
-    if (name === "button-start" || name === "button-select")
+    // One Joy-Con on its side: which of the four, not the letter lying down.
+    if (/^joy-con-/.test(family) && PLACES[name])
+        return wrap(
+            24,
+            label,
+            `<g>${Object.entries(PLACES)
+                .map(
+                    ([one, [x, y]]) =>
+                        `<circle cx="${x}" cy="${y}" r="3.7" stroke-width="1.3"${
+                            one === name
+                                ? ' fill="currentColor"'
+                                : ' stroke-opacity=".45"'
+                        }/>`
+                )
+                .join("")}</g>`
+        );
+    if (
+        (name === "button-start" || name === "button-select") &&
+        !/^(switch|joy-con)/.test(family)
+    )
         return wrap(
             24,
             label,

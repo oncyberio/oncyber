@@ -1,4 +1,5 @@
 import {
+    actionPauses,
     gamepadBindings,
     leavesOnPress,
     parseGamepad,
@@ -570,7 +571,8 @@ export function suggestControls(
             parseGamepad(name)
         );
         if (have.length) have.forEach((name) => taken.add(name));
-        else open.push(action);
+        // Start is the page's, and pauses already (controls-sheet.md).
+        else if (!actionPauses(action)) open.push(action);
     }
     // The right stick already turns the view: the turn keys need no button.
     if (taken.has("right-stick-x"))

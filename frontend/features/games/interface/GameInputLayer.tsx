@@ -16,8 +16,10 @@ import { toggleSound } from "@features/sound/soundKey";
 import { lookInverted } from "../../../../games/runtime/src/pad";
 import { hapticsEnabled, rumble } from "../../../../games/runtime/src/rumble";
 import { readPadEffects } from "../../../../games/runtime/src/padEffects";
+import type { PadMotion } from "../../../../games/runtime/src/padMotion";
 import {
     focusDock,
+    byStartNow,
     focusedDock,
     pressStart,
 } from "@features/controller/pagePad";
@@ -31,8 +33,9 @@ import {
     setGameButtons,
     subscribeControllerSettings,
 } from "@features/controller/controllerStore";
+import { joyConLink } from "@features/controller/joyConLink";
 import { padHardware } from "@features/controller/padHardware";
-import { gamePauseHeld } from "../contract/gamePause";
+import { gamePauseHeld, holdGamePause } from "../contract/gamePause";
 
 /** The dock owns navigation and audio. Escape stays with the browser. */
 export default function GameInputLayer({
@@ -44,7 +47,10 @@ export default function GameInputLayer({
     choosingAvatar,
     tabToChat,
     panelOpen,
+    startPauses,
 }: {
+    /** Start's menu pauses the game too; never in a place others share. */
+    startPauses?: boolean;
     choosingAvatar?: boolean;
     tabToChat?: boolean;
     panelOpen?: boolean;
@@ -98,6 +104,31 @@ export default function GameInputLayer({
         host.hold("controller");
         return () => host.release("controller");
     }, [host, padPanel]);
+
+    // Start is the pause button (docs/games/controllers.md): the game pauses
+    // under the menu it opened, until every panel is closed. The dock's
+    // panels opened any other way leave the world running.
+    const resume = useRef<(() => void) | null>(null);
+    const menuOpen = padPanel || !!panelOpen;
+    useEffect(() => {
+        if (menuOpen) {
+            if (startPauses && byStartNow()) resume.current ??= holdGamePause();
+            return;
+        }
+        // One panel leads to the next: More closes as Controller opens.
+        const timer = setTimeout(() => {
+            resume.current?.();
+            resume.current = null;
+        }, 120);
+        return () => clearTimeout(timer);
+    }, [menuOpen, startPauses]);
+    useEffect(
+        () => () => {
+            resume.current?.();
+            resume.current = null;
+        },
+        []
+    );
 
     intent.current = (next) => {
         if (next === "mute") {
@@ -170,6 +201,20 @@ export default function GameInputLayer({
             if (was && !remapping)
                 sendRef.current({ type: `${game}:pad-layout`, closed: true });
         });
+        // How the Joy-Cons move, for as long as the game asks.
+        let stopMotion: (() => void) | undefined;
+        const tellMotion = (on: boolean) => {
+            stopMotion?.();
+            stopMotion = undefined;
+            if (!on) return;
+            const send = (motion: PadMotion) =>
+                sendRef.current({ type: `${game}:pad-motion`, ...motion });
+            // An answer at once, so the game stops asking.
+            send({});
+            stopMotion = joyConLink.read((motion) => {
+                if (!gamePauseHeld()) send(motion);
+            });
+        };
         const receive = (event: MessageEvent) => {
             if (!fromGame(event)) return;
             const data = event.data;
@@ -177,6 +222,10 @@ export default function GameInputLayer({
             if (host.receive(kind, data)) return;
             if (kind === "pad-effects") {
                 void padHardware.play(readPadEffects(data));
+                return;
+            }
+            if (kind === "pad-motion") {
+                tellMotion(data.on === true);
                 return;
             }
             if (kind === "pad-layout") {
@@ -210,6 +259,7 @@ export default function GameInputLayer({
             stopHaptics();
             stopLayout();
             clearGameButtons();
+            stopMotion?.();
             // A game's trigger feel and light never outlive the game.
             void padHardware.reset();
             stops.forEach((stop) => stop());

@@ -18,6 +18,25 @@ jest.mock("./terms", () => ({
     ORIGIN: globalThis.location.origin,
 }));
 
+jest.mock("../ConfirmAccount", () => ({
+    ConfirmAccount: ({ onConfirmed }) => (
+        <>
+            <p>You stay signed in</p>
+            <button onClick={onConfirmed}>Confirm</button>
+        </>
+    ),
+}));
+// The real one loads its part of the page on demand.
+jest.mock("next/dynamic", () => (load) => {
+    const { lazy, Suspense } = jest.requireActual("react");
+    const Part = lazy(async () => ({ default: await load() }));
+    return (props) => (
+        <Suspense fallback={null}>
+            <Part {...props} />
+        </Suspense>
+    );
+});
+
 const dialog = HTMLDialogElement.prototype;
 const { show, showModal, close } = dialog;
 const previousAct = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
@@ -1987,4 +2006,24 @@ describe("wallet funding suggestions", () => {
         expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
         expect(visit.confirm).not.toHaveBeenCalled();
     });
+});
+
+test("somebody signed in earlier confirms inside the sheet and never pays from that step", async () => {
+    const { visit, render } = checkout();
+    const confirmed = jest.fn();
+    Object.assign(visit, { confirmed });
+    render({
+        account: "player",
+        embeddedAvailable: true,
+        confirming: "wallet",
+    });
+    await act(async () => {});
+    expect(host.textContent).toContain("You stay signed in");
+    expect(host.textContent).not.toContain("Sign out");
+    expect(button("Continue")).toBeUndefined();
+    await act(async () => button("Confirm").click());
+    expect(confirmed).toHaveBeenCalledTimes(1);
+    expect(visit.confirm).not.toHaveBeenCalled();
+    render({ account: "player", embeddedAvailable: true });
+    expect(button("Continue")).toBeDefined();
 });

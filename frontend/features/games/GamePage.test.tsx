@@ -24,6 +24,12 @@ import {
     setControllerVibration,
     setGameButtons,
 } from "@features/controller/controllerStore";
+import {
+    joinAsked,
+    localPlayers,
+    resetLocalPlayers,
+    stepLocalPlayers,
+} from "@features/controller/localPlayers";
 import { padMap } from "../../../games/runtime/src/padLayout";
 import { nodeEnv } from "@env";
 import { UserContext } from "@components/context/UserContext";
@@ -1810,8 +1816,8 @@ test.each([
 );
 
 test.each([
-    ["dev", false, "579ef6cab84a6929", false],
-    ["former commerce preview", true, "579ef6cab84a6929", false],
+    ["dev", false, "287e8e53f65976b4", false],
+    ["former commerce preview", true, "287e8e53f65976b4", false],
     ["different branch pack", true, "1111111111111111", false],
 ] as const)("a bundled park cannot request checkout on %s", async (_, enabled, release, charge) => {
     const before = nodeEnv.GAME_COMMERCE;
@@ -1834,4 +1840,109 @@ test.each([
     } finally {
         nodeEnv.GAME_COMMERCE = before;
     }
+});
+
+describe("someone else on this computer", () => {
+    const pads = [0, 1].map((index) => ({
+        id: `Pad ${index}`,
+        index,
+        connected: true,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({
+            pressed: false,
+            value: 0,
+        })),
+    }));
+    let now = 0;
+    const press = (index: number) =>
+        act(async () => {
+            pads[index].buttons[2] = { pressed: true, value: 1 };
+            stepLocalPlayers((now += 16));
+            pads[index].buttons[2] = { pressed: false, value: 0 };
+            stepLocalPlayers((now += 16));
+        });
+    beforeEach(() => {
+        sessionStorage.clear();
+        resetLocalPlayers();
+        Object.defineProperty(navigator, "getGamepads", {
+            configurable: true,
+            value: () => pads,
+        });
+    });
+    afterEach(() => {
+        sessionStorage.clear();
+        resetLocalPlayers();
+        delete (navigator as any).getGamepads;
+    });
+    const start = async (party: unknown) => {
+        await mount("ace");
+        await wait();
+        await fromGame({ type: "oncyber:game:hello", contract: 3, party });
+        await fromGame({ type: "oncyber:game:ready" });
+        await wait(60);
+    };
+
+    test("a visitor alone gets a trip of two, and the game hears whose pad is whose", async () => {
+        await start({ sizes: [1, 8], local: 2 });
+        expect(last("oncyber:game:enter").trip).toBeNull();
+        await press(0);
+        await press(1);
+        // While the page asks, that controller is nobody's.
+        expect(last("oncyber:game:pad-players").players).toEqual([
+            { id: "", pad: 1 },
+        ]);
+        await act(async () => joinAsked());
+        expect(last("oncyber:game:party").party).toMatchObject({
+            size: 2,
+            room: "",
+            roster: {
+                self: "self",
+                members: [{ id: "self" }, { id: "self.2", with: "self" }],
+            },
+        });
+        expect(last("oncyber:game:pad-players").players).toEqual([
+            { id: "self.2", pad: 1 },
+        ]);
+    });
+
+    test("a game that doesn't take two hears nothing, and nobody is asked", async () => {
+        await start({ sizes: [1, 8] });
+        await press(0);
+        await press(1);
+        expect(localPlayers().asking).toBeNull();
+        expect(types()).not.toContain("oncyber:game:pad-players");
+    });
+
+    test("in a party they are on the roster under the visitor's own id", async () => {
+        (readLobbyGroupCohort as jest.Mock).mockReturnValue(cohort);
+        await start({ sizes: [1, 8], local: 2 });
+        const member = (id: string, order: number) => ({
+            id,
+            session: `room-${id}`,
+            name: id,
+            seat: "player",
+            state: "here",
+            order,
+        });
+        await act(async () =>
+            mockMatchRoom.handlers["game-roster"]({
+                self: "m-me",
+                host: "m-ada",
+                members: [member("m-ada", 1), member("m-me", 2)],
+            })
+        );
+        await press(0);
+        await press(1);
+        await act(async () => joinAsked());
+        await wait();
+        expect(last("oncyber:game:party").party).toMatchObject({
+            id: cohort,
+            roster: {
+                members: [{ id: "m-ada" }, { id: "m-me" }, { id: "m-me.2" }],
+            },
+        });
+        expect(last("oncyber:game:pad-players").players).toEqual([
+            { id: "m-me.2", pad: 1 },
+        ]);
+    });
 });

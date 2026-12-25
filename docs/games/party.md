@@ -136,7 +136,8 @@ link.on("offline", () => playOnAlone());
 ### Roster
 
 `link.roster` is `{ self, host, online, members }`; each member is
-`{ id, session, name, pfp, avatarUrl, seat, state, order }`.
+`{ id, session, name, pfp, avatarUrl, seat, state, order }`, and `with` for
+someone who plays on another member's computer (below).
 
 -   **`id` is stable** for the visit, reconnects and page reloads included.
     Key scores, seats and draws by it. `session` is the member's current id
@@ -160,6 +161,13 @@ link.on("offline", () => playOnAlone());
 -   **Your own connection**: `offline` / `online`. While offline the game
     keeps its last roster. Do not freeze: play on alone, and sort out who
     has the truth when you are back.
+
+### Two on one computer
+
+A friend with a second controller is a member too, with `with`: the id of
+the member whose computer they play on. A visitor who came alone then has a
+trip of two, with no room. Only a game with `"local"` in `party` hears of
+them. See [controllers.md](controllers.md#two-people-two-controllers).
 
 ### Formats and draws
 

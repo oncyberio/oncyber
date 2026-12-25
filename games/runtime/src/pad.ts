@@ -6,6 +6,7 @@ import {
     padLayout,
     setPadLayout,
 } from "./padLayout.ts";
+import { padOf, padOwner, setPadPlayers } from "./players.ts";
 
 /**
  * Controllers: what a game (or the Oncyber page) reads from a gamepad each
@@ -16,11 +17,22 @@ import {
  *
  * Button names are game.json's (`button-a`, `right-trigger`, `dpad-up`,
  * ...), in the standard mapping, so "button-a" is Cross on a PlayStation
- * pad and A on an Xbox pad.
+ * pad and A on an Xbox pad. On Nintendo's, A sits on the right and is
+ * still what confirms, so there "button-a" is A and "button-b" is B.
  */
 
 export type PadButtonName = (typeof PAD_BUTTONS)[number];
-export type PadFamily = "playstation" | "xbox" | "switch" | "generic";
+export type PadFamily =
+    | "playstation"
+    | "xbox"
+    /** A Switch Pro Controller. */
+    | "switch"
+    /** Two Joy-Cons, one in each hand. */
+    | "joy-con"
+    /** One Joy-Con, held sideways: one stick, four buttons, SL and SR. */
+    | "joy-con-left"
+    | "joy-con-right"
+    | "generic";
 export type InputDevice = "keyboard" | "mouse" | "touch" | "gamepad";
 
 export interface Stick {
@@ -52,6 +64,7 @@ export interface PadReading {
 /** The part of a browser Gamepad the readers use. */
 export interface RawPad {
     id?: string;
+    mapping?: string;
     connected?: boolean;
     timestamp?: number;
     axes: ReadonlyArray<number>;
@@ -139,7 +152,12 @@ export function padFamily(
     // Xbox first: over Bluetooth it says "Xbox Wireless Controller", and a
     // PlayStation pad only "Wireless Controller".
     if (/045e|xbox|xinput|microsoft/.test(text)) return "xbox";
-    if (/057e|nintendo|joy-con|pro controller/.test(text)) return "switch";
+    // One Joy-Con is 2006 (left) or 2007 (right); the browser joins two
+    // into one controller of its own, 200e.
+    if (/057e\D+2006|joy-con \(l\)/.test(text)) return "joy-con-left";
+    if (/057e\D+2007|joy-con \(r\)/.test(text)) return "joy-con-right";
+    if (/057e\D+200e|joy-?con/.test(text)) return "joy-con";
+    if (/057e|nintendo|pro controller/.test(text)) return "switch";
     if (
         /054c|dualsense|dualshock|playstation|sony|wireless controller/.test(
             text
@@ -149,6 +167,31 @@ export function padFamily(
     return "generic";
 }
 
+/** After `nintendoButtons`: A confirms. X and Y are where they are printed. */
+const NINTENDO: Partial<Record<PadButtonName, string>> = {
+    "button-a": "A",
+    "button-b": "B",
+    "button-x": "Y",
+    "button-y": "X",
+    "left-bumper": "L",
+    "right-bumper": "R",
+    "left-trigger": "ZL",
+    "right-trigger": "ZR",
+    "button-select": "−",
+    "button-start": "+",
+    "left-stick-press": "L stick",
+    "right-stick-press": "R stick",
+};
+/** Held sideways, what is printed on a button is on its side: say where it is. */
+const SIDEWAYS: Partial<Record<PadButtonName, string>> = {
+    "button-a": "Right button",
+    "button-b": "Bottom button",
+    "button-x": "Left button",
+    "button-y": "Top button",
+    "left-bumper": "SL",
+    "right-bumper": "SR",
+    "left-stick-press": "Stick",
+};
 const LABELS: Record<PadFamily, Partial<Record<PadButtonName, string>>> = {
     playstation: {
         "button-a": "Cross",
@@ -178,21 +221,15 @@ const LABELS: Record<PadFamily, Partial<Record<PadButtonName, string>>> = {
         "left-stick-press": "LS",
         "right-stick-press": "RS",
     },
-    // The standard mapping puts Nintendo's B (bottom) at index 0.
-    switch: {
-        "button-a": "B",
-        "button-b": "A",
-        "button-x": "Y",
-        "button-y": "X",
-        "left-bumper": "L",
-        "right-bumper": "R",
-        "left-trigger": "ZL",
-        "right-trigger": "ZR",
-        "button-select": "−",
-        "button-start": "+",
-        "left-stick-press": "L stick",
-        "right-stick-press": "R stick",
+    switch: NINTENDO,
+    "joy-con": NINTENDO,
+    "joy-con-left": {
+        ...NINTENDO,
+        ...SIDEWAYS,
+        "button-select": "L",
+        "button-start": "−",
     },
+    "joy-con-right": { ...NINTENDO, ...SIDEWAYS, "button-select": "R" },
     generic: {
         "button-a": "A",
         "button-b": "B",
@@ -340,13 +377,39 @@ const hasPads = () =>
     typeof navigator !== "undefined" &&
     typeof (navigator as any).getGamepads === "function";
 
+/**
+ * On a Nintendo pad A is on the right and B at the bottom, and A confirms.
+ * Browsers number buttons by place, so there the two change places, and
+ * `button-a` is A for the page and every game.
+ */
+export function nintendoButtons<T extends RawPad>(pad: T): T {
+    if (!/^(switch|joy-con)/.test(padFamily(pad.id ?? ""))) return pad;
+    const [bottom, right, ...rest] = pad.buttons;
+    const { id, mapping, connected, timestamp, axes } = pad;
+    const { index, vibrationActuator, hapticActuators } = pad as any;
+    // A browser's pad can't be copied with a spread: its fields are getters.
+    return {
+        id,
+        mapping,
+        connected,
+        timestamp,
+        axes,
+        index,
+        vibrationActuator,
+        hapticActuators,
+        buttons: [right, bottom, ...rest],
+    } as unknown as T;
+}
+
 /** Every connected pad, or none where the browser or the frame refuses. */
 export function connectedPads(): RawPad[] {
     if (!hasPads()) return [];
     try {
         return Array.from(
             (navigator as any).getGamepads() as ArrayLike<RawPad | null>
-        ).filter((pad): pad is RawPad => !!pad && pad.connected !== false);
+        )
+            .filter((pad): pad is RawPad => !!pad && pad.connected !== false)
+            .map(nintendoButtons);
     } catch {
         return [];
     }
@@ -355,10 +418,20 @@ export function connectedPads(): RawPad[] {
 let lastPadIndex = -1;
 /**
  * The pad the visitor is using: the one touched last, else the first.
- * Rumble goes to this one.
+ * Rumble goes to this one. With the member id of someone playing beside
+ * them (players.ts), that person's own.
  */
-export function activePad(): (RawPad & { index?: number }) | undefined {
-    const pads = connectedPads() as Array<RawPad & { index?: number }>;
+export function activePad(
+    player = ""
+): (RawPad & { index?: number }) | undefined {
+    const all = connectedPads() as Array<RawPad & { index?: number }>;
+    if (player) {
+        const index = padOf(player);
+        return index < 0
+            ? undefined
+            : all.find((pad, i) => (pad.index ?? i) === index);
+    }
+    const pads = all.filter((pad, i) => padOwner(pad.index ?? i) === "");
     if (!pads.length) return undefined;
     for (const pad of pads)
         if (padActive(pad)) {
@@ -368,28 +441,35 @@ export function activePad(): (RawPad & { index?: number }) | undefined {
     return pads.find((pad, i) => (pad.index ?? i) === lastPadIndex) ?? pads[0];
 }
 
-let previousReading: PadReading | undefined;
+const previousReadings = new Map<string, PadReading>();
 /**
  * The visitor's pad now, read once a frame. `down` and `up` compare with
  * the previous call, so call it once per frame from one place. Buttons are
  * the player's own (`remapReading`); `exact` gives them as they are on the
- * controller, for a menu.
+ * controller, for a menu. `player` reads the pad of someone playing beside
+ * the visitor, by their member id.
  */
 export function readPad(
-    options: { deadZone?: number; group?: string; exact?: boolean } = {}
+    options: {
+        deadZone?: number;
+        group?: string;
+        exact?: boolean;
+        player?: string;
+    } = {}
 ): PadReading {
+    const player = options.player ?? "";
     const reading = readPadState(
-        activePad(),
-        previousReading,
+        activePad(player),
+        previousReadings.get(player),
         options.deadZone
     );
-    previousReading = reading;
+    previousReadings.set(player, reading);
     return options.exact ? reading : remapReading(reading, options.group);
 }
 
-/** The pad family in use, "generic" with none. */
-export function currentFamily(): PadFamily {
-    return padFamily();
+/** The pad family in use, "generic" with none. `player` as in `readPad`. */
+export function currentFamily(player = ""): PadFamily {
+    return padFamily(player ? activePad(player)?.id ?? "" : undefined);
 }
 
 let device: InputDevice = "keyboard";
@@ -476,7 +556,8 @@ export function onDeviceChange(
 
 /** For tests: forget what was read and the device used. */
 export function resetPadState() {
-    previousReading = undefined;
+    previousReadings.clear();
+    setPadPlayers([]);
     lastPadIndex = -1;
     device = "keyboard";
     invertLook = false;

@@ -145,8 +145,8 @@ Know before you start:
     number over budget is a `warning SCENE_...` line that says what to
     change (`docs/games/scene-profile.md`). Warnings do not block a
     publish.
--   `oncyber dev` and the check have no account, so they draw stand-in
-    bodies, not real avatars: real ones show on the published page.
+-   `oncyber dev` and the check have no account, so everyone there
+    wears Oncyber's guest avatar; people's own show on the published page.
 -   Every message kind, who sends it and the file on each side that
     handles it is one list: `games/runtime/messages.json`.
 -   One larger world is written up with the code of its parts: a

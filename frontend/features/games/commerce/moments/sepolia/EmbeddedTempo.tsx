@@ -145,8 +145,17 @@ export async function connectEmbedded(
     expectedWallet?: string
 ): Promise<EmbeddedTempo> {
     if (!account) throw Error("account");
-    const app = await attest<EmbeddedApp>(account, signal, {
-        action: "available",
+    const available = () =>
+        attest<EmbeddedApp>(account, signal, { action: "available" });
+    const app = await available().catch(async (error) => {
+        // Signed in before this site could open wallets. Google can vouch
+        // for them unseen; anyone else is asked once, where they are.
+        if (error?.message !== "preview-login") throw error;
+        const { confirmQuietly } = await import(
+            "@features/auth/confirmAccount"
+        );
+        if (!(await confirmQuietly(account))) throw error;
+        return available();
     });
     // Resolve account conflicts before mounting Privy. Its JWT hook treats
     // a missing token as a logout, including for an existing browser session.
