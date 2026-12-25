@@ -285,6 +285,10 @@ The game's package.json names the site these talk to ("oncyber": { "site":
         await new Promise((resolve) => server.once("close", resolve));
     },
     build: (_, { cwd }) => npmRun(readProject(cwd), "build"),
+    async netbench({ args, flags }, { cwd }) {
+        const { netbench } = await import("./netbench.mjs");
+        return netbench(args[0], flags, cwd);
+    },
     async webgpu({ flags }, { cwd }) {
         await webgpu(readProject(cwd), {
             write: !flags["dry-run"],

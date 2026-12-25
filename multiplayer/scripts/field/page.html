@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <meta name="referrer" content="no-referrer" />
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:; connect-src 'self'; form-action 'none'; base-uri 'none'" />
+        <title>HOTFOOT · Field test</title>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                background: #0c1117;
+                color: #f4f7fa;
+                font: 16px/1.45 system-ui, sans-serif;
+            }
+            main {
+                max-width: 940px;
+                margin: auto;
+                padding: 24px 22px 80px;
+            }
+            header {
+                display: flex;
+                align-items: center;
+                gap: 15px;
+                border-bottom: 1px solid #31404d;
+                padding-bottom: 14px;
+            }
+            header strong {
+                font-style: italic;
+                font-weight: 950;
+                letter-spacing: -1.1px;
+                font-size: 22px;
+            }
+            em {
+                color: #c7fc64;
+                font-style: italic;
+                letter-spacing: -2px;
+                margin-right: 7px;
+            }
+            small,
+            .eyebrow {
+                color: #aebfcb;
+                font-size: 12px;
+                font-weight: 650;
+                letter-spacing: 1.6px;
+                text-transform: uppercase;
+            }
+            h1 {
+                font-size: clamp(32px, 5vw, 48px);
+                letter-spacing: -1.8px;
+                margin: 24px 0 0;
+                line-height: 1.15;
+            }
+            p {
+                color: #b4c2cf;
+                margin: 8px 0 18px;
+            }
+            h2 {
+                margin: 0 0 8px;
+                font-size: 23px;
+                letter-spacing: -0.6px;
+            }
+            section {
+                margin-top: 18px;
+                border: 1px solid #2e404e;
+                border-radius: 17px;
+                padding: 22px;
+                background: #151f2a;
+            }
+            .stats {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 14px;
+                margin-bottom: 18px;
+            }
+            .stat {
+                background: #0d3034;
+                padding: 15px;
+                border-radius: 10px;
+                border: 1px solid #285358;
+            }
+            .metric {
+                font-size: 32px;
+                font-weight: 750;
+                color: #56f1d9;
+                font-variant-numeric: tabular-nums;
+                line-height: 1.3;
+            }
+            .hint {
+                font-size: 13px;
+                color: #abbec9;
+            }
+            button,
+            input,
+            select,
+            textarea,
+            a {
+                font: inherit;
+                border-radius: 9px;
+                border: 1px solid #415568;
+                color: #f8fbfd;
+                background: #1e2d3b;
+                padding: 10px 14px;
+                margin: 3px 0;
+                min-height: 46px;
+            }
+            button,
+            a {
+                cursor: pointer;
+                font-weight: 650;
+                text-decoration: none;
+            }
+            button:hover,
+            a:hover {
+                border-color: #c7fc64;
+            }
+            button.primary {
+                color: #0b1914;
+                background: #c7fc64;
+                border: 1px solid #c7fc64;
+            }
+            button:disabled {
+                opacity: 0.4;
+                cursor: default;
+            }
+            input,
+            textarea {
+                max-width: 100%;
+                background: #101a23;
+            }
+            input[type="checkbox"] {
+                width: 18px;
+                min-height: 0;
+                height: 18px;
+                vertical-align: middle;
+                accent-color: #c7fc64;
+            }
+            .actions {
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 10px;
+            }
+            #code {
+                max-width: 175px;
+                text-transform: uppercase;
+                font-family: monospace;
+                letter-spacing: 1.5px;
+            }
+            summary {
+                cursor: pointer;
+                margin: 14px 0 10px;
+                font-size: 15px;
+                color: #c6d4dd;
+            }
+            label {
+                display: block;
+                margin: 10px 0 4px;
+                font-size: 14px;
+            }
+            #pairCode {
+                font: 700 26px monospace;
+                letter-spacing: 3px;
+                color: #c7fc64;
+                display: block;
+            }
+            #pairCode:empty {
+                display: none;
+            }
+            textarea {
+                font-size: 16px;
+            }
+            pre,
+            textarea {
+                width: 100%;
+                overflow: auto;
+                max-height: 320px;
+            }
+            output {
+                display: block;
+                color: #e3edf5;
+                margin-top: 10px;
+                font-size: 14px;
+            }
+            #path {
+                color: #56f1d9;
+            }
+            details > input {
+                width: 100%;
+            }
+            [hidden] {
+                display: none !important;
+            }
+            @media (max-width: 620px) {
+                main {
+                    padding: 18px 14px 48px;
+                }
+                section {
+                    padding: 16px;
+                }
+                .stat {
+                    padding: 11px;
+                }
+                .metric {
+                    font-size: 25px;
+                }
+                .stats {
+                    gap: 8px;
+                }
+                p {
+                    font-size: 14px;
+                }
+                header small {
+                    font-size: 10px;
+                }
+                .actions {
+                    gap: 7px;
+                }
+                button {
+                    font-size: 15px;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <header>
+                <strong><em>///</em> HOTFOOT</strong><small>Oncyber &nbsp;/&nbsp; Field test</small>
+            </header>
+            <h1>How fast is this device?</h1>
+            <p>Keep the screen awake and this tab in front. Run one test at a time.</p>
+            <section>
+                <h2>Eight-tick rollback</h2>
+                <p>Replay a contested ball with real game rules. Each result measures the slowest 5% cutoff across 256 corrections. The target is below 2 ms.</p>
+                <div class="stats">
+                    <div class="stat">
+                        <small>1v1 · p95</small>
+                        <div id="two" class="metric">— ms</div>
+                        <div id="twoNote" class="hint">Two players</div>
+                    </div>
+                    <div class="stat">
+                        <small>3v3 · p95</small>
+                        <div id="six" class="metric">— ms</div>
+                        <div id="sixNote" class="hint">Six players</div>
+                    </div>
+                </div>
+                <button id="run" class="primary">Run rollback</button>
+                <output id="cpu" aria-live="polite">Uses a dedicated worker. No rendering or network traffic.</output>
+            </section>
+            <section>
+                <h2>Peer connection</h2>
+                <p>Use two devices, ideally on different networks. Test HOTFOOT packet sizes over WebRTC for 15 seconds. No game account required.</p>
+                <details>
+                    <summary>Network settings</summary>
+                    <label for="ice">Optional STUN or TURN URL</label><input id="ice" autocapitalize="off" placeholder="stun:your-server.example:3478" autocomplete="off" spellcheck="false" /> <label for="user">Temporary TURN username</label><input id="user" autocomplete="off" spellcheck="false" autocapitalize="off" /> <label for="key">Temporary TURN credential</label><input id="key" type="password" autocomplete="off" />
+                    <label><input type="checkbox" id="relay" /> Require TURN relay for privacy</label>
+                    <p class="hint">For different networks configure an approved STUN or TURN service on both devices. Blank uses only local ICE candidates. For relay privacy both devices must require TURN. The relay sees your address and carries the traffic.</p>
+                </details>
+                <label><input id="consent" type="checkbox" /> I trust the other device. A direct test can expose network addresses to the peer. The private pairing service handles connection details for up to five minutes.</label>
+                <p class="hint" id="instructions">Create a code on one device and enter it on the other. Share the code privately. Run the test on either device after both are ready.</p>
+                <div id="pairing" class="actions"><button id="create">Create code</button><input id="code" placeholder="Pair code" maxlength="10" aria-label="Pair code" autocapitalize="characters" autocomplete="off" /><button id="join">Join</button></div>
+                <div id="manual" hidden><button id="offer">Make offer</button> <label for="outbound">Send this privately to the other device</label><textarea spellcheck="false" autocomplete="off" autocapitalize="off" id="outbound" rows="3" readonly></textarea> <label for="inbound">Paste the other device’s offer or answer</label><textarea spellcheck="false" autocomplete="off" autocapitalize="off" id="inbound" rows="3" maxlength="65536"></textarea><button id="accept">Use message</button></div>
+                <output id="pairCode"></output><output id="path"></output>
+                <div class="actions"><button class="primary" id="network" disabled>Run peer test</button><button id="stop" disabled>Disconnect</button></div>
+                <output id="status" aria-live="polite">No peer connected.</output>
+            </section>
+            <section>
+                <h2>Results</h2>
+                <p>Reports exclude addresses, signaling messages and credentials. Record the phone model and browser separately when sharing.</p>
+                <div class="actions"><button id="save" disabled>Save JSON</button><button id="share" disabled>Send to workspace</button></div>
+                <output id="delivery"></output>
+                <details>
+                    <summary>Inspect measurements</summary>
+                    <pre id="results">No measurements yet.</pre>
+                </details>
+            </section>
+        </main>
+        <script>
+            /*BUNDLE*/
+        </script>
+    </body>
+</html>

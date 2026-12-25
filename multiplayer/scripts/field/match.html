@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>HOTFOOT · 1v1 field trial</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: auto;
+            padding: 1.2rem;
+            max-width: 43rem;
+            font: 16px/1.5 system-ui, sans-serif;
+            color: #f1f7ff;
+            background: #101719;
+        }
+        h1 {
+            font-size: 2.1rem;
+            margin: 0;
+        }
+        strong,
+        output {
+            color: #d8ff2f;
+        }
+        p {
+            color: #c6d1d4;
+        }
+        textarea,
+        input,
+        select,
+        button {
+            font: inherit;
+            padding: 0.6rem;
+            border: 1px solid #436064;
+            border-radius: 0.45rem;
+            background: #18262a;
+            color: inherit;
+            max-width: 100%;
+        }
+        button {
+            cursor: pointer;
+            background: #d8ff2f;
+            color: #101719;
+            font-weight: bold;
+        }
+        button:disabled {
+            opacity: 0.45;
+            cursor: default;
+        }
+        label,
+        textarea,
+        output {
+            display: block;
+            width: 100%;
+            margin: 0.65rem 0;
+        }
+        textarea,
+        pre {
+            font: 13px/1.45 monospace;
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
+        }
+        summary {
+            cursor: pointer;
+        }
+        section {
+            border-top: 1px solid #436064;
+            margin-top: 1rem;
+            padding-top: 1rem;
+        }
+        #results {
+            user-select: all;
+        }
+        small {
+            color: #9bb1b9;
+        }
+    </style>
+    <strong>ONCYBER / NETWORK LAB</strong>
+    <h1>HOTFOOT 1v1</h1>
+    <p>Run the game rules across two foreground browsers. Only pair with a trusted device. Connection messages can contain network addresses and temporary ICE secrets. Exchange them privately. Results stay on these devices.</p>
+    <details>
+        <summary>Network settings</summary>
+        <label>STUN or TURN URL <input id="ice" autocomplete="off" /></label>
+        <label>TURN user <input id="user" autocomplete="off" /></label>
+        <label>TURN password <input id="key" type="password" autocomplete="off" /></label>
+        <label><input id="relay" type="checkbox" /> Require relay</label>
+    </details>
+    <label><input type="checkbox" id="consent" /> I trust the other device and agree to connect.</label>
+    <section id="manual">
+        <button id="offer">Make offer</button>
+        <label>Send to other device<textarea id="outbound" readonly rows="2"></textarea></label>
+        <label>Paste received message<textarea id="inbound" rows="2" spellcheck="false"></textarea></label>
+        <button id="accept">Use message</button>
+    </section>
+    <section>
+        <label
+            >Trial
+            <select id="mode">
+                <option value="improved">Priority inputs</option>
+                <option value="rolling">Priority inputs with rolling checkpoints</option>
+                <option value="baseline">Original prediction</option>
+            </select></label
+        >
+        <label>Seed <input id="seed" type="number" min="1" max="99999999" value="7001" /></label>
+        <button id="network" disabled>Run 1v1</button>
+        <button id="stop">Disconnect</button>
+        <output id="status" role="status">Make an offer or paste one to answer.</output>
+        <small>The offerer starts each trial. Keep both tabs visible for about 15 seconds. Each run sends 24 single-tick inputs per player.</small>
+        <pre id="results"></pre>
+    </section>
+    <script>
+        /*BUNDLE*/
+    </script>
+</html>

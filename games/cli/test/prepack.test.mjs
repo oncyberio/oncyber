@@ -79,6 +79,7 @@ test("the package can be made: every file the check tool loads comes along", asy
     );
     assert.equal(gltf.extensions.VRM.meta.licenseName, "CC0");
     for (const topic of [
+        "netbench",
         "procedural-avatars",
         "animated-crowds",
         "procedural-art",
@@ -93,6 +94,9 @@ test("the package can be made: every file the check tool loads comes along", asy
         assert.ok(existsSync(join(out, part)), part);
     assert.ok(existsSync(join(out, "docs/games/multiplayer.md")));
     assert.ok(existsSync(join(out, "docs/games/social-sdk.md")));
+    assert.ok(existsSync(join(out, "games/runtime/bench/tune.ts")));
+    assert.ok(existsSync(join(out, "games/runtime/src/inputSchedule.ts")));
+    assert.ok(!existsSync(join(out, "games/runtime/bench/kernels")));
     // Exercise the shipped helper and CLI rule outside the checkout.
     const moduleAt = (file) => import(pathToFileURL(join(out, file)).href);
     const { npc } = await moduleAt("games/runtime/src/townsfolk.ts");
