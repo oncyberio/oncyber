@@ -30,7 +30,8 @@ export function trial({ host, id, seed, mode, send, finish, fail }) {
         updates = [],
         rewinds = [],
         corrections = [],
-        tape = new Map();
+        tape = new Map(),
+        accepted = [];
     const stats = { sent: 0, received: 0, bytes: 0, receivedBytes: 0, compact: 0, events: 0, invalid: 0 };
     let last,
         frame,
@@ -42,6 +43,7 @@ export function trial({ host, id, seed, mode, send, finish, fail }) {
         frozen = false;
     let updateStart = 0,
         replayTicks = 0,
+        prefixTicks = 0,
         firstMove,
         z,
         shirt,
@@ -84,8 +86,12 @@ export function trial({ host, id, seed, mode, send, finish, fail }) {
         newId: () => "wan-" + id,
         prediction: true,
         phaseClock: true,
-        wan: mode === "improved",
+        wan: mode !== "baseline",
+        rolling: mode === "rolling",
         trace(e) {
+            if (e.kind === "input" && host && e.who === "p1" && e.seq >= firstTap) {
+                accepted.push({ through: e.seq, target: e.target, arrival: e.arrival, phase: match.rules.phase });
+            }
             if (e.kind === "snapshot") {
                 const index = match.view?.humans.findIndex((h) => h.who === self) ?? -1;
                 const n = index >= 0 ? e.ack[index + 1]?.[0] : null;
@@ -93,6 +99,7 @@ export function trial({ host, id, seed, mode, send, finish, fail }) {
             } else if (e.kind === "correction" && seq >= 360) corrections.push(e.distance);
             else if (e.kind === "rewind" && checkpoint) {
                 replayTicks += e.ticks;
+                prefixTicks += e.prefix || 0;
                 rewinds.push(now() - updateStart);
             } else if (e.kind === "step" && checkpoint) {
                 if (e.tick <= firstTick) historyError = true;
@@ -195,23 +202,40 @@ export function trial({ host, id, seed, mode, send, finish, fail }) {
             ackMs: summary(taps.filter((t) => t.ack != null).map((t) => t.ack - t.at)),
             rewinds: rewinds.length,
             replayTicks,
+            prefixTicks,
             rewindWithTraceMs: summary(rewinds),
         };
         if (host) {
+            const phases = new Map(),
+                edges = [];
             const hits = { p0: counts(), p1: counts() };
             let previous = {},
                 tick = firstTick,
                 barrierTicks = 0;
             for (const [n, inputs] of tape) {
+                phases.set(n, checkpoint.phase);
                 if (n !== ++tick) historyError = true;
                 for (const who of ["p0", "p1"])
                     for (const key of keys) {
-                        if (inputs[who]?.[key] && !previous[who]?.[key]) hits[who][key]++;
+                        if (inputs[who]?.[key] && !previous[who]?.[key]) {
+                            hits[who][key]++;
+                            if (who === "p1") edges.push({ key, tick: n, phase: checkpoint.phase });
+                        }
                     }
                 previous = inputs;
                 if (checkpoint.phase !== "play") barrierTicks++;
                 step(checkpoint, inputs, STEP);
             }
+            // The packet target refers to its last sample. A prior sample
+            // may have been clipped. Keep the inferred timeline distinct
+            // from actual transitions in the final replay.
+            result.guestEdges = edges;
+            result.guestSchedule = Array.from({ length: attempts }, (_, i) => {
+                const sample = firstTap + i * spacing;
+                const ack = accepted.find((entry) => entry.through >= sample);
+                const inferred = ack ? ack.target - (ack.through - sample) : null;
+                return { sample, key: keys[i % keys.length], inferred, estimatedPhase: phases.get(inferred) ?? null, arrival: ack?.arrival ?? null, arrivalPhase: ack?.phase ?? null };
+            });
             result.executed = hits;
             result.nonPlayTicks = barrierTicks;
             result.missed = Object.values(hits.p1).reduce((s, n) => s + Math.max(0, 3 - n), 0);

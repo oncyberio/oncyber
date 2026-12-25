@@ -52,15 +52,18 @@ async function trial(server, browser, n, mode, mobile) {
         table,
         label,
         game: !!fixture,
+        wan: mode !== "relay" && process.env.LAB_WAN === "1",
+        rolling: mode !== "relay" && process.env.LAB_ROLLING === "1",
         phaseClock: mode !== "relay" && process.env.LAB_PHASE === "1",
         stall: mode === "direct" && process.env.LAB_STALL === "1",
         id: room.roomId,
         turn: process.env.LAB_TURN ? JSON.parse(process.env.LAB_TURN) : null,
         endpoint: url.replace("http", "ws"),
     };
-    const exercise = async ({ n, mode, table, label, id, turn, endpoint, game, phaseClock, stall }) => {
+    const exercise = async ({ n, mode, table, label, id, turn, endpoint, game, phaseClock, wan, rolling, stall }) => {
         const frames = [],
             done = [];
+        let compactPackets = 0;
         const ports = [],
             rtc = [],
             sockets = [];
@@ -221,6 +224,7 @@ async function trial(server, browser, n, mode, mobile) {
                 if (i < 0 || e.origin !== "null") return;
                 if (e.data.type === prefix + "match") {
                     if (e.data.to) targeted++;
+                    if (e.data.data?.[2]?.[0] === "u") compactPackets++;
                     if (!ports[i].send(e.data)) errors++;
                 }
                 if (e.data.type === "lab-done") done.push(e.data);
@@ -233,7 +237,7 @@ async function trial(server, browser, n, mode, mobile) {
                             frames[i] = frame;
                             frame.sandbox = "allow-scripts";
                             frame.onload = resolve;
-                            frame.src = mode === "relay" ? "/frame" : phaseClock ? "/frame?predict&phase" : "/frame?predict";
+                            frame.src = mode === "relay" ? "/frame" : "/frame?predict" + (phaseClock ? "&phase" : "") + (wan ? "&wan" : "") + (rolling ? "&rolling" : "");
                             document.body.appendChild(frame);
                         })
                 )
@@ -276,6 +280,9 @@ async function trial(server, browser, n, mode, mobile) {
                 n,
                 mode,
                 phaseClock,
+                wan,
+                rolling,
+                compactPackets,
                 suppressed,
                 minReady,
                 maxPeerRtt,
@@ -395,6 +402,7 @@ async function trial(server, browser, n, mode, mobile) {
     assert.equal(result.errors, 0);
     if (fixture) {
         assert.equal(result.done.length, n);
+        assert.equal(result.compactPackets > 0, options.wan);
         assert.equal(result.done.filter((p) => p.host).length, 1);
         if (mode === "direct") {
             if (options.stall) assert.ok(result.suppressed > 0);

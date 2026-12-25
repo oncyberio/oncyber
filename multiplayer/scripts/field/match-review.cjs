@@ -6,7 +6,7 @@ const { readFileSync } = require("node:fs");
 function review(host, guest) {
     assert.equal(host.role, "referee");
     assert.equal(guest.role, "guest");
-    assert.ok(["baseline", "improved"].includes(host.mode));
+    assert.ok(["baseline", "improved", "rolling"].includes(host.mode));
     assert.equal(guest.mode, host.mode);
     assert.equal(guest.seed, host.seed);
     const failures = [];
@@ -22,7 +22,7 @@ function review(host, guest) {
     }
     check(host.missed === 0 && host.duplicates === 0, "guest input totals");
     check(guest.dispatchMs.n === 24 && guest.ackMs.n === 24, "guest acknowledgements");
-    check(guest.transport.compact > 0 === (host.mode === "improved"), "sender mode");
+    check(guest.transport.compact > 0 === (host.mode !== "baseline"), "sender mode");
     const lost = {};
     for (const [p, q] of [
         [host, guest],

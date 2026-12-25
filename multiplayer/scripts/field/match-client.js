@@ -4,7 +4,7 @@ import { trial } from "./match-trial.js";
 
 const $ = (id) => document.getElementById(id);
 const status = (value) => ($("status").textContent = value);
-const modes = ["baseline", "improved"];
+const modes = ["baseline", "improved", "rolling"];
 let pc,
     host,
     lanes,

@@ -46,13 +46,13 @@ async function run(rate, index, iterations, warmup, mode) {
         await cdp.send("Emulation.setCPUThrottlingRate", { rate });
         await page.addScriptTag({ content: source });
         const result = await page.evaluate(
-            ({ iterations, warmup, mode }) => {
+            ({ iterations, warmup, mode, rolling }) => {
                 const before = performance.memory?.usedJSHeapSize;
                 const codec = mode === "rollback" ? undefined : lab.codec(512, 31);
-                const rollback = mode === "codec" ? undefined : lab.rollback({ iterations, warmup });
+                const rollback = mode === "codec" ? undefined : lab.rollback({ iterations, warmup, rolling });
                 return { isolated: crossOriginIsolated, before, after: performance.memory?.usedJSHeapSize, codec, rollback };
             },
-            { iterations, warmup, mode }
+            { iterations, warmup, mode, rolling: env.LAB_ROLLING === "1" }
         );
         console.log(JSON.stringify({ browser: browser.version(), rate, index, ...result }));
         if (result.rollback) {

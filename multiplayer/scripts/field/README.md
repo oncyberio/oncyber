@@ -52,3 +52,59 @@ For a separate native host UDP test on Linux, install `@roamhq/wrtc@0.10.0` in a
 ```sh
 NODE_PATH="$PREFIX/node_modules:$NODE_PATH" LAB_RUNS=3 node scripts/field/native.cjs > native.json
 ```
+
+## Live HOTFOOT rules trial
+
+Use the same Node, Chromium, LAB_HOTFOOT and NODE_PATH settings as above.
+The standalone trial bundles actual rules, match logic, pinned party SDK
+channel and frontend binary codec. It uses a small in-memory roster. It
+does not load the 3D renderer or live lobby.
+
+```sh
+node scripts/field/match-build.cjs "$HOME/hotfoot-match.html"
+node scripts/field/match-browser.cjs "$HOME/hotfoot-match.html"
+node scripts/field/match-review.test.cjs
+node scripts/field/match-summary.cjs
+LAB_PHASE=1 LAB_WAN=1 LAB_PINNED=1 node scripts/direct-lab.cjs
+LAB_PHASE=1 LAB_WAN=1 LAB_PINNED=1 LAB_ROLLING=1 LAB_STALL=1 node scripts/direct-lab.cjs
+```
+
+Only the last two commands exercise the parent transport, Colyseus
+fallback and isolated game frames. The optional LAB_TURN configuration
+applies to both browser harnesses. Run these checks with idle CPUs.
+The match page is for trusted, private use only. It has no separate
+signaling server, matchmaking, account login, attestation or rewards.
+
+1. Put the identical HTML on two authorized endpoints. Open both in a
+   foreground tab. Set the optional ICE settings and confirm consent.
+2. The referee selects **Make offer**. Send the entire generated message
+   privately. The guest pastes it and selects **Use message**. Return the
+   answer privately. The referee pastes it and selects **Use message**.
+   Never put these messages in logs or measurements.
+3. On the referee only, set the seed and trial, then choose **Run 1v1**.
+   Keep both windows visible. Copy both reports after both tabs finish.
+   Use the same seed for each pair. Disconnect and switch offerer for the
+   opposite direction. Reverse trial order on the second pairing.
+4. Store one JSON object per line with keys `host` and `guest` holding
+   the respective reports. Run `node scripts/field/match-review.cjs trials.jsonl`
+   to audit delivery, input counts, acknowledgements, motion, score and
+   replay consistency. A failed check is a measurement to investigate.
+   The review does not certify route privacy. Inspect both route objects
+   at both ends, including relay protocol. Unknown candidates remain unknown.
+
+Automation uses #ice, #user, #key, #relay, #consent, #offer, #outbound,
+#inbound, #accept, #mode, #seed, #network, #status, #results and #stop.
+Only the offerer's #network button enables. Wait for both #results to
+contain the chosen mode and seed after each run. The measured MATCH1 build
+supports baseline and improved. The follow-up also offers rolling.
+
+Both pages sample 24 one-tick presses. The guest reports time from a
+sample to the first dispatched input batch covering it and to the first
+snapshot acknowledging its sequence. These are cumulative sequence
+numbers. They cannot prove a particular press appeared in play. Examine
+the referee's executed.p1 counts, missed, duplicates, nonPlayTicks and
+replayMatches. The follow-up also records actual rising edges with their
+final phases in guestEdges and inferred sample targets and receipt phases
+in guestSchedule. The inferred targets can be clipped or adjusted. Use
+them for diagnosis only. Timing includes trace instrumentation. Each
+session ends after approximately 14 seconds, before normal match end.

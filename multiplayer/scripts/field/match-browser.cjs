@@ -38,7 +38,7 @@ async function main() {
             await to.click("#accept");
         }
         await a.waitForFunction(() => !document.querySelector("#network").disabled);
-        for (const mode of ["improved", "baseline"]) {
+        for (const mode of ["improved", "baseline", "rolling"]) {
             await a.selectOption("#mode", mode);
             await a.click("#network");
             const [host, guest] = await Promise.all(
@@ -62,9 +62,13 @@ async function main() {
                 if (relay) assert.equal(p.route.local, "relay");
             }
             assert.ok(host.replayMatches);
+            assert.equal(host.guestSchedule.length, 24);
+            assert.equal(host.guestEdges.length, 24);
+            assert.ok(host.guestSchedule.every((tap) => Number.isInteger(tap.arrival)));
+            assert.deepEqual(require("./match-review.cjs").review(host, guest).failures, []);
             assert.equal(host.missed + host.duplicates, 0);
             assert.deepEqual(host.score, guest.score);
-            assert.equal(guest.transport.compact > 0, mode === "improved");
+            assert.equal(guest.transport.compact > 0, mode !== "baseline");
             assert.equal(guest.ackMs.n, 24);
             assert.equal(guest.dispatchMs.n, 24);
         }

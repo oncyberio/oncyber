@@ -22,6 +22,8 @@ const game = createMatch({
     now: () => performance.now(),
     prediction,
     phaseClock: flags.has("phase"),
+    wan: flags.has("wan"),
+    rolling: flags.has("rolling"),
     newId: () => "local",
     trace(e) {
         if (e.kind === "snapshot") lastSnapshot = step;
