@@ -7,6 +7,14 @@ import {
     DEPARTURE_CUES,
     TRAVEL_DROP_AT_MS,
 } from "./travelHaptics";
+import {
+    MOTOR_STILL,
+    motorTransition,
+    type MotorState,
+} from "../../../games/runtime/src/motorState";
+
+const play = (state: MotorState, now: number, ms: number, level: number) =>
+    motorTransition(state, { type: "play", now, ms, level });
 
 test("the strongest moment of a trip is the clap", () => {
     const top = DEPARTURE_CUES.reduce((a, b) =>
@@ -60,4 +68,43 @@ test("the circle waits for the body to land", () => {
     circle(after + 16, feel);
     circle(after + 70, feel);
     expect(played).toHaveLength(2);
+});
+
+// The SDK's vibration limit (motorState.ts) leaves the trip alone.
+test("Oncyber's own travel feel is never cut", () => {
+    let state: MotorState = MOTOR_STILL;
+    let t0 = 0;
+    for (const cue of DEPARTURE_CUES) {
+        const level = Math.max(
+            cue.weak ?? 0,
+            cue.strong ?? 0,
+            cue.leftTrigger ?? 0
+        );
+        state = play(state, t0 + cue.at, cue.ms, level);
+        expect(state.granted).toBe(cue.ms);
+    }
+    // The light running round the circle, a slow load of 15 s.
+    const start = t0 + DEPARTURE_CUES[DEPARTURE_CUES.length - 1].at + 100;
+    for (let e = 0; e < 15_000; e += 55) {
+        const feel = circleFeel(e / 300, 1.2, Math.sin(e / 300), e);
+        if (!feel) continue;
+        const level = Math.max(
+            feel.weak,
+            feel.strong,
+            feel.leftTrigger,
+            feel.rightTrigger
+        );
+        state = play(state, start + e, feel.ms, level);
+        expect(state.granted).toBe(feel.ms);
+    }
+    t0 = start + 15_000;
+    for (const cue of ARRIVAL_CUES) {
+        state = play(
+            state,
+            t0 + cue.at,
+            cue.ms,
+            Math.max(cue.weak ?? 0, cue.strong ?? 0)
+        );
+        expect(state.granted).toBe(cue.ms);
+    }
 });
