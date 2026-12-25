@@ -11,8 +11,8 @@ not in this repository:
 
 The open families in `frontend/public/fonts/` ship with their licenses:
 
-- Space Grotesk (`SpaceGrotesk/OFL.txt`), Space Mono (`SpaceMono/OFL.txt`)
-  and IBM Plex Sans (`body/OFL.txt`): SIL Open Font License 1.1.
+-   Space Grotesk (`SpaceGrotesk/OFL.txt`), Space Mono (`SpaceMono/OFL.txt`)
+    and IBM Plex Sans (`body/OFL.txt`): SIL Open Font License 1.1.
 
 Keep each family's own notice beside its files when adding or moving fonts.
 
@@ -28,8 +28,8 @@ runs:
 
 -   With `LICENSED_FONTS_URL` set, it downloads that `.tar.gz` and unpacks
     it into `public/fonts/licensed/`.
--   On the Oncyber `dev` preview, the build can also find the archive in
-    a connected private Blob store. Other builds without a URL use local
+-   On the Oncyber `dev` and `console-home` previews, the build can also find the
+    archive in a connected private Blob store. Other builds without a URL use local
     files if present and otherwise render with open fonts.
 
 `next.config.js` sees whether the files are present and sets
@@ -58,8 +58,9 @@ PPEditorialNew-Regular.ttf  PPNeueBit-Bold.ttf  PPNeueBit-Regular.ttf
 1. Connect the private store to the Oncyber project for each intended
    environment. Vercel supplies `BLOB_STORE_ID` and a short-lived
    `VERCEL_OIDC_TOKEN` at build time.
-2. For the `oncyberio/oncyber` **dev preview**, upload the approved archive
-   as `oncyber-fonts.tar.gz` at the private store root, without a random suffix.
+2. The `oncyberio/oncyber` **dev** and **console-home** previews use one approved
+   archive. Enable the store connection for both branches and upload the archive
+   once as `oncyber-fonts.tar.gz` at the private store root, without a random suffix.
    Leave both `LICENSED_FONTS_*` variables unset. The build verifies the SHA-256
    checksum against `devArchiveHash` in the script before extraction. If the
    archive changes, review it and update the checksum. Missing or mismatched
