@@ -15,6 +15,9 @@ The host is a player. A matching checkpoint tells you two simulations
 agree. It cannot establish that a player is honest. Keep valuable rewards
 and competitive results behind a trusted service.
 
+See [input delivery experiments](netbench.md) to test an optional
+`schedule` against your own controls before changing transmission rates.
+
 ## A two-player table
 
 This example counts distance in integer steps. The code belongs inside a

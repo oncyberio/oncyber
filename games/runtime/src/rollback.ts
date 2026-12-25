@@ -9,6 +9,12 @@ import {
     type MatchChannel,
     type MatchPacket,
 } from "./match.ts";
+import {
+    createInputSchedule,
+    inputCutoff,
+    type InputSchedule,
+} from "./inputSchedule.ts";
+export type { InputSchedule } from "./inputSchedule.ts";
 import type { Matchmaker } from "./matchmaking.ts";
 
 export interface RollbackRules<State> {
@@ -21,6 +27,8 @@ export interface RollbackRules<State> {
     /** Packed buttons / quantized axes, from 0 (idle) through this number. */
     maxInput: number;
     hz?: 60 | 120;
+    /** Optional local policy selected using a replay of this game's inputs. */
+    schedule?: InputSchedule;
 }
 
 export interface RollbackOptions<State> extends RollbackRules<State> {
@@ -61,7 +69,13 @@ export function createRollback<State>(options: RollbackOptions<State>) {
     // Keep the same time budgets at both step rates. At the channel's
     // normal 30 Hz, each sample travels in about six consecutive packets.
     const repeat = hz / 5;
+    const nextBatch =
+        options.schedule === undefined
+            ? undefined
+            : createInputSchedule(options.schedule, hz);
     const window = hz / 4;
+    const fullWindow = !!options.schedule?.fullWindow;
+    const acceptedWidth = fullWindow ? window : repeat;
     const history = hz * 2;
     const stats = {
         rollbacks: 0,
@@ -72,16 +86,18 @@ export function createRollback<State>(options: RollbackOptions<State>) {
     };
     const validInput = (n: number) => inRange(n, 0, maxInput);
     const checkpoint = (at: number, text: string) => [TAG, round, at, text];
+    // JSON.stringify has already escaped all control characters. In the
+    // enclosing checkpoint every character costs at most two code units.
+    // Small positions therefore fit without serializing a second time.
+    const room =
+        MATCH_MAX_BYTES -
+        packetBytes([Number.MAX_SAFE_INTEGER, 1, checkpoint(MAX_TICK, "")]);
     function save(state: State) {
         const text = JSON.stringify(state);
         if (
             typeof text !== "string" ||
-            text.length > MATCH_MAX_BYTES ||
-            packetBytes([
-                Number.MAX_SAFE_INTEGER,
-                1,
-                checkpoint(MAX_TICK, text),
-            ]) > MATCH_MAX_BYTES
+            text.length > room ||
+            (text.length * 2 > room && JSON.stringify(text).length - 2 > room)
         )
             throw new Error("ROLLBACK_STATE_SIZE");
         if (!options.isState(JSON.parse(text)))
@@ -93,29 +109,55 @@ export function createRollback<State>(options: RollbackOptions<State>) {
     // cannot mutate an older position. Each seat writes its own column.
     const initial = save(options.initial);
     let state: State = JSON.parse(initial);
-    const positions = new Map<number, string>([[tick, initial]]);
-    const samples = new Map<number, number[]>();
+    // Tag each slot by its absolute tick. An older wrap must never
+    // satisfy a read after rejoin, future input or checkpoint expiry.
+    const positions = new Array<string>(history);
+    const saved = new Float64Array(history).fill(-1);
+    function store(at: number, text: string) {
+        saved[at % history] = at;
+        positions[at % history] = text;
+    }
+    function position(at: number) {
+        const slot = at % history;
+        return at >= 0 && saved[slot] === at ? positions[slot] : undefined;
+    }
+    store(tick, initial);
+    // At most one hold window before the oldest checkpoint and one
+    // window of future samples. Each seat can arrive independently.
+    const capacity = history + 2 * window;
+    const cells = capacity * players.length;
+    const stamps = new Float64Array(cells).fill(-1);
+    const samples = new Float64Array(cells);
+    function cell(at: number, seat: number) {
+        return (at % capacity) * players.length + seat;
+    }
+    function record(at: number, seat: number, value: number) {
+        const i = cell(at, seat);
+        stamps[i] = at;
+        samples[i] = value;
+    }
     let dirty = Infinity;
     let confirmed = -1;
     let pending: { from: string; at: number; text: string } | null = null;
     let accumulator = 0;
 
     function previous(at: number, index: number) {
-        for (let i = at; i > at - window; i--) {
-            const value = samples.get(i)?.[index];
-            if (value !== undefined) return i;
+        const limit = Math.max(0, at - window);
+        for (let i = at; i > limit; i--) {
+            if (stamps[cell(i, index)] === i) return i;
         }
         return -Infinity;
     }
 
     function buttons(at: number, index: number) {
-        return samples.get(previous(at, index))?.[index] ?? 0;
+        const t = previous(at, index);
+        return t > 0 ? samples[cell(t, index)] : 0;
     }
 
     function simulate(at: number) {
         const inputs = players.map((_, index) => buttons(at, index));
         state = options.step(state, inputs, at);
-        positions.set(at, save(state));
+        store(at, save(state));
     }
 
     function replay(after: number, text: string) {
@@ -128,7 +170,7 @@ export function createRollback<State>(options: RollbackOptions<State>) {
         // Coalesce every arrival since the last render frame. No input is
         // sampled and no packet or presentation effect is emitted in replay.
         if (dirty <= tick) {
-            replay(dirty - 1, positions.get(dirty - 1)!);
+            replay(dirty - 1, position(dirty - 1)!);
             dirty = Infinity;
             stats.rollbacks++;
         }
@@ -136,9 +178,9 @@ export function createRollback<State>(options: RollbackOptions<State>) {
         pending = null;
         if (!check || check.from !== authority()) return;
         confirmed = check.at;
-        if (positions.get(check.at) === check.text) stats.verified++;
+        if (position(check.at) === check.text) stats.verified++;
         else {
-            positions.set(check.at, check.text);
+            store(check.at, check.text);
             replay(check.at, check.text);
             stats.corrections++;
         }
@@ -185,20 +227,20 @@ export function createRollback<State>(options: RollbackOptions<State>) {
             delivery !== "state" ||
             !inRange(at, Math.max(1, tick - window + 1), tick + window) ||
             !Array.isArray(value) ||
-            !inRange(value.length, 1, Math.min(at, repeat))
+            !inRange(value.length, 1, Math.min(at, acceptedWidth))
         )
             return false;
         for (const n of value) if (!validInput(n)) return false;
         if (packetBytes([seq, 0, data]) > MATCH_MAX_BYTES) return false;
         // First accepted input wins, including when a later packet repeats
         // a different value. Only a missing frame can be filled in.
+        const cutoff = Math.max(confirmed, inputCutoff(tick, hz, fullWindow));
         let changed = false;
         for (let i = 0; i < value.length; i++) {
             const t = at - value.length + 1 + i;
-            if (t <= confirmed || t <= tick - window) continue;
-            const row = samples.get(t) ?? [];
-            if (row[index] !== undefined) continue;
-            if (t <= startTick && !positions.has(t - 1)) {
+            if (t <= cutoff) continue;
+            if (stamps[cell(t, index)] === t) continue;
+            if (t <= startTick && position(t - 1) === undefined) {
                 // A repeated batch can begin before the rejoin position.
                 // Its held buttons still affect the first step we ran.
                 if (tick > startTick) dirty = Math.min(dirty, startTick + 1);
@@ -206,13 +248,12 @@ export function createRollback<State>(options: RollbackOptions<State>) {
                 // Even unchanged held buttons may have expired in a later
                 // prediction. Replay the first step that could have changed.
                 const last = previous(t, index);
-                const held = samples.get(last)?.[index] ?? 0;
+                const held = last > 0 ? samples[cell(last, index)] : 0;
                 if (held !== value[i]) dirty = Math.min(dirty, t);
                 else if (held && last + window <= tick)
                     dirty = Math.min(dirty, last + window);
             }
-            row[index] = value[i];
-            samples.set(t, row);
+            record(t, index, value[i]);
             changed = true;
         }
         return changed;
@@ -228,7 +269,7 @@ export function createRollback<State>(options: RollbackOptions<State>) {
         },
         /** Read after update() for irreversible decisions. */
         get checkpoint(): { tick: number; state: State } | null {
-            const text = positions.get(confirmed);
+            const text = position(confirmed);
             return text === undefined
                 ? null
                 : { tick: confirmed, state: JSON.parse(text) };
@@ -250,34 +291,32 @@ export function createRollback<State>(options: RollbackOptions<State>) {
             accumulator += Math.min(seconds, 0.1) * hz;
             const steps = Math.floor(accumulator + 1e-9);
             accumulator -= steps;
+            let count = repeat;
             for (let i = 0; i < steps; i++) {
                 const value = sample(tick + 1);
                 if (!validInput(value))
                     throw new Error("ROLLBACK_INPUT_INVALID");
                 tick++;
-                const row = samples.get(tick) ?? [];
-                row[seat] = value;
-                samples.set(tick, row);
+                if (nextBatch) count = nextBatch(tick, value, i === steps - 1);
+                record(tick, seat, value);
                 simulate(tick);
-                positions.delete(tick - history);
-                samples.delete(tick - history - window);
                 // Only confirm finalized ticks. Late buttons cannot revise
                 // the host's decision after it has gone out.
                 const at = tick - window;
                 if (at > 0 && at % (hz / 2) === 0 && authority() === self) {
-                    const text = positions.get(at);
+                    const text = position(at);
                     if (text !== undefined) {
                         channel.event(checkpoint(at, text));
                         confirmed = at;
                     }
                 }
             }
-            if (steps) {
+            if (steps && count) {
                 const batch = [];
-                for (let t = tick; t > tick - repeat; t--) {
-                    const value = samples.get(t)?.[seat];
-                    if (value === undefined) break;
-                    batch.push(value);
+                for (let t = tick; t > tick - count; t--) {
+                    const i = cell(t, seat);
+                    if (t <= 0 || stamps[i] !== t) break;
+                    batch.push(samples[i]);
                 }
                 channel.state([TAG, round, tick, batch.reverse()]);
             }
