@@ -75,7 +75,7 @@ export function createMatchChannel(options: MatchChannelOptions) {
     };
     const events: { data: unknown; to?: string }[] = [];
     const lastState = new Map<string, number>();
-    let pending: { data: unknown } | null = null;
+    let pending: { data: unknown; to?: string } | null = null;
     let seq = 0;
     let nextAt = 0;
 
@@ -92,9 +92,9 @@ export function createMatchChannel(options: MatchChannelOptions) {
 
     return {
         stats,
-        /** The newest state to send; replaces one still waiting for a slot. */
-        state(data: unknown) {
-            pending = { data };
+        /** Replace the pending state and its optional single recipient. */
+        state(data: unknown, to?: string) {
+            pending = { data, to };
         },
         /** Something every receiver must get, in order. `to`: one member. */
         event(data: unknown, to?: string) {
@@ -114,7 +114,7 @@ export function createMatchChannel(options: MatchChannelOptions) {
                 const event = events.shift();
                 if (event) send(1, event.data, event.to);
                 else {
-                    send(0, pending!.data);
+                    send(0, pending!.data, pending!.to);
                     pending = null;
                 }
                 nextAt += interval;
@@ -137,7 +137,7 @@ export function createMatchChannel(options: MatchChannelOptions) {
                 sent++;
             }
             if (pending) {
-                send(0, pending.data);
+                send(0, pending.data, pending.to);
                 pending = null;
                 nextAt = Math.max(nextAt, now()) + interval;
                 sent++;
@@ -159,6 +159,13 @@ export function createMatchChannel(options: MatchChannelOptions) {
                 lastState.set(from, n);
             }
             return { from, kind: kind === 0 ? "state" : "event", seq: n, data };
+        },
+        /** Drop the old seat's backlog and receive history, keeping totals. */
+        reset() {
+            events.length = 0;
+            pending = null;
+            nextAt = 0;
+            lastState.clear();
         },
         /** A sender starts over (reconnected, reloaded): accept its low seq. */
         forget(from: string) {

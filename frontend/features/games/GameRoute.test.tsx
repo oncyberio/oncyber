@@ -146,3 +146,58 @@ test("the same gates stand in front of the game at either address", async () => 
     expect(page.textContent).toContain("paused");
     expect(page.querySelector("[data-game]")).toBeNull();
 });
+
+test("a test site passes only the house game's own opt-in to a clean frame", async () => {
+    const previous = process.env.NEXT_PUBLIC_VERCEL_ENV;
+    const release = "0123456789abcdef";
+    const show = async (id: string, frame: object, house = true) => {
+        const page = await render({
+            game: { ...game, id, registered: true, house },
+            frame,
+            killSwitch: { paused: false, releases: [] },
+            canonical: "/games/" + id,
+        });
+        return page.querySelector("[data-game]").getAttribute("data-frame");
+    };
+    const src = `/api/games/releases/hotfoot/${release}/index.html`;
+    const hosted = { src, release, source: "hosted" };
+    const origin = "#oncyber-page=https%3A%2F%2Fpreview.example";
+    const dev = { source: "dev", src: "http://127.0.0.1:14750/" + origin };
+    try {
+        mockQuery = {
+            prediction: "1",
+            predictServe: "1",
+            parallelRaces: "1",
+            party: "private",
+        };
+        process.env.NEXT_PUBLIC_VERCEL_ENV = "production";
+        expect(await show("hotfoot", hosted)).toBe(src);
+        process.env.NEXT_PUBLIC_VERCEL_ENV = "preview";
+        expect(await show("hotfoot", hosted)).toBe(src + "?prediction=1");
+        expect(await show("ace", dev)).toBe(
+            "http://127.0.0.1:14750/?predictServe=1" + origin
+        );
+        expect(await show("luna-luna-1987", dev)).toBe(
+            "http://127.0.0.1:14750/?parallelRaces=1" + origin
+        );
+        expect(await show("garden", dev)).toBe(dev.src);
+        expect(await show("hotfoot", hosted, false)).toBe(src);
+        for (const change of [
+            { preview: 1 },
+            { source: "branch" },
+            { hostFeatures: ["commerce"] },
+            { src: src + "?signature=abc" },
+            { src: "https://external.example" + src },
+        ]) {
+            const frame = { ...hosted, ...change };
+            expect(await show("hotfoot", frame)).toBe(frame.src);
+        }
+        mockQuery = { prediction: ["1", "0"] };
+        expect(await show("hotfoot", hosted)).toBe(src);
+        expect(await show("ace", dev)).toBe(dev.src);
+    } finally {
+        mockQuery = {};
+        if (previous === undefined) delete process.env.NEXT_PUBLIC_VERCEL_ENV;
+        else process.env.NEXT_PUBLIC_VERCEL_ENV = previous;
+    }
+});

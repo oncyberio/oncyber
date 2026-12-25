@@ -1,3 +1,4 @@
+import { MatchMesh, type IceConfig } from "./matchMesh";
 /**
  * The page's half of a party's roster and real-time match channel. The
  * party's room (multiplayer/src/rooms/cyber/events/MatchChannelHandler.ts)
@@ -49,6 +50,8 @@ export function readPhysicsSend(message: any): Record<string, unknown> | null {
 }
 
 export type MatchRoom = {
+    id?: string;
+    sessionId?: string;
     onMessage(type: string, handler: (message: any) => void): unknown;
     send(type: string, message: unknown): void;
 };
@@ -151,6 +154,9 @@ function safeSessionStorage() {
 
 export class MatchBridge {
     private room: MatchRoom | null = null;
+    private mesh?: MatchMesh;
+    private directEnabled = false;
+    private expiry?: ReturnType<typeof setTimeout>;
     private roster: PageRoster | null = null;
     private tokens = MATCH_BURST;
     private last = 0;
@@ -175,11 +181,30 @@ export class MatchBridge {
          * `match-limit` go to the game's frame.
          */
         private post: (kind: string, data: object) => void,
-        private now: () => number = () => Date.now()
-    ) {}
+        private now: () => number = () => Date.now(),
+        ice?: IceConfig
+    ) {
+        if (ice)
+            this.mesh = new MatchMesh(
+                true,
+                ice,
+                (from, data) => post("match", { from, data }),
+                () => this.attach(null)
+            );
+    }
+
+    dispose() {
+        clearTimeout(this.expiry);
+        this.mesh?.close();
+        this.room = null;
+    }
+
+    directStats() {
+        return this.mesh?.stats() ?? [];
+    }
 
     /** Call with the room each time it connects, and null when it drops. */
-    attach(room: MatchRoom | null) {
+    attach(room: MatchRoom | null, reconnecting = false) {
         if (this.room !== room) {
             if (this.scene)
                 this.post("physics-state", {
@@ -188,7 +213,19 @@ export class MatchBridge {
             this.scene = null;
             this.nextSync = 0;
         }
+        if (!room && reconnecting && this.expiry) return;
+        clearTimeout(this.expiry);
+        this.expiry = undefined;
         this.room = room;
+        this.directEnabled = false;
+        if (room) this.mesh?.attach(room);
+        else if (reconnecting && this.mesh?.canContinue()) {
+            this.mesh.offline();
+            // The room holds a seat for 20 s. Never extend this grace just
+            // because another reconnect attempt failed.
+            this.expiry = setTimeout(() => this.attach(null), 20_000);
+            return;
+        } else this.mesh?.close();
         if (!room) {
             // The game keeps its last roster, marked offline, so it can
             // carry on alone until the page is back in the room.
@@ -202,14 +239,20 @@ export class MatchBridge {
             if (this.room !== room) return;
             const roster = readRoomRoster(message);
             if (!roster) return;
+            this.directEnabled = message.rtc === 1;
+            if (message.rtc === 1)
+                this.mesh?.roster("party", roster.self, roster.members);
+            else this.mesh?.clear();
             this.roster = roster;
             this.post("roster", { roster });
         });
         room.onMessage("game-match", (message) => {
             if (this.room !== room || !Array.isArray(message)) return;
             const [from, data] = message;
-            if (typeof from === "string" && Array.isArray(data))
-                this.post("match", { from, data });
+            if (typeof from === "string" && Array.isArray(data)) {
+                if (this.mesh) this.mesh.receive(from, data);
+                else this.post("match", { from, data });
+            }
         });
         room.onMessage("game-physics-state", (message) => {
             if (this.room !== room || typeof message?.op !== "string") return;
@@ -245,13 +288,24 @@ export class MatchBridge {
         );
         this.last = now;
         const packet = readMatchSend(message);
-        if (!this.room || !packet || this.tokens < 1) {
+        if (
+            (!this.room && !this.mesh?.canContinue()) ||
+            !packet ||
+            this.tokens < 1
+        ) {
             // Offline packets are simply lost; only a live refusal is news.
             if (this.room) this.refuse(now);
             return false;
         }
         this.tokens -= 1;
         try {
+            if (this.mesh?.send(packet)) return true;
+            if (!this.room) return false;
+            if (this.mesh && this.directEnabled) {
+                const accepted = this.mesh.relayParty(packet);
+                if (!accepted) this.refuse(now);
+                return accepted;
+            }
             this.room.send("game-match", packet);
             return true;
         } catch {

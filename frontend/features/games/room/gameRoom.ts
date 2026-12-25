@@ -178,7 +178,7 @@ export class GameRoom implements SocialRoom {
     private joined = false;
     private retry: ReturnType<typeof setTimeout> | null = null;
     /** Told each time the room connects (and null when it is lost). */
-    onRoom: ((room: Room | null) => void) | null = null;
+    onRoom: ((room: Room | null, reconnecting?: boolean) => void) | null = null;
     onPatch: (() => void) | null = null;
     // A seat is available before the game has placed its visitor.
     private pose: GamePose | null = null;
@@ -445,7 +445,8 @@ export class GameRoom implements SocialRoom {
                 };
         }
         this.room = null;
-        this.onRoom?.(null);
+        if (rejoin) this.onRoom?.(null, true);
+        else this.onRoom?.(null);
         this.voice?.close();
         this.voice = null;
         this.last.clear();
