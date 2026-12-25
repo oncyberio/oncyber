@@ -62,6 +62,7 @@ export interface LobbySceneBackend {
     createConsoleWall?: () => {
         group: THREE.Group;
         screen: THREE.Mesh;
+        anchorAt(x: number, z: number): void;
         setCover(src: string, fallback: string): void;
         setVisibility(amount: number): void;
         dispose(): void;
@@ -463,7 +464,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 const wall = props.consoleWall && backend.createConsoleWall?.();
                 const wallLabel = new THREE.Vector3();
                 if (wall) {
-                    wall.group.position.z = -2.5;
+                    wall.anchorAt(position.x, position.z);
                     scene.add(wall.group);
                 }
                 let lastCover: string;
@@ -496,7 +497,11 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     // this visitor, including off-centre portrait spawns.
                     wallLabel
                         .set(
-                            THREE.MathUtils.clamp(displayPosition.x, -8, 8),
+                            THREE.MathUtils.clamp(
+                                displayPosition.x,
+                                wall.group.position.x - 8,
+                                wall.group.position.x + 8
+                            ),
                             2.8,
                             wall.group.position.z - 5
                         )
@@ -512,7 +517,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         x < width - 86 &&
                         y > 74 &&
                         y < height - 120 &&
-                        displayPosition.z < 22;
+                        displayPosition.z - wall.group.position.z < 24;
                     label.style.visibility = visible ? "visible" : "hidden";
                     if (visible)
                         label.style.transform =
@@ -2467,6 +2472,9 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         if (Number.isFinite(correction.rotation))
                             self.group.rotation.y += correction.rotation;
                         if (correction.hardSnap) {
+                            // A late lobby welcome replaces the provisional spawn.
+                            // Walking and normal prediction updates never move the wall.
+                            wall?.anchorAt(position.x, position.z);
                             velocity.set(0, 0);
                             verticalSpeed = 0;
                         }

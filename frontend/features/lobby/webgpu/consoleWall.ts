@@ -123,6 +123,11 @@ export function createConsoleWall() {
         mirror.level
     );
     const floor = new THREE.MeshBasicNodeMaterial({
+        // Keep the reflection above the coplanar grid at grazing angles,
+        // while allowing foreground avatars to occlude it.
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
         toneMapped: false,
         fog: false,
         transparent: true,
@@ -150,6 +155,11 @@ export function createConsoleWall() {
     return {
         group,
         screen,
+        // The server places visitors anywhere on an eight-metre radius.
+        // Centre the personal display eight metres in front of their spawn.
+        anchorAt(x: number, z: number) {
+            group.position.set(x, 0, z - 8 - BACK);
+        },
         setVisibility(amount: number) {
             visibility.value = THREE.MathUtils.clamp(amount, 0, 1);
         },

@@ -27,6 +27,27 @@ test("the concave face is readable and pickable from spawn, the floor never is",
     wall.dispose();
 });
 
+test("the screen stays ahead of the visitor across provisional and server spawns", () => {
+    const wall = createConsoleWall();
+    const ray = new THREE.Raycaster();
+    for (const [x, z] of [
+        [0, 4],
+        [5.36, -5.32],
+        [-8, 0],
+        [0, 8],
+        [0, -8],
+    ]) {
+        wall.anchorAt(x, z);
+        wall.group.updateMatrixWorld();
+        ray.set(new THREE.Vector3(x, 2, z), new THREE.Vector3(0, 0, -1));
+        const hit = ray.intersectObject(wall.group)[0];
+        expect(hit.object).toBe(wall.screen);
+        expect(hit.distance).toBeCloseTo(8);
+        expect(hit.uv.x).toBeCloseTo(0.5);
+    }
+    wall.dispose();
+});
+
 test("only anonymous HTTPS or same-origin covers load, with one fallback on failure", () => {
     const loads = captureLoads();
     const wall = createConsoleWall();
