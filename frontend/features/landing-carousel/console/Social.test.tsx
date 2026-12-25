@@ -54,6 +54,7 @@ const connected = {
     groupAction,
 };
 const openSocial = jest.fn();
+const onPartyMembers = jest.fn();
 function render(
     mode: "chat" | "party" | undefined,
     patch = {},
@@ -65,7 +66,16 @@ function render(
     act(() =>
         root.render(
             <LocalPlayersProvider enabled>
-                <Social {...{ mode, social, close, openSocial, chatDock }} />
+                <Social
+                    {...{
+                        mode,
+                        social,
+                        close,
+                        openSocial,
+                        chatDock,
+                        onPartyMembers,
+                    }}
+                />
             </LocalPlayersProvider>
         )
     );
@@ -108,6 +118,52 @@ beforeEach(() => {
 });
 afterEach(() => act(() => root.unmount()));
 afterAll(() => view.remove());
+
+test("shows only the selected party on stage and keeps it through DMs and closing chat", async () => {
+    const first = { ...party, members: [me, peer] };
+    const friend = { id: "sam", name: "Sam", vrmUrl: "/models/sam.vrm" };
+    const second = {
+        ...party,
+        id: "weekend",
+        name: "Weekend",
+        members: [me, friend],
+    };
+    const groups = [first, second];
+    render("party", { groups });
+    expect(onPartyMembers).toHaveBeenLastCalledWith([peer]);
+    await click("Weekend");
+    expect(onPartyMembers).toHaveBeenLastCalledWith([friend]);
+    await click("People");
+    await click("Message Alex");
+    render(undefined, {
+        groups: [
+            first,
+            { ...second, messages: [], members: [me, { ...friend }] },
+        ],
+    });
+    expect(onPartyMembers).toHaveBeenCalledTimes(2);
+    render(undefined, { groups: [first] });
+    expect(onPartyMembers).toHaveBeenLastCalledWith([peer]);
+    render(undefined, { groups: [] });
+    expect(onPartyMembers).toHaveBeenLastCalledWith([]);
+});
+
+test("updates the stage from confirmed membership and avatar changes, clearing it on disconnect", () => {
+    const players = [me, { ...peer, vrmUrl: "/models/old.vrm" }];
+    render(undefined, { players, invitations: [{ inviter: peer }] });
+    expect(onPartyMembers).not.toHaveBeenCalled();
+    const groups = [party, { ...party, id: "joined", members: [me, peer] }];
+    render(undefined, { players, groups });
+    expect(onPartyMembers).toHaveBeenLastCalledWith([players[1]]);
+    const changed = { ...peer, vrmUrl: "/models/new.vrm" };
+    render(undefined, {
+        players,
+        groups: [{ ...party, members: [me, changed] }],
+    });
+    expect(onPartyMembers).toHaveBeenLastCalledWith([changed]);
+    render(undefined, { players, groups, status: "offline" });
+    expect(onPartyMembers).toHaveBeenLastCalledWith([]);
+});
 
 test("only submits to the chosen conversation and never includes direct messages", async () => {
     render("party");

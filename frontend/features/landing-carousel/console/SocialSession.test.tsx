@@ -82,6 +82,16 @@ it("passes the same session into the room, keeps a joined party, and preserves u
         act(() => root.render(<SocialSession {...props} mode="party" />));
         expect(container.textContent).toBe("party");
         expect(mockSocial.setLobbyPresence).toHaveBeenCalledTimes(2);
+        const stageModel = "/models/regulars/guest.vrm";
+        act(() =>
+            root.render(<SocialSession {...props} stageModel={stageModel} />)
+        );
+        expect(mockSocial.updateAvatar).toHaveBeenLastCalledWith(
+            expect.objectContaining({ vrmUrl: stageModel })
+        );
+        const published = mockSocial.updateAvatar.mock.calls.length;
+        act(() => root.render(<SocialSession {...props} lobby={lobby} />));
+        expect(mockSocial.updateAvatar).toHaveBeenCalledTimes(published);
     } finally {
         act(() => root.unmount());
         (globalThis as any).IS_REACT_ACT_ENVIRONMENT = wasAct;

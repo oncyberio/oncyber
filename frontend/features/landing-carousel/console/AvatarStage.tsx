@@ -21,8 +21,12 @@ import {
 import type { createAvatarRenderer } from "./AvatarRenderer";
 import { Stage, Figure, Trigger, Editor } from "./AvatarStyles";
 import { phoneHome } from "./display";
+import type { Player } from "@features/local-players/LocalPlayers";
+import PartyFigures, { type PartyMember } from "./PartyFigures";
 
 type Props = {
+    partyMembers?: readonly PartyMember[];
+    localPlayers?: readonly Player[];
     editing: boolean;
     gameFocus?: boolean;
     hidden?: boolean;
@@ -79,6 +83,8 @@ function usePreviewMode() {
 }
 
 export default function AvatarStage({
+    partyMembers = [],
+    localPlayers = [],
     editing,
     hidden = false,
     gameFocus = false,
@@ -304,13 +310,24 @@ export default function AvatarStage({
         onEditingChange(false);
     }
 
+    const companions = partyMembers.length + localPlayers.length;
     return (
         <Stage
+            data-party-count={companions}
             hidden={hidden}
             data-editing={editing}
             data-turning={turning || undefined}
             data-game-pose={(pose && (ready || wearingProfile)) || undefined}
         >
+            {companions > 0 && (
+                <PartyFigures
+                    members={partyMembers}
+                    local={localPlayers}
+                    host={saved.character}
+                    still={still}
+                    paused={paused || booting || hidden || editing || turning}
+                />
+            )}
             <Figure data-console-figure={ready ? "live" : "still"}>
                 <div className="shadow" />
                 <canvas

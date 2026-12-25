@@ -1,4 +1,4 @@
-import styled from "styled-components";
+import styled, { keyframes } from "styled-components";
 import {
     baseTokens as base,
     lobbyTokens as lobby,
@@ -80,6 +80,29 @@ export const Stage = styled.div`
         &[data-editing="true"] {
             --body: 42dvh;
             --feet: 43%;
+        }
+    }
+    [data-companions] &:where([data-editing="false"]):not([data-turning]) {
+        --center: 88%;
+        --body: min(69dvh, 40vw);
+        --feet: 79%;
+        @media ${compactHeight} {
+            --body: min(65dvh, 38vw);
+            --feet: 77%;
+        }
+        @media ${portraitStage} {
+            --center: 78%;
+            --body: min(33dvh, 69vw);
+            --feet: 53%;
+            &[data-party-count="1"] {
+                --center: 68%;
+            }
+            @media (max-height: 740px) {
+                --body: min(31dvh, 64vw);
+            }
+            @media (min-width: 791px) {
+                --feet: 48%;
+            }
         }
     }
     &[data-turning="true"] {
@@ -170,6 +193,125 @@ export const Figure = styled.div`
         &::after {
             left: 42%;
             top: 46%;
+        }
+    }
+`;
+
+const arrive = keyframes`
+    from { opacity: 0; transform: translateY(1.5%) }
+`;
+
+// A single transparent canvas overlays the same slots as the static art.
+// Match the main figure's foot contact, floor shadow and reflection.
+export const Lineup = styled.div`
+    --span: calc(81vw - var(--party-start));
+    --size: min(59dvh, calc(2.65 * var(--span) / var(--columns)));
+    position: absolute;
+    left: var(--party-start);
+    top: calc(var(--feet) - 4dvh);
+    width: var(--span);
+    height: var(--size);
+    display: flex;
+    justify-content: center;
+    translate: 0 -95.55%;
+    pointer-events: none;
+    transition: opacity var(--oc-standard) var(--oc-ease);
+    [data-editing="true"] &,
+    [data-turning] & {
+        opacity: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        animation: ${arrive} var(--oc-enter) var(--oc-ease) both;
+    }
+    > div {
+        position: relative;
+        width: calc(100% / var(--columns));
+        height: 100%;
+        display: flex;
+        justify-content: center;
+    }
+    > canvas,
+    img {
+        position: absolute;
+        top: 0;
+        height: 100%;
+        -webkit-box-reflect: below -9% linear-gradient(transparent 82%, ${lobby
+                        .control.dockPressedBorder}
+                    97%);
+    }
+    > canvas {
+        left: 0;
+        width: 100%;
+    }
+    img {
+        width: auto;
+        max-width: none;
+        aspect-ratio: 0.58;
+    }
+    [data-party-live] img {
+        visibility: hidden;
+    }
+    .shadow {
+        position: absolute;
+        top: 95.2%;
+        width: 135%;
+        height: 9%;
+        translate: 0 -50%;
+        background: radial-gradient(
+            ellipse,
+            ${base.color.black},
+            transparent 69%
+        );
+    }
+    bdi {
+        position: absolute;
+        z-index: 1;
+        bottom: 94%;
+        max-width: 96%;
+        padding: 0.4em 0.78em;
+        border-radius: ${action.radius.pill}px;
+        background: color-mix(in srgb, ${base.color.frame} 74%, transparent);
+        border: 1px solid ${base.color.line.hover};
+        font-weight: ${base.font.weight.medium};
+        font-size: clamp(12px, 1vw, 16px);
+        letter-spacing: -0.015em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    @media ${portraitStage} {
+        --party-start: 3vw;
+        --span: 61vw;
+        --size: min(28dvh, 58vw, calc(2.65 * var(--span) / var(--columns)));
+        top: calc(var(--feet) - 2dvh);
+        [data-party-count="1"] & {
+            --party-start: 16vw;
+            --span: 38vw;
+        }
+        bdi {
+            font-size: 12px;
+            padding: 0.32em 0.64em;
+        }
+    }
+    &[data-compact] bdi {
+        font-size: 11px;
+        padding: 0.3em 0.48em;
+        @media (max-width: 900px) {
+            &[data-short] {
+                font-size: 0;
+                padding: 3px 5px;
+                &::before {
+                    content: attr(data-short);
+                    font-size: 11px;
+                }
+            }
+        }
+    }
+    &[data-crowded] {
+        @media (max-width: 520px) {
+            bdi {
+                display: none;
+            }
         }
     }
 `;

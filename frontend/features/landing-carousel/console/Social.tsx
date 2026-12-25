@@ -16,6 +16,7 @@ import {
     lobbyPortraitUrl,
     LOBBY_GUEST_PORTRAIT,
 } from "@features/lobby/lobbyIdentity";
+import type { PartyMember } from "./PartyFigures";
 import type {
     SocialMode as Mode,
     SocialConnection as Connection,
@@ -45,6 +46,68 @@ interface Props {
     close: () => void;
     unread?: Record<string, number>;
     onView?: (channel: string) => void;
+    onPartyMembers?: (members: readonly PartyMember[]) => void;
+}
+
+// The stage follows the last selected party even while chat is closed or
+// showing another conversation. Only membership snapshots can add a player.
+function usePartyRoster(
+    { groups, sessionId, players, status }: Connection,
+    selected: Party | undefined,
+    publish: Props["onPartyMembers"]
+) {
+    const lastParty = useRef<string>(undefined);
+    const previous = useRef<readonly PartyMember[]>([]);
+    useIsoLayoutEffect(() => {
+        if (!publish) return;
+        const choice =
+            selected || groups.find((group) => group.id === lastParty.current);
+        lastParty.current = choice?.id;
+        const party =
+            choice || groups.find((group) => group.members.length > 1);
+        const next: PartyMember[] = [];
+        if (
+            status === "connected" &&
+            sessionId &&
+            party?.members.some((member) => member.id === sessionId)
+        ) {
+            for (const { id, name, vrmUrl, avatar } of party.members) {
+                if (id === sessionId) continue;
+                const player = players.find((player) => player.id === id);
+                if (player?.isLocal) continue;
+                // Large party snapshots can omit avatar URLs.
+                next.push({
+                    id,
+                    name,
+                    avatar: avatar || player?.avatar,
+                    vrmUrl: vrmUrl || player?.vrmUrl,
+                });
+            }
+        }
+        // Chat and movement also refresh snapshots. Keep the stage stable.
+        if (
+            previous.current.length === next.length &&
+            previous.current.every(
+                (member, i) =>
+                    member.id === next[i].id &&
+                    member.name === next[i].name &&
+                    member.avatar === next[i].avatar &&
+                    member.vrmUrl === next[i].vrmUrl
+            )
+        )
+            return;
+        previous.current = next;
+        publish(next);
+    }, [groups, sessionId, players, status, selected, publish]);
+    useIsoLayoutEffect(
+        () => () => {
+            if (previous.current.length) {
+                previous.current = [];
+                publish?.([]);
+            }
+        },
+        [publish]
+    );
 }
 
 function Portrait({ url }: { url: string }) {
@@ -514,6 +577,7 @@ export default function Social({
     close,
     unread = {},
     onView,
+    onPartyMembers,
 }: Props) {
     const { t } = useCyberTranslation();
     const dialog = useRef<HTMLDialogElement>(null);
@@ -544,6 +608,7 @@ export default function Social({
         selected ??
         (mode === "party" && groups[0] ? groupKey(groups[0].id) : "global");
     const party = groups.find((group) => groupKey(group.id) === channel);
+    usePartyRoster(social, party, onPartyMembers);
     const privateChat = channel.startsWith("direct:");
     const direct = privateChat
         ? peers?.get(channel.slice("direct:".length))

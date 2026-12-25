@@ -22,6 +22,7 @@ import ConsoleHome from "./console/Home";
 import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import { useJump } from "./console/useJump";
 import type { Outfit } from "./console/AvatarLooks";
+import type { PartyMember } from "./console/PartyFigures";
 import type { SocialMode, SocialConnection } from "./console/SocialSession";
 import ImmersiveViewportStyle from "@features/content-host/ImmersiveViewportStyle";
 import dynamic from "next/dynamic";
@@ -219,6 +220,9 @@ function LandingContent(props: LandingPageProps) {
     const returning = consoleLobby && lobbyClosing && !!props.consoleGames;
     const [chatDock, setChatDock] = useState<HTMLDivElement | null>(null);
     const [socialMode, setSocialMode] = useState<SocialMode>();
+    const [partyMembers, setPartyMembers] = useState<readonly PartyMember[]>(
+        []
+    );
     const [previewCardId, setPreviewCardId] = useState<string>();
     const [hosting, setHosting] = useState<{ id: string; games: boolean }>();
     const onHosting = useCallback((id?: string, games = false) => {
@@ -827,6 +831,7 @@ function LandingContent(props: LandingPageProps) {
                 paused={parked}
                 returning={returning}
                 onOutfitChange={setOutfit}
+                partyMembers={partyMembers}
                 social={socialMode}
                 chatDock={setChatDock}
                 openSocial={openSocial}
@@ -1206,6 +1211,8 @@ function LandingContent(props: LandingPageProps) {
                         chatDock={home && !blocked ? chatDock : null}
                         openSocial={openSocial}
                         onJoined={setJoined}
+                        onPartyMembers={setPartyMembers}
+                        stageModel={stageModel}
                         reviewTrip={
                             home && !blocked ? () => enterLobby() : undefined
                         }

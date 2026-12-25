@@ -15,6 +15,13 @@ controllers. **People** shows online members and extra seats on this
 screen separately. Leaving an online party leaves local seats in place.
 Only online members can receive messages or invitations.
 
+On Games and Galleries, the last selected party stands beside your avatar.
+Only accepted members and seats added on this device appear. Closing chat
+or reading a direct message keeps the group in place. Local seats use the
+same characters as the setup sheet, including while reconnecting a controller.
+Home matches online models against the built-in catalog and uses a Regular
+for unrecognized models. Reduced motion and data saver use stills.
+
 On a supported shared-world server, a host with a single active party
 can browse public games and galleries on Home while friends see the
 selection in the lobby. Only the public catalog ID travels over the

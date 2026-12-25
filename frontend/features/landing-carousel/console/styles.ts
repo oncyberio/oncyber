@@ -357,9 +357,26 @@ export const Shell = styled.div`
         }
     }
     .stage {
-        width: 73.8%;
+        width: var(--party-start, 73.8%);
         margin-top: auto;
         margin-bottom: calc(var(--foot) + var(--bottom));
+    }
+    &[data-companions="1"] {
+        --party-start: 64vw;
+    }
+    &[data-companions="2"] {
+        --party-start: 55vw;
+    }
+    &[data-companions="3"] {
+        --party-start: 48vw;
+    }
+    &[data-companions="4"] {
+        --party-start: 43vw;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .stage {
+            transition: width var(--oc-enter) var(--oc-ease);
+        }
     }
     /* Keep the retry action above the footer's pointer target. */
     .joining.plain {
@@ -385,7 +402,7 @@ export const Shell = styled.div`
         position: absolute;
         top: 46%;
         left: var(--pad);
-        width: 62vw;
+        width: min(62vw, calc(var(--party-start, 100vw) - var(--pad) - 1vw));
         transform: translateY(-60%);
         display: flex;
         flex-direction: column;

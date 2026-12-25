@@ -3,12 +3,14 @@ import { UserContext } from "@components/context/UserContext";
 import { useProfilePhoto } from "@features/lobby/profilePhoto";
 import useLobbySocial from "@features/lobby/useLobbySocial";
 import Social from "./Social";
+import type { PartyMember } from "./PartyFigures";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { TripNotice } from "./SocialStyles";
 import Icon from "../components/Icon";
 import { threadFor } from "./SocialThreads";
 import { useGroupPreview } from "@features/lobby/useGroupPreview";
-import { accountOutfit } from "./AvatarLooks";
+import { builtinAvatarUrl, stageDefault } from "./AvatarLooks";
+import { pfpAvatarId } from "@utils/defaultAvatar";
 import { readTravelAvatar } from "@utils/travelAvatar";
 import { lobbyAvatarScale } from "@utils/avatarSize";
 
@@ -28,6 +30,8 @@ export default function SocialSession({
     lobby,
     onUnread,
     onJoined,
+    onPartyMembers,
+    stageModel,
 }: {
     mode?: SocialMode;
     chatDock?: HTMLElement | null;
@@ -39,6 +43,8 @@ export default function SocialSession({
     lobby?: (connection: SocialConnection) => ReactNode;
     onUnread: (count: number) => void;
     onJoined: (joined: boolean) => void;
+    onPartyMembers?: (members: readonly PartyMember[]) => void;
+    stageModel?: string;
 }) {
     const { t } = useCyberTranslation();
     const { user, userData, token, authenticated, isAnonymous } =
@@ -101,16 +107,26 @@ export default function SocialSession({
     const { updateAvatar } = social;
     useEffect(() => {
         if (inside) return;
-        const chosen =
-            readTravelAvatar(userData) ||
-            accountOutfit(userData?.settings?.vrm).character;
+        const selected = userData?.settings?.vrm;
+        const id =
+            member &&
+            (!selected || selected === "square" || selected === "check")
+                ? pfpAvatarId(userData)
+                : selected;
         updateAvatar({
-            vrmUrl: chosen.url,
+            vrmUrl:
+                stageModel ||
+                readTravelAvatar(userData)?.url ||
+                builtinAvatarUrl(id) ||
+                stageDefault.url,
             scale: lobbyAvatarScale(userData?.settings),
         });
         setLobbyPresence(true);
     }, [
         inside,
+        member,
+        userData?.avatarContractAddress,
+        stageModel,
         setLobbyPresence,
         updateAvatar,
         userData?.settings,
@@ -162,6 +178,7 @@ export default function SocialSession({
                 mode={inside ? undefined : mode}
                 unread={unread}
                 onView={setActive}
+                onPartyMembers={onPartyMembers}
                 close={close}
             />
         </>

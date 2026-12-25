@@ -6,11 +6,13 @@ import {
 } from "@utils/browser/chunkReload";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
+import { useLocalPlayers } from "@features/local-players/LocalPlayers";
 import Header from "../components/Header";
 import { coverSources, fallbackCover } from "../coverSources";
 import type { LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
+import type { PartyMember } from "./PartyFigures";
 import type { Outfit } from "./AvatarLooks";
 import Screen from "./Screen";
 import Power from "./Power";
@@ -46,6 +48,7 @@ interface Props {
     onOutfitChange?: (outfit: Outfit | undefined) => void;
     chatDock?: (element: HTMLDivElement | null) => void;
     social?: SocialMode;
+    partyMembers?: readonly PartyMember[];
     openSocial: (mode: SocialMode) => void;
     closeSocial: () => void;
     unread: number;
@@ -120,6 +123,7 @@ export default function Home({
     paused,
     returning,
     onOutfitChange,
+    partyMembers = [],
     social,
     chatDock,
     openSocial,
@@ -179,6 +183,8 @@ export default function Home({
     const list = shelves[shelf];
     const current = list.find((card) => card.id === selected[shelf]) || list[0];
     const browsing = view === "home";
+    const localPlayers = useLocalPlayers()?.session.players ?? [];
+    const companions = browsing ? localPlayers.length + partyMembers.length : 0;
     const inTemplates = isTemplateShelf(shelf);
     const showTemplates = inTemplates || view === "saved" || panel === "search";
     const creating =
@@ -346,6 +352,7 @@ export default function Home({
             data-machine="home-console"
             data-state={view}
             data-social={social}
+            data-companions={Math.min(companions, 4) || undefined}
             data-jump={departing ? "departing" : jump}
             data-editing={editing || undefined}
             data-pad={(connected && hints) || undefined}
@@ -393,6 +400,8 @@ export default function Home({
                         }
                     />
                     <AvatarStage
+                        partyMembers={browsing ? partyMembers : undefined}
+                        localPlayers={browsing ? localPlayers : undefined}
                         hidden={view === "cloud" && !jump}
                         paused={paused}
                         onOutfitChange={onOutfitChange}

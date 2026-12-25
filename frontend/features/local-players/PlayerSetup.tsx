@@ -7,7 +7,7 @@ import { useMediaQuery } from "@components/hooks/useMediaQuery";
 import { consoleCreate as ui } from "@styles/tokens/consoleCreate";
 import Icon from "@features/landing-carousel/components/Icon";
 import {
-    characters,
+    localCharacter,
     restoreOutfit,
     avatarStill,
 } from "@features/landing-carousel/console/AvatarLooks";
@@ -128,7 +128,6 @@ export default function PlayerSetup({
     }
 
     const seatNumber = players.length + 2;
-    const others = characters.filter((c) => c.id !== hostAvatar.id);
     const seats = [
         {
             name: t("You"),
@@ -137,15 +136,14 @@ export default function PlayerSetup({
         },
         ...players.map((p, i) => ({
             ...p,
-            character:
-                characters.find((c) => c.id === p.characterId) ?? others[i],
+            character: localCharacter(hostAvatar, i, p.characterId),
         })),
         ...(adding
             ? [
                   {
                       name: t("Player {number}", { number: seatNumber }),
                       controller,
-                      character: others[players.length],
+                      character: localCharacter(hostAvatar, players.length),
                   },
               ]
             : []),
@@ -204,9 +202,7 @@ export default function PlayerSetup({
                                         )}
                                         name={seat.name}
                                         controller={seat.controller}
-                                        art={avatarStill(
-                                            seat.character ?? characters[1]
-                                        )}
+                                        art={avatarStill(seat.character)}
                                         preview={i > players.length}
                                         offline={
                                             i > 0 &&

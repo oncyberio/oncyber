@@ -31,9 +31,33 @@ export const stageDefault = {
 // Match the curved wall as the character turns into the lobby.
 export const avatarTurnCurve = [0.58, 0, 0.23, 1] as const;
 
-const regulars = Object.values(catalogue).filter((item) =>
+const builtins = Object.values(catalogue);
+const regulars = builtins.filter((item) =>
     item.url.startsWith("/models/regulars/")
 );
+
+// Match the local setup sheet, including seats without a saved character.
+export function localCharacter(host: Character, seat: number, id?: string) {
+    return (
+        regulars.find((item) => item.id === id) ??
+        characters.filter((item) => item.id !== host.id)[seat] ??
+        characters[1]
+    );
+}
+
+// Never fetch a model address supplied by a party member. A custom avatar
+// gets a stable stand-in from the same collection as the Home picker.
+export function partyCharacter(id: string, vrmUrl?: string) {
+    const known = builtins.find((item) => item.url === vrmUrl);
+    if (known) return known;
+    let index = 0;
+    for (const c of id) index = (index * 31 + c.charCodeAt(0)) >>> 0;
+    return characters[index % characters.length];
+}
+
+export function builtinAvatarUrl(id: string) {
+    return builtins.find((item) => item.id === id)?.url;
+}
 
 // Before hydration use the account's selected Regular when it is known.
 // The tab-local choice is read once the page has mounted.
