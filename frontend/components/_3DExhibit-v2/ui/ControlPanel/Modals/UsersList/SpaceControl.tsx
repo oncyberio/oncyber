@@ -16,6 +16,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 
 import styled from "styled-components";
 
+import { dockMetrics } from "@features/content-host/dockPanelStyles";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 
 import { personMore } from "./User";
@@ -135,16 +136,16 @@ const Container = styled.div`
     justify-content: space-between;
     align-items: center;
     gap: 10px;
-    min-height: 56px;
+    min-height: 46px;
     margin-top: 8px;
     padding: 4px 2px;
     box-sizing: border-box;
 
     .ds-avatar {
-        width: 34px !important;
-        height: 34px !important;
-        min-width: 34px !important;
-        min-height: 34px !important;
+        width: ${dockMetrics.portrait}px !important;
+        height: ${dockMetrics.portrait}px !important;
+        min-width: ${dockMetrics.portrait}px !important;
+        min-height: ${dockMetrics.portrait}px !important;
         background: ${base.color.line.faint};
     }
 
@@ -162,7 +163,7 @@ const TitleWrapper = styled.div`
         text-overflow: ellipsis;
         white-space: nowrap;
         color: ${lobby.color.ink};
-        font-size: 15px;
+        font-size: ${base.font.size.body}px;
         font-weight: 500;
         line-height: 18px;
     }

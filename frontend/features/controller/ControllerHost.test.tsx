@@ -80,6 +80,62 @@ test("with no controller the page reads nothing", () => {
     expect(frames.size).toBe(0);
 });
 
+test("setup shows physical buttons, hands off on connection and returns on unplug", () => {
+    let online = false;
+    (navigator as any).getGamepads = () => [online ? pad : null];
+    render(<ControllerHost />);
+    act(() => setControllerPanelOpen(true, "more"));
+    const guide = () => panel()?.querySelector("[data-controller-guide]");
+    const choose = (label: string) =>
+        act(() =>
+            [...panel().querySelectorAll("button")]
+                .find((btn) => btn.textContent.trim() === label)
+                .click()
+        );
+    expect(guide().textContent).toContain("Create + PS");
+    choose("Xbox");
+    choose("OK");
+    expect(guide().textContent).toContain("Xbox Wireless Controller");
+    expect(guide().querySelector(".power")).toBeTruthy();
+    choose("I’ve paired it");
+    expect(guide().textContent).toContain("Waiting for controller");
+    expect(document.activeElement.getAttribute("aria-label")).toBe(
+        "Previous step"
+    );
+    choose("Switch Pro");
+    expect(guide().textContent).toContain("USB-C");
+    choose("Joy-Con");
+    expect(guide().textContent).toContain("inner rail");
+    choose("Controller settings");
+    expect(guide()).toBeNull();
+    act(() =>
+        panel()
+            .querySelector<HTMLButtonElement>(
+                '[aria-label="Back to controller setup"]'
+            )
+            .click()
+    );
+    expect(guide()).toBeTruthy();
+    online = true;
+    buttons[0] = { pressed: true, value: 1 };
+    act(() => {
+        window.dispatchEvent(new Event("gamepadconnected"));
+    });
+    expect(guide()).toBeNull();
+    expect(panel().textContent).toContain("Controller connected");
+    const setting = panel().querySelector('[role="switch"]');
+    const checked = setting.getAttribute("aria-checked");
+    step();
+    buttons[0] = { pressed: false, value: 0 };
+    step();
+    expect(setting.getAttribute("aria-checked")).toBe(checked);
+    online = false;
+    act(() => {
+        window.dispatchEvent(new Event("gamepaddisconnected"));
+    });
+    expect(guide()).toBeTruthy();
+});
+
 test("in a world: Start opens the panel, B closes it, and moves are felt", () => {
     const leave = claimPad();
     render(<ControllerHost />);

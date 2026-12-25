@@ -7,13 +7,14 @@ import {
 
 /** Shared dock controls and hover labels. Placement stays with the host. */
 export const lobbyDockStyles = css`
+    --dock-label-gap: 10px;
     .dock-item {
         position: relative;
         display: flex;
     }
     .dock-item > span {
         position: absolute;
-        bottom: calc(100% + 10px);
+        bottom: calc(100% + var(--dock-label-gap));
         left: 50%;
         transform: translateX(-50%);
         ${experienceDockLabel}

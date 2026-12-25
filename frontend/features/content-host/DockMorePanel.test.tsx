@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
+import NativeVisitorPanel from "./NativeVisitorPanel";
 import { createRoot } from "react-dom/client";
 import {
     DockMoreAction,
@@ -59,6 +60,78 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
+test.each(["experience-dock", "lobby-dock"])(
+    "More follows the height of the %s until it closes",
+    (dockClass) => {
+        const original = window.ResizeObserver;
+        const observe = jest.fn();
+        const disconnect = jest.fn();
+        let resize: (height: number) => void;
+        window.ResizeObserver = class {
+            constructor(callback: ResizeObserverCallback) {
+                resize = (height) =>
+                    callback(
+                        [{ contentRect: { height } } as ResizeObserverEntry],
+                        this
+                    );
+            }
+            observe = observe;
+            unobserve = jest.fn();
+            disconnect = disconnect;
+        };
+        try {
+            act(() =>
+                root.render(
+                    <>
+                        <div className={dockClass} />
+                        <section>
+                            <DockMoreClose onClose={close} />
+                        </section>
+                    </>
+                )
+            );
+            expect(observe).toHaveBeenCalledWith(container.firstElementChild);
+            const panel = container.querySelector("section");
+            for (const height of [40, 50, 42.5]) {
+                resize(height);
+                expect(panel.style.getPropertyValue("--more-dock-height")).toBe(
+                    `${height}px`
+                );
+            }
+            // Settings in games has an extra display:contents wrapper.
+            act(() =>
+                root.render(
+                    <div data-experience-chrome>
+                        <div className={dockClass} />
+                        <div style={{ display: "contents" }}>
+                            <NativeVisitorPanel
+                                title="Settings"
+                                onClose={close}
+                            >
+                                Graphics
+                            </NativeVisitorPanel>
+                        </div>
+                    </div>
+                )
+            );
+            expect(disconnect).toHaveBeenCalledTimes(1);
+            expect(observe).toHaveBeenLastCalledWith(
+                container.querySelector(`.${dockClass}`)
+            );
+            resize(45.5);
+            expect(
+                container
+                    .querySelector("section")
+                    .style.getPropertyValue("--more-dock-height")
+            ).toBe("45.5px");
+            act(() => root.render(null));
+            expect(disconnect).toHaveBeenCalledTimes(2);
+        } finally {
+            window.ResizeObserver = original;
+        }
+    }
+);
+
 test("the cross closes the menu", () => {
     render();
     act(() =>
@@ -87,14 +160,17 @@ test("the controller and settings come before what a world adds", () => {
     expect(labels()).toEqual(["Controller", "Settings", "Map"]);
 });
 
-test("a computer is offered the controller before one is plugged in", () => {
-    (navigator as any).getGamepads = () => [null];
-    window.matchMedia = jest.fn(() => ({ matches: true })) as any;
-    render();
-    expect(labels()).toEqual(["Controller", "Settings", "Map"]);
-    delete (navigator as any).getGamepads;
-    delete (window as any).matchMedia;
-});
+test.each([true, false])(
+    "setup is available before connecting a pad (fine pointer %s)",
+    (fine) => {
+        (navigator as any).getGamepads = () => [null];
+        window.matchMedia = jest.fn(() => ({ matches: fine })) as any;
+        render();
+        expect(labels()).toEqual(["Controller", "Settings", "Map"]);
+        delete (navigator as any).getGamepads;
+        delete (window as any).matchMedia;
+    }
+);
 
 test("a count after a name stands apart from it", () => {
     act(() =>

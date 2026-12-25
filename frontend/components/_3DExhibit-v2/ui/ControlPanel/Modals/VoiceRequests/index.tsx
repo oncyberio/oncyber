@@ -6,6 +6,7 @@ import { UserContext } from "@components/context/UserContext";
 import PersonPortrait from "@features/lobby/PersonPortrait";
 import Icon from "@features/landing-carousel/components/Icon";
 import { voiceRequestView } from "@features/content-host/SpaceVoiceRequests";
+import { dockMetrics } from "@features/content-host/dockPanelStyles";
 import { baseTokens as base } from "@styles/tokens";
 import { useContext, useEffect } from "react";
 import styled from "styled-components";
@@ -73,7 +74,11 @@ export default function VoiceRequests() {
                 const action = sharing ? "sharing" : "voice";
                 return (
                     <RequestWrapper key={sessionId}>
-                        <PersonPortrait name={name} avatar={avatar} size={34} />
+                        <PersonPortrait
+                            name={name}
+                            avatar={avatar}
+                            size={dockMetrics.portrait}
+                        />
                         <div className="request-name">
                             <strong>{name}</strong>
                             <small>
@@ -125,7 +130,7 @@ const RequestWrapper = styled.div`
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 11px 0;
+    padding: 6px 0;
     & + & {
         border-top: 1px solid ${base.color.line.subtle};
     }
@@ -134,7 +139,7 @@ const RequestWrapper = styled.div`
         flex: 1;
         min-width: 0;
         strong {
-            font-size: 15px;
+            font-size: ${base.font.size.body}px;
             font-weight: ${base.font.weight.medium};
             overflow: hidden;
             text-overflow: ellipsis;
@@ -151,7 +156,11 @@ const RequestWrapper = styled.div`
         padding: 0;
         flex: none;
         border-radius: 50%;
-        width: 42px;
-        height: 42px;
+        width: 40px;
+        height: 40px;
+        @media (max-width: 680px), (pointer: coarse) {
+            width: 44px;
+            height: 44px;
+        }
     }
 `;

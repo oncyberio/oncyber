@@ -620,6 +620,7 @@ const Shell = styled.div`
     pointer-events: none;
     color: #e8e9ec;
     --landing-header-height: ${lobbyTokens.header.experienceHeight}px;
+    --dock-label-gap: 12px;
     --accent: #d3ec42;
     > header {
         margin: 0 ${lobbyTokens.header.experienceGutter}px;
@@ -788,7 +789,7 @@ const Shell = styled.div`
             ${experienceDockLabel}
         }
         position: absolute;
-        bottom: calc(100% + 12px);
+        bottom: calc(100% + var(--dock-label-gap));
         left: 50%;
         transform: translateX(-50%);
         opacity: 0;

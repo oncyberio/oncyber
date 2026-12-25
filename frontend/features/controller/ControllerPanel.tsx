@@ -11,11 +11,7 @@ import {
     lobbyTokens as lobby,
 } from "@styles/tokens";
 import { PanelClose } from "@features/content-host/PanelClose";
-import {
-    lobbyPanelIconButton,
-    panelIconInk,
-    panelSelection,
-} from "@features/lobby/lobbyPanelStyles";
+import { panelIconInk, panelSelection } from "@features/lobby/lobbyPanelStyles";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
     buttonLabel,
@@ -39,10 +35,14 @@ import {
 import { PadGlyph, type PadHint } from "./PadGlyph";
 import {
     dockSurface,
+    dockMetrics,
+    dockPlacement,
     dockHeading,
     dockSwitch,
+    dockRowSize,
     dockFocus,
 } from "@features/content-host/dockPanelStyles";
+import { useDockPlacement } from "@features/content-host/useDockPlacement";
 import Icon from "@features/landing-carousel/components/Icon";
 import { landingGrid, padWorld, pressDock } from "./pagePad";
 import { joyConLink } from "./joyConLink";
@@ -56,6 +56,7 @@ import {
     roomForLocal,
     subscribeLocalPlayers,
 } from "./localPlayers";
+import ControllerGuide from "./ControllerGuide";
 import { usePadConnected } from "./usePadConnected";
 
 const no = () => false;
@@ -131,15 +132,27 @@ function Panel() {
     const [world] = useState(padWorld);
     const changes = buttons ? "game" : world && !world.game ? "world" : null;
     const [note, setNote] = useState("");
+    const connected = usePadConnected();
+    const [preferences, setPreferences] = useState(false);
+    const [startedOffline] = useState(!connected);
+    const setup = !connected && !preferences;
     const first = useRef<HTMLButtonElement>(null);
+    const shade = useRef<HTMLDivElement>(null);
     useEffect(() => {
         const before = document.activeElement as HTMLElement | null;
-        first.current?.focus();
         return () => {
             if (before?.isConnected) before.focus({ preventScroll: true });
         };
     }, []);
-    const connected = usePadConnected();
+    useEffect(() => {
+        if (connected) setPreferences(false);
+        const target = setup
+            ? shade.current?.querySelector<HTMLButtonElement>(
+                  '[aria-pressed="true"]'
+              )
+            : first.current;
+        target?.focus({ preventScroll: true });
+    }, [setup, connected]);
     const { players } = useSyncExternalStore(
         subscribeLocalPlayers,
         localPlayers,
@@ -155,7 +168,9 @@ function Panel() {
             : !hands.includes(family === "joy-con-left" ? "left" : "right");
     const close = () => setControllerPanelOpen(false);
     const fromMore = controllerFromMore();
+    useDockPlacement(shade, fromMore);
     const back = () => {
+        if (!connected && preferences) return setPreferences(false);
         close();
         if (fromMore) pressDock("more");
     };
@@ -179,6 +194,7 @@ function Panel() {
 
     return (
         <Shade
+            ref={shade}
             data-from-more={fromMore || undefined}
             onPointerDown={(event) => {
                 if (event.target === event.currentTarget) close();
@@ -189,6 +205,7 @@ function Panel() {
                 aria-modal="true"
                 aria-label="Controller"
                 data-controller-panel=""
+                data-setup={setup || undefined}
                 data-pad-plain=""
                 onKeyDown={(event) => {
                     if (event.key !== "Escape") return;
@@ -198,13 +215,17 @@ function Panel() {
                 }}
             >
                 <header>
-                    {fromMore && (
+                    {(fromMore || (!connected && preferences)) && (
                         <button
                             type="button"
-                            aria-label="Back to More"
+                            aria-label={
+                                !connected && preferences
+                                    ? "Back to controller setup"
+                                    : "Back to More"
+                            }
                             onClick={back}
                         >
-                            <Icon name="back" size={19} />
+                            <Icon name="back" size={18} />
                         </button>
                     )}
                     <h2>Controller</h2>
@@ -213,182 +234,206 @@ function Panel() {
                         onClick={close}
                     />
                 </header>
-                {!connected && (
-                    <p className="connect">
-                        <b>Connect a controller</b>
-                        PlayStation, Xbox or Joy-Con, by cable or Bluetooth.
-                        Then press any button on it. To pair a Joy-Con, hold the
-                        small round button on its rail until the lights run.
-                    </p>
-                )}
-                {(family === "joy-con-left" || family === "joy-con-right") && (
-                    <p className="connect">
-                        <b>
-                            Connect the{" "}
-                            {family === "joy-con-left" ? "right" : "left"}{" "}
-                            Joy-Con too
-                        </b>
-                        The two become one controller, with a stick to walk and
-                        one to look.
-                    </p>
-                )}
-                {changes && (
-                    <button
-                        ref={first}
-                        type="button"
-                        className="row lead"
-                        onClick={() => setControllerRemapOpen(true, changes)}
-                    >
-                        <ExperienceIcon name="gamepad" size={24} />
-                        <span>
-                            {changes === "game"
-                                ? "Change this game’s buttons"
-                                : "Change your buttons"}
-                        </span>
-                        <span aria-hidden="true">→</span>
-                    </button>
-                )}
-                {players.map(({ slot, avatar, pad }) => (
-                    <button
-                        key={slot}
-                        type="button"
-                        className="row"
-                        aria-label={`Remove player ${slot}`}
-                        onClick={() => {
-                            removeLocalPlayer(slot);
-                            // The row under the finger is gone.
-                            first.current?.focus();
-                        }}
-                    >
-                        <span className="who">
-                            <img src={localAvatar(avatar).image} alt="" />
-                            Player {slot}, {localAvatar(avatar).name}
-                        </span>
-                        <span>{pad < 0 ? "Unplugged" : "Remove"}</span>
-                    </button>
-                ))}
-                {roomForLocal() && (
-                    <button
-                        type="button"
-                        className="row"
-                        onClick={() => {
-                            close();
-                            addLocalPlayer();
-                        }}
-                    >
-                        <span>Add a player on this computer</span>
-                        <span aria-hidden="true">→</span>
-                    </button>
-                )}
-                <button
-                    ref={changes ? undefined : first}
-                    type="button"
-                    role="switch"
-                    aria-checked={vibration}
-                    className="row"
-                    onClick={() => {
-                        setControllerVibration(!vibration);
-                        if (!vibration) void rumble("hit");
-                    }}
-                >
-                    <span>Vibration</span>
-                </button>
-                <button
-                    type="button"
-                    role="switch"
-                    aria-checked={inverted}
-                    className="row"
-                    onClick={() => {
-                        setControllerInvertLook(!inverted);
-                        void rumble("select");
-                    }}
-                >
-                    <span>Invert look (stick up looks down)</span>
-                </button>
-                {playstation && padHardware.supported() && !linked && (
-                    <button
-                        type="button"
-                        className="row"
-                        onClick={async () => {
-                            setNote("");
-                            if (!(await padHardware.connect()))
-                                setNote(
-                                    "Not connected. Choose your controller in the browser’s list; a click may be needed instead of a button press."
-                                );
-                        }}
-                    >
-                        <span>Connect PS5 triggers and light</span>
-                        <span aria-hidden="true">→</span>
-                    </button>
-                )}
-                {linked && (
-                    <p className="row still">
-                        <span>PS5 triggers and light</span>
-                        <span>Connected</span>
-                    </p>
-                )}
-                {joyCon && joyConLink.supported() && unlinked && (
-                    <button
-                        type="button"
-                        className="row"
-                        onClick={async () => {
-                            setNote("");
-                            if (!(await joyConLink.connect()))
-                                setNote(
-                                    "Not connected. Choose the Joy-Con in the browser’s list; a click may be needed instead of a button press."
-                                );
-                        }}
-                    >
-                        <span>
-                            {hands.length
-                                ? `Connect the ${
-                                      hands[0] === "left" ? "right" : "left"
-                                  } Joy-Con’s motion`
-                                : "Connect Joy-Con motion"}
-                        </span>
-                        <span aria-hidden="true">→</span>
-                    </button>
-                )}
-                {joyCon && hands.length > 0 && (
-                    <p className="row still">
-                        <span>Joy-Con motion</span>
-                        <span>
-                            {hands.length > 1
-                                ? "Connected"
-                                : hands[0] === "left"
-                                ? "Left connected"
-                                : "Right connected"}
-                        </span>
-                    </p>
-                )}
-                {connected && (
-                    <button
-                        type="button"
-                        className="row"
-                        disabled={!vibration}
-                        onClick={feel}
-                    >
-                        <span>Feel a test</span>
-                        <span aria-hidden="true">→</span>
-                    </button>
-                )}
-                {note && <p role="status">{note}</p>}
-                <dl>
-                    {legend().map(([does, ...names]) => (
-                        <div key={does}>
-                            <dt>{does}</dt>
-                            <dd>
-                                {names.map((name) => (
-                                    <PadGlyph
-                                        key={name}
-                                        name={name}
-                                        family={currentFamily()}
+                {setup ? (
+                    <>
+                        <ControllerGuide />
+                        <button
+                            type="button"
+                            className="row preferences"
+                            onClick={() => setPreferences(true)}
+                        >
+                            Controller settings{" "}
+                            <Icon name="forward" size={16} />
+                        </button>
+                    </>
+                ) : (
+                    <>
+                        {connected && startedOffline && (
+                            <p className="paired" role="status">
+                                <Icon name="check" size={16} />
+                                Controller connected
+                            </p>
+                        )}
+                        {(family === "joy-con-left" ||
+                            family === "joy-con-right") && (
+                            <p className="connect">
+                                <b>
+                                    Connect the{" "}
+                                    {family === "joy-con-left"
+                                        ? "right"
+                                        : "left"}{" "}
+                                    Joy-Con too
+                                </b>
+                                The two become one controller, with a stick to
+                                walk and one to look.
+                            </p>
+                        )}
+                        {changes && (
+                            <button
+                                ref={first}
+                                type="button"
+                                className="row lead"
+                                onClick={() =>
+                                    setControllerRemapOpen(true, changes)
+                                }
+                            >
+                                <ExperienceIcon name="gamepad" size={24} />
+                                <span>
+                                    {changes === "game"
+                                        ? "Change this game’s buttons"
+                                        : "Change your buttons"}
+                                </span>
+                                <span aria-hidden="true">→</span>
+                            </button>
+                        )}
+                        {players.map(({ slot, avatar, pad }) => (
+                            <button
+                                key={slot}
+                                type="button"
+                                className="row"
+                                aria-label={`Remove player ${slot}`}
+                                onClick={() => {
+                                    removeLocalPlayer(slot);
+                                    // The row under the finger is gone.
+                                    first.current?.focus();
+                                }}
+                            >
+                                <span className="who">
+                                    <img
+                                        src={localAvatar(avatar).image}
+                                        alt=""
                                     />
-                                ))}
-                            </dd>
-                        </div>
-                    ))}
-                </dl>
+                                    Player {slot}, {localAvatar(avatar).name}
+                                </span>
+                                <span>{pad < 0 ? "Unplugged" : "Remove"}</span>
+                            </button>
+                        ))}
+                        {roomForLocal() && (
+                            <button
+                                type="button"
+                                className="row"
+                                onClick={() => {
+                                    close();
+                                    addLocalPlayer();
+                                }}
+                            >
+                                <span>Add a player on this computer</span>
+                                <span aria-hidden="true">→</span>
+                            </button>
+                        )}
+                        <button
+                            ref={changes ? undefined : first}
+                            type="button"
+                            role="switch"
+                            aria-checked={vibration}
+                            className="row"
+                            onClick={() => {
+                                setControllerVibration(!vibration);
+                                if (!vibration) void rumble("hit");
+                            }}
+                        >
+                            <span>Vibration</span>
+                        </button>
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={inverted}
+                            className="row"
+                            onClick={() => {
+                                setControllerInvertLook(!inverted);
+                                void rumble("select");
+                            }}
+                        >
+                            <span>Invert look (stick up looks down)</span>
+                        </button>
+                        {playstation && padHardware.supported() && !linked && (
+                            <button
+                                type="button"
+                                className="row"
+                                onClick={async () => {
+                                    setNote("");
+                                    if (!(await padHardware.connect()))
+                                        setNote(
+                                            "Not connected. Choose your controller in the browser’s list; a click may be needed instead of a button press."
+                                        );
+                                }}
+                            >
+                                <span>Connect PS5 triggers and light</span>
+                                <span aria-hidden="true">→</span>
+                            </button>
+                        )}
+                        {linked && (
+                            <p className="row still">
+                                <span>PS5 triggers and light</span>
+                                <span>Connected</span>
+                            </p>
+                        )}
+                        {joyCon && joyConLink.supported() && unlinked && (
+                            <button
+                                type="button"
+                                className="row"
+                                onClick={async () => {
+                                    setNote("");
+                                    if (!(await joyConLink.connect()))
+                                        setNote(
+                                            "Not connected. Choose the Joy-Con in the browser’s list; a click may be needed instead of a button press."
+                                        );
+                                }}
+                            >
+                                <span>
+                                    {hands.length
+                                        ? `Connect the ${
+                                              hands[0] === "left"
+                                                  ? "right"
+                                                  : "left"
+                                          } Joy-Con’s motion`
+                                        : "Connect Joy-Con motion"}
+                                </span>
+                                <span aria-hidden="true">→</span>
+                            </button>
+                        )}
+                        {joyCon && hands.length > 0 && (
+                            <p className="row still">
+                                <span>Joy-Con motion</span>
+                                <span>
+                                    {hands.length > 1
+                                        ? "Connected"
+                                        : hands[0] === "left"
+                                        ? "Left connected"
+                                        : "Right connected"}
+                                </span>
+                            </p>
+                        )}
+                        {connected && (
+                            <button
+                                type="button"
+                                className="row"
+                                disabled={!vibration}
+                                onClick={feel}
+                            >
+                                <span>Feel a test</span>
+                                <span aria-hidden="true">→</span>
+                            </button>
+                        )}
+                        {note && <p role="status">{note}</p>}
+                        <dl>
+                            {legend().map(([does, ...names]) => (
+                                <div key={does}>
+                                    <dt>{does}</dt>
+                                    <dd>
+                                        {names.map((name) => (
+                                            <PadGlyph
+                                                key={name}
+                                                name={name}
+                                                family={currentFamily()}
+                                            />
+                                        ))}
+                                    </dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </>
+                )}
             </Card>
         </Shade>
     );
@@ -400,26 +445,36 @@ const Shade = styled.div`
     z-index: 10000;
     display: grid;
     place-items: center;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     padding: 16px;
     &[data-from-more] {
         align-items: end;
-        padding-bottom: max(82px, calc(env(safe-area-inset-bottom) + 70px));
+        ${dockPlacement}
+        padding-bottom: var(--more-bottom);
     }
 `;
 
 const Card = styled.section`
     ${dockSurface}
-    width: min(402px, 100%);
+    width: min(${dockMetrics.panelWidth}px, 100%);
     max-height: 100%;
     overflow-y: auto;
+    @media (min-width: 640px) and (max-height: 500px) {
+        &[data-setup] {
+            width: min(640px, 100%);
+        }
+    }
     display: grid;
     gap: 2px;
-    padding: 0 12px 15px;
-    font-size: 15px;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 14px 12px;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    font-size: ${base.font.size.body}px;
     line-height: 20px;
     header {
         ${dockHeading}
-        padding:0;
+        margin-inline: -14px;
     }
     button {
         color: inherit;
@@ -428,8 +483,6 @@ const Card = styled.section`
     }
     ${panelIconInk}
     .panel-close {
-        ${lobbyPanelIconButton}
-        ${panelSelection}
         font-size: 22px;
         color: ${lobby.color.ink};
     }
@@ -437,17 +490,36 @@ const Card = styled.section`
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
+        gap: 8px;
         width: 100%;
-        min-height: 44px;
+        ${dockRowSize}
         box-sizing: border-box;
         margin: 0;
-        padding: 10px;
+        padding: 6px;
         border: 0;
         border-radius: ${base.radius.control}px;
         background: transparent;
         text-align: left;
         ${panelSelection}
+    }
+    .row.preferences {
+        margin-top: 4px;
+        padding-inline: 8px;
+        color: ${base.color.secondary};
+        font-size: ${base.font.size.md}px;
+        &:hover {
+            background: ${base.color.line.soft};
+        }
+    }
+    .paired {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 6px 8px;
+        animation: dock-panel-in ${base.motion.enter}ms ${base.motion.ease};
+        @media (prefers-reduced-motion: reduce) {
+            animation: none;
+        }
     }
     .row[role="switch"] {
         ${dockSwitch}
@@ -473,9 +545,9 @@ const Card = styled.section`
         background: ${base.color.line.subtle};
     }
     .lead {
-        min-height: 64px;
+        min-height: 48px;
         margin-bottom: 4px;
-        padding: 10px 16px;
+        padding: 8px 10px;
         border-radius: ${base.radius.card}px;
         border: 1px solid ${landing.color.lineStrong};
         font-weight: ${base.font.weight.medium};
@@ -491,7 +563,8 @@ const Card = styled.section`
         display: grid;
         gap: 2px;
         margin: 0;
-        padding: 0 10px 14px;
+        padding: 2px 6px 8px;
+        font-size: ${base.font.size.md}px;
         color: ${lobby.color.secondary};
     }
     .connect b {
@@ -509,10 +582,10 @@ const Card = styled.section`
     }
     dl {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 10px 20px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+        gap: 8px 14px;
         margin: 8px 0 0;
-        padding: 16px 10px 4px;
+        padding: 12px 6px 4px;
         border-top: 1px solid ${base.color.line.subtle};
         font-size: ${base.font.size.sm}px;
     }

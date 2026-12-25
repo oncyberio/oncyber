@@ -3,7 +3,7 @@
  *
  * A space has two families of panels: the ones the control panel has always
  * had (`PanelTab`: users, profile, explore, ...) and the ones the visitor
- * dock opens itself (avatars, emotes, people, more, search). `SpacePanel` is the single value
+ * dock opens itself (avatars, emotes, people, more, admin, search). `SpacePanel` is the single value
  * for both, so opening any panel replaces whichever was open and two can
  * never be open at once. Chat is not a panel and is never touched here.
  *
@@ -36,7 +36,13 @@ export type PanelTab =
     | "select-media-placeholder";
 
 /** A panel the visitor dock opens itself. */
-export type DockPanel = "avatars" | "emotes" | "people" | "more" | "search";
+export type DockPanel =
+    | "avatars"
+    | "emotes"
+    | "people"
+    | "more"
+    | "admin"
+    | "search";
 
 /** The panel open over the space; "" means none. */
 export type SpacePanel = PanelTab | DockPanel;
@@ -62,6 +68,7 @@ const DOCK_PANELS: readonly string[] = [
     "emotes",
     "people",
     "more",
+    "admin",
     "search",
 ];
 

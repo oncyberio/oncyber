@@ -22,6 +22,9 @@ import {
     DockMoreTop,
     useMoreFocus,
 } from "@features/content-host/DockMorePanel";
+import AdminControlsPanel, {
+    ADMIN_CONTROLS,
+} from "@features/content-host/AdminControlsPanel";
 import NativeVisitorPanel from "@features/content-host/NativeVisitorPanel";
 import { goToExperience } from "@utils/experienceNavigation";
 import {
@@ -36,7 +39,13 @@ import type { GameSetting, GameSettingValue } from "../contract/gameSettings";
 import GameSettingsList from "./GameSettingsList";
 import { gamePickId } from "./staffPickCards";
 
-export type GameDockPanel = "search" | "more" | "people" | "settings" | null;
+export type GameDockPanel =
+    | "search"
+    | "more"
+    | "admin"
+    | "people"
+    | "settings"
+    | null;
 
 /** Who is in the game's room, for the People panel. */
 export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
@@ -106,7 +115,7 @@ export function useGameDockPanels({
     const moreButton = useRef<HTMLButtonElement>(null);
     const searchPanel = useRef<HTMLDivElement>(null);
     const peoplePanel = useRef<HTMLDivElement>(null);
-    const settingsPanel = useRef<HTMLDivElement>(null);
+    const utilityPanel = useRef<HTMLDivElement>(null);
     const hasSettings = !!settings?.items.length;
     // The game took its settings back (a new round, a reload inside it).
     useEffect(() => {
@@ -131,7 +140,12 @@ export function useGameDockPanels({
         typeof document !== "undefined" &&
         typeof document.documentElement?.requestFullscreen === "function";
 
-    const staffPick = useStaffPick(panel === "more" ? gameId : undefined);
+    const staffPick = useStaffPick(
+        panel === "more" || panel === "admin" ? gameId : undefined
+    );
+    useEffect(() => {
+        if (panel === "admin" && !staffPick.curator) setPanel("more");
+    }, [panel, staffPick.curator]);
 
     // Send the action after More closes and returns focus.
     useEffect(() => {
@@ -153,8 +167,8 @@ export function useGameDockPanels({
                 ? searchPanel
                 : panel === "people"
                 ? peoplePanel
-                : panel === "settings"
-                ? settingsPanel
+                : panel === "settings" || panel === "admin"
+                ? utilityPanel
                 : morePanel;
         const button = panel === "search" ? searchButton : moreButton;
         const dismiss = (event: PointerEvent) => {
@@ -367,7 +381,7 @@ export function useGameDockPanels({
                 </div>
             )}
             {panel === "settings" && settings && hasSettings && (
-                <div ref={settingsPanel} style={{ display: "contents" }}>
+                <div ref={utilityPanel} style={{ display: "contents" }}>
                     <NativeVisitorPanel
                         title="Settings"
                         returnFocusRef={moreButton}
@@ -381,6 +395,27 @@ export function useGameDockPanels({
                             onChange={settings.change}
                         />
                     </NativeVisitorPanel>
+                </div>
+            )}
+            {panel === "admin" && staffPick.curator && (
+                <div ref={utilityPanel} style={{ display: "contents" }}>
+                    <AdminControlsPanel
+                        returnFocusRef={moreButton}
+                        onBack={() => backToMore(ADMIN_CONTROLS)}
+                        onClose={() => close("admin")}
+                        actions={[
+                            {
+                                icon: "star",
+                                label: staffPick.busy
+                                    ? "Saving…"
+                                    : staffPick.picked
+                                    ? "Remove from staff picks"
+                                    : "Add to staff picks",
+                                disabled: staffPick.busy,
+                                onClick: staffPick.toggle,
+                            },
+                        ]}
+                    />
                 </div>
             )}
             {panel === "more" && (
@@ -451,18 +486,11 @@ export function useGameDockPanels({
                             </DockMoreGroup>
                         )}
                         {staffPick.curator && (
-                            <DockMoreGroup name="Admin controls" tone="admin">
+                            <DockMoreGroup>
                                 <DockMoreAction
-                                    icon="star"
-                                    label={
-                                        staffPick.busy
-                                            ? "Saving…"
-                                            : staffPick.picked
-                                            ? "Remove from staff picks"
-                                            : "Add to staff picks"
-                                    }
-                                    disabled={staffPick.busy}
-                                    onClick={staffPick.toggle}
+                                    icon="shield"
+                                    label={ADMIN_CONTROLS}
+                                    onClick={() => setPanel("admin")}
                                 />
                             </DockMoreGroup>
                         )}

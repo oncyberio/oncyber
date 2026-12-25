@@ -226,7 +226,16 @@ ${stick("left-stick-press", shape.leftStick)}${stick(
     )}${dpad}${face}</svg>`;
 }
 
-const SKIN = `<defs><linearGradient id="oncyber-pad-skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".2"/><stop offset=".55" stop-color="currentColor" stop-opacity=".12"/><stop offset="1" stop-color="currentColor" stop-opacity=".06"/></linearGradient></defs>`;
+// Shallow edges on the shell and raised keys, tinted by the host's ink.
+const SKIN = `<defs>
+<linearGradient id="oncyber-pad-skin" x1=".35" y1="0" x2=".56" y2="1">
+<stop stop-color="currentColor" stop-opacity=".37"/><stop offset=".06" stop-color="currentColor" stop-opacity=".28"/><stop offset=".53" stop-color="currentColor" stop-opacity=".17"/><stop offset=".95" stop-color="currentColor" stop-opacity=".09"/><stop offset="1" stop-color="currentColor" stop-opacity=".16"/>
+</linearGradient>
+<linearGradient id="oncyber-pad-key" x2=".2" y2="1"><stop stop-color="currentColor" stop-opacity=".2"/><stop offset=".25" stop-color="currentColor" stop-opacity=".09"/><stop offset="1" stop-color="black" stop-opacity=".19"/></linearGradient>
+<radialGradient id="oncyber-pad-lit" cy=".43" r=".6"><stop stop-color="var(--remap-chosen,#fff)"/><stop offset=".52" stop-color="var(--remap-chosen,#fff)" stop-opacity=".98"/><stop offset=".9" stop-color="var(--remap-chosen,#fff)" stop-opacity=".76"/><stop offset="1" stop-color="var(--remap-chosen,#fff)" stop-opacity=".55"/></radialGradient>
+<linearGradient id="oncyber-pad-rim" x2=".3" y2="1"><stop stop-color="currentColor" stop-opacity=".68"/><stop offset=".55" stop-color="currentColor" stop-opacity=".25"/><stop offset="1" stop-color="currentColor" stop-opacity=".44"/></linearGradient>
+<filter id="oncyber-pad-lift" x="-80%" width="260%" y="-80%" height="280%"><feDropShadow dx="0" dy="1.3" stdDeviation=".7" flood-color="black" flood-opacity=".7"/></filter>
+</defs>`;
 /**
  * The right Joy-Con: the rail it slides on at 0, its round side at 36, 102
  * high. The left one is the same mirrored, but for where the stick is.

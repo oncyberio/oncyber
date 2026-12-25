@@ -3,7 +3,15 @@ import styled, { css } from "styled-components";
 import { brandFoundation } from "@styles/brand";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import { mobileDockPanelLayout } from "@features/lobby/lobbyPanelStyles";
-import { dockFocus, dockHeading, dockSurface } from "./dockPanelStyles";
+import { useDockPlacement } from "./useDockPlacement";
+import {
+    dockFocus,
+    dockHeading,
+    dockMetrics,
+    dockPlacement,
+    dockRowSize,
+    dockSurface,
+} from "./dockPanelStyles";
 import Icon from "@features/landing-carousel/components/Icon";
 import useClickAway from "@features/lobby/useClickAway";
 
@@ -26,6 +34,7 @@ export default function NativeVisitorPanel({
     children,
     onClose,
     onBack,
+    backLabel = "Back to More",
     returnFocusRef,
     className,
     closeOnClickAway = true,
@@ -34,6 +43,7 @@ export default function NativeVisitorPanel({
     children: React.ReactNode;
     onClose(): void;
     onBack?: () => void;
+    backLabel?: string;
     returnFocusRef?: React.RefObject<HTMLButtonElement>;
     className?: string;
     /** False for a panel holding something being written (a report). */
@@ -41,6 +51,7 @@ export default function NativeVisitorPanel({
 }) {
     const heading = useRef<HTMLHeadingElement>(null);
     const frame = useRef<HTMLElement>(null);
+    useDockPlacement(frame);
     const close = useRef(onClose);
     close.current = onClose;
     useClickAway(
@@ -83,10 +94,10 @@ export default function NativeVisitorPanel({
                 {onBack && (
                     <button
                         type="button"
-                        aria-label="Back to More"
+                        aria-label={backLabel}
                         onClick={onBack}
                     >
-                        <Icon name="back" size={19} />
+                        <Icon name="back" size={18} />
                     </button>
                 )}
                 <h2 ref={heading} tabIndex={-1}>
@@ -97,7 +108,7 @@ export default function NativeVisitorPanel({
                     aria-label={`Close ${title.toLowerCase()}`}
                     onClick={onClose}
                 >
-                    <Icon name="close" size={19} />
+                    <Icon name="close" size={18} />
                 </button>
             </div>
             <div className="native-panel-body">{children}</div>
@@ -138,15 +149,15 @@ export const NativePanelFrame = styled.section`
     position: fixed;
     z-index: 10020;
     left: 50%;
-    bottom: max(82px, calc(env(safe-area-inset-bottom) + 70px));
+    ${dockPlacement}
+    bottom: var(--more-bottom);
     transform: translateX(-50%);
     display: flex;
     flex-direction: column;
-    width: 402px;
+    width: ${dockMetrics.panelWidth}px;
     max-width: calc(100vw - 32px);
     max-height: calc(
-        100dvh - max(82px, env(safe-area-inset-bottom) + 70px) -
-            max(88px, env(safe-area-inset-top) + 72px)
+        100dvh - var(--more-bottom) - max(88px, env(safe-area-inset-top) + 72px)
     );
     overflow: hidden;
     pointer-events: auto;
@@ -158,7 +169,7 @@ export const NativePanelFrame = styled.section`
         overflow-y: auto;
         overscroll-behavior: contain;
         scrollbar-width: thin;
-        padding: 5px 20px 21px;
+        padding: 4px 14px 14px;
     }
     .native-panel-body > :first-child {
         margin-top: 0;
@@ -168,17 +179,16 @@ export const NativePanelFrame = styled.section`
     }
     @media (max-width: 680px) {
         ${mobileDockPanelLayout}
-        border-radius:${base.radius.panel}px;
-        .native-panel-body {
-            padding-inline: 16px;
-        }
+        bottom: var(--more-bottom);
+        max-width: ${dockMetrics.panelWidth}px;
+        margin-inline: auto;
     }
 `;
 
 export const UtilityStack = styled.div`
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 10px;
     width: 100%;
     min-width: 0;
     color: var(--oc-ink, ${base.color.ink});
@@ -204,15 +214,18 @@ export const UtilityActions = styled.div`
 `;
 
 export const UtilityButton = styled.button<{ $primary?: boolean }>`
-    min-height: 40px;
-    padding: 10px 14px;
+    ${dockRowSize}
+    padding: 8px 12px;
     border: 1px solid ${base.color.line.default};
     border-radius: ${base.radius.control}px;
     background: ${({ $primary }) =>
         $primary ? base.color.ink : base.color.line.faint};
     color: ${({ $primary }) =>
         $primary ? base.color.paperInk : base.color.ink};
-    font: ${base.font.weight.medium} 14px/20px ${base.font.sans};
+    && {
+        font: ${base.font.weight.medium} ${base.font.size.body}px / 20px
+            ${base.font.sans};
+    }
     cursor: pointer;
     &:hover:not(:disabled) {
         filter: brightness(1.12);
@@ -222,15 +235,12 @@ export const UtilityButton = styled.button<{ $primary?: boolean }>`
         cursor: default;
     }
     ${dockFocus}
-    @media (max-width: 680px) {
-        min-height: 44px;
-    }
 `;
 
 export const UtilityTextarea = styled.textarea`
     box-sizing: border-box;
     width: 100%;
-    min-height: 120px;
+    min-height: 100px;
     resize: vertical;
     padding: 12px;
     border: 1px solid ${base.color.line.default};
@@ -253,15 +263,17 @@ export const UtilityTextarea = styled.textarea`
 export const UtilityRow = styled.button`
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     width: 100%;
-    min-height: 48px;
-    padding: 12px;
+    ${dockRowSize}
+    padding: 8px 10px;
     border: 1px solid ${base.color.line.subtle};
     border-radius: ${base.radius.control}px;
     background: ${base.color.line.faint};
     color: ${base.color.ink};
-    font: 15px/20px ${base.font.sans};
+    && {
+        font: ${base.font.size.body}px / 20px ${base.font.sans};
+    }
     text-align: left;
     cursor: pointer;
     &:hover:not(:disabled) {
