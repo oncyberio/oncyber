@@ -23,7 +23,7 @@ it.each([
     const { cols, rows, pitch, geometry, w: width } = lamps(w, h, ratio);
     const across = (width * geometry.span) / geometry.lens / cols;
     expect(across / pitch).toBeCloseTo(1, 1);
-    expect(pitch).toBeGreaterThanOrEqual(4.9);
+    expect(pitch).toBeGreaterThanOrEqual(3.9);
     // Enough of them for a cover to stay readable.
     expect(cols).toBeGreaterThan(100);
     expect(rows).toBeGreaterThan(40);

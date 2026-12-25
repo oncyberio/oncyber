@@ -14,9 +14,9 @@ import { displayGeometry, lensShade } from "./display";
  */
 
 /** Distance between two lamps in a 1440px window, in CSS pixels. */
-const PITCH = 3.8;
-/** Fewer device pixels than this per lamp turn into moiré, not dots. */
-const MIN_PIXELS = 5;
+const PITCH = 3;
+/** Fewer device pixels than this per lamp no longer read as dots. */
+const MIN_PIXELS = 4;
 /** Lamps along one side of a cabinet, the tiles a real wall is built from. */
 const CABINET = 24;
 
@@ -110,14 +110,18 @@ void main() {
 const drawLamps = `#version 300 es
 precision highp float;
 ${change}
-uniform vec2 size;
+uniform vec2 screen;
 uniform vec4 wall;
 uniform vec2 shade[6];
 out vec4 color;
+// The length of lamp along a row, up to this point.
+vec2 litTo(vec2 p) {
+    return floor(p) * .85 + clamp(fract(p) - .075, 0., .85);
+}
 void main() {
     float middle = wall.x, tall = wall.y, lens = wall.z, span = wall.w;
-    vec2 pixel = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
-    float ray = (pixel.x * 2. / size.x - 1.) * lens;
+    vec2 pixel = vec2(gl_FragCoord.x, screen.y - gl_FragCoord.y);
+    float ray = (pixel.x * 2. / screen.x - 1.) * lens;
     float reach = tall * sqrt(1. + ray * ray);
     vec2 at = vec2(atan(ray) / (span * 2.) + .5,
         (pixel.y - middle) / reach + .5);
@@ -138,26 +142,29 @@ void main() {
     vec3 spill = mix(textureLod(before, at, 1.6).rgb,
         textureLod(after, at, 1.6).rgb, turn);
 
-    // A round-cornered lamp in a dark board. Soften it by the size of a
-    // pixel, and hand over to an even tone when a lamp is too small to draw.
-    vec2 corner = abs(lamps - cell - .5) - .15;
-    float gap = length(max(corner, 0.)) - .27;
-    float soft = max(blur.x, blur.y) * .62;
-    float lamp = 1. - smoothstep(-soft, soft, gap);
-    lamp = mix(lamp, .62, smoothstep(.34, .6, max(blur.x, blur.y)));
+    // A round-cornered lamp in a dark board, softened by the size of a pixel.
+    float size = max(blur.x, blur.y), soft = size * .62;
+    vec2 corner = abs(lamps - cell - .5) - .17;
+    float lamp = 1. - smoothstep(-soft, soft, length(max(corner, 0.)) - .27);
+    // With a few pixels per lamp that would turn into moiré. Measure instead
+    // how much of the pixel is lamp.
+    vec2 reachable = blur * 1.6;
+    vec2 filled = (litTo(lamps + reachable * .5) - litTo(lamps - reachable * .5))
+        / reachable;
+    lamp = mix(lamp, filled.x * filled.y, smoothstep(.12, .26, size));
 
     vec2 cabinet = lamps / ${CABINET}.;
     vec2 seam = abs(fract(cabinet + .5) - .5) * ${CABINET}.;
     float joint = smoothstep(.06, .06 + max(soft, .16), min(seam.x, seam.y));
-    float tint = 1. + (noise(floor(cabinet) + 7.) - .5) * .07
-        + (noise(cell + 3.) - .5) * .08;
+    float tint = 1. + (noise(floor(cabinet) + 7.) - .5) * .06
+        + (noise(cell + 3.) - .5) * .06;
 
-    vec3 light = (lit * lamp * 1.42 * tint + spill * .17) * mix(.5, 1., joint);
+    vec3 light = (lit * lamp * 1.18 * tint + spill * .25) * mix(.62, 1., joint);
     light = min(light, 1.);
     vec3 shown = mix(light * 12.92, 1.055 * pow(light, vec3(1. / 2.4)) - .055,
         step(.0031308, light));
 
-    float x = pixel.x / size.x, dim = shade[5].y;
+    float x = pixel.x / screen.x, dim = shade[5].y;
     for (int i = 5; i > 0; i--)
         if (x < shade[i].x)
             dim = mix(shade[i - 1].y, shade[i].y,
@@ -308,7 +315,7 @@ export function createLedWall(canvas: HTMLCanvasElement, duration: number) {
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.clear(gl.COLOR_BUFFER_BIT);
         use(draw);
-        gl.uniform2f(draw.at.size, w, canvas.height);
+        gl.uniform2f(draw.at.screen, w, canvas.height);
         gl.uniform4f(
             draw.at.wall,
             geometry.mid * h - top,

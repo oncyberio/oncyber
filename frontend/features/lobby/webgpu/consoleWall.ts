@@ -23,9 +23,9 @@ const HEIGHT = 6.5;
 const BOTTOM = 0.08;
 const BACK = -5;
 // The screen on Home is made of lamps (landing-carousel/console/ledWall.ts),
-// and so is this one. They are 6 cm apart: about as fine as on Home from
+// and so is this one. They are 5 cm apart: about as fine as on Home from
 // where a visitor arrives, and a wall of lights up close.
-const LAMPS = [Math.round(WIDTH / 0.06), Math.round(HEIGHT / 0.06)] as const;
+const LAMPS = [Math.round(WIDTH / 0.05), Math.round(HEIGHT / 0.05)] as const;
 /** Lamps along one side of a cabinet, the tiles a real wall is built from. */
 const CABINET = 24;
 
@@ -42,13 +42,13 @@ function lampPattern() {
     const blur = pixel.x.max(pixel.y);
     const soft = blur.mul(0.62);
     // Up close, a round-cornered lamp in a dark board.
-    const gap = at.sub(centre).abs().sub(0.15).max(0).length().sub(0.27);
+    const gap = at.sub(centre).abs().sub(0.17).max(0).length().sub(0.27);
     const near = smoothstep(soft.negate(), soft, gap).oneMinus();
     // A few pixels per lamp would shimmer. Measure instead how much of the
     // pixel is lamp: the length lit up to its far side, less its near side.
     const reach = pixel.mul(1.6).max(0.001);
     const litTo = (p: typeof at) =>
-        p.floor().mul(0.8).add(p.fract().sub(0.1).clamp(0, 0.8));
+        p.floor().mul(0.85).add(p.fract().sub(0.075).clamp(0, 0.85));
     const lit = litTo(at.add(reach.mul(0.5)))
         .sub(litTo(at.sub(reach.mul(0.5))))
         .div(reach);
@@ -59,11 +59,11 @@ function lampPattern() {
         skip: blur.max(0.5).log2().add(1),
         lamp: mix(
             mix(near, lit.x.mul(lit.y), smoothstep(0.12, 0.26, blur)),
-            0.64,
+            0.72,
             far
         ).mul(
             mix(
-                0.5,
+                0.62,
                 1,
                 smoothstep(0.06, blur.max(0.16).add(0.06), joint.x.min(joint.y))
             )
@@ -163,7 +163,7 @@ export function createConsoleWall() {
         level.add(skip)
     );
     const spill = texture(active, point.mul(crop).add(0.5), level.add(1.6));
-    const lit = art.rgb.mul(lamp).mul(1.42).add(spill.rgb.mul(0.17)).min(1);
+    const lit = art.rgb.mul(lamp).mul(1.18).add(spill.rgb.mul(0.25)).min(1);
     const edge = vec2(0.5).sub(point.abs()).mul(vec2(WIDTH, HEIGHT));
     const inset = edge.x.min(edge.y);
     // Dark bezel with a narrow highlight along its outer edge.
