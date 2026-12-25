@@ -443,7 +443,9 @@ describe("Privy bird funding", () => {
                     return delivered();
                 });
             if (when === "the account server is unreachable")
-                mockPost.mockRejectedValueOnce(TypeError("Failed to fetch"));
+                mockPost
+                    .mockRejectedValueOnce(TypeError("Failed to fetch"))
+                    .mockRejectedValueOnce(TypeError("Failed to fetch"));
             if (when === "the account server has no answer")
                 mockPost.mockResolvedValueOnce({
                     ok: false,
@@ -1058,7 +1060,7 @@ test.each([
     "nothing is signed when %s, and the wallet stays open for another try",
     async (_when, answer) => {
         const payer = await start();
-        mockPost.mockImplementationOnce(answer);
+        mockPost.mockImplementation(answer);
         await act(async () => {
             await expect(payer.once(memo, lifetime.signal)).rejects.toThrow(
                 "unavailable"
@@ -1066,11 +1068,63 @@ test.each([
         });
         expect(mockSign).not.toHaveBeenCalled();
         expect(mockDisconnect).not.toHaveBeenCalled();
+        mockPost.mockResolvedValue(response(verified));
         const next = "0x" + "cd".repeat(32);
         await payer.once(next, lifetime.signal);
         expect(mockSign).toHaveBeenCalledTimes(1);
     }
 );
+test("a connection that drops is asked over once, and the payment goes on", async () => {
+    const payer = await start();
+    mockPost.mockClear().mockRejectedValueOnce(TypeError("Failed to fetch"));
+    await payer.once(memo, lifetime.signal);
+    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(mockPost.mock.calls[1]).toEqual(mockPost.mock.calls[0]);
+    expect(mockSign).toHaveBeenCalledTimes(1);
+});
+test("a payment that was called off is not asked about again", async () => {
+    const payer = await start();
+    const abort = new AbortController();
+    mockPost.mockClear().mockImplementationOnce(async () => {
+        abort.abort();
+        throw TypeError("Failed to fetch");
+    });
+    await expect(payer.once(memo, abort.signal)).rejects.toThrow();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockDisconnect).not.toHaveBeenCalled();
+});
+test("a wallet that stalls holds up no other payment, and its late signature is never sent", async () => {
+    const payer = await start();
+    const abort = new AbortController();
+    let sign: (signed: object) => void;
+    mockSign.mockImplementationOnce(
+        () => new Promise((resolve) => (sign = resolve))
+    );
+    const signed = jest.fn();
+    (sendEmbedded as jest.Mock).mockImplementation(
+        async (transfer, check, signNow) => {
+            signed(await signNow({ type: 118 }), transfer.memo);
+            check();
+            return { address: owner, transaction: transfer.memo };
+        }
+    );
+    const stalled = payer.once(memo, abort.signal);
+    stalled.catch(() => {});
+    await act(async () => {});
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    const next = "0x" + "cd".repeat(32);
+    await expect(payer.once(next, lifetime.signal)).rejects.toThrow(
+        "unavailable"
+    );
+    abort.abort();
+    await expect(stalled).rejects.toThrow("unavailable");
+    await payer.once(next, lifetime.signal);
+    sign({ signedTransaction: "0x76ff" });
+    await act(async () => {});
+    expect(signed.mock.calls).toEqual([["0x76", next]]);
+    expect(mockDisconnect).not.toHaveBeenCalled();
+});
 test("being told it is someone else ends the wallet session", async () => {
     const payer = await start();
     mockPost.mockResolvedValueOnce({ ok: false, status: 409 });

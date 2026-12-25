@@ -17,6 +17,8 @@ function plugin(name: string, exports: object) {
 
 const create = jest.fn((config) => config);
 const waitForTransactionReceipt = jest.fn();
+const getTransactionReceipt = jest.fn();
+const getBlock = jest.fn();
 const getChainId = jest.fn(async () => CHAIN);
 const feeManager = "0xfeec000000000000000000000000000000000000";
 const viem = jest.requireActual(
@@ -32,6 +34,8 @@ plugin("accounts/plugins/viem", { viem: () => ({}) });
 plugin("viem", {
     createPublicClient: () => ({
         getChainId,
+        getBlock,
+        getTransactionReceipt,
         waitForTransactionReceipt,
     }),
     http: () => ({}),
@@ -263,6 +267,99 @@ describe("verified OUSD fees", () => {
             expect(await verify({ ...receipt, ...change })).toBe(true);
             expect(waitForTransactionReceipt).toHaveBeenCalledTimes(1);
             expect(getChainId).toHaveBeenCalledTimes(1);
+        });
+    });
+    describe("a payment that was sent and has no receipt", () => {
+        const expires = 1_800_000_000;
+        const missing = Error("timeout");
+        const unknown = Object.assign(Error("not found"), {
+            name: "TransactionReceiptNotFoundError",
+        });
+        const verify = (due: number | undefined = expires) =>
+            openTempo().verify({ ...payment, expires: due }, memo, signal);
+        let clock: jest.SpyInstance;
+        beforeEach(() => {
+            clock = jest
+                .spyOn(Date, "now")
+                .mockReturnValue((expires - 20) * 1000);
+            waitForTransactionReceipt.mockRejectedValue(missing);
+            getBlock
+                .mockReset()
+                .mockResolvedValue({ timestamp: BigInt(expires + 10) });
+            getTransactionReceipt.mockReset().mockRejectedValue(unknown);
+        });
+        afterEach(() => clock.mockRestore());
+
+        test("never happened, once the chain is well past the time it had", async () => {
+            await expect(verify()).rejects.toThrow("lapsed");
+            expect(getBlock.mock.invocationCallOrder[0]).toBeLessThan(
+                getTransactionReceipt.mock.invocationCallOrder[0]
+            );
+            expect(getTransactionReceipt).toHaveBeenCalledWith({
+                hash: transaction,
+            });
+        });
+
+        test("can still happen before that, whatever this computer's clock says", async () => {
+            getBlock.mockResolvedValue({ timestamp: BigInt(expires + 9) });
+            await expect(verify()).rejects.toBe(missing);
+            expect(getTransactionReceipt).not.toHaveBeenCalled();
+            clock.mockReturnValue((expires + 3600) * 1000);
+            await expect(verify()).rejects.toBe(missing);
+        });
+
+        test("made it after all when the last look finds it", async () => {
+            getTransactionReceipt.mockResolvedValue(receipt);
+            await expect(verify()).rejects.toBe(missing);
+            waitForTransactionReceipt.mockResolvedValue(receipt);
+            expect(await verify()).toBe(true);
+        });
+
+        test.each([
+            ["the block", () => getBlock.mockRejectedValue(Error("rpc"))],
+            [
+                "the receipt",
+                () => getTransactionReceipt.mockRejectedValue(Error("rpc")),
+            ],
+            ["the network", () => getChainId.mockResolvedValueOnce(1)],
+        ])("says nothing while %s can't be read", async (_name, fail) => {
+            fail();
+            const answer = await verify().catch((error) => error.message);
+            expect(["rpc", "timeout", false]).toContain(answer);
+        });
+
+        test("is only given up on when it had a time to be made in", async () => {
+            await expect(
+                openTempo().verify(payment, memo, signal)
+            ).rejects.toBe(missing);
+            const quote = { owner, to: RECIPIENT, units: PRICE, memo };
+            await expect(
+                openTempo().cashout.verify(quote, payment, signal)
+            ).rejects.toBe(missing);
+            expect(getBlock).not.toHaveBeenCalled();
+        });
+
+        test("isn't waited for as long once its time is up", async () => {
+            const waited = () =>
+                waitForTransactionReceipt.mock.calls.map(
+                    ([{ timeout }]) => timeout
+                );
+            await verify().catch(() => {});
+            clock.mockReturnValue((expires + 11) * 1000);
+            await verify().catch(() => {});
+            expect(waited()).toEqual([14000, 2000]);
+        });
+
+        test("was turned down when the chain says so", async () => {
+            const reverted = { ...receipt, status: "reverted" };
+            waitForTransactionReceipt.mockResolvedValue(reverted);
+            await expect(verify()).rejects.toThrow("reverted");
+            // Not when the answer is about another payment.
+            waitForTransactionReceipt.mockResolvedValue({
+                ...reverted,
+                transactionHash: memo,
+            });
+            expect(await verify()).toBe(false);
         });
     });
     test("cash-out still matches only the memo transfer", async () => {

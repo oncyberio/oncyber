@@ -495,7 +495,9 @@ export function CheckoutSheet({
                   },
               }
         : buyer && checking
-        ? { label: "I reviewed my activity", run: visit.dismissUnconfirmed }
+        ? view.awaiting
+            ? { label: "Check again", run: visit.checkAgain }
+            : { label: "I reviewed my activity", run: visit.dismissUnconfirmed }
         : buyer && openGameWallet
         ? { label: "Continue", run: () => visit.chooseEmbedded() }
         : buyer && lowBalance
@@ -866,7 +868,9 @@ export function CheckoutSheet({
                         {buyer && checking && (
                             <div className="limit">
                                 <p role="status" id="payment-status">
-                                    A previous payment may still settle.{" "}
+                                    {view.awaiting
+                                        ? "Your payment was sent. We’re still waiting for its receipt, and your drink comes with it."
+                                        : "A previous payment may still settle."}{" "}
                                     {(receipt || !gameWallet) && (
                                         <a
                                             className="link"

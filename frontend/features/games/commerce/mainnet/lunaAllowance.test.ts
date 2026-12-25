@@ -652,17 +652,207 @@ test("asking about a saved limit changes nothing, and never holds up a purchase"
     expect(await store.restore()).toMatchObject(saved);
 });
 
+/** The server does its part, and nobody hears back. */
+function lose(times: number, error = Error("network")) {
+    const online = post.getMockImplementation();
+    for (let i = 0; i < times; i++)
+        post.mockImplementationOnce(async (url, init) => {
+            await online(url, init);
+            throw error;
+        });
+}
+const timeout = () => Object.assign(Error("timeout"), { name: "TimeoutError" });
+
+describe("a hold that nobody answers", () => {
+    const next = { ...saved, remaining: 6_000_000n };
+    async function restored() {
+        const store = await seed();
+        const { checkpoint } = await store.restore();
+        post.mockClear();
+        return { store, checkpoint };
+    }
+    const asked = () =>
+        post.mock.calls.map(([, init]) => {
+            const { previous, next } = JSON.parse(init.body);
+            return [previous, next];
+        });
+
+    test("is asked about once more, and held once", async () => {
+        const { store, checkpoint } = await restored();
+        lose(1);
+        await checkpoint.replace("hold");
+        const [[before, hold], ...more] = asked();
+        expect(hold).not.toBe(before);
+        expect(more).toEqual([[hold, hold]]);
+        expect(store.exists()).toBe(false);
+        await checkpoint.replace(next);
+        expect(await store.restore()).toMatchObject(next);
+    });
+
+    test("is sent again when it never arrived", async () => {
+        const { checkpoint } = await restored();
+        post.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+        await checkpoint.replace("hold");
+        const [[before, hold], ...more] = asked();
+        expect(more).toEqual([
+            [hold, hold],
+            [before, hold],
+        ]);
+        checkpoint.detach();
+    });
+
+    test("isn't asked for twice of a server that is slow", async () => {
+        const { checkpoint } = await restored();
+        post.mockRejectedValueOnce(timeout());
+        await expect(checkpoint.replace("hold")).rejects.toThrow("timeout");
+        expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    // Whether the server has it or not, nothing was signed for it.
+    describe.each([
+        ["that arrived", () => lose(1, timeout())],
+        [
+            "that never arrived",
+            () => void post.mockRejectedValueOnce(timeout()),
+        ],
+    ])("%s", (_name, lost) => {
+        async function unanswered() {
+            const context = await restored();
+            lost();
+            await expect(context.checkpoint.replace("hold")).rejects.toThrow();
+            return context;
+        }
+
+        test("leaves the limit as it was", async () => {
+            const { store, checkpoint } = await unanswered();
+            await checkpoint.replace(saved);
+            expect(await store.restore()).toMatchObject(saved);
+        });
+
+        test("can be followed by another, even when nothing got through in between", async () => {
+            const { store, checkpoint } = await unanswered();
+            const reconnect = offline();
+            await expect(checkpoint.replace(saved)).rejects.toThrow("storage");
+            reconnect();
+            await checkpoint.replace("hold");
+            await checkpoint.replace(next);
+            expect(await store.restore()).toMatchObject(next);
+        });
+
+        test("leaves nothing behind when the limit is removed", async () => {
+            const { store, checkpoint } = await unanswered();
+            await checkpoint.replace("remove");
+            expect(server.size).toBe(0);
+            expect(store.exists()).toBe(false);
+        });
+    });
+
+    test("can be the very first one of a limit", async () => {
+        const store = lunaStorage(account);
+        const checkpoint = store.fresh(owner, cap);
+        post.mockRejectedValueOnce(timeout());
+        await expect(checkpoint.replace("hold")).rejects.toThrow();
+        const reconnect = offline();
+        await expect(checkpoint.replace(saved)).rejects.toThrow();
+        reconnect();
+        await checkpoint.replace("hold");
+        await checkpoint.replace(next);
+        expect(await store.restore()).toMatchObject(next);
+    });
+
+    test("costs a drink, not the limit, and the next press pays", async () => {
+        const store = await seed();
+        const { visit, view, signed, order } = open();
+        await visit.resume();
+        const reconnect = offline();
+        const finish = order();
+        for (let tries = 0; !view().open && tries < 50; tries++)
+            await new Promise((resolve) => setTimeout(resolve, 2));
+        expect(view()).toMatchObject({
+            open: true,
+            checking: false,
+            message: "Couldn’t complete this payment. Nothing was spent.",
+        });
+        expect(view().restoreProblem).toBeFalsy();
+        expect(view().grant.remaining).toBe(saved.remaining);
+        expect(signed).not.toHaveBeenCalled();
+        reconnect();
+        await visit.confirm(false);
+        expect(finish.mock.calls).toEqual([[{ ok: true }]]);
+        expect(signed).toHaveBeenCalledTimes(1);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect((await store.restore()).remaining).toBe(6_959_956n);
+    });
+
+    test("is waited for by the next press for as long as that one is good, and keeps the limit", async () => {
+        await seed();
+        const { visit, view, signed, order } = open();
+        await visit.resume();
+        // The first press is called off before the server has answered.
+        const online = post.getMockImplementation();
+        let answer: () => void;
+        const asked = new Promise<void>((resolve) =>
+            post.mockImplementationOnce(async (url, init) => {
+                resolve();
+                await new Promise<void>((go) => (answer = go));
+                return online(url, init);
+            })
+        );
+        order();
+        await asked;
+        visit.cancel("one");
+        const { grant } = view();
+        expect(grant.remaining).toBe(saved.remaining);
+        // The second gives up on it after its own five seconds.
+        const clock = jest
+            .spyOn(performance, "now")
+            .mockReturnValue(performance.now() + 60_000);
+        const timers = jest.spyOn(globalThis, "setTimeout");
+        order();
+        const [giveUp] = timers.mock.calls.find(
+            ([, ms]) => Math.round(ms) === 5000
+        );
+        timers.mockRestore();
+        (giveUp as () => void)();
+        for (let tries = 0; !view().open && tries < 50; tries++)
+            await new Promise((resolve) => setTimeout(resolve, 2));
+        expect(view()).toMatchObject({
+            open: true,
+            message: "Couldn’t complete this payment. Nothing was spent.",
+        });
+        expect(view().grant.remaining).toBe(saved.remaining);
+        expect(signed).not.toHaveBeenCalled();
+        answer();
+        await visit.confirm(false);
+        expect(signed).toHaveBeenCalledTimes(1);
+        expect(view().grant.remaining).toBe(6_959_956n);
+        clock.mockRestore();
+    });
+
+    test("is no reason to set the limit again after a reload", async () => {
+        const store = await seed();
+        const first = open();
+        await first.visit.resume();
+        const reconnect = offline();
+        first.order();
+        for (let tries = 0; !first.view().open && tries < 50; tries++)
+            await new Promise((resolve) => setTimeout(resolve, 2));
+        first.visit.leavePage();
+        first.visit.dispose();
+        reconnect();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const second = open();
+        await second.visit.resume();
+        expect(second.view().grant).toMatchObject({
+            remaining: saved.remaining,
+            cap,
+        });
+        expect(store.exists()).toBe(true);
+    });
+});
+
 describe("a reply that gets lost", () => {
     const next = { ...saved, remaining: 6_000_000n };
-    /** The server does its part, and nobody hears back. */
-    function lose(times: number) {
-        const online = post.getMockImplementation();
-        for (let i = 0; i < times; i++)
-            post.mockImplementationOnce(async (url, init) => {
-                await online(url, init);
-                throw Error("network");
-            });
-    }
     async function held() {
         const store = await seed();
         const { checkpoint } = await store.restore();

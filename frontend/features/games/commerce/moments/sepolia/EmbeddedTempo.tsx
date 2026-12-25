@@ -117,6 +117,18 @@ function guard(signal: AbortSignal) {
         throw Error("unavailable");
 }
 
+/** Whatever comes first: the answer, or the end of what it was asked for. */
+function whileWanted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise((resolve, reject) => {
+        const over = () => reject(Error("unavailable"));
+        if (signal.aborted) over();
+        signal.addEventListener("abort", over);
+        work.then(resolve, reject).finally(() =>
+            signal.removeEventListener("abort", over)
+        );
+    });
+}
+
 async function attest<T extends EmbeddedApp>(
     account: string,
     signal: AbortSignal,
@@ -126,15 +138,26 @@ async function attest<T extends EmbeddedApp>(
         | { action: "available" }
 ): Promise<T> {
     guard(signal);
-    const response = await fetch("/api/commerce/embedded", {
-        method: "POST",
-        mode: "same-origin",
-        credentials: "same-origin",
-        redirect: "error",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-OC-Embedded": "1" },
-        body: JSON.stringify(request),
-        signal,
+    const ask = () =>
+        fetch("/api/commerce/embedded", {
+            method: "POST",
+            mode: "same-origin",
+            credentials: "same-origin",
+            redirect: "error",
+            cache: "no-store",
+            headers: {
+                "Content-Type": "application/json",
+                "X-OC-Embedded": "1",
+            },
+            body: JSON.stringify(request),
+            signal,
+        });
+    // A connection that was dropped says nothing about who is paying. The
+    // server only answers questions here, so asking once more is safe.
+    const response = await ask().catch((error) => {
+        if (!(error instanceof TypeError)) throw error;
+        guard(signal);
+        return ask();
     });
     if (response.status === 409) throw Error("wallet-link");
     if (response.status === 404) throw Error("wallet-setup");
@@ -474,18 +497,24 @@ export async function connectEmbedded(
                         typeof current.current.signTransaction
                     >[0]["transaction"],
                     expires: number,
-                    permitted: () => void
+                    permitted: () => void,
+                    abort: AbortSignal
                 ) {
                     permitted();
                     const wallet = signer();
                     if (!wallet) throw Error("account");
                     if (expires <= Math.floor(Date.now() / 1000))
                         throw Error("expired");
-                    const { signedTransaction } =
-                        await current.current.signTransaction({
+                    // A wallet that stalls must not keep the next payment
+                    // waiting. What it signs after this one was called off
+                    // is dropped here, never sent.
+                    const { signedTransaction } = await whileWanted(
+                        current.current.signTransaction({
                             transaction,
                             wallet,
-                        });
+                        }),
+                        abort
+                    );
                     permitted();
                     return signedTransaction;
                 }
@@ -534,7 +563,8 @@ export async function connectEmbedded(
                             const raw = await signNow(
                                 transaction,
                                 expires,
-                                permitted
+                                permitted,
+                                abort
                             );
                             // A changed identity during a slow signature
                             // must not result in a late broadcast.
@@ -858,7 +888,7 @@ export async function connectEmbedded(
                                 abort,
                                 check,
                                 (transaction) =>
-                                    signNow(transaction, until, check),
+                                    signNow(transaction, until, check, abort),
                                 beforeBroadcast,
                                 () => recheck(abort),
                                 until

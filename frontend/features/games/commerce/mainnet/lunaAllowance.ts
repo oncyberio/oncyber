@@ -116,17 +116,20 @@ export function lunaStorage(account: string) {
             owner: string,
             cap: bigint,
             device: string,
-            raw: string | null
+            raw: string | null,
+            /** What the server is known to hold for it. */
+            known: string | null
         ): Checkpoint {
             // The browser lock spans signing and receipt verification. The
             // server consumes the old revision BEFORE signing. Losing the tab
             // releases the lock, never the old authority or prepaid ETH.
-            let held: string | undefined;
+            let held = false;
+            // What it may hold instead, because a reply never came. Only this
+            // tab can have put that there, and nothing was signed for it.
+            let maybe: string[] = [];
             let release: (() => void) | undefined;
             let detached = false;
             let revision = 0;
-            // What the server last took from this tab, once it has.
-            let agreed: string | null | undefined;
             const current = () => {
                 try {
                     return !detached && read() === raw;
@@ -149,16 +152,13 @@ export function lunaStorage(account: string) {
                                 held
                             )
                                 throw Error("busy");
-                            const previous =
-                                raw === null ? null : await digest(raw);
-                            const pending = nonce();
                             if (
-                                !(await exchange(device, previous, pending)) ||
+                                !(await move(nonce(), true)) ||
                                 change !== revision ||
                                 !current()
                             )
                                 throw Error("stale");
-                            held = pending;
+                            held = true;
                             if (raw) localStorage.removeItem(key);
                             raw = null;
                             await new Promise<void>((done) => {
@@ -175,24 +175,42 @@ export function lunaStorage(account: string) {
                 raw = copy;
             }
             // A lost reply leaves two possibilities, and the server knows
-            // which. Saving the same balance twice changes nothing.
-            async function settle(previous: string, value: string | null) {
+            // which. Saving the same balance twice changes nothing. A hold
+            // never waits for a slow server twice, because the press that
+            // pays is only good for a few seconds.
+            async function settle(
+                previous: string | null,
+                value: string | null,
+                hold = false
+            ) {
                 try {
                     return await exchange(device, previous, value);
                 } catch (error) {
-                    if (!value) throw error;
+                    if (!value || (hold && error?.name === "TimeoutError"))
+                        throw error;
                     return (
                         (await exchange(device, value, value)) ||
                         exchange(device, previous, value)
                     );
                 }
             }
+            async function move(value: string | null, hold = false) {
+                const states = [known, ...maybe];
+                if (value) maybe.push(value);
+                for (const state of states)
+                    if (await settle(state, value, hold)) {
+                        known = value;
+                        maybe = [];
+                        return true;
+                    }
+                return false;
+            }
             async function replace(next: Balance | "hold" | "remove") {
                 if (!current()) throw Error("stale");
                 const change = ++revision;
                 if (next === "hold") return claim(change);
                 const prior = raw;
-                if (!prior && !held) return;
+                if (!prior && !held && !maybe.length) return;
                 const saved =
                     next === "remove"
                         ? null
@@ -217,14 +235,11 @@ export function lunaStorage(account: string) {
                     // awaiting the server with the very same local pointer.
                     const newest = () => change === revision && current();
                     if (!newest()) throw Error("stale");
-                    const previous = held ?? agreed ?? (await digest(prior));
-                    const value = saved && (await digest(saved));
-                    if (!(await settle(previous, value))) {
+                    if (!(await move(saved && (await digest(saved))))) {
                         if (raw === saved && current()) put(null);
                         throw Error("stale");
                     }
-                    held = undefined;
-                    agreed = value;
+                    held = false;
                     if (!newest()) throw Error("stale");
                     if (raw !== saved) put(saved);
                 });
@@ -236,9 +251,7 @@ export function lunaStorage(account: string) {
             // Asks about the saved limit without touching it. No lock, so a
             // purchase that starts meanwhile never waits for this.
             async function prepare() {
-                if (!raw || !current()) return;
-                const tag = await digest(raw);
-                await exchange(device, tag, tag);
+                if (raw && current()) await exchange(device, known, known);
             }
             return { current, replace, prepare, detach };
         }
@@ -253,7 +266,7 @@ export function lunaStorage(account: string) {
             changed: (e: StorageEvent) => !e.key || e.key === key,
             fresh(owner: string, cap: bigint) {
                 if (read() !== null) throw Error("stale");
-                return checkpoint(owner, cap, nonce(), null);
+                return checkpoint(owner, cap, nonce(), null, null);
             },
             async restore() {
                 if (!read()) return;
@@ -280,7 +293,8 @@ export function lunaStorage(account: string) {
                             saved.owner,
                             saved.cap,
                             saved.device,
-                            raw
+                            raw,
+                            tag
                         ),
                     };
                 });

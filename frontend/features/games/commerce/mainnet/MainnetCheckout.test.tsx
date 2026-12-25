@@ -75,6 +75,7 @@ function checkout(initial: Partial<State> = {}) {
         connect: jest.fn(),
         fund: jest.fn(),
         dismissUnconfirmed: jest.fn(),
+        checkAgain: jest.fn(),
         chooseEmbedded: jest.fn(),
         revoke: jest.fn(),
         addEmbeddedFunds: jest.fn(),
@@ -500,6 +501,24 @@ test("an unresolved payment only guards the ordinary checkout", () => {
     act(() => button("I reviewed my activity").click());
     expect(visit.dismissUnconfirmed).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("a drink whose receipt is late is looked for again, not written off", () => {
+    const receipt = "0x" + "34".repeat(32);
+    const { visit } = checkout({ checking: true, awaiting: true, receipt });
+    expect(host.textContent).toContain("Your payment was sent.");
+    expect(host.textContent).not.toContain("A previous payment");
+    expect(button("I reviewed my activity")).toBeUndefined();
+    expect(button(pay)).toBeUndefined();
+    expect(
+        host.querySelector<HTMLAnchorElement>("#payment-status a").href
+    ).toBe("https://explore.tempo.xyz/tx/" + receipt);
+    expect(host.querySelector("[data-main-action]")).toBe(
+        button("Check again")
+    );
+    act(() => button("Check again").click());
+    expect(visit.checkAgain).toHaveBeenCalledTimes(1);
+    expect(visit.dismissUnconfirmed).not.toHaveBeenCalled();
 });
 
 test.each([false, true])(

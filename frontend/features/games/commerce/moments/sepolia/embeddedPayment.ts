@@ -111,21 +111,23 @@ export async function checkedEnvelope(request: SignRequest, raw: Hex) {
     return raw as `0x76${string}`;
 }
 
-const tempoClient = () =>
+// A read that a dropped connection cost is asked again at once. A payment is
+// only ever sent once, so that client never repeats anything.
+const tempoClient = (retryCount: number) =>
     createPublicClient({
         chain: tempo,
         cacheTime: 0,
         transport: http("https://rpc.tempo.xyz", {
-            retryCount: 0,
+            retryCount,
+            retryDelay: 100,
             timeout: 7000,
         }),
     });
 
 /** Opens the connection a payment is about to need. */
-export const reachTempo = () => tempoClient().getChainId();
+export const reachTempo = () => tempoClient(1).getChainId();
 
 type Sign = (request: SignRequest) => Promise<Hex>;
-type Client = ReturnType<typeof tempoClient>;
 
 /**
  * `cleared` is what else has to agree before a signature: who is paying, and
@@ -145,7 +147,7 @@ export async function sendEmbedded(
         if (expires <= now()) throw Error("expired");
     };
     live();
-    const client = tempoClient();
+    const client = tempoClient(1);
     const call = {
         address: OUSD,
         abi,
@@ -176,12 +178,14 @@ export async function sendEmbedded(
             feeToken: OUSD,
             authorizationList: undefined,
         }),
+        client.getBlock(),
     ]);
     // Only `cleared` can hold money back. See it end before passing on a
     // failed read, so nothing is still being set aside afterwards.
     reading.catch(() => {});
     await cleared;
-    const [chain, code, balance, price, nonce, estimate] = await reading;
+    const [chain, code, balance, price, nonce, estimate, , block] =
+        await reading;
     if (tempo.id !== CHAIN || chain !== CHAIN) throw Error("network");
     if ((code && code !== "0x") || !Number.isSafeInteger(nonce) || nonce < 0)
         throw Error("account");
@@ -191,6 +195,10 @@ export async function sendEmbedded(
     if (balance < units + reserve)
         throw Object.assign(Error("funds"), { notSubmitted: true });
     live();
+    // The time that is left, by the chain's clock. A computer that is a
+    // minute behind would otherwise only ever send payments that are over.
+    const validBefore = Number(block.timestamp) + expires - now();
+    if (!Number.isSafeInteger(validBefore)) throw Error("network");
     const request: SignRequest = {
         type: 118,
         from: owner,
@@ -201,13 +209,12 @@ export async function sendEmbedded(
         gasLimit: estimate + 1024n,
         maxFeePerGas: price * 2n,
         maxPriorityFeePerGas: 0n,
-        validBefore: expires,
+        validBefore,
     };
-    return signAndSend(client, request, live, sign, beforeBroadcast);
+    return signAndSend(request, live, sign, beforeBroadcast);
 }
 
 async function signAndSend(
-    client: Client,
     request: SignRequest,
     live: () => void,
     sign: Sign,
@@ -224,9 +231,14 @@ async function signAndSend(
     // Only the host broadcasts. Save the exact hash before the network can
     // accept the payment and lose the response.
     const transaction = keccak256(serializedTransaction);
-    beforeBroadcast?.({ address: owner, transaction });
-    const receipt = await broadcast(client, serializedTransaction, transaction);
-    return { address: owner, transaction, ...(receipt && { receipt }) };
+    const payment = {
+        address: owner,
+        transaction,
+        expires: request.validBefore,
+    };
+    beforeBroadcast?.(payment);
+    const receipt = await broadcast(serializedTransaction, transaction);
+    return { ...payment, ...(receipt && { receipt }) };
 }
 
 const unknownMethod = [-32601, -32004];
@@ -240,10 +252,10 @@ const settleMs = 2500;
  * in the SDK's `verify`. Undefined means: sent, look it up.
  */
 async function broadcast(
-    client: Client,
     serializedTransaction: `0x76${string}`,
     expected: Hex
 ): Promise<unknown> {
+    const client = tempoClient(0);
     const matches = (value: unknown) =>
         hash(value) && value.toLowerCase() === expected;
     let timer: ReturnType<typeof setTimeout>;

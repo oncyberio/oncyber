@@ -121,6 +121,7 @@ test("wrong chain, contract recipient, failed simulation, high fees or low funds
         getTransactionCount: jest.fn().mockResolvedValue(2),
         estimateContractGas: jest.fn().mockResolvedValue(40_000n),
         simulateContract: jest.fn().mockResolvedValue({}),
+        getBlock: jest.fn().mockResolvedValue({ timestamp: BigInt(now()) }),
         sendRawTransaction: jest.fn(),
     };
     (createPublicClient as jest.Mock).mockReturnValue(rpc);
@@ -208,7 +209,8 @@ describe("one round of checks, one signature, one call that brings the receipt",
         };
     }
 
-    function network() {
+    /** `ahead` is how many seconds the chain's clock is ahead of this one. */
+    function network(ahead = 0) {
         const time = clock();
         const read = (value: unknown) => jest.fn(() => time.after(100, value));
         const rpc = {
@@ -219,6 +221,7 @@ describe("one round of checks, one signature, one call that brings the receipt",
             getTransactionCount: read(2),
             estimateContractGas: read(40_000n),
             simulateContract: read({}),
+            getBlock: read({ timestamp: BigInt(now() + ahead) }),
             sendRawTransaction: jest.fn(async ({ serializedTransaction }) =>
                 keccak256(serializedTransaction)
             ),
@@ -252,19 +255,44 @@ describe("one round of checks, one signature, one call that brings the receipt",
         const paying = pay(time.after(300));
         // 300 for the slowest check, 200 to sign, 600 to send and settle.
         expect(await time.until(paying)).toBe(1100);
-        const { transaction, address, receipt } = await paying;
+        const { transaction, address, expires, receipt } = await paying;
         expect(address).toBe(key.address);
         expect(receipt).toEqual({
             status: "success",
             transactionHash: transaction,
         });
         // The hash is on record before the network can take the payment.
-        expect(before.mock.calls).toEqual([[{ address, transaction }]]);
+        expect(before.mock.calls).toEqual([
+            [{ address, transaction, expires }],
+        ]);
         expect(before.mock.invocationCallOrder[0]).toBeLessThan(
             rpc.sendRawTransactionSync.mock.invocationCallOrder[0]
         );
         expect(rpc.sendRawTransactionSync).toHaveBeenCalledTimes(1);
         expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
+    });
+
+    test.each([-90, 0, 90])(
+        "the chain takes it for 30 seconds of its own time (its clock is %s seconds ahead)",
+        async (ahead) => {
+            const { time, sign, pay } = network(ahead);
+            const paying = pay();
+            await time.until(paying);
+            const { expires } = await paying;
+            expect(Math.abs(expires - (now() + ahead + 30))).toBeLessThan(3);
+            expect(sign.mock.calls[0][0].validBefore).toBe(expires);
+        }
+    );
+
+    test("reads are asked again when a connection drops, a payment is never sent twice", async () => {
+        const { time, pay } = network();
+        (createPublicClient as jest.Mock).mockClear();
+        const paying = pay();
+        await time.until(paying);
+        const clients = (createPublicClient as jest.Mock).mock.calls.map(
+            ([{ transport }]) => transport({}).config.retryCount
+        );
+        expect(clients).toEqual([1, 0]);
     });
 
     test("nothing is signed while who is paying or the limit is still open", async () => {
@@ -353,6 +381,7 @@ describe("one round of checks, one signature, one call that brings the receipt",
         expect(sent).toEqual({
             address: key.address,
             transaction: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+            expires: expect.any(Number),
         });
         expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
     });

@@ -100,6 +100,7 @@ const issues = {
     "swap-gas": "We couldn’t verify the fees. No payment was requested.",
     route: "We couldn’t confirm the total. Please try again.",
     busy: "Finish the other wallet action first.",
+    unavailable: "We couldn’t reach your wallet. Try again in a moment.",
 };
 
 type Notice = { summary: string; detail?: string; confirm?: boolean };

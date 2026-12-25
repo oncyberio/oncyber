@@ -1124,20 +1124,40 @@ describe("Luna Luna's persistent bird allowance", () => {
     });
 
     test.each([gas, fee + gas])(
-        "a failed reservation or a changed wallet while saving cannot sign (%s wei)",
+        "a reservation nobody answered signs nothing and keeps the allowance (%s wei)",
+        async (wei) => {
+            const saved = { remaining: cap, credit: 0n, paused: false };
+            const { wallet, checkpoint, funds, shared, session, failed } = park(
+                wei,
+                saved
+            );
+            const q = await session.review(sighting, cap, signal);
+            checkpoint.replace.mockRejectedValueOnce(Error("storage"));
+            await expect(session.sign(q, signal)).rejects.toThrow(
+                "unavailable"
+            );
+            expect(wallet.swap).not.toHaveBeenCalled();
+            expect(wallet.observe).not.toHaveBeenCalled();
+            expect(session.unresolved()).toBeUndefined();
+            // The server may have taken it all the same.
+            expect(checkpoint.replace.mock.calls).toEqual([["hold"], [saved]]);
+            expect(funds.pending()).toBe(false);
+            expect(session.limit().remaining).toBe(cap);
+            expect(shared.remove).not.toHaveBeenCalled();
+            expect(failed).not.toHaveBeenCalled();
+        }
+    );
+
+    test.each([gas, fee + gas])(
+        "a changed wallet while reserving cannot sign and ends the allowance (%s wei)",
         async (wei) => {
             const { wallet, active, checkpoint, funds, shared, session } =
                 park(wei);
             const q = await session.review(sighting, cap, signal);
-            if (q.funding)
-                checkpoint.replace.mockRejectedValueOnce(Error("storage"));
-            else
-                checkpoint.replace.mockImplementationOnce(async () => {
-                    active.mockReturnValue(false);
-                });
-            await expect(session.sign(q, signal)).rejects.toThrow(
-                q.funding ? "storage" : "expired"
-            );
+            checkpoint.replace.mockImplementationOnce(async () => {
+                active.mockReturnValue(false);
+            });
+            await expect(session.sign(q, signal)).rejects.toThrow("expired");
             expect(shared.remove).toHaveBeenCalledWith(funds);
             expect(wallet.swap).not.toHaveBeenCalled();
             expect(wallet.observe).not.toHaveBeenCalled();
