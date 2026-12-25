@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
+import NativeVisitorPanel from "./NativeVisitorPanel";
 import { createRoot } from "react-dom/client";
 import {
     DockMoreAction,
@@ -97,8 +98,34 @@ test.each(["experience-dock", "lobby-dock"])(
                     `${height}px`
                 );
             }
-            act(() => root.render(null));
+            // Settings in games has an extra display:contents wrapper.
+            act(() =>
+                root.render(
+                    <div data-experience-chrome>
+                        <div className={dockClass} />
+                        <div style={{ display: "contents" }}>
+                            <NativeVisitorPanel
+                                title="Settings"
+                                onClose={close}
+                            >
+                                Graphics
+                            </NativeVisitorPanel>
+                        </div>
+                    </div>
+                )
+            );
             expect(disconnect).toHaveBeenCalledTimes(1);
+            expect(observe).toHaveBeenLastCalledWith(
+                container.querySelector(`.${dockClass}`)
+            );
+            resize(45.5);
+            expect(
+                container
+                    .querySelector("section")
+                    .style.getPropertyValue("--more-dock-height")
+            ).toBe("45.5px");
+            act(() => root.render(null));
+            expect(disconnect).toHaveBeenCalledTimes(2);
         } finally {
             window.ResizeObserver = original;
         }

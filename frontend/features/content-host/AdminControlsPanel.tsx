@@ -66,9 +66,6 @@ const Actions = styled.div`
     ${panelIconInk}
     display: grid;
     gap: 8px;
-    button {
-        min-height: 52px;
-    }
     .action-label {
         flex: 1;
     }

@@ -6,12 +6,8 @@ import React, {
     useState,
 } from "react";
 import styled, { css } from "styled-components";
-import {
-    baseTokens as base,
-    landingTokens as landing,
-    lobbyTokens as lobby,
-} from "@styles/tokens";
-import { nativeChatBottom } from "./experienceChrome";
+import { baseTokens as base, landingTokens as landing } from "@styles/tokens";
+import { observeDockHeight } from "./useDockPlacement";
 import {
     mobileDockPanelLayout,
     mobileDockPanelMotion,
@@ -24,7 +20,7 @@ import { backToWorld, wrapFocus } from "@features/controller/pagePad";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import { usePadConnected } from "@features/controller/usePadConnected";
 import { PadGlyph, usePadInHand } from "@features/controller/PadGlyph";
-import { dockSurface } from "./dockPanelStyles";
+import { dockMetrics, dockPlacement, dockSurface } from "./dockPanelStyles";
 import { nativeUtilitySurface } from "./NativeVisitorPanel";
 import { ExperienceIcon, ExperiencePanel } from "./ExperienceShell";
 
@@ -126,21 +122,9 @@ export function DockMoreClose({ onClose }: { onClose(): void }) {
     const button = useRef<HTMLButtonElement>(null);
     useLayoutEffect(() => {
         const panel = button.current?.parentElement;
-        // Phone buttons share the row. Its height can change while More is open.
-        const dock = panel?.parentElement?.querySelector<HTMLElement>(
-            ":scope > .experience-dock, :scope > .lobby-dock"
-        );
-        if (!panel || !dock || typeof ResizeObserver === "undefined")
-            return () => fadeOut(panel);
-        const observer = new ResizeObserver(([entry]) => {
-            panel.style.setProperty(
-                "--more-dock-height",
-                `${entry.contentRect.height}px`
-            );
-        });
-        observer.observe(dock);
+        const stop = observeDockHeight(panel);
         return () => {
-            observer.disconnect();
+            stop?.();
             fadeOut(panel);
         };
     }, []);
@@ -410,11 +394,7 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         display: flex;
         flex-direction: column;
         width: 460px;
-        --more-bottom: calc(
-            ${nativeChatBottom} +
-                var(--more-dock-height, ${lobby.control.size}px) +
-                var(--dock-label-gap, 12px)
-        );
+        ${dockPlacement}
         bottom: var(--more-bottom);
         max-height: calc(
             100dvh - max(96px, env(safe-area-inset-bottom) + 88px) -
@@ -435,10 +415,10 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
         flex: none;
         margin: 0;
         padding: 0 54px 0 18px;
-        height: 44px;
+        height: ${dockMetrics.headerHeight}px;
         display: flex;
         align-items: center;
-        font-size: 17px;
+        font-size: ${dockMetrics.titleSize}px;
         font-weight: ${base.font.weight.medium};
         letter-spacing: -0.025em;
     }
@@ -674,7 +654,6 @@ export const DockMorePanel = styled(ExperiencePanel).attrs({
     @media (max-width: 680px) {
         && {
             ${mobileDockPanelLayout}
-            --more-dock-height: ${lobby.control.dockTouchSize}px;
             bottom: var(--more-bottom);
             max-width: 460px;
             margin-inline: auto;

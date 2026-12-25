@@ -10,6 +10,7 @@ import {
     dockChoice,
     dockFocus,
     dockSwitch,
+    dockRowSize,
 } from "@features/content-host/dockPanelStyles";
 import { moveMenuFocus } from "./gameControls";
 
@@ -140,16 +141,16 @@ const track = `
 const List = styled.div`
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    font-size: 16px;
+    font-size: ${base.font.size.body}px;
     letter-spacing: -0.01em;
     > * + * {
         border-top: 1px solid ${base.color.line.soft};
-        padding-top: 18px;
-        margin-top: 18px;
+        padding-top: 10px;
+        margin-top: 10px;
     }
     section {
         display: grid;
-        gap: 13px;
+        gap: 8px;
         grid-template-columns: minmax(0, 1fr);
     }
     h3,
@@ -172,12 +173,12 @@ const List = styled.div`
     }
     output {
         color: ${lobby.color.secondary};
-        font-size: 15px;
+        font-size: ${base.font.size.md}px;
         font-variant-numeric: tabular-nums;
         flex-shrink: 0;
     }
     [role="switch"] {
-        min-height: 44px;
+        ${dockRowSize}
         border: 0;
         background: none;
         color: inherit;
@@ -187,8 +188,10 @@ const List = styled.div`
         ${dockFocus}
     }
     [role="switch"]:not(:first-child) {
-        padding-top: 12px;
         border-top: 1px solid ${base.color.line.soft};
+    }
+    [role="switch"] + * {
+        margin-top: 0;
     }
     .choices {
         display: grid;

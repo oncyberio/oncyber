@@ -236,12 +236,13 @@ const Container = styled.div`
     }
     section + section,
     section + div {
-        margin-top: 18px;
-        padding-top: 18px;
+        margin-top: 10px;
+        padding-top: 10px;
         border-top: 1px solid ${base.color.line.soft};
     }
     section > h3 {
-        font-size: 16px;
+        margin: 0 0 8px;
+        font-size: ${base.font.size.body}px;
         color: ${base.color.ink};
         font-weight: ${base.font.weight.regular};
     }
@@ -294,8 +295,8 @@ const QualityOptions = styled.div`
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
-        padding: 12px;
+        gap: 8px;
+        padding: 8px 10px;
         border: 1px solid var(--oc-line, #ffffff12);
         border-radius: 12px;
         background: transparent;
@@ -315,7 +316,7 @@ const QualityOptions = styled.div`
     }
     strong {
         display: block;
-        font-size: 15px;
+        font-size: ${base.font.size.body}px;
         line-height: 20px;
         font-weight: 500;
     }

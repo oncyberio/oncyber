@@ -11,11 +11,7 @@ import {
     lobbyTokens as lobby,
 } from "@styles/tokens";
 import { PanelClose } from "@features/content-host/PanelClose";
-import {
-    lobbyPanelIconButton,
-    panelIconInk,
-    panelSelection,
-} from "@features/lobby/lobbyPanelStyles";
+import { panelIconInk, panelSelection } from "@features/lobby/lobbyPanelStyles";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
     buttonLabel,
@@ -39,10 +35,14 @@ import {
 import { PadGlyph, type PadHint } from "./PadGlyph";
 import {
     dockSurface,
+    dockMetrics,
+    dockPlacement,
     dockHeading,
     dockSwitch,
+    dockRowSize,
     dockFocus,
 } from "@features/content-host/dockPanelStyles";
+import { useDockPlacement } from "@features/content-host/useDockPlacement";
 import Icon from "@features/landing-carousel/components/Icon";
 import { landingGrid, padWorld, pressDock } from "./pagePad";
 import { joyConLink } from "./joyConLink";
@@ -155,6 +155,8 @@ function Panel() {
             : !hands.includes(family === "joy-con-left" ? "left" : "right");
     const close = () => setControllerPanelOpen(false);
     const fromMore = controllerFromMore();
+    const shade = useRef<HTMLDivElement>(null);
+    useDockPlacement(shade, fromMore);
     const back = () => {
         close();
         if (fromMore) pressDock("more");
@@ -179,6 +181,7 @@ function Panel() {
 
     return (
         <Shade
+            ref={shade}
             data-from-more={fromMore || undefined}
             onPointerDown={(event) => {
                 if (event.target === event.currentTarget) close();
@@ -204,7 +207,7 @@ function Panel() {
                             aria-label="Back to More"
                             onClick={back}
                         >
-                            <Icon name="back" size={19} />
+                            <Icon name="back" size={18} />
                         </button>
                     )}
                     <h2>Controller</h2>
@@ -400,26 +403,31 @@ const Shade = styled.div`
     z-index: 10000;
     display: grid;
     place-items: center;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     padding: 16px;
     &[data-from-more] {
         align-items: end;
-        padding-bottom: max(82px, calc(env(safe-area-inset-bottom) + 70px));
+        ${dockPlacement}
+        padding-bottom: var(--more-bottom);
     }
 `;
 
 const Card = styled.section`
     ${dockSurface}
-    width: min(402px, 100%);
+    width: min(${dockMetrics.panelWidth}px, 100%);
     max-height: 100%;
     overflow-y: auto;
     display: grid;
     gap: 2px;
-    padding: 0 12px 15px;
-    font-size: 15px;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 14px 12px;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    font-size: ${base.font.size.body}px;
     line-height: 20px;
     header {
         ${dockHeading}
-        padding:0;
+        margin-inline: -14px;
     }
     button {
         color: inherit;
@@ -428,8 +436,6 @@ const Card = styled.section`
     }
     ${panelIconInk}
     .panel-close {
-        ${lobbyPanelIconButton}
-        ${panelSelection}
         font-size: 22px;
         color: ${lobby.color.ink};
     }
@@ -437,12 +443,12 @@ const Card = styled.section`
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
+        gap: 8px;
         width: 100%;
-        min-height: 44px;
+        ${dockRowSize}
         box-sizing: border-box;
         margin: 0;
-        padding: 10px;
+        padding: 6px;
         border: 0;
         border-radius: ${base.radius.control}px;
         background: transparent;
@@ -473,9 +479,9 @@ const Card = styled.section`
         background: ${base.color.line.subtle};
     }
     .lead {
-        min-height: 64px;
+        min-height: 48px;
         margin-bottom: 4px;
-        padding: 10px 16px;
+        padding: 8px 10px;
         border-radius: ${base.radius.card}px;
         border: 1px solid ${landing.color.lineStrong};
         font-weight: ${base.font.weight.medium};
@@ -491,7 +497,8 @@ const Card = styled.section`
         display: grid;
         gap: 2px;
         margin: 0;
-        padding: 0 10px 14px;
+        padding: 2px 6px 8px;
+        font-size: ${base.font.size.md}px;
         color: ${lobby.color.secondary};
     }
     .connect b {
@@ -509,10 +516,10 @@ const Card = styled.section`
     }
     dl {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 10px 20px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+        gap: 8px 14px;
         margin: 8px 0 0;
-        padding: 16px 10px 4px;
+        padding: 12px 6px 4px;
         border-top: 1px solid ${base.color.line.subtle};
         font-size: ${base.font.size.sm}px;
     }

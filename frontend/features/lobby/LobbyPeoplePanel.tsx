@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
+import { useDockPlacement } from "@features/content-host/useDockPlacement";
 import PersonPortrait from "./PersonPortrait";
 import Icon from "../landing-carousel/components/Icon";
 import {
     dockSurface,
+    dockPlacement,
+    dockMetrics,
     dockPeopleSearch,
     dockHeading,
     dockFocus,
@@ -472,6 +475,7 @@ export default function LobbyPeoplePanel({
             .finally(() => setAdding((ids) => ids.filter((x) => x !== id)));
     };
     const panel = useRef<HTMLElement>(null);
+    useDockPlacement(panel, !!onBack);
     const trigger = useRef<HTMLElement>(null);
     const [open, setOpen] = useState<string | null>(null);
     /** Where the open menu sits in the panel, beside its "•••". */
@@ -617,7 +621,7 @@ export default function LobbyPeoplePanel({
                         aria-label="Back to More"
                         onClick={onBack}
                     >
-                        <Icon name="back" size={19} />
+                        <Icon name="back" size={18} />
                     </button>
                 )}
                 <h2 id="lobby-people-title">
@@ -635,7 +639,7 @@ export default function LobbyPeoplePanel({
                     onClick={onClose}
                     aria-label="Close people"
                 >
-                    <Icon name="close" size={19} />
+                    <Icon name="close" size={18} />
                 </button>
             </header>
             <div className="people-tools">
@@ -711,7 +715,7 @@ export default function LobbyPeoplePanel({
                                     <PersonPortrait
                                         name={player.name}
                                         avatar={player.avatar}
-                                        size={34}
+                                        size={dockMetrics.portrait}
                                     />
                                     <span className="person-name">
                                         {player.name}
@@ -844,13 +848,17 @@ const Panel = styled.section`
     ${lobbyPanelTokens}
     ${dockSurface}
     --people-bottom: max(82px, calc(env(safe-area-inset-bottom) + 74px));
+    &[data-from-more] {
+        ${dockPlacement}
+        --people-bottom: var(--more-bottom);
+    }
     position: absolute;
     z-index: 22;
     left: 50%;
     bottom: var(--people-bottom);
     transform: translateX(-50%);
-    width: min(402px, calc(100% - 32px));
-    max-height: min(518px, calc(100dvh - var(--people-bottom) - 16px));
+    width: min(${dockMetrics.panelWidth}px, calc(100% - 32px));
+    max-height: min(458px, calc(100dvh - var(--people-bottom) - 16px));
     display: flex;
     flex-direction: column;
     pointer-events: auto;
@@ -877,7 +885,7 @@ const Panel = styled.section`
         min-height: 0;
         overflow-y: auto;
         overscroll-behavior: contain;
-        padding: 4px 16px 13px;
+        padding: 4px 12px 10px;
         scrollbar-width: thin;
         scrollbar-color: #ffffff24 transparent;
     }
@@ -906,9 +914,9 @@ const Panel = styled.section`
         font-size: 12px;
     }
     .person-row {
-        min-height: 55px;
-        padding: 5px 9px 5px 11px;
-        gap: 12px;
+        min-height: 46px;
+        padding: 4px 6px 4px 8px;
+        gap: 10px;
         border-radius: ${base.radius.card}px;
         &:has(.person-talking) > span:first-child {
             outline: 1.5px solid ${lobby.color.micOn};
@@ -1052,7 +1060,7 @@ const Panel = styled.section`
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 0 18px 4px;
+        padding: 4px 14px;
     }
     ${dockPeopleSearch}
     .people-tool {
@@ -1104,7 +1112,7 @@ const Panel = styled.section`
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-size: 15px;
+        font-size: ${base.font.size.body}px;
         letter-spacing: -0.014em;
     }
     /* button.person-add: the generic button rule above would otherwise
@@ -1255,7 +1263,9 @@ const Panel = styled.section`
     @media (max-width: 680px) {
         &[data-from-more] {
             ${mobileDockPanelLayout}
-            border-radius:${base.radius.panel}px;
+            bottom: var(--people-bottom);
+            max-width: ${dockMetrics.panelWidth}px;
+            margin-inline: auto;
         }
         .person-row {
             gap: 8px;

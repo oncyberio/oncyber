@@ -378,7 +378,7 @@ it("keeps the roster and hearing portraits in step through errors and a changed 
         expect(img.parentElement.textContent).toBe("N");
         expect(img.parentElement.getAttribute("aria-hidden")).toBe("true");
         expect(img.parentElement.style.width).toBe(
-            img.closest(".people-list") ? "34px" : "28px"
+            img.closest(".people-list") ? "30px" : "28px"
         );
     }
     show(saved);

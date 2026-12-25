@@ -6,9 +6,12 @@ import {
 } from "./gameCredits";
 import styled from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
+import { useDockPlacement } from "@features/content-host/useDockPlacement";
 import Icon from "@features/landing-carousel/components/Icon";
 import {
     dockSurface,
+    dockMetrics,
+    dockPlacement,
     dockHeading,
     dockFocus,
 } from "@features/content-host/dockPanelStyles";
@@ -17,20 +20,16 @@ import { GameDialog, GameLink, GameScrim } from "./gameControls";
 const Shade = styled(GameScrim)`
     background: transparent;
     align-items: end;
-    padding-bottom: max(82px, calc(env(safe-area-inset-bottom) + 70px));
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    ${dockPlacement}
+    padding-bottom: var(--more-bottom);
 `;
 const CreditsCard = styled(GameDialog)`
     ${dockSurface}
     display:flex;
     flex-direction: column;
-    width: min(402px, 100%);
-    max-height: min(
-        560px,
-        calc(
-            100dvh - max(112px, env(safe-area-inset-bottom) + 102px) -
-                env(safe-area-inset-top)
-        )
-    );
+    width: min(${dockMetrics.panelWidth}px, 100%);
+    max-height: min(480px, 100%);
     padding: 0;
     overflow: hidden;
     header {
@@ -40,10 +39,10 @@ const CreditsCard = styled(GameDialog)`
         overflow-wrap: anywhere;
     }
     .sources {
-        padding: 0 20px 20px;
+        padding: 4px 14px 14px;
         overflow: auto;
         overscroll-behavior: contain;
-        font-size: 15px;
+        font-size: ${base.font.size.body}px;
         line-height: 1.45;
         overflow-wrap: anywhere;
     }
@@ -59,7 +58,7 @@ const CreditsCard = styled(GameDialog)`
         margin: 0;
     }
     li {
-        padding: 9px 0;
+        padding: 7px 0;
     }
     li + li {
         border-top: 1px solid ${base.color.line.soft};
@@ -90,6 +89,8 @@ export function useGameCredits({
     const [credits, setCredits] = useState<Credits | null>(null);
     const [open, setOpen] = useState(false);
     const closeButton = useRef<HTMLButtonElement>(null);
+    const shade = useRef<HTMLDivElement>(null);
+    useDockPlacement(shade, open);
     const returnToMenu = useRef<() => void>();
 
     useEffect(() => {
@@ -143,6 +144,7 @@ export function useGameCredits({
         show,
         panel: (
             <Shade
+                ref={shade}
                 // Covers the frame, so it reserves no band.
                 data-game-overlay="credits-panel"
                 onClick={close}
@@ -173,7 +175,7 @@ export function useGameCredits({
                                 aria-label="Back to More"
                                 onClick={back}
                             >
-                                <Icon name="back" size={19} />
+                                <Icon name="back" size={18} />
                             </button>
                         )}
                         <h2>Credits</h2>
@@ -183,7 +185,7 @@ export function useGameCredits({
                             ref={closeButton}
                             onClick={close}
                         >
-                            <Icon name="close" size={19} />
+                            <Icon name="close" size={18} />
                         </button>
                     </header>
                     <div className="sources">

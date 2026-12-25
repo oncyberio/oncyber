@@ -4,6 +4,31 @@ import {
     landingTokens as landing,
     lobbyTokens as lobby,
 } from "@styles/tokens";
+import { nativeChatBottom } from "./experienceChrome";
+
+export const dockMetrics = {
+    panelWidth: 356,
+    headerHeight: 44,
+    titleSize: 17,
+    portrait: 30,
+} as const;
+
+export const dockPlacement = css`
+    --more-bottom: calc(
+        ${nativeChatBottom} + var(--more-dock-height, ${lobby.control.size}px) +
+            var(--dock-label-gap, 12px)
+    );
+    @media (max-width: 680px) {
+        --more-dock-height: ${lobby.control.dockTouchSize}px;
+    }
+`;
+
+export const dockRowSize = css`
+    min-height: 40px;
+    @media (max-width: 680px), (pointer: coarse) {
+        min-height: 44px;
+    }
+`;
 
 // Keep the scene visible around the dock without blurring a live canvas.
 export const dockSurface = css`
@@ -60,9 +85,9 @@ export const dockHeading = css`
     display: flex;
     align-items: center;
     flex-shrink: 0;
-    gap: 5px;
-    min-height: 64px;
-    padding: 0 12px;
+    gap: 2px;
+    min-height: ${dockMetrics.headerHeight}px;
+    padding: 0 6px;
     h2 {
         display: flex;
         align-items: center;
@@ -70,14 +95,14 @@ export const dockHeading = css`
         flex: 1;
         min-width: 0;
         margin: 0;
-        font-size: 20px;
+        font-size: ${dockMetrics.titleSize}px;
         letter-spacing: -0.025em;
         line-height: 1.2;
         font-weight: ${base.font.weight.medium};
         outline: none;
     }
     h2:first-child {
-        padding-left: 9px;
+        padding-left: 12px;
     }
     > button {
         display: grid;
@@ -95,25 +120,22 @@ export const dockHeading = css`
         }
         ${dockFocus}
     }
-    @media (max-height: 500px) {
-        min-height: 48px;
-    }
 `;
 
 export const dockSwitch = css`
     &::after {
         content: "";
         flex: none;
-        width: 42px;
-        height: 25px;
+        width: 36px;
+        height: 22px;
         background-color: ${base.color.line.strong};
         color: ${base.color.paper};
         background-image: radial-gradient(
             circle,
-            currentColor 9px,
-            transparent 10px
+            currentColor 7.5px,
+            transparent 8.5px
         );
-        background-size: 25px 25px;
+        background-size: 22px 22px;
         background-repeat: no-repeat;
         background-position: left;
         border-radius: 99px;
@@ -144,13 +166,16 @@ export const dockChoice = css`
     display: grid;
     place-items: center;
     min-width: 0;
-    min-height: 42px;
-    padding: 9px 6px;
+    min-height: 36px;
+    padding: 6px;
+    @media (max-width: 680px), (pointer: coarse) {
+        min-height: 44px;
+    }
     border: 1px solid ${base.color.line.subtle};
     border-radius: ${base.radius.control}px;
     background: ${base.color.line.faint};
     font: inherit;
-    font-size: 15px;
+    font-size: ${base.font.size.body}px;
     text-align: center;
     color: ${base.color.secondary};
     cursor: pointer;
@@ -187,7 +212,7 @@ export const dockPeopleSearch = css`
     }
     .people-search input {
         width: 100%;
-        height: 42px;
+        height: 38px;
         box-sizing: border-box;
         padding: 0 10px 0 39px;
         border: 1px solid ${base.color.line.soft};
@@ -195,7 +220,12 @@ export const dockPeopleSearch = css`
         background: ${base.color.line.faint};
         color: inherit;
         font: ${base.font.size.body}px ${base.font.sans};
+        @media (max-width: 680px), (pointer: coarse) {
+            font-size: 16px;
+            height: 44px;
+        }
         &::placeholder {
+            font-size: ${base.font.size.body}px;
             color: ${lobby.color.secondary};
         }
         ${dockFocus}
