@@ -300,6 +300,8 @@ test.each([false, true])(
         expect(host.querySelector("aside")).toBeNull();
         expect(toggle()).toBeNull();
         const action = host.querySelector<HTMLButtonElement>("[data-observe]");
+        expect(action.querySelector("kbd").textContent).toBe("O");
+        expect(action.getAttribute("aria-keyshortcuts")).toBe("O");
         expect(action.textContent).toContain(
             topUp ? "Observe onchain · $2.31" : "Observe onchain · $2.20"
         );
@@ -310,16 +312,25 @@ test.each([false, true])(
             );
         advance(400);
         await click(action);
+        const space = new KeyboardEvent("keydown", {
+            key: " ",
+            bubbles: true,
+            cancelable: true,
+        });
+        action.dispatchEvent(space);
+        expect(space.defaultPrevented).toBe(true);
         action.dispatchEvent(
-            new KeyboardEvent("keydown", { key: " ", bubbles: true })
+            new KeyboardEvent("keydown", { key: "o", bubbles: true })
         );
         expect(client.sign).not.toHaveBeenCalled();
         access.inlineReady.mockReturnValue(false);
         advance(1000);
         expect(action.textContent).toContain("View details");
+        expect(action.hasAttribute("aria-keyshortcuts")).toBe(false);
         access.inlineReady.mockReturnValue(true);
         advance(45000);
         expect(action.textContent).toContain("Refresh price");
+        expect(action.querySelector("kbd")).toBeNull();
         expect(client.review).toHaveBeenCalledTimes(1);
         await click(host.querySelector("button"));
         expect(leave).toHaveBeenCalledTimes(1);

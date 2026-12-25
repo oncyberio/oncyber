@@ -34,9 +34,9 @@ watch without changing seats. Press **E** to leave the close-up.
 
 With an active Luna Luna limit, the host shows a fee-inclusive dollar
 estimate beside **Observe onchain** when the bird lands. Pressing that
-priced button or **Space** pays for the observation immediately. Looking at
+priced button or **O** pays for the observation immediately. Looking at
 a bird is free. If the quote expires, refresh the price before choosing
-again. Without an active limit the unpriced action opens checkout.
+again. Without an active limit, **O** opens checkout for review.
 
 The park receives `bird-landings` with anonymous half-metre cells for
 stationary visitors, including the local player, from the room's accepted

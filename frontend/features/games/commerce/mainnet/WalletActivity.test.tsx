@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { lobbyTokens } from "@styles/tokens";
 import { walletActivity } from "./WalletActivity";
 import type { State } from "./visit";
 
@@ -33,6 +34,15 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         );
         return host.querySelector<HTMLButtonElement>("[data-limit]");
     };
+    const expectFloatingActivity = () => {
+        const status = host.querySelector('[role="status"]');
+        expect(getComputedStyle(status).textShadow.split(/,\s*/)).toEqual(
+            lobbyTokens.header.textShadow.split(/,\s*/)
+        );
+        const style = getComputedStyle(status.firstElementChild);
+        expect(style.backgroundColor).toBe("transparent");
+        expect(style.backgroundImage).not.toContain("gradient");
+    };
     try {
         const button = draw();
         expect(button.textContent).toBe("6.98$ left");
@@ -46,10 +56,12 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         expect(manage).toHaveBeenCalledTimes(1);
         expect(draw({ paused: true }).textContent).toBe("Paused");
         draw({ notice: "Updated" });
+        expectFloatingActivity();
         expect(host.querySelector('[role="status"]').textContent).toBe(
             "Updated"
         );
         draw({ busy: "Verifying…" });
+        expectFloatingActivity();
         expect(host.querySelector('[role="status"]').textContent).toBe(
             "Verifying…"
         );
@@ -57,9 +69,14 @@ test("the inline dollar limit opens Manage independently of the verified receipt
             button
         );
         const receipt = host.querySelector("[data-receipt] button");
-        expect(receipt.textContent).toContain("Paid 2¢");
+        expect(receipt.querySelector(".copy").textContent).toBe("Lemonade");
+        expect(receipt.querySelector(".charge").textContent).toBe("−2¢");
+        expect(receipt.textContent).not.toContain("Paid");
         expect(receipt.textContent).not.toContain("left");
         expect(receipt.getAttribute("aria-label")).toContain("−0.1¢");
+        expect(receipt.getAttribute("aria-label")).toContain("Lemonade paid");
+        act(() => (receipt as HTMLButtonElement).click());
+        expect(manage).toHaveBeenCalledTimes(2);
         expect(
             draw({ grant: { ...grant, remaining: 79_578n } }).textContent
         ).toBe("0.08$ left");

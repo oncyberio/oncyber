@@ -267,7 +267,8 @@ export default function Header({
                                                     className="payment-fee"
                                                     aria-hidden="true"
                                                 >
-                                                    {walletActivity.fee} fee
+                                                    {walletActivity.fee}
+                                                    <span> fee</span>
                                                 </span>
                                             )}
                                         {summary && (
@@ -401,11 +402,12 @@ export default function Header({
     );
 }
 
-const fadeFee = keyframes`
-    to { opacity: 0; transform: translateY(-40%); }
+const revealFee = keyframes`
+    from { opacity: 0; max-width: 0; margin-right: 0; }
+    to { opacity: 1; max-width: 12ch; margin-right: var(--fee-gap); }
 `;
 const settle = keyframes`
-    from { opacity: 0; transform: translateY(-60%); }
+    from { opacity: .6; transform: translateY(-25%); }
     to { opacity: 1; transform: none; }
 `;
 const lift = keyframes`
@@ -488,35 +490,33 @@ const Container = styled.header`
         border-radius: var(--oc-radius-control);
         cursor: pointer;
     }
-    @media (min-width: 701px) {
-        &[data-immersive] .account-profile[data-wallet] {
-            position: relative;
-            isolation: isolate;
-            text-shadow: none;
-        }
-        /* Fade the scene from the top edge, like the chat history. The wash
-           sits behind the entire group and never extends its hit area. */
-        &[data-immersive] .account-profile[data-wallet]::before {
-            content: "";
-            position: absolute;
-            inset: -56px -36px -100px -124px;
-            z-index: -1;
-            pointer-events: none;
-            background: radial-gradient(
-                ellipse 90% 91% at 77% 11%,
-                ${lobby.glass.tint} 36%,
-                ${lobby.glass.profileWash} 54%,
-                ${lobby.glass.profileFade} 79%,
-                transparent 100%
-            );
-            -webkit-mask-image: ${lobby.chat.scrimMask};
-            mask-image: ${lobby.chat.scrimMask};
-            -webkit-mask-size: 140% 100%;
-            mask-size: 140% 100%;
-        }
-        &[data-immersive] .account-profile[data-wallet] .account-detail {
-            color: ${lobby.color.controlInk};
-        }
+    &[data-immersive] .account-profile[data-wallet] {
+        position: relative;
+        isolation: isolate;
+        text-shadow: none;
+    }
+    /* Fade the scene from the top edge, like the chat history. The wash
+       sits behind the entire group and never extends its hit area. */
+    &[data-immersive] .account-profile[data-wallet]::before {
+        content: "";
+        position: absolute;
+        inset: -56px -36px -100px -124px;
+        z-index: -1;
+        pointer-events: none;
+        background: radial-gradient(
+            ellipse 90% 91% at 77% 11%,
+            ${lobby.glass.tint} 36%,
+            ${lobby.glass.profileWash} 54%,
+            ${lobby.glass.profileFade} 79%,
+            transparent 100%
+        );
+        -webkit-mask-image: ${lobby.chat.scrimMask};
+        mask-image: ${lobby.chat.scrimMask};
+        -webkit-mask-size: 140% 100%;
+        mask-size: 140% 100%;
+    }
+    &[data-immersive] .account-profile[data-wallet] .account-detail {
+        color: ${lobby.color.controlInk};
     }
     .account-profile:focus-visible {
         outline: 2px solid var(--accent);
@@ -544,11 +544,13 @@ const Container = styled.header`
         display: flex;
         align-items: center;
         justify-content: flex-end;
-        gap: ${base.radius.inset}px;
         overflow: visible;
     }
     .payment-fee {
-        color: ${base.color.selectionEnd};
+        --fee-gap: ${base.radius.inset}px;
+        margin-right: var(--fee-gap);
+        overflow: hidden;
+        color: ${lobby.color.noticeInk};
         font-size: ${base.font.size.xs}px;
         text-shadow: ${lobby.header.textShadow};
     }
@@ -557,11 +559,11 @@ const Container = styled.header`
             animation: ${settle} calc(2 * var(--oc-standard)) var(--oc-ease)
                 both;
         }
+        /* Make room for the fee without snapping the allowance sideways. */
         .payment-fee {
-            animation: ${settle} var(--oc-enter) var(--oc-ease) var(--oc-fast)
-                    both,
-                ${fadeFee} var(--oc-standard) var(--oc-ease)
-                    calc(var(--receipt-time) - var(--oc-standard)) forwards;
+            animation: ${revealFee} var(--oc-enter) var(--oc-ease) backwards,
+                ${revealFee} var(--oc-enter) ease-in
+                    calc(var(--receipt-time) - var(--oc-enter)) reverse forwards;
         }
         [data-paid] .account-avatar {
             animation: ${lift} calc(2 * var(--oc-standard)) var(--oc-ease);
@@ -598,7 +600,6 @@ const Container = styled.header`
         gap: 3px var(--profile-gap);
         max-width: calc(50vw - 106px);
         @media (max-width: 940px) {
-            --profile-gap: ${base.radius.inset}px;
             .account-detail {
                 font-size: ${base.font.size.xs}px;
             }
@@ -628,7 +629,7 @@ const Container = styled.header`
             place-self: center end;
             z-index: 1;
             position: relative;
-            font: ${base.font.size.sm}px / 1.35 var(--oc-mono);
+            font: ${base.font.size.xs}px / 1.35 var(--oc-mono);
         }
         [data-limit]::after {
             content: "";
@@ -642,10 +643,17 @@ const Container = styled.header`
         }
     }
     @media (max-width: 940px) {
-        [data-paid] .account-menu[data-with-limit] .account-detail {
-            flex-direction: column-reverse;
-            align-items: flex-end;
-            gap: 0;
+        .account-actions:has(.account-menu[data-with-limit]) {
+            --profile-gap: ${base.radius.inset}px;
+        }
+        [data-paid] .account-detail {
+            flex-wrap: wrap-reverse;
+        }
+        .payment-fee {
+            --fee-gap: 4px;
+        }
+        .payment-fee span {
+            display: none;
         }
     }
     .account-actions > .sign-in {
@@ -698,15 +706,6 @@ const Container = styled.header`
                 grid-row: 1;
             }
         }
-        &[data-immersive] .account-copy[data-mainnet] .account-detail {
-            color: ${lobby.color.controlInk};
-            text-shadow: ${lobby.header.textShadow};
-        }
-        [data-paid] .account-copy[data-mainnet] .account-detail {
-            flex-direction: column-reverse;
-            align-items: flex-end;
-            gap: 0;
-        }
         .account-actions > button,
         .account-actions > a {
             font-size: 12px;
@@ -714,6 +713,7 @@ const Container = styled.header`
     }
     @media (max-width: 580px) {
         .account-menu[data-with-limit] {
+            max-width: calc(50vw - 20px);
             grid-template-columns: minmax(0, max-content) var(--portrait);
             grid-template-rows: auto auto;
             .account-detail {
@@ -721,13 +721,14 @@ const Container = styled.header`
             }
             [data-limit] {
                 grid-row: 2;
-                font-size: ${base.font.size.xs}px;
             }
         }
     }
     @media (max-width: 360px) {
-        .account-menu[data-with-limit] {
+        .account-actions:has(.account-menu[data-with-limit]) {
             --profile-gap: 4px;
+        }
+        .account-menu[data-with-limit] {
             .account-detail,
             [data-limit] {
                 font-size: ${base.font.size.micro}px;

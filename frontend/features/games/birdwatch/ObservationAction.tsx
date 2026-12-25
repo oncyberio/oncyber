@@ -31,6 +31,7 @@ export function ObservationAction({
 }) {
     const action = useRef<HTMLButtonElement>(null);
     const armed = useRef(false);
+    const canObserve = !!price && !disabled && !confirmed;
     useLayoutEffect(() => {
         // Never turn the key that entered Watch, a held key, or a
         // double-click on Refresh into a purchase as the quote appears.
@@ -42,7 +43,7 @@ export function ObservationAction({
         return () => clearTimeout(timer);
     }, [price]);
     function activate() {
-        if (disabled || (price && !armed.current)) return;
+        if (disabled || confirmed || (price && !armed.current)) return;
         armed.current = false;
         choose();
     }
@@ -56,8 +57,16 @@ export function ObservationAction({
                 leave();
             }}
             onKeyDown={(event) => {
+                const focusedAction = event.target === action.current;
+                // The game uses Space to start watching at a bench. The
+                // auto-focused button must not turn it into a native click.
+                if (focusedAction && event.key === " ") {
+                    event.preventDefault();
+                    return;
+                }
                 if (
                     !event.isTrusted ||
+                    event.defaultPrevented ||
                     event.altKey ||
                     event.ctrlKey ||
                     event.metaKey ||
@@ -68,8 +77,8 @@ export function ObservationAction({
                     event.preventDefault();
                     if (!event.repeat) leave();
                 } else if (
-                    (event.key === " " || event.key === "Enter") &&
-                    event.target === action.current
+                    (canObserve && event.key.toLowerCase() === "o") ||
+                    (focusedAction && event.key === "Enter")
                 ) {
                     event.preventDefault();
                     if (!event.repeat) activate();
@@ -79,8 +88,8 @@ export function ObservationAction({
             <small>{place}</small>
             <strong>{name}</strong>
             <div>
-                <button type="button" onClick={leave}>
-                    <kbd>E</kbd>Stop watching
+                <button type="button" aria-keyshortcuts="E" onClick={leave}>
+                    <kbd aria-hidden="true">E</kbd>Stop watching
                 </button>
                 <button
                     ref={action}
@@ -88,6 +97,7 @@ export function ObservationAction({
                     data-observe=""
                     data-confirmed={confirmed || undefined}
                     aria-disabled={disabled}
+                    aria-keyshortcuts={canObserve ? "O" : undefined}
                     title={
                         swapping
                             ? "Includes fees. If the bird moves, any converted funds stay in your wallet."
@@ -100,7 +110,7 @@ export function ObservationAction({
                     {confirmed ? (
                         <Icon name="check" size={16} />
                     ) : (
-                        !disabled && <kbd>Space</kbd>
+                        canObserve && <kbd aria-hidden="true">O</kbd>
                     )}
                     <span aria-live="polite">
                         {confirmed
