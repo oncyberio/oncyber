@@ -41,7 +41,11 @@ test("only a successful, same-account preview advertises mint, with no wallet da
             pause: () => () => {},
         });
         expect(post).toHaveBeenCalledWith(
-            { type: "oncyber:game:moments-ready", mode: "sepolia" },
+            {
+                type: "oncyber:game:moments-ready",
+                mode: "sepolia",
+                printedCard: true,
+            },
             "*"
         );
         expect(global.fetch).toHaveBeenCalledTimes(1);

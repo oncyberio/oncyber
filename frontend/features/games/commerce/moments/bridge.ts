@@ -105,8 +105,10 @@ export function mountMomentPreview({
                 if (
                     release !== close ||
                     received ||
-                    data.width !== 1000 ||
-                    data.height !== 800 ||
+                    !(
+                        (data.width === 1000 && data.height === 800) ||
+                        (data.width === 1064 && data.height === 1064)
+                    ) ||
                     !allowed() ||
                     !frame.isConnected ||
                     busy() ||
@@ -147,6 +149,7 @@ export function mountMomentPreview({
         {
             type: GAME_MESSAGE_PREFIX + "moments-ready",
             mode: present ? "sepolia" : "preview",
+            printedCard: true,
         },
         "*"
     );

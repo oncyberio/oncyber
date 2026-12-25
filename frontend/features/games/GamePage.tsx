@@ -1458,6 +1458,9 @@ export default function GamePage({
                 wornAvatar.current ?? identity.avatarUrl
             );
     }, [hasPostcard, accountId, identity]);
+    // An iframe load invalidates the previous bridge even when the URL
+    // stays the same. Re-announce the capability to the new document.
+    const [postcardDocument, setPostcardDocument] = useState(0);
     const [guestPrint, setGuestPrint] = useState<React.ReactNode>(null);
     const mintAccount =
         nodeEnv.MOMENT_TRIAL && isSignedIn ? accountId : undefined;
@@ -1513,7 +1516,14 @@ export default function GamePage({
             controller.abort();
             detach?.();
         };
-    }, [collecting, accountId, mintAccount, frameSrc, game.thumbnail]);
+    }, [
+        collecting,
+        accountId,
+        mintAccount,
+        frameSrc,
+        game.thumbnail,
+        postcardDocument,
+    ]);
 
     return (
         <main
@@ -1555,6 +1565,8 @@ export default function GamePage({
                         parkTravel.setAvailable(false);
                         postGame.current("park-teleport", { probe: true });
                     }
+                    if (hasPostcard)
+                        setPostcardDocument(documentGeneration.current);
                 }}
                 referrerPolicy="no-referrer"
                 allow={`${CONTENT_PERMISSIONS}; gamepad *`}
