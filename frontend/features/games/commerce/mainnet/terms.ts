@@ -18,6 +18,9 @@ export const CENTS = 2;
 export const PRICE = BigInt(CENTS * 10_000);
 // Auto-pay must cover the drink plus at most half a cent in OUSD fees.
 export const MAX_DRINK_FEE = 5_000n;
+/** A photo from the shooting gallery, with the cost of minting it included. */
+export const PHOTO_CENTS = 200;
+export const PHOTO_PRICE = BigInt(PHOTO_CENTS * 10_000);
 export const MIN_CAP: bigint = 50_000n;
 export const CAP_STEP: bigint = 5_000n;
 export const MAX_CAP: bigint = 15_000_000n;

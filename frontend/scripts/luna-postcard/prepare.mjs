@@ -223,6 +223,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
             "VERCEL_GIT_REPO_SLUG",
             "VERCEL_GIT_COMMIT_REF",
             "VERCEL_GIT_PULL_REQUEST_ID",
+            "VERCEL_BRANCH_URL",
             "GAME_TEMPO_MAINNET",
             "PRIVY_GAME_SIGNING_ORIGIN",
             "PRIVY_APP_ID",
