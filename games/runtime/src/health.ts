@@ -1,9 +1,10 @@
 /**
  * Field health, the frame's half. The game page cannot see inside the
- * sandboxed frame, so the game reports three things to it as
+ * sandboxed frame, so the game reports four things to it as
  * `oncyber:game:health` messages (`<id>:health` from a build that still
  * speaks its own prefix): uncaught errors, failed lifecycle stages, and
- * frame times (median and 95th percentile of each 20 s of play). The page
+ * frame times (median and 95th percentile of each 20 s of play), and how
+ * many bytes its files were (downloads.ts, totals only). The page
  * adds the release, the device type and the time to the first frame, and
  * sends them on (docs/games/field-health.md). The time to the first frame
  * is the loading signal's (`first-frame`, loading.ts), not measured here.
@@ -16,6 +17,11 @@
  *     onError: (error) => health.stageFailed("update", error)
  */
 import { GAME_MESSAGE_PREFIX } from "./contract.ts";
+import {
+    watchDownloads,
+    type DownloadTotals,
+    type DownloadsTarget,
+} from "./downloads.ts";
 
 export const HEALTH_WINDOW_MS = 20000;
 /** The message of the error `pnpm games:check` asks a game to throw. */
@@ -33,13 +39,17 @@ export type HealthStage = (typeof HEALTH_STAGES)[number];
 export type HealthReport =
     | { kind: "error"; message: string; where: string }
     | { kind: "stage"; stage: HealthStage; message: string; where: string }
-    | { kind: "frames"; count: number; medianMs: number; p95Ms: number };
+    | { kind: "frames"; count: number; medianMs: number; p95Ms: number }
+    | ({ kind: "downloads" } & DownloadTotals);
 
 const MAX_MESSAGE = 200;
 /** Reports of one kind a visit may send; a loop that throws every frame sends this many. */
 const MAX_FAILURES = 10;
 /** A window with fewer frames than this says nothing about the game. */
 const MIN_FRAMES = 30;
+/** How often what was downloaded since is told, and how many times a visit. */
+const DOWNLOADS_EVERY_MS = 10000;
+const MAX_DOWNLOADS = 20;
 
 /** `https://host/game-builds/ace/assets/index-abc.js?x:12:3` -> `index-abc.js:12`. No hosts, paths or queries. */
 function place(file: unknown, line?: unknown): string {
@@ -139,7 +149,7 @@ export function frameWindows(windowMs = HEALTH_WINDOW_MS) {
 }
 
 /** The parts of `window` the reporter uses, so tests can stand in for it. */
-export interface HealthTarget {
+export interface HealthTarget extends DownloadsTarget {
     addEventListener(type: string, listener: (event: any) => void): void;
     removeEventListener(type: string, listener: (event: any) => void): void;
     requestAnimationFrame?(callback: (now: number) => void): number;
@@ -242,6 +252,20 @@ function startHealth(options: {
                 throw new Error(HEALTH_PROBE);
             }, 0);
     };
+    const downloads = watchDownloads(target);
+    let told = 0,
+        tellAt = 0;
+    const tellDownloads = () => {
+        if (disposed || told >= MAX_DOWNLOADS) return;
+        const totals = downloads.take();
+        if (!totals) return;
+        if (++told === MAX_DOWNLOADS) downloads.stop();
+        try {
+            post({ type, kind: "downloads", ...totals });
+        } catch {
+            /* as above */
+        }
+    };
     const windows = frameWindows(options.windowMs);
     const onFrame = (now: number) => {
         if (disposed) return;
@@ -252,9 +276,18 @@ function startHealth(options: {
             } catch {
                 /* as above */
             }
+        tellAt ||= now + DOWNLOADS_EVERY_MS;
+        if (now >= tellAt) {
+            tellAt = now + DOWNLOADS_EVERY_MS;
+            tellDownloads();
+        }
         frameId = target.requestAnimationFrame!(onFrame);
     };
-    const onVisibility = () => windows.reset();
+    const onVisibility = () => {
+        windows.reset();
+        // Often the last chance to say it.
+        if (target.document?.hidden) tellDownloads();
+    };
     target.addEventListener("error", onError);
     target.addEventListener("unhandledrejection", onRejection);
     target.addEventListener("message", onMessage);
@@ -278,6 +311,7 @@ function startHealth(options: {
         },
         dispose() {
             disposed = true;
+            downloads.stop();
             target.cancelAnimationFrame?.(frameId);
             target.removeEventListener("error", onError);
             target.removeEventListener("unhandledrejection", onRejection);

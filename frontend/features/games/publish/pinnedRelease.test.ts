@@ -168,6 +168,9 @@ test("a pinned release is fetched from its gateway and sent with the release hea
         // The route's own type for the extension, not the gateway's.
         "content-type": "text/html; charset=utf-8",
         "access-control-allow-origin": "*",
+        // So the frame can add up its downloads (docs/games/telemetry.md).
+        "timing-allow-origin": "*",
+        "server-timing": expect.stringMatching(/^made;dur=[0-9]{10}$/),
         "cache-control": "private, max-age=31536000, immutable",
         vary: "Sec-Fetch-Dest",
         "x-content-type-options": "nosniff",

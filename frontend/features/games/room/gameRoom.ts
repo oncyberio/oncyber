@@ -792,6 +792,13 @@ export class GameRoom implements SocialRoom {
     goLive = async () => {
         if (this.state.voiceState !== "live") await this.toggleVoice();
     };
+    /** For the visit's voice minutes (health/gameUsage.ts). */
+    voiceUse() {
+        return {
+            heard: this.voice?.heard ?? 0,
+            mic: this.state.voiceState === "live",
+        };
+    }
     voiceLevels() {
         return this.voice?.levels.levels() ?? [];
     }
