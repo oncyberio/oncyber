@@ -959,7 +959,6 @@ const Body = styled.div`
     .main > :is(button, a),
     .main > .row > * {
         min-height: 46px;
-        font-size: 15px;
     }
     .main > .row {
         display: flex;

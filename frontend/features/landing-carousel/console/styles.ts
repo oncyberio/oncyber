@@ -822,7 +822,7 @@ export const Shell = styled.div`
             padding: 0 16px;
             gap: 8px;
             font-weight: ${base.font.weight.medium};
-            letter-spacing: -0.02em;
+            letter-spacing: normal;
             &[aria-expanded="true"] {
                 background-color: ${base.color.frame};
                 box-shadow: inset 0 0 0 1px ${white};

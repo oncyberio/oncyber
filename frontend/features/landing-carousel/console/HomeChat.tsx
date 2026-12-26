@@ -256,7 +256,9 @@ const Bar = styled.div`
     width: 0;
     height: ${button}px;
     visibility: hidden;
-    font-size: ${base.font.size.body}px;
+    font: ${base.font.weight.regular} ${base.font.size.body}px / 1.5
+        var(--oc-font);
+    letter-spacing: normal;
     color: ${white};
     text-shadow: ${lobby.chat.textShadow};
     transition: width ${standard}ms ${ease}, margin ${standard}ms ${ease},

@@ -174,7 +174,7 @@ export const sidebarRows = css`
         color: var(--oc-muted);
         font: ${base.font.weight.regular} ${base.font.size.micro}px / 1.5
             var(--oc-mono);
-        letter-spacing: 0.04em;
+        letter-spacing: 0.02em;
         text-transform: uppercase;
     }
     .option {

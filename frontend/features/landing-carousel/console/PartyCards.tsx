@@ -192,8 +192,9 @@ const Card = styled.article<{ $floating?: boolean }>`
     gap: 12px;
     padding: 14px 14px 14px 16px;
     border-radius: ${base.radius.card}px;
-    font-size: ${base.font.size.body}px;
-    line-height: 1.45;
+    font: ${base.font.weight.regular} ${base.font.size.body}px / 1.5
+        var(--oc-font);
+    letter-spacing: normal;
     text-align: start;
     ${({ $floating }) =>
         $floating
