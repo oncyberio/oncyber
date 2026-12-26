@@ -55,6 +55,39 @@ function show(account: string) {
     return { done, busy };
 }
 
+test.each(["GoogleUid", wallet])(
+    "the Pay click can start the same check for %s without confirming on mount",
+    async (account) => {
+        (window as any).ethereum = {};
+        const start = React.createRef<() => void>();
+        const confirmed = jest.fn();
+        act(() =>
+            root.render(
+                <ConfirmAccount
+                    account={account}
+                    start={start}
+                    onConfirmed={confirmed}
+                />
+            )
+        );
+        expect(host.querySelector("[data-main-action]")).toBeNull();
+        expect(mockConnect).not.toHaveBeenCalled();
+        expect(mockGoogle).not.toHaveBeenCalled();
+        await act(async () => start.current());
+        if (account === wallet) {
+            expect(mockConnect).toHaveBeenCalledWith("metamask");
+            expect(confirmed).not.toHaveBeenCalled();
+            await act(async () =>
+                connected({ type: "ethereum", walletId: wallet })
+            );
+            expect(mockWallet).toHaveBeenCalledTimes(1);
+        } else {
+            expect(mockGoogle).toHaveBeenCalledWith(account);
+        }
+        expect(confirmed).toHaveBeenCalledTimes(1);
+    }
+);
+
 test("a Google account confirms with one press, and can try again", async () => {
     mockGoogle.mockRejectedValueOnce(signInErrorFor("confirm/other-account"));
     const { done, busy } = show("GoogleUid");

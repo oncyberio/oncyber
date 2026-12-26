@@ -101,6 +101,11 @@ export interface State {
     walletFunding?: boolean;
     fundingHash?: string;
     connectingEmbedded?: boolean;
+    /** The order sheet is usable while its verified wallet is opening. */
+    opening?: boolean;
+    pressed?: boolean;
+    /** Presentation only. No permission exists until the owner is verified. */
+    proposedLimit?: { park: boolean; persistent: boolean };
     walletIssue?: "wallet-setup" | "wallet-link";
     /** Signed in, but this site has not seen them do it. Ask once, here. */
     confirming?: "wallet" | "funding";
@@ -201,6 +206,18 @@ export function mainnetVisit(
     // until signing. Explicit payments may move focus to a Tempo popup.
     let automaticOrder: Offer | undefined;
     let waiting: Offer | undefined;
+    // Only a press on the host's priced button may fill this. The item's
+    // own interaction can start loading the wallet but cannot buy anything.
+    let pressed:
+        | { offer: Offer; allow: boolean; cap: bigint; at: number }
+        | undefined;
+    let pressTimer: ReturnType<typeof setTimeout>;
+    function withdrawPress() {
+        clearTimeout(pressTimer);
+        pressed = undefined;
+    }
+    const pressExpired =
+        "Your press expired. Tap Pay again. Nothing was spent.";
     const focused = options.autoPayFocused || (() => true);
     function invalidateAuto() {
         automaticOrder = undefined;
@@ -225,13 +242,9 @@ export function mainnetVisit(
     // A hosted order has one payer, one product and no access to the
     // trusted site's saved permissions, even across focus changes.
     const gameVisit = !!options.gameVisit && !hostedOffer;
-    const luna =
-        gameVisit &&
-        options.birdwatch &&
-        options.connectEmbedded &&
-        hostedAccount(account)
-            ? options.luna
-            : undefined;
+    const signedGame =
+        gameVisit && !!options.connectEmbedded && hostedAccount(account);
+    const luna = signedGame && options.birdwatch ? options.luna : undefined;
     const storage = hostedOffer ? undefined : consentStore(account);
     let hostedStarted = false;
     let store: Awaited<typeof storage>;
@@ -240,6 +253,9 @@ export function mainnetVisit(
         open: false,
         account,
         embeddedAvailable: !!options.connectEmbedded,
+        proposedLimit: signedGame
+            ? { park: !!options.birdwatch, persistent: !!luna }
+            : undefined,
     };
     let state: State = initial,
         controller: AbortController | undefined;
@@ -283,7 +299,13 @@ export function mainnetVisit(
         !!order && pending?.offer === order ? pending : undefined;
     const show = (value: Partial<State>) => {
         if (disposed) return;
-        state = { ...state, ...value, needsReview, awaiting: !!awaited() };
+        state = {
+            ...state,
+            ...value,
+            needsReview,
+            awaiting: !!awaited(),
+            pressed: !!pressed,
+        };
         update(state);
     };
     function notify(notice: string) {
@@ -530,6 +552,7 @@ export function mainnetVisit(
         }
         invalidateAuto();
         order = undefined;
+        withdrawPress();
         explicitReview = false;
         controller?.abort();
         controller = undefined;
@@ -544,6 +567,7 @@ export function mainnetVisit(
             open: false,
             balanceStatus: undefined,
             buying: false,
+            opening: false,
             checking: false,
             connectingEmbedded: false,
             walletIssue: undefined,
@@ -572,7 +596,7 @@ export function mainnetVisit(
     }
     // An SDK call or a blocked popup must never own the sidebar indefinitely.
     async function run(
-        label: string,
+        label: string | undefined,
         ms: number,
         work: (signal: AbortSignal) => Promise<void>
     ) {
@@ -1040,36 +1064,48 @@ export function mainnetVisit(
             if (restoring === task) restoring = undefined;
         }
     }
+    async function loadProvider(signal: AbortSignal) {
+        const provider = api || (await load());
+        store = await storage;
+        if (signal.aborted) return;
+        if (
+            !luna ||
+            !(await restorePark(signal, () => state.open && active()))
+        ) {
+            await restore(provider, signal);
+            if (luna && embedded && !signal.aborted && !luna.exists())
+                show({ restoreProblem: false });
+        }
+        if (!signal.aborted) ready(provider);
+    }
     async function init() {
         if (controller) return;
-        // Opening Manage is an explicit wallet request. A game's purchase
-        // prompt must still wait for the player's own Continue or Add funds.
         const managing = state.open && !order;
         if (needsGameWallet()) preload();
+        // Only a fresh in-game interaction may open the signed-in wallet
+        // quietly. The hosted window waits for its own Pay button.
+        if (
+            order &&
+            state.open &&
+            signedGame &&
+            needsGameWallet() &&
+            !needsReview &&
+            !pending &&
+            !state.restoreProblem &&
+            navigator.userActivation?.isActive
+        )
+            return openForOrder();
         if (!api || state.restoreProblem || (!state.grant && luna?.exists())) {
             let loaded = false;
             const label = managing ? "Loading wallet…" : "Preparing payment…";
             await run(label, 12000, async (signal) => {
-                const provider = api || (await load());
-                store = await storage;
-                if (signal.aborted) return;
-                if (
-                    !luna ||
-                    !(await restorePark(signal, () => state.open && active()))
-                ) {
-                    await restore(provider, signal);
-                    if (luna && embedded && !signal.aborted && !luna.exists())
-                        show({ restoreProblem: false });
-                }
-                if (signal.aborted) return;
-                ready(provider);
-                loaded = true;
+                await loadProvider(signal);
+                loaded = !signal.aborted;
             });
             if (!loaded) return;
         }
         if (!state.open) return;
         // Restoration can finish after suggest() first opens the sheet.
-        // Only read the verified payer. Never create a wallet for a prompt.
         if (state.owner && !pending && (!order || !needsReview)) readBalance();
         else if (
             managing &&
@@ -1633,6 +1669,7 @@ export function mainnetVisit(
             });
     }
     function disconnect() {
+        withdrawPress();
         observing?.transfer?.abort();
         reading?.abort();
         cancelAllowanceReview();
@@ -1708,7 +1745,94 @@ export function mainnetVisit(
         return session;
     }
     let fundingNext = false;
+    async function openForOrder() {
+        if (
+            !order ||
+            controller ||
+            disposed ||
+            !state.open ||
+            !active() ||
+            !needsGameWallet() ||
+            needsReview ||
+            pending ||
+            state.walletIssue
+        )
+            return;
+        const offer = order;
+        const reviewingProblem = !!state.restoreProblem;
+        fundingNext = false;
+        show({ opening: true, confirming: undefined });
+        let connected: EmbeddedTempo;
+        await run(pressed ? "Paying 2¢…" : undefined, 90000, async (signal) => {
+            if (!api) await loadProvider(signal);
+            const current = () =>
+                !signal.aborted &&
+                state.open &&
+                order === offer &&
+                active() &&
+                !needsReview &&
+                !pending;
+            if (!current()) return;
+            // A restored grant can have a different payer. Its amount and
+            // owner must be reviewed in the sheet before any payment.
+            if (state.owner || state.grant) {
+                await refresh(signal);
+                return;
+            }
+            // An unexpected restore failure also requires a fresh review.
+            if (state.restoreProblem && !reviewingProblem) return;
+            show({ connectingEmbedded: true });
+            const wallet = await linkEmbedded(signal, current);
+            if (!current()) return;
+            await refresh(signal);
+            if (!current() || wallet !== embedded) return;
+            if (fundingNext || (pressed && state.balance <= PRICE)) {
+                show({ funding: true, deposit: undefined });
+                return;
+            }
+            if (pressed?.allow) await checkAllowance(pressed.cap);
+            if (current()) connected = wallet;
+        });
+        if (disposed || offer !== order) return;
+        const request = pressed;
+        // The server requested an identity check. Keep the original choice
+        // only while this exact sheet is waiting for that check.
+        if (!state.confirming) withdrawPress();
+        show({ opening: false });
+        if (
+            !request ||
+            !connected ||
+            request.offer !== order ||
+            connected !== embedded ||
+            !same(connected.address, state.owner) ||
+            !state.open ||
+            !active() ||
+            state.funding ||
+            state.grant ||
+            state.balance == null ||
+            state.balance <= PRICE ||
+            (request.allow && !canAuthorize(request.cap))
+        )
+            return;
+        if (
+            performance.now() - request.at >= autoDeadlineMs ||
+            navigator.userActivation?.isActive === false
+        ) {
+            show({ message: pressExpired });
+            return;
+        }
+        return pay(
+            request.allow ? "authorize" : "once",
+            request.cap,
+            request.at
+        );
+    }
     function chooseEmbedded(funding = false) {
+        if (state.opening && funding && !pressed && !fundingNext) {
+            fundingNext = true;
+            show({ busy: "Checking balance…" });
+            return;
+        }
         if (
             !options.connectEmbedded ||
             !api ||
@@ -2081,6 +2205,59 @@ export function mainnetVisit(
             },
         };
     }
+    async function checkAllowance(cap = CAP) {
+        if (
+            disposed ||
+            !active() ||
+            !state.open ||
+            !order ||
+            needsReview ||
+            state.grant ||
+            state.funding ||
+            (embedded &&
+                (!state.visitAllowanceAvailable ||
+                    state.balance === undefined ||
+                    !same(embedded.address, state.owner))) ||
+            needsGameWallet() ||
+            !api
+        ) {
+            if (allowanceReview) cancelAllowanceCheck();
+            return;
+        }
+        cancelAllowanceReview();
+        explicitReview = true;
+        const review = (allowanceReview = new AbortController());
+        const input = {
+            action: "allowance" as const,
+            units: cap,
+            balance: state.balance,
+        };
+        armIdle();
+        let allowanceCheck = localScreen(input);
+        if (screeningEnabled && allowanceCheck !== "block") {
+            show({
+                allowanceCap: cap,
+                allowanceCheck: undefined,
+                message: undefined,
+            });
+            try {
+                allowanceCheck = await screenTransfer(input, review.signal);
+            } catch {
+                allowanceCheck = "block";
+            }
+            if (review !== allowanceReview || review.signal.aborted) return;
+        }
+        show({
+            allowanceCap: isValidCap(cap) ? cap : undefined,
+            allowanceCheck,
+            message:
+                allowanceCheck !== "block"
+                    ? undefined
+                    : !screeningEnabled && isValidCap(cap)
+                    ? insufficient
+                    : blockedLimit,
+        });
+    }
     if (needsReview) show({});
     return {
         personal,
@@ -2102,6 +2279,7 @@ export function mainnetVisit(
         chooseEmbedded,
         /** They proved it. Carry on with what they had asked for. */
         confirmed() {
+            if (state.confirming === "wallet" && pressed) return openForOrder();
             if (state.confirming)
                 return chooseEmbedded(state.confirming === "funding");
         },
@@ -2121,59 +2299,7 @@ export function mainnetVisit(
                 disconnect();
         },
         cancelAllowanceCheck,
-        async checkAllowance(cap = CAP) {
-            if (
-                disposed ||
-                !active() ||
-                !state.open ||
-                !order ||
-                needsReview ||
-                state.grant ||
-                state.funding ||
-                (embedded &&
-                    (!state.visitAllowanceAvailable ||
-                        state.balance === undefined ||
-                        !same(embedded.address, state.owner))) ||
-                needsGameWallet() ||
-                !api
-            ) {
-                if (allowanceReview) cancelAllowanceCheck();
-                return;
-            }
-            cancelAllowanceReview();
-            explicitReview = true;
-            const review = (allowanceReview = new AbortController());
-            const input = {
-                action: "allowance" as const,
-                units: cap,
-                balance: state.balance,
-            };
-            armIdle();
-            let allowanceCheck = localScreen(input);
-            if (screeningEnabled && allowanceCheck !== "block") {
-                show({
-                    allowanceCap: cap,
-                    allowanceCheck: undefined,
-                    message: undefined,
-                });
-                try {
-                    allowanceCheck = await screenTransfer(input, review.signal);
-                } catch {
-                    allowanceCheck = "block";
-                }
-                if (review !== allowanceReview || review.signal.aborted) return;
-            }
-            show({
-                allowanceCap: isValidCap(cap) ? cap : undefined,
-                allowanceCheck,
-                message:
-                    allowanceCheck !== "block"
-                        ? undefined
-                        : !screeningEnabled && isValidCap(cap)
-                        ? insufficient
-                        : blockedLimit,
-            });
-        },
+        checkAllowance,
         manage,
         resume,
         online,
@@ -2184,6 +2310,7 @@ export function mainnetVisit(
         init,
         invalidateAuto,
         leavePage() {
+            if (state.opening || pressed) close();
             observing?.transfer?.abort();
             invalidateAuto();
             // A back/forward cache restore can resume this exact JS heap.
@@ -2199,8 +2326,51 @@ export function mainnetVisit(
             invalidateAuto();
             close();
         },
-        confirm: (allow: boolean, cap = CAP) => {
-            if (!state.open || (allow && state.grant)) return;
+        confirm: (allow: boolean, cap = CAP, startCheck?: () => void) => {
+            if (
+                !order ||
+                !state.open ||
+                pressed ||
+                needsReview ||
+                pending ||
+                state.walletIssue ||
+                (allow && state.grant)
+            )
+                return;
+            if (state.opening || needsGameWallet()) {
+                if (
+                    state.funding ||
+                    (!signedGame && !hostedOffer) ||
+                    (!state.opening && controller) ||
+                    (state.opening && fundingNext) ||
+                    (allow &&
+                        (hostedOffer ||
+                            state.restoreProblem ||
+                            !isValidCap(cap))) ||
+                    !active()
+                )
+                    return;
+                if (navigator.userActivation?.isActive === false)
+                    return show({ message: pressExpired });
+                pressed = { offer: order, allow, cap, at: performance.now() };
+                // A long connection should not keep the controls locked.
+                // Keep a required identity check visible until it returns.
+                // The final clock and activation checks still apply there.
+                pressTimer = setTimeout(() => {
+                    if (!pressed || state.confirming) return;
+                    withdrawPress();
+                    cancelAllowanceCheck();
+                    show({ busy: undefined, message: pressExpired });
+                }, autoDeadlineMs);
+                if (state.confirming) {
+                    show({});
+                    startCheck?.();
+                    return;
+                }
+                if (!state.opening) return openForOrder();
+                show({ busy: "Paying 2¢…", message: undefined });
+                return;
+            }
             // A bird can leave less than one drink's fee reserve, even
             // when prepaid ETH is still usable. Only an explicit one-off
             // purchase in the open sheet may pay outside that limit.
@@ -2364,6 +2534,11 @@ export function mainnetVisit(
             });
         },
         stop() {
+            if (pressed) {
+                withdrawPress();
+                cancelAllowanceCheck();
+                show({ busy: undefined });
+            }
             if (!controller && order && order === automaticOrder) return end();
             if (!controller) return;
             controller.abort();

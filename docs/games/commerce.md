@@ -215,11 +215,18 @@ change to the contract run `node compile.mjs` in the same folder.
    the same control. Guests and signed-in visitors can pay.
    Signing in to Oncyber does not start a Tempo session.
 2. When [Privy is configured](#optional-providers-on-dev-commerce),
-   signed-in players select **Open wallet** to open their game wallet.
+   the first interaction opens the signed-in player's game wallet in
+   the background. You can set auto-pay and choose **Pay 2¢** while
+   the wallet opens. The balance shown at first may be an estimate.
+   Oncyber checks the wallet and its balance before using that choice.
    [Single sign-on](#oncyber-single-sign-on) uses the existing Oncyber
-   session. You won’t need a separate Privy login. Only after
-   verifying the account can Oncyber create a wallet. With a low
-   balance, Oncyber opens **Add funds**.
+   session. If asked to confirm your account after choosing **Pay 2¢**,
+   complete the check. A press expires after five seconds. If it expires,
+   review the purchase and choose **Pay 2¢** again.
+
+   **Stop waiting** or **Close** cancels a choice still waiting for the
+   wallet. With a low balance, choose **Add funds** or follow the funding
+   prompt. Funding alone never pays for a drink.
    Tap **+** by the balance and enter an amount from $0.05 to $15.
    **From** shows the suggested wallet and currency. **Advanced** shows
    the destination, transfer details and **Receive by address**.
@@ -477,9 +484,9 @@ Leave the visitor app’s `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
 
 5. In a clean browser, sign in to Oncyber and open
    the [Luna Luna preview](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).
-   Press **E** at the stand, then **Open wallet**. Expect a balance or
-   **Add funds** without another login. Reopen the wallet with the same
-   account to verify its address. Stop here for a test without spending.
+   Press **E** at the stand. Expect a balance and the auto-pay switch,
+   or **Add funds** if the verified balance is low. Close the sheet
+   without pressing **Pay 2¢** for a test without spending.
    **Pay 2¢** spends real OUSD and network fees may apply.
 
 ### Test checkout from a branch

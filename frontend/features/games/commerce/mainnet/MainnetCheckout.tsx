@@ -185,8 +185,8 @@ export function CheckoutSheet({
     const [credit, setCredit] = useState<{ owner: string; amount: bigint }>();
     const ref = useRef<HTMLDialogElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
-    const { buying, busy, grant, owner, receipt, ready, checking, balance } =
-        view;
+    const { buying, busy, grant, owner, receipt, checking, balance } = view;
+    const ready = view.ready || view.opening;
     useEffect(() => {
         if (fundingDraft.current) setCap((MIN_CAP + CAP) / 2n);
         fundingDraft.current = undefined;
@@ -195,7 +195,7 @@ export function CheckoutSheet({
         setCredit(undefined);
     }, [owner, view.account, visit]);
     const pending = !!busy && !paid;
-    const locked = !!busy || !ready || closing;
+    const locked = !!busy || !ready || closing || view.pressed;
     const funding = !!(view.funding && owner && !returned && !checking);
     const increase = useFundingBalance(funding && !closing, view, visit);
     const canBridge =
@@ -265,17 +265,22 @@ export function CheckoutSheet({
     const walletIssue = openGameWallet && !checking && view.walletIssue;
     const gameWallet = openGameWallet || view.embedded;
     const visitLimit = view.embedded && view.visitAllowanceAvailable;
+    const previewing = openGameWallet || (view.opening && view.embedded);
+    const proposal =
+        buyer && !walletIssue && !grant && previewing
+            ? view.proposedLimit
+            : undefined;
     // The navbar can read the verified profile before a user chooses to
     // open a signer. That estimate never sets payment eligibility or a cap.
     const preview = useAccountWallet(
-        openGameWallet && view.open ? view.account : undefined,
+        previewing && view.open ? view.account : undefined,
         false
     );
     const accountPreview = preview?.mainnet ? preview : undefined;
     const walletBalance =
         owner && balance != null
             ? "$" + balanceText(balance)
-            : openGameWallet
+            : previewing
             ? accountPreview?.amount
             : undefined;
     const failedBalance =
@@ -293,7 +298,9 @@ export function CheckoutSheet({
     const lowBalance =
         view.embedded && balance !== undefined && balance <= PRICE;
     const canOfferLimit =
-        !gameWallet || (visitLimit && balance != null && !lowBalance);
+        !gameWallet ||
+        !!proposal ||
+        (visitLimit && balance != null && !lowBalance);
     const canSetLimit =
         !checking && canOfferLimit && !view.restoreProblem && !grant;
     const lunaDraft =
@@ -329,7 +336,7 @@ export function CheckoutSheet({
         setAllow(false);
         setCredit(undefined);
         setReturned(false);
-        if (openGameWallet) void visit.chooseEmbedded(true);
+        if (openGameWallet || view.opening) void visit.chooseEmbedded(true);
         else if (!view.funding) void visit.connect();
     };
     const { stage, record, quote } = view.personal || {};
@@ -422,9 +429,16 @@ export function CheckoutSheet({
     // Privy's prompts mount outside the dialog. Release the browser's
     // top layer before paint, keeping this same sheet above the game.
     const [confirmBusy, setConfirmBusy] = useState(false);
+    const startCheck = useRef<() => void>();
     const confirming = openGameWallet && !checking && !!view.confirming;
+    const checkOnPay =
+        confirming &&
+        buyer &&
+        view.confirming === "wallet" &&
+        !!proposal &&
+        !view.pressed;
     const providerOpen =
-        !!view.connectingEmbedded ||
+        !!(view.connectingEmbedded && pending) ||
         !!(view.embedded && pending) ||
         (confirming && confirmBusy);
     useLayoutEffect(() => {
@@ -450,7 +464,8 @@ export function CheckoutSheet({
     // Check only a player's selection. Installing and then dropping a
     // grant during a failed payment must not recheck it or hide the error.
     useEffect(() => {
-        if (!allow || closing || editing) return;
+        if (!allow || closing || editing || view.opening || openGameWallet)
+            return;
         if (!screeningEnabled) {
             void visit.checkAllowance(cap);
             return;
@@ -458,7 +473,7 @@ export function CheckoutSheet({
         // Wait until a drag settles before sending a remote check.
         const timer = setTimeout(() => void visit.checkAllowance(cap), 300);
         return () => clearTimeout(timer);
-    }, [allow, cap, closing, editing, visit]);
+    }, [allow, cap, closing, editing, visit, view.opening, openGameWallet]);
     useEffect(() => {
         if (!busy && !autoPay) setAllow(false);
     }, [autoPay, busy]);
@@ -481,7 +496,9 @@ export function CheckoutSheet({
     const limitBlocked =
         autoPay &&
         (editing ||
-            (decision !== "review" && (cap > CAP || decision !== "standard")));
+            (!proposal &&
+                decision !== "review" &&
+                (cap > CAP || decision !== "standard")));
     const action = !ready
         ? { label: "Retry connection", run: visit.init }
         : funding
@@ -501,15 +518,17 @@ export function CheckoutSheet({
         ? view.awaiting
             ? { label: "Check again", run: visit.checkAgain }
             : { label: "I reviewed my activity", run: visit.dismissUnconfirmed }
-        : buyer && openGameWallet
-        ? { label: "Open wallet", run: () => visit.chooseEmbedded() }
         : buyer && lowBalance
         ? { label: "Add funds", run: addFunds }
         : buyer
         ? {
               label: t("PAY_PRICE", { price: cents(PRICE) }),
               run: () =>
-                  autoPay ? visit.confirm(true, cap) : visit.confirm(false),
+                  checkOnPay
+                      ? visit.confirm(autoPay, cap, startCheck.current)
+                      : autoPay
+                      ? visit.confirm(true, cap)
+                      : visit.confirm(false),
           }
         : wallet.action;
     const label = paid
@@ -574,7 +593,7 @@ export function CheckoutSheet({
                     <button
                         type="button"
                         aria-label="Close"
-                        disabled={!!busy || closing}
+                        disabled={(!!busy && !view.opening) || closing}
                         onClick={dismiss}
                     >
                         {stepped ? (
@@ -838,10 +857,13 @@ export function CheckoutSheet({
                             ) : (
                                 buyer &&
                                 !lowBalance &&
-                                !openGameWallet && (
+                                (!openGameWallet || !!proposal) && (
                                     <AutoPay
-                                        park={view.parkBudget}
-                                        persistent={view.persistentPark}
+                                        park={proposal?.park ?? view.parkBudget}
+                                        persistent={
+                                            proposal?.persistent ??
+                                            view.persistentPark
+                                        }
                                         enabled={allow}
                                         disabled={locked || !canOfferLimit}
                                         cap={cap}
@@ -853,6 +875,7 @@ export function CheckoutSheet({
                                             setDraft(value);
                                         }}
                                         remembered={
+                                            !proposal &&
                                             !visitLimit &&
                                             view.rememberAvailable
                                         }
@@ -915,18 +938,21 @@ export function CheckoutSheet({
                                     : "Oncyber hasn’t finished setting up game wallets for this preview."}
                             </p>
                         ) : confirming ? (
-                            <ConfirmAccount
-                                account={view.account}
-                                onBusy={setConfirmBusy}
-                                onConfirmed={() => {
-                                    setConfirmBusy(false);
-                                    void visit.confirmed();
-                                }}
-                            />
+                            <div hidden={checkOnPay}>
+                                <ConfirmAccount
+                                    account={view.account}
+                                    start={checkOnPay ? startCheck : undefined}
+                                    onBusy={setConfirmBusy}
+                                    onConfirmed={() => {
+                                        setConfirmBusy(false);
+                                        void visit.confirmed();
+                                    }}
+                                />
+                            </div>
                         ) : (
                             view.message && <p role="alert">{view.message}</p>
                         )}
-                        {!walletIssue && !confirming && (
+                        {!walletIssue && (!confirming || checkOnPay) && (
                             <div className="actions">
                                 <ActionButton
                                     key={
@@ -1046,10 +1072,11 @@ export function CheckoutSheet({
                                 </button>
                             ) : walletIssue ||
                               checking ||
-                              confirming ? null : buyer ? (
+                              (confirming && !checkOnPay) ? null : buyer ? (
                                 <small id="drink-terms">
                                     {autoPay ||
                                     visitLimit ||
+                                    proposal ||
                                     (grant && !view.paused)
                                         ? "Fee up to " + cents(MAX_DRINK_FEE)
                                         : view.embedded

@@ -568,17 +568,85 @@ test.each([false, true])(
             /Use Tempo Wallet|Use game wallet|Continue with Privy|Open Tempo Wallet/
         );
         expect(Boolean(button("Check again"))).toBe(restoreProblem);
-        expect(button(pay)).toBeUndefined();
+        expect(button(pay)).toBeDefined();
         expect(checkbox()).toBeNull();
         expect(visit.chooseEmbedded).not.toHaveBeenCalled();
-        act(() => button("Open wallet").click());
-        expect(visit.chooseEmbedded).toHaveBeenCalledWith();
+        act(() => button(pay).click());
+        expect(visit.confirm).toHaveBeenCalledWith(false);
+        expect(visit.chooseEmbedded).not.toHaveBeenCalled();
         act(() => button("Add funds").click());
         expect(visit.chooseEmbedded).toHaveBeenCalledWith(true);
-        expect(visit.confirm).not.toHaveBeenCalled();
+        expect(visit.confirm).toHaveBeenCalledTimes(1);
         expect(visit.connect).not.toHaveBeenCalled();
     }
 );
+
+const firstPress = {
+    account: "player",
+    embeddedAvailable: true,
+    proposedLimit: { park: true, persistent: true },
+    opening: true,
+};
+test("the first frame offers a priced, editable limit and stays modal as the wallet connects", () => {
+    const { visit, render } = checkout({ ...firstPress, ready: false });
+    const action = button(pay);
+    expect(action.disabled).toBe(false);
+    expect(checkbox().disabled).toBe(false);
+    act(() => checkbox().click());
+    const input = slider();
+    input.focus();
+    selectLimit("10");
+    render({ ...firstPress, connectingEmbedded: true });
+    expect(button(pay)).toBe(action);
+    expect(action.disabled).toBe(false);
+    expect(document.activeElement).toBe(input);
+    expect(dialog.showModal).toHaveBeenCalledTimes(1);
+    expect(dialog.show).not.toHaveBeenCalled();
+    expect(visit.checkAllowance).not.toHaveBeenCalled();
+    act(() => action.click());
+    expect(visit.confirm).toHaveBeenCalledWith(true, 100000n);
+    render({ ...firstPress, busy: "Paying 2¢…", pressed: true });
+    expect(button("Close").disabled).toBe(false);
+    act(() => button("Stop waiting").click());
+    expect(visit.stop).toHaveBeenCalledTimes(1);
+});
+
+test("the verified balance triggers a review without moving the selected amount", () => {
+    const { visit, render } = checkout(firstPress);
+    act(() => checkbox().click());
+    selectLimit("10");
+    const input = slider();
+    render({ ...firstPress, ...eligible, opening: false });
+    expect(slider()).toBe(input);
+    expect(visit.checkAllowance).toHaveBeenCalledWith(100000n);
+    expect(button(pay).disabled).toBe(true);
+    render({
+        ...firstPress,
+        ...eligible,
+        opening: false,
+        allowanceCap: 100000n,
+        allowanceCheck: "standard",
+    });
+    expect(button(pay).disabled).toBe(false);
+    expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("an account check that arrived first stays hidden until the player presses Pay", async () => {
+    const waiting = {
+        ...firstPress,
+        opening: false,
+        confirming: "wallet" as const,
+    };
+    const { visit, render } = checkout(waiting);
+    await act(async () => {});
+    expect(button("Confirm").closest("[hidden]")).not.toBeNull();
+    act(() => button(pay).click());
+    expect(visit.confirm).toHaveBeenCalledWith(false, 75000n, undefined);
+    render({ ...waiting, pressed: true });
+    expect(button("Confirm").closest("[hidden]")).toBeNull();
+    expect(button(pay)).toBeUndefined();
+    expect(checkbox().disabled).toBe(true);
+});
 
 test.each([true, false])(
     "a wallet setup issue leaves one clear exit and no sign-in loop (buying %s)",
@@ -1614,7 +1682,7 @@ test("the profile preview only supplies a display amount before wallet verificat
         const initial = { account: "player", embeddedAvailable: true };
         const { visit, render } = checkout(initial);
         expect(button("Add funds").textContent).toBe("Balance$4.08");
-        expect(button("Open wallet")).toBeDefined();
+        expect(button(pay)).toBeDefined();
         expect(checkbox()).toBeNull();
         expect(visit.confirm).not.toHaveBeenCalled();
         account.mockReturnValue({
@@ -2096,5 +2164,5 @@ test("somebody signed in earlier confirms inside the sheet and never pays from t
     expect(confirmed).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
     render({ account: "player", embeddedAvailable: true });
-    expect(button("Open wallet")).toBeDefined();
+    expect(button(pay)).toBeDefined();
 });

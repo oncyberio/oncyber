@@ -1063,15 +1063,244 @@ describe("before a first purchase", () => {
         expect(view().open).toBeFalsy();
         expect(connectEmbedded).not.toHaveBeenCalled();
     });
-    test("opening the sheet does the same for someone who pressed at once", async () => {
+    test("a fresh item press opens the wallet without paying or blocking the sheet", async () => {
         const { visit, view, ask, preload, connectEmbedded } = newcomer();
+        const once = jest.fn();
+        connectEmbedded.mockResolvedValue({
+            address: owner,
+            once,
+            dispose() {},
+        });
         ask();
         expect(preload).toHaveBeenCalledTimes(1);
+        expect(view()).toMatchObject({
+            open: true,
+            opening: true,
+            busy: undefined,
+        });
         await flush();
-        expect(view().open).toBe(true);
+        expect(view()).toMatchObject({ open: true, owner, balance: CAP });
         visit.prepare();
         expect(preload).toHaveBeenCalledTimes(1);
+        expect(connectEmbedded).toHaveBeenCalledTimes(1);
+        expect(once).not.toHaveBeenCalled();
+    });
+    test("without a recent interaction a suggestion cannot connect the wallet", async () => {
+        const { ask, connectEmbedded } = newcomer();
+        activation.isActive = false;
+        ask();
+        await flush();
         expect(connectEmbedded).not.toHaveBeenCalled();
+    });
+    test.each([true, false])(
+        "a press before the SDK loads buys once with the selected limit (%s)",
+        async (allow) => {
+            const { api, ask, connectEmbedded, visit, view } = newcomer();
+            const once = jest.fn(async () => payment);
+            connectEmbedded.mockResolvedValue({
+                address: owner,
+                once,
+                dispose() {},
+            });
+            const done = ask();
+            visit.confirm(allow, MAX_CAP);
+            visit.confirm(!allow, MIN_CAP);
+            expect(view().busy).toBe("Paying 2¢…");
+            await flush();
+            await flush();
+            expect(done.mock.calls).toEqual([[{ ok: true }]]);
+            expect(once).toHaveBeenCalledTimes(1);
+            expect(api.balance).toHaveBeenCalledWith(owner);
+            expect(view().grant?.cap).toBe(allow ? MAX_CAP : undefined);
+            expect(api.once).not.toHaveBeenCalled();
+        }
+    );
+    test.each([
+        "close",
+        "stop",
+        "leavePage",
+        "reset",
+        "expired",
+        "inactive",
+        "hidden",
+    ])("%s while connecting withdraws an early approval", async (reason) => {
+        const { ask, connectEmbedded, visit, view, active } = newcomer();
+        const once = jest.fn(async () => payment);
+        let finish;
+        connectEmbedded.mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    finish = resolve;
+                })
+        );
+        ask();
+        await flush();
+        visit.confirm(true, CAP);
+        if (reason === "expired") jest.advanceTimersByTime(5001);
+        else if (reason === "inactive") activation.isActive = false;
+        else if (reason === "hidden") active.mockReturnValue(false);
+        else visit[reason]();
+        finish({ address: owner, once, dispose() {} });
+        await flush();
+        await flush();
+        expect(once).not.toHaveBeenCalled();
+        expect(view().grant).toBeUndefined();
+        expect(view().pressed).toBeFalsy();
+        if (reason === "expired" || reason === "inactive")
+            expect(view().message).toContain("Nothing was spent");
+    });
+    test("a slow connection releases the controls and only honors a new press", async () => {
+        const { ask, connectEmbedded, visit, view } = newcomer();
+        const once = jest.fn(async () => payment);
+        let connect;
+        connectEmbedded.mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    connect = resolve;
+                })
+        );
+        ask();
+        await flush();
+        visit.confirm(true, MAX_CAP);
+        jest.advanceTimersByTime(5000);
+        expect(view()).toMatchObject({
+            opening: true,
+            pressed: false,
+            busy: undefined,
+        });
+        expect(view().message).toContain("Nothing was spent");
+        visit.confirm(false);
+        expect(view().message).toBeUndefined();
+        connect({ address: owner, once, dispose() {} });
+        await flush();
+        await flush();
+        expect(once).toHaveBeenCalledTimes(1);
+        expect(view().grant).toBeUndefined();
+    });
+    test("Pay can retry an unavailable wallet without falling back to a direct payment", async () => {
+        const { api, ask, connectEmbedded, visit, view } = newcomer();
+        const once = jest.fn(async () => payment);
+        connectEmbedded
+            .mockRejectedValueOnce(Error("unavailable"))
+            .mockResolvedValue({ address: owner, once, dispose() {} });
+        ask();
+        await flush();
+        expect(view().message).toContain("Couldn’t open");
+        await visit.confirm(false);
+        expect(connectEmbedded).toHaveBeenCalledTimes(2);
+        expect(once).toHaveBeenCalledTimes(1);
+        expect(api.once).not.toHaveBeenCalled();
+    });
+    test("requesting funds while connecting does not also approve a payment", async () => {
+        const { ask, connectEmbedded, visit, view } = newcomer();
+        const once = jest.fn();
+        connectEmbedded.mockResolvedValue({
+            address: owner,
+            once,
+            dispose() {},
+        });
+        ask();
+        visit.chooseEmbedded(true);
+        visit.confirm(false);
+        await flush();
+        await flush();
+        expect(view()).toMatchObject({ funding: true, pressed: false });
+        expect(connectEmbedded).toHaveBeenCalledTimes(1);
+        expect(once).not.toHaveBeenCalled();
+    });
+    test("a late low balance opens funding and forgets the press", async () => {
+        const { api, ask, connectEmbedded, visit, view } = newcomer();
+        const once = jest.fn(async () => payment);
+        connectEmbedded.mockResolvedValue({
+            address: owner,
+            once,
+            dispose() {},
+        });
+        let answer;
+        api.balance.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    answer = resolve;
+                })
+        );
+        ask();
+        await flush();
+        visit.confirm(true, CAP);
+        answer(PRICE);
+        await flush();
+        expect(view()).toMatchObject({
+            funding: true,
+            pressed: false,
+            balance: PRICE,
+        });
+        await visit.refresh();
+        visit.back();
+        expect(once).not.toHaveBeenCalled();
+        expect(view().grant).toBeUndefined();
+    });
+    test.each([true, false])(
+        "the account check remains required when Pay comes first (%s)",
+        async (early) => {
+            const { ask, connectEmbedded, visit, view } = newcomer();
+            const once = jest.fn(async () => payment);
+            const startCheck = jest.fn();
+            connectEmbedded
+                .mockRejectedValueOnce(Error("preview-login"))
+                .mockResolvedValue({ address: owner, once, dispose() {} });
+            ask();
+            if (!early) await flush();
+            visit.confirm(true, MIN_CAP, startCheck);
+            await flush();
+            expect(startCheck).toHaveBeenCalledTimes(early ? 0 : 1);
+            expect(once).not.toHaveBeenCalled();
+            expect(view()).toMatchObject({
+                confirming: "wallet",
+                pressed: true,
+            });
+            await visit.confirmed();
+            expect(once).toHaveBeenCalledTimes(1);
+            expect(view().grant.cap).toBe(MIN_CAP);
+            expect(connectEmbedded).toHaveBeenCalledTimes(2);
+        }
+    );
+    test.each(["expired", "closed"])(
+        "an account check that returns after the press %s cannot authorize or pay",
+        async (cause) => {
+            const { ask, connectEmbedded, visit, view } = newcomer();
+            const once = jest.fn();
+            connectEmbedded
+                .mockRejectedValueOnce(Error("preview-login"))
+                .mockResolvedValue({ address: owner, once, dispose() {} });
+            ask();
+            visit.confirm(true, MAX_CAP);
+            await flush();
+            expect(view().confirming).toBe("wallet");
+            if (cause === "expired") jest.advanceTimersByTime(5001);
+            else visit.close();
+            await visit.confirmed();
+            expect(once).not.toHaveBeenCalled();
+            expect(view().grant).toBeUndefined();
+            if (cause === "expired")
+                expect(view().message).toContain("Nothing was spent");
+            else expect(connectEmbedded).toHaveBeenCalledTimes(1);
+        }
+    );
+    test("failure to verify the payer's balance cannot use the account estimate", async () => {
+        const { api, ask, connectEmbedded, visit, view } = newcomer();
+        const once = jest.fn();
+        connectEmbedded.mockResolvedValue({
+            address: owner,
+            once,
+            dispose() {},
+        });
+        api.balance.mockRejectedValueOnce(Error("unavailable"));
+        ask();
+        visit.confirm(false);
+        await flush();
+        await flush();
+        expect(once).not.toHaveBeenCalled();
+        expect(view().balanceStatus).toBe("failed");
+        expect(view().pressed).toBe(false);
     });
     test("does nothing once the wallet is open or the visit is over", async () => {
         const { visit, ask, preload, connectEmbedded } = newcomer();
@@ -1597,18 +1826,19 @@ test("a hosted order uses a single confirmed embedded payment, with no access to
         });
         expect(connectEmbedded).not.toHaveBeenCalled();
         expect(storage).not.toHaveBeenCalled();
-        await visit.confirm(false);
-        await visit.chooseEmbedded();
         visit.personal.keep();
-        expect(view().visitAllowanceAvailable).toBe(false);
+        expect(view().proposedLimit).toBeUndefined();
         await visit.checkAllowance();
         expect(view().allowanceCheck).toBeUndefined();
         await visit.confirm(true);
         expect(signer.once).not.toHaveBeenCalled();
+        expect(connectEmbedded).not.toHaveBeenCalled();
         expect(view().personal?.stage).toBeUndefined();
         api.verify.mockResolvedValueOnce(false);
         const paying = visit.confirm(false);
         await flush();
+        expect(view().visitAllowanceAvailable).toBe(false);
+        expect(connectEmbedded).toHaveBeenCalledTimes(1);
         expect(signer.once).toHaveBeenCalledTimes(1);
         expect(hostedOffer.finish).not.toHaveBeenCalled();
         expect(hostedOffer.keepOpen).toHaveBeenCalled();

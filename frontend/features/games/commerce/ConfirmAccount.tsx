@@ -1,4 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+    useEffect,
+    useImperativeHandle,
+    useRef,
+    useState,
+    type Ref,
+} from "react";
 import type { WalletConnection } from "@dapp/connect";
 import {
     ProviderButtonsWrapper,
@@ -18,13 +24,20 @@ import { describeSignInError } from "@features/auth/signInErrors";
 // everybody else, and for those who keep this account somewhere else.
 function Wallets({
     busy,
+    start,
     shouldDisableButtons,
     isConnecting,
     onConnectClick,
     error,
-}: Partial<ProviderButtonsReturnProps> & { busy?: boolean }) {
+}: Partial<ProviderButtonsReturnProps> & {
+    busy?: boolean;
+    start?: Ref<() => void>;
+}) {
     const [others, showOthers] = useState(!(window as any).ethereum);
     const waiting = !!(busy || shouldDisableButtons);
+    useImperativeHandle(start, () => () => {
+        if (!waiting && !others) void onConnectClick?.("metamask");
+    });
     return (
         <>
             {others ? (
@@ -39,7 +52,7 @@ function Wallets({
                 <>
                     <div className="actions">
                         <ActionButton
-                            data-main-action
+                            data-main-action={start ? undefined : true}
                             $variant="white"
                             disabled={waiting}
                             onClick={() => void onConnectClick?.("metamask")}
@@ -71,10 +84,13 @@ function Wallets({
  */
 export function ConfirmAccount({
     account,
+    start,
     onConfirmed,
     onBusy,
 }: {
     account: string;
+    /** Start this same identity check on the host's Pay click. */
+    start?: Ref<() => void>;
     onConfirmed: () => void;
     onBusy?: (busy: boolean) => void;
 }) {
@@ -88,6 +104,9 @@ export function ConfirmAccount({
         };
     }, []);
     const wallet = isWalletAccount(account);
+    useImperativeHandle(wallet ? undefined : start, () => () => {
+        void confirm(() => confirmWithGoogle(account));
+    });
     async function confirm(work: () => Promise<void>) {
         if (busy) return;
         setBusy(true);
@@ -134,13 +153,13 @@ export function ConfirmAccount({
                             )
                         }
                     >
-                        <Wallets busy={busy} />
+                        <Wallets busy={busy} start={start} />
                     </ProviderButtonsWrapper>
                 </>
             ) : (
                 <div className="actions">
                     <ActionButton
-                        data-main-action
+                        data-main-action={start ? undefined : true}
                         $variant="white"
                         disabled={busy}
                         onClick={() =>
