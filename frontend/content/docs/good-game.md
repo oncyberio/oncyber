@@ -189,8 +189,8 @@ each movement into the next with `createCarry`, turn a body over several
 pictures, keep a foot that is down where it is, and tell the kit how fast
 it really goes (`docs/games/bodies.md`). The check watches everybody while
 the bot plays and warns when a joint leaps from one picture to the next
-(`BODY_LEAPS`) or a body goes over the ground with no foot that stands
-(`BODY_GLIDES`).
+(`BODY_LEAPS`), a body slides without a planted foot (`BODY_GLIDES`), or a
+runner folds at the waist (`BODY_FOLDS`).
 
 Smooth in the first match is not enough: a chip that is busy all along
 gets hot and lags in the third. Aim for half the time there is for a
@@ -451,8 +451,8 @@ state in the game. The design warnings (`docs/games/interface.md#the-check`)
 `UI_STARTER` and `UI_PLAIN` remain advisory.
 
 Other warnings include a greeting with the game's old prefix
-(`CONTRACT_LEGACY_PREFIX`), bodies that leap or glide while the bot plays
-(`BODY_LEAPS`, `BODY_GLIDES`, `docs/games/bodies.md`) and a brief that
+(`CONTRACT_LEGACY_PREFIX`), bodies that leap, glide or fold while the bot plays
+(`BODY_LEAPS`, `BODY_GLIDES`, `BODY_FOLDS`, `docs/games/bodies.md`) and a brief that
 still carries the starter's note (`BRIEF_STARTER`). Rewrite the brief and delete the note.
 `BRIEF_INSPECT` names the keys the brief promises that the game never
 reported, then the ones it did report: a renamed key is the usual cause.

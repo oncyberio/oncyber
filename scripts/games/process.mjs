@@ -719,7 +719,10 @@ export function describeBodies(report) {
                   "times"
               )} · on the move ${report.moving} s, ${
                   Math.round(sum(report.glides, "seconds") * 10) / 10
-              } s of it with no foot that stood`,
+              } s of it with no foot that stood · folds ${sum(
+                  report.folds ?? [],
+                  "times"
+              )}`,
     ];
 }
 

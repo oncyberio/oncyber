@@ -249,3 +249,93 @@ test("a page has one watch, and only while the check plays it", () => {
         delete globalThis.__oncyberBodies;
     }
 });
+
+function bend(joints, degrees) {
+    const a = (degrees * Math.PI) / 180;
+    joints.neck = {
+        x: joints.hips.x + 0.5 * Math.sin(a),
+        y: joints.hips.y + 0.5 * Math.cos(a),
+        z: 0,
+    };
+}
+
+test("a back folding only between simulation steps is visible on fast screens", () => {
+    for (const hz of [60, 120, 144]) {
+        const report = watched({
+            hz,
+            change(joints, n) {
+                bend(joints, hz > 60 && n % hz === 9 ? 103 : 26);
+            },
+        });
+        assert.equal(codes(report).includes("BODY_FOLDS"), hz > 60);
+        if (hz > 60) {
+            assert.equal(report.folds[0].times, 6);
+            assert.equal(report.folds[0].degrees, 103);
+            assert.equal(report.folds[0].doing, "run");
+        }
+    }
+});
+
+test("a rapid swing, a deep sustained lean and a gradual lean are different", () => {
+    const lean = (degrees) =>
+        watched({
+            hz: 120,
+            change(joints, n, t) {
+                bend(joints, degrees(t));
+            },
+        });
+    const sharp = lean((t) => (t % 1 < 0.2 ? 4 : 52));
+    assert.ok(codes(sharp).includes("BODY_FOLDS"));
+    assert.equal(sharp.folds[0].swing, 48);
+    assert.ok(codes(lean(() => 65)).includes("BODY_FOLDS"));
+    assert.deepEqual(lean((t) => Math.min(53, 3 + 60 * t)).folds, []);
+    assert.deepEqual(lean(() => 35).folds, []);
+});
+
+test("rest, slides, carried bodies, missing joints and cuts have no running history", () => {
+    for (const mode of [
+        "still",
+        "low",
+        "air",
+        "missing",
+        "cut",
+        "gap",
+        "teleport",
+    ]) {
+        const w = createBodyWatch();
+        for (let n = 0; n < 100; n++) {
+            const first = n % 2 === 0;
+            const j = stride(
+                mode === "still"
+                    ? 0
+                    : n / 30 +
+                          (mode === "teleport"
+                              ? Math.floor((n + 1) / 2) * 4
+                              : 0),
+                n / 30,
+                1
+            );
+            if (mode === "low") j.hips.y = 0.37;
+            bend(j, first ? 2 : 53);
+            if (mode === "missing") {
+                delete j.neck;
+                delete j.head;
+            }
+            if (mode === "cut" && !first) w.cut(1);
+            w.see(1, j, mode === "gap" && !first ? 0.08 : 1 / 120, {
+                carried: mode === "air" && !first,
+            });
+        }
+        assert.deepEqual(w.report().folds, [], mode);
+    }
+    assert.deepEqual(
+        bodyFindings({
+            leaps: [],
+            glides: [],
+            bodies: 0,
+            seconds: 0,
+            moving: 0,
+        }),
+        []
+    );
+});
