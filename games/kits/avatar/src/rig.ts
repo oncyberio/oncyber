@@ -33,6 +33,7 @@ const BACK = 0.2;
 const JOINTS = [
     "hips",
     "chest",
+    "neck",
     "head",
     "leftHand",
     "rightHand",

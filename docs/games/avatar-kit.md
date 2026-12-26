@@ -165,7 +165,8 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
 -   Give `motion.speed` the speed they really have over the ground, and
     `motion.carried: true` while a boat, a lift or a board takes them
     along. The check warns about bodies that slide on their feet
-    (`BODY_GLIDES`) and about joints that leap (`BODY_LEAPS`).
+    (`BODY_GLIDES`), joints that leap (`BODY_LEAPS`) and runners that fold
+    at the waist (`BODY_FOLDS`).
 -   What the arrival crouch or a pose of your own did to the bones is put
     back before the clips go on, so a clip need not write every bone. The
     body goes from your last pose back into the clips over 0.2 seconds.
