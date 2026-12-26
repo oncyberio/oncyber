@@ -220,6 +220,11 @@ game's own actions (restart, change team) in the menu with `connectGameMenu`.
 -   **Football.** Sprint on R2 and close control on L2 leave the right thumb
     free for passes and shots, and the right stick for skill moves. Play
     `hit` when the boot meets the ball, not on the button press.
+-   **Football by touch.** Two sets of buttons in the same places: Pass,
+    Shoot, Through, Lob and a trick with the ball; Tackle, Press, Slide,
+    Switch and Jump without it
+    ([how](devices.md#buttons-that-change-with-the-game)). In defence the
+    player changes by itself, which with a controller or keys it never does.
 -   **Racing.** Both pedals are analog: read `right-trigger` as 0 to 1.
 -   **Rhythm.** Offer both the d-pad with face buttons and the four shoulder
     buttons, since players differ.
