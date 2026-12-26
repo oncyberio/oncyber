@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import styled from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
 import { consoleStage as stage } from "@styles/tokens/consoleStage";
@@ -93,6 +93,8 @@ const Room = styled.div`
         width: 100%;
         height: var(--tall);
         transform: translateX(-50%);
+        object-position: calc(var(--focus-x, 0.5) * 100%)
+            calc(var(--focus-y, 0.5) * 100%);
         mask: radial-gradient(
                 100% 83.6% at 50% -72.4%,
                 transparent 99.8%,
@@ -123,6 +125,11 @@ const Room = styled.div`
         .poster {
             --top: 15.6%;
             --tall: 34.2%;
+        }
+        /* A little left of the middle, clear of the avatar. */
+        .poster img {
+            object-position: calc(var(--focus-x, 0.45) * 100% + 5%)
+                calc(var(--focus-y, 0.5) * 100%);
         }
     }
     &::before,
@@ -392,7 +399,17 @@ export default function Screen({
     return (
         <Room data-console-wall="" aria-hidden="true">
             {poster && (
-                <div className="poster" key={poster}>
+                <div
+                    className="poster"
+                    key={poster}
+                    style={
+                        focus &&
+                        ({
+                            "--focus-x": focus[0],
+                            "--focus-y": focus[1],
+                        } as CSSProperties)
+                    }
+                >
                     {[0, 1].map((layer) => (
                         <img
                             key={layer}
