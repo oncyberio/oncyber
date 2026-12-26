@@ -216,16 +216,12 @@ export function moveOnGrid(direction: Direction, doc: Document = document) {
     const before = selectedCard(doc);
     pressKey(KEYS[direction], doc);
     if (selectedCard(doc) !== before) return true;
-    // Past the top row is the header; past the bottom one, the footer,
-    // where Jump In is.
+    // Past the top row is the header; past the bottom one, the footer.
     const edge =
         direction === "up"
             ? ["header button, header a"]
             : direction === "down"
-            ? [
-                  "[data-landing-footer] .jump-in",
-                  "[data-landing-footer] :is(button, a)",
-              ]
+            ? ["[data-landing-footer] :is(button, a)"]
             : [];
     for (const selector of edge) {
         const control = Array.from(
