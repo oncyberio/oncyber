@@ -65,7 +65,7 @@ runs its own session, with the keyboard on `bindSessionKeys`
 ([keys-focus.md](keys-focus.md)), calls
 `bindDeviceControls(session, manifest.runtime.input)` from
 `@oncyber/game-runtime/device-controls` for the touch controls and the
-gamepad (see the starter's `games/lantern-tag/src/host.js`). A game not
+gamepad (see the starter's `games/empty-space/src/host.js`). A game not
 on the lifecycle can call `bindBrowserInput(sink, manifest.runtime)` from
 `@oncyber/game-runtime/browser` with a sink that has `action(name, value)`,
 `clearInput()` and `phase: "entered"`.
@@ -239,7 +239,7 @@ skips that path and fails the gamepad check. Try the menus and gameplay on
 a real controller too, since the simulation only exercises scenario actions.
 
 To make a lifecycle game's host drive devices, pass the driver to
-`runCheck` (one line, see the starter's `games/lantern-tag/src/host.js`):
+`runCheck` (one line, see the starter's `games/empty-space/src/host.js`):
 
 ```js
 import { deviceAct } from "@oncyber/game-runtime/device-check";

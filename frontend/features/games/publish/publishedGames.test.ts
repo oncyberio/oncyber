@@ -170,7 +170,7 @@ describe("ids", () => {
         ["my-game-", /single dashes/],
         // Ids of the catalog: a registered game never takes one.
         ["ace", /catalog/],
-        ["lantern-tag", /catalog/],
+        ["tile-rush", /catalog/],
         ["garden", /catalog/],
         // Another game's party rooms are `oncyber-<id>-party-<party>`.
         ["ace-party-abc", /party rooms/],

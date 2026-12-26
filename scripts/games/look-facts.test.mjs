@@ -219,7 +219,7 @@ test("lengths and file names", () => {
     assert.equal(metres(46), "46 m");
     assert.equal(metres(185.12), "185 m");
     assert.equal(metres(1234.5), "1,235 m");
-    assert.equal(fileName("createLantern"), "createLantern");
+    assert.equal(fileName("createLamp"), "createLamp");
     assert.equal(fileName("street lamp > head"), "street-lamp-head");
     assert.equal(fileName("../../etc/passwd"), "..-..-etc-passwd");
     assert.equal(fileName("///"), "thing");

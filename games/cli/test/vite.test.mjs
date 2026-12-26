@@ -24,15 +24,20 @@ function mapped(name) {
     return null;
 }
 
-test("every SDK import of the starter's source resolves", () => {
-    const source = join(repo, "games/lantern-tag/src");
+test("every SDK import of the starters and the rounds example resolves", () => {
     const names = new Set(
-        readdirSync(source).flatMap((file) =>
-            [
-                ...readFileSync(join(source, file), "utf8").matchAll(
-                    /["'](@oncyber\/[^"']+)["']/g
-                ),
-            ].map((match) => match[1])
+        [
+            "games/empty-space/src",
+            "games/cli/starter/experience/src",
+            "docs/games/examples/rounds/src",
+        ].flatMap((folder) =>
+            readdirSync(join(repo, folder)).flatMap((file) =>
+                [
+                    ...readFileSync(join(repo, folder, file), "utf8").matchAll(
+                        /["'](@oncyber\/[^"']+)["']/g
+                    ),
+                ].map((match) => match[1])
+            )
         )
     );
     assert.ok(names.size >= 15);
@@ -188,9 +193,9 @@ test("every name an SDK package exports resolves to a file", async () => {
 test("every SDK import the guide and the docs show resolves", () => {
     const pages = [
         join(repo, "games/llms.txt"),
-        ...readdirSync(join(repo, "docs/games")).map((file) =>
-            join(repo, "docs/games", file)
-        ),
+        ...readdirSync(join(repo, "docs/games"))
+            .filter((file) => file.endsWith(".md"))
+            .map((file) => join(repo, "docs/games", file)),
     ];
     const names = new Set(
         pages.flatMap((page) =>

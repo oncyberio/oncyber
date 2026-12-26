@@ -17,9 +17,9 @@ publishing. One function decides for all of them: `gamesPreviewEnabled` in
 
 No game is kept in this repository. It holds what a game is built with and
 held to: the runtime, the kits, the check, the `oncyber` command
-(`games/cli/`) and one starter, `games/lantern-tag`, the worked example
-every new game is copied from. The starter is not a game the site serves:
-it has no entry in the catalog and no build is committed for it.
+(`games/cli/`) and one starter, `games/empty-space`, the empty space every
+new game is copied from. The starter is not a game the site serves: it has
+no entry in the catalog and no build is committed for it.
 
 Every game the site serves is published to it with the `oncyber` command
 from wherever its source lives, and is kept as a record with its releases
@@ -288,7 +288,7 @@ trip frame by frame:
     `arrival-ready` → the lobby hides and the game shows → `entered`.
 
 What a game does with it (the starter's arrival in
-`games/lantern-tag/src/game.js` is the reference):
+`games/empty-space/src/game.js` is the reference):
 
 1. Scale the offsets by its own avatar height over `avatarHeight`.
 2. Turn the whole formation (camera and target together) so the camera
@@ -352,14 +352,11 @@ with a party of four; open it in several windows to share the room.
 Oncyber's own games, each published from outside the repository ("Where
 the games are", above). What each asks of the page:
 
-| Game                        | Page                                                                     | Lifecycle | Check                                                     |
-| --------------------------- | ------------------------------------------------------------------------ | --------- | --------------------------------------------------------- |
-| Bloom Garden (`garden`)     | shared `GamePage`, sandboxed, shared room and relay                      | yes       | every stage but departure and locomotion; phone unclaimed |
-| ACE! Tennis (`ace`)         | shared `GamePage`, sandboxed, no room alone; 1 v 1 in a party's room     | yes       | every stage                                               |
-| Glasshouse Padel (`padel`)  | shared `GamePage`, sandboxed, a shared club room (no relay)              | yes       | every stage; phone unclaimed                              |
-| Lantern Tag (`lantern-tag`) | shared `GamePage`, sandboxed, no room alone; one round in a party's room | yes       | every stage                                               |
-
-Lantern Tag is also the starter in `games/lantern-tag`.
+| Game                       | Page                                                                 | Lifecycle | Check                                                     |
+| -------------------------- | -------------------------------------------------------------------- | --------- | --------------------------------------------------------- |
+| Bloom Garden (`garden`)    | shared `GamePage`, sandboxed, shared room and relay                  | yes       | every stage but departure and locomotion; phone unclaimed |
+| ACE! Tennis (`ace`)        | shared `GamePage`, sandboxed, no room alone; 1 v 1 in a party's room | yes       | every stage                                               |
+| Glasshouse Padel (`padel`) | shared `GamePage`, sandboxed, a shared club room (no relay)          | yes       | every stage; phone unclaimed                              |
 
 A listed game without the lifecycle or a scenario fails the check
 (`CONTRACT_NO_LIFECYCLE`, `CONTRACT_NO_SCENARIO`). Padel was the third game
@@ -379,15 +376,13 @@ and `npx oncyber check` and `npx oncyber publish` take it from there
 ([../games/llms.txt](../games/llms.txt)). The steps below are the same
 thing inside a checkout, for work on the SDK itself; nothing made this
 way is committed.
-`pnpm games:new <id>` does steps 1 to 3 below from Lantern Tag
-(`games/lantern-tag`, the small worked example of the current contract and
-the same starter `oncyber new` uses), adds the brief, a bot stub and a
-scenario stub, and declares the game's saved keys to the page;
+`pnpm games:new <id>` does steps 1 to 3 below from `games/empty-space`, the
+same starter `oncyber new` uses, and adds the brief to fill in;
 `pnpm games:score` reports which checks each game passes.
 
-1. Copy `games/lantern-tag` as a template, or start a Vite project in
-   `games/<id>/` that builds into `frontend/public/game-builds/<id>/` and aliases
-   `@oncyber/game-runtime` to `games/runtime/src` (see Lantern Tag's
+1. Copy `games/empty-space` as a template, or start a Vite project in
+   `games/<id>/` that builds into `frontend/public/game-builds/<id>/` with
+   the settings of `oncyberGame()` (`games/cli/vite.mjs`; see the starter's
    `vite.config.js`). Its `npm run build` must end by writing the build's
    record, as every game's does (`scripts/games/build-record.mjs`). Do not
    start from Bloom Garden: it predates the contract.
@@ -414,9 +409,9 @@ claimed phone doesn't pass. Rules: [games/devices.md](games/devices.md).
 ## Check and publish
 
 ```sh
-pnpm games:build lantern-tag      # build only, to try a change (it clears the last check)
-pnpm games:check lantern-tag      # run the check on the current build
-pnpm games:publish lantern-tag    # build, check, and write release.json if it passed
+pnpm games:build empty-space      # build only, to try a change (it clears the last check)
+pnpm games:check empty-space      # run the check on the current build
+pnpm games:publish empty-space    # build, check, and write release.json if it passed
 ```
 
 Those are for the starter and for a game being made in a checkout. A game
@@ -470,7 +465,7 @@ game posts and fails on an invalid or repeated one; a game whose
 `game.json` has a `results` block also has to finish a match during the
 check and send exactly one.
 
-An interface that still wears the starter's look (`UI_STARTER`) or is
+An interface that still wears the rooftop starter's look (`UI_STARTER`) or is
 built from the UI kit's plain elements (`UI_PLAIN`) is listed as a warning,
 which doesn't block either ([games/interface.md](games/interface.md)).
 
@@ -558,7 +553,7 @@ Still owed:
     departure, does not claim the phone, and draws its avatars, arrival
     pose and menus with its own code instead of the kits. It is the one
     build the page still answers in the old form; nothing new starts from
-    it (`pnpm games:new` copies Lantern Tag).
+    it (`pnpm games:new` copies `games/empty-space`).
 -   **The page's own interface** (the bar of controls, chat, credits, the
     results card, the gates) takes its colours, fonts and durations from
     the design tokens, and everything a visitor can press, type in or
@@ -596,23 +591,49 @@ get slow: [games/scene-profile.md](games/scene-profile.md).
 
 ## Working on the starter in this repository
 
-The repository keeps the SDK, the kits, the checks and one game: the
-starter, `games/lantern-tag/`. It is a template and a worked example, not
-a game the site serves: the catalog has no entry for it and no build is
-committed. Oncyber's own games are published like yours, from a repository
-of their own. Work on the starter, or on the SDK through it, with `pnpm`:
+The repository keeps the SDK, the kits, the checks and the starter,
+`games/empty-space/`: a grid floor with the Oncyber mark under a black sky,
+where people walk around as their avatars and see each other. It is a
+template, not a game the site serves: the catalog has no entry for it and no
+build is committed. Oncyber's own games are published like yours, from a
+repository of their own. Work on the starter, or on the SDK through it, with
+`pnpm`:
 
 ```sh
-npm --prefix games/lantern-tag install
-npm --prefix games/lantern-tag run dev   # the starter alone, on its own port
-pnpm games:look lantern-tag src/world.js createLantern   # one thing alone, as `oncyber look`
-pnpm games:publish lantern-tag           # build, check, write frontend/public/game-builds/lantern-tag/
-pnpm games:check lantern-tag             # the checks again, on that build
-pnpm games:score lantern-tag             # each stage, pass or fail
+npm --prefix games/empty-space install
+npm --prefix games/empty-space run dev   # the starter alone, on its own port
+pnpm games:look empty-space src/world.js createWorld   # one thing alone, as `oncyber look`
+pnpm games:publish empty-space           # build, check, write frontend/public/game-builds/empty-space/
+pnpm games:check empty-space             # the checks again, on that build
+pnpm games:score empty-space             # each stage, pass or fail
 ```
 
--   The starter aliases the SDK and the kits in its `vite.config.js`. A
-    game made with `oncyber new` gets them from the package instead.
+Two things are laid over the starter, and a change to its files can reach
+both:
+
+-   `docs/games/examples/rounds/`: a round to add to it, for games with a
+    start, a score and a winner ([games/rounds.md](games/rounds.md)). Its
+    `starter.patch` is cut from the starter's own lines.
+    `games/cli/test/rounds.test.mjs` adds it to a fresh copy, the way the
+    page says, and fails when it no longer fits. Then, or to change the
+    example, work on it as a whole game:
+
+    ```sh
+    node scripts/games/rounds-example.mjs open games/rounds   # the starter with the rounds in it
+    npm --prefix games/rounds ci && npm --prefix games/rounds run dev
+    node scripts/games/rounds-example.mjs save games/rounds   # write the example from it
+    rm -r games/rounds
+    ```
+
+-   `games/cli/starter/experience/`: the rooftop `oncyber new --experience`
+    makes. `games/cli/test/starter.test.mjs` holds it to the same contract.
+
+More about the starter:
+
+-   The starter's `vite.config.js` takes its settings from `oncyberGame()`
+    in `games/cli/vite.mjs`, which maps the SDK's import names to
+    `games/runtime` and `games/kits`. A game made with `oncyber new` imports
+    the same function from the package.
 -   A game's address is `/games/<id>`, and also `/<slug>` once it has one
     (3 to 40 lowercase letters and digits, words joined by single dashes):
     claim it with `oncyber link <id> <slug>`. Use relative URLs
@@ -622,7 +643,7 @@ pnpm games:score lantern-tag             # each stage, pass or fail
     from, and `pnpm games:test` fails when the runtime, a kit the game
     uses or the game's own files changed after a build that is on your
     disk (`scripts/games/build-record.mjs`). Run
-    `pnpm games:publish lantern-tag` again.
+    `pnpm games:publish empty-space` again.
 -   The repository's tooling can still hold games in `games/<id>/`
     (`pnpm games:new <id>`, the catalog, a committed pointer to a hosted
     release): the site serves what the catalog lists, and today it lists

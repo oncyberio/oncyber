@@ -6,14 +6,14 @@ It is part of `oncyber check` (`pnpm games:check <id>` here), so it also
 runs in `oncyber publish`, which repeats the warnings after the link.
 
 ```
-  scene: 1.7 MiB in 3 files before the first frame · about 2.1 s to a first frame at 9 Mbit/s (budget 5.0 s)
-  scene: a frame draws 1,893 triangles (1,977 when heavy) in 60 draw calls, the scene 1 time · 7 textures, about 78 MiB on the card, the largest 1280 x 720 · webgpu
-  scene: on the phone the canvas is 824 x 1678, 2 pixels per point
-  scene: 15 draw(s) could not be sized (indirect or bundled), so the triangle counts are low
+  scene: 1.7 MiB in 3 files before the first frame · about 2.3 s to a first frame at 9 Mbit/s (budget 5.0 s)
+  scene: a frame draws 9,749 triangles (9,749 when heavy) in 4 draw calls, the scene 1 time · 5 textures, about 22 MiB on the card, the largest 1024 x 1024 · webgl2
+  scene: on the phone the canvas is 721 x 1468, 1.75 pixels per point
+  scene: within its budgets
 ```
 
-That is Lantern Tag, the starter game. A number over its budget adds a
-line like this one:
+That is the starter as `npx oncyber new` makes it: a floor, one avatar and
+its shadow. A number over its budget adds a line like this one:
 
 ```
   warning SCENE_TRIANGLES_PHONE: a frame draws 240,000 triangles. Oncyber worlds over 100,000 run under 30 frames a second 13.8% of the time on phones, against 6% under it. Draw fewer on a phone: simpler models, or a shorter view.
@@ -59,7 +59,7 @@ counted as calls with no triangles, and the profile says how many.
 | `SCENE_FIRST_FRAME_WAIT` | The estimated wait is over the first-frame budget (5 s)       | Load after the first frame what the first frame does not show                                             |
 | `SCENE_TRIANGLES_PHONE`  | A heavy frame draws over 100,000 triangles                    | Draw fewer on a phone: simpler models, a shorter view                                                     |
 | `SCENE_TRIANGLES`        | A heavy frame draws over 700,000 (the text changes over 1.5M) | Simpler models, fewer triangles for far things                                                            |
-| `SCENE_DRAWN_AGAIN`      | A frame draws the scene more than once                        | Leave the mirror, water or shadow pass out on a phone, or draw less in it                                 |
+| `SCENE_DRAWN_AGAIN`      | A frame draws a scene of over 10,000 triangles more than once | Leave the mirror, water or shadow pass out on a phone, or draw less in it                                 |
 | `SCENE_PIXELS_PHONE`     | The phone's canvas is over 2 pixels per point                 | Use the graphics settings' `pixelRatio` from the SDK, which stops at 2                                    |
 | `SCENE_SAMPLES_KEPT`     | A pass of the game's keeps samples that nothing reads again   | `storeMultisampledColorBuffer: false` on the pass that draws the scene ([performance.md](performance.md)) |
 | `SCENE_HEAVY_FILE`       | A picture, sound, video or `.gltf` in the build is heavy      | What the warning says for that file: the build ships it as it is                                          |

@@ -331,7 +331,7 @@ test("keys match lobbyControls.ts and createLobbyScene.tsx", () => {
 });
 
 test("both starters separate turn keys from strafing like the lobby", () => {
-    for (const dir of ["games/cli/starter/experience", "games/lantern-tag"]) {
+    for (const dir of ["games/cli/starter/experience", "games/empty-space"]) {
         const { input } = JSON.parse(read(dir + "/game.json")).runtime;
         for (const action of ["left", "right", "turnLeft", "turnRight"])
             assert.deepEqual(input[action].keyboard, KEYS[action]);

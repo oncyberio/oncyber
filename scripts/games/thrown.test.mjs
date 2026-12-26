@@ -12,7 +12,7 @@ import {
 } from "./thrown.mjs";
 
 const STACK = [
-    "ReferenceError: lanternGlow is not defined",
+    "ReferenceError: lampGlow is not defined",
     "    at Object.$ [as update] (http://127.0.0.1:35827/game-builds/moon-yard/assets/index-Wo.js:1:11)",
     "    at BA.tick (http://127.0.0.1:35827/game-builds/moon-yard/assets/index-Wo.js:2:3)",
     "    at async a (http://127.0.0.1:35827/game-builds/moon-yard/assets/vendor-x.js:9:9)",
@@ -56,7 +56,7 @@ test("the game threw: the stage that says so, with what and where", () => {
                     {
                         stage: "scenario",
                         status: "failed",
-                        error: "ReferenceError: lanternGlow is not defined",
+                        error: "ReferenceError: lampGlow is not defined",
                         threw: true,
                         stack: STACK,
                     },
@@ -65,7 +65,7 @@ test("the game threw: the stage that says so, with what and where", () => {
         }),
         {
             stage: "scenario",
-            message: "ReferenceError: lanternGlow is not defined",
+            message: "ReferenceError: lampGlow is not defined",
             stack: STACK,
         }
     );
@@ -156,7 +156,7 @@ test("the place is the author's own file, by the build's source map", () => {
 test("what the check says: the error, its place, and that the rest was not run", () => {
     const thrown = {
         stage: "scenario",
-        message: "ReferenceError: lanternGlow is not defined",
+        message: "ReferenceError: lampGlow is not defined",
     };
     assert.deepEqual(
         thrownLines({
@@ -168,7 +168,7 @@ test("what the check says: the error, its place, and that the rest was not run",
         }),
         [
             "moon-yard: failed. The game threw while the scenario played it:",
-            "  ReferenceError: lanternGlow is not defined",
+            "  ReferenceError: lampGlow is not defined",
             "      at src/game.js:520:30",
             "      at src/host.js:338:17",
             "  Nothing after it was checked: every stage after it fails for this one reason. Fix it, then run `npx oncyber check` again.",
@@ -199,7 +199,7 @@ test("what the check says: the error, its place, and that the rest was not run",
     assert.deepEqual(thrownFinding(thrown, ["src/game.js:520:30"]), {
         code: "GAME_THREW",
         message:
-            "ReferenceError: lanternGlow is not defined (at src/game.js:520:30)",
+            "ReferenceError: lampGlow is not defined (at src/game.js:520:30)",
     });
     assert.equal(thrownFinding(thrown, []).message, thrown.message);
 });

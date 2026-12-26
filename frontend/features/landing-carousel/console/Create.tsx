@@ -29,11 +29,6 @@ const STARTERS = [
         goal: "make a new 3D game",
     },
     {
-        name: "Lantern Tag",
-        cover: "/console-home/lantern-tag.jpg",
-        goal: "build a game from the Lantern Tag starter",
-    },
-    {
         name: "Existing game",
         cover: "/console-home/party-plaza.jpg",
         goal: "bring my existing game",

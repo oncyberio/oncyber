@@ -401,6 +401,9 @@ async function runProfile({
     // The stick is one finger for all of its actions.
     const stickState = {};
     async function pressTouch(action, value) {
+        // A finger lifts wherever it is: the press may have hidden its button.
+        if (!value && touch.has(action))
+            return touch.up(action).then(() => null);
         const controls = await controlsNow();
         const part = controls?.stick.find((s) => s.action === action);
         const button = controls?.buttons.find((b) => b.action === action);
@@ -416,7 +419,6 @@ async function runProfile({
                     at.x + button.box.x + button.box.width / 2,
                     at.y + button.box.y + button.box.height / 2
                 );
-            else await touch.up(action);
             return null;
         }
         if (!controls.stickBase?.shown) return `TOUCH_CONTROL_HIDDEN:${action}`;

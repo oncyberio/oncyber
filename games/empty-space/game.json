@@ -1,0 +1,158 @@
+{
+    "name": "Empty Space",
+    "avatar": "vrm",
+    "listing": {
+        "tagline": "a grid floor under a black sky",
+        "description": "An empty space to build on: a grid floor under a black sky. Walk, run and jump around it as your avatar, with everyone else who is here.",
+        "players": {
+            "min": 1,
+            "max": 8
+        },
+        "tags": ["social", "sandbox"]
+    },
+    "page": {
+        "crowdLabel": "in the space"
+    },
+    "network": ["cyber.mypinata.cloud"],
+    "format": "world",
+    "live": {
+        "entry": "src/game.js",
+        "shared": ["three", "three/webgpu", "@pixiv/three-vrm"]
+    },
+    "devices": ["desktop", "phone", "gamepad"],
+    "avatars": {
+        "others": "avatar",
+        "arrival": "pose",
+        "change": true
+    },
+    "arrival": {
+        "walkable": true
+    },
+    "locomotion": "lobby",
+    "departure": "matched",
+    "party": {
+        "sizes": [1, 8],
+        "formats": [
+            {
+                "id": "together",
+                "label": "Walk around together",
+                "sizes": [2, 3, 4, 5, 6, 7, 8]
+            },
+            {
+                "id": "alone",
+                "label": "Walk around",
+                "sizes": [1, 2, 3, 4, 5, 6, 7, 8]
+            }
+        ],
+        "solo": "alone",
+        "shared": "The space is one place for everyone who opens it: there is nothing to play yet, only somewhere to walk around together.",
+        "late": "A member who arrives later steps onto the same floor and sees everyone already there.",
+        "dropped": "Their avatar goes; everyone else carries on walking around.",
+        "extra": "Everyone in the party is on the floor together; nobody waits for a seat."
+    },
+    "keysCheck": {
+        "ready": {
+            "screen": "arrival"
+        },
+        "move": "KeyW"
+    },
+    "runtime": {
+        "profile": "portable-v1",
+        "version": "1",
+        "platforms": ["web"],
+        "entries": {
+            "web": "index.html",
+            "game": "src/game.js",
+            "scenario": "scenario.json"
+        },
+        "capabilities": ["audio", "avatar", "travel"],
+        "assets": [],
+        "input": {
+            "up": {
+                "label": "Walk",
+                "keyboard": ["KeyW", "ArrowUp"],
+                "touch": "stick-up",
+                "gamepad": ["left-stick-up", "dpad-up"]
+            },
+            "down": {
+                "label": "Walk",
+                "keyboard": ["KeyS", "ArrowDown"],
+                "touch": "stick-down",
+                "gamepad": ["left-stick-down", "dpad-down"]
+            },
+            "left": {
+                "label": "Walk",
+                "keyboard": ["KeyA"],
+                "touch": "stick-left",
+                "gamepad": ["left-stick-left", "dpad-left"]
+            },
+            "right": {
+                "label": "Walk",
+                "keyboard": ["KeyD"],
+                "touch": "stick-right",
+                "gamepad": ["left-stick-right", "dpad-right"]
+            },
+            "turnLeft": { "keyboard": ["ArrowLeft"] },
+            "turnRight": { "keyboard": ["ArrowRight"] },
+            "jump": {
+                "keyboard": ["Space"],
+                "touch": "button:Jump",
+                "gamepad": "button-a",
+                "haptic": "jump"
+            },
+            "run": {
+                "keyboard": ["ShiftLeft", "ShiftRight"],
+                "touch": "button:Run",
+                "gamepad": ["right-trigger", "left-stick-press"]
+            },
+            "camera": {
+                "label": "Switch camera",
+                "keyboard": ["KeyQ"],
+                "gamepad": "right-stick-press"
+            },
+            "lookX": {
+                "label": "Look around",
+                "touch": "drag",
+                "gamepad": "right-stick-x"
+            },
+            "lookY": {
+                "label": "Look around",
+                "touch": "drag",
+                "gamepad": "right-stick-y"
+            }
+        }
+    },
+    "credits": [
+        {
+            "title": "three.js",
+            "kind": "library",
+            "package": "three",
+            "author": "three.js authors",
+            "source": "https://github.com/mrdoob/three.js",
+            "license": "MIT",
+            "licenseFile": "licenses/three-MIT.txt"
+        },
+        {
+            "title": "three-vrm",
+            "kind": "library",
+            "package": "@pixiv/three-vrm",
+            "author": "pixiv Inc.",
+            "source": "https://github.com/pixiv/three-vrm",
+            "license": "MIT",
+            "licenseFile": "licenses/three-vrm-MIT.txt"
+        },
+        {
+            "title": "Basis Universal transcoder",
+            "kind": "library",
+            "files": [
+                "assets/basis_transcoder-*.js",
+                "assets/basis_transcoder-*.wasm"
+            ],
+            "author": "Binomial LLC",
+            "source": "https://github.com/BinomialLLC/basis_universal",
+            "license": "Apache-2.0",
+            "licenseFile": "licenses/basis-universal-Apache-2.0.txt",
+            "note": "The models kit's own build, with no code made at runtime (games/kits/models/transcoder); decodes compressed textures. Its NOTICE is licenses/basis-universal-NOTICE.txt."
+        }
+    ]
+}

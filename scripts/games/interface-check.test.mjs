@@ -15,6 +15,7 @@ import {
     starterReport,
     typeface,
 } from "./interface-check.mjs";
+import { STARTER_ID } from "./layout.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -250,7 +251,7 @@ test("a game that kept the starter's look is told which parts", () => {
         starterMarks(STARTER_LOOK, STARTER_LOOK).map(({ mark }) => mark),
         ["palette", "typeface", "icon"]
     );
-    // One colour changed and one shape redrawn: still Lantern Tag's.
+    // One colour changed and one shape redrawn: still the starter's.
     const { marks, warnings } = starterReport(
         STARTER_LOOK,
         {
@@ -286,7 +287,7 @@ test("one thing kept on purpose is not the starter's look", () => {
         styles: OWN_LOOK.styles.replace("Chakra Petch", "Fredoka"),
     });
     assert.deepEqual(kept, { marks: ["typeface"], warnings: [] });
-    // So is a lantern, in a game about lanterns.
+    // So is a lamp, in a game about lamps.
     assert.deepEqual(
         starterReport(STARTER_LOOK, {
             ...OWN_LOOK,
@@ -320,15 +321,14 @@ test("with nothing to read on either side there is nothing to say", () => {
     assert.equal(lookOf(join(repo, "games", "no-such-game")), null);
 });
 
-test("the starter has a look the check can read, and wears no plain one", () => {
+test("the furnished starter has a look the check can read, and wears no plain one", () => {
     const folder = join(repo, "games", STARTER);
     const look = lookOf(folder);
-    assert.ok(palette(look.styles).size >= 8, "a palette of its own");
+    assert.ok(palette(look.styles).size >= 6, "a palette of its own");
     assert.ok(typeface(look.styles), "a typeface of its own");
-    assert.ok(shapes(look.markup).size >= 3, "an icon of its own");
-    // Held against itself, every mark is there: a copy of it is caught.
+    // Held against itself, its marks are there: a copy of it is caught.
     assert.equal(starterReport(look, look).warnings[0].code, "UI_STARTER");
-    // The starter's screens are its own classes, never the kit's.
+    // Its screens are its own classes, never the kit's.
     for (const file of ["src/ui.js", "src/ui.css", "index.html"])
         assert.doesNotMatch(
             readFileSync(join(folder, file), "utf8"),
@@ -337,12 +337,13 @@ test("the starter has a look the check can read, and wears no plain one", () => 
         );
 });
 
-test("the repository's other games do not wear the starter's look", () => {
-    const starter = lookOf(join(repo, "games", STARTER));
-    for (const id of ["ace", "padel", "loop-rally"])
-        assert.deepEqual(
-            starterReport(starter, lookOf(join(repo, "games", id))).warnings,
-            [],
-            id
-        );
+test("the empty starter has no look to keep, so a game made from it is told nothing", () => {
+    const empty = lookOf(join(repo, "games", STARTER_ID));
+    assert.equal(palette(empty.styles).size, 0);
+    assert.equal(typeface(empty.styles), null);
+    assert.equal(shapes(empty.markup).size, 0);
+    assert.deepEqual(
+        starterReport(lookOf(join(repo, "games", STARTER)), empty),
+        { marks: [], warnings: [] }
+    );
 });

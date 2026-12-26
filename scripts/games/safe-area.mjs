@@ -10,10 +10,12 @@
 // HUD rectangle shares pixels with an overlay.
 //
 // A game that never answers is reported as "unreported", which doesn't fail
-// the check: it hasn't adopted the safe area yet.
+// the check: it hasn't adopted the safe area yet. One that answers with no
+// boxes passes only when its page shows nothing over the picture.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { GAME_MESSAGE_PREFIX } from "../../games/runtime/src/contract.ts";
+import { MOTION_OFFER, motionHarness } from "./motion-page.mjs";
 
 export const SAFE_AREA_VIEWPORTS = [
     { name: "desktop", width: 1280, height: 720, touch: false },
@@ -73,8 +75,10 @@ iframe{border:0;width:100%;height:100%;display:block}
 <script>
 const frame = document.getElementById("game");
 window.__hud = {};
+${motionHarness}
 addEventListener("message", (event) => {
     if (event.source !== frame.contentWindow) return;
+    lobbyMotion(event, frame);
     const type = event.data && event.data.type;
     if (typeof type !== "string") return;
     if (type === "oncyber:hud-report") window.__hud[event.data.request] = event.data;
@@ -82,7 +86,7 @@ addEventListener("message", (event) => {
         // The game is answered in the form it greeted in: oncyber:game:<kind>
         // from a contract game, <id>:<kind> from a build before it.
         const prefix = (window.__prefix = type.slice(0, -"hello".length));
-        frame.contentWindow.postMessage({ type: prefix + "identity", name: "Check", pfp: "", avatarUrl: "" }, "*");
+        frame.contentWindow.postMessage({ type: prefix + "identity", name: "Check", pfp: "", avatarUrl: "", ${MOTION_OFFER} }, "*");
         // A contract game waits for its visit: a direct one, alone.
         if (prefix === ${JSON.stringify(GAME_MESSAGE_PREFIX)})
             frame.contentWindow.postMessage({ type: prefix + "enter", arrival: { from: "direct", view: null }, trip: null }, "*");
@@ -150,6 +154,52 @@ async function askGame(page, id, area, request, waitMs) {
         );
         if (report || Date.now() > deadline) return report;
     }
+}
+
+/**
+ * What a game's page shows over its picture: every element that holds words
+ * or can be pressed, named the way its author would look for it. Runs in
+ * the game's frame, so it uses nothing from this file. A HUD drawn on the
+ * canvas is not an element, and only the game can say where that is.
+ */
+export function onScreen(
+    root = document.body,
+    view = { width: innerWidth, height: innerHeight }
+) {
+    const THINGS =
+        "button, a, input, select, textarea, img, svg, iframe, [role=button]";
+    const named = (element) => {
+        const first = (element.getAttribute("class") ?? "").split(/\s+/)[0];
+        const tag = element.tagName.toLowerCase();
+        return element.id ? `#${element.id}` : first ? `.${first}` : tag;
+    };
+    const says = (element) =>
+        [...element.childNodes].some(
+            (node) => node.nodeType === 3 && node.textContent.trim()
+        );
+    const names = [...root.querySelectorAll("*")]
+        .filter((element) => element.matches(THINGS) || says(element))
+        .filter((element) => !element.closest("script, style, template"))
+        .filter((element) =>
+            element.checkVisibility({
+                checkOpacity: true,
+                checkVisibilityCSS: true,
+            })
+        )
+        .filter((element) => {
+            const box = element.getBoundingClientRect();
+            // Two pixels: words kept for screen readers alone.
+            return (
+                box.width > 2 &&
+                box.height > 2 &&
+                box.right > 0 &&
+                box.bottom > 0 &&
+                box.left < view.width &&
+                box.top < view.height
+            );
+        })
+        .map(named);
+    return [...new Set(names)].slice(0, 5);
 }
 
 /** HUD boxes under a phone's notch or home bar: `{ id, edge, by }` in px. */
@@ -271,6 +321,11 @@ export async function checkSafeArea({ browser, origin, id, title, shots }) {
                 }
                 answered = true;
                 const hud = readHudRects(report.hud);
+                const unmarked = hud.length
+                    ? []
+                    : await (await page.$("#game"))
+                          .contentFrame()
+                          .then((frame) => frame.evaluate(onScreen));
                 const overlaps = findHudOverlaps(hud, overlays);
                 const held = readSafeInsets(report.insets);
                 viewports.push({
@@ -307,10 +362,14 @@ export async function checkSafeArea({ browser, origin, id, title, shots }) {
                             held
                         )}, the page sent ${JSON.stringify(insets)}`,
                     });
-                if (!hud.length)
+                if (unmarked.length)
                     findings.push({
                         code: "SAFE_AREA_EMPTY",
-                        message: `${size.name} ${width}x${height}: inspect().hud lists no rectangles`,
+                        message: `${
+                            size.name
+                        } ${width}x${height}: inspect().hud lists no boxes, and the game shows ${unmarked.join(
+                            ", "
+                        )}; mark what is read or pressed with data-hud`,
                     });
             }
         } finally {
@@ -336,10 +395,12 @@ export function describeSafeArea(result) {
         ];
     return result.viewports.map((v) => {
         const i = v.insets;
-        return `safe area ${v.name} ${v.width}x${v.height}: insets ${i.top}/${
-            i.right
-        }/${i.bottom}/${i.left}, ${v.hud?.length ?? 0} HUD boxes, ${
-            v.overlaps.length
-        } under an overlay`;
+        const boxes =
+            v.hud && !v.hud.length
+                ? "no HUD boxes (one drawn on the canvas has to be reported)"
+                : `${v.hud?.length ?? 0} HUD boxes, ${
+                      v.overlaps.length
+                  } under an overlay`;
+        return `safe area ${v.name} ${v.width}x${v.height}: insets ${i.top}/${i.right}/${i.bottom}/${i.left}, ${boxes}`;
     });
 }

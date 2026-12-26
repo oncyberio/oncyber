@@ -56,7 +56,7 @@ controls sit) and `slug` (below). Every game runs on the shared page
 single dashes.
 
 ```json
-"page": { "slug": "lantern-tag" }
+"page": { "slug": "sky-run" }
 ```
 
 `pnpm games:catalog` carries it into the catalog and into

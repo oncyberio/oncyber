@@ -12,7 +12,7 @@ in the command does either.
 
 This page is the contract between the command (`games/cli/`) and the site.
 Every game the site serves is published this way: the repository holds the
-SDK and its starter, `games/lantern-tag`, and no game of the site's own
+SDK and its starter, `games/empty-space`, and no game of the site's own
 (below, "Games of the site's own"). The starter still builds, checks and
 publishes in place with `pnpm games:publish` ([releases.md](releases.md)).
 
@@ -50,7 +50,7 @@ Games are published to oncyber.io. A new game names that site in its
 `package.json`, so no command needs to be told.
 
 ```sh
-npx oncyber@latest new my-game   # a working starter game in ./my-game
+npx oncyber@latest new my-game   # an empty space to build on, in ./my-game
 cd my-game && npm install
 npx oncyber dev                  # the game alone, on a local port
 npx oncyber check                # builds, then the same checks as pnpm games:check

@@ -117,10 +117,10 @@ test.each(
 
 test("another game preloads its published thumbnail even when the release changes", () => {
     for (const release of ["1234567890abcdef", "fedcba0987654321"]) {
-        const thumbnail = `/api/games/releases/lantern-tag/${release}/thumbnail.jpg`;
+        const thumbnail = `/api/games/releases/tile-rush/${release}/thumbnail.jpg`;
         const game = {
-            ...card("game-lantern-tag", [thumbnail]),
-            href: "/games/lantern-tag",
+            ...card("game-tile-rush", [thumbnail]),
+            href: "/games/tile-rush",
             room: "game",
         };
         const [cover] = consoleCovers(game);

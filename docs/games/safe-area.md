@@ -85,10 +85,18 @@ answerHudRequests(() => game.inspect(), { insets: () => safeArea.insets });
 ```
 
 `hudRects()` lists the marked elements that are laid out at that moment.
-Report every screen, not only the one showing: the starter adds a
-`hud-measure` class to the body for the one reading, which lays its hidden
-screens out (`games/lantern-tag/src/host.js`, and the `hud-measure` rules
-in its `src/ui.css`).
+Report every screen, not only the one showing: the starter's host adds a
+`hud-measure` class to the body for the one reading
+(`games/empty-space/src/host.js`), and the stylesheet lays its hidden screens
+out while it is there. In `src/ui.css`, keep each rule that hides a screen
+off that one reading:
+
+```css
+body[data-screen="boot"]:not(.hud-measure) .hud {
+    display: none;
+}
+```
+
 Mark what is read or pressed, not full-screen backdrops, and not things
 anchored to the 3D world (a gauge over a player's head).
 
@@ -111,9 +119,13 @@ inside that page as `.check/in-page.png` (desktop) and
 | ------------------- | --------------------------------------------- |
 | `SAFE_AREA_OVERLAP` | A HUD box shares pixels with a page overlay.  |
 | `SAFE_AREA_IGNORED` | The game didn't take the insets it was sent.  |
-| `SAFE_AREA_EMPTY`   | The game answered with no HUD boxes.          |
+| `SAFE_AREA_EMPTY`   | Its page shows a HUD the game didn't report.  |
 | `SAFE_AREA_BOOT`    | The game didn't get ready under the overlays. |
 | `SAFE_AREA_NOTCH`   | Advice: a HUD box reaches under the notch.    |
+
+A game with nothing on the screen, as a new one is, reports no boxes and
+passes. The check can only see elements: a HUD drawn on the canvas has to be
+reported by the game.
 
 `check.json` gets a `safeArea` block: per viewport, the overlays, the
 insets, the HUD boxes, the overlaps, and `outside` (boxes that cross an

@@ -170,13 +170,13 @@ test("copies the selected brief and never deselects the last control", async () 
 test("offers the prompt for manual copying and lets Escape dismiss it", async () => {
     writeText.mockRejectedValueOnce(new Error("Clipboard blocked"));
     await click("Game");
-    await click("Lantern Tag");
+    await click("Start fresh");
     await click("Solo");
     await click("Copy prompt");
     const dialog = view.querySelector("dialog");
     const prompt = dialog.querySelector("textarea");
     expect(dialog.open).toBe(true);
-    expect(prompt.value).toContain("Lantern Tag starter");
+    expect(prompt.value).toContain("make a new 3D game");
     expect(prompt.value).toContain("single player");
     expect(prompt.value.slice(prompt.selectionStart, prompt.selectionEnd)).toBe(
         prompt.value

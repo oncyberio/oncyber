@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // One thing a game draws, alone, from six sides, with its numbers:
 //
-//   npx oncyber look src/world.js createLantern        a game of its own
-//   pnpm games:look lantern-tag src/world.js createLantern   in this repository
+//   npx oncyber look src/world.js createWorld        a game of its own
+//   pnpm games:look empty-space src/world.js createWorld   in this repository
 //
 // A game's shapes are written as three.js code, and whoever writes them
 // cannot see them. The whole check takes a minute and a half and shows the

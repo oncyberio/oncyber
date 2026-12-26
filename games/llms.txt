@@ -35,7 +35,7 @@ project. Before installation use `npx oncyber@latest docs <name>` or
 https://github.com/oncyberio/oncyber/blob/main/docs/games/<name>.md.
 If the site is ahead of npm, look for the topic's Markdown link in
 `/llms.txt` and check installed exports before using its examples.
-In a project made with `oncyber new`, `games/lantern-tag/<file>` (the
+In a project made with `oncyber new`, `games/empty-space/<file>` (the
 starter) is your own `<file>`, and `games/runtime/`, `games/kits/` and
 `docs/games/` are under `node_modules/oncyber/sdk/`.
 
@@ -44,9 +44,15 @@ starter) is your own `<file>`, and `games/runtime/`, `games/kits/` and
 -   **Existing Oncyber project** (`game.json`, SDK and host already in
     place). Work in its folder. Keep the ID, site, controls and networking
     unless asked to change them. Skip `new` and start with its own scripts.
--   **A new game** (rounds, a score, a winner): the steps below.
--   **A new place** (a hangout, a gallery, a show, a toy): the same with
-    `npx oncyber new <id> --experience`. Page: `docs/games/experience.md`.
+-   **Something new**: the steps below. `new` makes an empty space, a grid
+    floor under a black sky, where everyone at the link walks as their own
+    avatar and sees the others. Build in it.
+-   **A game with rounds** (a start, a score, a winner): the same, then add
+    a working round to it in one step and change that into yours. A party
+    plays it together. Page: `docs/games/rounds.md`.
+-   **A place** (a hangout, a gallery, a show, a toy): the same. The empty
+    space already is one. `npx oncyber new <id> --experience` starts from a
+    furnished one, a rooftop at sunset. Page: `docs/games/experience.md`.
 -   **Bring an experience you already made** (a three.js scene, a Vite or
     plain HTML project): don't rewrite it, move it into a starter and
     keep the original intact. Read `docs/games/bring.md` before asking
@@ -73,7 +79,7 @@ Run the first command in the folder the project goes in, then work in
 the project's own folder.
 
 ```sh
-npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
+npx oncyber@latest new <id> --name "Its Name"   # an empty space to build on, in ./<id>
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber dev &                   # optional, to look at it yourself: it keeps running, so start it in the background
@@ -83,13 +89,15 @@ npx oncyber publish                 # build, check, upload: prints its link on o
 npx oncyber live --once --note "what changed"   # into your open page, no reload (a development or preview site only)
 ```
 
-1. **Start from the starter.** `new` writes a small, complete game that
-   passes the check as written (`--experience` writes a place with no
-   rounds instead). Rewrite `BRIEF.md` first, then change the code where
-   the source says `STARTER:`. Keep `src/host.js`: it connects the game
-   to the page. The id is 3 to 32 lowercase letters, digits or dashes,
+1. **Start from the starter.** `new` writes an empty space that passes
+   the check as written: arriving, walking, avatars, other people, phone
+   and controller already work, and nothing else is in it. Rewrite
+   `BRIEF.md` first. Then build the world in `src/world.js`, where people
+   may walk and your rules in `src/rules.js`, what happens in `src/game.js`
+   and the interface in `src/ui.*`. Keep `src/host.js`: it connects the
+   game to the page. The id is 3 to 32 lowercase letters, digits or dashes,
    starting with a letter. Keep rules in plain functions you can test without
-   a browser (`src/round.js`, `src/match.js` or `src/logic/`). In the game
+   a browser (`src/rules.js`, `src/round.js` or `src/logic/`). In the game
    entry use `update(seconds)`, declared actions, `context.graphics` and
    host services. Wire the renderer, platform, world, sound and UI adapters
    in the game entry. Keep these imports out of gameplay helpers.
@@ -336,8 +344,8 @@ them true as you change it (the full table: `docs/games/contract.md`).
 
 ## Areas: open the page when you use one
 
-Each is opt-in. The starter already uses most of them: read its source
-before the page.
+Each is opt-in. The starter already arrives, leaves, walks and shows
+everyone's avatar: read its source before those pages.
 
 | Area                    | What you get                                                                                  | Import                            | Page                                              |
 | ----------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------- |
@@ -359,6 +367,7 @@ before the page.
 | Trigger feel and light  | PlayStation 5 triggers that push back, and the light bar, when the visitor allows it          | `@oncyber/game-runtime/pad-effects` | `docs/games/controllers.md`                     |
 | Joy-Cons                | Two Joy-Cons are one controller, with no code. Their motion (`turn`, `tilt`, `swing`), for pointing and swinging, when the visitor allows it | `@oncyber/game-runtime/pad-motion` | `docs/games/controllers.md` |
 | Walking                 | The lobby's walk, run, jump and camera. Draw and aim the camera from one pose                 | `@oncyber/kit-locomotion`         | `docs/games/locomotion.md`                        |
+| Rounds and a winner     | A whole small round to add to the starter: menu, clock, score, result, a party playing it together | copied into your game | `docs/games/rounds.md`                            |
 | Parties and matches     | Who came together, a match between them, messages inside a party                              | `@oncyber/game-runtime/partyLink` | `docs/games/party.md`                             |
 | Input delivery experiments | Local trials, independent replay and optional input schedules | `npx oncyber netbench` | `docs/games/netbench.md` |
 | Deterministic matches | Fixed steps, local prediction, late inputs and host checkpoints | `@oncyber/game-runtime/rollback` | `docs/games/rollback.md` |
@@ -387,8 +396,8 @@ Every message kind between a game and the page is one list:
 ## Make it good, not only correct
 
 The checks prove a game works. They do not look at it. Give the world a
-look of its own and something to see on arrival, give the interface the
-same care (a game that still looks like the starter is not finished), and
+look of its own and something to see on arrival (the starter's grid floor
+is where you start, not a look), give the interface the same care, and
 give a round a reason to be played twice. Open the check's screenshots
 and fix what looks wrong. Every rule and finding code:
 `docs/games/good-game.md`.

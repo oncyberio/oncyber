@@ -228,7 +228,8 @@ export function llmsText(
         `an empty folder: \`npx oncyber@latest new <id> --name "Its Name"${
             site ? ` --site ${site}` : ""
         }\``,
-        "(add `--experience` for a place, not a game), `cd <id> && npm install`, `npm install",
+        "(an empty space to build on, where people already walk around and see",
+        "each other), `cd <id> && npm install`, `npm install",
         "--save-dev playwright`, `npx oncyber check` (1 to 3 minutes: give it",
         "a long timeout), `npx oncyber login`, `npx oncyber publish` (prints",
         "the link visitors open).",

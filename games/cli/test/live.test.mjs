@@ -74,15 +74,15 @@ test("which of the game's files changed between two drafts", () => {
 
 test("a draft's note: the one given, else a commit made since the draft before", () => {
     assert.equal(
-        draftNote({ given: " Faster lanterns ", commit: "h2 Other" }),
-        "Faster lanterns"
+        draftNote({ given: " Brighter floor ", commit: "h2 Other" }),
+        "Brighter floor"
     );
     assert.equal(
         draftNote({
-            commit: "h2 Lanterns fade faster",
+            commit: "h2 The floor fades faster",
             lastCommit: "h1 Before",
         }),
-        "Lanterns fade faster"
+        "The floor fades faster"
     );
     assert.equal(
         draftNote({ commit: "h1 Before", lastCommit: "h1 Before" }),
@@ -136,13 +136,13 @@ test("--once: sends the draft with what changed, then says the page runs it", as
             draft.status = { version: 2, state: "applied", ms: 84 };
     }, 50);
     try {
-        assert.equal(await run({ note: "Faster lanterns", ...second }), 0);
+        assert.equal(await run({ note: "Brighter floor", ...second }), 0);
     } finally {
         clearInterval(answered);
     }
     assert.match(
         second.said[0],
-        /draft 2 .*: Faster lanterns\n\s+changed: src\/round\.js$/
+        /draft 2 .*: Brighter floor\n\s+changed: src\/round\.js$/
     );
     assert.match(
         second.said.at(-1),
@@ -247,12 +247,12 @@ test("saving again and again: each draft's result is said when it comes, the rem
         version: 3,
         state: "failed",
         ms: 2,
-        error: "ReferenceError: lantern is not defined",
+        error: "ReferenceError: tile is not defined",
         where: [2, 3],
     };
     await until(() =>
         said.said.some((line) =>
-            /draft 3 failed .*\nReferenceError: lantern is not defined\n {4}at src\/world\.js:1:3$/.test(
+            /draft 3 failed .*\nReferenceError: tile is not defined\n {4}at src\/world\.js:1:3$/.test(
                 line
             )
         )

@@ -6,7 +6,7 @@
 //
 //   sdk/games/runtime/         the lifecycle runtime (TypeScript source)
 //   sdk/games/kits/            every kit: avatar, locomotion, ui, models, physics, look
-//   sdk/games/lantern-tag/     the starter game's template
+//   sdk/games/empty-space/     the starter's template
 //   sdk/games/llms.txt, BRIEF.md, licenses.json
 //   sdk/scripts/games/         the check tool
 //   sdk/frontend/features/procedural-avatar/figure/   the procedural figure
@@ -89,7 +89,7 @@ copy("games/kits", {
             !"games/kits/avatar/test/fixtures/square.vrm".startsWith(path)) ||
         /^games\/kits\/[^/]+\/scripts(\/|$)/.test(path),
 });
-copy("games/lantern-tag");
+copy("games/empty-space");
 // The local multiplayer simulator shares the host's pure test-credit ledger.
 // It needs only Node's built-ins, with no access to the host's data adapter.
 copy("frontend/features/games/commerce/social/ledger.ts");

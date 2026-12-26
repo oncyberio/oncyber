@@ -170,11 +170,11 @@ test("a scene drawn more than once a frame is named, a screen effect is not", ()
         ]),
         1
     );
-    // Too small for a second pass to matter.
+    // Too small for a second pass to matter: a visitor and their shadow.
     assert.equal(
         sceneDraws([
-            { screen: false, triangles: 400, calls: 4 },
-            { screen: true, triangles: 400, calls: 4 },
+            { screen: false, triangles: 4_873, calls: 1 },
+            { screen: true, triangles: 4_875, calls: 2 },
         ]),
         1
     );

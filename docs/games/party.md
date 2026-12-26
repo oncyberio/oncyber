@@ -36,8 +36,8 @@ link.on("host", ({ self }) => {}); // one member simulates; it can change
 -   A game that is one shared place for everyone declares `"shared"` with a
     sentence saying why.
 -   There is no helper yet for handing a running match to a new host or for
-    late joins; the starter's `src/match.js` (`games/lantern-tag/src/match.js`)
-    is a worked example.
+    late joins. `docs/games/rounds.md` has both, in a `src/match.js` to copy
+    into your game.
 
 ## The rule
 
@@ -232,10 +232,11 @@ and write it in `party.dropped`:
     for exactly this ([loading-and-pausing.md](loading-and-pausing.md)); the
     match is not suspended meanwhile.
 
-The starter does all five in `games/lantern-tag/src/match.js` (who runs
-the round, and the snapshot); `games/lantern-tag/test/match.test.js` plays
-whole rounds through an in-memory room and is a template for testing your
-own.
+The rounds example does all five in
+`docs/games/examples/rounds/src/match.js` (who runs the round, and the
+snapshot); `docs/games/examples/rounds/test/match.test.js` plays whole rounds
+through an in-memory room and is a template for testing your own. How to add
+them to your game: [rounds.md](rounds.md).
 
 ## What the check does
 

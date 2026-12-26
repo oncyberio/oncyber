@@ -144,7 +144,7 @@ test("an installed package describes a release: its scripts read TypeScript ther
         join(tmp, "describe.mjs"),
         `import { readFileSync } from "node:fs";
         import { describeRelease } from "./node_modules/oncyber/lib/publish.mjs";
-        const manifest = JSON.parse(readFileSync("./node_modules/oncyber/sdk/games/lantern-tag/game.json", "utf8"));
+        const manifest = JSON.parse(readFileSync("./node_modules/oncyber/sdk/games/empty-space/game.json", "utf8"));
         const { release, entry } = await describeRelease({ id: "installed", out: process.cwd() + "/dist", manifest });
         console.log(JSON.stringify({ release, title: entry.title }));`
     );
@@ -156,5 +156,5 @@ test("an installed package describes a release: its scripts read TypeScript ther
         })
     );
     assert.match(said.release, /^[0-9a-f]{16}$/);
-    assert.equal(said.title, "Lantern Tag");
+    assert.equal(said.title, "Empty Space");
 });

@@ -17,8 +17,8 @@ jest.mock("@utils/analytics", () => ({ reportError: jest.fn() }));
 jest.mock("../components/ExperienceCard", () => ({ CoverImage: () => null }));
 
 const game = staffPickGameCard({
-    id: "lantern-tag",
-    title: "Lantern Tag",
+    id: "kite-tag",
+    title: "Kite Tag",
     description: "Catch the light",
     tagline: "",
     thumbnail: "",
@@ -161,21 +161,21 @@ test("search filters immediately, includes late templates and merges unique remo
     type("white");
     render([...props.catalogue, template]);
     expect(results()).toEqual(["White Cube"]);
-    type("lantern");
-    expect(results()).toEqual(["Lantern Tag"]);
+    type("kite");
+    expect(results()).toEqual(["Kite Tag"]);
     request.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
             success: true,
-            games: [{ id: "lantern-tag", title: "Lantern Tag", tags: [] }],
-            exhibits: [{ id: "other", headline: "Paper Lanterns" }],
+            games: [{ id: "kite-tag", title: "Kite Tag", tags: [] }],
+            exhibits: [{ id: "other", headline: "Paper Kites" }],
         }),
     });
     await act(async () => {
         jest.advanceTimersByTime(350);
     });
     expect(request).toHaveBeenCalledTimes(1);
-    expect(results()).toEqual(["Lantern Tag", "Paper Lanterns"]);
+    expect(results()).toEqual(["Kite Tag", "Paper Kites"]);
     act(() =>
         view.querySelectorAll<HTMLButtonElement>("[data-match]")[1].click()
     );
@@ -200,30 +200,26 @@ test("filters narrow mixed results in place without rerunning a query or paging 
         ok: true,
         json: async () => ({
             success: true,
-            games: [{ id: "sky", title: "Sky Lanterns", tags: [] }],
-            exhibits: [{ id: "paper", headline: "Paper Lanterns" }],
+            games: [{ id: "sky", title: "Sky Kites", tags: [] }],
+            exhibits: [{ id: "paper", headline: "Paper Kites" }],
             hasMore: true,
             cursor: "next",
         }),
     });
-    type("lantern");
+    type("kite");
     click("Games");
-    expect(results()).toEqual(["Lantern Tag"]);
+    expect(results()).toEqual(["Kite Tag"]);
     await act(async () => {
         jest.advanceTimersByTime(350);
     });
-    expect(results()).toEqual(["Lantern Tag", "Sky Lanterns"]);
+    expect(results()).toEqual(["Kite Tag", "Sky Kites"]);
     expect(view.textContent).not.toContain("Load more");
     click("Galleries");
     expect(filters[2].getAttribute("aria-pressed")).toBe("true");
-    expect(results()).toEqual(["Paper Lanterns"]);
+    expect(results()).toEqual(["Paper Kites"]);
     expect(view.textContent).toContain("Load more");
     click("All");
-    expect(results()).toEqual([
-        "Lantern Tag",
-        "Sky Lanterns",
-        "Paper Lanterns",
-    ]);
+    expect(results()).toEqual(["Kite Tag", "Sky Kites", "Paper Kites"]);
     expect(request).toHaveBeenCalledTimes(1);
     expect(mockRouter.replace).not.toHaveBeenCalled();
 });
@@ -241,19 +237,19 @@ test("templates and supplied picks search locally, excluding the popular continu
     );
     click("Templates");
     expect(results()).toEqual(["White Cube"]);
-    type("lantern");
+    type("kite");
     expect(results()).toEqual([]);
     click("Staff picks");
-    expect(results()).toEqual(["Lantern Tag"]);
+    expect(results()).toEqual(["Kite Tag"]);
     type("");
-    expect(results()).toEqual(["Lantern Tag"]);
+    expect(results()).toEqual(["Kite Tag"]);
     type("zoe");
     await act(async () => {
         jest.advanceTimersByTime(350);
     });
     expect(results()).toEqual([]);
     expect(request).not.toHaveBeenCalled();
-    type("lantern");
+    type("kite");
     act(() => {
         view.querySelector("form").dispatchEvent(
             new Event("submit", { bubbles: true, cancelable: true })

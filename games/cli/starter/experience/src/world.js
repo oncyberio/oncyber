@@ -1,7 +1,9 @@
 // The rooftop at sunset, made in code: a tar-and-gravel roof with a low
 // parapet, a water tank, string lights, a city skyline below and a sky
 // that follows the sun. The sculpture in the middle is a model file
-// (public/models/sculpture.glb), loaded by the game and placed here.
+// (public/models/sculpture.glb) that src/game.js loads through the models
+// kit. Change the place here, and keep src/rules.js saying where people
+// may walk.
 //
 //   npx oncyber look src/world.js createWorld --span 30
 import * as THREE from "three";

@@ -24,7 +24,7 @@ again. Returning to a tab leaves the active visit alone. Different worlds,
 guest visits and players who happen to share a name stay independent.
 Party rooms and public rooms have separate world labels.
 
-Use `--experience` for a walkable place. A published `"format": "world"`
+`npx oncyber new` makes one. A published `"format": "world"`
 with `party.shared` can show other independent visitors. Visitors arriving
 as a party have a separate room. The public pose list is a nearby view
 and can shrink when a player walks away. Use the roster for membership.

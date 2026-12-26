@@ -152,7 +152,6 @@ export const HOUSE_IDS: readonly string[] = [
     "crane-valley",
     "face-lab",
     "garden",
-    "lantern-tag",
     "loop-rally",
     "padel",
     "party-plaza",

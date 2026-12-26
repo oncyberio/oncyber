@@ -32,7 +32,8 @@ done:
     nobody. Shape each thing until its sheet (`npx oncyber look`) reads as
     what it is from every side, at the size a visitor meets it.
 -   Give the interface the same care: its own colours, type, icon and
-    motion. A game that still looks like the starter is not finished.
+    motion. A game that still looks like the starter is not finished: the
+    empty grid floor is where you start, not a look.
 -   Give a round a reason to be played twice: rising pace, a risk, a score
     worth beating.
 -   Look at the check's screenshots in `.check/` in the game's folder
@@ -41,11 +42,12 @@ done:
 
 ## Before you build
 
-1. `pnpm games:new <id>` creates `games/<id>/` from Lantern Tag (the
-   starter: a small game on the current contract and every kit) with a
-   brief, a manifest, a bot stub and a scenario stub, declares its saved
-   keys to the page and adds the game to the catalog. The copy passes the
-   contract, keys and manifest checks as it is.
+1. `pnpm games:new <id>` copies the starter to `games/<id>/`
+   (`games/empty-space`: a grid floor under a black sky where people walk
+   as their avatars and see each other) with a brief to fill in, and adds
+   the game to the catalog. The copy passes every check except the
+   brief's. For a start, a score and a winner, add a working round to it
+   (`docs/games/rounds.md`).
 2. Fill in `games/<id>/BRIEF.md` (template (`games/BRIEF.md`)):
    players, formats, arrival, devices, the interface, kits, sound and
    pausing, leaving and results, saved data, what the bot can inspect, how
@@ -390,7 +392,7 @@ each after its own long wait:
 
 ```
 moon-yard: failed. The game threw while the scenario played it:
-  ReferenceError: lanternGlow is not defined
+  ReferenceError: tileGlow is not defined
       at src/game.js:520:30
       at src/host.js:421:13
   Nothing after it was checked: every stage after it fails for this one reason.

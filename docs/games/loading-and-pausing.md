@@ -127,7 +127,7 @@ const pausing = sessionPausing(host.session, {
 bindPausing(pausing, { prefix: "garden:", document, window });
 ```
 
-The starter's host (`games/lantern-tag/src/host.js`) is the worked
+The starter's host (`games/empty-space/src/host.js`) is the worked
 example. Ace has its own renderer and host clock on the same lifecycle: `prepare()` ends on a drawn frame, the host then sends
 `first-frame` and `ready` (the lobby's reveal, `enter` and `entered`,
 comes after both), its resize redraw goes through `pageFrame.redraw()`

@@ -26,7 +26,7 @@ import { createStandin } from "./standin.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const manifest = JSON.parse(
-    readFileSync(join(repo, "games/lantern-tag/game.json"), "utf8")
+    readFileSync(join(repo, "games/empty-space/game.json"), "utf8")
 );
 const digest = (algorithm, bytes, encoding = "hex") =>
     createHash(algorithm).update(bytes).digest(encoding);
