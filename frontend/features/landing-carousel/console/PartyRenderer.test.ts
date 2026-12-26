@@ -218,6 +218,27 @@ test("borrows real companions for the same clap and gives the canvas back on can
     expect(seat.node.dataset.partyLive).toBe("true");
 });
 
+test("a shared scene outlives Home and releases each borrowed rig once", async () => {
+    person("sam", 900, 600, 400);
+    const peer = { ...avatar(), height: 1.8 };
+    load.mockResolvedValueOnce(peer);
+    made.update([{ id: "sam", model: characters[1] }], false);
+    await settle();
+    const overlay = document.createElement("div");
+    canvas.dataset.partyFigures = "";
+    const party = takeParty(stage, overlay, box(1000, 220, 230, 400), 1.8);
+    made.dispose();
+    expect(peer.dispose).not.toHaveBeenCalled();
+    expect(canvas.hidden).toBe(false);
+    const camera = new PerspectiveCamera();
+    camera.position.set(0, 1, 3);
+    party.draw(camera, Math.PI, 3400, 600, 1, 0.2, 16, 1440, 900);
+    expect(mockRender.mock.lastCall[1]).toBe(camera);
+    party.restore();
+    party.restore();
+    expect(peer.dispose).toHaveBeenCalledTimes(1);
+});
+
 test("follows an element that moves in every frame, then slows down", async () => {
     const { place } = person("alex", 1150, 610, 440);
     const actor = avatar();

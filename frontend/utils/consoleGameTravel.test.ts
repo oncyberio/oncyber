@@ -155,6 +155,35 @@ it("does not mount the game's scripts until the crouched frame is presented", as
     }
 });
 
+it("routes a replacement party call even while its previous stage is unwinding", async () => {
+    const first = new AbortController();
+    const second = new AbortController();
+    const push = jest.fn(async (_href: string) => false);
+    const other = "/games/hoop3000?join=room-987654321098";
+    let release: () => void;
+    const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const depart = jest.fn(async (href: string) => {
+        if (href !== other) await blocked;
+        return pose;
+    });
+    const unregister = registerConsoleTravel({ depart, restore: jest.fn() });
+    const cue = (signal: AbortSignal) => ({ startAt: 0, stayUntil: 0, signal });
+    try {
+        const old = launchConsoleGame(href, push, cue(first.signal));
+        first.abort();
+        const current = launchConsoleGame(other, push, cue(second.signal));
+        release();
+        await Promise.all([old, current]);
+        expect(depart).toHaveBeenCalledTimes(2);
+        expect(push.mock.calls).toEqual([[other]]);
+        expect(pendingWorldTravel()).toBeUndefined();
+    } finally {
+        unregister();
+    }
+});
+
 it("restores input if the Home avatar changes before the trip starts", async () => {
     const restore = jest.fn();
     const start = { depart: async () => pose, restore };

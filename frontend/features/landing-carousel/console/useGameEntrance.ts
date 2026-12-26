@@ -142,7 +142,10 @@ function warmGame(href: string) {
 // selected rig and clip data all load in parallel under one startup budget.
 async function prepareDeparture(root: HTMLElement, signal: AbortSignal) {
     const current = visibleFigure(root);
-    if (!current) {
+    const needsParty =
+        !!root.querySelector("[data-party-present]") &&
+        !root.querySelector("[data-party-present][data-party-live]");
+    if (!current || needsParty) {
         const target = root.querySelector<HTMLCanvasElement>(
             "[data-console-figure] canvas"
         );
@@ -150,11 +153,13 @@ async function prepareDeparture(root: HTMLElement, signal: AbortSignal) {
             !target ||
             target.dataset.avatarRenderer === "software" ||
             typeof window.WebGL2RenderingContext === "undefined"
-        )
-            return;
-        target.dispatchEvent(
-            new CustomEvent(requestGameFigure, { detail: signal })
-        );
+        ) {
+            if (!current) return;
+        } else {
+            target.dispatchEvent(
+                new CustomEvent(requestGameFigure, { detail: signal })
+            );
+        }
     }
     void loadTravelAnimationPack().catch(() => {});
     let frame = 0,
@@ -165,10 +170,18 @@ async function prepareDeparture(root: HTMLElement, signal: AbortSignal) {
         signal.addEventListener("abort", cancel, { once: true });
         timer = window.setTimeout(cancel, current ? 650 : 1000);
     });
+    const start = performance.now();
     const rig = new Promise<ReturnType<typeof visibleFigure>>((resolve) => {
         function check() {
             const live = current || visibleFigure(root);
-            if (live) resolve(live);
+            // A just-joined friend may still be decoding while our model is
+            // already live. Use the shared cue's lead time to collect them.
+            const awaitingParty =
+                needsParty &&
+                performance.now() - start < 470 &&
+                root.querySelector("[data-party-present]") &&
+                !root.querySelector("[data-party-present][data-party-live]");
+            if (live && !awaitingParty) resolve(live);
             else frame = requestAnimationFrame(check);
         }
         check();

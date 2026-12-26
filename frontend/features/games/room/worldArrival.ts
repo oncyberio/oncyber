@@ -94,6 +94,8 @@ export function claimWorldArrival(
     return {
         view: trip.view,
         lift,
-        align: trip.align,
+        // Home has already settled before navigation. Keep the group in
+        // view until the destination has rendered, even on a cold load.
+        align: trip.reveal ?? trip.align,
     };
 }

@@ -206,6 +206,7 @@ export default function PartyFigures({
                     key={figure.id}
                     className="body"
                     data-party-id={figure.id}
+                    data-party-present={!figure.away || undefined}
                     data-party-model={figure.model.id}
                     data-arriving={known.get(figure.id).new || undefined}
                     data-away={figure.away || undefined}

@@ -6,7 +6,7 @@ import { feetAt } from "./partyStage";
 export interface Companion {
     actor: LobbyAvatar;
     node: HTMLElement;
-    pose: (time: number, alignmentMs: number) => void;
+    pose: (time: number, alignmentMs: number, group?: number) => void;
 }
 
 interface Cast {
@@ -15,6 +15,17 @@ interface Cast {
     restore(): void;
 }
 export const partyPreviews = new WeakMap<HTMLCanvasElement, () => Cast>();
+
+// Match the leader's three-quarter view from every mark. At a shared world
+// yaw the camera looks straight down the outer players' bent thighs.
+export function companionYaw(
+    yaw: number,
+    cameraDistance: number,
+    distance: number,
+    depth: number
+) {
+    return yaw + Math.atan2(distance, cameraDistance + depth);
+}
 
 // The shelf has two renderers: the Regular and its neighbours can have
 // different shader backends. Borrow the second one and give it the same
@@ -104,6 +115,7 @@ export function takeParty(
                 return;
             }
             const theta = Math.atan2(lens.position.x, lens.position.z);
+            const range = Math.hypot(lens.position.x, lens.position.z);
             const c = Math.cos(theta),
                 s = Math.sin(theta);
             canvas.style.opacity = String(1 - fade);
@@ -122,13 +134,14 @@ export function takeParty(
                     distance * s - depth * c
                 );
                 const from = initial.yaw + theta;
-                rotation.y = from + (yaw - from) * spread;
+                const target = companionYaw(yaw, range, distance, depth);
+                rotation.y = from + (target - from) * spread;
                 scale
                     .copy(initial.size)
                     .multiplyScalar(
                         (tall + (body - tall) * spread) / actor.height
                     );
-                if (ms >= TRAVEL_ISOLATE_MS) pose(ms, alignment);
+                if (ms >= TRAVEL_ISOLATE_MS) pose(ms, alignment, 1 - fade);
                 else actor.update(Math.min(0.06, dt / 1000), "IDLE");
             }
             cast.render(lens, width, height);

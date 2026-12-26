@@ -10,6 +10,8 @@ export interface SavedParty {
     owner: string;
     seat?: string;
     view: PartyView;
+    /** Last confirmed launch support while reconnecting this same party. */
+    lasting?: boolean;
     /** The last game this tab was taken to, or chose not to follow. */
     answered?: string;
     at: number;
@@ -61,6 +63,7 @@ export function takeSavedParty(now = Date.now()): SavedParty | null {
             owner,
             view,
             at,
+            ...(saved.lasting === true ? { lasting: true } : {}),
             ...(typeof seat === "string" ? { seat } : {}),
             ...(typeof answered === "string" ? { answered } : {}),
         };

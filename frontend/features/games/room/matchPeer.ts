@@ -35,7 +35,9 @@ export class MatchPeer {
     private rtt = 0;
     private jitter = 0;
     private slow = false;
-    private suspect = 0; // since when the direct way has looked the slower
+    private suspect = 0; // first probe of a sustained slowdown
+    private recovering = 0;
+    private compared = 0;
     private far = 0; // their way to the room and back, as they tell it
     private told = 0;
     private ticked = 0;
@@ -166,24 +168,41 @@ export class MatchPeer {
         // Hysteresis avoids flapping. By way of the room it is this page's
         // round trip to it and theirs. Assume theirs is alike until told.
         let ask = false;
-        if (this.samplesMs.length >= 5 && room.rtt) {
+        if (
+            this.samplesMs.length >= 5 &&
+            room.rtt &&
+            this.compared !== this.samples
+        ) {
+            this.compared = this.samples;
             // One stalled browser task skews the mean for several seconds.
             // Switch only on sustained degradation across recent probes.
             const sorted = [...this.samplesMs].sort((a, b) => a - b);
             const cost =
                 sorted[2] + Math.min(this.jitter, sorted[3] - sorted[1]);
             const relay = (rtt: number) => rtt + (this.far || rtt);
-            if (cost < relay(room.rtt) + 8) this.slow = false;
-            if (cost <= relay(room.rtt) * 1.25 + 15) this.suspect = 0;
-            else if (!this.slow) {
-                // A busy page or a full line makes both ways slow, and the
-                // room was last asked a while ago. Ask again before leaving.
-                this.suspect ||= now;
-                if (room.at <= this.suspect) ask = true;
-                else {
-                    const both = Math.max(room.rtt, room.last);
-                    if (cost > relay(both) * 1.25 + 15) this.slow = true;
-                    this.suspect = 0;
+            // Don't reorder a stream of snapshots for a short jitter burst.
+            // Count distinct echoes, never time spent in a suspended tab.
+            // Loss, a backlog and a closed channel still bypass this choice.
+            if (this.slow) {
+                this.recovering =
+                    cost < relay(room.rtt) + 8 ? this.recovering + 1 : 0;
+                if (this.recovering >= 3) {
+                    this.slow = false;
+                    this.recovering = 0;
+                }
+            } else if (cost <= relay(room.rtt) * 1.25 + 15) this.suspect = 0;
+            else {
+                this.suspect ||= this.samples;
+                const count = this.samples - this.suspect + 1;
+                // Refresh the alternative once the slowdown looks real.
+                if (count === 3) ask = true;
+                if (count >= 6) {
+                    if (now - room.at > 2500) ask = true;
+                    else {
+                        const both = Math.max(room.rtt, room.last);
+                        this.slow = cost > relay(both) * 1.25 + 15;
+                        this.suspect = 0;
+                    }
                 }
             }
         }
@@ -409,6 +428,8 @@ export class MatchPeer {
             this.jitter =
             this.rtt =
             this.suspect =
+            this.compared =
+            this.recovering =
             this.far =
             this.told =
             this.held =

@@ -184,6 +184,37 @@ it("prepares a live rig before the shared party cue, without moving early", asyn
     expect(jest.mocked(liveStage).mock.calls[0][4]).toBe(500);
     owner.dispose();
 });
+it("uses the party cue to admit a late companion without waiting through a missing portrait", async () => {
+    show();
+    const stage = jest.mocked(registerConsoleTravel).mock.calls[0][0];
+    const canvas = root.current.querySelector("canvas");
+    const model = {};
+    const prepare = jest.fn(async () => jest.fn());
+    const owner = shareGameFigure(
+        canvas,
+        () => ({ model, prepare } as unknown as GameFigure),
+        jest.fn(),
+        jest.fn(),
+        jest.fn()
+    );
+    const friend = document.createElement("div");
+    friend.dataset.partyPresent = "true";
+    root.current.append(friend);
+    const trip = stage.depart("/games/hoop3000", new AbortController().signal);
+    jest.advanceTimersByTime(180);
+    expect(prepare).not.toHaveBeenCalled();
+    friend.dataset.partyLive = "true";
+    jest.advanceTimersByTime(20);
+    await trip;
+    expect(liveStage).toHaveBeenCalledTimes(1);
+    delete friend.dataset.partyLive;
+    const cold = stage.depart("/games/hoop3000", new AbortController().signal);
+    jest.advanceTimersByTime(500);
+    await cold;
+    expect(liveStage).toHaveBeenCalledTimes(2);
+    owner.dispose();
+});
+
 it("does not wait indefinitely for a missing rig", async () => {
     show();
     const stage = jest.mocked(registerConsoleTravel).mock.calls[0][0];

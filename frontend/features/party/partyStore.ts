@@ -96,6 +96,7 @@ export class PartyStore<C extends Client = Client> {
         self?: string;
         view?: PartyView;
         call?: PartyPlay;
+        cue?: number;
     } = {};
     /** Someone asked for a party on a page that had no connection. */
     private wanted = 0;
@@ -113,24 +114,18 @@ export class PartyStore<C extends Client = Client> {
     /** The game everyone is going to now, for a page that has not answered. */
     call = (): PartyPlay | null => {
         const play = this.seen.view === this.line.view ? this.seen.call : null;
-        const { groupClock, groups } = this.heard ?? {};
-        const at = groups?.find(({ id }) => id === this.line.view?.id)?.play
-            ?.at;
         return play &&
             !play.joined &&
             play.id !== this.party?.answered &&
             play.id !== this.page?.play &&
-            groupClock &&
-            groupClock.serverNow - at < FOLLOW_MS
+            !this.left.has(this.line.view.id) &&
+            this.seen.cue !== undefined
             ? play
             : null;
     };
     /** Convert this play's server cue to the page's performance clock. */
     callAt(id: string) {
-        const play = this.seen.group?.play;
-        const clock = this.heard?.groupClock;
-        if (play?.id !== id || !clock) return;
-        return clock.receivedAt + (play.at - clock.serverNow);
+        if (this.seen.call?.id === id) return this.seen.cue;
     }
     answerCall(id: string) {
         if (this.call()?.id !== id) return false;
@@ -275,6 +270,7 @@ export class PartyStore<C extends Client = Client> {
                     ? { answered: group.play.id }
                     : {}),
                 seat: this.client?.seat ?? undefined,
+                lasting: next.partyPlaySupported,
                 view,
                 at: this.now(),
             };
@@ -312,10 +308,23 @@ export class PartyStore<C extends Client = Client> {
     private view(group: LobbyGroup, self: string): PartyView {
         if (this.seen.group !== group || this.seen.self !== self) {
             const call = partyPlay(group.play, self);
+            const clock = this.heard?.groupClock;
+            // Set the cue once, on first receipt. The next snapshot can
+            // arrive after the leader entered, or after a socket reconnect.
+            // Neither should cancel an existing trip or restart its notice.
+            const cue =
+                call && this.seen.call?.id === call.id
+                    ? this.seen.cue
+                    : call &&
+                      clock &&
+                      clock.serverNow - group.play.at < FOLLOW_MS
+                    ? clock.receivedAt + (group.play.at - clock.serverNow)
+                    : undefined;
             this.seen = {
                 group,
                 self,
                 call,
+                cue,
                 view: partyView(group, self, call),
             };
         }
@@ -415,7 +424,11 @@ export class PartyStore<C extends Client = Client> {
             invites: this.invites(heard?.invitations),
             status: heard?.status ?? (client || party ? "connecting" : "idle"),
             supported: !this.without,
-            lasting: !!heard?.partyPlaySupported,
+            // A dropped socket clears its capabilities before reconnect.
+            // Never turn the same party's Play together into Play alone.
+            lasting: heard?.groupsSupported
+                ? !!heard.partyPlaySupported
+                : !!party?.lasting,
             limit: MAX_PARTY,
             create: this.create,
             joinByCode: this.joinByCode,
@@ -450,11 +463,21 @@ export class PartyStore<C extends Client = Client> {
         return this.asked.invites;
     }
     /** The connection, once parties can be asked for on it. */
-    private async ready(): Promise<Client> {
-        const able = () =>
-            this.heard?.status === "connected" && this.client
-                ? this.heard.groupsSupported && this.client
-                : null;
+    private async ready(joinCode?: string): Promise<Client> {
+        const able = () => {
+            if (
+                this.heard?.status !== "connected" ||
+                !this.heard.groupsSupported
+            )
+                return null;
+            if (
+                joinCode &&
+                this.restoring &&
+                this.party?.view.joinCode === joinCode
+            )
+                return null;
+            return this.client;
+        };
         this.wanted++;
         this.settle();
         try {
@@ -504,6 +527,7 @@ export class PartyStore<C extends Client = Client> {
         this.party = {
             owner: this.party?.owner ?? this.page?.identity.userId ?? "",
             seat: this.client?.seat ?? undefined,
+            lasting: heard.partyPlaySupported,
             view: this.view(group, heard.sessionId),
             ...(group.play && returnTarget(group.play.destination)
                 ? { answered: group.play.id }
@@ -561,8 +585,27 @@ export class PartyStore<C extends Client = Client> {
     private setReady = (ready: boolean) => this.ask({ action: "ready", ready });
     private makeLeader = (memberId: string) =>
         this.ask({ action: "transfer", memberId });
-    private play = (destination: PartyDestination) =>
-        this.ask({ action: "play", destination });
+    private play = async (destination: PartyDestination) => {
+        const code = this.party?.view.joinCode;
+        if (!code) throw new Error("This party is no longer available.");
+        // A fresh connection may be restoring our group under a new ID.
+        // Bind this press to that party, never a different one joined later.
+        const client = await this.ready(code);
+        if (!this.heard?.partyPlaySupported) throw new Error(UNAVAILABLE);
+        const view = this.party?.view;
+        if (
+            !view ||
+            view.joinCode !== code ||
+            this.left.has(view.id) ||
+            client !== this.client
+        )
+            throw new Error("This party is no longer available.");
+        await client.groupAction({
+            action: "play",
+            groupId: view.id,
+            destination,
+        });
+    };
 }
 
 const store = new PartyStore<LobbyConnection>(

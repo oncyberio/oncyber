@@ -80,6 +80,7 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
     let members: readonly Figure[] = [];
     let limit = 0;
     let travelling = false;
+    let retired = false;
     let paused = false,
         disposed = false,
         ready = false,
@@ -298,6 +299,17 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
         void load();
     }
 
+    function destroy() {
+        if (disposed) return;
+        disposed = true;
+        hide();
+        for (const { actor, request } of seats.values()) {
+            request.abort();
+            actor?.dispose();
+        }
+        if (ready) renderer.dispose();
+    }
+
     let pending: { next: readonly Figure[]; covered: boolean; most: number };
     partyPreviews.set(canvas, () => {
         if (disposed || travelling || !ready || paused) return;
@@ -332,6 +344,7 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
             restore() {
                 if (disposed || !travelling) return;
                 travelling = false;
+                if (retired) return destroy();
                 for (const seat of seats.values())
                     if (seat.actor) seat.actor.root.visible = true;
                 if (pending) {
@@ -359,17 +372,18 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
     return {
         update,
         dispose() {
-            disposed = true;
+            retired = true;
             partyPreviews.delete(canvas);
-            hide();
             observer.disconnect();
             document.removeEventListener("visibilitychange", layout);
             canvas.removeEventListener("webglcontextlost", hide);
-            for (const { actor, request } of seats.values()) {
-                request.abort();
-                actor?.dispose();
-            }
-            if (ready) renderer.dispose();
+            // The stage owns the canvas across the route change. It will
+            // release it after the last shared frame, or on cancellation.
+            if (!travelling) destroy();
+            else
+                for (const { actor, request } of seats.values()) {
+                    if (!actor) request.abort();
+                }
         },
     };
 }

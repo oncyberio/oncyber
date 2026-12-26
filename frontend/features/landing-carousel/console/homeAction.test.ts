@@ -164,6 +164,36 @@ test("a member waits for the leader and can still play alone", () => {
     });
 });
 
+test("the leader starts a new trip after a cancelled launch left an empty room", () => {
+    const play: PartyPlay = {
+        id: "empty",
+        destination: { id: "hoops", title: "hoops", href: "/games/hoops" },
+        href: "/games/hoops?join=room-123456789012",
+        players: 0,
+        joined: false,
+    };
+    expect(
+        homeAction(hoops, { party: party(leading, { play }) })
+    ).toMatchObject({
+        kind: "bring",
+        label: "Play together",
+        destination: play.destination,
+        note: { kind: "count" },
+    });
+    expect(
+        homeAction(hoops, {
+            party: party(leading, { play: { ...play, players: 1 } }),
+        })
+    ).toMatchObject({ kind: "go", label: "Join {title}", href: play.href });
+    expect(
+        homeAction(hoops, { party: party(following, { play }) })
+    ).toMatchObject({
+        kind: "go",
+        label: "Join {title}",
+        href: play.href,
+    });
+});
+
 test("whoever isn't in the party's game yet can join it", () => {
     const play: PartyPlay = {
         id: "play",

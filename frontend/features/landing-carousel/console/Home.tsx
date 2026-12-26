@@ -35,6 +35,7 @@ import type { LobbyMic } from "@features/lobby/useLobbyMic";
 import { claimConsoleReturn, loadReturnFigure } from "@utils/consoleGameReturn";
 import { useGameEntrance, useWarmGame } from "./useGameEntrance";
 import AvatarStage from "./AvatarStage";
+import { VoicePills } from "./VoicePills";
 import { createBriefCamera } from "./briefCamera";
 import {
     faceOf,
@@ -789,6 +790,9 @@ export default function Home({
                     menu={<Tabs tabs={tabs} active={tab} select={switchTo} />}
                     search={<Tools search={search} />}
                 />
+                {browsing && members.length > 0 && (
+                    <VoicePills members={members} portrait={seatPortrait} />
+                )}
                 <main
                     id="worlds"
                     tabIndex={-1}

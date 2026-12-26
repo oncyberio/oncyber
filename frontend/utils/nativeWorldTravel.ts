@@ -7,6 +7,8 @@ export type LiveDeparture = {
     mount(overlay: HTMLElement):
         | {
               align(): Promise<void>;
+              /** Reframe from the group to the game's camera once it can paint. */
+              reveal?(): Promise<void>;
               dispose(): void;
           }
         | undefined;
@@ -17,6 +19,7 @@ export type WorldTravel = {
     fromHome?: { game: string; character: LobbyAvatarSource };
     /** Resolves once Home has painted the game pose. Both routes share this wait. */
     align?: () => Promise<void>;
+    reveal?: () => Promise<void>;
     view?: LobbyTravelView;
     /**
      * The departure's last frame, for a page that draws its own cover
@@ -172,6 +175,7 @@ export function beginWorldTravel(
     let finished = false;
     const travel: WorldTravel = {
         align: live?.align,
+        reveal: live?.reveal,
         view: view || undefined,
         ready: false,
         claimed: false,

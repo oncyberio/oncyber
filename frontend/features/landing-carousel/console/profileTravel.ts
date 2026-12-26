@@ -27,7 +27,7 @@ export function bindProfileTravel(model: LobbyAvatar) {
     humanoid.setNormalizedPose(original);
     const crouch = bindGameCrouch(bone, rest, isVrm0(vrm));
     const commit = () => vrm.update(0);
-    return (elapsed: number, alignmentMs = 0) => {
+    return (elapsed: number, alignmentMs = 0, group = 0) => {
         const weight = gameCrouchWeight(alignmentMs);
         if (!weight && travel(elapsed)) return;
         // The idle supplies the remaining fingers and accessories. The
@@ -43,6 +43,6 @@ export function bindProfileTravel(model: LobbyAvatar) {
             crouch.rememberIdle();
             travel(elapsed);
         }
-        crouch.apply(weight, commit);
+        crouch.apply(weight, commit, group);
     };
 }

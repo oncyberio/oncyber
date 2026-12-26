@@ -39,7 +39,7 @@ export function gameCrouchWeight(elapsed: number) {
     const progress = Math.max(0, Math.min(1, elapsed / ALIGN_MS));
     // Take the knees early, through the small upward set at the start
     // of the authored crouch. Ease off as the shoes reach their marks.
-    const t = 1 - (1 - progress) ** 2.5;
+    const t = 1 - (1 - progress) ** 1.65;
     return t * t * (3 - 2 * t);
 }
 
@@ -94,6 +94,25 @@ export function bindGameCrouch(
     }
     rotate("spine", pose.spine);
     rotate("head", pose.head);
+    // Hold a balanced athletic stance for the group shot. Bring the
+    // forearms forward for balance and open the knees without changing
+    // hip height. Release the arms into the exact SDK pose as the camera
+    // returns to the visitor, without ever standing up between renderers.
+    const guard = new Map<Object3D, Quaternion>();
+    const brace = (name: string, x: number, y = 0, z = 0) => {
+        const q = new Quaternion().setFromEuler(new Euler(x, y, z, "YZX"));
+        if (vrm0) q.set(-q.x, q.y, -q.z, q.w);
+        guard.set(bone(name), q);
+    };
+    for (const side of ["left", "right"]) {
+        const sign = side === "left" ? 1 : -1;
+        brace(side + "UpperArm", -1.1, -sign * 1.08, -sign * 0.27);
+        brace(side + "LowerArm", 0, -sign * 1.18);
+        brace(side + "UpperLeg", pose.upperLeg, sign * 0.22);
+    }
+    brace("spine", pose.spine + 0.27);
+    brace("head", pose.head - 0.21);
+    const aim = new Quaternion();
     const hips = bone("hips");
     const before = rest.clone();
     const at = rest.clone();
@@ -101,6 +120,7 @@ export function bindGameCrouch(
     const joints: {
         joint: Quaternion;
         goal: Quaternion;
+        guard?: Quaternion;
         original: Quaternion;
         idle: boolean;
     }[] = [];
@@ -108,6 +128,7 @@ export function bindGameCrouch(
         const goal = fixed.get(node);
         joints.push({
             joint: node.quaternion,
+            guard: guard.get(node),
             original: node.quaternion.clone(),
             goal: goal ?? node.quaternion.clone(),
             idle: !goal,
@@ -118,11 +139,17 @@ export function bindGameCrouch(
             for (const { joint, goal, idle } of joints)
                 if (idle) goal.copy(joint);
         },
-        apply(weight: number, commit?: () => void) {
+        apply(weight: number, commit?: () => void, group = 0) {
             if (commit) before.copy(hips.position);
-            for (const { joint, goal, original, idle } of joints) {
+            for (const { joint, goal, original, idle, guard } of joints) {
                 if (commit) original.copy(joint);
-                if (!idle || weight < 1) joint.slerp(goal, weight);
+                if (!idle || weight < 1)
+                    joint.slerp(
+                        guard && group
+                            ? aim.copy(goal).slerp(guard, group)
+                            : goal,
+                        weight
+                    );
             }
             hips.position.lerp(at, weight);
             if (!commit) return;

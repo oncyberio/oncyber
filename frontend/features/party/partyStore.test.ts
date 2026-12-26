@@ -21,6 +21,8 @@ function lobby({ lasting = true } = {}) {
     const clients = new Map<string, any>();
     const people = new Map<string, any>();
     const identities = new Map<string, string>();
+    const restoring: (() => void)[] = [];
+    let holdRestores = false;
     const replies = new Map<string, (data: any) => void>();
     const start = () =>
         new LobbyGroups({
@@ -110,7 +112,11 @@ function lobby({ lasting = true } = {}) {
                             ? reject(new Error(data.error))
                             : resolve(data)
                     );
-                    service.action(id, { ...command, requestId });
+                    const send = () =>
+                        service.action(id, { ...command, requestId });
+                    if (holdRestores && command.action === "restore")
+                        restoring.push(send);
+                    else send();
                 });
             },
             async close() {
@@ -148,6 +154,20 @@ function lobby({ lasting = true } = {}) {
                     store.receive(self, next)
                 );
                 store.hold(home as any);
+                await home.connect();
+                await settled();
+            },
+            async interrupt() {
+                await home.close();
+                home.update({
+                    status: "offline",
+                    groups: [],
+                    groupsSupported: false,
+                    partyPlaySupported: false,
+                    groupClock: null,
+                });
+            },
+            async reconnect() {
                 await home.connect();
                 await settled();
             },
@@ -191,6 +211,13 @@ function lobby({ lasting = true } = {}) {
         time(value: number) {
             now = value;
             service.tick();
+        },
+        holdRestores() {
+            holdRestores = true;
+            return () => {
+                holdRestores = false;
+                for (const send of restoring.splice(0)) send();
+            };
         },
         /** A new version of the server: it knows nobody, and they reconnect. */
         async restart() {
@@ -328,6 +355,89 @@ describe("the party on every page", () => {
         }
     );
 
+    it("broadcasts a fresh room to every member for a second launch of the same empty game", async () => {
+        const world = lobby();
+        const all = ["Ada", "Ben", "Cleo"].map(world.tab);
+        const [ada, ...followers] = all;
+        for (const page of all) await page.home();
+        await ada.line.create();
+        for (const page of followers)
+            await page.line.joinByCode(ada.line.view.joinCode);
+        await ada.line.play(sushi);
+        const first = ada.store.call();
+        for (const page of all) {
+            expect(page.store.answerCall(first.id)).toBe(true);
+            expect(page.line.view.play.players).toBe(0);
+        }
+        await ada.line.play(sushi);
+        const second = ada.store.call();
+        expect(second.id).not.toBe(first.id);
+        expect(second.href).toBe(`/games/sushi?join=${second.id}`);
+        for (const page of followers) {
+            expect(page.store.call().href).toBe(second.href);
+            expect(page.store.answerCall(first.id)).toBe(false);
+            expect(page.store.answerCall(second.id)).toBe(true);
+        }
+    });
+
+    it("keeps Play together bound to the same party while the leader reconnects", async () => {
+        const world = lobby();
+        const [ada, ben] = ["Ada", "Ben"].map(world.tab);
+        await ada.home();
+        await ben.home();
+        await ada.line.create();
+        await ben.line.joinByCode(ada.line.view.joinCode);
+        await ada.interrupt();
+        expect(ada.line.lasting).toBe(true);
+        const launch = ada.line.play(sushi);
+        expect(ben.store.call()).toBeNull();
+        await ada.reconnect();
+        await launch;
+        expect(ada.store.call().href).toContain("/games/sushi?join=");
+        expect(ben.store.call().href).toBe(ada.store.call().href);
+    });
+
+    it("waits for the restored membership before addressing a replacement group ID", async () => {
+        const world = lobby();
+        const [ada, ben] = ["Ada", "Ben"].map(world.tab);
+        await ada.home();
+        await ben.home();
+        await ada.line.create();
+        await ben.line.joinByCode(ada.line.view.joinCode);
+        const original = ada.line.view.id;
+        const restore = world.holdRestores();
+        await world.restart();
+        const launch = ada.line.play(sushi);
+        await settled();
+        expect(world.parties).toBe(0);
+        restore();
+        await launch;
+        expect(ada.line.view.id).not.toBe(original);
+        expect(ben.store.call().href).toBe(ada.store.call().href);
+    });
+
+    it("keeps a follower's original cue while disconnected and after the leader arrives", async () => {
+        const world = lobby();
+        const [ada, ben] = ["Ada", "Ben"].map(world.tab);
+        await ada.home();
+        await ben.home();
+        await ada.line.create();
+        await ben.line.joinByCode(ada.line.view.joinCode);
+        await ada.line.play(sushi);
+        const call = ben.store.call();
+        await ben.interrupt();
+        expect(ben.store.call()).toBe(call);
+        expect(ben.store.callAt(call.id)).toBe(0);
+        world.time(4000);
+        ada.store.answerCall(call.id);
+        await ada.go(call.id, true);
+        await ben.reconnect();
+        expect(ben.store.call()).toMatchObject({ id: call.id, players: 1 });
+        expect(ben.store.callAt(call.id)).toBe(0);
+        expect(ben.store.answerCall(call.id)).toBe(true);
+        expect(ben.store.answerCall(call.id)).toBe(false);
+    });
+
     it("comes back after a reload, with nothing but what the tab kept", async () => {
         const world = lobby();
         const [ada, ben] = ["Ada", "Ben"].map(world.tab);
@@ -336,6 +446,13 @@ describe("the party on every page", () => {
         await ada.line.create("Friday");
         await ben.line.joinByCode(ada.line.view.joinCode);
         world.time(5000);
+        ben.store.hide();
+        const restoring = new PartyStore(
+            async () => null,
+            () => 5000
+        );
+        restoring.show();
+        expect(restoring.read().lasting).toBe(true);
         await ben.load();
         expect(names(ben.line)).toEqual(["Ada", "Ben"]);
         expect(ben.line.view.members[1].self).toBe(true);

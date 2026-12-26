@@ -518,6 +518,27 @@ it("leaves a direct way that is the slower one, and comes back", async () => {
     expect(direct(5)).toBe(5);
 });
 
+it("keeps a stable route through short clusters of high RTT and jitter", async () => {
+    // A high tail on an otherwise responsive connection. Crossing two
+    // routes repeatedly reorders positions relative to the player's inputs.
+    const { ways, direct } = await routes({ direct: 55, room: 15, far: 50 });
+    let used = 0;
+    for (let burst = 0; burst < 4; burst++) {
+        ways.direct = 140;
+        used += direct(2);
+        ways.direct = 55;
+        used += direct(5);
+    }
+    expect(used).toBe(28);
+    // A real regression still hands over to the faster room.
+    ways.direct = 140;
+    direct(6);
+    expect(direct(4)).toBe(0);
+    ways.direct = 55;
+    direct(5);
+    expect(direct(4)).toBe(4);
+});
+
 it("counts the other player's way to the room as well as its own", async () => {
     // 90 ms direct against 40 + 80 by way of the room.
     const near = await routes({ direct: 90, room: 40, far: 80 });

@@ -101,7 +101,12 @@ export function homeAction(
             : { kind: "go", label: "Visit", href };
 
     const { play } = view;
-    const elsewhere = play && !play.joined ? play : undefined;
+    // A cancelled launch can leave an empty room in the snapshot. The
+    // leader needs a fresh call so everyone gets another chance to follow.
+    const elsewhere =
+        play && !play.joined && (!view.leader || play.players > 0)
+            ? play
+            : undefined;
     if (elsewhere && sameGame(card, elsewhere))
         return {
             kind: "go",

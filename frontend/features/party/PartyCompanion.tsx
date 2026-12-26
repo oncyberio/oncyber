@@ -170,6 +170,27 @@ function Follow({
     const { t } = useCyberTranslation();
     const trip = useRef<AbortController>();
     useEffect(() => {
+        const join = async (href: string) => {
+            const before = window.location.href;
+            const push = async () => {
+                try {
+                    return await router.push(href);
+                } catch {
+                    return false;
+                }
+            };
+            if (await push()) return true;
+            // A concurrent Next transition may cancel the push. Retry once
+            // only while still on this page with this exact call available.
+            const play = partyStore().read().view?.play;
+            if (
+                window.location.href !== before ||
+                play?.id !== call.id ||
+                play.joined
+            )
+                return false;
+            return push();
+        };
         const go = () => {
             if (!answer()) return;
             const target = returnTarget(call.destination);
@@ -188,8 +209,8 @@ function Follow({
             const { href } = call;
             // The same game again, in the party's own room this time.
             if (href.split("?")[0] === window.location.pathname)
-                void router.push(href);
-            else goToExperience(href, (href) => router.push(href));
+                void join(href);
+            else goToExperience(href, join);
         };
         if (returnTarget(call.destination)) return go();
         const now = performance.now();
@@ -214,24 +235,35 @@ function Follow({
             trip.current = request;
             timer = setTimeout(() => {
                 let committed = false;
-                const launch = launchConsoleGame(
-                    call.href,
-                    async (href) => {
-                        committed = true;
-                        return answer() && router.push(href);
+                const stayUntil = leads ? 0 : now + NOTICE_MS;
+                const enter = async (href: string) => {
+                    if (committed || request.signal.aborted) return false;
+                    committed = true;
+                    return answer() && join(href);
+                };
+                const launch = launchConsoleGame(call.href, enter, {
+                    startAt: Math.min(at, now) + PARTY_LEAD_MS,
+                    stayUntil,
+                    signal: request.signal,
+                    onCancel: () => {
+                        request.abort();
+                        answer();
                     },
-                    {
-                        startAt: Math.min(at, now) + PARTY_LEAD_MS,
-                        stayUntil: leads ? 0 : now + NOTICE_MS,
-                        signal: request.signal,
-                    }
-                );
-                if (!launch) return usual();
-                void launch
+                });
+                void Promise.resolve(launch)
                     .catch(() => false)
                     .then(() => {
-                        // Escape and Back dismiss this call, too.
-                        if (!committed && !request.signal.aborted) answer();
+                        if (committed || request.signal.aborted) return;
+                        // A changing avatar or a lost stage can retire a
+                        // cover without ever invoking its route. Keep the
+                        // visitor's choice and finish the original trip.
+                        const wait = stayUntil - performance.now();
+                        if (wait > 0)
+                            timer = setTimeout(
+                                () => void enter(call.href),
+                                wait
+                            );
+                        else void enter(call.href);
                     });
             }, 0);
         } else usual();

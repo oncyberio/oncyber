@@ -122,6 +122,22 @@ test("a live Home arrival switches rigs before lifting the cover and releases ex
     expect(cover()).toBeNull();
 });
 
+test("a party shot is only reframed by the destination after staging", async () => {
+    const align = jest.fn(async () => {}),
+        reveal = jest.fn(async () => {});
+    const trip = beginWorldTravel(view, undefined, {
+        game: true,
+        live: { view, mount: () => ({ align, reveal, dispose: jest.fn() }) },
+    });
+    await trip.align();
+    const arrival = claimWorldArrival(false);
+    expect(reveal).not.toHaveBeenCalled();
+    await arrival.align();
+    expect(align).toHaveBeenCalledTimes(1);
+    expect(reveal).toHaveBeenCalledTimes(1);
+    arrival.lift(true);
+});
+
 test("a late live arrival cannot hide the next trip's renderer", () => {
     const live = {
         view,

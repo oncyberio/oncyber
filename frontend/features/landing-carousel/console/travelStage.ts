@@ -297,7 +297,10 @@ export function liveStage(
                     scene.add(ring);
                     return ring;
                 }) ?? [];
-            const duration = readyAt + (party ? 300 : 0);
+            const duration = readyAt;
+            let revealAt: number | undefined;
+            let endReveal: (() => void) | undefined;
+            let revealPromise: Promise<void> | undefined;
             let resolve: () => void;
             const posed = new Promise<void>((done) => {
                 resolve = done;
@@ -354,6 +357,7 @@ export function liveStage(
                 cancelAnimationFrame(frame);
                 clearTimeout(deadline);
                 stopHalo?.();
+                endReveal?.();
                 party?.restore();
                 for (const light of lights) light.removeFromParent();
                 resolve();
@@ -405,7 +409,8 @@ export function liveStage(
                 }
                 const step = stageTime(elapsed);
                 const spread = ease(elapsed / 900);
-                const fade = party ? ease((elapsed - readyAt + 50) / 350) : 0;
+                const fade =
+                    revealAt === undefined ? 0 : ease((now - revealAt) / 380);
                 const group = party ? spread * (1 - fade) : 0;
                 const complete = elapsed >= duration;
                 if (innerWidth !== width || innerHeight !== height) {
@@ -426,7 +431,7 @@ export function liveStage(
                         Math.max(1, Math.round(height * ratio))
                     );
                 }
-                if (!isolated) {
+                if (!isolated || revealAt !== undefined) {
                     model.rotation.y = original.yaw;
                     frameStage(
                         lens,
@@ -446,7 +451,7 @@ export function liveStage(
                     wall.dispose();
                     wall = undefined;
                 } else wall?.update(step.dissolve, step.isolate);
-                if (complete && !motion?.matches) {
+                if (complete && !party && !motion?.matches) {
                     if (!settled) firstHold = now;
                     stopHalo?.();
                     stopHalo = holdHalo(
@@ -457,9 +462,10 @@ export function liveStage(
                     );
                 }
                 halo.tick(step.halo, !stopHalo);
-                if (pose && step.time >= TRAVEL_ISOLATE_MS)
-                    pose(step.time, step.alignmentMs);
-                else source.idle(now, now - last);
+                if (pose && step.time >= TRAVEL_ISOLATE_MS) {
+                    if (party) pose(step.time, step.alignmentMs, group);
+                    else pose(step.time, step.alignmentMs);
+                } else source.idle(now, now - last);
                 if (party) {
                     try {
                         party.draw(
@@ -502,6 +508,42 @@ export function liveStage(
                 last = now;
                 settled = complete;
             }
+            // Both renderers are parked during loading. Only after the
+            // game's first pose is ready do we move the lens back onto the
+            // local player. Reuse that exact pose, with no second descent.
+            function reveal() {
+                if (revealPromise) return revealPromise;
+                if (
+                    closed ||
+                    !party ||
+                    !settled ||
+                    document.hidden ||
+                    motion?.matches
+                )
+                    return Promise.resolve();
+                revealAt = performance.now();
+                revealPromise = new Promise<void>((done) => {
+                    const timeout = setTimeout(() => endReveal?.(), 620);
+                    endReveal = () => {
+                        clearTimeout(timeout);
+                        cancelAnimationFrame(frame);
+                        endReveal = undefined;
+                        done();
+                    };
+                    function focus(now: number) {
+                        if (closed) return;
+                        try {
+                            draw(now);
+                        } catch {
+                            return failed();
+                        }
+                        if (now - revealAt >= 380) endReveal?.();
+                        else frame = requestAnimationFrame(focus);
+                    }
+                    frame = requestAnimationFrame(focus);
+                });
+                return revealPromise;
+            }
             function resize() {
                 if (!closed && settled) {
                     try {
@@ -531,7 +573,7 @@ export function liveStage(
             window.addEventListener("resize", resize);
             canvas.addEventListener("webglcontextlost", failed);
             tick(started);
-            return { align, dispose };
+            return { align, reveal, dispose };
         },
     };
 }

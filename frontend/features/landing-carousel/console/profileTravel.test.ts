@@ -1,10 +1,11 @@
 /** @jest-environment node */
 import { readFileSync } from "fs";
 import { join } from "path";
-import { type Object3D, Vector3 } from "three";
+import { type Object3D, PerspectiveCamera, Vector3 } from "three";
 import { createAvatar } from "@features/lobby/webgpu/avatarAdapter";
 import { ALIGN_MS, GAME_CROUCH_MS } from "./gameCrouch";
-import { stageTime } from "./travelStage";
+import { entryView, stageTime } from "./travelStage";
+import { companionYaw } from "./partyTravel";
 import { bindProfileTravel } from "./profileTravel";
 
 jest.mock("three/examples/jsm/loaders/DRACOLoader.js", () => ({
@@ -63,7 +64,7 @@ test.each([
     ["/models/regulars/haze.vrm", "0"],
     ["/models/MALE_GUARDIANv10.vrm", "1"],
 ])(
-    "%s settles both hands into the game pose on its visible bones",
+    "%s settles the hands and shows both bent knees from a party seat",
     async (path, version) => {
         const model = await createAvatar(path);
         try {
@@ -126,6 +127,46 @@ test.each([
             expect(at("rightHand").distanceTo(hand)).toBeLessThan(0.00001);
             travel(GAME_CROUCH_MS + 1000, ALIGN_MS);
             expect(at("rightHand").distanceTo(hand)).toBeLessThan(0.00001);
+
+            // A bent leg can project as a straight line when the lens looks
+            // along the thigh. Check both knees on the actual visible rig.
+            const view = entryView();
+            const camera = new PerspectiveCamera(view.fov, 16 / 9, 0.04, 80);
+            const { y, z } = view.cameraOffset;
+            camera.position.set(0, y, z);
+            camera.lookAt(0, view.cameraTargetOffset.y, 0);
+            camera.updateMatrixWorld();
+            const screen = (bone: string) => {
+                const point = at(bone).project(camera);
+                return point.set(point.x * camera.aspect, point.y, 0);
+            };
+            const bend = (side: string) => {
+                const knee = screen(side + "LowerLeg");
+                const thigh = knee.clone().sub(screen(side + "UpperLeg"));
+                const shin = screen(side + "Foot").sub(knee);
+                return thigh.angleTo(shin);
+            };
+            model.root.rotation.y = view.avatarRotation;
+            travel(GAME_CROUCH_MS, ALIGN_MS, 1);
+            const lead = { left: bend("left"), right: bend("right") };
+            for (const i of [0, 1]) {
+                const distance = model.height * (0.7 + i * 0.63);
+                const depth = model.height * (0.105 + i * 0.19);
+                model.root.position.set(-distance, 0, -depth);
+                model.root.rotation.y = companionYaw(
+                    view.avatarRotation,
+                    z,
+                    distance,
+                    depth
+                );
+                travel(GAME_CROUCH_MS, ALIGN_MS, 1);
+                for (const side of ["left", "right"] as const) {
+                    expect(bend(side)).toBeGreaterThan(lead[side] * 0.8);
+                    expect(screen(side + "Hand").y).toBeLessThan(
+                        screen(side + "UpperArm").y
+                    );
+                }
+            }
         } finally {
             model.dispose();
         }

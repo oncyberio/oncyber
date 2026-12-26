@@ -8,6 +8,8 @@ export interface PartyMic {
     error: string;
     toggle(): void;
     mute(): void;
+    /** Session ids, including this visitor, and current RMS levels (0..1). */
+    readLevels(): [string, number][];
 }
 const listeners = new Set<() => void>();
 const subscribe = (notify: () => void) => {
@@ -80,6 +82,10 @@ export class PartyVoice {
         this.voice?.mute();
         this.refresh();
     };
+    // The room already meters both sides of the call. A listener can still
+    // see other speakers while their own microphone is off.
+    private readLevels = () =>
+        this.closed ? [] : this.voice?.levels.levels() ?? [];
     private refresh() {
         if (this.closed) return;
         publish({
@@ -89,6 +95,7 @@ export class PartyVoice {
                 : this.error || this.voice?.error || "",
             toggle: this.toggle,
             mute: this.mute,
+            readLevels: this.readLevels,
         });
     }
     close() {

@@ -224,7 +224,7 @@ test.each([true, false])(
     }
 );
 
-test.each(["Stay here", "Escape"])(
+test.each(["Stay here", "Escape", "Back"])(
     "%s cancels a live follower trip",
     async (action) => {
         const stage = homeTrip(false);
@@ -239,6 +239,8 @@ test.each(["Stay here", "Escape"])(
                     window.dispatchEvent(
                         new KeyboardEvent("keydown", { key: "Escape" })
                     );
+                else if (action === "Back")
+                    window.dispatchEvent(new PopStateEvent("popstate"));
                 else
                     document
                         .querySelector<HTMLButtonElement>(
@@ -257,6 +259,39 @@ test.each(["Stay here", "Escape"])(
         }
     }
 );
+
+test("a replaced Home stage cannot swallow a follower's route", async () => {
+    const stage = homeTrip(false);
+    host();
+    await advance(500);
+    expect(stage.started).toHaveBeenCalledTimes(1);
+    stage.unregister();
+    await advance(2499);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(mockStore.answerCall).not.toHaveBeenCalled();
+    await advance(1);
+    expect(mockRouter.push).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).toHaveBeenCalledWith(room);
+    expect(mockStore.answerCall).toHaveBeenCalledTimes(1);
+    expect(stage.dispose).toHaveBeenCalledTimes(1);
+});
+
+test("a cancelled Next push retries once only for the current party room", async () => {
+    const stage = homeTrip(false);
+    try {
+        mockStore.read.mockReturnValue({
+            view: { leader: false, play: mockStore.call() },
+        } as any);
+        mockRouter.push.mockRejectedValueOnce(new Error("Cancelled"));
+        host();
+        await advance(500);
+        await advance(2500);
+        expect(mockRouter.push.mock.calls).toEqual([[room], [room]]);
+        expect(mockStore.answerCall).toHaveBeenCalledTimes(1);
+    } finally {
+        stage.unregister();
+    }
+});
 
 test("joining an older play still offers the normal notice first", async () => {
     const stage = homeTrip(false);

@@ -456,9 +456,9 @@ export function createAvatarRenderer(
                     const sample = await prepareRegularTravel(model, {
                         waitForPack: false,
                     });
-                    return (elapsed, alignmentMs) => {
+                    return (elapsed, alignmentMs, group) => {
                         current.animate(elapsed / 1000, 0);
-                        sample(elapsed, alignmentMs);
+                        sample(elapsed, alignmentMs, group);
                     };
                 },
             };

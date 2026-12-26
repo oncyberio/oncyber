@@ -25,7 +25,7 @@ import manifest from "../../../public/lobby/travel/manifest.json";
 export async function prepareRegularTravel(
     model: Object3D,
     { waitForPack = true } = {}
-): Promise<(elapsedMs: number, alignmentMs?: number) => void> {
+): Promise<(elapsedMs: number, alignmentMs?: number, group?: number) => void> {
     const hips = model.getObjectByName("hips") as Bone;
     const mesh = model.getObjectByProperty(
         "isSkinnedMesh",
@@ -120,7 +120,7 @@ export async function prepareRegularTravel(
     });
     if (waitForPack) await ready;
     else void ready.catch(() => {});
-    return (elapsedMs, alignmentMs = 0) => {
+    return (elapsedMs, alignmentMs = 0, group = 0) => {
         const {
             name,
             time,
@@ -139,7 +139,7 @@ export async function prepareRegularTravel(
             if (pose && blend > 0) pose[name](time, blend);
         }
         if (name === "TRAVEL_ATTACK") return; // let the feet leave the ground
-        if (settling > 0) arrival.apply(settling);
+        if (settling > 0) arrival.apply(settling, undefined, group);
         // The differently proportioned Regulars can otherwise hover by up
         // to 6 cm in the held crouch. Match Home's idle shoe contact in
         // model space, leaving the turntable and the planted foot alone.

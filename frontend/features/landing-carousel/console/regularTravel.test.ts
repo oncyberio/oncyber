@@ -218,6 +218,42 @@ test.each([orange, "models/regulars/zenith.vrm"])(
     }
 );
 
+test("the party braces together and comes out of the group shot without a second knee bend", async () => {
+    const model = await regular();
+    const idle = makeIdle(model);
+    const play = await prepareRegularTravel(model);
+    const at = (name: string) =>
+        model.getObjectByName(name).getWorldPosition(new Vector3());
+    const draw = (group: number) => {
+        idle(0, 0);
+        play(arrived, ALIGN_MS, group);
+        return {
+            hip: at("hips"),
+            hand: at("rightHand"),
+            ankle: at("leftFoot"),
+        };
+    };
+    const game = draw(0),
+        braced = draw(1);
+    expect(braced.hand.distanceTo(game.hand)).toBeGreaterThan(0.18);
+    // Hands stay clear of the shorts throughout the loading hold.
+    for (const side of ["left", "right"]) {
+        expect(at(side + "Hand").y).toBeGreaterThan(braced.hip.y);
+        expect(at(side + "Hand").z).toBeLessThan(
+            at(side + "LowerLeg").z - 0.04
+        );
+    }
+    let previous = braced.hand;
+    for (let i = 1; i <= 24; i++) {
+        const pose = draw(1 - i / 24);
+        expect(Math.abs(pose.hip.y - game.hip.y)).toBeLessThan(0.012);
+        expect(pose.ankle.distanceTo(game.ankle)).toBeLessThan(0.035);
+        expect(previous.distanceTo(pose.hand)).toBeLessThan(0.04);
+        previous = pose.hand;
+    }
+    expect(previous.distanceTo(game.hand)).toBeLessThan(0.00001);
+});
+
 test("the hands settle into the game pose continuously, including the first waiting frame", async () => {
     const model = await regular();
     const idle = makeIdle(model);

@@ -17,12 +17,14 @@ interface Launch {
 }
 let source: Launch | undefined;
 export const consoleTravelReady = () => !!source;
-let pending: Promise<boolean> | undefined;
+let pending: { result: Promise<boolean>; signal?: AbortSignal } | undefined;
 
 interface PartyCue {
     startAt: number;
     stayUntil: number;
     signal: AbortSignal;
+    /** Escape and Back decline this call. A changed renderer does not. */
+    onCancel?(): void;
 }
 
 async function waitForCue(at: number, signal: AbortSignal) {
@@ -50,12 +52,18 @@ export function launchConsoleGame(
     href: string,
     navigate: (href: string) => Promise<boolean>,
     party?: PartyCue
-) {
+): Promise<boolean> | undefined {
     const stage = source;
     const game = /^\/games\/([a-z0-9_-]+)\/?(?:[?#]|$)/i.exec(href)?.[1];
     if (!stage || !game) return;
     if (party?.signal.aborted) return Promise.resolve(false);
-    if (pending) return pending;
+    if (pending) {
+        if (!party || pending.signal === party.signal) return pending.result;
+        // A replacement call can arrive while the old cover is unwinding.
+        // It needs its own destination, cue and navigation callback.
+        const next = () => launchConsoleGame(href, navigate, party) ?? false;
+        return pending.result.then(next, next);
+    }
     const run = async () => {
         const controller = new AbortController();
         const { signal } = controller;
@@ -66,10 +74,15 @@ export function launchConsoleGame(
             if (cover) finishWorldTravel(cover);
             stage.restore();
         };
-        const escape = (e: KeyboardEvent) => {
-            if (e.key === "Escape") stop();
+        const cancel = () => {
+            if (signal.aborted) return;
+            stop();
+            party?.onCancel?.();
         };
-        window.addEventListener("popstate", stop);
+        const escape = (e: KeyboardEvent) => {
+            if (e.key === "Escape") cancel();
+        };
+        window.addEventListener("popstate", cancel);
         window.addEventListener("keydown", escape, true);
         party?.signal.addEventListener("abort", stop, { once: true });
         let view: LobbyTravelView | undefined;
@@ -99,7 +112,7 @@ export function launchConsoleGame(
             // entire decision window. Escape and Stay release it immediately.
             if (party) await waitForCue(party.stayUntil, signal);
             party?.signal.removeEventListener("abort", stop);
-            window.removeEventListener("popstate", stop);
+            window.removeEventListener("popstate", cancel);
             window.removeEventListener("keydown", escape, true);
         }
         if (signal.aborted || source !== stage) {
@@ -138,8 +151,9 @@ export function launchConsoleGame(
             }
         }
     };
-    pending = run().finally(() => {
+    const result = run().finally(() => {
         pending = undefined;
     });
-    return pending;
+    pending = { result, signal: party?.signal };
+    return result;
 }

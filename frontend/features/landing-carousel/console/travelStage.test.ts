@@ -8,6 +8,7 @@ import {
     warmTravelStage,
 } from "./travelStage";
 import { ALIGN_MS } from "./gameCrouch";
+import * as partyTravel from "./partyTravel";
 import * as travelWall from "./travelWall";
 import { gameFigure, shareGameFigure, type GameFigure } from "./gameFigure";
 import {
@@ -296,6 +297,42 @@ test("a party recovers from a stalled frame without cutting straight to the clap
         stage.dispose();
         owner.dispose();
     }
+});
+
+test("the party holds the shared crouch until the game has painted, then the lens settles once", async () => {
+    const draw = jest.fn(),
+        restore = jest.fn();
+    jest.spyOn(partyTravel, "takeParty").mockReturnValue({
+        count: 1,
+        feet: [new Vector3(-1.26, 0, -0.2)],
+        draw,
+        restore,
+    });
+    const { stage, owner, pose, rigged } = setup();
+    await Promise.resolve();
+    jest.advanceTimersByTime(3200);
+    await stage.align();
+    owner.dispose();
+    const lens = jest.mocked(rigged.render).mock.lastCall[0];
+    expect(lens.view.offsetX).not.toBe(0);
+    expect(draw.mock.lastCall[5]).toBe(0);
+    const count = draw.mock.calls.length;
+    jest.advanceTimersByTime(7000);
+    expect(draw.mock.calls).toHaveLength(count);
+    expect(restore).not.toHaveBeenCalled();
+    const finished = stage.reveal();
+    jest.advanceTimersByTime(180);
+    expect(draw.mock.lastCall[5]).toBeGreaterThan(0);
+    expect(draw.mock.lastCall[5]).toBeLessThan(1);
+    jest.advanceTimersByTime(300);
+    await finished;
+    expect(lens.view.offsetX).toBeCloseTo(0);
+    expect(draw.mock.lastCall[5]).toBe(1);
+    expect(
+        pose.mock.calls.slice(-15).every(([, bend]) => bend === ALIGN_MS)
+    ).toBe(true);
+    stage.dispose();
+    expect(restore).toHaveBeenCalledTimes(1);
 });
 
 test("a suspended tab cannot keep either side waiting for a frame", async () => {

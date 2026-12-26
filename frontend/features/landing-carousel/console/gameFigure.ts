@@ -13,7 +13,9 @@ export interface GameFigure {
     render(camera: PerspectiveCamera): void;
     resize(width: number, height: number): void;
     idle(time: number, delta: number): void;
-    prepare(): Promise<(elapsed: number, alignmentMs: number) => void>;
+    prepare(): Promise<
+        (elapsed: number, alignmentMs: number, group?: number) => void
+    >;
 }
 
 interface Owner {

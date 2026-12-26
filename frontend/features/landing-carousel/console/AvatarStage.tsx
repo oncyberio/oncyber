@@ -470,7 +470,9 @@ export default function AvatarStage({
     // Friends move where the visitor's own figure does, as many of them as
     // the device can carry.
     const living =
-        mode === "limited" || mode === "still" || renderer?.software
+        (mode === "limited" && !playing) ||
+        mode === "still" ||
+        renderer?.software
             ? 0
             : livingFigures(
                   mode === "phone",
