@@ -26,7 +26,9 @@ APIs, match routing, permissions, physics, or any game's simulation.
 The only environment with 100% browser sampling is the local developer
 server or the designated dev preview with its existing game-health key.
 Production uses 10% of visits once the code ships there. Other previews
-do not send transport health. The sample is selected once per visit,
+do not send transport health. Public game branch builds on the designated
+dev site (including the isolated Luna park) are included; private version
+previews remain excluded. The sample is selected once per visit,
 independently of existing frame-health sampling, and survives room
 reconnects. Never change policy or enable a P2P route because telemetry
 is enabled. No changes to live Fly deployments, TURN policy, SDK defaults

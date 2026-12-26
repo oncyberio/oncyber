@@ -1,3 +1,4 @@
+import { fieldHealthGame } from "./previewHealth";
 import { TextEncoder } from "util";
 import {
     createTransportMonitor,
@@ -178,4 +179,34 @@ test("missing stats and short connections are reported as coverage gaps", async 
         peerStatsUnavailable: 1,
         matchDirectSentBytes: 0,
     });
+});
+
+test("public branch builds are measured only on the designated dev preview, never private versions", () => {
+    const env = process.env as Record<string, string | undefined>;
+    const keys = [
+        "NEXT_PUBLIC_VERCEL_ENV",
+        "NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF",
+        "NEXT_PUBLIC_GAME_HEALTH_KEY",
+    ];
+    const previous = keys.map((key) => env[key]);
+    try {
+        env[keys[0]] = "preview";
+        env[keys[1]] = "dev";
+        env[keys[2]] = "phc_test";
+        expect(fieldHealthGame("luna-luna-1987", false, true)).toBe(
+            "luna-luna-1987"
+        );
+        expect(fieldHealthGame("luna-luna-1987", true, false)).toBeNull();
+        expect(fieldHealthGame("luna-luna-1987", true, true)).toBeNull();
+        env[keys[1]] = "dev-commerce";
+        expect(fieldHealthGame("luna-luna-1987", false, true)).toBeNull();
+        env[keys[0]] = "production";
+        expect(fieldHealthGame("luna-luna-1987", false, true)).toBeNull();
+        expect(fieldHealthGame("hotfoot", false, false)).toBe("hotfoot");
+    } finally {
+        keys.forEach((key, i) => {
+            if (previous[i] === undefined) delete env[key];
+            else env[key] = previous[i];
+        });
+    }
 });

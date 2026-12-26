@@ -141,6 +141,7 @@ import { createRemoteSavedStore } from "./saved/savedDataRemote";
 import { joinedParty, rememberGameParty } from "./room/gamePartyJoin";
 import { useGameHealth } from "./health/gameHealth";
 import { useTransportHealth } from "./health/useTransportHealth";
+import { fieldHealthGame } from "./health/previewHealth";
 import { useGameAvatar } from "./interface/useGameAvatar";
 import { useGameLive, type LiveMode } from "./live/useGameLive";
 import { useGameMedia } from "./media/useGameMedia";
@@ -393,8 +394,9 @@ export default function GamePage({
         nodeEnv.GAME_DIRECT_GAMES,
         game.id
     );
+    const healthGame = fieldHealthGame(GAME, !!preview, !!branchRoom);
     const transportHealth = useTransportHealth(
-        isolated ? null : GAME,
+        healthGame,
         gameFrame?.release,
         party ? "party" : "social",
         configuredRoute && nodeEnv.GAME_DIRECT === "direct"
@@ -404,7 +406,7 @@ export default function GamePage({
             : "off"
     );
     const roomHealth = useGameHealth(
-        isolated ? null : GAME,
+        healthGame,
         frame,
         gameFrame?.release,
         ready && !error && playsInRoom

@@ -10,6 +10,19 @@ export function previewHealthEnabled() {
     );
 }
 
+// Public branch-specific game builds on the designated dev site (e.g.
+// Luna's isolated dev park) are useful QA visits. Private version previews
+// must never emit field health, and other branch sites stay excluded.
+export function fieldHealthGame(
+    game: string,
+    privatePreview: boolean,
+    branchRoom: boolean
+) {
+    return privatePreview || (branchRoom && !previewHealthEnabled())
+        ? null
+        : game;
+}
+
 export function capturePreviewHealth(event: GameHealthEvent, visit: string) {
     if (!previewHealthEnabled()) return;
     // A sandboxed game's exception can contain anything, including player
@@ -34,7 +47,10 @@ export function capturePreviewHealth(event: GameHealthEvent, visit: string) {
                 gameEnvironment: "dev",
                 gameBuild:
                     process.env.NEXT_PUBLIC_GAME_HEALTH_BUILD ||
-                    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ||
+                    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(
+                        0,
+                        12
+                    ) ||
                     "unknown",
                 distinct_id: visit,
                 $process_person_profile: false,
