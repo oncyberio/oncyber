@@ -961,14 +961,14 @@ export const Shell = styled.div`
                 background: ${line.soft};
             }
             svg {
-                width: 26px;
-                height: 26px;
+                width: 30px;
+                height: 30px;
             }
             &::after {
                 content: "";
                 position: absolute;
-                right: 5px;
-                top: 9px;
+                right: 3px;
+                top: 6px;
                 width: 7px;
                 height: 7px;
                 border-radius: 50%;
@@ -1006,14 +1006,6 @@ export const Shell = styled.div`
         }
         [data-console-chat] {
             z-index: 2;
-            [data-suggested-face] img {
-                border-radius: 50%;
-                box-shadow: 0 0 0 1px ${line.strong};
-                object-fit: cover;
-            }
-            [data-suggested-face]:has(img[hidden]) {
-                display: none;
-            }
             animation: ${appear} ${base.motion.enter}ms ${base.motion.ease};
             @media (prefers-reduced-motion: reduce) {
                 animation: none;
@@ -1371,8 +1363,8 @@ export const Shell = styled.div`
                 height: 21px;
             }
             .social > [data-console-controller] svg {
-                width: 24px;
-                height: 24px;
+                width: 28px;
+                height: 28px;
             }
             /* The chat menu, stage and incoming invitation cards already
                manage the group here. Leave room for the game's action. */

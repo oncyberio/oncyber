@@ -1,7 +1,6 @@
 import { ChatButton as FacesButton } from "@features/social/ChatButton";
 import type { ChatPresence } from "@features/social/chatPresence";
 import { useId } from "react";
-import { useHomeFriends } from "./HomeFriends";
 import Link from "@components/InAppLink";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
@@ -103,9 +102,6 @@ interface ChatProps {
 export function ChatButton({ open, unread, toggle, presence }: ChatProps) {
     const { t } = useCyberTranslation();
     const unreadId = useId();
-    const suggestion = useHomeFriends()?.suggestions.people[0];
-    const suggestedPhoto =
-        !open && !(presence?.count > 1) && suggestion?.avatar;
     const label = t(open ? "Close chat" : "Chat");
     // Open, the chat itself says which conversation has something new.
     const waiting = open ? 0 : unread;
@@ -128,25 +124,6 @@ export function ChatButton({ open, unread, toggle, presence }: ChatProps) {
             aria-describedby={waiting ? unreadId : undefined}
             onClick={toggle}
         >
-            {suggestedPhoto && (
-                <span
-                    className="chat-faces"
-                    data-suggested-face=""
-                    aria-hidden="true"
-                >
-                    <img
-                        key={suggestedPhoto}
-                        src={suggestedPhoto}
-                        width={22}
-                        height={22}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                            e.currentTarget.hidden = true;
-                        }}
-                    />
-                </span>
-            )}
             <Badge
                 id={unreadId}
                 count={waiting}
@@ -173,7 +150,7 @@ function ControllerButton() {
             aria-haspopup="dialog"
             onClick={() => setControllerPanelOpen(true)}
         >
-            <ControllerGlyph size={26} />
+            <ControllerGlyph size={30} />
         </button>
     );
 }

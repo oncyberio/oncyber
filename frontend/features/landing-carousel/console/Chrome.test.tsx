@@ -6,7 +6,8 @@ import {
     controllerPanelShown,
     setControllerPanelOpen,
 } from "@features/controller/controllerStore";
-import { Footer, Tabs, Tools } from "./Chrome";
+import { ChatButton, Footer, Tabs, Tools } from "./Chrome";
+import { HomeFriends } from "./HomeFriends";
 import { HintProvider, type HintDevice } from "./Hint";
 
 let mockGuests = 0;
@@ -162,6 +163,46 @@ test("a round button left of the controller opens the chat, and is the way out o
     render({ chat: { ...chat, unread: 0 } });
     expect(button.querySelector(".unread")).toBeNull();
     expect(button.hasAttribute("aria-describedby")).toBe(false);
+});
+
+test("the closed chat button shows room peers and never an unlabelled friend suggestion", () => {
+    const draw = (presence?: ComponentProps<typeof ChatButton>["presence"]) =>
+        act(() =>
+            root.render(
+                <HomeFriends
+                    close={jest.fn()}
+                    suggestions={{
+                        guest: true,
+                        add: jest.fn(),
+                        people: [
+                            {
+                                uid: "featured",
+                                name: "Alex",
+                                avatar: "/suggested.png",
+                                state: "profile",
+                            },
+                        ],
+                    }}
+                >
+                    <ChatButton
+                        open={false}
+                        unread={0}
+                        toggle={jest.fn()}
+                        presence={presence}
+                    />
+                </HomeFriends>
+            )
+        );
+    draw();
+    expect(view.querySelector(".chat-faces")).toBeNull();
+    draw({
+        count: 2,
+        faces: [{ id: "peer", name: "Jules", avatar: "/peer.png" }],
+    });
+    expect(view.querySelector(".chat-faces img")?.getAttribute("src")).toBe(
+        "/peer.png"
+    );
+    expect(view.querySelector('img[src="/suggested.png"]')).toBeNull();
 });
 
 test("the shortcut opens controller setup and reflects connected devices independently of input hints", () => {

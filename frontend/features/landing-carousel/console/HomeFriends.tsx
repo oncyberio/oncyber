@@ -1,8 +1,8 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { FriendSuggestions } from "./useFriendSuggestions";
 
-// The closed chat can show a suggestion before the visitor joins a room.
-// Share its request state across the two panels without opening a connection.
+// Share suggested accounts and request state between the labeled lists
+// in Chats and Party. The closed chat button only shows room participants.
 const Friends = createContext<{
     suggestions: FriendSuggestions;
     authRequest: number;
