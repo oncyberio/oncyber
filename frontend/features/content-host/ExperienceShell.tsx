@@ -27,9 +27,13 @@ import { isLobbyDestination } from "@utils/lobbyDestinationBridge";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
 import { isTypingTarget } from "@features/games/contract/gameInput";
-import Shortcut, { type ShortcutProps } from "@features/controller/Shortcut";
+import Shortcut, {
+    useShortcutDevice,
+    type ShortcutProps,
+} from "@features/controller/Shortcut";
 import MenuButton from "@features/oncyber-menu/MenuButton";
 import { useMenuPlace, type MenuPlace } from "@features/oncyber-menu/menuPlace";
+import { useWorldMenu } from "@features/oncyber-menu/worldMenu";
 import type { WalletActivity } from "@features/games/commerce/mainnet/WalletActivity";
 import {
     aboveDockBottom,
@@ -258,6 +262,7 @@ export default function ExperienceShell({
         ...menu,
     };
     useMenuPlace(framedWorld ? null : place);
+    useWorldMenu(framedWorld);
     // On a phone the chat is a dock button, as in the lobby and spaces:
     // closed, its lines sit above the dock and the composer is away; open,
     // the composer takes the dock's row beside the mic and close buttons.
@@ -326,14 +331,18 @@ export default function ExperienceShell({
         actions.some((action) => action.expanded) ||
         dockAway ||
         !!notice?.message;
+    const soundNow = localSound ?? framedSound;
+    const typed = useShortcutDevice() === "keyboard";
     const sound =
         !hiddenHints &&
         !framedWorld &&
         !phone &&
+        // The first hint is about a key: only for who has keys.
+        (typed || soundNow?.kind !== "hint") &&
         actions.length &&
         !soundButton?.concealed &&
         !soundButton?.disabled
-            ? localSound ?? framedSound
+            ? soundNow
             : null;
     useEffect(
         () => (soundKey === false ? undefined : watchMuteSoundKey()),
@@ -573,6 +582,8 @@ export function withPhoneChat(
         id: "chat",
         label: chat.open ? "Close chat" : "Open chat",
         icon: chat.open ? "x" : "message-circle",
+        // From the world: with the chat open, Enter sends.
+        keys: chat.open ? undefined : { keyboard: "Enter" },
         expanded: chat.open,
         controls: chat.controls,
         buttonRef: chat.buttonRef,

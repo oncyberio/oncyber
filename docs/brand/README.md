@@ -966,3 +966,21 @@ sharing, feedback and voice requests. Avoid nested legacy panel backgrounds or
 large icon tiles. Panels scroll internally, remain below the top bar, and leave
 the bottom chat and toolbar visible, including at phone widths. Escape closes
 the panel and returns keyboard focus to its opener.
+
+### Oncyber menu and shortcuts · 26 December 2026
+
+One menu stands over every game, space, the lobby and Home
+(`features/oncyber-menu`): Resume, Back to Home, Party, Friends, Settings.
+Keep it quiet. It is the dock's own compact panel (368 px, `dockSurface`) in
+the middle of the screen, over a thin shade that leaves the world in view. Add
+no blur, glow, artwork or icons of its own. A row is a word, a few quiet words
+at its end, and its shortcut; a chevron takes the shortcut's place for a finger
+or a mouse. Resume comes first and has the focus as it opens. What the page
+offers at that moment, and More, stand under a hairline.
+
+Draw every shortcut with `Shortcut` (`features/controller/Shortcut.tsx`), in
+the colour and size of the text beside it. It is a key cap, or the button's own
+picture on an Xbox, PlayStation or other controller, and it changes with the
+device in hand. Draw nothing on a screen that is only touched, and nothing
+where the shortcut would not work. Never write a key or a button into a label.
+When and how to use it: [games/keys-focus.md](../games/keys-focus.md#shortcuts-on-the-pages-own-controls).

@@ -16,6 +16,11 @@ import { nodeEnv } from "@env";
 import type { EmbeddedRuntime } from "./runtime";
 import * as contentSecurity from "./security";
 import {
+    closeOncyberMenu,
+    oncyberMenuOpen,
+    openOncyberMenu,
+} from "@features/controller/controllerStore";
+import {
     registerLobbyDestinationEntry,
     lobbyDestinationPrepared,
 } from "@utils/lobbyDestinationBridge";
@@ -56,8 +61,14 @@ jest.mock("@utils/lobbyDestinationBridge", () => ({
 }));
 jest.mock("./ExperienceShell", () => ({
     __esModule: true,
-    default: ({ actions, children, onExit, status }) => (
+    default: ({ actions, children, onExit, status, menu }) => (
         <section>
+            <button onClick={menu.resume}>Resume</button>
+            {menu.settingsRows.map((row) => (
+                <button key={row.id} onClick={row.run} data-menu-row={row.id}>
+                    {row.label}
+                </button>
+            ))}
             <span data-testid="status">{status}</span>
             <button onClick={onExit}>Exit experience</button>
             {actions.map((action) => (
@@ -307,9 +318,23 @@ test("an untrusted host ancestor denies wallet capability before showing consent
 });
 
 test("a paused game receives a session-bound resume event from the host menu", () => {
-    request("menu");
-    expect(button("Resume")).toBeDefined();
     const focus = jest.spyOn(frame, "focus").mockImplementation(() => {});
+    // Opened by the visitor, over a world that never paused: only the focus.
+    act(() => openOncyberMenu());
+    const before = post.mock.calls.length;
+    click(button("Resume"));
+    expect(post).toHaveBeenCalledTimes(before);
+    expect(focus).toHaveBeenCalledTimes(1);
+    act(() => closeOncyberMenu());
+
+    request("menu");
+    expect(oncyberMenuOpen()).toBe(true);
+    // Its permissions, and back: the world is still paused.
+    act(() => closeOncyberMenu());
+    click(container.querySelector('[data-menu-row="permissions"]'));
+    click(button("Close"));
+    expect(oncyberMenuOpen()).toBe(true);
+    act(() => closeOncyberMenu());
     click(button("Resume"));
     expect(post).toHaveBeenLastCalledWith(
         {
@@ -321,8 +346,7 @@ test("a paused game receives a session-bound resume event from the host menu", (
         },
         "*"
     );
-    expect(focus).toHaveBeenCalledTimes(1);
-    expect(button("Resume")).toBeUndefined();
+    expect(focus).toHaveBeenCalledTimes(2);
 });
 
 test("frame failure revokes pending consent, removes the frame and ignores late ready", () => {
