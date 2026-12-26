@@ -9,6 +9,7 @@ const variables = [
     "VERCEL_TARGET_ENV",
     "GAMES_PREVIEW",
     "VERCEL_GIT_COMMIT_REF",
+    "NEXT_PUBLIC_LOBBY_REGIONS",
     "MOMENTS_NETWORK",
     "PRIVY_GAME_WALLET",
     "PRIVY_GAME_ONRAMP",
@@ -369,6 +370,34 @@ describe("which arena a preview plays on", () => {
                 NEXT_PUBLIC_ARENA_URL: "https://example.test",
             })
         ).toBe("https://example.test");
+    });
+});
+
+describe("the Party lobby", () => {
+    const preview = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "dev" };
+    const regions = (env) => loadConfig(env).env.NEXT_PUBLIC_LOBBY_REGIONS;
+
+    test("the dev preview joins its own shared world", () => {
+        expect(JSON.parse(regions(preview))).toEqual([
+            {
+                id: "dev",
+                httpUrl: "https://oncyber-lobby-dev.fly.dev",
+                protocol: 2,
+            },
+        ]);
+    });
+
+    test("production, local builds and other previews keep their lobby", () => {
+        expect(regions({})).toBe("");
+        expect(regions({ ...preview, VERCEL_ENV: "production" })).toBe("");
+        expect(regions({ ...preview, VERCEL_GIT_COMMIT_REF: "some-pr" })).toBe(
+            ""
+        );
+        const configured =
+            '[{"id":"eu","httpUrl":"https://lobby.example.test"}]';
+        expect(
+            regions({ ...preview, NEXT_PUBLIC_LOBBY_REGIONS: configured })
+        ).toBe(configured);
     });
 });
 
