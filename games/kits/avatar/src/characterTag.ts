@@ -137,13 +137,15 @@ export function createCharacterTag(
         object.add(sprite);
     }
     function size(ppm: number) {
-        if (compact)
-            return THREE.MathUtils.clamp(
-                ppm * 0.11,
-                touch ? 13 : 12,
-                touch ? 14 : 13
-            );
-        return THREE.MathUtils.clamp(ppm * 0.145, touch ? 16 : 13, 17);
+        const px = compact
+            ? THREE.MathUtils.clamp(
+                  ppm * 0.11,
+                  touch ? 13 : 12,
+                  touch ? 14 : 13
+              )
+            : THREE.MathUtils.clamp(ppm * 0.145, touch ? 16 : 13, 17);
+        // Scale the whole character label, including both distance clamps.
+        return px * 0.7;
     }
     // Reuse the point. Read it synchronously when offering the character.
     const hit = { x: 0, y: 0, em: 0, talkWidth: 0, pixelsPerMetre: 0 };

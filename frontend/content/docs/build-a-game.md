@@ -273,7 +273,9 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
     games. Keep character cards public and free of credentials.
 -   For a custom label, use `createCharacterTag` from
     `@oncyber/avatar-kit` with `inWorldTag: true`. The portrait and name
-    share a pill with a T icon beside it on desktop. The page handles
+    share a pill with a T icon beside it on desktop. Draw the smaller
+    character labels at `tag.size(pixelsPerMetre)` and keep visitor name
+    tags at their usual size. The page handles
     clicks and taps through one target covering the pill and the T icon
     when shown. For the physical T key, bind `KeyT` to a talk action in
     your game and call `talk.open()` on press.

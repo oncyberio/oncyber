@@ -343,7 +343,9 @@ What it does:
     `compact: true`. For a renderer that batches portraits, pass
     `nameTagMode: "custom"` and supply your own portrait texture. Use
     `tag.size(pixelsPerMetre)` for the font size in CSS pixels and
-    `tag.alpha` for opacity. Leave the pill at its normal width. On desktop
+    `tag.alpha` for opacity. Character labels already use 70% of the
+    previous size at every distance. Leave visitor labels alone and keep
+    the touch target at least 44 CSS pixels high. On desktop
     `tag.controls.icons[0]` describes a separate T circle. Its `diameter` is
     in ems and its `gapPx` is in CSS pixels. Centre the pair on the anchor,
     with the T to the right of the pill. Touch controls have no icon.
