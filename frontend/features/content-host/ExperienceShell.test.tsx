@@ -158,6 +158,23 @@ test("only a live microphone shows a dot, without replacing its accessible butto
     }
 });
 
+test("the world name and status sit directly on the scene without a shadow", () => {
+    for (const props of [
+        { connection: { state: "connected", count: 2 } },
+        { spaceId: "garden", status: "Ready to enter" },
+    ]) {
+        render(props);
+        const title = container.querySelector(".experience-title");
+        expect(title.querySelector("small, .presence-status")).not.toBeNull();
+        for (const part of [title, ...title.children]) {
+            const style = getComputedStyle(part);
+            expect(style.textShadow).toMatch(/^(none)?$/);
+            expect(style.backgroundColor).toMatch(/^(transparent)?$/);
+            expect(style.boxShadow).toMatch(/^(none)?$/);
+        }
+    }
+});
+
 test("the connection line sits under the title, in the lobby's words", () => {
     const title = () => container.querySelector(".experience-title");
     render();

@@ -52,8 +52,7 @@ export const lobbyTokens = {
         /** A phone's left and right gutter, slim so the row spreads wide
          * (Rayan, 2026-12-04); the notch's safe area still wins. */
         phoneGutter: 10,
-        /** The place's name and head count sit straight on the world;
-         * this keeps them readable over bright sky. */
+        /** Contrast for floating account details and activity over bright sky. */
         textShadow: "0 1px 3px #000000b3, 0 0 12px #00000080",
     },
     /** Chat floats over the world without a panel behind it. */

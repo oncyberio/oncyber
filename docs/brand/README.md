@@ -658,6 +658,9 @@ runtime and readiness boundaries.
 Use a 40 px charcoal back button beside Lobby with 12 px corners, a fine
 white border, and the landing icon's thin back arrow. Keep the shared header
 identity white; labels and account details use quiet, readable light grays.
+Set the world name and its status line directly over the scene. Keep both
+free of text shadows and background panels. Preserve the hover and keyboard
+focus cues on a clickable title.
 
 The bottom-left chat composer is one compact charcoal row, about 287 px wide
 and 40 px tall, with a fine border and 12 px corners. Put the current
