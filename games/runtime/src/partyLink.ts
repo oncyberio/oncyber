@@ -107,8 +107,16 @@ export function createPartyLink(game = "", scope: Window = window) {
             page.postMessage({ type: prefix + kind, ...data }, origin);
     };
     const channel = createMatchChannel({
-        post: (packet, to) =>
-            post("match", to ? { data: packet, to } : { data: packet }),
+        post: (packet, to, sure) =>
+            post("match", {
+                data: packet,
+                ...(to && { to }),
+                ...(sure && { sure }),
+            }),
+        order: {
+            self: () => link.roster.self,
+            deliver: (packet) => fire("match", packet),
+        },
     });
     const clock = createRoomClock((id) => post("room-time", { id }));
     let reporter: (() => PartyReport) | null = null;
@@ -178,10 +186,8 @@ export function createPartyLink(game = "", scope: Window = window) {
         prefix = form;
         if (kind === "enter") trip(data.trip);
         else if (kind === "party") trip(data.party);
-        else if (kind === "match") {
-            const packet = channel.receive(data.from, data.data);
-            if (packet) fire("match", packet);
-        } else if (kind === "match-limit") {
+        else if (kind === "match") channel.accept(data.from, data.data);
+        else if (kind === "match-limit") {
             channel.limited(data.dropped);
         } else if (kind === "room-time") {
             clock.receive(data.id, data.at, data.clock, data.within);

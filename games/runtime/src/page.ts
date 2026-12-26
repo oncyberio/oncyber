@@ -18,6 +18,7 @@ import {
     type EnterData,
     type Trip,
 } from "./contract.ts";
+import { MATCH_PROTOCOL } from "./match.ts";
 import type { ArrivalDeclaration, PartyDeclaration } from "./manifest.ts";
 import { pageOrigin } from "./pageOrigin.ts";
 
@@ -189,6 +190,8 @@ export function connectPage(options: PageOptions = {}) {
     const hello = () =>
         post("hello", {
             contract: CONTRACT_VERSION,
+            // This runtime keeps match packets in order over direct links.
+            match: MATCH_PROTOCOL,
             arrival: options.arrival ?? null,
             party: options.party ?? null,
         });
