@@ -93,7 +93,8 @@ export default function PlayerSeats({
 }
 
 const Seats = styled.span`
-    && {
+    /* Stronger than the console's own buttons, whichever loads first. */
+    &&& {
         display: inline-flex;
         align-items: center;
         /* It ends where the party stands (partyStage.ts). */
@@ -171,7 +172,7 @@ const Seats = styled.span`
     }
     /* Words on a line of their own, so eight seats fit under them. */
     @media ${portraitStage}, ${sideways} {
-        && {
+        &&& {
             flex-direction: column-reverse;
             align-items: flex-start;
             gap: 1.2dvh;
@@ -198,7 +199,7 @@ const Seats = styled.span`
         }
     }
     @media ${sideways} {
-        && {
+        &&& {
             gap: 6px;
             font-size: 13px;
         }
