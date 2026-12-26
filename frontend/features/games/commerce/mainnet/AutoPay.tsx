@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import styled, { css } from "styled-components";
 import { actionTokens as action, baseTokens as base } from "@styles/tokens";
+import { usePadInHand } from "@features/controller/PadGlyph";
 import Icon from "@features/landing-carousel/components/Icon";
 import { budgetText, drinks } from "./display";
 import { OrbitBolt } from "./OrbitBolt";
@@ -26,6 +27,24 @@ for (const [end, step] of [
         stops.push(n);
 }
 const marks = [MIN_CAP, 250_000n, 1_000_000n, 5_000_000n, MAX_CAP];
+
+// On a controller a press goes to the next amount somebody would ask for:
+// eight from one end to the other, where every stop would take sixty-four.
+const presses: bigint[] = [
+    MIN_CAP,
+    CAP,
+    250_000n,
+    500_000n,
+    1_000_000n,
+    2_000_000n,
+    5_000_000n,
+    10_000_000n,
+    MAX_CAP,
+];
+const pressed = (cap: bigint, up: boolean) =>
+    up
+        ? presses.find((n) => n > cap)
+        : presses.filter((n) => n < cap).slice(-1)[0];
 
 function readLimit(value: string) {
     const match = /^(\d{0,2})(?:[.,](\d{1,3}))?$/.exec(value);
@@ -114,6 +133,7 @@ export function AutoPay({
     birdwatch?: boolean;
     park?: boolean;
 }) {
+    const pad = usePadInHand();
     const editing = draft !== undefined;
     const parsed = editing ? readLimit(draft) : undefined;
     // Insert a typed amount at its exact value so neither the label nor
@@ -263,10 +283,15 @@ export function AutoPay({
                                     : "limit-terms"
                             }
                             disabled={disabled || !enabled || editing}
+                            // The thumb shows it is chosen, without a square.
+                            data-pad-plain=""
                             onChange={(event) => {
+                                const to = event.currentTarget.valueAsNumber;
                                 const units =
-                                    scale[event.currentTarget.valueAsNumber];
-                                if (isValidCap(units)) onCap(units);
+                                    pad && Math.abs(to - position) === 1
+                                        ? pressed(cap, to > position)
+                                        : scale[to];
+                                if (units && isValidCap(units)) onCap(units);
                             }}
                         />
                         <div>

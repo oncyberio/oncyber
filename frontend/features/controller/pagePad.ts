@@ -228,15 +228,57 @@ function forPad<T>(press: () => T): T {
     }
 }
 
+/**
+ * How long a checkout's main button has to have stood there, with no press in
+ * that time, before a press counts. One press pays then, and never one meant
+ * for the world or for the step before.
+ */
+const SETTLE_MS = 350;
+let main: { button: HTMLElement; says: string; since: number } | undefined;
+function mainAction(panel: HTMLElement, now: number) {
+    const button = panel.querySelector<HTMLElement>(
+        "[data-main-action]:not([disabled])"
+    );
+    const says = button?.textContent;
+    if (!button) main = undefined;
+    else if (main?.button !== button || main.says !== says)
+        main = { button, says, since: now };
+    return main;
+}
+const CONTROL = ["a", "button", "input", "select", "textarea", "[tabindex='0']"]
+    .map((one) => one + ":not([disabled])")
+    .join();
+/**
+ * Asked on every frame a controller has a panel open. A checkout starts with
+ * the focus on its title, which a controller can't press: its main button is
+ * chosen instead, unless the visitor is on another control.
+ */
+export function chooseMainAction(
+    panel: HTMLElement,
+    now = performance.now()
+): void {
+    const button = mainAction(panel, now)?.button;
+    const at = panel.ownerDocument.activeElement;
+    if (!button || at === button) return;
+    if (at !== panel && panel.contains(at) && at.matches(CONTROL)) return;
+    if (focusables(panel).includes(button))
+        button.focus({ preventScroll: true });
+}
+
 /** A on what has the focus. */
-export function padPress(element: HTMLElement) {
-    // A checkout opens with the focus on its title, so that no press meant
-    // for the world pays. The first one here only picks its main action.
+export function padPress(element: HTMLElement, now = performance.now()) {
     const panel = openOverlay(element.ownerDocument);
-    const action = panel?.querySelector<HTMLElement>("[data-main-action]");
-    if (action && !focusables(panel).includes(element)) {
-        if (focusables(panel).includes(action)) action.focus();
-        return;
+    if (panel?.querySelector("[data-main-action]")) {
+        const action = mainAction(panel, now);
+        const chosen = focusables(panel).includes(element);
+        if (!chosen) chooseMainAction(panel, now);
+        if (
+            !chosen ||
+            (element === action?.button && now - action.since < SETTLE_MS)
+        ) {
+            if (action) action.since = now;
+            return;
+        }
     }
     forPad(() => element.click());
 }
