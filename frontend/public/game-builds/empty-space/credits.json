@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "game": "empty-space",
+  "name": "Empty Space",
+  "own": 0,
+  "credits": [
+    {
+      "title": "Basis Universal transcoder",
+      "kind": "library",
+      "author": "Binomial LLC",
+      "source": "https://github.com/BinomialLLC/basis_universal",
+      "license": "Apache-2.0",
+      "licenseName": "Apache License 2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "licenseFile": "licenses/basis-universal-Apache-2.0.txt",
+      "files": [
+        "assets/basis_transcoder-CwnXPlAe.js",
+        "assets/basis_transcoder-hsVxiRmp.wasm"
+      ],
+      "note": "The models kit's own build, with no code made at runtime (games/kits/models/transcoder); decodes compressed textures. Its NOTICE is licenses/basis-universal-NOTICE.txt.",
+      "confirmed": true
+    },
+    {
+      "title": "three-vrm",
+      "kind": "library",
+      "author": "pixiv Inc.",
+      "source": "https://github.com/pixiv/three-vrm",
+      "license": "MIT",
+      "licenseName": "MIT License",
+      "licenseUrl": "https://opensource.org/license/mit",
+      "licenseFile": "licenses/three-vrm-MIT.txt",
+      "files": [],
+      "note": null,
+      "confirmed": true
+    },
+    {
+      "title": "three.js",
+      "kind": "library",
+      "author": "three.js authors",
+      "source": "https://github.com/mrdoob/three.js",
+      "license": "MIT",
+      "licenseName": "MIT License",
+      "licenseUrl": "https://opensource.org/license/mit",
+      "licenseFile": "licenses/three-MIT.txt",
+      "files": [],
+      "note": null,
+      "confirmed": true
+    }
+  ]
+}

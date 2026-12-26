@@ -156,6 +156,8 @@ const ARENA_PREVIEW_BRANCHES = [
     "console-home",
     // The multiplayer lag work; remove when the branch merges.
     "claude/project-thread-w2jhut",
+    // TEMP: the empty starter, to try on this preview only.
+    "claude/project-thread-uhlpek",
 ];
 
 const onDevSite =
