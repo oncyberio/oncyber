@@ -57,6 +57,13 @@ export const lobbyTokens = {
     },
     /** Chat floats over the world without a panel behind it. */
     chat: {
+        menu: "linear-gradient(155deg, #ffffff0e, transparent 60%), #121216ed",
+        disc: 38,
+        touchDisc: 40,
+        bar: 264,
+        touchBar: 250,
+        tint: "linear-gradient(155deg, #ffffff26, #ffffff05 52%, #ffffff14), #121216ca",
+        rim: "inset 0 0 0 1px #ffffff66, inset 0 2px 4px #ffffff26, inset 0 -2px 4px #ffffff12, 0 2px 7px #00000026",
         /** Desktop width of the chat column, in the lobby and in spaces. */
         width: 280,
         /** A phone on its side: narrower, so the joystick fits above it
@@ -66,9 +73,10 @@ export const lobbyTokens = {
          * buttons, an easy target for a thumb (Rayan, 2026-12-11). */
         phoneComposerHeight: 50,
         /** Soft lift for lines over the world; not an outline. */
-        textShadow: "0 1px 2px #00000073",
-        /** Faint dark wash behind the lines above the input. */
-        scrim: "linear-gradient(to top, #00000047, #00000024 55%, transparent)",
+        textShadow:
+            "0 1px 2px #000000e6, 0 0 4px #000000d9, 0 0 10px #000000ab",
+        /** Shaded wash behind the lines above the input. */
+        scrim: "linear-gradient(to top, #0000008c, #00000070 72%, #00000020)",
         /** Fades the wash out at its sides so it has no edge. */
         scrimMask:
             "linear-gradient(to right, transparent, #000 16%, #000 84%, transparent)",

@@ -144,8 +144,10 @@ visitor opened over the game, not something to lay out around. The page
 sends `safe-area` `{ insets, width, height }` when the game says `hello`
 and `ready`, and whenever the answer changes. It goes out through the
 page's one way to the game, so each game hears it in the form it speaks.
-The page's own chat (`GameChat`) is marked too; it sits in the corner the
-party chat takes when the page runs inside the lobby.
+The page marks its bottom-left chat with `data-game-overlay-box`. The closed
+control measures `[data-chat-toggle]` and the open one measures
+`.chat-composer`. The phone dock includes its own toggle. Messages appear
+above the control without changing the inset.
 
 Adding something that floats over games? Mark it `data-game-overlay`, and
 add the same box to the stand-in page in `scripts/games/safe-area.mjs` so

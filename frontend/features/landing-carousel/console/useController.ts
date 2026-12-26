@@ -12,8 +12,12 @@ const account = ".account-profile,.sign-in";
 const selectedTile = '[data-tile][aria-pressed="true"]';
 
 function visible(root: Element) {
+    // The closed composer keeps its draft and a measurable width during exit.
     return Array.from(root.querySelectorAll<HTMLElement>(controls)).filter(
-        (el) => el.offsetWidth && !el.closest("[inert]")
+        (el) =>
+            el.offsetWidth &&
+            !el.closest("[inert], [data-home-chat]:not([data-open])") &&
+            getComputedStyle(el).visibility !== "hidden"
     );
 }
 

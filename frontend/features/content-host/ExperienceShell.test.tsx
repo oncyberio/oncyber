@@ -265,16 +265,19 @@ test("games mount the lobby globe, conversation picker and composer in one measu
         surface.getAttribute("data-game-overlay-box")
     );
     expect(composer).toBe(
-        container.querySelector(".lobby-chat .chat-composer")
+        container.querySelector(".lobby-chat [data-chat-toggle]")
     );
+    click(composer as HTMLButtonElement);
+    expect(surface.getAttribute("data-game-overlay-box")).toBe(
+        ".chat-composer"
+    );
+    const bar = container.querySelector(".lobby-chat .chat-composer");
     const globe = button("Current conversation: Global. Choose conversation");
     expect(globe.querySelector(".chat-input-glyph svg")).not.toBeNull();
     expect(
-        composer
-            .querySelector("input[data-game-chat]")
-            .getAttribute("placeholder")
+        bar.querySelector("input[data-game-chat]").getAttribute("placeholder")
     ).toBe("Message everyone…");
-    expect(composer.querySelector("kbd").textContent).toBe("Tab");
+    expect(bar.querySelector("kbd").textContent).toBe("Tab");
     expect(button("Show chat history")).toBeNull();
     click(globe);
     click(button("Message Ada"));
@@ -576,12 +579,12 @@ test("on a phone the chat folds into a dock button beside the mic", () => {
         const ids = [
             ...container.querySelectorAll("[data-experience-action]"),
         ].map((item) => item.getAttribute("data-experience-action"));
-        expect(ids).toEqual(["voice", "chat", "sound"]);
+        expect(ids).toEqual(["chat", "voice", "sound"]);
         // Closed, the last lines still show above the dock.
         expect(container.querySelector('[role="log"]').textContent).toContain(
             "Hello"
         );
-        click(button("Open chat"));
+        click(button("Open chat, 2 here"));
         expect(surface.getAttribute("data-phone-chat")).toBe("open");
         expect(shell.hasAttribute("data-phone-chat-open")).toBe(true);
         expect(document.activeElement).toBe(container.querySelector("input"));
@@ -684,4 +687,25 @@ test("game input yields Ctrl+M to the mic exactly once and keeps M for sound", a
     expect(sound.get().muted).toBe(false);
     expect(toggle).toHaveBeenCalledTimes(1);
     act(() => resetSoundHint());
+});
+
+test("an open party in the parent folds the room chat and preserves its draft", async () => {
+    const chat = makeChat();
+    act(() => root.render(<ChatShell chat={chat} />));
+    const toggle = container.querySelector<HTMLButtonElement>(
+        ".lobby-chat [data-chat-toggle]"
+    );
+    click(toggle);
+    type("Room draft");
+    try {
+        await act(async () => {
+            document.documentElement.setAttribute("data-party-chat-open", "");
+        });
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+        document.documentElement.removeAttribute("data-party-chat-open");
+    }
+    click(toggle);
+    expect(container.querySelector("input").value).toBe("Room draft");
+    expect(chat.social.sendMessage).not.toHaveBeenCalled();
 });

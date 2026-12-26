@@ -184,3 +184,12 @@ not those interactions.
 
 `features/studio/styles/tokens.ts` remains a compatibility adapter for old
 imports. Add new values to the canonical Studio set, not that adapter.
+
+## Compact chat
+
+`lobbyTokens.chat` sets the tint, rim and size of the shared chat control.
+The symbol is 38 px on desktop and 40 px on touch surfaces, with a 44 px
+hit target. The phone dock keeps its existing touch cells. The input is
+capped at 264 px on desktop and 250 px on phones. The tint works alone
+for coarse pointers, reduced transparency and `data-lean-ui`. The glass
+uses a 10 px blur elsewhere. Both layouts use Aeonik with normal tracking.

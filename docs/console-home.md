@@ -16,7 +16,7 @@ path says otherwise.
 | People on the floor   | `AvatarStage.tsx` (you, and the size of the stage), `partyStage.ts` (places), `PartyFigures.tsx`, `PartyRenderer.ts` |
 | Party page            | `PartySidebar.tsx`, `PartyCards.tsx` (invitations), `usePartyActions.ts` (waiting and errors)                        |
 | A friend's link       | `joinLink.ts`, `useJoinLink.ts`, `features/party-ui/partyLinks.ts`, `features/party-ui/copyLink.ts`                  |
-| Chat                  | `Social.tsx`, `SocialThreads.ts`                                                                                     |
+| Chat                  | `HomeChat.tsx`, `SocialThreads.ts`                                                                                     |
 | Main button and shelf | `homeAction.ts`, `shelfOrder.ts`                                                                                     |
 | A game's seats        | `PlayerSeats.tsx`, `features/games/discovery/playWith.ts` (the words and the numbers)                                |
 | Shortcuts             | `shortcuts.ts`, `Hint.tsx`, `useController.ts`                                                                       |
@@ -144,6 +144,19 @@ The lobby server (`multiplayer/src/world/groups.ts`) takes eight people in a
 party and eight open invitations for each person. An invitation lapses after
 two minutes, when Invited turns back into Invite, and an offered trip after 30
 seconds.
+
+## Chat
+
+The bottom-left Oncyber button is always available. Press T, the left stick
+or the button to open it. The first visit uses the public lobby population.
+Once connected, the stack shows at most two other people in the room. The
+remaining count excludes the visitor and those portraits. Alone or waiting
+for a count, the symbol stands by itself.
+
+The switcher beside the input opens Chats. Pick Everyone, an existing group
+or a direct conversation. Create party starts one and opens Party. Manage
+party opens the existing one. Drafts stay with their recipients. When closed,
+the newest preview disappears after five seconds. Direct messages stay private.
 
 ## A friend's link
 

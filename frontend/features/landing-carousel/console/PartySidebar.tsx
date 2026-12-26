@@ -228,6 +228,7 @@ function Party({
     return (
         <Body ref={body}>
             {notice}
+            <InviteFailure id="new-party" />
             <InviteCards line={party} preferred={!person} />
             <div className="intro" data-welcome={welcoming || undefined}>
                 <Faces

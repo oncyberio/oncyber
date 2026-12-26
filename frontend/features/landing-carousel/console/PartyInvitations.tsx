@@ -105,13 +105,18 @@ function useInvitations(line: PartyLine | null, social: SocialConnection) {
                     : undefined,
         };
     }
-    return forPerson;
+    return { forPerson, actions, party };
+}
+
+/** Explicitly starting a party from Chats is different from viewing the sidebar. */
+export function useChatParty() {
+    return useContext(Invitations);
 }
 
 /** The menu and the conversation both respect the same leadership and capacity rules. */
 export function InvitePerson({ id }: { id: string }) {
     const { t } = useCyberTranslation();
-    const invitation = useContext(Invitations)?.(id);
+    const invitation = useChatParty()?.forPerson(id);
     if (!invitation) return null;
     const { name, asked, waiting, invite } = invitation;
     return (
@@ -132,7 +137,16 @@ export function InvitePerson({ id }: { id: string }) {
 
 export function InviteFailure({ id }: { id: string }) {
     const { t } = useCyberTranslation();
-    const invitation = useContext(Invitations)?.(id);
+    const shared = useChatParty();
+    if (id === "new-party" && shared?.actions.failure?.at === id)
+        return (
+            <InlineError
+                message={shared.actions.failure.message}
+                onRetry={shared.actions.failure.retry}
+                retryLabel={t("Retry")}
+            />
+        );
+    const invitation = shared?.forPerson(id);
     return invitation?.error ? (
         <InlineError
             message={invitation.error}

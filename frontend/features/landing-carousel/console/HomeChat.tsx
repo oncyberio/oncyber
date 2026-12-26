@@ -1,3 +1,4 @@
+import { chatGlass } from "@features/social/ChatButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import styled, { keyframes } from "styled-components";
@@ -16,7 +17,7 @@ import { consoleCreate } from "@styles/tokens/consoleCreate";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import type { SocialConnection, SocialMode } from "./SocialSession";
 import { directKey, groupKey, latestMessage } from "./SocialThreads";
-import { InvitePerson, InviteFailure } from "./PartyInvitations";
+import { InvitePerson, InviteFailure, useChatParty } from "./PartyInvitations";
 import { portraitStage } from "./display";
 
 /** `thread` is asked for once, each time this object is a new one. */
@@ -60,6 +61,7 @@ export default function HomeChat({
     const { t } = useCyberTranslation();
     useKeyboardLift();
     const open = !!chat?.open;
+    const invitations = useChatParty();
     const { status, sessionId, messages, groups, groupMessages } = social;
     const connected = status === "connected";
     const input = useRef<HTMLInputElement>(null);
@@ -144,6 +146,20 @@ export default function HomeChat({
         () => (connected ? latestMessage(social) : undefined),
         [connected, groups, messages, sessionId]
     );
+    const [peek, setPeek] = useState(false);
+    const lastKey = last && JSON.stringify([last.thread, last.message.id]);
+    const seen = useRef<string>();
+    useEffect(() => {
+        const fresh = lastKey && seen.current !== lastKey;
+        seen.current = lastKey;
+        if (!fresh || open) {
+            setPeek(false);
+            return;
+        }
+        setPeek(true);
+        const timer = setTimeout(() => setPeek(false), 5000);
+        return () => clearTimeout(timer);
+    }, [lastKey, open]);
     const offline = !connected && status !== "connecting";
     const error = lobbyErrorMessage(social.error, t("You’re offline."));
     // The card says why, and how to come back. The field says it shortly.
@@ -162,7 +178,7 @@ export default function HomeChat({
                     className="plain last-message"
                     type="button"
                     data-last-message=""
-                    hidden={open}
+                    hidden={open || !peek}
                     onClick={() => openSocial("chat", last.thread)}
                 >
                     <PersonPortrait
@@ -190,6 +206,7 @@ export default function HomeChat({
                 data-offline={card || undefined}
             >
                 <LobbyChat
+                    layout="home"
                     social={{ ...social, visit }}
                     open={open}
                     hidden={!open}
@@ -216,7 +233,18 @@ export default function HomeChat({
                                   groups,
                                   messages: groupMessages || [],
                                   onSelect: () => {},
-                                  onCreate: () => openSocial("party"),
+                                  onCreate: () => {
+                                      if (
+                                          invitations?.party &&
+                                          !invitations.party.view &&
+                                          !groups.length
+                                      )
+                                          void invitations.actions.ask(
+                                              "new-party",
+                                              () => invitations.actions.party()
+                                          );
+                                      openSocial("party");
+                                  },
                                   onManage: () => openSocial("party"),
                                   sendMessage: async (groupId, text) => {
                                       await social.groupAction({
@@ -258,8 +286,7 @@ const rise = keyframes`
 const { ease, standard, enter } = base.motion;
 const { glass } = landingTokens.console;
 const { line, white } = base.color;
-const button = 44;
-const besideButton = `calc(${button}px + var(--chat-gap))`;
+const besideButton = "var(--chat-disc)";
 
 /* The bar opens out of the round button, on the footer's own line and in
    its glass. The lines stand above both, from the edge that everything on
@@ -268,7 +295,7 @@ const Bar = styled.div`
     position: relative;
     flex: none;
     width: 0;
-    height: ${button}px;
+    height: var(--chat-disc);
     visibility: hidden;
     font: ${base.font.weight.regular} ${base.font.size.body}px / 1.5
         var(--oc-font);
@@ -279,7 +306,7 @@ const Bar = styled.div`
         visibility 0s linear ${standard}ms;
     &[data-open] {
         width: var(--chat-bar);
-        margin-right: var(--chat-gap);
+
         visibility: visible;
         transition-delay: 0s;
     }
@@ -382,20 +409,22 @@ const Bar = styled.div`
     }
     .chat-composer {
         width: auto;
-        height: ${button}px;
-        margin-left: ${besideButton};
-        padding: 5px;
-        border-radius: ${button / 2}px;
-        clip-path: inset(0 100% 0 0 round ${button / 2}px);
+        height: var(--chat-disc);
+        margin-left: 0;
+        padding: 3px 5px 3px var(--chat-disc);
+        border-radius: 99px;
+        clip-path: inset(0 100% 0 0 round 99px);
         transition: clip-path ${standard}ms ${ease},
             border-color ${standard}ms ease;
     }
     &[data-open] .chat-composer {
         /* Past its edges, for the shadow. */
-        clip-path: inset(-24px round ${button / 2 + 24}px);
+        clip-path: inset(-24px round 48px);
     }
-    .chat-composer:focus-within {
-        border-color: ${line.selected};
+    && .chat-composer,
+    && .chat-composer:focus-within {
+        ${chatGlass}
+        border-radius: 99px;
     }
     .chat-picker {
         margin-bottom: 4px;
@@ -438,7 +467,7 @@ const Bar = styled.div`
         &[data-open] {
             flex: 1;
             min-width: 0;
-            max-width: 480px;
+            max-width: var(--chat-bar);
         }
         .lobby-chat {
             width: calc(100% + ${besideButton});

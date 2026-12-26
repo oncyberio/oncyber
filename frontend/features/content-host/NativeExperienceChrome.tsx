@@ -1,3 +1,4 @@
+import { chatPresence } from "@features/social/chatPresence";
 import { claimPad } from "@features/controller/pagePad";
 import { useWorldButton } from "@features/controller/useWorldButton";
 import { useOncyberMenuOpen } from "@features/oncyber-menu/menuPlace";
@@ -535,6 +536,21 @@ export default function NativeExperienceChrome({
             ? [
                   {
                       id: "chat",
+                      presence: chatPresence(
+                          {
+                              sessionId: room.sessionId,
+                              players: (chat.users || []).map((user) => ({
+                                  id: user.sessionId,
+                                  name: user.userData?.username || "Visitor",
+                                  avatar: user.userData?.avatar,
+                              })),
+                              status:
+                                  chat.active === false
+                                      ? "offline"
+                                      : "connected",
+                          },
+                          room.numOfUsers || 0
+                      ),
                       label: phoneChatOpen ? "Close chat" : "Open chat",
                       icon: phoneChatOpen ? "x" : "message-circle",
                       keys: phoneChatOpen ? undefined : { keyboard: "Enter" },
@@ -659,6 +675,10 @@ export default function NativeExperienceChrome({
     );
     const dockActions = actions
         .filter((action) => !secondaryActions.includes(action))
+        .sort(
+            (left, right) =>
+                Number(right.id === "chat") - Number(left.id === "chat")
+        )
         .map((action) => ({
             ...action,
             concealed: phoneChatOpen && !["voice", "chat"].includes(action.id),

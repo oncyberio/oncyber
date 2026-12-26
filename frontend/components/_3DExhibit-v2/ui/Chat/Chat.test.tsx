@@ -52,7 +52,11 @@ const selector = () =>
     );
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+    window.matchMedia = jest.fn().mockReturnValue({
+        matches: true,
+        addEventListener() {},
+        removeEventListener() {},
+    });
     mockUpdatePlayer.mockClear();
     mockChat = {
         active: true,
@@ -232,6 +236,7 @@ test("collapsing phone chat preserves its draft and returns focus to the chat bu
     const toggle = document.createElement("button");
     action.append(toggle);
     document.body.append(action);
+    expect(container.querySelector("[data-chat-toggle]")).toBeNull();
     mockChat.isMobileChatOpen = true;
     render();
     type("Unsent draft");

@@ -1588,3 +1588,25 @@ test("on phones chat is a dock button and Flash and People sit under More", () =
     click(button("Close people"));
     expect(document.activeElement).toBe(button("More"));
 });
+
+test("Enter on the compact chat control preserves native keyboard activation", () => {
+    render();
+    const toggle = container.querySelector<HTMLButtonElement>(
+        ".lobby-chat [data-chat-toggle]"
+    );
+    act(() => toggle.focus());
+    const enter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+    });
+    act(() => {
+        toggle.dispatchEvent(enter);
+    });
+    expect(enter.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(toggle);
+    click(toggle);
+    expect(document.activeElement).toBe(
+        container.querySelector('input[aria-label="Message the lobby"]')
+    );
+});

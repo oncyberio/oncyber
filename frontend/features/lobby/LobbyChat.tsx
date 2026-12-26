@@ -1,4 +1,24 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
+import { flushSync } from "react-dom";
+import { useCyberTranslation } from "@components/context/I18nContext";
+import { usePartyLine } from "@features/party/partyLine";
+import {
+    openOncyberMenu,
+    oncyberMenuHosted,
+    subscribeControllerSettings,
+} from "@features/controller/controllerStore";
+import {
+    useIsWorldDocument,
+    worldDocument,
+} from "@features/worlds/worldDocument";
+import { ChatButton } from "@features/social/ChatButton";
+import { chatPresence, chatPortrait } from "@features/social/chatPresence";
 import Icon from "../landing-carousel/components/Icon";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import type { LobbyMessage, LobbyPlayer } from "./LobbyConnection";
@@ -41,6 +61,7 @@ export const FEED_LENGTH = 5;
 /** Time to read the departure notice before chat returns. */
 export const CHARACTER_AWAY_MS = 2600;
 type Contact = Pick<LobbyPlayer, "id" | "name" | "avatar"> & {
+    vrmUrl?: string;
     groupId?: string;
     /** A character the visitor can talk to only while nearby. */
     localOnly?: boolean;
@@ -149,9 +170,14 @@ export default function LobbyChat({
     directRequest,
     onDirectChange,
     directActions,
+    layout = "world",
+    dockToggle = false,
     onReading,
 }: {
     social: ConversationSocial;
+    /** Home owns its toggle, and a folded phone dock owns the mobile one. */
+    layout?: "home" | "world";
+    dockToggle?: boolean;
     /**
      * Open this conversation when `nonce` changes: a person (or character),
      * a party as `group:<id>`, or the room itself with null.
@@ -181,6 +207,21 @@ export default function LobbyChat({
     hidden: boolean;
 }) {
     useKeyboardLift();
+    // A hosted world yields its dock to the parent party, keeping drafts.
+    useEffect(() => {
+        if (!open || layout !== "world" || spaceLabel === "lobby") return;
+        const root = document.documentElement;
+        const yieldToParty = () => {
+            if (root.hasAttribute("data-party-chat-open")) onOpenChange(false);
+        };
+        const observer = new MutationObserver(yieldToParty);
+        observer.observe(root, {
+            attributes: true,
+            attributeFilter: ["data-party-chat-open"],
+        });
+        yieldToParty();
+        return () => observer.disconnect();
+    }, [open, layout, spaceLabel, onOpenChange]);
     const [pickerOpen, setPickerOpen] = useState(false);
     const { phase, switching, switchView, cancel } = useChatViewTransition();
     const [recipient, setRecipient] = useState<Contact | null>(null);
@@ -227,6 +268,9 @@ export default function LobbyChat({
     const selectedGroup = groupConversations?.groups.find(
         (group) => group.id === recipient?.groupId
     );
+    const { t } = useCyberTranslation();
+    const toggle = useRef<HTMLButtonElement>(null);
+    const partyAction = useRef<HTMLButtonElement>(null);
     const liveHere = roomLiveCount(social);
     const groupLive = (groupId: string) =>
         groupConversations?.groups.find((group) => group.id === groupId)
@@ -315,7 +359,21 @@ export default function LobbyChat({
         groupConversations?.groups,
     ]);
     // With groups, the list is always useful: it holds Global and "New party".
-    const canChooseConversation = contacts.length > 0 || !!groupConversations;
+    // In a standalone game or gallery the outer page may own a party.
+    // Its membership never becomes a list of people in this room.
+    const line = usePartyLine();
+    const hosted = useSyncExternalStore(
+        subscribeControllerSettings,
+        oncyberMenuHosted,
+        () => false
+    );
+    const framed = useIsWorldDocument();
+    const pageParty =
+        layout === "world" &&
+        !groupConversations &&
+        (framed || (hosted && line?.supported));
+    const canChooseConversation =
+        contacts.length > 0 || !!groupConversations || !!pageParty;
     const lastMessages = useMemo(() => {
         const latest = new Map<string, LobbyMessage | LobbyGroupMessage>();
         for (const item of allMessages) {
@@ -364,6 +422,13 @@ export default function LobbyChat({
                 : [],
         [feedVisible, allMessages, social.sessionId]
     );
+    const latestPublic = feedMessages.at(-1)?.id;
+    const [expired, setExpired] = useState<string>();
+    useEffect(() => {
+        if (!latestPublic) return;
+        const timer = setTimeout(() => setExpired(latestPublic), 5000);
+        return () => clearTimeout(timer);
+    }, [latestPublic]);
     const previewId =
         highlightedContact === GLOBAL ||
         matches.some((person) => person.id === highlightedContact)
@@ -683,7 +748,10 @@ export default function LobbyChat({
     }, [directRequest?.nonce, contacts, switching, hidden]);
     useEffect(() => {
         shown.current =
-            !hidden && (open || pickerOpen || feedMessages.length > 0);
+            !hidden &&
+            (open ||
+                pickerOpen ||
+                (feedMessages.length > 0 && latestPublic !== expired));
     });
     // Never switch a draft to another recipient. Check the latest roster
     // again after the fade, without restarting the delay on each update.
@@ -741,7 +809,16 @@ export default function LobbyChat({
         focusInput.current = false;
         focusPicker.current = false;
         onOpenChange(false);
-        (returnFocusRef || buttonRef).current?.focus();
+        (
+            returnFocusRef?.current ??
+            (toggle.current?.offsetWidth
+                ? toggle.current
+                : dockToggle
+                ? document.querySelector<HTMLButtonElement>(
+                      "[data-dock-action=chat]"
+                  )
+                : buttonRef.current)
+        )?.focus();
     };
     const showPeople = (focusContacts = false) => {
         if (!canChooseConversation) return;
@@ -939,6 +1016,14 @@ export default function LobbyChat({
                         const index = rows.indexOf(
                             document.activeElement as HTMLButtonElement
                         );
+                        if (
+                            event.key === "ArrowUp" &&
+                            index === 0 &&
+                            partyAction.current
+                        ) {
+                            partyAction.current.focus();
+                            return;
+                        }
                         // The list sits above the input: past the last row,
                         // ArrowDown lands back in search.
                         if (
@@ -1005,12 +1090,17 @@ export default function LobbyChat({
                         <GlobalIcon size={15} />
                     </span>
                     <span className="contact-body">
-                        <span className="contact-name">{roomLabel}</span>
+                        <span className="contact-name">{t(roomLabel)}</span>
                         <span className="contact-last">
-                            {lastLine(GLOBAL, `Everyone in this ${spaceLabel}`)}
+                            {lastLine(
+                                GLOBAL,
+                                t(`Everyone in this ${spaceLabel}`)
+                            )}
                         </span>
                     </span>
-                    <LiveCount count={liveHere} label="here now" />
+                    {liveHere > 1 && (
+                        <LiveCount count={liveHere} label="here now" />
+                    )}
                     {unread.has(GLOBAL) && (
                         <span
                             className="contact-unread"
@@ -1042,7 +1132,7 @@ export default function LobbyChat({
                         ) : (
                             <Portrait
                                 name={person.name}
-                                avatar={person.avatar}
+                                avatar={chatPortrait(person)}
                             />
                         )}
                         <span className="contact-body">
@@ -1050,7 +1140,7 @@ export default function LobbyChat({
                             <span className="contact-last">
                                 {lastLine(
                                     person.id,
-                                    person.groupId ? "Party" : "Say hello"
+                                    t(person.groupId ? "Party" : "Say hello")
                                 )}
                             </span>
                         </span>
@@ -1092,7 +1182,7 @@ export default function LobbyChat({
             >
                 <Portrait
                     name={item.name}
-                    avatar={player?.avatar || item.avatar}
+                    avatar={chatPortrait(player) || item.avatar}
                 />
                 <p className="chat-line">
                     <span className="chat-name" data-own={own || undefined}>
@@ -1120,8 +1210,14 @@ export default function LobbyChat({
     return (
         <section
             className="lobby-chat"
+            data-chat-place={layout}
+            data-controller-panel={
+                layout !== "home" && open && !hidden ? "" : undefined
+            }
             ref={chatRef}
-            aria-label={`${spaceLabel === "lobby" ? "Lobby" : roomLabel} chat`}
+            aria-label={`${
+                spaceLabel === "lobby" ? "Lobby" : t(roomLabel)
+            } chat`}
             data-view-phase={phase}
             data-open={open || pickerOpen || undefined}
             aria-busy={phase !== "idle" || undefined}
@@ -1153,6 +1249,27 @@ export default function LobbyChat({
             <div className="chat-view-viewport">
                 <div className="chat-view">
                     {notices}
+                    {open && !recipient && !pickerOpen && (
+                        <div className="chat-room-label">
+                            <span>
+                                {roomLabel === GLOBAL || roomLabel === "Global"
+                                    ? t("Everyone")
+                                    : t(roomLabel)}
+                            </span>
+                            {liveHere > 0 && (
+                                <small>
+                                    {liveHere === 1
+                                        ? t("Just you for now")
+                                        : t(
+                                              layout === "home"
+                                                  ? "{count} online"
+                                                  : "{count} here",
+                                              { count: liveHere }
+                                          )}
+                                </small>
+                            )}
+                        </div>
+                    )}
                     {selectedGroup && open && !pickerOpen && (
                         <div className="chat-group-heading">
                             <button
@@ -1178,13 +1295,13 @@ export default function LobbyChat({
                         <div className="chat-thread-heading">
                             <Portrait
                                 name={currentName}
-                                avatar={selectedPerson?.avatar}
+                                avatar={chatPortrait(selectedPerson)}
                             />
                             <span className="chat-thread-name">
                                 {currentName}
                             </span>
                             <small>
-                                {unavailable ? "Away" : "Direct message"}
+                                {unavailable ? t("Away") : t("Direct message")}
                             </small>
                             {!unavailable &&
                                 !recipient.localOnly &&
@@ -1228,7 +1345,9 @@ export default function LobbyChat({
                                         : recipient
                                         ? `Say hello to ${currentName}. Only you two can see this conversation.`
                                         : disabledReason ||
-                                          `Say hello to everyone in this ${spaceLabel}.`}
+                                          t(
+                                              `Say hello to everyone in this ${spaceLabel}.`
+                                          )}
                                 </p>
                             )}
                             {messages.map(renderMessage)}
@@ -1246,7 +1365,7 @@ export default function LobbyChat({
                             )}
                         </div>
                     )}
-                    {feedMessages.length > 0 && (
+                    {feedMessages.length > 0 && latestPublic !== expired && (
                         <div
                             className="chat-log chat-feed"
                             role="log"
@@ -1262,25 +1381,61 @@ export default function LobbyChat({
                     {pickerOpen && (
                         <div className="chat-picker">
                             <div className="chat-picker-heading">
-                                <span>Chats</span>
-                                <span>
-                                    {
-                                        contacts.filter(
-                                            (person) =>
-                                                !person.groupId &&
-                                                social.players.some(
-                                                    (player) =>
-                                                        player.id === person.id
-                                                )
-                                        ).length
-                                    }{" "}
-                                    here
-                                </span>
+                                <span>{t("Chats")}</span>
+                                {liveHere > 1 && (
+                                    <span>
+                                        {t(
+                                            layout === "home"
+                                                ? "{count} online"
+                                                : "{count} here",
+                                            { count: liveHere }
+                                        )}
+                                    </span>
+                                )}
                             </div>
+                            {(groupConversations || pageParty) && (
+                                <button
+                                    type="button"
+                                    className="chat-party-entry"
+                                    ref={partyAction}
+                                    onKeyDown={(event) => {
+                                        if (event.key === "ArrowDown") {
+                                            event.preventDefault();
+                                            contactsRef.current
+                                                ?.querySelector<HTMLButtonElement>(
+                                                    "button"
+                                                )
+                                                ?.focus();
+                                        }
+                                    }}
+                                    onClick={
+                                        groupConversations?.onCreate ??
+                                        (() => {
+                                            cancel();
+                                            onOpenChange(false);
+                                            if (framed)
+                                                worldDocument()?.send("menu", {
+                                                    page: "party",
+                                                });
+                                            else openOncyberMenu("party");
+                                        })
+                                    }
+                                >
+                                    <Icon name="plus" size={16} />
+                                    {t(
+                                        pageParty
+                                            ? "Party"
+                                            : layout === "home" &&
+                                              groupConversations?.groups.length
+                                            ? "Manage party"
+                                            : "Create party"
+                                    )}
+                                </button>
+                            )}
                             {contactStrip}
                             {search.trim() && !matches.length && (
                                 <p className="chat-empty">
-                                    No people match your search.
+                                    {t("No people match your search.")}
                                 </p>
                             )}
                         </div>
@@ -1303,9 +1458,31 @@ export default function LobbyChat({
                     send();
                 }}
             >
+                {layout !== "home" && !dockToggle && (
+                    <ChatButton
+                        ref={toggle}
+                        open={open || pickerOpen}
+                        presence={chatPresence(social, liveHere)}
+                        unread={unread.size > 0}
+                        onClick={() => {
+                            if (open || pickerOpen) {
+                                cancel();
+                                onOpenChange(false);
+                                (
+                                    returnFocusRef?.current ?? toggle.current
+                                )?.focus();
+                                return;
+                            }
+                            document.exitPointerLock?.();
+                            flushSync(() => onOpenChange(true));
+                            inputRef.current?.focus();
+                        }}
+                    />
+                )}
                 <button
                     ref={buttonRef}
                     className="chat-people-toggle chat-switcher"
+                    tabIndex={open || pickerOpen ? undefined : -1}
                     type="button"
                     disabled={!canChooseConversation}
                     aria-label={`Current conversation: ${currentName}${
@@ -1349,7 +1526,7 @@ export default function LobbyChat({
                         ) : selectedPerson ? (
                             <Portrait
                                 name={currentName}
-                                avatar={selectedPerson.avatar}
+                                avatar={chatPortrait(selectedPerson)}
                             />
                         ) : (
                             <GlobalIcon size={18} />
@@ -1389,6 +1566,7 @@ export default function LobbyChat({
                     <input
                         ref={inputRef}
                         {...inputAttributes}
+                        tabIndex={open || pickerOpen ? undefined : -1}
                         autoComplete="off"
                         enterKeyHint={pickerOpen ? "search" : "send"}
                         readOnly={switching}
@@ -1401,14 +1579,14 @@ export default function LobbyChat({
                         }
                         placeholder={
                             pickerOpen
-                                ? `Search people in this ${spaceLabel}…`
+                                ? t("Search chats")
                                 : disabledReason
                                 ? disabledReason
                                 : unavailable
                                 ? `${currentName} is away`
                                 : recipient
                                 ? `Message ${currentName}…`
-                                : "Message everyone…"
+                                : t("Message everyone") + "…"
                         }
                         maxLength={pickerOpen ? 100 : maxMessageLength}
                         value={pickerOpen ? search : message}
@@ -1496,7 +1674,7 @@ export default function LobbyChat({
                             }
                         }}
                     />
-                    {!pickerOpen && message.trim() && (
+                    {open && !pickerOpen && message.trim() && (
                         <button
                             className="chat-send"
                             type="submit"
@@ -1517,30 +1695,6 @@ export default function LobbyChat({
                     <kbd className="chat-shortcut" aria-hidden="true">
                         Tab
                     </kbd>
-                )}
-                {pickerOpen && groupConversations && (
-                    <button
-                        type="button"
-                        className="chat-create-group"
-                        aria-label="Create party"
-                        title="Create party"
-                        onClick={groupConversations.onCreate}
-                    >
-                        <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 16 16"
-                            fill="none"
-                            aria-hidden="true"
-                        >
-                            <path
-                                d="M8 3v10M3 8h10"
-                                stroke="currentColor"
-                                strokeWidth="1.6"
-                                strokeLinecap="round"
-                            />
-                        </svg>
-                    </button>
                 )}
             </form>
         </section>

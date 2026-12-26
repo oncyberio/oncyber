@@ -776,16 +776,16 @@ export default function Home({
                     current={browsing ? current : null}
                     showBack={creating}
                     chatDock={chatDock}
-                    chat={
-                        // Once a party is on, or there is someone to answer.
-                        chat || alerts?.chat
-                            ? {
-                                  open: chatOpen,
-                                  unread: alerts?.messages ?? 0,
-                                  toggle: toggleChat,
-                              }
-                            : undefined
-                    }
+                    chat={{
+                        open: chatOpen,
+                        unread: alerts?.messages ?? 0,
+                        presence:
+                            alerts?.presence ??
+                            (invitable === undefined && around > 1
+                                ? { count: around, faces: [] }
+                                : undefined),
+                        toggle: toggleChat,
+                    }}
                     party={() => switchTo("party")}
                     partyOpen={!!social}
                     friends={friends}

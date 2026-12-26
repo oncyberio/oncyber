@@ -405,8 +405,9 @@ test("an eight-player game offers just one more place on Home", () => {
 });
 
 test("every shortcut on the page does what it stands beside", () => {
-    // The chat's button is there once somebody has written.
-    render({ alerts: { chat: true, messages: 1, trips: 0 } });
+    // Chat is present before any messages arrive.
+    render();
+    expect(view.querySelector("[data-console-chat]")).toBeTruthy();
     const shown = (name: string) =>
         view.querySelector(`[data-hint="${name}"]`)?.textContent;
     expect(shown("party")).toBe("P");

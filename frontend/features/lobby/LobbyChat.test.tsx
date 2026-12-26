@@ -1,5 +1,9 @@
 /** @jest-environment jsdom */
 import React, { act, useState } from "react";
+import {
+    hostOncyberMenu,
+    oncyberMenuPage,
+} from "@features/controller/controllerStore";
 import { createRoot } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
 import LobbyChat, { CHARACTER_AWAY_MS, FEED_LENGTH } from "./LobbyChat";
@@ -1656,4 +1660,52 @@ describe("a character of the place, talked to where it stands", () => {
             "Alice is no longer nearby. You can message them when they return."
         );
     });
+});
+
+test("closing to the symbol keeps the conversation and expires only the public preview", () => {
+    jest.useFakeTimers();
+    try {
+        render();
+        const toggle = () =>
+            container.querySelector<HTMLButtonElement>("[data-chat-toggle]");
+        expect(toggle().getAttribute("aria-expanded")).toBe("false");
+        receive("note", "alice", undefined, "See you soon");
+        expect(container.querySelector(".chat-feed").textContent).toContain(
+            "See you soon"
+        );
+        act(() => jest.advanceTimersByTime(5000));
+        expect(container.querySelector(".chat-feed")).toBeNull();
+        click(toggle());
+        expect(toggle().getAttribute("aria-expanded")).toBe("true");
+        expect(
+            container.querySelector("#lobby-chat-log").textContent
+        ).toContain("See you soon");
+        click(toggle());
+        expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("a standalone host opens Party from an otherwise empty menu, without sending its draft", () => {
+    const releaseHost = hostOncyberMenu();
+    try {
+        social.players = [social.players[0]];
+        render();
+        act(() => setOpen(true));
+        type("Room draft");
+        expect(selector().disabled).toBe(false);
+        openPicker();
+        act(() => button("Global chat").focus());
+        pressKey("ArrowUp");
+        const party = container.querySelector("button.chat-party-entry");
+        expect(document.activeElement).toBe(party);
+        pressKey("ArrowDown");
+        expect(document.activeElement).toBe(button("Global chat"));
+        click(party);
+        expect(oncyberMenuPage()).toBe("party");
+        expect(social.sendMessage).not.toHaveBeenCalled();
+    } finally {
+        act(() => releaseHost());
+    }
 });

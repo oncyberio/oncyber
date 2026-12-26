@@ -61,6 +61,28 @@ test("walking stops under a panel, and A stops jumping on the dock", () => {
     expect(padWalks()).toBe(false);
 });
 
+test("a game with just chat can hand over the pad and keep it there while typing", () => {
+    document.body.innerHTML = `
+        <section class="lobby-chat" data-chat-place="world">
+            <button data-chat-toggle aria-expanded="false"></button>
+            <input>
+        </section>`;
+    const chat = document.querySelector("section");
+    const toggle = document.querySelector("button");
+    toggle.style.visibility = "hidden";
+    expect(focusDock()).toBe(false);
+    toggle.style.visibility = "visible";
+    expect(focusDock()).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+    expect(padJumps()).toBe(false);
+    toggle.setAttribute("aria-expanded", "true");
+    chat.setAttribute("data-controller-panel", "");
+    document.querySelector("input").focus();
+    expect(focusedDock()).toBe(chat);
+    expect(openOverlay()).toBe(chat);
+    expect(padWalks()).toBe(false);
+});
+
 test.each(["data-console-input", "data-player-setup"])(
     "leaves navigation to %s until it hands over to the lobby",
     (marker) => {
@@ -136,6 +158,28 @@ test("a frame may open the menu, and never close it", () => {
     } finally {
         delete (navigator as any).getGamepads;
         resetPadState();
+    }
+});
+
+test("framed chat can request Party but never dismiss or replace an active dialog", () => {
+    const modal = document.body.appendChild(document.createElement("dialog"));
+    modal.setAttribute("open", "");
+    modal.getBoundingClientRect = () => ({ width: 80, height: 80 } as DOMRect);
+    try {
+        askForMenu(document, 70_000, "party");
+        expect(oncyberMenuOpen()).toBe(false);
+        modal.remove();
+        askForMenu(document, 71_000, "party");
+        expect(oncyberMenuPage()).toBe("party");
+        askForMenu(document, 72_000);
+        expect(oncyberMenuPage()).toBe("party");
+        closeOncyberMenu();
+        openOncyberMenu("settings");
+        askForMenu(document, 73_000, "party");
+        expect(oncyberMenuPage()).toBe("settings");
+    } finally {
+        closeOncyberMenu();
+        modal.remove();
     }
 });
 

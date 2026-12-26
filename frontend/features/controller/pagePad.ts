@@ -22,6 +22,8 @@ import {
 const OVERLAYS =
     'dialog[open],[aria-modal="true"],[role="dialog"],[role="menu"],[role="listbox"],[data-controller-panel],#lobby-more,#native-more-options,#game-more-options,[data-native-utility-panel]';
 const DOCKS = ".lobby-dock,.experience-dock";
+export const WORLD_CHAT = '.lobby-chat[data-chat-place="world"]';
+export type ChatPadAction = Direction | "focus" | "press" | "back";
 
 export function shown(
     element: Element | null | undefined
@@ -71,7 +73,10 @@ export function openOverlay(doc: Document = document): HTMLElement | null {
 }
 
 export function focusedDock(doc: Document = document): HTMLElement | null {
-    const dock = doc.activeElement?.closest<HTMLElement>(DOCKS);
+    // Keep the game paused when focus moves from the dock into chat.
+    const dock = doc.activeElement?.closest<HTMLElement>(
+        `${DOCKS},${WORLD_CHAT}`
+    );
     return dock && shown(dock) ? dock : null;
 }
 
@@ -110,6 +115,8 @@ interface World {
     game?: boolean;
     /** Opens this world's own menu, where the dock has no More button. */
     menu?: () => void;
+    /** A framed gallery draws its chat inside the frame and the dock outside. */
+    chat?: (action: ChatPadAction) => boolean;
 }
 const worlds: World[] = [];
 /** A 3D world on this page takes the sticks and buttons. */
@@ -203,10 +210,19 @@ export function pressMenuKey(doc: Document = document) {
  * game or a framed world. A frame can say anything, so it may open the menu
  * but never close it on the visitor.
  */
-export function askForMenu(doc: Document = document, now = performance.now()) {
+export function askForMenu(
+    doc: Document = document,
+    now = performance.now(),
+    page?: "party"
+) {
     if (oncyberMenuOpen() || controllerPanelShown()) return;
     // Start again, just as this page's own reading of it closed the menu.
     if (now - startedAt < 300) return;
+    if (page === "party") {
+        if (controllerRemapOpen() || asking(doc)) return;
+        byStart = false;
+        return openOncyberMenu("party");
+    }
     if (startDown()) pressStart(doc, now);
     else pressMenuKey(doc);
 }
@@ -231,20 +247,49 @@ export const pressMenuRow = (button: string, doc: Document = document) =>
 export const pressDock = (id: string, doc: Document = document) =>
     clickFirst([`[data-dock-action="${id}"]`], doc);
 
-/** Onto the dock, from the world. */
-export function focusDock(doc: Document = document) {
+function dockButton(doc: Document) {
     for (const dock of Array.from(doc.querySelectorAll(DOCKS))) {
         if (!shown(dock)) continue;
         const button = Array.from(
             dock.querySelectorAll<HTMLButtonElement>("button:not([disabled])")
         ).find(shown);
-        if (button) {
-            byStart = false;
-            button.focus();
-            return true;
-        }
+        if (button) return button;
     }
-    return false;
+}
+
+function chatButton(doc: Document) {
+    return Array.from(
+        doc.querySelectorAll<HTMLButtonElement>(
+            `${WORLD_CHAT} [data-chat-toggle][aria-expanded="false"]:enabled`
+        )
+    ).find(shown);
+}
+
+/** Onto the dock, from the world. */
+export function focusDock(doc: Document = document) {
+    const button = dockButton(doc) ?? chatButton(doc);
+    if (!button) return false;
+    byStart = false;
+    button.focus();
+    return true;
+}
+
+/** The chat sits to the left of the dock, in a separate part of the page. */
+export function crossDock(direction: Direction, doc: Document = document) {
+    if (direction !== "left" && direction !== "right") return false;
+    const from = focusedDock(doc);
+    if (!from) return false;
+    const inChat = from.matches(WORLD_CHAT);
+    if (inChat !== (direction === "right")) return false;
+    const next = inChat ? dockButton(doc) : chatButton(doc);
+    if (!next) {
+        // A folded phone button already belongs to this dock.
+        if (inChat || from.querySelector('[data-dock-action="chat"]'))
+            return false;
+        return !!padWorld()?.chat?.("focus");
+    }
+    next.focus();
+    return true;
 }
 
 const KEYS: Record<Direction, string> = {

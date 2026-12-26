@@ -112,6 +112,27 @@ test("P and the View button open the party, T and the left stick the chat", () =
     expect(act$.chat).toHaveBeenCalledTimes(2);
 });
 
+test("the d-pad and arrow keys skip the closed chat even during its exit", () => {
+    show(
+        <footer>
+            <button id="chat" />
+            <div data-home-chat="">
+                <button id="switcher" />
+                <input id="draft" />
+            </div>
+            <button id="party" />
+        </footer>
+    );
+    byId("chat").focus();
+    pad("dpad-right");
+    expect(document.activeElement.id).toBe("party");
+    key("ArrowLeft");
+    expect(document.activeElement.id).toBe("chat");
+    byId("switcher").parentElement.setAttribute("data-open", "");
+    pad("dpad-right");
+    expect(document.activeElement.id).toBe("switcher");
+});
+
 test("the arrows walk along everyone on the floor as they stand, and on to the games", () => {
     show(
         <>

@@ -366,3 +366,30 @@ test("only eligible online peers can be invited by DM", () => {
     render({ players: [me] });
     noInvite();
 });
+
+test("the menu starts a party from an explicit press and opens the sidebar", async () => {
+    open();
+    const switcher = dock.querySelector<HTMLButtonElement>(".chat-switcher");
+    act(() => switcher.click());
+    const create = dock.querySelector<HTMLButtonElement>(".chat-party-entry");
+    expect(create.textContent).toContain("Create party");
+    expect(invites.create).not.toHaveBeenCalled();
+    await act(async () => create.click());
+    expect(invites.create).toHaveBeenCalledTimes(1);
+    expect(openSocial).toHaveBeenCalledWith("party");
+    invites = { ...invites, view: partyOf([person("me", { leader: true })]) };
+    await act(async () => render({ groups: [friday] }));
+});
+test("Home clears a preview after five seconds and keeps the message", () => {
+    jest.useFakeTimers();
+    try {
+        render();
+        expect(preview().hidden).toBe(false);
+        act(() => jest.advanceTimersByTime(5000));
+        expect(preview().hidden).toBe(true);
+        open();
+        expect(log()).toContain("Hello all");
+    } finally {
+        jest.useRealTimers();
+    }
+});

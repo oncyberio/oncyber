@@ -1,3 +1,4 @@
+import { chatGlass } from "@features/social/ChatButton";
 import { css } from "styled-components";
 import { brandTokens } from "@styles/brand/tokens";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
@@ -457,24 +458,6 @@ export const conversationStyles = css`
     .chat-composer:focus-within .chat-shortcut {
         opacity: 1;
     }
-    .chat-create-group {
-        display: grid;
-        place-items: center;
-        width: 30px;
-        height: 30px;
-        flex: 0 0 30px;
-        padding: 0;
-        border: 0;
-        border-radius: 8px;
-        color: #a8adb7;
-        background: transparent;
-    }
-    .chat-create-group:hover,
-    .chat-create-group:focus-visible {
-        outline: none;
-        color: #fff;
-        background: #ffffff14;
-    }
     .chat-send {
         border: 0;
         color: #14161b;
@@ -707,6 +690,136 @@ export const conversationStyles = css`
         .chat-send,
         .chat-shortcut {
             transition: none;
+        }
+    }
+
+    .lobby-chat[data-chat-place] {
+        font-family: var(--oc-font);
+        letter-spacing: normal;
+        .chat-room-label {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            font-size: 14px;
+            font-weight: ${base.font.weight.medium};
+            padding: 4px;
+            color: ${base.color.white};
+            text-shadow: ${lobby.chat.textShadow};
+            small {
+                font-size: 12px;
+                font-weight: 400;
+            }
+        }
+        .chat-line {
+            color: ${base.color.white};
+            font-weight: ${base.font.weight.medium};
+            text-shadow: ${lobby.chat.textShadow};
+        }
+        .chat-input-bar input::placeholder {
+            color: ${lobby.color.controlInk};
+        }
+        .chat-composer .chat-live,
+        .chat-shortcut {
+            display: none;
+        }
+        .chat-switcher {
+            border-radius: 99px;
+            padding: 0 5px;
+            gap: 4px;
+        }
+        .chat-switcher:disabled {
+            display: none;
+        }
+        .chat-input-bar input {
+            font-size: 14px;
+            letter-spacing: normal;
+            font-family: var(--oc-font);
+        }
+        .chat-send {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+        }
+        .chat-picker {
+            background: ${lobby.chat.menu};
+            margin-bottom: 6px;
+            &:is(html[data-lean-ui] *) {
+                backdrop-filter: none;
+                -webkit-backdrop-filter: none;
+            }
+            @media (prefers-reduced-transparency: reduce), (pointer: coarse) {
+                backdrop-filter: none;
+                -webkit-backdrop-filter: none;
+            }
+            border-radius: 18px;
+        }
+        .chat-party-entry {
+            width: 100%;
+            padding: 9px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: ${base.color.white};
+            background: transparent;
+            border: 0;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: ${base.font.weight.medium};
+            &:hover,
+            &:focus-visible {
+                background: ${base.color.line.soft};
+            }
+        }
+        @media (max-width: 680px), (pointer: coarse) {
+            .chat-input-bar input {
+                font-size: 16px;
+            }
+        }
+    }
+    .lobby-chat:not([data-chat-place="home"]) {
+        --disc: ${lobby.chat.disc}px;
+        @media (max-width: 680px), (pointer: coarse) {
+            --disc: ${lobby.chat.touchDisc}px;
+        }
+        .chat-composer {
+            ${chatGlass}
+            position:relative;
+            padding: 0 5px 0 0;
+            width: min(100%, ${lobby.chat.bar}px);
+            height: var(--disc);
+            border-radius: 99px;
+            transition: width 220ms ${base.motion.ease};
+            pointer-events: auto;
+        }
+        &:not([data-open]) .chat-composer {
+            width: max-content;
+            padding: 0;
+            box-shadow: none;
+            background: none;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            /* Programmatic focus on Enter still opens the same input. */
+            > :not([data-chat-toggle]) {
+                position: absolute;
+                opacity: 0;
+                pointer-events: none;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                padding: 0;
+                border: 0;
+            }
+        }
+        @media (max-width: 680px) {
+            .chat-composer {
+                width: min(100%, ${lobby.chat.touchBar}px);
+                padding-left: 6px;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .chat-composer {
+                transition: none;
+            }
         }
     }
 `;

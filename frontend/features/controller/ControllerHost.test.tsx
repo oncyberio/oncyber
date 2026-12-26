@@ -374,6 +374,104 @@ test.each([true, false])(
     }
 );
 
+test("the d-pad crosses between a world's dock and chat, A opens and B returns", () => {
+    const leave = claimPad();
+    function Room() {
+        const [open, setOpen] = React.useState(false);
+        const toggle = React.useRef<HTMLButtonElement>(null);
+        return (
+            <>
+                <div className="experience-dock">
+                    <button id="mic" />
+                </div>
+                <section
+                    className="lobby-chat"
+                    data-chat-place="world"
+                    data-controller-panel={open || undefined}
+                    onKeyDown={(event) => {
+                        if (event.key !== "Escape") return;
+                        event.preventDefault();
+                        setOpen(false);
+                        toggle.current.focus();
+                    }}
+                >
+                    <button
+                        id="chat"
+                        data-chat-toggle=""
+                        ref={toggle}
+                        aria-expanded={open}
+                        onClick={() => setOpen(true)}
+                    />
+                    {open && <input autoFocus id="composer" />}
+                </section>
+            </>
+        );
+    }
+    try {
+        render(
+            <>
+                <Room />
+                <ControllerHost />
+            </>
+        );
+        step();
+        press(13);
+        expect(document.activeElement.id).toBe("mic");
+        press(14);
+        expect(document.activeElement.id).toBe("chat");
+        press(0);
+        expect(document.activeElement.id).toBe("composer");
+        press(1);
+        expect(document.activeElement.id).toBe("chat");
+        press(15);
+        expect(document.activeElement.id).toBe("mic");
+    } finally {
+        leave();
+    }
+});
+
+test("the page routes d-pad, A and B into a framed chat and keeps Start and its own menu", () => {
+    const chat = jest.fn((action: string) => {
+        const frame = document.querySelector("iframe");
+        if (action === "focus") frame.focus();
+        return document.activeElement === frame;
+    });
+    const leave = claimPad({ chat });
+    try {
+        render(
+            <>
+                <div className="experience-dock">
+                    <button id="mic" />
+                </div>
+                <iframe title="world" />
+                <ControllerHost />
+            </>
+        );
+        step();
+        press(13);
+        expect(document.activeElement.id).toBe("mic");
+        chat.mockClear();
+        press(14);
+        press(12);
+        press(0);
+        press(1);
+        expect(chat.mock.calls).toEqual([
+            ["focus"],
+            ["up"],
+            ["press"],
+            ["back"],
+        ]);
+        press(9);
+        expect(menu()).toBeTruthy();
+        press(13);
+        press(1);
+        expect(menu()).toBeNull();
+        expect(chat).toHaveBeenCalledTimes(4);
+    } finally {
+        leave();
+    }
+});
+
 test("a game keeps every button but Start", () => {
     const leave = claimPad({ game: true });
     const emotes = jest.fn();

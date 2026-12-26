@@ -40,7 +40,9 @@ export const WORLD_TO_PAGE = {
         "show the page's avatar picker (features/avatar-picker/pageAvatar.ts)",
     "pointer-lock": "the pointer is, or is no longer, locked to the world",
     dock: "the buttons the world has for the page's dock (./worldDock.ts)",
-    menu: "the Oncyber menu's key was pressed in the world (features/oncyber-menu/worldMenu.ts)",
+    menu: "open the Oncyber menu or its Party page from chat (features/oncyber-menu/worldMenu.ts)",
+    "chat-focus":
+        "which chat control has focus: the closed button, the open chat, or neither",
     ask: "a question only the page can answer: rpc, api, moderator (./accountRelay.ts)",
 } as const;
 
@@ -49,6 +51,8 @@ export const PAGE_TO_WORLD = {
     identity: "who is visiting, in answer to hello (./worldVisitor.ts)",
     answer: "the answer to an ask, by its number",
     "dock-press": "the visitor pressed one of the world's dock buttons",
+    "chat-pad":
+        "focus chat or use the page's d-pad, select or back inside it (features/oncyber-menu/worldMenu.ts)",
     avatar: "the avatar the visitor chose in the page's picker: wear it",
     pad: "whether a controller still walks and jumps here, or the page's own interface has it (features/oncyber-menu/worldMenu.ts)",
     "safe-area":

@@ -6,7 +6,7 @@
  * page (./FramedWorld decides each answer).
  */
 import { useEffect, useRef, useState } from "react";
-import { askForMenu } from "@features/controller/pagePad";
+import { askForMenu, type ChatPadAction } from "@features/controller/pagePad";
 import { BEAT_EVERY_MS, createStallWatch } from "@features/frame/frameStall";
 import { RoomVoice } from "@features/frame/roomVoice";
 import { useGameLoading } from "@features/games/loading/GameLoadingCover";
@@ -68,6 +68,7 @@ export const KEEP_VISITOR_MS = 5000;
 /** What the page's dock does to the world in the frame. */
 export interface WorldControls {
     press(id: string): void;
+    chatPad(action: ChatPadAction): boolean;
     /** Gives the world the keyboard. */
     focus(): void;
     toggleVoice(): void;
@@ -252,6 +253,7 @@ export default function WorldFrameView({
         [frame.world]
     );
     const voice = useRef<ReturnType<typeof hostWorldVoice> | null>(null);
+    const chatFocus = useRef<"toggle" | "open" | null>(null);
     useEffect(() => {
         const post = (kind: string, data: object) =>
             element.current?.contentWindow?.postMessage(
@@ -285,6 +287,26 @@ export default function WorldFrameView({
             press(id) {
                 post("dock-press", { id });
                 element.current?.focus();
+            },
+            chatPad(action) {
+                const target = element.current;
+                if (
+                    !target ||
+                    !told.current ||
+                    document.documentElement.hasAttribute(
+                        "data-party-chat-open"
+                    )
+                )
+                    return false;
+                if (action === "focus") target.focus();
+                else if (
+                    document.activeElement !== target ||
+                    !chatFocus.current
+                )
+                    return false;
+                post("chat-pad", { action });
+                // Right blurs the closed toggle and returns to the page's dock.
+                return !(chatFocus.current === "toggle" && action === "right");
             },
             focus: () => element.current?.focus(),
             toggleVoice() {
@@ -324,6 +346,7 @@ export default function WorldFrameView({
             voice.current?.dispose();
             voice.current = null;
             controls.current = null;
+            chatFocus.current = null;
         };
     }, [frame.world, doc]);
     const told = useRef<object | null>(null);
@@ -373,7 +396,21 @@ export default function WorldFrameView({
                 return handlers.current.onLink(event.data.href);
             if (kind === "pointer-lock")
                 return setFramedWorldLock(event.data.locked === true);
-            if (kind === "menu") return askForMenu();
+            // A frame can report its own focus. Only the page reads presses.
+            if (kind === "chat-focus") {
+                const state = event.data.state;
+                chatFocus.current =
+                    told.current && (state === "toggle" || state === "open")
+                        ? state
+                        : null;
+                return;
+            }
+            if (kind === "menu")
+                return askForMenu(
+                    document,
+                    performance.now(),
+                    event.data.page === "party" ? "party" : undefined
+                );
             if (kind === "dock")
                 return handlers.current.onDock(
                     readDock(event.data),

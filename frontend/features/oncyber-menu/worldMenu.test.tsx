@@ -77,6 +77,78 @@ describe("the world's side", () => {
         expect(heard).toBeNull();
     });
 
+    test("the page can navigate visible chat but hears only its focus state", async () => {
+        jest.spyOn(
+            Element.prototype,
+            "getBoundingClientRect"
+        ).mockImplementation(function (this: Element) {
+            return {
+                width: 10,
+                height: 10,
+                left: this.id === "message" ? 100 : 0,
+                top: 0,
+            } as DOMRect;
+        });
+        document.body.insertAdjacentHTML(
+            "beforeend",
+            `
+            <section class="lobby-chat" data-chat-place="world">
+                <button data-chat-toggle>Chat</button>
+                <div class="chat-input-bar"><input id="message" value="private"></div>
+            </section>
+            <button id="outside"></button>
+        `
+        );
+        const chat = document.querySelector("section");
+        const toggle = chat.querySelector("button");
+        const input = chat.querySelector("input");
+        toggle.onclick = () => {
+            chat.setAttribute("data-open", "");
+            chat.setAttribute("data-controller-panel", "");
+            input.focus();
+        };
+        chat.onkeydown = (event) => {
+            if (event.key !== "Escape") return;
+            chat.removeAttribute("data-open");
+            chat.removeAttribute("data-controller-panel");
+            toggle.focus();
+        };
+        act(() => root.render(<World />));
+        const pad = async (action: string) => {
+            heard("chat-pad", { action });
+            await Promise.resolve();
+        };
+        const outside = document.getElementById("outside");
+        outside.onclick = jest.fn();
+        outside.focus();
+        await pad("press");
+        expect(outside.onclick).not.toHaveBeenCalled();
+        outside.setAttribute("aria-modal", "true");
+        await pad("focus");
+        expect(document.activeElement).toBe(outside);
+        outside.removeAttribute("aria-modal");
+        await pad("focus");
+        expect(document.activeElement).toBe(toggle);
+        await pad("click");
+        expect(document.activeElement).toBe(toggle);
+        await pad("press");
+        expect(document.activeElement).toBe(input);
+        await pad("left");
+        expect(document.activeElement).toBe(toggle);
+        await pad("right");
+        expect(document.activeElement).toBe(input);
+        await pad("back");
+        expect(document.activeElement).toBe(toggle);
+        await pad("right");
+        expect(document.activeElement).toBe(document.body);
+        expect(said).toEqual(
+            ["toggle", "open", "toggle", null].map((state) => [
+                "chat-focus",
+                { state },
+            ])
+        );
+    });
+
     test("the controller rests while the page's interface has it", () => {
         act(() => root.render(<World />));
         expect(padWalks()).toBe(true);

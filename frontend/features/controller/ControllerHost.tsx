@@ -38,6 +38,7 @@ import {
     backToWorld,
     chooseMainAction,
     consoleInput,
+    crossDock,
     drawsAlone,
     focusDock,
     focusedDock,
@@ -120,6 +121,7 @@ export function startPagePad() {
                 if (wrapFocus(overlay, direction)) void rumble("tap");
                 return;
             }
+            if (crossDock(direction)) return void rumble("tap");
             if (
                 focusedBar("header") ? direction === "down" : direction === "up"
             )
@@ -135,7 +137,9 @@ export function startPagePad() {
             if (!ownsPad()) return;
             const world = padWorld();
             if (world?.game) return;
-            const moved = world ? focusDock() : moveOnGrid(direction);
+            const moved = world
+                ? world.chat?.(direction) || focusDock()
+                : moveOnGrid(direction);
             if (moved) void rumble("tap");
         },
         onButton(name) {
@@ -148,6 +152,11 @@ export function startPagePad() {
             const world = padWorld();
             if (openOverlay() || world?.game) return;
             if (world) {
+                if (
+                    (name === "button-a" || name === "button-b") &&
+                    world.chat?.(name === "button-a" ? "press" : "back")
+                )
+                    return void rumble(name === "button-a" ? "select" : "back");
                 if (name === "button-b") {
                     if (world.back?.()) void rumble("back");
                     return;

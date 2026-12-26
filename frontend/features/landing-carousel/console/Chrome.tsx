@@ -1,3 +1,5 @@
+import { ChatButton as FacesButton } from "@features/social/ChatButton";
+import type { ChatPresence } from "@features/social/chatPresence";
 import { useId } from "react";
 import Link from "@components/InAppLink";
 import { useCyberTranslation } from "@components/context/I18nContext";
@@ -86,44 +88,45 @@ export function Tools({ search }: { search: () => void }) {
 }
 
 interface ChatProps {
+    presence?: ChatPresence;
     open: boolean;
     unread: number;
     toggle: () => void;
 }
 
 /** Left of Party. The chat opens out of it, and it becomes the way out. */
-export function ChatButton({ open, unread, toggle }: ChatProps) {
+export function ChatButton({ open, unread, toggle, presence }: ChatProps) {
     const { t } = useCyberTranslation();
     const unreadId = useId();
     const label = t(open ? "Close chat" : "Chat");
     // Open, the chat itself says which conversation has something new.
     const waiting = open ? 0 : unread;
     return (
-        <button
-            type="button"
+        <FacesButton
+            home
+            open={open}
+            presence={presence}
             className="plain"
             data-console-chat=""
             aria-expanded={open}
-            aria-label={label}
+            aria-label={
+                !open && presence?.count > 1
+                    ? label +
+                      ", " +
+                      t("{count} online", { count: presence.count })
+                    : label
+            }
             aria-keyshortcuts={shortcuts.chat.key}
-            title={label}
             aria-describedby={waiting ? unreadId : undefined}
             onClick={toggle}
         >
-            {open ? (
-                <PadOr name="menu-back">
-                    <Icon name="close" />
-                </PadOr>
-            ) : (
-                <Icon name="chat" strokeWidth="1.5" />
-            )}
             <Badge
                 id={unreadId}
                 count={waiting}
                 words={t("{count} unread", { count: unread })}
             />
             {!open && <Hint name="chat" />}
-        </button>
+        </FacesButton>
     );
 }
 

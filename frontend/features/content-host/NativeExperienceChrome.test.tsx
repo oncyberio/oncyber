@@ -549,21 +549,21 @@ test.each([false, true])(
                 ),
             ].map((button) => button.getAttribute("aria-label"))
         ).toEqual([
+            "Open chat, 2 here",
             "Enable microphone",
-            "Open chat",
             "Avatars",
             "Emotes",
             "Search worlds",
             "More",
         ]);
-        click("Open chat");
+        click("Open chat, 2 here");
         expect(
             [
                 ...dock.querySelectorAll(
                     ".experience-dock-item:not([aria-hidden]) > button"
                 ),
             ].map((button) => button.getAttribute("aria-label"))
-        ).toEqual(["Enable microphone", "Close chat"]);
+        ).toEqual(["Close chat", "Enable microphone"]);
         expect(social.chat.setIsChatDisplayed).toHaveBeenCalledWith(true);
         expect(button("Avatars").disabled).toBe(true);
         expect(button("Avatars").tabIndex).toBe(-1);
@@ -1209,7 +1209,7 @@ test("phone panels are mutually exclusive with chat and keep their dock close to
     click("Close chat");
     click("Avatars");
     expect(button("Close avatars")).not.toBeNull();
-    click("Open chat");
+    click("Open chat, 2 here");
     expect(panel.currentTab).toBe("");
     click("Close chat");
     click("More");

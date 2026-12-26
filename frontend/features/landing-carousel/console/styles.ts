@@ -50,8 +50,13 @@ export const Shell = styled.div`
     --tile-motion: calc(2 * var(--oc-standard)) var(--oc-ease);
     /* The on-screen chat: its bar, and the column its lines stand in. */
     --chat-gap: 10px;
-    --chat-bar: clamp(220px, 24vw, 340px);
-    --chat-room: calc(44px + var(--chat-gap) + var(--chat-bar));
+    --chat-disc: ${lobby.chat.disc}px;
+    --chat-room: ${lobby.chat.bar}px;
+    --chat-bar: calc(var(--chat-room) - var(--chat-disc));
+    @media (max-width: 680px), (pointer: coarse) {
+        --chat-disc: ${lobby.chat.touchDisc}px;
+        --chat-room: ${lobby.chat.touchBar}px;
+    }
     height: 100%;
     color: ${white};
     background: ${ui.background};
@@ -353,7 +358,7 @@ export const Shell = styled.div`
     .stage[data-expanded] :is(.shelf, .track) {
         transition: none;
     }
-    &[data-state="home"] .interface:has(.last-message) .stage {
+    &[data-state="home"] .interface:has(.last-message:not([hidden])) .stage {
         margin-bottom: calc(var(--foot) + var(--bottom) + 28px);
     }
     &:not([data-state="home"]) .last-message {
@@ -811,7 +816,7 @@ export const Shell = styled.div`
             align-items: center;
             gap: var(--tools);
         }
-        .plain {
+        .plain:not([data-chat-toggle]) {
             min-height: 44px;
         }
         .plain:hover {
@@ -827,10 +832,13 @@ export const Shell = styled.div`
             display: flex;
             align-items: center;
         }
+        [data-console-chat] ~ [data-console-party] {
+            margin-left: var(--chat-gap);
+        }
         .chat-dock {
             display: contents;
         }
-        & :is([data-console-chat], [data-console-party]) {
+        & [data-console-party] {
             position: relative;
             border-radius: 99px;
             color: ${white};
@@ -853,9 +861,7 @@ export const Shell = styled.div`
             }
         }
         [data-console-chat] {
-            flex: none;
-            width: 44px;
-            margin-right: var(--chat-gap);
+            z-index: 2;
             animation: ${appear} ${base.motion.enter}ms ${base.motion.ease};
             @media (prefers-reduced-motion: reduce) {
                 animation: none;
@@ -1040,6 +1046,9 @@ export const Shell = styled.div`
         }
     }
     @media (max-width: 374px) {
+        .social:has(.chat-faces) ~ .plain {
+            display: none;
+        }
         &[data-chat="open"] [data-console-party] {
             display: none;
         }
@@ -1266,7 +1275,7 @@ export const Shell = styled.div`
         .stage[data-shelf="Galleries"] .hero h1 {
             max-width: 58vw;
         }
-        .interface:has(.last-message) .stage {
+        .interface:has(.last-message:not([hidden])) .stage {
             /* Keep the title clear of the avatar on short phone screens. */
             margin-bottom: calc(var(--foot) + var(--bottom) + 24px);
             .hero:not(.empty) {

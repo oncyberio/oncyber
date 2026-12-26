@@ -8,7 +8,9 @@ import React, {
 } from "react";
 import { flushSync } from "react-dom";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
-import LobbyChat from "@features/lobby/LobbyChat";
+import { ChatButton } from "@features/social/ChatButton";
+import { chatPresence, type ChatPresence } from "@features/social/chatPresence";
+import LobbyChat, { roomLiveCount } from "@features/lobby/LobbyChat";
 import LobbyConversationSurface from "@features/lobby/LobbyConversationSurface";
 import styled from "styled-components";
 import dynamic from "next/dynamic";
@@ -69,6 +71,7 @@ export interface ExperienceShellAction {
     id: string;
     label: string;
     icon?: string;
+    presence?: ChatPresence;
     active?: boolean;
     expanded?: boolean;
     controls?: string;
@@ -275,6 +278,7 @@ export default function ExperienceShell({
     if (foldChat)
         actions = withPhoneChat(actions, {
             open: phoneChatOpen,
+            presence: chatPresence(chat.social, roomLiveCount(chat.social)),
             controls: chatId,
             buttonRef: chatButton,
             onClick: () => {
@@ -455,9 +459,17 @@ export default function ExperienceShell({
                     data-hidden={chat.hidden || undefined}
                     data-game-overlay="chat"
                     data-game-overlay-edge="bottom"
-                    data-game-overlay-box=".chat-composer"
+                    data-game-overlay-box={
+                        chat.open || foldChat
+                            ? ".chat-composer"
+                            : "[data-chat-toggle]"
+                    }
                 >
-                    <LobbyChat {...chat} buttonRef={switcher} />
+                    <LobbyChat
+                        {...chat}
+                        dockToggle={foldChat}
+                        buttonRef={switcher}
+                    />
                 </LobbyConversationSurface>
             )}
             {notice?.message && (
@@ -501,40 +513,61 @@ export default function ExperienceShell({
                                     <Shortcut {...actionKeys(action)} />
                                 </span>
                             )}
-                            <button
-                                type="button"
-                                ref={action.buttonRef}
-                                aria-label={action.label}
-                                data-dock-action={action.id}
-                                aria-keyshortcuts={actionKeys(action)?.keyboard}
-                                aria-pressed={
-                                    action.expanded == null
-                                        ? action.active
-                                        : undefined
-                                }
-                                aria-expanded={action.expanded}
-                                aria-controls={action.controls}
-                                disabled={action.disabled || action.concealed}
-                                tabIndex={action.concealed ? -1 : undefined}
-                                onClick={action.onClick}
-                            >
-                                {action.icon ? (
-                                    <ExperienceIcon name={action.icon} />
-                                ) : (
-                                    <span aria-hidden="true">
-                                        {action.label.slice(0, 1)}
-                                    </span>
-                                )}
-                                {/* Only a live mic gets a dot (green);
+                            {action.id === "chat" ? (
+                                <ChatButton
+                                    ref={action.buttonRef}
+                                    presence={action.presence}
+                                    open={!!action.expanded}
+                                    data-dock-action="chat"
+                                    aria-keyshortcuts={
+                                        actionKeys(action)?.keyboard
+                                    }
+                                    aria-controls={action.controls}
+                                    disabled={
+                                        action.disabled || action.concealed
+                                    }
+                                    onClick={action.onClick}
+                                />
+                            ) : (
+                                <button
+                                    type="button"
+                                    ref={action.buttonRef}
+                                    aria-label={action.label}
+                                    data-dock-action={action.id}
+                                    aria-keyshortcuts={
+                                        actionKeys(action)?.keyboard
+                                    }
+                                    aria-pressed={
+                                        action.expanded == null
+                                            ? action.active
+                                            : undefined
+                                    }
+                                    aria-expanded={action.expanded}
+                                    aria-controls={action.controls}
+                                    disabled={
+                                        action.disabled || action.concealed
+                                    }
+                                    tabIndex={action.concealed ? -1 : undefined}
+                                    onClick={action.onClick}
+                                >
+                                    {action.icon ? (
+                                        <ExperienceIcon name={action.icon} />
+                                    ) : (
+                                        <span aria-hidden="true">
+                                            {action.label.slice(0, 1)}
+                                        </span>
+                                    )}
+                                    {/* Only a live mic gets a dot (green);
                                     off or waiting shows none (Rayan,
                                     2026-12-19). */}
-                                {action.micStatus === "live" && (
-                                    <span
-                                        aria-hidden="true"
-                                        data-mic-status={action.micStatus}
-                                    />
-                                )}
-                            </button>
+                                    {action.micStatus === "live" && (
+                                        <span
+                                            aria-hidden="true"
+                                            data-mic-status={action.micStatus}
+                                        />
+                                    )}
+                                </button>
+                            )}
                             {action.badge != null && (
                                 <span
                                     className="experience-badge"
@@ -566,13 +599,13 @@ export default function ExperienceShell({
 }
 
 /**
- * The dock with the chat folded into it on a phone: a chat button after the
- * mic, and while it's open every other button steps aside.
+ * The dock with the chat folded into it on a phone: chat first, and while it's open every other button steps aside.
  */
 export function withPhoneChat(
     actions: ExperienceShellAction[],
     chat: {
         open: boolean;
+        presence?: ChatPresence;
         controls: string;
         buttonRef: React.Ref<HTMLButtonElement>;
         onClick(): void;
@@ -580,6 +613,7 @@ export function withPhoneChat(
 ): ExperienceShellAction[] {
     const button: ExperienceShellAction = {
         id: "chat",
+        presence: chat.presence,
         label: chat.open ? "Close chat" : "Open chat",
         icon: chat.open ? "x" : "message-circle",
         // From the world: with the chat open, Enter sends.
@@ -589,12 +623,10 @@ export function withPhoneChat(
         buttonRef: chat.buttonRef,
         onClick: chat.onClick,
     };
-    const at = actions.findIndex((action) => action.id === "voice") + 1;
-    return [...actions.slice(0, at), button, ...actions.slice(at)].map(
-        (action) =>
-            chat.open && !["voice", "chat"].includes(action.id)
-                ? { ...action, concealed: true }
-                : action
+    return [button, ...actions].map((action) =>
+        chat.open && !["voice", "chat"].includes(action.id)
+            ? { ...action, concealed: true }
+            : action
     );
 }
 
@@ -944,7 +976,8 @@ const Shell = styled.div`
         background: #ff6161;
     }
     /* The parent lobby puts its party conversation in this same spot. */
-    html[data-party-chat-open] & .experience-chat {
+    html[data-party-chat-open] & .experience-chat,
+    html[data-party-chat-open] & [data-experience-action="chat"] {
         display: none;
     }
     /* Keep the composer on the lobby baseline, even when the parent

@@ -1,8 +1,17 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+    useMemo,
+    useContext,
+    useEffect,
+    useRef,
+    useState,
+    type ReactNode,
+} from "react";
 import { UserContext } from "@components/context/UserContext";
 import { useProfilePhoto } from "@features/lobby/profilePhoto";
 import useLobbySocial from "@features/lobby/useLobbySocial";
 import { usePartyLine } from "@features/party/partyLine";
+import { chatPresence, type ChatPresence } from "@features/social/chatPresence";
+import { roomLiveCount } from "@features/lobby/LobbyChat";
 import HomeChat, { type HomeChatState } from "./HomeChat";
 import { InviteCards, JoinLinkCard } from "./PartyCards";
 import { PartyInvitations } from "./PartyInvitations";
@@ -23,6 +32,7 @@ export type SocialConnection = ReturnType<typeof useLobbySocial>;
 /** What waits for the visitor, and whether they have someone to talk to. */
 export interface SocialAlerts {
     chat: boolean;
+    presence?: ChatPresence;
     messages: number;
     /** Trips through the lobby that ask for an answer. */
     trips: number;
@@ -123,6 +133,22 @@ export default function SocialSession({
             </TripNotice>
         ) : null;
     useGroupPreview(social, previewCardId, onHosting, inside);
+    // Roster positions change continuously. Only the two portraits and count
+    // should cause Home to redraw.
+    const snapshot = chatPresence(social, roomLiveCount(social));
+    const [first, second] = snapshot.faces;
+    const presence = useMemo(
+        () => snapshot,
+        [
+            snapshot.count,
+            first?.id,
+            first?.name,
+            first?.avatar,
+            second?.id,
+            second?.name,
+            second?.avatar,
+        ]
+    );
     const invitable =
         social.status === "connected"
             ? [...contacts(social).values()].filter(
@@ -196,6 +222,7 @@ export default function SocialSession({
         setUnread(counts);
         onUnread({
             chat: direct || hasParty,
+            ...(presence.count ? { presence } : {}),
             messages: total,
             // Invitations are counted on the Party button, from the line.
             trips: inside ? 0 : offerCount,
@@ -209,6 +236,7 @@ export default function SocialSession({
         offerCount,
         inside,
         onUnread,
+        presence,
     ]);
     const linked = (floating?: boolean) =>
         !inside && <JoinLinkCard {...friendLink} floating={floating} />;

@@ -25,6 +25,7 @@ import {
 import { TravelChat, TravelCover } from "./TravelChrome";
 import styled from "styled-components";
 import { phoneDockStyles } from "@features/content-host/phoneDock";
+import { nativePhoneControlsQuery } from "@features/content-host/experienceChrome";
 import { readLobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
 import { SignInSheetContext } from "@ui/components/ConnectWallet/SignInSheetHost";
 import {
@@ -82,6 +83,13 @@ const UNCLAIMED_TRIP_MS = 1500;
 const MIC_RESUME_MS = 30_000;
 
 const carried: { dock: DockAction[]; mic: boolean } = { dock: [], mic: false };
+// Carry the phone button's place only. The next room owns its state.
+const waitingChat: DockAction = {
+    id: "chat",
+    label: "Chat",
+    disabled: true,
+    expanded: false,
+};
 
 function closeFrame(frame: unknown) {
     if (typeof ImageBitmap !== "undefined" && frame instanceof ImageBitmap)
@@ -183,7 +191,9 @@ export default function FramedWorld({
         trip ? carried.dock : []
     );
     useEffect(() => {
-        carried.dock = dock;
+        carried.dock = dock.map((action) =>
+            action.id === "chat" ? waitingChat : action
+        );
     }, [dock]);
     // Whether the visitor is connected and how many are here: the world
     // knows, the page shows it beside the title it draws.
@@ -213,7 +223,16 @@ export default function FramedWorld({
         carried.mic = voice.state === "live";
     }, [voice]);
     // The world's sticks and buttons, as over a world the page draws.
-    useEffect(() => claimPad(), []);
+    const chatAvailable = useRef(false);
+    chatAvailable.current = !!connection && !trip && !failed && !stalled;
+    useEffect(
+        () =>
+            claimPad({
+                chat: (action) =>
+                    chatAvailable.current && !!world.current?.chatPad(action),
+            }),
+        []
+    );
     useTellWorldPad(world);
     // World scripts: the script runs in the world, the sidebar is here.
     const scriptRuntime = useRef<RemoteRuntime | null>(null);
@@ -243,8 +262,17 @@ export default function FramedWorld({
     // speak, the button is the page's own; until then it is the world's
     // (asking a moderator, say), like any other button of its.
     const live = voice?.state === "live";
-    const actions = dock.map((action) =>
-        action.id === VOICE_ACTION && voice?.allowed
+    const phoneChat = dock.find((action) => action.id === "chat");
+    const phoneChatOpen = !trip && !!phoneChat?.expanded;
+    // A world still running the previous dock puts the mic first.
+    const ordered =
+        phoneChat && dock[0] !== phoneChat
+            ? [phoneChat, ...dock.filter((action) => action !== phoneChat)]
+            : dock;
+    const actions = ordered.map((action) =>
+        trip && action.id === "chat"
+            ? { ...waitingChat, onClick() {} }
+            : action.id === VOICE_ACTION && voice?.allowed
             ? {
                   id: VOICE_ACTION,
                   label: live
@@ -261,6 +289,13 @@ export default function FramedWorld({
               }
             : {
                   ...action,
+                  // The host already has a count, but no room portraits.
+                  // Never carry visitors or image URLs across a frame.
+                  ...(action.id === "chat" &&
+                  connection?.state === "connected" &&
+                  connection.count > 1
+                      ? { presence: { count: connection.count, faces: [] } }
+                      : {}),
                   ...(action.id === VOICE_ACTION
                       ? { icon: "mic-off", active: false }
                       : {}),
@@ -407,6 +442,7 @@ export default function FramedWorld({
                       icon: "multi-star",
                       active: aiOpen,
                       expanded: aiOpen,
+                      concealed: phoneChatOpen,
                       onClick: () => setWorldScripts({ panelOpen: !aiOpen }),
                   },
                   ...(more < 0 ? [] : actions.slice(more)),
@@ -473,7 +509,7 @@ export default function FramedWorld({
                 controls={world}
             />
             {trip && <TravelCover trip={trip} />}
-            {trip && <TravelChat />}
+            {trip && !phoneChat && <TravelChat />}
             {avatars.picker}
             {scripted && (
                 <PageWorldScripts
@@ -483,7 +519,10 @@ export default function FramedWorld({
                     heard={scriptRuntime}
                 />
             )}
-            <PhoneDock>
+            <PhoneDock
+                data-phone-chat={!!phoneChat || undefined}
+                data-phone-chat-open={phoneChatOpen || undefined}
+            >
                 <ExperienceShell
                     // The world's search panel and the page's avatar picker
                     // own the bottom of the screen, as they do unframed.
@@ -558,4 +597,17 @@ export default function FramedWorld({
 const PhoneDock = styled.div`
     display: contents;
     ${phoneDockStyles}
+    @media ${nativePhoneControlsQuery} {
+        /* In landscape the dock would otherwise slide in from the centre. */
+        &[data-phone-chat] .experience-dock {
+            left: max(16px, env(safe-area-inset-left));
+            transform: none;
+            justify-content: flex-start;
+        }
+        /* Wide portrait cells centre the other buttons. Chat keeps its edge. */
+        &[data-phone-chat]
+            .experience-dock-item[data-experience-action="chat"] {
+            justify-content: flex-start;
+        }
+    }
 `;

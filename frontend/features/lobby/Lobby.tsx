@@ -58,7 +58,9 @@ import { readTransportStyle } from "./lobbyPreviewOptions";
 import AvatarCarousel from "./AvatarCarousel";
 import useLobbySocial, { lobbyDisplayName } from "./useLobbySocial";
 import { activeSpeech } from "./speechBubbles";
-import LobbyChat from "./LobbyChat";
+import { ChatButton } from "@features/social/ChatButton";
+import { chatPresence } from "@features/social/chatPresence";
+import LobbyChat, { roomLiveCount } from "./LobbyChat";
 import LobbyPlace from "./LobbyPlace";
 import LobbyArrivalStatus from "./LobbyArrivalStatus";
 import LobbyConversationSurface from "./LobbyConversationSurface";
@@ -1212,6 +1214,16 @@ export default function Lobby({
     }, [enterTarget, journey.frameUrl]);
     useEffect(() => {
         const keyboard = (event: KeyboardEvent) => {
+            // A visitor navigating Chats with the keyboard expects Enter to
+            // activate the focused conversation or Party action.
+            if (
+                event.key === "Enter" &&
+                event.target instanceof Element &&
+                event.target.closest(
+                    '.lobby-chat button, [data-dock-action="chat"]'
+                )
+            )
+                return;
             if (
                 entered &&
                 event.key === "Enter" &&
@@ -1745,32 +1757,21 @@ export default function Lobby({
                                 </button>
                             </div>
                             {phoneControls && (
-                                <div className="dock-item">
-                                    <span>
-                                        {phoneChatOpen
-                                            ? "Close chat"
-                                            : "Open chat"}
-                                    </span>
-                                    <button
+                                <div
+                                    className="dock-item"
+                                    style={{ order: -1 }}
+                                >
+                                    <ChatButton
                                         className="dock-button"
-                                        aria-label={
-                                            phoneChatOpen
-                                                ? "Close chat"
-                                                : "Open chat"
-                                        }
-                                        aria-expanded={phoneChatOpen}
+                                        data-dock-action="chat"
+                                        open={phoneChatOpen}
+                                        presence={chatPresence(
+                                            social,
+                                            roomLiveCount(social)
+                                        )}
                                         aria-controls="lobby-chat-surface"
                                         onClick={togglePhoneChat}
-                                    >
-                                        <ExperienceIcon
-                                            name={
-                                                phoneChatOpen
-                                                    ? "x"
-                                                    : "message-circle"
-                                            }
-                                            size={22}
-                                        />
-                                    </button>
+                                    />
                                 </div>
                             )}
                             <div
@@ -2362,7 +2363,11 @@ export default function Lobby({
                 <LobbyChat
                     social={social}
                     open={chatOpen}
-                    onOpenChange={setChatOpen}
+                    dockToggle={phoneControls && !away}
+                    onOpenChange={(value) => {
+                        setChatOpen(value);
+                        if (!value && phoneControls) setPhoneChatOpen(false);
+                    }}
                     inputRef={chatInput}
                     buttonRef={chatButton}
                     hidden={
