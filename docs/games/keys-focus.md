@@ -192,11 +192,12 @@ in, see [contract.md](contract.md)):
 
 ### Shortcuts on the page's own controls
 
-One component draws them all, `frontend/features/controller/Shortcut.tsx`:
+One component draws them over games and spaces and in the menu,
+`frontend/features/controller/Shortcut.tsx`:
 
 ```tsx
 <button aria-keyshortcuts="P" onClick={openParty}>
-    Party <Shortcut keyboard="P" pad="button-y" />
+    Party <Shortcut keyboard="P" pad="button-select" />
 </button>
 ```
 

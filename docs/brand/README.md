@@ -978,8 +978,9 @@ at its end, and its shortcut; a chevron takes the shortcut's place for a finger
 or a mouse. Resume comes first and has the focus as it opens. What the page
 offers at that moment, and More, stand under a hairline.
 
-Draw every shortcut with `Shortcut` (`features/controller/Shortcut.tsx`), in
-the colour and size of the text beside it. It is a key cap, or the button's own
+In the menu, on the dock and beside the page's other controls over a world,
+draw a shortcut with `Shortcut` (`features/controller/Shortcut.tsx`), in the
+colour and size of the text beside it. It is a key cap, or the button's own
 picture on an Xbox, PlayStation or other controller, and it changes with the
 device in hand. Draw nothing on a screen that is only touched, and nothing
 where the shortcut would not work. Never write a key or a button into a label.
