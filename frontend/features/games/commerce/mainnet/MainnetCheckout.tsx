@@ -1236,6 +1236,7 @@ export function MainnetCheckout({
         window.addEventListener("storage", visit.resume);
         window.addEventListener("focus", resume);
         window.addEventListener("pageshow", resume);
+        window.addEventListener("online", visit.online);
         document.addEventListener("visibilitychange", visibility);
         if (!frame) visit.manage();
         else if (account) initial = setTimeout(resume, base.motion.standard);
@@ -1246,6 +1247,7 @@ export function MainnetCheckout({
             window.removeEventListener("storage", visit.resume);
             window.removeEventListener("focus", resume);
             window.removeEventListener("pageshow", resume);
+            window.removeEventListener("online", visit.online);
             document.removeEventListener("visibilitychange", visibility);
             ref.current = undefined;
             if (birdVisit?.current === visit) birdVisit.current = undefined;

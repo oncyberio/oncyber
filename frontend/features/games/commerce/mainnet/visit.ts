@@ -771,6 +771,15 @@ export function mainnetVisit(
                 show({ busy: undefined });
                 armIdle();
                 if (awaited()) void keepLooking();
+                // A payment clears the balance. The sheet that says why it
+                // stopped has to ask for it again, or it checks forever.
+                else if (
+                    state.open &&
+                    state.owner &&
+                    state.balance === undefined &&
+                    !state.balanceStatus
+                )
+                    readBalance();
             }
         }
     }
@@ -1085,6 +1094,11 @@ export function mainnetVisit(
                 clearTimeout(timeout);
                 if (reading === read) reading = undefined;
             });
+    }
+    /** The network is back: a balance that couldn't be read is asked again. */
+    function online() {
+        if (state.open && state.owner && state.balanceStatus === "failed")
+            readBalance();
     }
     function manage() {
         if (
@@ -2146,6 +2160,7 @@ export function mainnetVisit(
         },
         manage,
         resume,
+        online,
         pause,
         prepare,
         suggest,

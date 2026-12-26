@@ -1285,6 +1285,32 @@ test("a wallet that stalls lets go of the press after five seconds, and the next
     expect(view().grant.remaining).toBeLessThan(grant.remaining);
 });
 
+test("the sheet that says a payment stopped shows the balance, or that it can't", async () => {
+    const { visit, ask, api, signer, view } = await embeddedVisit();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    next();
+    // The connection drops before anything is sent.
+    signer.once.mockRejectedValueOnce(
+        Object.assign(Error("network"), { notSubmitted: true })
+    );
+    api.balance.mockRejectedValueOnce(Error("network"));
+    ask();
+    await flush();
+    expect(view()).toMatchObject({ open: true, balanceStatus: "failed" });
+    expect(view().balance).toBeUndefined();
+    const reads = api.balance.mock.calls.length;
+    visit.online();
+    expect(view().balanceStatus).toBe("loading");
+    await flush();
+    expect(view().balance).toEqual(expect.any(BigInt));
+    expect(view().balanceStatus).toBeUndefined();
+    // Nothing more to ask once it is known.
+    visit.online();
+    await flush();
+    expect(api.balance).toHaveBeenCalledTimes(reads + 1);
+});
+
 test("five seconds are for sending. A payment that was sent is waited for", async () => {
     const { visit, ask, api, signer, view } = await embeddedVisit();
     await visit.checkAllowance();

@@ -123,8 +123,12 @@ function mainnetPreview(key: string) {
     const storage = (e: StorageEvent) => {
         if (!e.key || e.key === signal) refresh();
     };
+    const online = () => {
+        if (value?.failed) refresh();
+    };
     window.addEventListener(signal, refresh);
     window.addEventListener("storage", storage);
+    window.addEventListener("online", online);
     return {
         refresh,
         subscribe(send: Listener) {
@@ -142,6 +146,7 @@ function mainnetPreview(key: string) {
                 reading = undefined;
                 window.removeEventListener(signal, refresh);
                 window.removeEventListener("storage", storage);
+                window.removeEventListener("online", online);
                 previews.delete(key);
             };
         },
