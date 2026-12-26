@@ -83,6 +83,12 @@ export interface GameInputHostOptions {
     tabToChat?(): boolean;
     /** Present when the page has a voice shortcut. Frame requests may only mute. */
     readonly muteMicrophone?: () => void;
+    /**
+     * The game said which of the page's shortcuts it hands over though it
+     * may keep them: `GAME_MENU_KEY`, and `dpad-down` for the page's own
+     * buttons. Only those are worth a label.
+     */
+    hands?(shortcuts: readonly string[]): void;
     muted?: boolean;
 }
 
@@ -120,7 +126,7 @@ export function createGameInputHost(
     let told: string | null = null;
     const reason = () => (holds.values().next().value as string) ?? "";
     // Only changes go to the game: one message per pause, reason or resume.
-    const tell = () => {
+    const tell = (ask = false) => {
         const state = holds.size ? reason() : "";
         if (state === told) return;
         told = state;
@@ -128,6 +134,7 @@ export function createGameInputHost(
             type: `${prefix}input`,
             paused: holds.size > 0,
             reason: state,
+            ...(ask ? { ask } : {}),
         });
     };
     const host: GameInputHost = {
@@ -164,11 +171,18 @@ export function createGameInputHost(
                 return true;
             }
             if (kind !== "key") return false;
-            const { code, mod } = (data ?? {}) as {
+            const { code, mod, hands } = (data ?? {}) as {
                 code?: unknown;
                 mod?: unknown;
+                hands?: unknown;
             };
-            if (mod === true) {
+            if (Array.isArray(hands)) {
+                options.hands?.(
+                    [GAME_MENU_KEY, "dpad-down"].filter((one) =>
+                        hands.includes(one)
+                    )
+                );
+            } else if (mod === true) {
                 // The frame can invent any key message. Never synthesize a
                 // page key or call the microphone toggle on its behalf.
                 if (code === GAME_MIC_KEY && options.muteMicrophone)
@@ -186,7 +200,8 @@ export function createGameInputHost(
         },
         sync() {
             told = null;
-            tell();
+            // A build from before the question says nothing back.
+            tell(true);
             options.send({ type: `${prefix}muted`, muted });
         },
         watch(document, { keys = true } = {}) {

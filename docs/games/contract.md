@@ -397,6 +397,10 @@ their normal loaders.
 
 ### Game actions in More
 
+More is a button of the dock and a row of the Oncyber menu
+([keys-focus.md](keys-focus.md#o-opens-the-oncyber-menu)), so a controller
+finds your actions with Start.
+
 Register secondary actions once per visit, after the page answers `hello`.
 Keep a keyboard or touch fallback until the page confirms all actions.
 Standalone and older pages leave it in place.

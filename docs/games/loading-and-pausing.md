@@ -73,9 +73,11 @@ Three things can hold a game, and they end in one place, the game's
 | `menu`   | The page's `pause` / `resume` messages (explicit pause), through `bindPausing`                     |
 | `input`  | The page's input pause while the visitor types ([keys-focus.md](keys-focus.md)); the game's choice |
 
-**Start** on a controller sends `pause` with the menu it opens, and `resume`
-once that is closed ([controllers.md](controllers.md#what-the-page-keeps)).
-Panels opened with the mouse or the d-pad let the world run. For `mode`,
+**The Oncyber menu** sends `pause` as it opens and `resume` once it, and any
+panel opened from it, is closed: by Start on a controller
+([controllers.md](controllers.md#what-the-page-keeps)), O on a keyboard
+([keys-focus.md](keys-focus.md#o-opens-the-oncyber-menu)) or the page's menu
+button. Panels opened from the dock let the world run. For `mode`,
 `pauseMode(roster, players)` (`@oncyber/game-runtime/roster`) says "solo" when
 everyone in the match is on this computer, two controllers included.
 

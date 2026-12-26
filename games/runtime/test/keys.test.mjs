@@ -9,6 +9,9 @@ import {
     checkBindings,
     keyMap,
 } from "../src/index.ts";
+import { MENU_KEY } from "../src/keys.ts";
+import { resetPadState } from "../src/pad.ts";
+import { bindPadMenu } from "../src/padMenu.ts";
 import {
     bindPageKeys,
     bindSessionKeys,
@@ -76,6 +79,142 @@ test("the page and the runtime reserve the same keys", async () => {
         await import("../../../frontend/features/games/contract/gameInput.ts");
     assert.deepEqual({ ...page.GAME_RESERVED_KEYS }, { ...RESERVED_KEYS });
     assert.deepEqual({ ...page.GAME_PAGE_CHORDS }, { ...PAGE_CHORDS });
+    assert.equal(page.GAME_MENU_KEY, MENU_KEY);
+});
+
+test("O is the page's menu, unless the game has it", () => {
+    for (const bound of [false, true]) {
+        const f = fakeFrame(),
+            actions = [];
+        // Bound, it also needs the d-pad: an action with no other button.
+        const own = { open: { keyboard: ["KeyO"], gamepad: "dpad-down" } };
+        const keys = bindPageKeys({
+            game: "ace",
+            input: bound ? own : input,
+            action: (name, value) => actions.push([name, value]),
+            window: f.window,
+        });
+        f.posted.length = 0; // Its buttons, for the page's list of them.
+        // Asked, the game says what it hands over, so the page shows no
+        // shortcut that does nothing here.
+        f.page({ type: "ace:input", paused: false, ask: true });
+        assert.deepEqual(f.posted, [
+            { type: "ace:key", hands: bound ? [] : ["KeyO", "dpad-down"] },
+        ]);
+        f.posted.length = 0;
+        // Never asked again by itself.
+        f.page({ type: "ace:input", paused: false });
+        assert.deepEqual(f.posted, []);
+        assert.equal(f.key("keydown", "KeyO").prevented, true);
+        f.key("keyup", "KeyO");
+        assert.deepEqual(
+            f.posted,
+            bound ? [] : [{ type: "ace:key", code: "KeyO" }],
+        );
+        assert.deepEqual(
+            actions,
+            bound
+                ? [
+                      ["open", 1],
+                      ["open", 0],
+                  ]
+                : [],
+        );
+        f.posted.length = 0;
+        // Held, with a modifier, or typed: not the menu's.
+        f.key("keydown", "KeyO", { repeat: true });
+        f.key("keydown", "KeyO", { ctrlKey: true });
+        f.key("keydown", "KeyO", { shiftKey: true });
+        f.key("keydown", "KeyO", { target: { tagName: "INPUT" } });
+        assert.deepEqual(f.posted, []);
+        // It opens over a game that is paused, as Start does.
+        if (!bound) {
+            keys.hold("menu");
+            f.key("keydown", "KeyO");
+            assert.deepEqual(f.posted, [{ type: "ace:key", code: "KeyO" }]);
+        }
+        keys.dispose();
+    }
+});
+
+test("the page hears when a menu in the game takes the d-pad", (t) => {
+    const frames = [];
+    const globals = {
+        navigator: {
+            getGamepads: () => [
+                {
+                    id: "Pad",
+                    index: 0,
+                    connected: true,
+                    axes: [0, 0, 0, 0],
+                    buttons: Array.from({ length: 17 }, () => ({
+                        pressed: false,
+                        value: 0,
+                    })),
+                },
+            ],
+        },
+        requestAnimationFrame: (run) => frames.push(run),
+        cancelAnimationFrame() {},
+    };
+    const before = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    for (const [key, value] of Object.entries(globals))
+        Object.defineProperty(globalThis, key, {
+            configurable: true,
+            writable: true,
+            value,
+        });
+    resetPadState();
+    t.after(() => {
+        resetPadState();
+        Object.defineProperty(globalThis, "navigator", before);
+        delete globalThis.requestAnimationFrame;
+        delete globalThis.cancelAnimationFrame;
+    });
+    let now = 1000;
+    t.mock.method(performance, "now", () => now);
+    const poll = () => {
+        now += 16;
+        for (const run of frames.splice(0)) run(now);
+    };
+    const f = fakeFrame();
+    Object.assign(f.window, globals);
+    let open = false;
+    const menu = bindPadMenu(
+        { isConnected: true, querySelectorAll: () => [] },
+        { active: () => open, haptics: false },
+    );
+    const keys = bindPageKeys({
+        game: "ace",
+        input,
+        action() {},
+        window: f.window,
+    });
+    const said = () =>
+        f.posted.splice(0).flatMap((message) => message.hands ?? []);
+    f.posted.length = 0;
+    // A page that never asked is told nothing.
+    open = true;
+    poll();
+    open = false;
+    now += 200;
+    poll();
+    assert.deepEqual(said(), []);
+    f.page({ type: "ace:input", paused: false, ask: true });
+    assert.deepEqual(said(), ["KeyO", "dpad-down"]);
+    poll();
+    assert.deepEqual(said(), []);
+    open = true;
+    poll();
+    assert.deepEqual(said(), ["KeyO"]);
+    poll();
+    assert.deepEqual(said(), []);
+    open = false;
+    now += 200;
+    poll();
+    assert.deepEqual(said(), ["KeyO", "dpad-down"]);
+    keys.dispose();
+    menu.dispose();
 });
 
 test("reserved keys cannot be bound and never map to an action", () => {
@@ -524,7 +663,20 @@ test("a nested interface frame's keys reach the page through the relay", () => {
     assert.deepEqual(sent, [
         { type: "garden:input", paused: true, reason: "chat", muted: false },
     ]);
+    // The menu's key, the page's question about it, and the answer.
+    f.posted.length = 0;
+    f.page({ type: "garden:input", paused: false, ask: true });
+    assert.equal(sent[1].ask, true);
+    for (const data of [
+        { type: "garden:key", hands: ["dpad-down", "KeyO", "KeyW"] },
+        { type: "garden:key", code: "KeyO" },
+    ])
+        f.window.fire("message", { source: frame.contentWindow, data });
+    assert.deepEqual(f.posted, [
+        { type: "garden:key", hands: ["KeyO", "dpad-down"] },
+        { type: "garden:key", code: "KeyO" },
+    ]);
     stop();
     f.page({ type: "garden:muted", muted: true });
-    assert.equal(sent.length, 1);
+    assert.equal(sent.length, 2);
 });

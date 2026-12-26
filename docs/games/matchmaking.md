@@ -103,7 +103,8 @@ playButton.onclick = () => duel.join(); // practice goes on
 -   If a match is already on and no other may run beside it, they stay in
     line and are seated when it ends, with no `refused`.
 -   The page shows one small line while they look ("Looking for players · 1
-    of 2", with Cancel), and the same Cancel is in More for a controller. Pass
+    of 2", with Cancel). For a controller the same way out is a row of the
+    Oncyber menu (Start) and of More. Pass
     `pill: false` if the game draws its own. Cancel ends the search with
     `why: "cancelled"`: stay where you are, in practice.
 -   `join({ wait: true })` or `join({ wait: false })` chooses for one join.

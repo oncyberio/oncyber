@@ -166,7 +166,9 @@ With someone to play again or stay with, the card stays twenty seconds in
 place of nine, for as long as the keyboard or a controller is on it, and
 while the visitor waits for an answer. It goes the moment the next match
 starts. It never takes the focus by itself: Tab and d-pad down reach it, and
-the same actions are in More (Start on a controller).
+the same actions are in the Oncyber menu (Start, O or its button) and in More.
+On a controller the card shows d-pad down while the game hands it over, and
+the button that presses once the focus is there.
 
 A game that reports no result gets no card. Its own round-over screen stays
 in front; keep the bottom centre above the dock free of buttons that must be
